@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { apiSession, categoryId, pageGet, pagePost, pagePut, registerViaUi } from './helpers.ts'
 
 /**
@@ -10,8 +11,6 @@ import { apiSession, categoryId, pageGet, pagePost, pagePut, registerViaUi } fro
  * Every statement is a synthetic in-memory fixture with fixed 2026-06 dates —
  * no real banking data, no calendar dependence.
  */
-
-const API = 'http://localhost:8080/api'
 
 const CSV_SIGNED =
   'Data;Descrição;Valor\n' +

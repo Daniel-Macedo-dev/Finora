@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { apiSession, pageGet, pagePost, registerViaUi } from './helpers.ts'
 
 /**
@@ -168,7 +169,7 @@ test.describe('Cenário — Cartões de crédito', () => {
     // User B, in a separate API session, probes A's known ids directly.
     const intruder = await apiSession(request)
     const headers = { 'X-XSRF-TOKEN': intruder.token }
-    const base = 'http://localhost:8080/api'
+    const base = API
     expect((await request.get(`${base}/credit-cards`)).ok()).toBeTruthy()
     expect(await (await request.get(`${base}/credit-cards`)).json()).toEqual([])
     expect((await request.get(`${base}/credit-cards/${cardId}`)).status()).toBe(404)

@@ -6,6 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test'
+import { API } from './env.ts'
 import { pageGet, pagePost, registerViaUi, uniqueIdentity } from './helpers.ts'
 
 /**
@@ -164,7 +165,7 @@ async function seedYen(page: Page): Promise<Scenario> {
 }
 
 async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Promise<void> {
-  const me = await (await page.request.get('http://localhost:8080/api/auth/me')).json()
+  const me = await (await page.request.get(`${API}/auth/me`)).json()
   expect(me.email, 'usuário autenticado do cenário').toBe(scenario.email)
 
   for (const viewport of VIEWPORTS) {

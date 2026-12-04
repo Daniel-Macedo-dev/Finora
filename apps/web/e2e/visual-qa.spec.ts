@@ -7,7 +7,9 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test'
+import { API } from './env.ts'
 import { registerViaUi } from './helpers.ts'
+import { resolvePgContainer } from './pg.ts'
 
 /**
  * Visual QA capture — not a regression test. Run explicitly with:
@@ -18,7 +20,6 @@ import { registerViaUi } from './helpers.ts'
 test.skip(!process.env.VISUAL_QA, 'Somente com VISUAL_QA=1')
 
 const OUT = '../../qa-screenshots'
-const API = 'http://localhost:8080/api'
 
 const VIEWPORTS = [
   { name: 'desktop-1440', width: 1440, height: 900 },
@@ -155,24 +156,10 @@ async function seedDemoData(page: Page) {
 
   // Legacy-credit inventory: eligible sources, one converted, one reversed —
   // forged exactly like migration V7 (legacy rows cannot be created by API).
-  // The container is the compose one locally or a service container on CI.
-  const pgContainer = (() => {
-    if (process.env.FINORA_PG_CONTAINER) {
-      return process.env.FINORA_PG_CONTAINER
-    }
-    try {
-      execSync('docker inspect finora-postgres', { stdio: 'ignore' })
-      return 'finora-postgres'
-    } catch {
-      return execSync('docker ps -q --filter "ancestor=postgres:16.6-alpine"')
-        .toString()
-        .trim()
-        .split('\n')[0]
-    }
-  })()
+  // The container comes from FINORA_PG_CONTAINER locally or the service container on CI.
   const forgeLegacy = (id: number) =>
     execSync(
-      `docker exec ${pgContainer} psql -U finora -d finora -c ` +
+      `docker exec ${resolvePgContainer()} psql -U finora -d finora -c ` +
         `"UPDATE transactions SET payment_method = 'CREDIT', legacy_credit = TRUE WHERE id = ${id}"`,
     )
   const compras0 = await categoryId(page, 'Compras', 'EXPENSE')

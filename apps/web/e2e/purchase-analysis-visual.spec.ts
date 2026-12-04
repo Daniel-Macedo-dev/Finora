@@ -6,6 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test'
+import { API } from './env.ts'
 import { pagePost, pagePut, registerViaUi, uniqueIdentity } from './helpers.ts'
 
 /**
@@ -87,7 +88,7 @@ async function seedAvailable(page: Page): Promise<Scenario> {
   })
 
   const categories = async (type: 'INCOME' | 'EXPENSE') =>
-    (await (await page.request.get('http://localhost:8080/api/categories?type=' + type)).json()) as
+    (await (await page.request.get(`${API}/categories?type=` + type)).json()) as
       Array<{ id: number; name: string }>
   const salario = (await categories('INCOME')).find((c) => c.name === 'Salário')!.id
   const moradia = (await categories('EXPENSE')).find((c) => c.name === 'Moradia')!.id
@@ -178,7 +179,7 @@ async function seedUnavailable(page: Page): Promise<Scenario> {
  * the content fits or runs forty pixels past the edge.
  */
 async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Promise<void> {
-  const me = await (await page.request.get('http://localhost:8080/api/auth/me')).json()
+  const me = await (await page.request.get(`${API}/auth/me`)).json()
   expect(me.email, 'usuário autenticado do cenário').toBe(scenario.email)
 
   for (const viewport of VIEWPORTS) {
