@@ -286,17 +286,61 @@ docker rm finora-e2e-<id>
 ```
 
 A senha `finora_dev` é o default de desenvolvimento da API (`application.yml`);
-com outra senha, passe também `FINORA_DB_PASSWORD`. Sem `FINORA_PG_CONTAINER`,
-`legacy-conversions.spec.ts` (e o `visual-qa.spec.ts`) cai no container do
-`docker-compose.yml` e altera os dados dele.
+com outra senha, passe também `FINORA_DB_PASSWORD`.
 
-A suíte roda contra o **preview de produção** em `:4173`, não contra o dev server
-em `:5173`. A API precisa aceitar essa origem (`FINORA_CORS_ALLOWED_ORIGINS`
-acima), ou toda requisição não-GET do navegador volta `403 Invalid CORS request`
-e os cenários falham no cadastro.
+Variáveis lidas pela suíte (`apps/web/e2e/env.ts` e `apps/web/e2e/pg.ts`):
 
-O CI já faz isso (`.github/workflows/ci.yml`); localmente é fácil subir a API com
-o default de desenvolvimento e interpretar a falha como defeito do produto.
+| Variável | Padrão | Efeito |
+| --- | --- | --- |
+| `FINORA_API_URL` | `http://localhost:8080` | origem da API usada pelos specs e pelo proxy do preview |
+| `FINORA_WEB_PORT` | `4173` | porta do preview de produção (`--strictPort`: porta ocupada falha, não muda de porta) |
+| `FINORA_PG_CONTAINER` | nenhum | container PostgreSQL em que `legacy-conversions.spec.ts` e `visual-qa.spec.ts` forjam linhas via `docker exec` |
+
+`FINORA_PG_CONTAINER` é **obrigatória localmente**: sem ela esses dois specs
+falham com um erro, em vez de adivinhar um container. Só no CI (`CI` definida) a
+suíte descobre o container de serviço pela imagem. Para rodar contra outro banco,
+nomeie o container explicitamente.
+
+A suíte roda contra o **preview de produção** (por padrão em `:4173`), não contra
+o dev server em `:5173`. A API precisa aceitar essa origem
+(`FINORA_CORS_ALLOWED_ORIGINS`, com a mesma porta do preview), ou toda requisição
+não-GET do navegador volta `403 Invalid CORS request` e os cenários falham no
+cadastro. O CI já faz isso (`.github/workflows/ci.yml`); localmente é fácil subir
+a API com o default de desenvolvimento e interpretar a falha como defeito do
+produto.
+
+### Segunda execução em paralelo
+
+Cada execução precisa do seu próprio banco, da sua API, do seu preview e do seu
+**próprio checkout** (por exemplo, um `git worktree add` separado): duas execuções
+no mesmo checkout compartilham `apps/web/dist`, `apps/web/test-results` e
+`apps/api/target`, e o build ou a limpeza de uma derruba a outra de forma
+intermitente. Use também portas e nomes distintos (exemplo: segunda execução com
+banco em `55440`, API em `:8081` e preview em `:4174`):
+
+```bash
+# 1. Banco descartável próprio
+docker run -d --name finora-e2e-<id2> -p 55440:5432 \
+  -e POSTGRES_DB=finora -e POSTGRES_USER=finora -e POSTGRES_PASSWORD=finora_dev \
+  postgres:16.6-alpine
+
+# 2. API própria (em apps/api): porta, banco e origem do preview desta execução
+FINORA_API_PORT=8081 \
+FINORA_DB_URL=jdbc:postgresql://localhost:55440/finora \
+FINORA_CORS_ALLOWED_ORIGINS=http://localhost:4174 ./mvnw.cmd spring-boot:run
+
+# 3. Suíte (em apps/web) apontando para a API, a porta e o container desta execução
+FINORA_API_URL=http://localhost:8081 \
+FINORA_WEB_PORT=4174 \
+FINORA_PG_CONTAINER=finora-e2e-<id2> npm run e2e
+
+# 4. Ao terminar, remover o banco
+docker stop finora-e2e-<id2>
+docker rm finora-e2e-<id2>
+```
+
+Risco residual: uma API iniciada sem `FINORA_DB_URL` usa o banco de
+desenvolvimento por padrão; confira sempre a variável antes de subir a API.
 
 Isolamento por identidade: cada cenário **registra um usuário único** (e-mail
 determinístico) via UI, então enxerga apenas os próprios dados — não há mais limpeza
