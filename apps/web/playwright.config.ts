@@ -1,7 +1,8 @@
 import { defineConfig } from '@playwright/test'
+import { WEB_ORIGIN, WEB_PORT } from './e2e/env.ts'
 
 /**
- * E2E suite. Expects the API (localhost:8080, with PostgreSQL) to be running;
+ * E2E suite. Expects the API (FINORA_API_URL, default localhost:8080, with PostgreSQL) to be running;
  * the production preview is built and started automatically so manifest and
  * Service Worker behavior are exercised exactly as shipped.
  */
@@ -12,13 +13,13 @@ export default defineConfig({
   timeout: 30_000,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:4173',
+    baseURL: WEB_ORIGIN,
     locale: 'pt-BR',
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'npm run build && npm run preview -- --host 127.0.0.1',
-    url: 'http://localhost:4173',
+    command: `npm run build && npm run preview -- --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
+    url: WEB_ORIGIN,
     reuseExistingServer: true,
     timeout: 60_000,
   },

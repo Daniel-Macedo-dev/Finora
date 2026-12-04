@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { registerViaUi } from './helpers.ts'
 
 async function addWishlistItem(page: Page, name: string) {
@@ -10,8 +11,6 @@ async function addWishlistItem(page: Page, name: string) {
   await expect(dialog).toBeHidden()
   await page.getByRole('link', { name }).click()
 }
-
-const API = 'http://localhost:8080/api'
 
 async function seedCash(page: Page, amount: number) {
   const token = await page.evaluate(() => {

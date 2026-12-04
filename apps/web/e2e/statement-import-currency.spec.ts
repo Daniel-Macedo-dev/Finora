@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { apiSession, categoryId, pageGet, pagePost, registerViaUi } from './helpers.ts'
 
 /**
@@ -486,9 +487,9 @@ test('another owner account is unreachable and never leaks its currency', async 
   request,
 }) => {
   const stranger = await apiSession(request)
-  const csrf = await request.get('http://localhost:8080/api/auth/csrf')
+  const csrf = await request.get(`${API}/auth/csrf`)
   expect(csrf.status()).toBe(204)
-  const strangerAccount = await request.post('http://localhost:8080/api/accounts', {
+  const strangerAccount = await request.post(`${API}/accounts`, {
     headers: { 'X-XSRF-TOKEN': stranger.token },
     data: { name: 'Conta secreta', type: 'CHECKING', openingBalance: 500, currency: 'EUR' },
   })
@@ -507,7 +508,7 @@ test('another owner account is unreachable and never leaks its currency', async 
     'extrato.ofx',
   )
   const probe = await page.evaluate(
-    async ([accountId]) => {
+    async ([accountId, importsUrl]) => {
       const token = document.cookie
         .split('; ')
         .find((entry) => entry.startsWith('XSRF-TOKEN='))
@@ -522,7 +523,7 @@ test('another owner account is unreachable and never leaks its currency', async 
         'extrato.ofx',
       )
       body.append('accountId', String(accountId))
-      const response = await fetch('http://localhost:8080/api/statement-imports', {
+      const response = await fetch(importsUrl, {
         method: 'POST',
         credentials: 'include',
         headers: { 'X-XSRF-TOKEN': decodeURIComponent(token ?? '') },
@@ -530,7 +531,7 @@ test('another owner account is unreachable and never leaks its currency', async 
       })
       return { status: response.status, text: await response.text() }
     },
-    [strangerAccountId],
+    [strangerAccountId, `${API}/statement-imports`] as const,
   )
 
   expect(probe.status).toBe(404)

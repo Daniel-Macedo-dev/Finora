@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { apiSession, loginViaUi, logoutViaUi, pageGet, pagePost, pagePut, registerViaUi } from './helpers.ts'
 
 async function seedOverdue(page: Page, title = 'Internet do escritório') {
@@ -165,7 +166,7 @@ test('browser permission is requested only from the explicit button', async ({ p
 test('cross-user history is isolated', async ({ page, request }) => {
   const { notification } = await registerAndSeed(page)
   const other = await apiSession(request)
-  const foreign = await request.post(`http://localhost:8080/api/notifications/${notification.id}/read`, {
+  const foreign = await request.post(`${API}/notifications/${notification.id}/read`, {
     headers: { 'X-XSRF-TOKEN': other.token },
   })
   expect(foreign.status()).toBe(404)

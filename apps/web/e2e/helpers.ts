@@ -1,6 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
-
-const API = 'http://localhost:8080/api'
+import { API } from './env.ts'
 
 let userCounter = 0
 

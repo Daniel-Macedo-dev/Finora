@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { apiSession, pageGet, pagePost, pagePut, registerViaUi } from './helpers.ts'
 
 /**
@@ -352,7 +353,7 @@ test('a foreign owner cannot read a currency through another owner s notificatio
   const id = (await inbox(page))[0].id
 
   const other = await apiSession(request)
-  const foreign = await request.post(`http://localhost:8080/api/notifications/${id}/read`, {
+  const foreign = await request.post(`${API}/notifications/${id}/read`, {
     headers: { 'X-XSRF-TOKEN': other.token },
   })
   expect(foreign.status()).toBe(404)

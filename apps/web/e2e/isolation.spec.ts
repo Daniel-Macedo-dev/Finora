@@ -1,7 +1,6 @@
 import { expect, request as playwrightRequest, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { apiSession, registerViaUi } from './helpers.ts'
-
-const API = 'http://localhost:8080/api'
 
 async function addIncome(page: Page, amount: string, description: string) {
   await page.goto('/transactions')

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { apiSession, pageGet, pagePost, registerViaUi } from './helpers.ts'
 
 /**
@@ -293,7 +294,7 @@ test.describe('Cenário — Recorrentes no cartão', () => {
     // Resolve the cause (raise the limit), then retry succeeds.
     const csrf = await page.context().cookies()
     const token = csrf.find((cookie) => cookie.name === 'XSRF-TOKEN')!.value
-    await page.request.put(`http://localhost:8080/api/credit-cards/${card.id}`, {
+    await page.request.put(`${API}/credit-cards/${card.id}`, {
       headers: { 'X-XSRF-TOKEN': decodeURIComponent(token) },
       data: {
         name: 'Cartão Recorrente',
@@ -323,7 +324,7 @@ test.describe('Cenário — Isolamento entre usuários', () => {
     const commitmentId = commitments[0].id
 
     const intruder = await apiSession(request)
-    const base = 'http://localhost:8080/api'
+    const base = API
     const headers = { 'X-XSRF-TOKEN': intruder.token }
     const from = isoFromToday(-30)
     const to = isoFromToday(30)
