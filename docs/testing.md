@@ -263,17 +263,37 @@ queries, nomes acessíveis.
 
 ## E2E (`apps/web/e2e`)
 
+A suíte grava dados (registra usuários e altera transações via `docker exec`),
+então roda contra um Postgres **descartável**, nunca contra o banco de
+desenvolvimento do `docker-compose.yml`:
+
 ```bash
-npm run e2e   # requer a API em :8080 (docker compose up -d + mvnw spring-boot:run)
+# 1. Banco descartável numa porta livre
+docker run -d --name finora-e2e-<id> -p <porta livre>:5432 \
+  -e POSTGRES_DB=finora -e POSTGRES_USER=finora -e POSTGRES_PASSWORD=finora_dev \
+  postgres:16.6-alpine
+
+# 2. API (em apps/api) apontando para esse banco e aceitando a origem do preview
+FINORA_DB_URL=jdbc:postgresql://localhost:<porta>/finora \
+FINORA_CORS_ALLOWED_ORIGINS=http://localhost:4173 ./mvnw.cmd spring-boot:run
+
+# 3. Suíte (em apps/web), com a API em :8080
+FINORA_PG_CONTAINER=finora-e2e-<id> npm run e2e
+
+# 4. Ao terminar, remover o banco
+docker stop finora-e2e-<id>
+docker rm finora-e2e-<id>
 ```
+
+A senha `finora_dev` é o default de desenvolvimento da API (`application.yml`);
+com outra senha, passe também `FINORA_DB_PASSWORD`. Sem `FINORA_PG_CONTAINER`,
+`legacy-conversions.spec.ts` (e o `visual-qa.spec.ts`) cai no container do
+`docker-compose.yml` e altera os dados dele.
 
 A suíte roda contra o **preview de produção** em `:4173`, não contra o dev server
-em `:5173`. A API precisa aceitar essa origem, ou toda requisição não-GET do
-navegador volta `403 Invalid CORS request` e os cenários falham no cadastro:
-
-```bash
-FINORA_CORS_ALLOWED_ORIGINS=http://localhost:4173 ./mvnw.cmd spring-boot:run
-```
+em `:5173`. A API precisa aceitar essa origem (`FINORA_CORS_ALLOWED_ORIGINS`
+acima), ou toda requisição não-GET do navegador volta `403 Invalid CORS request`
+e os cenários falham no cadastro.
 
 O CI já faz isso (`.github/workflows/ci.yml`); localmente é fácil subir a API com
 o default de desenvolvimento e interpretar a falha como defeito do produto.
