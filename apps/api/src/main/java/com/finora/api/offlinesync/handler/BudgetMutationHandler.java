@@ -59,6 +59,12 @@ public class BudgetMutationHandler implements MutationHandler {
                 MoneyRules.normalize(request.limitAmount()));
     }
 
+    /** A budget limit is always denominated in the base currency. */
+    @Override
+    public boolean baseSensitive(SyncOperation operation, Object canonicalPayload) {
+        return operation == SyncOperation.CREATE || operation == SyncOperation.UPDATE;
+    }
+
     @Override
     public AppliedMutation apply(MutationCommand command) {
         return switch (command.operation()) {

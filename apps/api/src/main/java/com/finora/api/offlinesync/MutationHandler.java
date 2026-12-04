@@ -35,6 +35,20 @@ public interface MutationHandler {
     Object canonicalize(SyncOperation operation, JsonNode payload);
 
     /**
+     * Whether this mutation's outcome depends on the user's base currency: the
+     * server would denominate the written row in the base because the payload
+     * names neither a currency nor an account that carries one. Such a mutation
+     * is only safe to replay under the base the client saw when queuing it.
+     *
+     * <p>Pure, like {@link #canonicalize}: decided from the operation and the
+     * canonical payload alone. Defaults to {@code false}; only handlers whose
+     * writes can fall back to the base override it.
+     */
+    default boolean baseSensitive(SyncOperation operation, Object canonicalPayload) {
+        return false;
+    }
+
+    /**
      * Performs the mutation inside the caller's transaction.
      *
      * @throws SyncConflictException      when server state moved on

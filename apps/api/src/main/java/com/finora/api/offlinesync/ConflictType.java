@@ -31,5 +31,13 @@ public enum ConflictType {
     IDEMPOTENCY_KEY_REUSED,
 
     /** A referenced parent resource changed in a way the mutation cannot absorb. */
-    DEPENDENCY_CHANGED
+    DEPENDENCY_CHANGED,
+
+    /**
+     * The account's base currency changed after the mutation was queued, and the
+     * mutation would be denominated in the base. Replaying it would store an
+     * amount typed under one currency as if it were another, so it is refused
+     * until the user re-enters it under the current base.
+     */
+    BASE_CURRENCY_CHANGED
 }

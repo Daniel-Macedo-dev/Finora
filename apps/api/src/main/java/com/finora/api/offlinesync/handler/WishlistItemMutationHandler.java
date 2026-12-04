@@ -64,6 +64,14 @@ public class WishlistItemMutationHandler implements MutationHandler {
                 request.status());
     }
 
+    /** A new item without an explicit currency is denominated in the base. */
+    @Override
+    public boolean baseSensitive(SyncOperation operation, Object canonicalPayload) {
+        return operation == SyncOperation.CREATE
+                && canonicalPayload instanceof WishlistItemRequest request
+                && request.currency() == null;
+    }
+
     @Override
     public AppliedMutation apply(MutationCommand command) {
         return switch (command.operation()) {

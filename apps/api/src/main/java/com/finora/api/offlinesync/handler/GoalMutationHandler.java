@@ -60,6 +60,14 @@ public class GoalMutationHandler implements MutationHandler {
                 request.archived());
     }
 
+    /** A new goal without an explicit currency is denominated in the base. */
+    @Override
+    public boolean baseSensitive(SyncOperation operation, Object canonicalPayload) {
+        return operation == SyncOperation.CREATE
+                && canonicalPayload instanceof GoalRequest request
+                && request.currency() == null;
+    }
+
     @Override
     public AppliedMutation apply(MutationCommand command) {
         return switch (command.operation()) {

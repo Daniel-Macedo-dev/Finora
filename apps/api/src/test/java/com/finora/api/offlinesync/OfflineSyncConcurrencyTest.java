@@ -157,6 +157,87 @@ class OfflineSyncConcurrencyTest extends OfflineSyncTestSupport {
         assertThat(child.get("status").stringValue()).isEqualTo("APPLIED");
     }
 
+    @Test
+    void aBaseSensitiveReplayRacingABaseSwitchNeverAppliesUnderABaseTheClientDidNotSee()
+            throws Exception {
+        // The race has two legal endings, and the point is that nothing else is
+        // reachable: either the replay commits first (and the switch is then
+        // refused because the ledger is no longer empty), or the switch commits
+        // first (and the replay, queued under BRL, is refused). Repeated on
+        // fresh users so both orderings get a chance to occur.
+        for (int round = 0; round < 6; round++) {
+            TestUser racer = registerUser();
+            Long category = categoryId(racer, "Alimentação", CategoryType.EXPENSE);
+            String envelope = create(UUID.randomUUID(), "BUDGET", UUID.randomUUID(), """
+                    {"month":"2026-07","categoryId":%d,"limitAmount":800.00}
+                    """.formatted(category));
+
+            List<Object> outcomes = race(
+                    () -> replayAs(racer, envelope),
+                    () -> switchBaseAs(racer, "USD"));
+
+            JsonNode replay = (JsonNode) outcomes.get(0);
+            int switchStatus = (Integer) outcomes.get(1);
+            String base = settingsBaseOf(racer);
+            int budgets = budgetsOf(racer);
+
+            String status = replay.get("status").stringValue();
+            if (status.equals("APPLIED")) {
+                assertThat(base).as("round %d: applied under BRL, so the base stayed", round)
+                        .isEqualTo("BRL");
+                assertThat(switchStatus).as("round %d: the switch must have been refused", round)
+                        .isNotEqualTo(200);
+                assertThat(budgets).isEqualTo(1);
+            } else {
+                assertThat(status).as("round %d", round).isEqualTo("CONFLICT");
+                assertThat(replay.get("conflict").get("conflictType").stringValue())
+                        .isEqualTo("BASE_CURRENCY_CHANGED");
+                assertThat(base).as("round %d: refused because the base moved", round)
+                        .isEqualTo("USD");
+                assertThat(switchStatus).isEqualTo(200);
+                assertThat(budgets).as("round %d: nothing written", round).isZero();
+            }
+        }
+    }
+
+    private JsonNode replayAs(TestUser owner, String envelope) throws Exception {
+        String body = mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                .post(SYNC_PATH)
+                                .cookie(owner.session()).with(csrf())
+                                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                                .content("{\"mutations\":[%s]}".formatted(envelope)))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(body).get("results").get(0);
+    }
+
+    private int switchBaseAs(TestUser owner, String currency) throws Exception {
+        return mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                .put("/api/settings")
+                                .cookie(owner.session()).with(csrf())
+                                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"baseCurrency":"%s","minimumCashBuffer":0,
+                                         "maxInstallmentCommitmentRatio":0.3,
+                                         "monthlyOpportunityRate":0,"budgetWarningThreshold":0.8}
+                                        """.formatted(currency)))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private String settingsBaseOf(TestUser owner) throws Exception {
+        String body = mockMvc.perform(get("/api/settings").cookie(owner.session()))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(body).get("baseCurrency").stringValue();
+    }
+
+    private int budgetsOf(TestUser owner) throws Exception {
+        String body = mockMvc.perform(get("/api/budgets").cookie(owner.session())
+                        .param("month", "2026-07"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(body).get("budgets").size();
+    }
+
     /** Posts one envelope and returns its single result. */
     private JsonNode syncOnce(String envelope) throws Exception {
         return syncBatch(envelope).get(0);

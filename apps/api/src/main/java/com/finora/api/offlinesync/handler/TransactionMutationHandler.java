@@ -78,6 +78,19 @@ public class TransactionMutationHandler implements MutationHandler {
                 request.notes() != null && !request.notes().isBlank() ? request.notes().trim() : null);
     }
 
+    /**
+     * A new transaction falls back to the base currency only when it names
+     * neither an account (which carries its own currency) nor a currency.
+     */
+    @Override
+    public boolean baseSensitive(SyncOperation operation, Object canonicalPayload) {
+        if (operation != SyncOperation.CREATE
+                || !(canonicalPayload instanceof TransactionRequest request)) {
+            return false;
+        }
+        return request.accountId() == null && request.currency() == null;
+    }
+
     @Override
     public AppliedMutation apply(MutationCommand command) {
         return switch (command.operation()) {
