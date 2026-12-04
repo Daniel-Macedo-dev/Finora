@@ -37,6 +37,66 @@
   margin-top: var(--space-4);
 }
 
+.base-currency {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 480px;
+}
+
+/* aria-disabled keeps the control in the tab order so its reason can be read;
+   the look has to say "unavailable" without dropping text contrast. */
+.base-currency-select[aria-disabled='true'] {
+  background: var(--bg-subtle);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.base-currency-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.base-currency-reason-icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--ink-muted);
+}
+
+.base-currency-reason a {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.base-currency-confirm {
+  display: grid;
+  gap: var(--space-3);
+  background: var(--warning-soft);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+}
+
+.base-currency-confirm-title {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.base-currency-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .offline-status-list { display: grid; gap: var(--space-2); margin: 0; }
 .offline-status-list div { display: flex; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); }
 .offline-status-list dt { color: var(--ink-secondary); }
