@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Plus, Heart } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
@@ -11,6 +12,7 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { useCreateWishlistItem, useWishlist } from './api'
+import { settingsBaseCurrency } from './offlineDetail'
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -40,6 +42,10 @@ export default function WishlistPage() {
   const wishlist = useWishlist()
   const createMutation = useCreateWishlistItem()
   const vault = useOptionalVault()
+  const queryClient = useQueryClient()
+  // A queued item has no currency of its own yet; the server will give it the
+  // base currency, which is what the cached settings say.
+  const queuedCurrency = settingsBaseCurrency(queryClient.getQueryData(['settings']))
 
   function handleCreate(request: WishlistItemRequest) {
     createMutation.mutate(request, { onSuccess: () => setFormOpen(false) })
@@ -76,6 +82,7 @@ export default function WishlistPage() {
         name: String(payload.name ?? entry.label),
         notes: payload.notes ?? null,
         category: null,
+        currency: queuedCurrency,
         referencePrice: payload.referencePrice ?? null,
         targetPrice: payload.targetPrice ?? null,
         priority: payload.priority ?? 'MEDIUM',
@@ -157,7 +164,7 @@ export default function WishlistPage() {
                   <dt>Melhor opção atual</dt>
                   <dd>
                     {item.bestNominalCost !== null ? (
-                      <Money value={item.bestNominalCost} />
+                      <Money value={item.bestNominalCost} currency={item.currency} />
                     ) : (
                       <span className="stat-footnote">
                         {item.optionCount === 0 ? 'Sem opções ainda' : '—'}
@@ -166,16 +173,16 @@ export default function WishlistPage() {
                   </dd>
                 </div>
                 {item.latestObservedPrice !== null && (
-                  <div><dt>Último preço observado</dt><dd><Money value={item.latestObservedPrice} /></dd></div>
+                  <div><dt>Último preço observado</dt><dd><Money value={item.latestObservedPrice} currency={item.currency} /></dd></div>
                 )}
                 {item.historicalMinimum !== null && (
-                  <div><dt>Menor preço registrado</dt><dd><Money value={item.historicalMinimum} /></dd></div>
+                  <div><dt>Menor preço registrado</dt><dd><Money value={item.historicalMinimum} currency={item.currency} /></dd></div>
                 )}
                 {item.targetPrice !== null && (
                   <div>
                     <dt>Preço alvo</dt>
                     <dd>
-                      <Money value={item.targetPrice} />
+                      <Money value={item.targetPrice} currency={item.currency} />
                     </dd>
                   </div>
                 )}

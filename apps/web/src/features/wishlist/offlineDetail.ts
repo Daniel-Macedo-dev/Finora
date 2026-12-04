@@ -1,3 +1,4 @@
+import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { OutboxEntry, ResourceMapping } from '../../offline/outbox/types'
 import { localId, projectList, type Projected } from '../../offline/outbox/projection'
 import type {
@@ -79,14 +80,33 @@ function optionFrom(base: PurchaseOption | null, entry: OutboxEntry): PurchaseOp
 }
 
 /**
+ * The base currency out of the cached `GET /settings` response.
+ *
+ * A queued item is created without a currency (the server gives it the user's
+ * base currency when the queue drains), so until then its projection can only
+ * show what the item is going to become. When the settings were never cached,
+ * or hold something that is not a known currency, reais is the answer: the
+ * only place that fallback lives, and only for a projection that will be
+ * replaced by the server's own row.
+ */
+export function settingsBaseCurrency(settings: unknown): CurrencyCode {
+  const candidate =
+    typeof settings === 'object' && settings !== null
+      ? (settings as { baseCurrency?: unknown }).baseCurrency
+      : undefined
+  return isCurrencyCode(candidate) ? candidate : 'BRL'
+}
+
+/**
  * Builds the detail view of an item that exists only in the queue.
  *
- * Returns null once the creation has been applied and archived — by then the
- * real server id is what the caller should be using.
+ * The currency is a parameter so this stays pure: the caller reads it from the
+ * cached settings (see {@link settingsBaseCurrency}).
  */
 export function localItemDetail(
   entries: readonly OutboxEntry[],
   entry: OutboxEntry,
+  currency: CurrencyCode,
 ): WishlistItemDetail {
   const payload = entry.payload as Partial<WishlistItemRequest>
   const options = entries
@@ -106,6 +126,7 @@ export function localItemDetail(
     name: String(payload.name ?? entry.label),
     notes: payload.notes ?? null,
     category: null,
+    currency,
     referencePrice: payload.referencePrice ?? null,
     targetPrice: payload.targetPrice ?? null,
     priority: payload.priority ?? 'MEDIUM',

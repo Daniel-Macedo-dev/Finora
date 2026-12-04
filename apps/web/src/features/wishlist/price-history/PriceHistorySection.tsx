@@ -5,6 +5,7 @@ import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
 import { EmptyState, ErrorState, LoadingCards } from '../../../components/states'
 import { formatBRL, formatDate } from '../../../lib/format'
+import type { CurrencyCode } from '../../../lib/money'
 import { useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
   usePriceHistoryChart, usePriceHistorySummary, useUpdatePriceSnapshot } from '../api'
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
@@ -26,7 +27,13 @@ export interface OfflineParents {
   optionClientResourceIds?: Record<number, string>
 }
 
-interface Props { itemId: number; options: PurchaseOption[]; offline?: OfflineParents }
+interface Props {
+  itemId: number
+  options: PurchaseOption[]
+  offline?: OfflineParents
+  /** The item's currency; declared for the amounts this section will render. */
+  currency: CurrencyCode
+}
 
 export default function PriceHistorySection({ itemId, options, offline }: Props) {
   const [page, setPage] = useState(0)

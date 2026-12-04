@@ -23,6 +23,8 @@ export interface WishlistItemSummary {
   name: string
   notes: string | null
   category: WishlistCategoryRef | null
+  /** Currency every amount of this item (and of its options) is denominated in. */
+  currency: CurrencyCode
   referencePrice: number | null
   targetPrice: number | null
   priority: WishlistPriority
@@ -61,6 +63,8 @@ export interface WishlistItemDetail {
   name: string
   notes: string | null
   category: WishlistCategoryRef | null
+  /** Currency every amount of this item (and of its options) is denominated in. */
+  currency: CurrencyCode
   referencePrice: number | null
   targetPrice: number | null
   priority: WishlistPriority

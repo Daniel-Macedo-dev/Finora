@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
 import { formatBRL } from '../../../lib/format'
+import type { CurrencyCode } from '../../../lib/money'
 import { useCaptureOptionPrice } from '../api'
 import type { PurchaseOption } from '../types'
 import { createRequestId } from './requestId'
@@ -9,6 +10,8 @@ import { createRequestId } from './requestId'
 interface Props {
   itemId: number
   option: PurchaseOption | null
+  /** The item's currency; declared for the amounts this dialog will render. */
+  currency: CurrencyCode
   onClose: () => void
 }
 

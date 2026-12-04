@@ -7,6 +7,7 @@ import {
   localItemDetail,
   mappedServerId,
   projectOptions,
+  settingsBaseCurrency,
 } from './offlineDetail'
 
 function entry(overrides: Partial<OutboxEntry> = {}): OutboxEntry {
@@ -78,15 +79,19 @@ describe('offline wishlist item detail', () => {
   })
 
   it('builds a detail view out of the queued payload', () => {
-    const detail = localItemDetail([entry()], entry())
+    const detail = localItemDetail([entry()], entry(), 'BRL')
     expect(detail.name).toBe('Notebook')
     expect(detail.priority).toBe('HIGH')
     expect(detail.id).toBeLessThan(0)
     expect(detail.options).toHaveLength(0)
   })
 
+  it.each(['BRL', 'USD', 'JPY'] as const)('carries the currency it is given (%s)', (currency) => {
+    expect(localItemDetail([entry()], entry(), currency).currency).toBe(currency)
+  })
+
   it('attaches options queued against the item client id', () => {
-    const detail = localItemDetail([entry(), optionEntry], entry())
+    const detail = localItemDetail([entry(), optionEntry], entry(), 'BRL')
     expect(detail.options).toHaveLength(1)
     expect(detail.options[0].merchant).toBe('Loja A')
     // Base price plus shipping plus fees — the three numbers the user typed.
@@ -96,7 +101,26 @@ describe('offline wishlist item detail', () => {
 
   it('does not attach an option queued against a different item', () => {
     const foreign = { ...optionEntry, dependencies: ['item-2'] }
-    expect(localItemDetail([entry(), foreign], entry()).options).toHaveLength(0)
+    expect(localItemDetail([entry(), foreign], entry(), 'BRL').options).toHaveLength(0)
+  })
+})
+
+describe('the base currency a locally projected item is denominated in', () => {
+  it('reads the base currency out of the cached settings', () => {
+    expect(settingsBaseCurrency({ baseCurrency: 'USD', minimumCashBuffer: 500 })).toBe('USD')
+    expect(settingsBaseCurrency({ baseCurrency: 'JPY' })).toBe('JPY')
+  })
+
+  it('falls back to BRL when the settings are not cached yet', () => {
+    expect(settingsBaseCurrency(undefined)).toBe('BRL')
+    expect(settingsBaseCurrency(null)).toBe('BRL')
+  })
+
+  it('falls back to BRL when the cached value is not a known currency', () => {
+    expect(settingsBaseCurrency({})).toBe('BRL')
+    expect(settingsBaseCurrency({ baseCurrency: 'XXX' })).toBe('BRL')
+    expect(settingsBaseCurrency({ baseCurrency: 42 })).toBe('BRL')
+    expect(settingsBaseCurrency('USD')).toBe('BRL')
   })
 })
 

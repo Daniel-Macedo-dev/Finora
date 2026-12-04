@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Plus, Pencil, ShoppingCart, Tag, Trash2 } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
@@ -6,7 +7,8 @@ import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
-import { formatBRL, formatDate } from '../../lib/format'
+import { formatDate } from '../../lib/format'
+import { formatMoney } from '../../lib/money'
 import WishlistItemForm from './WishlistItemForm'
 import PurchaseOptionForm from './PurchaseOptionForm'
 import ExecutePurchaseForm from './ExecutePurchaseDialog'
@@ -23,6 +25,7 @@ import {
   localItemDetail,
   mappedServerId,
   projectOptions,
+  settingsBaseCurrency,
 } from './offlineDetail'
 import {
   useAddOption,
@@ -49,6 +52,7 @@ export default function WishlistItemPage() {
   const itemId = Number(params.id)
 
   const vault = useOptionalVault()
+  const queryClient = useQueryClient()
   const entries = vault?.entries ?? []
   /**
    * An item created offline has no server id, so the list gives it a negative
@@ -114,7 +118,15 @@ export default function WishlistItemPage() {
     return <ErrorState error={item.error} onRetry={() => item.refetch()} />
   }
 
-  const data = localEntry ? localItemDetail(entries, localEntry) : item.data
+  // A queued item has no currency of its own yet; the server will give it the
+  // base currency, which is what the cached settings say.
+  const data = localEntry
+    ? localItemDetail(
+        entries,
+        localEntry,
+        settingsBaseCurrency(queryClient.getQueryData(['settings'])),
+      )
+    : item.data
   if (!data) {
     return (
       <EmptyState
@@ -233,13 +245,13 @@ export default function WishlistItemPage() {
         {data.referencePrice !== null && (
           <div>
             <span className="stat-footnote">Preço de referência</span>
-            <p>{formatBRL(data.referencePrice)}</p>
+            <p>{formatMoney(data.referencePrice, data.currency)}</p>
           </div>
         )}
         {data.targetPrice !== null && (
           <div>
             <span className="stat-footnote">Preço alvo</span>
-            <p>{formatBRL(data.targetPrice)}</p>
+            <p>{formatMoney(data.targetPrice, data.currency)}</p>
           </div>
         )}
         {data.desiredDate && (
@@ -289,17 +301,17 @@ export default function WishlistItemPage() {
                   </span>
                   <span className="stat-footnote">
                     {option.kind === 'CASH'
-                      ? `À vista · ${formatBRL(option.basePrice)}`
-                      : `${option.installmentCount}× de ${formatBRL(option.installmentAmount)} · total ${formatBRL(option.basePrice)}`}
-                    {option.shipping > 0 && ` · frete ${formatBRL(option.shipping)}`}
-                    {option.fees > 0 && ` · taxas ${formatBRL(option.fees)}`}
+                      ? `À vista · ${formatMoney(option.basePrice, data.currency)}`
+                      : `${option.installmentCount}× de ${formatMoney(option.installmentAmount, data.currency)} · total ${formatMoney(option.basePrice, data.currency)}`}
+                    {option.shipping > 0 && ` · frete ${formatMoney(option.shipping, data.currency)}`}
+                    {option.fees > 0 && ` · taxas ${formatMoney(option.fees, data.currency)}`}
                     {option.creditCardName && ` · cartão ${option.creditCardName}`}
                   </span>
                   {option.notes && <span className="option-notes">{option.notes}</span>}
                 </div>
                 <div className="option-cost">
                   <span className="stat-footnote">Custo total</span>
-                  <Money value={option.nominalCost} />
+                  <Money value={option.nominalCost} currency={data.currency} />
                 </div>
                 <div className="option-actions">
                   {/* Capturing copies whatever the option holds right now,
@@ -372,12 +384,14 @@ export default function WishlistItemPage() {
           offline={offlineParents}
           entries={entries}
           itemClientResourceId={localEntry.clientResourceId}
+          currency={data.currency}
         />
       ) : (
         <PriceHistorySection
           itemId={itemId}
           options={optionRows.map((row) => row.item)}
           offline={offlineParents}
+          currency={data.currency}
         />
       )}
 
@@ -458,6 +472,7 @@ export default function WishlistItemPage() {
           <ExecutePurchaseForm
             key={executingOption.id}
             option={executingOption}
+            currency={data.currency}
             busy={executePurchase.isPending}
             submitError={executePurchase.error}
             onSubmit={(request) =>
@@ -490,6 +505,7 @@ export default function WishlistItemPage() {
         key={capturingOption?.id ?? 'closed'}
         itemId={itemId}
         option={capturingOption}
+        currency={data.currency}
         onClose={() => setCapturingOption(null)}
       />
     </>

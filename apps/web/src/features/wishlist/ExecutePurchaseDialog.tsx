@@ -3,6 +3,7 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { formatBRL } from '../../lib/format'
+import type { CurrencyCode } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useCreditCards } from '../credit-cards/api'
 import { useAccounts } from '../shared/api'
@@ -10,6 +11,8 @@ import type { ExecutePurchaseRequest, PurchaseOption } from './types'
 
 interface ExecutePurchaseFormProps {
   option: PurchaseOption
+  /** The item's currency; declared for the pages that render amounts here. */
+  currency: CurrencyCode
   busy: boolean
   submitError: unknown
   onSubmit: (request: ExecutePurchaseRequest) => void

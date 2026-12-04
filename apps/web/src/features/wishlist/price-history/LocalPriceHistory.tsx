@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { EmptyState } from '../../../components/states'
 import { formatBRL, formatDate } from '../../../lib/format'
+import type { CurrencyCode } from '../../../lib/money'
 import PendingBadge from '../../offline-sync/PendingBadge'
 import type { OutboxEntry } from '../../../offline/outbox/types'
 import type { PurchaseOption } from '../types'
@@ -14,6 +15,8 @@ interface Props {
   offline: OfflineParents
   entries: readonly OutboxEntry[]
   itemClientResourceId: string
+  /** The item's currency; declared for the amounts this section will render. */
+  currency: CurrencyCode
 }
 
 interface QueuedObservation {
