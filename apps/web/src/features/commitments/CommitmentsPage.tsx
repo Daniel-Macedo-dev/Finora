@@ -199,6 +199,7 @@ export default function CommitmentsPage() {
                             ? commitment.amount
                             : -commitment.amount
                         }
+                        currency={commitment.currency}
                         signed
                       />
                       <span className="commitment-next">
