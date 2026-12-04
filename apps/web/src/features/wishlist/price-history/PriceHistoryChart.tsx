@@ -1,6 +1,6 @@
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatDate } from '../../../lib/format'
-import { formatMoney, type CurrencyCode } from '../../../lib/money'
+import { currencyFractionDigits, formatMoney, type CurrencyCode } from '../../../lib/money'
 import type { PriceChartResponse } from '../types'
 
 export default function PriceHistoryChart({ data, currency }: { data: PriceChartResponse; currency: CurrencyCode }) {
@@ -9,7 +9,7 @@ export default function PriceHistoryChart({ data, currency }: { data: PriceChart
     <div className="price-chart" role="img" aria-label="Linha da evolução dos preços observados">
       <ResponsiveContainer width="100%" height="100%"><LineChart data={data.points}>
         <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="observedOn" tickFormatter={formatDate} />
-        <YAxis tickFormatter={(value) => formatMoney(Number(value), currency)} width={92} />
+        <YAxis allowDecimals={currencyFractionDigits(currency) > 0} tickFormatter={(value) => formatMoney(Number(value), currency)} width={92} />
         <Tooltip formatter={(value) => formatMoney(Number(value), currency)} labelFormatter={(value) => formatDate(String(value))} />
         <Line type="monotone" dataKey="nominalCost" name="Menor preço" stroke="var(--brand)" strokeWidth={3} dot />
       </LineChart></ResponsiveContainer>

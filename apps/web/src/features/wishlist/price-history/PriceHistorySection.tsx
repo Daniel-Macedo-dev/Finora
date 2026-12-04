@@ -90,7 +90,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
         <th>Data</th><th>Loja</th><th>Pagamento</th><th>Total</th><th>Oferta</th><th>Ações</th>
       </tr></thead><tbody>{history.data.content.map((row) => <tr key={row.id}>
         <td>{formatDate(row.observedOn)}</td><td>{row.merchant}{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes">{row.notes}</small>}</td>
-        <td>{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount ?? 0, currency)}`}</td>
+        <td>{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
         <td>{formatMoney(row.nominalCost, currency)}</td><td>{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>
         <td><div className="price-row-actions"><button className="btn btn-ghost btn-icon" aria-label={`Editar observação de ${row.merchant}`} onClick={() => setEditing(row)}><Pencil size={15} aria-hidden="true" /></button>
           <button className="btn btn-ghost btn-icon" aria-label={`Excluir observação de ${row.merchant}`} onClick={() => setDeleting(row)}><Trash2 size={15} aria-hidden="true" /></button></div></td>

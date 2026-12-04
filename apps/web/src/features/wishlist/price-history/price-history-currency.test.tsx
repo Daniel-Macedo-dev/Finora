@@ -1,23 +1,28 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { CurrencyCode } from '../../../lib/money'
 import type { OutboxEntry } from '../../../offline/outbox/types'
-import type { PriceChartResponse, PriceHistorySummary } from '../types'
+import type {
+  PageResponse, PriceChartResponse, PriceHistorySummary, PriceSnapshot, PurchaseOption,
+} from '../types'
+import CaptureOptionPriceDialog from './CaptureOptionPriceDialog'
 import LocalPriceHistory from './LocalPriceHistory'
 import PriceHistoryChart from './PriceHistoryChart'
-import { PriceSummary } from './PriceHistorySection'
+import PriceHistorySection, { PriceSummary, SnapshotDialog } from './PriceHistorySection'
 
 /**
- * The price history inherits the item's currency. These tests hold every
- * amount it prints to that currency: no reais for a dollar item, and no
- * invented cents for a yen one.
+ * The price history inherits the item's currency. Every amount it prints is
+ * proven here in dollars and in yen, through the real components, so that going
+ * back to reais or dropping the currency on the way down fails a test: no 'R$'
+ * for a dollar or yen item, and no invented ',00' for yen.
  */
 
 const captured = vi.hoisted(() => ({
   yAxis: [] as Array<Record<string, unknown>>,
   tooltip: [] as Array<Record<string, unknown>>,
-  snapshotDialog: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock('recharts', () => ({
@@ -30,92 +35,267 @@ vi.mock('recharts', () => ({
   YAxis: (props: Record<string, unknown>) => { captured.yAxis.push(props); return null },
 }))
 
-// The dialog is not what is under test here: it only records the currency
-// LocalPriceHistory hands it.
-vi.mock('./PriceHistorySection', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./PriceHistorySection')>()),
-  SnapshotDialog: (props: Record<string, unknown>) => { captured.snapshotDialog.push(props); return null },
-}))
-
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   captured.yAxis.length = 0
   captured.tooltip.length = 0
-  captured.snapshotDialog.length = 0
 })
 
-const summary: PriceHistorySummary = {
-  observationCount: 3, seriesCount: 1, firstObservedOn: '2026-06-01', lastObservedOn: '2026-07-01',
-  bestCurrentOptionCost: 1700, latestObservedBestCost: 1500, previousComparableCost: 1600,
-  absoluteChange: -100, percentageChange: -6.25, historicalMinimum: 1450,
-  historicalMaximum: 1800, historicalAverage: 1583.33, targetPrice: 1450,
-  distanceToTarget: 50, distanceToTargetPercentage: 3.45, targetReached: false,
-  latestMerchant: 'Loja', latestPaymentKind: 'CASH', latestSeriesKey: 'MANUAL:loja:CASH',
-  daysSinceLatestObservation: 2,
+/** Intl separates symbol and number with a no-break space. */
+const plain = (text: string | null | undefined) => (text ?? '').replace(/\s/g, ' ')
+
+/** A date relative to today, never to a fixed calendar day. */
+function daysAgo(days: number) {
+  const date = new Date()
+  date.setDate(date.getDate() - days)
+  return date.toISOString().slice(0, 10)
 }
 
-describe('PriceSummary currency', () => {
-  it('shows every amount in dollars and never in reais', () => {
-    render(<PriceSummary data={summary} currency="USD" />)
-    expect(screen.getByText('US$ 1.500,00')).toBeInTheDocument()
-    expect(screen.getByText('US$ 1.450,00')).toBeInTheDocument()
-    expect(screen.getByText('US$ 1.583,33')).toBeInTheDocument()
-    expect(screen.getByText(/faltam US\$\s?50,00/)).toBeInTheDocument()
-    expect(document.body.textContent).not.toContain('R$')
+/** Everything a currency needs to be proven end to end. */
+interface Case {
+  currency: CurrencyCode
+  /** Stored amounts (the API sends plain numbers in the item's currency). */
+  cashTotal: number
+  installmentAmount: number
+  installmentTotal: number
+  latest: number
+  minimum: number
+  average: number
+  distance: number
+  /** The same amounts as the user must read them. */
+  shown: {
+    cashTotal: string
+    installment: string
+    installmentTotal: string
+    latest: string
+    minimum: string
+    average: string
+    distance: string
+    tick: string
+  }
+  zeroDecimal: boolean
+}
+
+const CASES: Case[] = [
+  {
+    currency: 'USD',
+    cashTotal: 1250, installmentAmount: 125, installmentTotal: 1300,
+    latest: 1190, minimum: 1100, average: 1245.5, distance: 90,
+    shown: {
+      cashTotal: 'US$ 1.250,00', installment: '10× US$ 125,00', installmentTotal: 'US$ 1.300,00',
+      latest: 'US$ 1.190,00', minimum: 'US$ 1.100,00', average: 'US$ 1.245,50',
+      distance: 'faltam US$ 90,00', tick: 'US$ 1.190,00',
+    },
+    zeroDecimal: false,
+  },
+  {
+    currency: 'JPY',
+    cashTotal: 125000, installmentAmount: 12500, installmentTotal: 130000,
+    latest: 119000, minimum: 110000, average: 124550, distance: 9000,
+    shown: {
+      cashTotal: 'JP¥ 125.000', installment: '10× JP¥ 12.500', installmentTotal: 'JP¥ 130.000',
+      latest: 'JP¥ 119.000', minimum: 'JP¥ 110.000', average: 'JP¥ 124.550',
+      distance: 'faltam JP¥ 9.000', tick: 'JP¥ 119.000',
+    },
+    zeroDecimal: true,
+  },
+]
+
+function summaryFor(c: Case): PriceHistorySummary {
+  return {
+    observationCount: 3, seriesCount: 1, firstObservedOn: daysAgo(30), lastObservedOn: daysAgo(2),
+    bestCurrentOptionCost: c.cashTotal, latestObservedBestCost: c.latest, previousComparableCost: c.latest + 10,
+    absoluteChange: -10, percentageChange: -6.25, historicalMinimum: c.minimum,
+    historicalMaximum: c.installmentTotal, historicalAverage: c.average, targetPrice: c.latest - c.distance,
+    distanceToTarget: c.distance, distanceToTargetPercentage: 3.45, targetReached: false,
+    latestMerchant: 'Loja A', latestPaymentKind: 'CASH', latestSeriesKey: 'MANUAL:loja a:CASH',
+    daysSinceLatestObservation: 2,
+  }
+}
+
+function snapshot(overrides: Partial<PriceSnapshot>): PriceSnapshot {
+  return {
+    id: 1, purchaseOptionId: null, linkedOptionAvailable: false, seriesKey: 'MANUAL:loja a:CASH',
+    merchant: 'Loja A', paymentKind: 'CASH', basePrice: 0, shipping: 0, fees: 0, nominalCost: 0,
+    installmentCount: null, installmentAmount: null, observedOn: daysAgo(2), offerUrl: null,
+    notes: null, version: 1, ...overrides,
+  }
+}
+
+function snapshotsFor(c: Case): PriceSnapshot[] {
+  return [
+    snapshot({ id: 1, merchant: 'Loja A', paymentKind: 'CASH', nominalCost: c.cashTotal }),
+    snapshot({
+      id: 2, merchant: 'Loja B', paymentKind: 'INSTALLMENT', seriesKey: 'MANUAL:loja b:INSTALLMENT',
+      installmentCount: 10, installmentAmount: c.installmentAmount, nominalCost: c.installmentTotal,
+    }),
+  ]
+}
+
+function chartFor(c: Case): PriceChartResponse {
+  return {
+    from: daysAgo(30), to: daysAgo(1),
+    points: [
+      { observedOn: daysAgo(10), nominalCost: c.minimum, observationCount: 1, snapshotId: 1 },
+      { observedOn: daysAgo(2), nominalCost: c.latest, observationCount: 1, snapshotId: 2 },
+    ],
+  }
+}
+
+function option(overrides: Partial<PurchaseOption>): PurchaseOption {
+  return {
+    id: 11, merchant: 'Loja A', kind: 'CASH', basePrice: 0, shipping: 0, fees: 0, nominalCost: 0,
+    installmentCount: null, installmentAmount: null, creditCardId: null, creditCardName: null,
+    notes: null, version: 1, ...overrides,
+  }
+}
+
+function withClient(ui: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+}
+
+/** Stubs the three read endpoints the section talks to. */
+function stubHistoryApi(c: Case, rows: PriceSnapshot[] = snapshotsFor(c)) {
+  const page: PageResponse<PriceSnapshot> = {
+    content: rows, page: 0, size: 20, totalElements: rows.length, totalPages: 1,
+  }
+  const json = (body: unknown) => new Response(JSON.stringify(body), {
+    status: 200, headers: { 'Content-Type': 'application/json' },
+  })
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/price-history-summary')) return json(summaryFor(c))
+    if (url.includes('/price-history-series')) return json(chartFor(c))
+    if (url.includes('/price-snapshots')) return json(page)
+    return new Response(JSON.stringify({ title: 'Não encontrado' }), { status: 404 })
+  }))
+}
+
+function expectNoForeignMoney(c: Case) {
+  expect(document.body.textContent).not.toContain('R$')
+  if (c.zeroDecimal) expect(document.body.textContent).not.toContain(',00')
+}
+
+function optionLabels(select: HTMLElement) {
+  return within(select).getAllByRole('option').map((o) => plain(o.textContent))
+}
+
+describe.each(CASES)('PriceHistorySection ($currency item)', (c) => {
+  async function renderSection() {
+    stubHistoryApi(c)
+    render(withClient(<PriceHistorySection itemId={7} options={[]} currency={c.currency} />))
+    await screen.findByRole('row', { name: /Loja A/ })
+  }
+
+  it('shows the cash row and the installment row in the item currency', async () => {
+    await renderSection()
+    const cash = within(screen.getByRole('row', { name: /Loja A/ })).getAllByRole('cell')
+    expect(plain(cash[2].textContent)).toBe('À vista')
+    expect(plain(cash[3].textContent)).toBe(c.shown.cashTotal)
+
+    const installment = within(screen.getByRole('row', { name: /Loja B/ })).getAllByRole('cell')
+    expect(plain(installment[2].textContent)).toBe(c.shown.installment)
+    expect(plain(installment[3].textContent)).toBe(c.shown.installmentTotal)
+    expectNoForeignMoney(c)
   })
 
-  it('shows yen without invented cents', () => {
-    render(<PriceSummary data={{ ...summary, latestObservedBestCost: 150000, historicalMinimum: 145000,
-      historicalAverage: 158333, distanceToTarget: 5000 }} currency="JPY" />)
-    expect(screen.getByText('JP¥ 150.000')).toBeInTheDocument()
-    expect(screen.getByText('JP¥ 145.000')).toBeInTheDocument()
-    expect(screen.getByText('JP¥ 158.333')).toBeInTheDocument()
-    expect(screen.getByText(/faltam JP¥\s?5\.000$/)).toBeInTheDocument()
-    expect(document.body.textContent).not.toContain('R$')
-    expect(document.body.textContent).not.toContain(',00')
+  it('hands the currency to the summary cards', async () => {
+    await renderSection()
+    expect(plain(screen.getByText('Último preço observado').nextElementSibling?.textContent)).toBe(c.shown.latest)
+    expect(plain(screen.getByText('Menor preço registrado').nextElementSibling?.textContent)).toBe(c.shown.minimum)
+    expect(plain(screen.getByText('Média histórica').nextElementSibling?.textContent)).toBe(c.shown.average)
+    expect(plain(screen.getByText(/Preço alvo ainda não atingido/).textContent)).toContain(c.shown.distance)
+    expectNoForeignMoney(c)
   })
 
+  it('hands the currency to the lazy chart formatters and axis', async () => {
+    await renderSection()
+    await screen.findByRole('img', { name: 'Linha da evolução dos preços observados' })
+    const axis = captured.yAxis.at(-1) as { tickFormatter: (v: unknown) => string; allowDecimals: boolean }
+    const tooltip = captured.tooltip.at(-1) as { formatter: (v: unknown) => string }
+    expect(plain(axis.tickFormatter(c.latest))).toBe(c.shown.tick)
+    expect(plain(tooltip.formatter(c.latest))).toBe(c.shown.tick)
+    expect(axis.allowDecimals).toBe(!c.zeroDecimal)
+  })
+})
+
+describe('PriceHistorySection rows without an installment amount', () => {
+  it('prints the placeholder instead of an invented zero', async () => {
+    const [jpy] = CASES.filter((c) => c.currency === 'JPY')
+    stubHistoryApi(jpy, [snapshot({
+      id: 3, merchant: 'Loja C', paymentKind: 'INSTALLMENT', installmentCount: 3,
+      installmentAmount: null, nominalCost: jpy.cashTotal,
+    })])
+    render(withClient(<PriceHistorySection itemId={7} options={[]} currency="JPY" />))
+    const cells = within(await screen.findByRole('row', { name: /Loja C/ })).getAllByRole('cell')
+    expect(plain(cells[2].textContent)).toBe('3× —')
+    expect(document.body.textContent).not.toContain('JP¥ 0')
+  })
+})
+
+describe.each(CASES)('PriceSummary ($currency)', (c) => {
+  it('shows every amount in the currency it was given', () => {
+    render(<PriceSummary data={summaryFor(c)} currency={c.currency} />)
+    expect(screen.getByText(c.shown.latest)).toBeInTheDocument()
+    expect(screen.getByText(c.shown.minimum)).toBeInTheDocument()
+    expect(screen.getByText(c.shown.average)).toBeInTheDocument()
+    expect(plain(screen.getByText(/Preço alvo ainda não atingido/).textContent)).toContain(c.shown.distance)
+    expectNoForeignMoney(c)
+  })
+})
+
+describe('PriceSummary placeholders', () => {
   it('keeps the empty placeholder when there is no observed price', () => {
-    render(<PriceSummary data={{ ...summary, latestObservedBestCost: null, historicalMinimum: null,
-      historicalAverage: null }} currency="JPY" />)
+    render(<PriceSummary data={{ ...summaryFor(CASES[1]), latestObservedBestCost: null,
+      historicalMinimum: null, historicalAverage: null }} currency="JPY" />)
     expect(screen.getAllByText('—')).toHaveLength(3)
   })
 })
 
-describe('PriceHistoryChart currency', () => {
-  const chart: PriceChartResponse = {
-    points: [
-      { observedOn: '2026-06-01', nominalCost: 1500 },
-      { observedOn: '2026-06-02', nominalCost: 1450 },
-    ],
-  } as PriceChartResponse
-
-  function formatters() {
-    const tick = captured.yAxis.at(-1)?.tickFormatter as (value: unknown) => string
-    const tip = captured.tooltip.at(-1)?.formatter as (value: unknown) => string
-    // Intl separates symbol and number with a no-break space.
-    const plain = (fn: (value: unknown) => string) => (value: unknown) => fn(value).replace(/\s/g, ' ')
-    return { tick: plain(tick), tip: plain(tip) }
-  }
-
-  it('formats the axis ticks and the tooltip in dollars', () => {
-    render(<PriceHistoryChart data={chart} currency="USD" />)
-    const { tick, tip } = formatters()
-    expect(tick(1500)).toBe('US$ 1.500,00')
-    expect(tip(1450)).toBe('US$ 1.450,00')
-  })
-
-  it('formats the axis ticks and the tooltip in yen without cents', () => {
-    render(<PriceHistoryChart data={chart} currency="JPY" />)
-    const { tick, tip } = formatters()
-    expect(tick(150000)).toBe('JP¥ 150.000')
-    expect(tip(145000)).toBe('JP¥ 145.000')
-    expect(tick(150000)).not.toContain(',00')
+describe.each(CASES)('PriceHistoryChart ($currency)', (c) => {
+  it('formats ticks and tooltip in the currency and only allows decimals when it has them', () => {
+    render(<PriceHistoryChart data={chartFor(c)} currency={c.currency} />)
+    const axis = captured.yAxis.at(-1) as { tickFormatter: (v: unknown) => string; allowDecimals: boolean }
+    const tooltip = captured.tooltip.at(-1) as { formatter: (v: unknown) => string }
+    expect(plain(axis.tickFormatter(c.latest))).toBe(c.shown.tick)
+    expect(plain(tooltip.formatter(c.minimum))).toBe(c.shown.minimum)
+    expect(axis.allowDecimals).toBe(!c.zeroDecimal)
   })
 })
 
-describe('LocalPriceHistory currency', () => {
+const OPTIONS_BY_CURRENCY: Record<string, PurchaseOption[]> = {
+  USD: [
+    option({ id: 11, merchant: 'Loja A', nominalCost: 1250 }),
+    option({ id: 12, merchant: 'Loja B', kind: 'INSTALLMENT', installmentCount: 10, installmentAmount: 125, nominalCost: 1300 }),
+  ],
+  JPY: [
+    option({ id: 11, merchant: 'Loja A', nominalCost: 125000 }),
+    option({ id: 12, merchant: 'Loja B', kind: 'INSTALLMENT', installmentCount: 10, installmentAmount: 12500, nominalCost: 130000 }),
+  ],
+}
+
+function expectedLabels(c: Case) {
+  return ['Sem associação', `Loja A · ${c.shown.cashTotal}`, `Loja B · ${c.shown.installmentTotal}`]
+}
+
+describe.each(CASES)('SnapshotDialog ($currency)', (c) => {
+  it('labels the associate-with-option choices in the item currency', () => {
+    render(withClient(<SnapshotDialog itemId={7} options={OPTIONS_BY_CURRENCY[c.currency]}
+      currency={c.currency} open initial={null} onClose={() => undefined} />))
+    const select = screen.getByLabelText('Associar a uma opção atual')
+    expect(optionLabels(select)).toEqual(expectedLabels(c))
+    expectNoForeignMoney(c)
+  })
+})
+
+describe.each(CASES)('LocalPriceHistory ($currency)', (c) => {
   const itemRef = 'item-1'
+  const base = c.currency === 'JPY' ? { basePrice: 100000, shipping: 20000, fees: 5000 }
+    : { basePrice: 1000, shipping: 200, fees: 50 }
   const entry: OutboxEntry = {
     clientMutationId: 'mutation-snapshot-1',
     resourceType: 'PRICE_SNAPSHOT',
@@ -123,12 +303,11 @@ describe('LocalPriceHistory currency', () => {
     target: { clientResourceId: 'snapshot-1' },
     clientResourceId: 'snapshot-1',
     baseVersion: null,
-    payload: { merchant: 'Loja A', observedOn: '2026-07-01', paymentKind: 'CASH',
-      basePrice: 1000, shipping: 200, fees: 50 },
+    payload: { merchant: 'Loja A', observedOn: daysAgo(1), paymentKind: 'CASH', ...base },
     dependencies: [itemRef],
     status: 'PENDING',
-    createdAt: '2026-07-01T00:00:00.000Z',
-    updatedAt: '2026-07-01T00:00:00.000Z',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
     attemptCount: 0,
     nextAttemptAt: null,
     lastError: null,
@@ -136,23 +315,43 @@ describe('LocalPriceHistory currency', () => {
     label: 'Loja A',
   }
 
-  function renderLocal(currency: 'USD' | 'JPY') {
-    return render(<LocalPriceHistory itemId={-1} options={[]} offline={{ itemClientResourceId: itemRef }}
-      entries={[entry]} itemClientResourceId={itemRef} currency={currency} />)
+  function renderLocal() {
+    render(withClient(<LocalPriceHistory itemId={-1} options={OPTIONS_BY_CURRENCY[c.currency]}
+      offline={{ itemClientResourceId: itemRef }} entries={[entry]} itemClientResourceId={itemRef}
+      currency={c.currency} />))
   }
 
-  it('shows the queued observation in dollars and hands the dialog the currency', () => {
-    renderLocal('USD')
-    expect(screen.getByText('US$ 1.250,00')).toBeInTheDocument()
-    expect(document.body.textContent).not.toContain('R$')
-    expect(captured.snapshotDialog.at(-1)?.currency).toBe('USD')
+  it('shows the queued observation in the item currency', () => {
+    renderLocal()
+    const cells = within(screen.getByRole('row', { name: /Loja A/ })).getAllByRole('cell')
+    expect(plain(cells[3].textContent)).toBe(c.shown.cashTotal)
+    expectNoForeignMoney(c)
   })
 
-  it('shows the queued observation in yen without cents and hands the dialog the currency', () => {
-    renderLocal('JPY')
-    expect(screen.getByText('JP¥ 1.250')).toBeInTheDocument()
-    expect(document.body.textContent).not.toContain('R$')
-    expect(document.body.textContent).not.toContain(',00')
-    expect(captured.snapshotDialog.at(-1)?.currency).toBe('JPY')
+  it('opens the real dialog with the option choices in the same currency', () => {
+    renderLocal()
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar preço' }))
+    const select = screen.getByLabelText('Associar a uma opção atual')
+    expect(optionLabels(select)).toEqual(expectedLabels(c))
+    expectNoForeignMoney(c)
+  })
+})
+
+describe.each(CASES)('CaptureOptionPriceDialog ($currency)', (c) => {
+  it('shows price, shipping, fees and total in the item currency', () => {
+    const jpy = c.zeroDecimal
+    const captureOption = option({
+      id: 11, merchant: 'Loja A',
+      basePrice: jpy ? 140000 : 1000, shipping: jpy ? 500 : 200, fees: jpy ? 300 : 50,
+      nominalCost: jpy ? 140800 : 1250,
+    })
+    render(withClient(<CaptureOptionPriceDialog itemId={7} option={captureOption}
+      currency={c.currency} onClose={() => undefined} />))
+    const values = plain(screen.getByLabelText('Valores atuais da opção').textContent)
+    expect(values).toContain(jpy
+      ? 'Preço JP¥ 140.000 · frete JP¥ 500 · taxas JP¥ 300'
+      : 'Preço US$ 1.000,00 · frete US$ 200,00 · taxas US$ 50,00')
+    expect(values).toContain(jpy ? 'Total JP¥ 140.800' : 'Total US$ 1.250,00')
+    expectNoForeignMoney(c)
   })
 })
