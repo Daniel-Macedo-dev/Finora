@@ -1,6 +1,8 @@
 import { execSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
+import { API } from './env.ts'
 import { apiSession, categoryId, pageGet, pagePost, registerViaUi } from './helpers.ts'
+import { resolvePgContainer } from './pg.ts'
 
 /**
  * Assisted legacy-credit conversion journeys: inventory, wizard with the
@@ -10,39 +12,11 @@ import { apiSession, categoryId, pageGet, pagePost, registerViaUi } from './help
  *
  * Legacy CREDIT rows predate the card domain and can only be born in
  * migration V7, so tests forge them exactly like the migration did — flagging
- * a real transaction directly in the development PostgreSQL container.
+ * a real transaction directly in the isolated e2e PostgreSQL container
+ * (see pg.ts).
  * All financial dates are fixed in late 2025, so invoice months (closing day
  * 10 → first invoice December 2025) never depend on the calendar.
  */
-
-let pgContainer: string | null = null
-
-/**
- * Resolves the PostgreSQL container: the docker-compose name locally, or the
- * generated service-container id on CI (discovered by image ancestry;
- * FINORA_PG_CONTAINER overrides both).
- */
-function resolvePgContainer(): string {
-  if (pgContainer) {
-    return pgContainer
-  }
-  if (process.env.FINORA_PG_CONTAINER) {
-    return (pgContainer = process.env.FINORA_PG_CONTAINER)
-  }
-  try {
-    execSync('docker inspect finora-postgres', { stdio: 'ignore' })
-    return (pgContainer = 'finora-postgres')
-  } catch {
-    const id = execSync('docker ps -q --filter "ancestor=postgres:16.6-alpine"')
-      .toString()
-      .trim()
-      .split('\n')[0]
-    if (!id) {
-      throw new Error('Contêiner PostgreSQL não encontrado para forjar crédito legado')
-    }
-    return (pgContainer = id)
-  }
-}
 
 function forgeLegacyCredit(transactionId: number) {
   execSync(
@@ -365,17 +339,17 @@ test.describe('Cenário — Conversão assistida de crédito legado', () => {
     // A second, independent session sees an empty inventory and 404s.
     const intruder = await apiSession(request)
     const inventory = await (
-      await request.get('http://localhost:8080/api/legacy-conversions')
+      await request.get(`${API}/legacy-conversions`)
     ).json()
     expect(inventory.page.totalElements).toBe(0)
     expect(inventory.summary.eligibleCount).toBe(0)
 
     const detail = await request.get(
-      `http://localhost:8080/api/legacy-conversions/${conversionId}`,
+      `${API}/legacy-conversions/${conversionId}`,
     )
     expect(detail.status()).toBe(404)
     const reversal = await request.post(
-      `http://localhost:8080/api/legacy-conversions/${conversionId}/reverse`,
+      `${API}/legacy-conversions/${conversionId}/reverse`,
       { headers: { 'X-XSRF-TOKEN': intruder.token }, data: {} },
     )
     expect(reversal.status()).toBe(404)
