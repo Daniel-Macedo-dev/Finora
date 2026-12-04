@@ -3,7 +3,8 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { formatBRL, parseMoneyInput } from '../../lib/format'
+import { parseMoneyInput } from '../../lib/format'
+import { formatMoney } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useAccounts } from '../shared/api'
 import type { InvoiceSummary, PaymentRequest } from './types'
@@ -31,7 +32,8 @@ export default function InvoicePaymentForm({
   onSubmit,
   onCancel,
 }: InvoicePaymentFormProps) {
-  const [accountId, setAccountId] = useState(defaultAccountId ? String(defaultAccountId) : '')
+  // null = the user has not chosen yet, so the card's default account applies.
+  const [chosenAccountId, setChosenAccountId] = useState<string | null>(null)
   const [mode, setMode] = useState<'full' | 'partial'>('full')
   const [amount, setAmount] = useState('')
   const [paidOn, setPaidOn] = useState(todayIso())
@@ -40,6 +42,13 @@ export default function InvoicePaymentForm({
 
   const accounts = useAccounts()
   const openAccounts = (accounts.data ?? []).filter((account) => !account.archived)
+
+  // An account is only a valid payer in the invoice's own currency: the server
+  // refuses cross-currency settlement. Such accounts stay in the list, disabled
+  // and explained, and are never selected — not even as the card's default.
+  const candidateId = chosenAccountId ?? (defaultAccountId ? String(defaultAccountId) : '')
+  const candidate = openAccounts.find((account) => String(account.id) === candidateId)
+  const accountId = candidate && candidate.currency === invoice.currency ? candidateId : ''
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -51,7 +60,7 @@ export default function InvoicePaymentForm({
     if (value === null || value <= 0) {
       nextErrors.amount = 'Informe um valor maior que zero.'
     } else if (value > invoice.outstandingAmount) {
-      nextErrors.amount = `O pagamento não pode exceder o valor em aberto (${formatBRL(invoice.outstandingAmount)}).`
+      nextErrors.amount = `O pagamento não pode exceder o valor em aberto (${formatMoney(invoice.outstandingAmount, invoice.currency)}).`
     }
     if (!paidOn) {
       nextErrors.paidOn = 'Informe a data do pagamento.'
@@ -83,14 +92,20 @@ export default function InvoicePaymentForm({
             <select
               className="select"
               value={accountId}
-              onChange={(event) => setAccountId(event.target.value)}
+              onChange={(event) => setChosenAccountId(event.target.value)}
             >
               <option value="">Selecione…</option>
-              {openAccounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name} ({formatBRL(account.currentBalance)})
-                </option>
-              ))}
+              {openAccounts.map((account) => {
+                const balance = `${account.name} — saldo ${formatMoney(account.currentBalance, account.currency)}`
+                const refused = account.currency !== invoice.currency
+                return (
+                  <option key={account.id} value={account.id} disabled={refused}>
+                    {refused
+                      ? `${balance} (conta em ${account.currency}; a fatura é em ${invoice.currency})`
+                      : balance}
+                  </option>
+                )
+              })}
             </select>
           </FormField>
 
@@ -119,7 +134,7 @@ export default function InvoicePaymentForm({
               className={`btn ${mode === 'full' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setMode('full')}
             >
-              Total em aberto ({formatBRL(invoice.outstandingAmount)})
+              Total em aberto ({formatMoney(invoice.outstandingAmount, invoice.currency)})
             </button>
             <button
               type="button"

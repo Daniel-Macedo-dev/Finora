@@ -153,7 +153,7 @@ export default function CreditCardDetailPage() {
         <h2 id="cc-limit-heading" className="cc-section-title">
           Limite
         </h2>
-        <CardUtilization limit={data.limit} />
+        <CardUtilization limit={data.limit} currency={data.currency} />
         <p className="cc-cycle-note">
           Compras feitas hoje entram na fatura de {formatMonth(data.currentCycle.referenceMonth)}{' '}
           (fecha em {formatDate(data.currentCycle.closingDate)}, vence em{' '}
@@ -210,10 +210,10 @@ export default function CreditCardDetailPage() {
                       <InvoiceStatusBadge status={invoice.status} />
                     </td>
                     <td className="cc-col-optional" style={{ textAlign: 'right' }}>
-                      <Money value={invoice.invoiceTotal} />
+                      <Money value={invoice.invoiceTotal} currency={invoice.currency} />
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <Money value={invoice.outstandingAmount} />
+                      <Money value={invoice.outstandingAmount} currency={invoice.currency} />
                     </td>
                   </tr>
                 ))}
@@ -284,7 +284,8 @@ export default function CreditCardDetailPage() {
                       </td>
                       <td>{purchase.installmentCount}×</td>
                       <td style={{ textAlign: 'right' }}>
-                        <Money value={purchase.totalAmount} />
+                        {/* A purchase carries no currency of its own: it is the card's. */}
+                        <Money value={purchase.totalAmount} currency={data.currency} />
                       </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         {purchase.status === 'ACTIVE' && (

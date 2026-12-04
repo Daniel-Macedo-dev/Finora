@@ -154,6 +154,42 @@ parcelas e limite — mantendo o original como auditoria financeiramente
 inativa, sem nunca contar a despesa duas vezes. Ver
 [legacy-credit-conversion.md](legacy-credit-conversion.md).
 
+## Moeda na interface
+
+Todo valor de cartão, fatura, compra e pagamento está na **moeda do cartão**, que
+a API informa em `currency` (cartão, limite, fatura e pagamento). Compra,
+parcela, ajuste e linha de pagamento não têm moeda própria: usam a do recurso
+que os contém (a fatura, ou o cartão da página, no caso de `purchase.totalAmount`).
+Os valores aninhados de um cartão — limite (`CardUtilization`) e próxima fatura
+na lista — também saem na moeda **do cartão** (`card.currency`), e não do objeto
+aninhado: a migração do cofre offline (`migrateQueryToV3`) só carimba a moeda no
+cartão de nível superior, então um cartão em cache anterior ao multi-moeda
+precisa continuar renderizando.
+A tela de `features/credit-cards` não usa `formatBRL` nem `<Money>` sem
+`currency`; `credit-cards-currency.test.tsx` varre a pasta e falha se um dos dois
+voltar. O iene não ganha centavos (`formatMoney`).
+
+Os rótulos de campo `(R$)` — "Valor total (R$)", "Valor parcial (R$)",
+"Limite (R$)" — e o `parseMoneyInput` ficam como estavam (decisão FIN3-D4): só
+o que é **exibido** muda. A divisão de parcelas por casas decimais da moeda é de
+outra tarefa; `InstallmentPreview` apenas formata na moeda recebida.
+
+### Opções que o servidor recusaria (FIN3-D6)
+
+Uma opção que o servidor recusaria continua **visível, mas desabilitada**, com o
+motivo no próprio texto — o usuário vê por que ela está fora em vez de se
+perguntar para onde foi:
+
+- **Pagamento de fatura:** conta em moeda diferente da fatura, p. ex. "Conta
+  Corrente — saldo US$ 100,00 (conta em USD; a fatura é em BRL)". Uma conta
+  desabilitada nunca vem pré-selecionada, nem como conta padrão do cartão: o
+  campo abre na escolha vazia.
+- **`CardSelect`:** a prop opcional `requiredCurrency` desabilita o cartão em
+  outra moeda ("cartão em USD; a compra é em BRL"). Sem a prop, nada muda.
+  Chamadores fora da pasta (comprometimentos, conversões legadas) ainda passam
+  cartões sem `currency`; nesse caso a opção mostra só o nome, sem valor e sem
+  assumir BRL, e não é desabilitada — quem decide é o servidor.
+
 ## Limitações conhecidas
 
 - Recorrentes não geram compras de cartão automaticamente (aguarda a

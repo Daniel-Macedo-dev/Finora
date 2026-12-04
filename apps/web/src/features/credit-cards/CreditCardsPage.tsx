@@ -28,12 +28,12 @@ function CardSummaryTile({ card }: { card: CreditCard }) {
         </span>
       </div>
       {card.archived && <span className="badge badge-neutral">Arquivado</span>}
-      <CardUtilization limit={card.limit} />
+      <CardUtilization limit={card.limit} currency={card.currency} />
       <dl className="cc-card-facts">
         <div>
           <dt>Limite</dt>
           <dd>
-            <Money value={card.limit.creditLimit} />
+            <Money value={card.limit.creditLimit} currency={card.currency} />
           </dd>
         </div>
         <div>
@@ -48,7 +48,9 @@ function CardSummaryTile({ card }: { card: CreditCard }) {
       {nextDue ? (
         <div className="cc-card-next-due">
           <span>
-            Próximo vencimento {formatDate(nextDue.dueDate)} · <Money value={nextDue.outstandingAmount} />
+            Próximo vencimento {formatDate(nextDue.dueDate)} ·{' '}
+            {/* An invoice is always in its card's currency; the nested one may be unstamped. */}
+            <Money value={nextDue.outstandingAmount} currency={card.currency} />
           </span>
           <InvoiceStatusBadge status={nextDue.status} />
         </div>

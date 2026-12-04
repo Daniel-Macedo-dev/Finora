@@ -34,19 +34,19 @@ describe('previewInstallments', () => {
 
 describe('InstallmentPreview', () => {
   it('shows the uniform split as a single line', () => {
-    render(<InstallmentPreview total={1200} count={12} />)
+    render(<InstallmentPreview total={1200} count={12} currency="BRL" />)
     expect(screen.getByText(/12× de/)).toBeInTheDocument()
     expect(screen.getByText('R$ 100,00')).toBeInTheDocument()
   })
 
   it('lists uneven installments individually', () => {
-    render(<InstallmentPreview total={100} count={3} />)
+    render(<InstallmentPreview total={100} count={3} currency="BRL" />)
     expect(screen.getAllByText('R$ 33,33')).toHaveLength(2)
     expect(screen.getByText('R$ 33,34')).toBeInTheDocument()
   })
 
   it('renders nothing without a valid amount', () => {
-    const { container } = render(<InstallmentPreview total={null} count={3} />)
+    const { container } = render(<InstallmentPreview total={null} count={3} currency="BRL" />)
     expect(container).toBeEmptyDOMElement()
   })
 })
@@ -67,7 +67,9 @@ describe('CardUtilization', () => {
   it('exposes utilization through the meter role', () => {
     render(
       <CardUtilization
+        currency="BRL"
         limit={{
+          currency: 'BRL',
           creditLimit: 1000,
           usedLimit: 850,
           availableLimit: 150,
