@@ -231,7 +231,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
               </table>
             </div>
             <p className="stat-footnote">
-              Valor por ocorrência: <Money value={commitment.amount} />
+              Valor por ocorrência: <Money value={commitment.amount} currency={commitment.currency} />
             </p>
             {action.isError && (
               <div role="alert" className="field-error">

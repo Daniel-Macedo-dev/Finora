@@ -30,6 +30,8 @@ export interface Commitment {
   id: number
   description: string
   amount: number
+  /** Authoritative currency of amount. */
+  currency: CurrencyCode
   category: { id: number; name: string; type: TransactionType }
   cadence: CommitmentCadence
   dueDay: number | null
