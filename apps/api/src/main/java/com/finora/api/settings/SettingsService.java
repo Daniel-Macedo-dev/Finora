@@ -32,8 +32,12 @@ public class SettingsService {
     @Transactional(readOnly = true)
     public AppSettings forUser(Long userId) {
         return repository.findByUserId(userId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "settings row missing for user " + userId + "; registration must create it"));
+                .orElseThrow(() -> missingSettings(userId));
+    }
+
+    private static IllegalStateException missingSettings(Long userId) {
+        return new IllegalStateException(
+                "settings row missing for user " + userId + "; registration must create it");
     }
 
     @Transactional(readOnly = true)
@@ -42,8 +46,34 @@ public class SettingsService {
         return SettingsResponse.from(settings, isBaseCurrencyChangeable(settings));
     }
 
+    /**
+     * The base currency a write is about to denominate a row in, read under a
+     * shared lock on the user's settings row.
+     *
+     * <p>The lock lives until the <em>caller's</em> transaction ends, which is
+     * the point: the base-currency switch takes the same row exclusively before
+     * it probes the ledger, so it either waits for this write to commit (and
+     * then sees its row and refuses) or runs first (and this write then reads
+     * the new base). Hence the method must join the caller's transaction
+     * (default propagation) and cannot be read-only: PostgreSQL refuses
+     * {@code FOR SHARE} in a read-only transaction. Callers must therefore be
+     * read-write themselves.
+     *
+     * <p>Readers keep using {@link #forUser(Long)}, which takes no lock.
+     */
+    @Transactional
+    public CurrencyCode baseCurrencyForWrite(Long userId) {
+        return repository.findByUserIdForShare(userId)
+                .orElseThrow(() -> missingSettings(userId))
+                .getBaseCurrency();
+    }
+
     public SettingsResponse update(SettingsRequest request) {
-        AppSettings settings = current();
+        // Exclusive lock first: the probe below and the switch must not
+        // interleave with a base-dependent write (see baseCurrencyForWrite).
+        Long userId = currentUser.currentUserId();
+        AppSettings settings = repository.findByUserIdForUpdate(userId)
+                .orElseThrow(() -> missingSettings(userId));
         applyBaseCurrency(settings, request.baseCurrency());
         settings.setMinimumCashBuffer(request.minimumCashBuffer());
         settings.setMaxInstallmentCommitmentRatio(request.maxInstallmentCommitmentRatio());

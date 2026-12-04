@@ -94,7 +94,7 @@ public class WishlistService {
         Long userId = currentUser.currentUserId();
         WishlistItem item = new WishlistItem(userId, request.name().trim(), request.priority());
         CurrencyCode currency = CurrencyCode.parseOrNull(request.currency());
-        item.setCurrency(currency != null ? currency : settings.forUser(userId).getBaseCurrency());
+        item.setCurrency(currency != null ? currency : settings.baseCurrencyForWrite(userId));
         item.setClientResourceId(clientResourceId);
         apply(item, request);
         return toDetail(items.save(item));
