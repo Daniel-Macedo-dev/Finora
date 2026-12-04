@@ -4,8 +4,8 @@ import ConfirmDialog from '../../../components/ConfirmDialog'
 import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
 import { EmptyState, ErrorState, LoadingCards } from '../../../components/states'
-import { formatBRL, formatDate } from '../../../lib/format'
-import type { CurrencyCode } from '../../../lib/money'
+import { formatDate } from '../../../lib/format'
+import { formatMoney, type CurrencyCode } from '../../../lib/money'
 import { useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
   usePriceHistoryChart, usePriceHistorySummary, useUpdatePriceSnapshot } from '../api'
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
@@ -31,11 +31,11 @@ interface Props {
   itemId: number
   options: PurchaseOption[]
   offline?: OfflineParents
-  /** The item's currency; declared for the amounts this section will render. */
+  /** The item's currency: every amount in the history is shown in it. */
   currency: CurrencyCode
 }
 
-export default function PriceHistorySection({ itemId, options, offline }: Props) {
+export default function PriceHistorySection({ itemId, options, offline, currency }: Props) {
   const [page, setPage] = useState(0)
   const [merchant, setMerchant] = useState('')
   const [from, setFrom] = useState('')
@@ -65,13 +65,13 @@ export default function PriceHistorySection({ itemId, options, offline }: Props)
 
     {summary.isPending ? <LoadingCards count={3} height={90} /> : summary.isError ?
       <ErrorState error={summary.error} onRetry={() => summary.refetch()} /> : summary.data &&
-      <PriceSummary data={summary.data} />}
+      <PriceSummary data={summary.data} currency={currency} />}
 
     <div className="card price-chart-card">
       <h3>Evolução do menor preço observado por dia</h3>
       {chart.isPending ? <LoadingCards count={1} height={220} /> : chart.isError ?
         <ErrorState error={chart.error} onRetry={() => chart.refetch()} /> : chart.data?.points.length ? <>
-          <Suspense fallback={<LoadingCards count={1} height={220} />}><PriceHistoryChart data={chart.data} /></Suspense>
+          <Suspense fallback={<LoadingCards count={1} height={220} />}><PriceHistoryChart data={chart.data} currency={currency} /></Suspense>
         </> : <p className="panel-empty">Registre preços para visualizar a evolução.</p>}
     </div>
 
@@ -90,8 +90,8 @@ export default function PriceHistorySection({ itemId, options, offline }: Props)
         <th>Data</th><th>Loja</th><th>Pagamento</th><th>Total</th><th>Oferta</th><th>Ações</th>
       </tr></thead><tbody>{history.data.content.map((row) => <tr key={row.id}>
         <td>{formatDate(row.observedOn)}</td><td>{row.merchant}{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes">{row.notes}</small>}</td>
-        <td>{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatBRL(row.installmentAmount ?? 0)}`}</td>
-        <td>{formatBRL(row.nominalCost)}</td><td>{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>
+        <td>{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount ?? 0, currency)}`}</td>
+        <td>{formatMoney(row.nominalCost, currency)}</td><td>{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>
         <td><div className="price-row-actions"><button className="btn btn-ghost btn-icon" aria-label={`Editar observação de ${row.merchant}`} onClick={() => setEditing(row)}><Pencil size={15} aria-hidden="true" /></button>
           <button className="btn btn-ghost btn-icon" aria-label={`Excluir observação de ${row.merchant}`} onClick={() => setDeleting(row)}><Trash2 size={15} aria-hidden="true" /></button></div></td>
       </tr>)}</tbody></table></div>
@@ -99,25 +99,25 @@ export default function PriceHistorySection({ itemId, options, offline }: Props)
         <span>Página {page + 1} de {history.data.totalPages}</span><button className="btn btn-secondary" disabled={page + 1 >= history.data.totalPages} onClick={() => setPage(page + 1)}>Próxima</button></nav>
     </>}
 
-    <SnapshotDialog key={`${editing?.id ?? 'new'}-${formOpen}`} itemId={itemId} options={options} offline={offline} open={formOpen || editing !== null} initial={editing} onClose={() => { setFormOpen(false); setEditing(null) }} />
+    <SnapshotDialog key={`${editing?.id ?? 'new'}-${formOpen}`} itemId={itemId} options={options} offline={offline} currency={currency} open={formOpen || editing !== null} initial={editing} onClose={() => { setFormOpen(false); setEditing(null) }} />
     <ConfirmDialog open={deleting !== null} title="Excluir observação" message={`Excluir a observação de ${deleting?.merchant ?? ''} em ${deleting ? formatDate(deleting.observedOn) : ''}? A opção atual não será alterada.`}
       confirmLabel="Excluir observação" danger busy={remove.isPending} onCancel={() => setDeleting(null)} onConfirm={() => deleting && remove.mutate(deleting, { onSuccess: () => setDeleting(null) })} />
   </section>
 }
 
-export function PriceSummary({ data }: { data: import('../types').PriceHistorySummary }) {
+export function PriceSummary({ data, currency }: { data: import('../types').PriceHistorySummary; currency: CurrencyCode }) {
   const change = data.percentageChange
   return <><div className="price-kpis">
-    <div className="card"><span>Último preço observado</span><strong>{data.latestObservedBestCost === null ? '—' : formatBRL(data.latestObservedBestCost)}</strong></div>
-    <div className="card"><span>Menor preço registrado</span><strong>{data.historicalMinimum === null ? '—' : formatBRL(data.historicalMinimum)}</strong></div>
-    <div className="card"><span>Média histórica</span><strong>{data.historicalAverage === null ? '—' : formatBRL(data.historicalAverage)}</strong></div>
+    <div className="card"><span>Último preço observado</span><strong>{data.latestObservedBestCost === null ? '—' : formatMoney(data.latestObservedBestCost, currency)}</strong></div>
+    <div className="card"><span>Menor preço registrado</span><strong>{data.historicalMinimum === null ? '—' : formatMoney(data.historicalMinimum, currency)}</strong></div>
+    <div className="card"><span>Média histórica</span><strong>{data.historicalAverage === null ? '—' : formatMoney(data.historicalAverage, currency)}</strong></div>
     <div className="card"><span>Observações</span><strong>{data.observationCount}</strong></div>
   </div>{change !== null && <p className="price-trend">{change < 0 ? <TrendingDown aria-hidden="true" /> : <TrendingUp aria-hidden="true" />}
     {change < 0 ? 'Preço diminuiu' : change > 0 ? 'Preço aumentou' : 'Preço sem alteração'} {Math.abs(change).toLocaleString('pt-BR')}% em relação à observação comparável anterior.</p>}
-    {data.targetReached !== null && <p className={`price-target ${data.targetReached ? 'reached' : ''}`}>{data.targetReached ? 'Preço alvo atingido' : `Preço alvo ainda não atingido${data.distanceToTarget !== null ? ` · faltam ${formatBRL(data.distanceToTarget)}` : ''}`}{data.latestObservedBestCost === null ? ' · com base na melhor opção atual' : ''}</p>}</>
+    {data.targetReached !== null && <p className={`price-target ${data.targetReached ? 'reached' : ''}`}>{data.targetReached ? 'Preço alvo atingido' : `Preço alvo ainda não atingido${data.distanceToTarget !== null ? ` · faltam ${formatMoney(data.distanceToTarget, currency)}` : ''}`}{data.latestObservedBestCost === null ? ' · com base na melhor opção atual' : ''}</p>}</>
 }
 
-export function SnapshotDialog({ itemId, options, offline, open, initial, onClose }: { itemId: number; options: PurchaseOption[]; offline?: OfflineParents; open: boolean; initial: PriceSnapshot | null; onClose: () => void }) {
+export function SnapshotDialog({ itemId, options, offline, currency, open, initial, onClose }: { itemId: number; options: PurchaseOption[]; offline?: OfflineParents; currency: CurrencyCode; open: boolean; initial: PriceSnapshot | null; onClose: () => void }) {
   const outbox = useOfflineOutbox()
   const requestId = useRef<string | null>(null)
   const linked = initial?.purchaseOptionId ?? null
@@ -144,7 +144,7 @@ export function SnapshotDialog({ itemId, options, offline, open, initial, onClos
   const busy = create.isPending || update.isPending
   function choose(value: string) { setOptionId(value); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(String(option.basePrice)); setShipping(String(option.shipping)); setFees(String(option.fees)); setCount(String(option.installmentCount ?? '')); setAmount(String(option.installmentAmount ?? '')) } }
   return <Dialog open={open} title={initial ? 'Editar observação' : 'Registrar preço'} onClose={onClose} wide><form onSubmit={(e) => { e.preventDefault(); const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant, paymentKind: kind, basePrice: Number(basePrice), shipping: Number(shipping || 0), fees: Number(fees || 0), installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? Number(amount) : null, observedOn, offerUrl: offerUrl || null, notes: notes || null }; if (initial) update.mutate({ id: initial.id, request: common, version: initial.version }, { onSuccess: onClose }); else { requestId.current ??= createRequestId(); create.mutate({ ...common, clientRequestId: requestId.current, updateLinkedOption: updateOption }, { onSuccess: onClose }) } }}>
-    <label className="form-field">Associar a uma opção atual<select value={optionId} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatBRL(o.nominalCost)}</option>)}</select></label>
+    <label className="form-field">Associar a uma opção atual<select value={optionId} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatMoney(o.nominalCost, currency)}</option>)}</select></label>
     <div className="price-form-grid"><label className="form-field">Loja<input required maxLength={150} value={merchant} onChange={(e) => setMerchant(e.target.value)} /></label><label className="form-field">Pagamento<select value={kind} onChange={(e) => setKind(e.target.value as PurchaseOptionKind)}><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
       <label className="form-field">Preço<input required inputMode="decimal" type="number" min="0.01" step="0.01" value={basePrice} onChange={(e) => setBasePrice(e.target.value)} /></label><label className="form-field">Frete<input inputMode="decimal" type="number" min="0" step="0.01" value={shipping} onChange={(e) => setShipping(e.target.value)} /></label><label className="form-field">Taxas<input inputMode="decimal" type="number" min="0" step="0.01" value={fees} onChange={(e) => setFees(e.target.value)} /></label>
       {kind === 'INSTALLMENT' && <><label className="form-field">Parcelas<input required type="number" min="1" max="120" value={count} onChange={(e) => setCount(e.target.value)} /></label><label className="form-field">Valor da parcela<input required inputMode="decimal" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></label></>}<label className="form-field">Data<input required type="date" value={observedOn} onChange={(e) => setObservedOn(e.target.value)} /></label></div>
