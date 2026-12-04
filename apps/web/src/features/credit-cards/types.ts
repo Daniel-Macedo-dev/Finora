@@ -1,4 +1,13 @@
-/** Contracts mirroring the credit-card API DTOs. */
+import type { CurrencyCode } from '../../lib/money'
+
+/**
+ * Contracts mirroring the credit-card API DTOs.
+ *
+ * <p>Every amount of a card, its invoices, purchases and payments is
+ * denominated in the card's own currency. The API states it once per resource
+ * (`currency` below); lines inside a resource (installments, adjustments,
+ * payments, purchases) carry no currency of their own and use their parent's.
+ */
 
 export type CreditCardBrand = 'VISA' | 'MASTERCARD' | 'ELO' | 'AMEX' | 'HIPERCARD' | 'OTHER'
 
@@ -21,6 +30,8 @@ export type AdjustmentKind = 'FEE' | 'INTEREST' | 'OTHER_DEBIT' | 'CREDIT' | 'RE
 export type AdjustmentStatus = 'ACTIVE' | 'REVERSED'
 
 export interface CardLimit {
+  /** The card's currency: all four figures below share it. */
+  currency: CurrencyCode
   creditLimit: number
   usedLimit: number
   availableLimit: number
@@ -37,6 +48,8 @@ export interface CurrentCycle {
 export interface InvoiceSummary {
   id: number
   cardId: number
+  /** The card's currency, which every amount of this invoice is denominated in. */
+  currency: CurrencyCode
   referenceMonth: string
   closingDate: string
   dueDate: string
@@ -55,6 +68,8 @@ export interface CreditCard {
   issuer: string | null
   brand: CreditCardBrand
   lastFourDigits: string | null
+  /** Authoritative currency of every amount this card carries; immutable. */
+  currency: CurrencyCode
   closingDay: number
   dueDay: number
   defaultPaymentAccountId: number | null
@@ -165,6 +180,8 @@ export interface PaymentResponse {
   invoiceId: number
   accountId: number
   accountName: string
+  /** Currency of `amount` and `invoiceOutstandingAmount` (the invoice's). */
+  currency: CurrencyCode
   amount: number
   paidOn: string
   status: PaymentStatus

@@ -37,6 +37,9 @@ export default function InvoiceDetailPage() {
     return null
   }
   const invoice = data.invoice
+  // Every amount on this page — summary, installment, adjustment and payment
+  // lines — is denominated in the invoice's currency; the lines carry none.
+  const currency = invoice.currency
 
   function handlePayment(request: PaymentRequest) {
     // The dialog only closes on success; a failure keeps the form (and its
@@ -85,23 +88,27 @@ export default function InvoiceDetailPage() {
           </div>
           <div>
             <span className="cc-figure-label">Compras</span>
-            <Money value={invoice.purchaseTotal} />
+            <Money value={invoice.purchaseTotal} currency={currency} />
           </div>
           <div>
             <span className="cc-figure-label">Ajustes</span>
-            <Money value={invoice.adjustmentsNet} signed />
+            <Money value={invoice.adjustmentsNet} currency={currency} signed />
           </div>
           <div>
             <span className="cc-figure-label">Total da fatura</span>
-            <Money value={invoice.invoiceTotal} className="cc-figure-strong" />
+            <Money value={invoice.invoiceTotal} currency={currency} className="cc-figure-strong" />
           </div>
           <div>
             <span className="cc-figure-label">Pago</span>
-            <Money value={invoice.amountPaid} />
+            <Money value={invoice.amountPaid} currency={currency} />
           </div>
           <div>
             <span className="cc-figure-label">Em aberto</span>
-            <Money value={invoice.outstandingAmount} className="cc-figure-strong" />
+            <Money
+              value={invoice.outstandingAmount}
+              currency={currency}
+              className="cc-figure-strong"
+            />
           </div>
         </div>
       </section>
@@ -151,7 +158,7 @@ export default function InvoiceDetailPage() {
                       {line.sequenceNumber}/{line.totalInstallments}
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <Money value={line.amount} />
+                      <Money value={line.amount} currency={currency} />
                     </td>
                   </tr>
                 ))}
@@ -182,6 +189,7 @@ export default function InvoiceDetailPage() {
                             ? -line.amount
                             : line.amount
                         }
+                        currency={currency}
                         signed
                       />
                     </td>
@@ -236,7 +244,7 @@ export default function InvoiceDetailPage() {
                       )}
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <Money value={payment.amount} />
+                      <Money value={payment.amount} currency={currency} />
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       {payment.status === 'COMPLETED' && (

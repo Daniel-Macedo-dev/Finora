@@ -1,17 +1,20 @@
-import { formatBRL } from '../../lib/format'
+import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { previewInstallments } from './allocation'
 
 /**
  * Live preview of the installment split. Mirrors the backend's deterministic
  * cent allocation; the server-generated schedule shown after submission is
- * always the source of truth.
+ * always the source of truth. Amounts are formatted in the card's currency;
+ * the split itself is still allocated in centavos (see allocation.ts).
  */
 export default function InstallmentPreview({
   total,
   count,
+  currency,
 }: {
   total: number | null
   count: number
+  currency: CurrencyCode
 }) {
   if (total === null || total <= 0 || count < 1) {
     return null
@@ -26,7 +29,7 @@ export default function InstallmentPreview({
       <span className="cc-preview-title">Parcelas previstas</span>
       {uniform ? (
         <span className="cc-preview-line">
-          {count}× de <strong>{formatBRL(parts[0])}</strong>
+          {count}× de <strong>{formatMoney(parts[0], currency)}</strong>
         </span>
       ) : (
         <ul className="cc-preview-list">
@@ -35,14 +38,14 @@ export default function InstallmentPreview({
               <span>
                 {index + 1}/{count}
               </span>
-              <strong>{formatBRL(part)}</strong>
+              <strong>{formatMoney(part, currency)}</strong>
             </li>
           ))}
         </ul>
       )}
       <span className="cc-preview-note">
         Os centavos restantes vão para as últimas parcelas; a soma é exatamente{' '}
-        {formatBRL(Math.round(total * 100) / 100)}.
+        {formatMoney(Math.round(total * 100) / 100, currency)}.
       </span>
     </div>
   )

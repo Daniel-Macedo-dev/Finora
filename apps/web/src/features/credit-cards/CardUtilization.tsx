@@ -1,9 +1,11 @@
-import { formatBRL, formatPercent } from '../../lib/format'
+import { formatPercent } from '../../lib/format'
+import { formatMoney } from '../../lib/money'
 import type { CardLimit } from './types'
 
 /**
  * Limit usage meter. Uses the ARIA meter pattern so screen readers announce
  * the utilization; color shifts with pressure but the numbers carry the truth.
+ * Both amounts are shown in the card's own currency (`limit.currency`).
  */
 export default function CardUtilization({ limit }: { limit: CardLimit }) {
   const percent = Math.max(0, Math.min(limit.utilizationPercent, 100))
@@ -28,10 +30,10 @@ export default function CardUtilization({ limit }: { limit: CardLimit }) {
       </div>
       <div className="cc-utilization-legend">
         <span>
-          Usado <strong>{formatBRL(limit.usedLimit)}</strong>
+          Usado <strong>{formatMoney(limit.usedLimit, limit.currency)}</strong>
         </span>
         <span>
-          Disponível <strong>{formatBRL(limit.availableLimit)}</strong>
+          Disponível <strong>{formatMoney(limit.availableLimit, limit.currency)}</strong>
         </span>
         <span>{formatPercent(limit.utilizationPercent)}</span>
       </div>

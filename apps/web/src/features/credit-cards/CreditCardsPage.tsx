@@ -33,7 +33,7 @@ function CardSummaryTile({ card }: { card: CreditCard }) {
         <div>
           <dt>Limite</dt>
           <dd>
-            <Money value={card.limit.creditLimit} />
+            <Money value={card.limit.creditLimit} currency={card.currency} />
           </dd>
         </div>
         <div>
@@ -48,7 +48,8 @@ function CardSummaryTile({ card }: { card: CreditCard }) {
       {nextDue ? (
         <div className="cc-card-next-due">
           <span>
-            Próximo vencimento {formatDate(nextDue.dueDate)} · <Money value={nextDue.outstandingAmount} />
+            Próximo vencimento {formatDate(nextDue.dueDate)} ·{' '}
+            <Money value={nextDue.outstandingAmount} currency={nextDue.currency} />
           </span>
           <InvoiceStatusBadge status={nextDue.status} />
         </div>

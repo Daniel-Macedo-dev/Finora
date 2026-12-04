@@ -3,7 +3,8 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { formatBRL, parseMoneyInput } from '../../lib/format'
+import { parseMoneyInput } from '../../lib/format'
+import { formatMoney } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import InstallmentPreview from './InstallmentPreview'
@@ -163,14 +164,16 @@ export default function CreditPurchaseForm({
 
         {exceedsLimit && (
           <div role="alert" className="field-error">
-            O valor excede o limite disponível de {formatBRL(card.limit.availableLimit)}. O
-            servidor rejeitará a compra.
+            O valor excede o limite disponível de{' '}
+            {formatMoney(card.limit.availableLimit, card.currency)}. O servidor rejeitará a
+            compra.
           </div>
         )}
 
         <InstallmentPreview
           total={parsedAmount}
           count={Number.isInteger(parsedCount) ? parsedCount : 0}
+          currency={card.currency}
         />
 
         <FormField label="Observações (opcional)">
