@@ -19,7 +19,8 @@ trabalho é delimitado por um pedido explícito do mantenedor.
 - `docs/`: arquitetura, domínios, testes, segurança e roadmap, em pt-BR.
 - `scripts/verify.ps1`: validação local. `.github/workflows/ci.yml`: backend,
   frontend e e2e.
-- `docker-compose.yml`: PostgreSQL 16 na porta 5433.
+- `docker-compose.yml`: PostgreSQL 16 na porta 5433, o banco de
+  desenvolvimento (não o do e2e).
 
 ## Comandos (da raiz)
 
@@ -28,9 +29,16 @@ trabalho é delimitado por um pedido explícito do mantenedor.
   `run build` e, depois do build, `run verify:pwa`.
 - API: `apps/api/mvnw -f apps/api/pom.xml -B verify` (no Windows,
   `apps\api\mvnw.cmd`). Exige Docker (Testcontainers).
-- E2E: `docker compose up -d`, depois a API com a origem
-  `http://localhost:4173` no CORS (`FINORA_CORS_ALLOWED_ORIGINS`), depois
-  `npm --prefix apps/web run e2e`. Ver `docs/testing.md`, seção E2E.
+- E2E: a suíte grava dados (registra usuários e altera transações via
+  `docker exec`), então roda contra um Postgres descartável, nunca contra o
+  banco de desenvolvimento. Suba o container
+  `docker run -d --name finora-e2e-<id> -p <porta livre>:5432 -e POSTGRES_DB=finora -e POSTGRES_USER=finora -e POSTGRES_PASSWORD=finora_dev postgres:16.6-alpine`,
+  depois a API com `FINORA_DB_URL=jdbc:postgresql://localhost:<porta>/finora`
+  e `FINORA_CORS_ALLOWED_ORIGINS=http://localhost:4173`, depois
+  `FINORA_PG_CONTAINER=finora-e2e-<id> npm --prefix apps/web run e2e` (a
+  variável é lida por `e2e/legacy-conversions.spec.ts` e
+  `e2e/visual-qa.spec.ts`). Ao terminar, `docker stop finora-e2e-<id>` e
+  `docker rm finora-e2e-<id>`. Ver `docs/testing.md`, seção E2E.
 - QA visual: `VISUAL_QA=1` nas suítes `e2e/*visual*.spec.ts`; as capturas vão
   para `qa-screenshots/`, que não é versionado.
 - O aceite usa a forma do CI (`mvnw verify` e `verify:pwa`), não só o
