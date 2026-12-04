@@ -135,6 +135,10 @@ migrações Flyway criam o esquema e as categorias padrão na primeira subida.
 
 ## Testes e verificação
 
+A suíte E2E grava dados e roda contra um container PostgreSQL descartável, nunca
+contra o banco de desenvolvimento: veja o passo a passo em
+[`docs/testing.md`](docs/testing.md) (seção E2E).
+
 ```bash
 # Backend (usa Testcontainers — requer Docker)
 cd apps/api && ./mvnw test
@@ -143,7 +147,7 @@ cd apps/api && ./mvnw test
 cd apps/web
 npm run lint && npm run typecheck && npm run test && npm run build
 
-# E2E (requer API rodando; o Vite é iniciado automaticamente)
+# E2E (o Vite é iniciado automaticamente; com banco descartável, ver o texto acima)
 npm run e2e
 
 # Tudo de uma vez (Windows)
