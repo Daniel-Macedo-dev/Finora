@@ -1,5 +1,6 @@
 import type { AccountType, PaymentMethod, TransactionType } from '../shared/types'
 import type { ConversionStatus } from '../legacy-conversions/types'
+import type { CurrencyCode } from '../../lib/money'
 
 export interface TransactionCategoryRef {
   id: number
@@ -17,6 +18,8 @@ export interface Transaction {
   id: number
   type: TransactionType
   amount: number
+  /** Authoritative currency of `amount`, as sent by the API. */
+  currency: CurrencyCode
   description: string
   date: string
   category: TransactionCategoryRef

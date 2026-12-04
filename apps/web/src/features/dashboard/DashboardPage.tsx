@@ -407,6 +407,7 @@ export default function DashboardPage() {
                                 ? -transaction.amount
                                 : transaction.amount
                             }
+                            currency={transaction.currency}
                             signed
                           />
                         </td>

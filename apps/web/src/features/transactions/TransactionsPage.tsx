@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Plus, Pencil, Trash2, FileUp } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
@@ -9,8 +10,10 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { currentMonth } from '../../lib/month'
 import { formatDate } from '../../lib/format'
+import { api } from '../../lib/api'
+import type { CurrencyCode } from '../../lib/money'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
-import { useCategories } from '../shared/api'
+import { useAccounts, useCategories } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type TransactionType } from '../shared/types'
 import TransactionForm from './TransactionForm'
 import {
@@ -48,6 +51,12 @@ export default function TransactionsPage() {
   }
   const transactions = useTransactions(filters)
   const categories = useCategories()
+  const accounts = useAccounts()
+  // Same cache entry as the settings screen; only the denomination is read here.
+  const settings = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
+  })
   const createMutation = useCreateTransaction()
   const updateMutation = useUpdateTransaction()
   const deleteMutation = useDeleteTransaction()
@@ -109,16 +118,28 @@ export default function TransactionsPage() {
     'TRANSACTION',
     (base, entry) => {
       if (entry.operation === 'DELETE') return base
-      const payload = entry.payload as Partial<Transaction> & { categoryId?: number }
+      const payload = entry.payload as Partial<Transaction> & {
+        categoryId?: number
+        accountId?: number | null
+      }
       const category =
         base?.category
         ?? (categories.data ?? []).find((candidate) => candidate.id === payload.categoryId)
         ?? { id: payload.categoryId ?? 0, name: 'Categoria', type: 'EXPENSE' as const }
       if (!base) {
+        // The server denominates a new transaction in its account's currency,
+        // or in the base currency when none is linked. Until that is known
+        // there is nothing honest to label a queued row with.
+        const currency =
+          payload.accountId != null
+            ? (accounts.data ?? []).find((account) => account.id === payload.accountId)?.currency
+            : settings.data?.baseCurrency
+        if (!currency) return null
         return {
           id: localId(entry.clientResourceId),
           type: payload.type ?? 'EXPENSE',
           amount: Number(payload.amount ?? 0),
+          currency,
           description: String(payload.description ?? entry.label),
           date: String(payload.date ?? entry.createdAt.slice(0, 10)),
           category,
@@ -300,6 +321,7 @@ export default function TransactionsPage() {
                             ? -transaction.amount
                             : transaction.amount
                         }
+                        currency={transaction.currency}
                         signed
                       />
                     </td>
