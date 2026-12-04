@@ -263,7 +263,7 @@ public class TransactionService {
         if (account == null) {
             // Old clients omit the field entirely; base currency is the only
             // safe reading, never a guessed foreign one.
-            return explicit != null ? explicit : settings.forUser(userId).getBaseCurrency();
+            return explicit != null ? explicit : settings.baseCurrencyForWrite(userId);
         }
         if (explicit != null && explicit != account.getCurrency()) {
             throw new BusinessRuleException(

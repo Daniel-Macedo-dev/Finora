@@ -176,7 +176,7 @@ public class CreditCardService {
      */
     private CurrencyCode resolveCurrency(String requested, Long userId) {
         CurrencyCode explicit = CurrencyCode.parseOrNull(requested);
-        return explicit != null ? explicit : settings.forUser(userId).getBaseCurrency();
+        return explicit != null ? explicit : settings.baseCurrencyForWrite(userId);
     }
 
     /**

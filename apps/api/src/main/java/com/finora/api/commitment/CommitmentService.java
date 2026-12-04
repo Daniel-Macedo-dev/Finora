@@ -411,7 +411,7 @@ public class CommitmentService {
         CurrencyCode explicit = CurrencyCode.parseOrNull(requested);
         CurrencyCode destination = destinationCurrency(commitment);
         if (destination == null) {
-            return explicit != null ? explicit : settings.forUser(userId).getBaseCurrency();
+            return explicit != null ? explicit : settings.baseCurrencyForWrite(userId);
         }
         if (explicit != null && explicit != destination) {
             throw new BusinessRuleException("COMMITMENT_CURRENCY_MISMATCH",

@@ -162,7 +162,7 @@ public class BudgetService {
                     throw new BusinessRuleException("BUDGET_ALREADY_EXISTS",
                             "Já existe um orçamento para essa categoria nesse mês.");
                 });
-        CurrencyCode base = settings.forUser(userId).getBaseCurrency();
+        CurrencyCode base = settings.baseCurrencyForWrite(userId);
         MoneyRules.validateScale(request.limitAmount(), base);
         Budget budget = new Budget(userId, request.month(), category,
                 MoneyRules.normalize(request.limitAmount(), base));
@@ -177,7 +177,7 @@ public class BudgetService {
             throw new BusinessRuleException("BUDGET_KEY_IMMUTABLE",
                     "O mês e a categoria de um orçamento não podem ser alterados. Exclua e crie um novo.");
         }
-        CurrencyCode base = settings.forUser(budget.getUserId()).getBaseCurrency();
+        CurrencyCode base = settings.baseCurrencyForWrite(budget.getUserId());
         MoneyRules.validateScale(request.limitAmount(), base);
         budget.setLimitAmount(MoneyRules.normalize(request.limitAmount(), base));
         return reread(budget);
