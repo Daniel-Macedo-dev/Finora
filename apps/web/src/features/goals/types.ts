@@ -1,8 +1,12 @@
+import type { CurrencyCode } from '../../lib/money'
+
 export type GoalStatus = 'IN_PROGRESS' | 'COMPLETED' | 'ARCHIVED'
 
 export interface Goal {
   id: number
   name: string
+  /** Authoritative currency of every amount of the goal. */
+  currency: CurrencyCode
   targetAmount: number
   currentAmount: number
   remainingAmount: number

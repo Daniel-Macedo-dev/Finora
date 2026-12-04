@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, PiggyBank, CheckCircle2 } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
@@ -7,7 +8,8 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
-import { formatBRL, formatDate, formatPercent, parseMoneyInput } from '../../lib/format'
+import { formatDate, formatPercent, parseMoneyInput } from '../../lib/format'
+import { formatMoney, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import { UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
@@ -32,11 +34,29 @@ const EMPTY_FORM: FormState = {
   archived: false,
 }
 
+/**
+ * A goal as the page shows it. A goal that only exists in the offline queue has
+ * no server currency yet and, with no cached settings either, none is invented:
+ * `null` is a state the screen renders explicitly.
+ */
+type GoalRow = Omit<Goal, 'currency'> & { currency: CurrencyCode | null }
+
+const plainAmount = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+/** An amount in its own currency, or a bare number while the currency is unknown. */
+function formatGoalAmount(value: number, currency: CurrencyCode | null): string {
+  return currency ? formatMoney(value, currency) : plainAmount.format(value)
+}
+
 export default function GoalsPage() {
+  const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
-  const [editing, setEditing] = useState<Goal | null>(null)
-  const [deleting, setDeleting] = useState<Goal | null>(null)
-  const [contributing, setContributing] = useState<Goal | null>(null)
+  const [editing, setEditing] = useState<GoalRow | null>(null)
+  const [deleting, setDeleting] = useState<GoalRow | null>(null)
+  const [contributing, setContributing] = useState<GoalRow | null>(null)
   const [contribution, setContribution] = useState('')
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [formError, setFormError] = useState<string | null>(null)
@@ -57,7 +77,7 @@ export default function GoalsPage() {
     setFormOpen(true)
   }
 
-  function openEdit(goal: Goal) {
+  function openEdit(goal: GoalRow) {
     setEditing(goal)
     setForm({
       name: goal.name,
@@ -72,7 +92,7 @@ export default function GoalsPage() {
     setFormOpen(true)
   }
 
-  function openContribute(goal: Goal) {
+  function openContribute(goal: GoalRow) {
     setContributing(goal)
     setContribution('')
     setContributionError(null)
@@ -140,8 +160,16 @@ export default function GoalsPage() {
    * other financial record. The suggested monthly contribution is dropped
    * instead: that one depends on server-side date rules, and inventing it
    * locally would put a number on screen the server never agreed to.
+   *
+   * Currency: a row with a server base keeps the base's own. A goal created
+   * offline takes the user's cached base currency (FIN3-D8), read from the
+   * persisted settings without a request; with neither, it stays null.
    */
-  const rows = projectList(
+  const cachedSettings = queryClient.getQueryData<{ baseCurrency?: unknown }>(['settings'])
+  const cachedBaseCurrency = isCurrencyCode(cachedSettings?.baseCurrency)
+    ? cachedSettings.baseCurrency
+    : null
+  const rows = projectList<GoalRow>(
     goals.data ?? [],
     vault?.entries ?? [],
     'GOAL',
@@ -156,6 +184,7 @@ export default function GoalsPage() {
       return {
         id: base?.id ?? localId(entry.clientResourceId),
         name: String(payload.name ?? base?.name ?? entry.label),
+        currency: base ? base.currency : cachedBaseCurrency,
         targetAmount,
         currentAmount,
         remainingAmount,
@@ -218,8 +247,14 @@ export default function GoalsPage() {
                 )}
               </div>
               <p className="goal-amounts">
-                <Money value={goal.currentAmount} />{' '}
-                <span className="stat-footnote">de {formatBRL(goal.targetAmount)}</span>
+                {goal.currency ? (
+                  <Money value={goal.currentAmount} currency={goal.currency} />
+                ) : (
+                  <span className="money">{formatGoalAmount(goal.currentAmount, null)}</span>
+                )}{' '}
+                <span className="stat-footnote">
+                  de {formatGoalAmount(goal.targetAmount, goal.currency)}
+                </span>
               </p>
               <div
                 className="goal-track"
@@ -233,13 +268,20 @@ export default function GoalsPage() {
               </div>
               <p className="goal-details">
                 {goal.status !== 'COMPLETED' && (
-                  <>Faltam {formatBRL(goal.remainingAmount)}</>
+                  <>Faltam {formatGoalAmount(goal.remainingAmount, goal.currency)}</>
                 )}
                 {goal.targetDate && <> · Data alvo: {formatDate(goal.targetDate)}</>}
                 {goal.suggestedMonthlyContribution !== null && (
-                  <> · Sugestão: {formatBRL(goal.suggestedMonthlyContribution)}/mês</>
+                  <>
+                    {' '}
+                    · Sugestão: {formatGoalAmount(goal.suggestedMonthlyContribution, goal.currency)}
+                    /mês
+                  </>
                 )}
               </p>
+              {goal.currency === null && (
+                <p className="stat-footnote">Moeda definida ao sincronizar.</p>
+              )}
               <div className="goal-actions">
                 {/* A contribution is a delta against the balance at the
                     moment it runs, so it cannot be replayed from a queue. */}
@@ -394,7 +436,10 @@ export default function GoalsPage() {
         danger
         busy={deleteMutation.isPending}
         onConfirm={() =>
-          deleting && deleteMutation.mutate(deleting, { onSuccess: () => setDeleting(null) })
+          // The mutation only reads id, version and name, none of which depend
+          // on the currency a queued goal is still waiting to receive.
+          deleting &&
+          deleteMutation.mutate(deleting as Goal, { onSuccess: () => setDeleting(null) })
         }
         onCancel={() => setDeleting(null)}
       />
