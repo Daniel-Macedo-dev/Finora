@@ -87,9 +87,15 @@ public interface LegacyConversionRepository extends JpaRepository<LegacyCreditCo
             """)
     long countConvertibleSources(@Param("userId") Long userId);
 
-    /** Historical amount still awaiting review (sum over convertible sources). */
+    /**
+     * Historical amount still awaiting review: the sum over convertible
+     * sources, grouped by the source's currency — rows are
+     * {@code [currency, total]}. Bounded by the closed currency catalogue,
+     * never by the size of the ledger. The legacy single-number
+     * {@code pendingAmount} is derived from these same rows.
+     */
     @Query("""
-            select coalesce(sum(t.amount), 0) from Transaction t
+            select t.currency, sum(t.amount) from Transaction t
             where t.userId = :userId
               and t.legacyCredit = true
               and t.financiallyActive = true
@@ -97,8 +103,9 @@ public interface LegacyConversionRepository extends JpaRepository<LegacyCreditCo
               and t.commitmentId is null
               and t.wishlistItemId is null
               and t.amount > 0
+            group by t.currency
             """)
-    java.math.BigDecimal sumConvertibleSourceAmount(@Param("userId") Long userId);
+    List<Object[]> sumConvertibleSourceAmountGroupedByCurrency(@Param("userId") Long userId);
 
     /** Sources whose latest conversion was reversed and that have no active one. */
     @Query("""

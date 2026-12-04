@@ -86,6 +86,7 @@ public class LegacyConversionService {
                 conversion.getSourceTransactionId(),
                 source != null ? source.getDescription() : null,
                 source != null ? MoneyRules.normalize(source.getAmount()) : null,
+                source != null ? source.getCurrency().name() : null,
                 conversion.getOriginalTransactionDate(),
                 conversion.getCardPurchaseId(),
                 conversion.getCardId(),

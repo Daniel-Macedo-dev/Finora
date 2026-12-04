@@ -30,7 +30,7 @@ Uma transação é convertível quando:
 
 O serviço de elegibilidade é a autoridade; o inventário
 (`GET /api/legacy-conversions`) publica o mesmo veredito por item, com resumo
-(elegíveis, convertidas, estornadas, valor pendente), filtros por mês, período,
+(elegíveis, convertidas, estornadas, valor pendente por moeda), filtros por mês, período,
 categoria, faixa de valor e estado, e paginação.
 
 ## Pré-visualização determinística
@@ -47,9 +47,60 @@ categoria, faixa de valor e estado, e paginação.
 - a explicação de caixa e previsão;
 - **avisos** (não impedem) e **bloqueios** (impedem): primeira fatura
   divergente (`FIRST_INVOICE_MISMATCH`), data futura
-  (`EFFECTIVE_DATE_IN_FUTURE`), cartão arquivado, limite insuficiente.
+  (`EFFECTIVE_DATE_IN_FUTURE`), cartão arquivado, limite insuficiente e moeda
+  da origem diferente da do cartão (`LEGACY_CONVERSION_CURRENCY_MISMATCH`, ver
+  "Moeda").
 
 O frontend exibe a pré-visualização **verbatim** e nunca recalcula valores.
+
+## Moeda
+
+Finora não tem câmbio (decisão FIN3-D5): uma compra só pode ser recriada na
+moeda em que foi feita. A transação de origem carrega a sua própria moeda, e o
+cartão tem a dele (imutável).
+
+- **`currency`** (código ISO, como nos demais DTOs) aparece em
+  `ConversionInventoryItem`, `ConversionResponse` (criação e detalhe) e
+  `ConversionPreviewResponse`. É sempre a moeda da transação de origem: os
+  valores do item e da conversão, e na pré-visualização os valores da origem
+  (`source.amount`, `totalAmount`), o cronograma de parcelas e o deslocamento
+  mensal da despesa, estão nela.
+- **Moeda do cartão na pré-visualização**: `limit.currency` e `card.currency`
+  trazem a moeda do cartão, que denomina os números do lado do cartão (`limit`
+  — `creditLimit`, `availableBefore`, `availableAfter` — e os dados de faturas
+  existentes, como `invoiceAmountPaid`). Numa conversão válida as duas moedas
+  coincidem; numa pré-visualização com moedas diferentes elas divergem e **nada
+  é calculado entre as duas**: `limit.availableAfter` é `null` e
+  `limit.sufficient` é `false` (não existe subtração de uma moeda na outra).
+- **Bloqueio `LEGACY_CONVERSION_CURRENCY_MISMATCH`**: se a moeda da origem difere
+  da do cartão, a pré-visualização bloqueia (`convertible = false`) com a
+  mensagem "A transação está em USD e o cartão em BRL: a conversão exige a mesma
+  moeda.". É o primeiro bloqueio da lista (depois de um veredito de
+  elegibilidade negativo), então o `POST /api/legacy-conversions` recusa com
+  esse mesmo código (422, RFC 9457) sem criar compra, parcela nem registro de
+  conversão, e o lote o reporta no item (`FAILED` com `errorCode`), sem afetar os
+  demais. Com moedas diferentes o valor não é comparado ao limite do cartão, por
+  isso `INSUFFICIENT_CARD_LIMIT` não é emitido junto (ver acima: `availableAfter`
+  nulo e `sufficient` falso). Origem e cartão de outro usuário continuam
+  inexistentes (404), qualquer que seja a moeda: o 404 vem antes de qualquer
+  comparação de moedas.
+- **`INSUFFICIENT_CARD_LIMIT`** formata os valores na moeda do cartão
+  (`MoneyRules.format(valor, moeda)`), nunca em reais por padrão.
+- **`summary.pendingTotals`** (`CurrencyTotals`, ver
+  [multi-currency-core.md](multi-currency-core.md#agregados-seguros)): o valor
+  pendente agrupado pela moeda das origens, sobre o **mesmo conjunto** de
+  `pendingAmount` (origens convertíveis agora, incluindo as estornadas). Com BRL
+  e USD pendentes há duas entradas em `byCurrency`, `homogeneous = false` e
+  `nativeTotal` ausente. A moeda base é a das configurações do usuário. O
+  `pendingAmount` continua existindo, **inalterado**, só para clientes antigos:
+  ele soma os números sem olhar a moeda e só significa algo quando todas as
+  pendências têm a mesma moeda. Quem exibe deve usar `pendingTotals`. Não há
+  migração: é uma única consulta agrupada por moeda sobre `transactions`, da
+  qual saem tanto `pendingTotals` quanto `pendingAmount` (a soma das mesmas
+  entradas), então os dois números vêm do mesmo retrato dos dados. Com tudo em
+  USD sob base BRL, `pendingTotals` tem `homogeneous = true`, `nativeTotal` em
+  USD, `baseComplete = false` e `baseTotal` ausente: um total nativo real, mas
+  nunca uma conclusão em moeda base.
 
 ## Confirmação e atomicidade
 
