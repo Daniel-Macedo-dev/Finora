@@ -3,6 +3,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { formatDate } from '../../lib/format'
 import { isCurrencyCode, formatMoney, type CurrencyCode } from '../../lib/money'
 import { useAccounts, useCategories } from '../shared/api'
+import { useWishlist } from '../wishlist/api'
 import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '../shared/types'
 import type { OutboxEntry, SyncResourceType } from '../../offline/outbox/types'
 
@@ -21,8 +22,11 @@ import type { OutboxEntry, SyncResourceType } from '../../offline/outbox/types'
 /**
  * Legacy pre-multi-currency rule: every amount queued before currency existed
  * was in reais, so a conflict whose resource currency cannot be found anywhere
- * (old payload, empty DELETE payload with no cached parent, a parent that only
- * lives in the queue) is read as BRL. This is the only BRL fallback here.
+ * (old payload, a parent that only lives in the queue, a DELETE whose empty
+ * payload names no parent and no cached item owns the option) is read as BRL.
+ * A price snapshot DELETE with an empty payload also lands here: only the
+ * price-history page cache would hold its parent. This is the only BRL
+ * fallback here.
  */
 const LEGACY_CURRENCY: CurrencyCode = 'BRL'
 
@@ -130,32 +134,57 @@ function validCurrency(source: Record<string, unknown> | null | undefined): Curr
   return isCurrencyCode(value) ? value : null
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * A DELETE of a purchase option queues an empty payload, so there is no item
+ * reference to follow. The only remaining link is the option's own id, which a
+ * cached wishlist item detail lists under `options`. Matching is by that id:
+ * taking "the first item" would put one item's currency on another's amounts.
+ */
+function currencyOfItemOwningOption(client: QueryClient, optionId: number): CurrencyCode | null {
+  for (const [, data] of client.getQueriesData<unknown>({ queryKey: ['wishlist'] })) {
+    if (!isRecord(data) || !Array.isArray(data.options)) continue
+    const owns = data.options.some((option) => isRecord(option) && option.id === optionId)
+    if (owns) return validCurrency(data)
+  }
+  return null
+}
+
 /**
  * Purchase options and price snapshots carry no currency in the API: they are
- * denominated in their wishlist item's. The item is looked up in the query
- * cache, by the detail key first and then in the list. The web types do not
- * declare `currency` on the item, but the API returns it, so it is read as
- * unknown and validated.
+ * denominated in their wishlist item's. The item comes from a cached detail
+ * when there is one, otherwise from the subscribed wishlist list (`wishlist`),
+ * which is what keeps this working when nothing else holds the cache open. The
+ * web types do not declare `currency` on the item, but the API returns it, so
+ * it is read as unknown and validated.
  */
-function parentCurrency(client: QueryClient, payload: Record<string, unknown>): CurrencyCode | null {
-  const item = payload.item
-  if (!item || typeof item !== 'object') return null
-  const serverId = (item as Record<string, unknown>).serverId
+function parentCurrency(
+  client: QueryClient,
+  entry: OutboxEntry,
+  wishlist: unknown,
+): CurrencyCode | null {
+  const item = entry.payload.item
+  if (!isRecord(item)) {
+    // No reference to follow. Only an option can be traced back by its own id;
+    // a price snapshot would need the price-history page cache, so it stays on
+    // the legacy rule.
+    const optionId = entry.target.serverId
+    return entry.resourceType === 'PURCHASE_OPTION' && typeof optionId === 'number'
+      ? currencyOfItemOwningOption(client, optionId)
+      : null
+  }
+  const serverId = item.serverId
   if (typeof serverId !== 'number') return null
 
   const detail = client.getQueryData<unknown>(['wishlist', serverId])
-  if (detail && typeof detail === 'object') {
-    const found = validCurrency(detail as Record<string, unknown>)
-    if (found) return found
-  }
-  const list = client.getQueryData<unknown>(['wishlist'])
-  if (Array.isArray(list)) {
-    const match = list.find(
-      (candidate) =>
-        candidate && typeof candidate === 'object' &&
-        (candidate as Record<string, unknown>).id === serverId,
-    )
-    if (match) return validCurrency(match as Record<string, unknown>)
+  const fromDetail = isRecord(detail) ? validCurrency(detail) : null
+  if (fromDetail) return fromDetail
+  if (Array.isArray(wishlist)) {
+    const match = wishlist.find((candidate) => isRecord(candidate) && candidate.id === serverId)
+    if (isRecord(match)) return validCurrency(match)
   }
   return null
 }
@@ -167,17 +196,21 @@ function resolveCurrency(
   client: QueryClient,
   entry: OutboxEntry,
   snapshot: Record<string, unknown> | null,
+  wishlist: unknown,
 ): CurrencyCode {
   return (
     validCurrency(snapshot) ??
     validCurrency(entry.payload) ??
-    (CHILD_RESOURCES.has(entry.resourceType) ? parentCurrency(client, entry.payload) : null) ??
+    (CHILD_RESOURCES.has(entry.resourceType) ? parentCurrency(client, entry, wishlist) : null) ??
     LEGACY_CURRENCY
   )
 }
 
 export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
   const queryClient = useQueryClient()
+  // Subscribed, not just read: a one-off cache read never re-renders when the
+  // list arrives, and the entry is garbage-collected while nobody observes it.
+  const wishlist = useWishlist()
   // The queued payload stores references as ids, because that is what the
   // server resolves. Showing "5" next to "Alimentação" would both read as
   // nonsense and mark every referenced field as changed, so the ids are
@@ -195,7 +228,7 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
   if (!conflict) return null
   const snapshot = conflict.serverSnapshot
   const fields = FIELDS[entry.resourceType]
-  const currency = resolveCurrency(queryClient, entry, snapshot)
+  const currency = resolveCurrency(queryClient, entry, snapshot, wishlist.data)
 
   const rows = fields.map((field) => {
     const raw = read(entry.payload, field.local)

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ConflictComparison from './ConflictComparison'
@@ -65,14 +65,20 @@ function cellsOf(label: string): { server: string; local: string; row: HTMLEleme
   return { server: cells[0].textContent ?? '', local: cells[1].textContent ?? '', row }
 }
 
+/** What GET /wishlist answers; every other lookup (names) answers an empty list. */
+let wishlistBody: unknown[] = []
+
 beforeEach(() => {
-  // The name lookups behind the comparison fetch lists; empty ones are enough.
+  wishlistBody = []
   vi.stubGlobal(
     'fetch',
-    vi.fn(
-      async () =>
-        new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }),
-    ),
+    vi.fn(async (input: RequestInfo | URL) => {
+      const body = String(input).includes('/wishlist') ? wishlistBody : []
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }),
   )
 })
 
@@ -271,6 +277,65 @@ describe('conflict amounts in the resource currency', () => {
       (client) => client.setQueryData(['wishlist', 7], { id: 7, currency: 'USD' }),
     )
     expect(cellsOf('Frete').local).toBe('—')
+  })
+})
+
+describe('parent currency without any cache seeding', () => {
+  it('learns the currency of a purchase option parent from the wishlist it subscribes to', async () => {
+    wishlistBody = [{ id: 7, currency: 'USD' }]
+    renderComparison(
+      entryOf('PURCHASE_OPTION', { basePrice: 60, item: { serverId: 7 } }, { basePrice: 80 }),
+    )
+    await waitFor(() => expect(cellsOf('Preço').local).toBe(formatMoney(60, 'USD')))
+    const { server, local } = cellsOf('Preço')
+    expect(server).toContain(formatMoney(80, 'USD'))
+    expect(server).not.toContain('R$')
+    expect(local).not.toContain('R$')
+  })
+
+  it('learns the currency of a price snapshot parent from the wishlist it subscribes to', async () => {
+    wishlistBody = [{ id: 7, currency: 'USD' }]
+    renderComparison(
+      entryOf('PRICE_SNAPSHOT', { basePrice: 60, item: { serverId: 7 } }, { basePrice: 80 }),
+    )
+    await waitFor(() => expect(cellsOf('Preço').local).toBe(formatMoney(60, 'USD')))
+    expect(cellsOf('Preço').server).toContain(formatMoney(80, 'USD'))
+  })
+
+  it('shows yen from a subscribed list without centavos', async () => {
+    wishlistBody = [{ id: 7, currency: 'JPY' }]
+    renderComparison(
+      entryOf('PURCHASE_OPTION', { basePrice: 2500, item: { serverId: 7 } }, { basePrice: 3000 }),
+    )
+    await waitFor(() => expect(cellsOf('Preço').local).toBe(formatMoney(2500, 'JPY')))
+    expect(cellsOf('Preço').server).not.toContain(',00')
+    expect(cellsOf('Preço').local).not.toContain(',00')
+  })
+})
+
+describe('purchase option DELETE conflict with an empty payload', () => {
+  function deleteEntry(optionId: number) {
+    const entry = entryOf('PURCHASE_OPTION', {}, { basePrice: 80 })
+    entry.operation = 'DELETE'
+    entry.target = { serverId: optionId }
+    return entry
+  }
+
+  it('finds the parent by the option id among the cached item details', () => {
+    renderComparison(deleteEntry(1), (client) => {
+      client.setQueryData(['wishlist', 6], { id: 6, currency: 'EUR', options: [{ id: 5 }] })
+      client.setQueryData(['wishlist', 7], { id: 7, currency: 'USD', options: [{ id: 1 }] })
+    })
+    expect(cellsOf('Preço').server).toContain(formatMoney(80, 'USD'))
+    expect(cellsOf('Preço').server).not.toContain('R$')
+  })
+
+  it('reads as reais when no cached detail owns that option id', () => {
+    renderComparison(deleteEntry(99), (client) => {
+      client.setQueryData(['wishlist', 6], { id: 6, currency: 'EUR', options: [{ id: 5 }] })
+      client.setQueryData(['wishlist', 7], { id: 7, currency: 'USD', options: [{ id: 1 }] })
+    })
+    expect(cellsOf('Preço').server).toContain(formatMoney(80, 'BRL'))
   })
 })
 
