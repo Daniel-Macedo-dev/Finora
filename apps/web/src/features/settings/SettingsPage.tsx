@@ -5,17 +5,12 @@ import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { api } from '../../lib/api'
 import { parseMoneyInput } from '../../lib/format'
+import { currencyFractionDigits, parseMoneyInput as parseCurrencyInput } from '../../lib/money'
 import { applyThemePreference, getThemePreference, type ThemePreference } from '../../lib/theme'
 import './settings.css'
 import NotificationPreferences from '../notifications/NotificationPreferences'
+import BaseCurrencySetting, { type SettingsData as Settings } from './BaseCurrencySetting'
 import OfflineSettings from './OfflineSettings'
-
-interface Settings {
-  minimumCashBuffer: number
-  maxInstallmentCommitmentRatio: number
-  monthlyOpportunityRate: number
-  budgetWarningThreshold: number
-}
 
 interface FormState {
   buffer: string
@@ -24,9 +19,16 @@ interface FormState {
   warning: string
 }
 
+/** The buffer is shown with the decimals its currency actually has: JPY has none. */
+function formatBuffer(settings: Settings): string {
+  return settings.minimumCashBuffer
+    .toFixed(currencyFractionDigits(settings.baseCurrency))
+    .replace('.', ',')
+}
+
 function toForm(settings: Settings): FormState {
   return {
-    buffer: settings.minimumCashBuffer.toFixed(2).replace('.', ','),
+    buffer: formatBuffer(settings),
     maxRatio: String(Math.round(settings.maxInstallmentCommitmentRatio * 100)),
     rate: String(settings.monthlyOpportunityRate * 100).replace('.', ','),
     warning: String(Math.round(settings.budgetWarningThreshold * 100)),
@@ -52,7 +54,11 @@ export default function SettingsPage() {
   }, [settings.data, form])
 
   const updateMutation = useMutation({
-    mutationFn: (request: Settings) => api.put<Settings>('/settings', request),
+    // The base currency is left out on purpose: the server then keeps whatever
+    // it has, so a stale tab cannot put an old base back. Changing it is its own
+    // confirmed step, in BaseCurrencySetting.
+    mutationFn: (request: Omit<Settings, 'baseCurrency' | 'baseCurrencyChangeable'>) =>
+      api.put<Settings>('/settings', request),
     onSuccess: (data) => {
       queryClient.setQueryData(['settings'], data)
       queryClient.invalidateQueries({ queryKey: ['budgets'] })
@@ -60,6 +66,19 @@ export default function SettingsPage() {
       setSaved(true)
     },
   })
+
+  /**
+   * After a base change the buffer keeps its number and only its currency
+   * moves. An untouched field is re-rendered with the new currency's decimals
+   * (JPY loses ",00"); one the user is editing is left alone.
+   */
+  function handleBaseChanged(previous: Settings, next: Settings) {
+    setForm((state) =>
+      state && state.buffer === formatBuffer(previous)
+        ? { ...state, buffer: formatBuffer(next) }
+        : state,
+    )
+  }
 
   function handleThemeChange(preference: ThemePreference) {
     setTheme(preference)
@@ -72,10 +91,21 @@ export default function SettingsPage() {
       return
     }
     setSaved(false)
-    const buffer = parseMoneyInput(form.buffer)
+    const baseCurrency = settings.data?.baseCurrency
+    if (!baseCurrency) {
+      return
+    }
+    const buffer = parseCurrencyInput(form.buffer, baseCurrency)
     const maxRatio = Number(form.maxRatio)
     const rate = parseMoneyInput(form.rate)
     const warning = Number(form.warning)
+    // Any separator followed by digits is either a fraction or a thousands dot
+    // that the parser would read as one ("1.000" → 1). Neither belongs in a
+    // currency without centavos, so ask for a plain integer instead of guessing.
+    if (currencyFractionDigits(baseCurrency) === 0 && /[.,]\d/.test(form.buffer.trim())) {
+      setFormError(`${baseCurrency} não tem centavos: informe a reserva mínima em valor inteiro.`)
+      return
+    }
     if (buffer === null || buffer < 0) {
       setFormError('A reserva mínima não pode ser negativa.')
       return
@@ -131,6 +161,23 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      <section className="card settings-section" aria-label="Moeda base">
+        <h2 className="panel-title">Moeda base</h2>
+        <p className="settings-note">
+          É a moeda em que os totais, orçamentos e metas do Finora são lidos. Só pode ser trocada
+          enquanto ainda não há dados registrados nela.
+        </p>
+        {settings.data ? (
+          <BaseCurrencySetting settings={settings.data} onChanged={handleBaseChanged} />
+        ) : settings.isError ? (
+          <p className="settings-note">
+            Não foi possível carregar a moeda base. Tente novamente nas premissas, logo abaixo.
+          </p>
+        ) : (
+          <LoadingCards count={1} height={56} />
+        )}
+      </section>
+
       <section className="card settings-section" aria-label="Premissas financeiras">
         <h2 className="panel-title">Premissas dos cálculos</h2>
         <p className="settings-note">
@@ -138,7 +185,7 @@ export default function SettingsPage() {
           recomendações do Finora são projeções baseadas nos seus dados e nessas premissas — não
           são aconselhamento financeiro profissional.
         </p>
-        {settings.isPending || form === null ? (
+        {!settings.data || form === null ? (
           settings.isError ? (
             <ErrorState error={settings.error} onRetry={() => settings.refetch()} />
           ) : (
@@ -148,7 +195,7 @@ export default function SettingsPage() {
           <form onSubmit={handleSubmit} noValidate>
             <div className="settings-grid">
               <FormField
-                label="Reserva mínima de caixa (R$)"
+                label={`Reserva mínima de caixa (${settings.data.baseCurrency})`}
                 hint="Uma compra à vista nunca deve deixar o caixa abaixo desse valor."
               >
                 <input
