@@ -160,6 +160,11 @@ Todo valor de cartão, fatura, compra e pagamento está na **moeda do cartão**,
 a API informa em `currency` (cartão, limite, fatura e pagamento). Compra,
 parcela, ajuste e linha de pagamento não têm moeda própria: usam a do recurso
 que os contém (a fatura, ou o cartão da página, no caso de `purchase.totalAmount`).
+Os valores aninhados de um cartão — limite (`CardUtilization`) e próxima fatura
+na lista — também saem na moeda **do cartão** (`card.currency`), e não do objeto
+aninhado: a migração do cofre offline (`migrateQueryToV3`) só carimba a moeda no
+cartão de nível superior, então um cartão em cache anterior ao multi-moeda
+precisa continuar renderizando.
 A tela de `features/credit-cards` não usa `formatBRL` nem `<Money>` sem
 `currency`; `credit-cards-currency.test.tsx` varre a pasta e falha se um dos dois
 voltar. O iene não ganha centavos (`formatMoney`).
