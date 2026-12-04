@@ -95,21 +95,23 @@ public class LegacyConversionInventoryService {
     }
 
     private ConversionInventorySummary summary(Long userId) {
+        // One grouped query is the single snapshot behind both pending figures,
+        // so they can never disagree about which sources were pending.
+        List<CurrencyTotals.Entry> pending = conversions
+                .sumConvertibleSourceAmountGroupedByCurrency(userId).stream()
+                .map(row -> new CurrencyTotals.Entry((BigDecimal) row[1], (CurrencyCode) row[0]))
+                .toList();
+        // Legacy field for clients that predate multi-currency: the plain sum of
+        // the same entries, whatever their currencies. Display pendingTotals.
+        BigDecimal legacyPendingAmount = pending.stream()
+                .map(CurrencyTotals.Entry::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         return new ConversionInventorySummary(
                 conversions.countConvertibleSources(userId),
                 conversions.countByUserIdAndStatus(userId, ConversionStatus.ACTIVE),
                 conversions.countReversedSources(userId),
-                MoneyRules.normalize(conversions.sumConvertibleSourceAmount(userId)),
-                pendingTotals(userId));
-    }
-
-    /** The pending amount per source currency; mixing currencies is never summed away. */
-    private CurrencyTotals pendingTotals(Long userId) {
-        List<CurrencyTotals.Entry> entries = conversions
-                .sumConvertibleSourceAmountGroupedByCurrency(userId).stream()
-                .map(row -> new CurrencyTotals.Entry((BigDecimal) row[1], (CurrencyCode) row[0]))
-                .toList();
-        return CurrencyTotals.of(entries, settings.forUser(userId).getBaseCurrency());
+                MoneyRules.normalize(legacyPendingAmount),
+                CurrencyTotals.of(pending, settings.forUser(userId).getBaseCurrency()));
     }
 
     private ConversionInventoryItem toItem(Transaction source,

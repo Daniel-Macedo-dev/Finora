@@ -186,7 +186,8 @@ public class LegacyConversionPreviewService {
                         source.getAccount() != null ? source.getAccount().getName() : null,
                         sourceAffectsBalance),
                 new PreviewCard(card.getId(), card.getName(),
-                        card.getClosingDay(), card.getDueDay(), card.isArchived()),
+                        card.getClosingDay(), card.getDueDay(), card.isArchived(),
+                        card.getCurrency().name()),
                 source.getCurrency().name(),
                 total,
                 input.installmentCount(),
@@ -195,8 +196,14 @@ public class LegacyConversionPreviewService {
                 new PreviewLimit(
                         limit.creditLimit(),
                         limit.availableLimit(),
-                        MoneyRules.normalize(limit.availableLimit().subtract(total)),
-                        sufficient),
+                        // Never a cross-currency subtraction: only when the
+                        // source is in the card's own currency.
+                        sameCurrency
+                                ? MoneyRules.normalize(
+                                        limit.availableLimit().subtract(total), card.getCurrency())
+                                : null,
+                        sufficient,
+                        card.getCurrency().name()),
                 expenseShift(source, total, schedule),
                 new CashFlowExplanation(
                         sourceAffectsBalance,

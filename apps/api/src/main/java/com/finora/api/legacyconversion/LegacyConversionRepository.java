@@ -87,23 +87,12 @@ public interface LegacyConversionRepository extends JpaRepository<LegacyCreditCo
             """)
     long countConvertibleSources(@Param("userId") Long userId);
 
-    /** Historical amount still awaiting review (sum over convertible sources). */
-    @Query("""
-            select coalesce(sum(t.amount), 0) from Transaction t
-            where t.userId = :userId
-              and t.legacyCredit = true
-              and t.financiallyActive = true
-              and t.type = com.finora.api.transaction.TransactionType.EXPENSE
-              and t.commitmentId is null
-              and t.wishlistItemId is null
-              and t.amount > 0
-            """)
-    java.math.BigDecimal sumConvertibleSourceAmount(@Param("userId") Long userId);
-
     /**
-     * The same set as {@link #sumConvertibleSourceAmount}, grouped by the
-     * source's currency: rows are {@code [currency, total]}. Bounded by the
-     * closed currency catalogue, never by the size of the ledger.
+     * Historical amount still awaiting review: the sum over convertible
+     * sources, grouped by the source's currency — rows are
+     * {@code [currency, total]}. Bounded by the closed currency catalogue,
+     * never by the size of the ledger. The legacy single-number
+     * {@code pendingAmount} is derived from these same rows.
      */
     @Query("""
             select t.currency, sum(t.amount) from Transaction t

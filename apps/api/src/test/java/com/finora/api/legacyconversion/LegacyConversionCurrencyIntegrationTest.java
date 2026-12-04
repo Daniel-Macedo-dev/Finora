@@ -8,7 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
+import com.finora.api.common.money.CurrencyCode;
+import com.finora.api.common.money.MoneyRules;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -59,8 +62,13 @@ class LegacyConversionCurrencyIntegrationTest extends AbstractIntegrationTest {
     }
 
     private long createCard(String name, String limit, String currency) throws Exception {
+        return createCard(user, name, limit, currency);
+    }
+
+    private long createCard(TestUser owner, String name, String limit, String currency)
+            throws Exception {
         MvcResult result = mockMvc.perform(post("/api/credit-cards")
-                        .cookie(user.session()).with(csrf())
+                        .cookie(owner.session()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "%s", "brand": "VISA", "creditLimit": %s,
@@ -73,14 +81,20 @@ class LegacyConversionCurrencyIntegrationTest extends AbstractIntegrationTest {
 
     /** A pre-card-era CREDIT expense in the given currency, forged like migration V7. */
     private long createLegacyTransaction(String amount, String currency) throws Exception {
+        return createLegacyTransaction(user, amount, currency);
+    }
+
+    private long createLegacyTransaction(TestUser owner, String amount, String currency)
+            throws Exception {
         MvcResult result = mockMvc.perform(post("/api/transactions")
-                        .cookie(user.session()).with(csrf())
+                        .cookie(owner.session()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"type": "EXPENSE", "amount": %s, "currency": "%s",
                                  "description": "Compra antiga no crédito",
                                  "date": "%s", "categoryId": %d}
-                                """.formatted(amount, currency, sourceDate, categoryId)))
+                                """.formatted(amount, currency, sourceDate,
+                                categoryId(owner, "Compras", CategoryType.EXPENSE))))
                 .andExpect(status().isCreated())
                 .andReturn();
         long id = json(result).get("id").asLong();
@@ -121,9 +135,13 @@ class LegacyConversionCurrencyIntegrationTest extends AbstractIntegrationTest {
     }
 
     private long conversionCount() {
+        return conversionCount(user);
+    }
+
+    private long conversionCount(TestUser owner) {
         return jdbc.queryForObject(
                 "SELECT count(*) FROM legacy_credit_conversions WHERE user_id = ?",
-                Long.class, user.id());
+                Long.class, owner.id());
     }
 
     // ── currency on the responses ────────────────────────────────────────────
@@ -142,6 +160,12 @@ class LegacyConversionCurrencyIntegrationTest extends AbstractIntegrationTest {
                         .content(previewBody(sourceId, brlCardId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currency").value("BRL"))
+                // Source currency and card currency coincide here, and the
+                // card-side figures say which currency they are in.
+                .andExpect(jsonPath("$.card.currency").value("BRL"))
+                .andExpect(jsonPath("$.limit.currency").value("BRL"))
+                .andExpect(jsonPath("$.limit.availableAfter").value(9700.00))
+                .andExpect(jsonPath("$.limit.sufficient").value(true))
                 .andExpect(jsonPath("$.convertible").value(true));
 
         MvcResult converted = mockMvc.perform(post("/api/legacy-conversions")
@@ -171,6 +195,9 @@ class LegacyConversionCurrencyIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewBody(usdSource, usdCard)))
                 .andExpect(jsonPath("$.currency").value("USD"))
+                .andExpect(jsonPath("$.card.currency").value("USD"))
+                .andExpect(jsonPath("$.limit.currency").value("USD"))
+                .andExpect(jsonPath("$.limit.availableAfter").value(9800.00))
                 .andExpect(jsonPath("$.convertible").value(true));
         mockMvc.perform(post("/api/legacy-conversions")
                         .cookie(user.session()).with(csrf())
@@ -243,7 +270,14 @@ class LegacyConversionCurrencyIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.summary.pendingAmount").value(200.00))
                 .andExpect(jsonPath("$.summary.pendingTotals.byCurrency.length()").value(1))
                 .andExpect(jsonPath("$.summary.pendingTotals.byCurrency[0].currency").value("USD"))
-                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency[0].amount").value(200.00));
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency[0].amount").value(200.00))
+                // What remains is all USD under a BRL base: a real native
+                // total, but never a base-currency conclusion.
+                .andExpect(jsonPath("$.summary.pendingTotals.homogeneous").value(true))
+                .andExpect(jsonPath("$.summary.pendingTotals.homogeneousCurrency").value("USD"))
+                .andExpect(jsonPath("$.summary.pendingTotals.nativeTotal").value(200.00))
+                .andExpect(jsonPath("$.summary.pendingTotals.baseComplete").value(false))
+                .andExpect(jsonPath("$.summary.pendingTotals.baseTotal").doesNotExist());
     }
 
     // ── source and card must share a currency ────────────────────────────────
@@ -257,7 +291,15 @@ class LegacyConversionCurrencyIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewBody(usdSource, brlCardId)))
                 .andExpect(status().isOk())
+                // `currency` is the source's; the limit and card figures are the
+                // card's, and nothing is computed across the two.
                 .andExpect(jsonPath("$.currency").value("USD"))
+                .andExpect(jsonPath("$.card.currency").value("BRL"))
+                .andExpect(jsonPath("$.limit.currency").value("BRL"))
+                .andExpect(jsonPath("$.limit.creditLimit").value(10000.00))
+                .andExpect(jsonPath("$.limit.availableBefore").value(10000.00))
+                .andExpect(jsonPath("$.limit.availableAfter").doesNotExist())
+                .andExpect(jsonPath("$.limit.sufficient").value(false))
                 .andExpect(jsonPath("$.convertible").value(false))
                 .andExpect(jsonPath("$.blockers[?(@.code == 'LEGACY_CONVERSION_CURRENCY_MISMATCH')]")
                         .exists())
@@ -320,7 +362,216 @@ class LegacyConversionCurrencyIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewBody(usdSource, smallBrlCard)))
                 .andExpect(jsonPath("$.blockers.length()").value(1))
+                .andExpect(jsonPath("$.blockers[0].code").value("LEGACY_CONVERSION_CURRENCY_MISMATCH"))
+                // 100 - 200 would be a subtraction across currencies: never made.
+                .andExpect(jsonPath("$.limit.currency").value("BRL"))
+                .andExpect(jsonPath("$.limit.availableAfter").doesNotExist())
+                .andExpect(jsonPath("$.limit.sufficient").value(false));
+    }
+
+    @Test
+    void noCrossCurrencySubtractionEvenWhenItWouldLookComfortable() throws Exception {
+        // 200 USD against a 10000 BRL limit: the difference would be a plausible
+        // positive number, which is exactly why it must not be offered.
+        long usdSource = createLegacyTransaction("200.00", "USD");
+
+        mockMvc.perform(post("/api/legacy-conversions/preview")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(usdSource, brlCardId)))
+                .andExpect(jsonPath("$.limit.availableBefore").value(10000.00))
+                .andExpect(jsonPath("$.limit.availableAfter").doesNotExist())
+                .andExpect(jsonPath("$.limit.sufficient").value(false));
+    }
+
+    @Test
+    void aBrlSourceAgainstAYenCardComputesNothingAcrossCurrencies() throws Exception {
+        long brlSource = createLegacyTransaction("200.00", "BRL");
+        long jpyCard = createCard("Card JPY", "100000", "JPY");
+
+        mockMvc.perform(post("/api/legacy-conversions/preview")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(brlSource, jpyCard)))
+                .andExpect(jsonPath("$.currency").value("BRL"))
+                .andExpect(jsonPath("$.card.currency").value("JPY"))
+                .andExpect(jsonPath("$.limit.currency").value("JPY"))
+                .andExpect(jsonPath("$.limit.availableBefore").value(100000.00))
+                .andExpect(jsonPath("$.limit.availableAfter").doesNotExist())
+                .andExpect(jsonPath("$.limit.sufficient").value(false))
+                .andExpect(jsonPath("$.blockers.length()").value(1))
                 .andExpect(jsonPath("$.blockers[0].code").value("LEGACY_CONVERSION_CURRENCY_MISMATCH"));
+    }
+
+    // ── zero-decimal currency (JPY), single installment ──────────────────────
+
+    @Test
+    void aYenSourceOnAYenCardCarriesYenEverywhere() throws Exception {
+        long jpySource = createLegacyTransaction("30000", "JPY");
+        long jpyCard = createCard("Card JPY", "100000", "JPY");
+
+        mockMvc.perform(get("/api/legacy-conversions").cookie(user.session()))
+                .andExpect(jsonPath("$.page.content[0].currency").value("JPY"))
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency.length()").value(1))
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency[0].currency").value("JPY"))
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency[0].amount").value(30000.00))
+                .andExpect(jsonPath("$.summary.pendingTotals.homogeneous").value(true))
+                .andExpect(jsonPath("$.summary.pendingTotals.homogeneousCurrency").value("JPY"))
+                .andExpect(jsonPath("$.summary.pendingTotals.nativeTotal").value(30000.00))
+                .andExpect(jsonPath("$.summary.pendingTotals.baseComplete").value(false))
+                .andExpect(jsonPath("$.summary.pendingTotals.baseTotal").doesNotExist());
+
+        mockMvc.perform(post("/api/legacy-conversions/preview")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(jpySource, jpyCard)))
+                .andExpect(jsonPath("$.currency").value("JPY"))
+                .andExpect(jsonPath("$.card.currency").value("JPY"))
+                .andExpect(jsonPath("$.limit.currency").value("JPY"))
+                .andExpect(jsonPath("$.limit.availableAfter").value(70000.00))
+                .andExpect(jsonPath("$.limit.sufficient").value(true))
+                .andExpect(jsonPath("$.convertible").value(true));
+
+        MvcResult converted = mockMvc.perform(post("/api/legacy-conversions")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(convertBody(jpySource, jpyCard)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.currency").value("JPY"))
+                .andReturn();
+        mockMvc.perform(get("/api/legacy-conversions/" + json(converted).get("id").asLong())
+                        .cookie(user.session()))
+                .andExpect(jsonPath("$.currency").value("JPY"));
+    }
+
+    @Test
+    void theYenLimitMessageHasNoDecimalsAndNoReais() throws Exception {
+        long jpySource = createLegacyTransaction("30000", "JPY");
+        long smallJpyCard = createCard("Card JPY", "10000", "JPY");
+
+        MvcResult result = mockMvc.perform(post("/api/legacy-conversions/preview")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(jpySource, smallJpyCard)))
+                .andExpect(jsonPath("$.convertible").value(false))
+                .andExpect(jsonPath("$.limit.sufficient").value(false))
+                .andReturn();
+
+        String message = json(result).get("blockers").get(0).get("message").asText();
+        assertThat(json(result).get("blockers").get(0).get("code").asText())
+                .isEqualTo("INSUFFICIENT_CARD_LIMIT");
+        assertThat(message).isEqualTo(
+                "Limite disponível insuficiente: a conversão de %s excede o limite livre de %s."
+                        .formatted(MoneyRules.format(new BigDecimal("30000"), CurrencyCode.JPY),
+                                MoneyRules.format(new BigDecimal("10000"), CurrencyCode.JPY)));
+        assertThat(message).doesNotContain(",00").doesNotContain("R$");
+    }
+
+    @Test
+    void aYenSourceAgainstABrlCardIsBlockedOnlyByTheCurrency() throws Exception {
+        // 30000 JPY would not "fit" a 10000 BRL limit if compared as bare numbers.
+        long jpySource = createLegacyTransaction("30000", "JPY");
+
+        mockMvc.perform(post("/api/legacy-conversions/preview")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(jpySource, brlCardId)))
+                .andExpect(jsonPath("$.currency").value("JPY"))
+                .andExpect(jsonPath("$.card.currency").value("BRL"))
+                .andExpect(jsonPath("$.limit.currency").value("BRL"))
+                .andExpect(jsonPath("$.limit.availableAfter").doesNotExist())
+                .andExpect(jsonPath("$.limit.sufficient").value(false))
+                .andExpect(jsonPath("$.blockers.length()").value(1))
+                .andExpect(jsonPath("$.blockers[0].code").value("LEGACY_CONVERSION_CURRENCY_MISMATCH"))
+                .andExpect(jsonPath("$.blockers[0].message").value(
+                        "A transação está em JPY e o cartão em BRL: a conversão exige a mesma moeda."));
+        mockMvc.perform(post("/api/legacy-conversions")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(convertBody(jpySource, brlCardId)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("LEGACY_CONVERSION_CURRENCY_MISMATCH"));
+        assertThat(conversionCount()).isZero();
+    }
+
+    // ── another owner's rows are absent, whatever their currencies ───────────
+
+    @Test
+    void anotherOwnersMismatchedSourceAndCardAreAbsentNot422() throws Exception {
+        long usdSource = createLegacyTransaction("200.00", "USD");
+        long usdCard = createCard("Card USD A", "10000", "USD");
+        TestUser other = registerUser("Vizinho");
+        long otherBrlCard = createCard(other, "Cartão B", "10000", "BRL");
+        long otherUsdCard = createCard(other, "Card USD B", "10000", "USD");
+        long otherSource = createLegacyTransaction(other, "300.00", "BRL");
+        String month = java.time.YearMonth.from(LocalDate.now(clock)).toString();
+
+        // B reaching for A's source, with B's own card in a currency that would
+        // mismatch (BRL) or match (USD): both answer 404, never the currency code.
+        for (long ownCard : new long[] {otherBrlCard, otherUsdCard}) {
+            mockMvc.perform(post("/api/legacy-conversions/preview")
+                            .cookie(other.session()).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(previewBody(usdSource, ownCard)))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(post("/api/legacy-conversions")
+                            .cookie(other.session()).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"transactionId": %d, "cardId": %d,
+                                     "effectivePurchaseDate": "%s", "installmentCount": 1,
+                                     "firstInvoiceMonth": "%s"}
+                                    """.formatted(usdSource, ownCard, sourceDate, month)))
+                    .andExpect(status().isNotFound());
+        }
+
+        // B's own source against A's card (a different currency): 404 as well.
+        mockMvc.perform(post("/api/legacy-conversions/preview")
+                        .cookie(other.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(previewBody(otherSource, usdCard)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/legacy-conversions")
+                        .cookie(other.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"transactionId": %d, "cardId": %d,
+                                 "effectivePurchaseDate": "%s", "installmentCount": 1,
+                                 "firstInvoiceMonth": "%s"}
+                                """.formatted(otherSource, usdCard, sourceDate, month)))
+                .andExpect(status().isNotFound());
+
+        assertThat(conversionCount(user)).isZero();
+        assertThat(conversionCount(other)).isZero();
+        mockMvc.perform(get("/api/transactions/" + usdSource).cookie(user.session()))
+                .andExpect(jsonPath("$.financiallyActive").value(true));
+    }
+
+    @Test
+    void anotherOwnersCurrenciesNeverEnterThePendingTotals() throws Exception {
+        createLegacyTransaction("300.00", "BRL");
+        createLegacyTransaction("200.00", "USD");
+        TestUser other = registerUser("Vizinho");
+
+        // B has nothing: A's BRL and USD rows are not B's pending money.
+        mockMvc.perform(get("/api/legacy-conversions").cookie(other.session()))
+                .andExpect(jsonPath("$.summary.pendingAmount").value(0.00))
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency.length()").value(0))
+                .andExpect(jsonPath("$.summary.pendingTotals.homogeneous").value(true))
+                .andExpect(jsonPath("$.page.totalElements").value(0));
+
+        // With a row of their own, B sees exactly that one and its currency.
+        createLegacyTransaction(other, "50.00", "BRL");
+        mockMvc.perform(get("/api/legacy-conversions").cookie(other.session()))
+                .andExpect(jsonPath("$.summary.pendingAmount").value(50.00))
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency.length()").value(1))
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency[0].currency").value("BRL"))
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency[0].amount").value(50.00))
+                .andExpect(jsonPath("$.summary.pendingTotals.baseTotal").value(50.00));
+
+        // And A is unaffected by B.
+        mockMvc.perform(get("/api/legacy-conversions").cookie(user.session()))
+                .andExpect(jsonPath("$.summary.pendingTotals.byCurrency.length()").value(2));
     }
 
     @Test
