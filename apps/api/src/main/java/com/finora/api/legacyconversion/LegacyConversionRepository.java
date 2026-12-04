@@ -100,6 +100,24 @@ public interface LegacyConversionRepository extends JpaRepository<LegacyCreditCo
             """)
     java.math.BigDecimal sumConvertibleSourceAmount(@Param("userId") Long userId);
 
+    /**
+     * The same set as {@link #sumConvertibleSourceAmount}, grouped by the
+     * source's currency: rows are {@code [currency, total]}. Bounded by the
+     * closed currency catalogue, never by the size of the ledger.
+     */
+    @Query("""
+            select t.currency, sum(t.amount) from Transaction t
+            where t.userId = :userId
+              and t.legacyCredit = true
+              and t.financiallyActive = true
+              and t.type = com.finora.api.transaction.TransactionType.EXPENSE
+              and t.commitmentId is null
+              and t.wishlistItemId is null
+              and t.amount > 0
+            group by t.currency
+            """)
+    List<Object[]> sumConvertibleSourceAmountGroupedByCurrency(@Param("userId") Long userId);
+
     /** Sources whose latest conversion was reversed and that have no active one. */
     @Query("""
             select count(distinct c.sourceTransactionId) from LegacyCreditConversion c

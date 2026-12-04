@@ -115,6 +115,14 @@ public class LegacyConversionPreviewService {
         if (!verdict.convertible()) {
             blockers.add(new PreviewMessage(verdict.reasonCode(), verdict.message()));
         }
+        // FIN3-D5: Finora has no exchange rates, so a purchase can only be
+        // recreated in the currency it was originally made in.
+        boolean sameCurrency = source.getCurrency() == card.getCurrency();
+        if (!sameCurrency) {
+            blockers.add(new PreviewMessage("LEGACY_CONVERSION_CURRENCY_MISMATCH",
+                    "A transação está em %s e o cartão em %s: a conversão exige a mesma moeda."
+                            .formatted(source.getCurrency().name(), card.getCurrency().name())));
+        }
         if (card.isArchived()) {
             blockers.add(new PreviewMessage("CARD_ARCHIVED",
                     "Um cartão arquivado não pode receber a compra convertida."));
@@ -140,12 +148,16 @@ public class LegacyConversionPreviewService {
         validateAllocation(input, first, schedule, source, today, blockers, warnings);
 
         CardLimitService.CardLimit limit = limits.limitOf(card);
-        boolean sufficient = total.compareTo(limit.availableLimit()) <= 0;
-        if (!sufficient) {
+        // Amounts in different currencies cannot be compared, so a mismatched
+        // pair is never judged against the limit: the currency blocker already
+        // says why the conversion is refused.
+        boolean sufficient = sameCurrency && total.compareTo(limit.availableLimit()) <= 0;
+        if (sameCurrency && !sufficient) {
             blockers.add(new PreviewMessage("INSUFFICIENT_CARD_LIMIT",
                     "Limite disponível insuficiente: a conversão de %s excede o limite livre de %s."
-                            .formatted(MoneyRules.formatBrl(total),
-                                    MoneyRules.formatBrl(limit.availableLimit()))));
+                            .formatted(MoneyRules.format(total, card.getCurrency()),
+                                    MoneyRules.format(limit.availableLimit(),
+                                            card.getCurrency()))));
         }
 
         boolean sourceAffectsBalance = source.getAccount() != null;
@@ -175,6 +187,7 @@ public class LegacyConversionPreviewService {
                         sourceAffectsBalance),
                 new PreviewCard(card.getId(), card.getName(),
                         card.getClosingDay(), card.getDueDay(), card.isArchived()),
+                source.getCurrency().name(),
                 total,
                 input.installmentCount(),
                 first.referenceMonth(),

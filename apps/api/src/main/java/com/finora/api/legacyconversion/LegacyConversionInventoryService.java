@@ -5,7 +5,10 @@ import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.legacyconversion.LegacyConversionDtos.ConversionInventoryItem;
 import com.finora.api.legacyconversion.LegacyConversionDtos.ConversionInventoryResponse;
 import com.finora.api.legacyconversion.LegacyConversionDtos.ConversionInventorySummary;
+import com.finora.api.common.money.CurrencyCode;
+import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MoneyRules;
+import com.finora.api.settings.SettingsService;
 import com.finora.api.transaction.Transaction;
 import com.finora.api.transaction.TransactionRepository;
 import com.finora.api.transaction.TransactionType;
@@ -50,15 +53,18 @@ public class LegacyConversionInventoryService {
     private final LegacyConversionRepository conversions;
     private final LegacyConversionEligibilityService eligibility;
     private final CurrentUserProvider currentUser;
+    private final SettingsService settings;
 
     public LegacyConversionInventoryService(TransactionRepository transactions,
                                             LegacyConversionRepository conversions,
                                             LegacyConversionEligibilityService eligibility,
-                                            CurrentUserProvider currentUser) {
+                                            CurrentUserProvider currentUser,
+                                            SettingsService settings) {
         this.transactions = transactions;
         this.conversions = conversions;
         this.eligibility = eligibility;
         this.currentUser = currentUser;
+        this.settings = settings;
     }
 
     public ConversionInventoryResponse inventory(InventoryFilters filters, int page, int size) {
@@ -93,7 +99,17 @@ public class LegacyConversionInventoryService {
                 conversions.countConvertibleSources(userId),
                 conversions.countByUserIdAndStatus(userId, ConversionStatus.ACTIVE),
                 conversions.countReversedSources(userId),
-                MoneyRules.normalize(conversions.sumConvertibleSourceAmount(userId)));
+                MoneyRules.normalize(conversions.sumConvertibleSourceAmount(userId)),
+                pendingTotals(userId));
+    }
+
+    /** The pending amount per source currency; mixing currencies is never summed away. */
+    private CurrencyTotals pendingTotals(Long userId) {
+        List<CurrencyTotals.Entry> entries = conversions
+                .sumConvertibleSourceAmountGroupedByCurrency(userId).stream()
+                .map(row -> new CurrencyTotals.Entry((BigDecimal) row[1], (CurrencyCode) row[0]))
+                .toList();
+        return CurrencyTotals.of(entries, settings.forUser(userId).getBaseCurrency());
     }
 
     private ConversionInventoryItem toItem(Transaction source,
@@ -115,6 +131,7 @@ public class LegacyConversionInventoryService {
                 source.getId(),
                 source.getDescription(),
                 MoneyRules.normalize(source.getAmount()),
+                source.getCurrency().name(),
                 source.getOccurredOn(),
                 new LegacyConversionDtos.CategorySummary(
                         source.getCategory().getId(), source.getCategory().getName()),

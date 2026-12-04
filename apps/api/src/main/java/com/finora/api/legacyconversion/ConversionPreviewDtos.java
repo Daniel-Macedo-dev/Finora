@@ -76,9 +76,14 @@ public final class ConversionPreviewDtos {
             String explanation) {
     }
 
+    /**
+     * {@code currency} is the source transaction's currency (ISO code); a
+     * preview has exactly one, and every amount in it is denominated in it.
+     */
     public record ConversionPreviewResponse(
             PreviewSource source,
             PreviewCard card,
+            String currency,
             BigDecimal totalAmount,
             int installmentCount,
             YearMonth firstInvoiceMonth,
