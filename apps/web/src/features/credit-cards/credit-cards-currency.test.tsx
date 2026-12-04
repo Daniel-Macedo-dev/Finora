@@ -1,14 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrencyCode } from '../../lib/money'
+import { migrateQueryToV3 } from '../../offline/dataMigration'
 import type { Account } from '../shared/types'
 import CardSelect from './CardSelect'
 import CardUtilization from './CardUtilization'
 import CreditCardDetailPage from './CreditCardDetailPage'
 import CreditCardsPage from './CreditCardsPage'
+import CreditPurchaseForm from './CreditPurchaseForm'
 import InstallmentPreview from './InstallmentPreview'
 import InvoiceDetailPage from './InvoiceDetailPage'
 import InvoicePaymentForm from './InvoicePaymentForm'
@@ -210,14 +213,14 @@ afterEach(() => {
 
 describe('CardUtilization', () => {
   it('shows a dollar limit as dollars', () => {
-    const { container } = render(<CardUtilization limit={limitOf('USD')} />)
+    const { container } = render(<CardUtilization limit={limitOf('USD')} currency="USD" />)
     expect(screen.getByText(usd('1\\.250,50'))).toBeInTheDocument()
     expect(screen.getByText(usd('3\\.749,50'))).toBeInTheDocument()
     expect(container.textContent).not.toContain('R$')
   })
 
   it('does not give a yen limit centavos', () => {
-    const { container } = render(<CardUtilization limit={limitOf('JPY')} />)
+    const { container } = render(<CardUtilization limit={limitOf('JPY')} currency="JPY" />)
     expect(screen.getByText(jpy('125\\.000'))).toBeInTheDocument()
     expect(screen.getByText(jpy('375\\.000'))).toBeInTheDocument()
     expect(container.textContent).not.toContain('R$')
@@ -499,7 +502,7 @@ describe('InvoicePaymentForm', () => {
     expect(screen.getByRole('button', { name: /Total em aberto/ }).textContent).toMatch(
       /US\$\s200,00/,
     )
-    expect(container.textContent).not.toContain('R$ 200')
+    expect(container.textContent).not.toMatch(/R\$\s200/)
     // Archived accounts never appear.
     expect(within(select).queryByRole('option', { name: /Conta Velha/ })).toBeNull()
   })
@@ -534,6 +537,160 @@ describe('InvoicePaymentForm', () => {
     expect(screen.getByRole('button', { name: /Total em aberto/ }).textContent).toMatch(
       /JP¥\s20\.000\)$/,
     )
+  })
+})
+
+/* ---------- cached cards from the pre-multi-currency vault ---------- */
+
+describe('CreditCardsPage with a card cached before multi-currency', () => {
+  /**
+   * The offline migration stamps `currency` on the top-level card only, so the
+   * nested `limit` and `nextDueInvoice` of a cached card have none. A card's
+   * limit and invoices are always in the card's own currency, so the tile has
+   * to take it from the card, not from the nested object.
+   */
+  function cachedList(cards: Array<{ card: CreditCard; topLevelCurrency: boolean }>) {
+    const rows = cards.map(({ card, topLevelCurrency }) => {
+      const copy = JSON.parse(JSON.stringify(card)) as {
+        currency?: string
+        limit: Record<string, unknown>
+        nextDueInvoice: Record<string, unknown>
+      }
+      delete copy.limit.currency
+      delete copy.nextDueInvoice.currency
+      if (!topLevelCurrency) {
+        delete copy.currency
+      }
+      return copy
+    })
+    const migrated = migrateQueryToV3({
+      queryKey: ['credit-cards'],
+      data: rows,
+      dataUpdatedAt: 0,
+    })
+    return migrated!.data
+  }
+
+  it('renders a card with no currency anywhere as the legacy reais it always was', async () => {
+    stubApi({ '/credit-cards': cachedList([{ card: cardOf('USD'), topLevelCurrency: false }]) })
+    renderWithProviders(<CreditCardsPage />)
+
+    const tile = await screen.findByRole('link', { name: /Cartão Viagem/ })
+    expect(tile.textContent).toMatch(/Usado\s*R\$\s1\.250,50/)
+    expect(tile.textContent).toMatch(/Disponível\s*R\$\s3\.749,50/)
+    expect(within(tile).getByText(/^R\$\s5\.000,00$/)).toBeInTheDocument()
+    expect(tile.textContent).toMatch(/Próximo vencimento .* · R\$\s200,00/)
+  })
+
+  it('shows a dollar card whose nested objects lack the currency in dollars', async () => {
+    stubApi({ '/credit-cards': cachedList([{ card: cardOf('USD'), topLevelCurrency: true }]) })
+    renderWithProviders(<CreditCardsPage />)
+
+    const tile = await screen.findByRole('link', { name: /Cartão Viagem/ })
+    expect(tile.textContent).toMatch(/Usado\s*US\$\s1\.250,50/)
+    expect(tile.textContent).toMatch(/Disponível\s*US\$\s3\.749,50/)
+    expect(tile.textContent).toMatch(/Próximo vencimento .* · US\$\s200,00/)
+    expect(tile.textContent).not.toContain('R$')
+  })
+
+  it('shows a yen card whose nested objects lack the currency in yen', async () => {
+    stubApi({ '/credit-cards': cachedList([{ card: cardOf('JPY'), topLevelCurrency: true }]) })
+    renderWithProviders(<CreditCardsPage />)
+
+    const tile = await screen.findByRole('link', { name: /Cartão Tóquio/ })
+    expect(tile.textContent).toMatch(/Disponível\s*JP¥\s375\.000/)
+    expect(tile.textContent).toMatch(/Próximo vencimento .* · JP¥\s20\.000/)
+    expect(tile.textContent).not.toContain('R$')
+    expect(tile.textContent).not.toContain(',00')
+  })
+})
+
+/* ---------- money paths that only a typed amount reaches ---------- */
+
+describe('CreditPurchaseForm', () => {
+  function renderForm(card: CreditCard) {
+    stubApi({ '/categories': [] })
+    return renderWithProviders(
+      <CreditPurchaseForm
+        card={card}
+        busy={false}
+        submitError={null}
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    )
+  }
+
+  async function typeAmount(amount: string, installments: string) {
+    await userEvent.type(screen.getByLabelText('Valor total (R$)'), amount)
+    const count = screen.getByLabelText('Parcelas')
+    await userEvent.clear(count)
+    await userEvent.type(count, installments)
+  }
+
+  it('warns about a dollar limit in dollars and previews the split in dollars', async () => {
+    const { container } = renderForm(cardOf('USD'))
+    await typeAmount('5000,00', '2')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(/limite disponível de US\$\s3\.749,50\./)
+    expect(screen.getByText(usd('2\\.500,00'))).toBeInTheDocument()
+    // The "(R$)" input label stays (FIN3-D4); only a reais *amount* is wrong.
+    expect(container.textContent).not.toMatch(/R\$\s\d/)
+  })
+
+  it('warns about a yen limit in yen, with no centavos', async () => {
+    const { container } = renderForm(cardOf('JPY'))
+    await typeAmount('400000', '2')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(/limite disponível de JP¥\s375\.000\./)
+    expect(screen.getByText(jpy('200\\.000'))).toBeInTheDocument()
+    expect(container.textContent).not.toMatch(/R\$\s\d/)
+    expect(container.textContent).not.toContain(',00')
+  })
+})
+
+describe('InvoicePaymentForm over-payment', () => {
+  const accounts = [
+    accountOf({ id: 2, name: 'Conta Dólar', currency: 'USD', currentBalance: 2500.75 }),
+    accountOf({ id: 3, name: 'Conta Iene', currency: 'JPY', currentBalance: 80000 }),
+  ]
+
+  async function overpay(invoice: InvoiceSummary, defaultAccountId: number, amount: string) {
+    stubApi({ '/accounts': accounts })
+    const { container } = renderWithProviders(
+      <InvoicePaymentForm
+        invoice={invoice}
+        defaultAccountId={defaultAccountId}
+        busy={false}
+        submitError={null}
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    )
+    const select = await screen.findByRole('combobox', { name: 'Conta' })
+    // Both accounts have loaded once the select holds more than the empty choice.
+    await within(select).findAllByRole('option', { name: /saldo/ })
+    await userEvent.click(screen.getByRole('button', { name: 'Valor parcial' }))
+    await userEvent.type(screen.getByLabelText('Valor parcial (R$)'), amount)
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar pagamento' }))
+    return container
+  }
+
+  it('states the outstanding amount of a dollar invoice in dollars', async () => {
+    const container = await overpay(invoiceOf('USD'), 2, '250,00')
+    const message = await screen.findByText(/não pode exceder o valor em aberto/)
+    expect(message.textContent).toMatch(/\(US\$\s200,00\)/)
+    expect(container.textContent).not.toMatch(/R\$\s200/)
+  })
+
+  it('states the outstanding amount of a yen invoice in yen, with no centavos', async () => {
+    const container = await overpay(invoiceOf('JPY'), 3, '25000')
+    const message = await screen.findByText(/não pode exceder o valor em aberto/)
+    expect(message.textContent).toMatch(/\(JP¥\s20\.000\)/)
+    expect(message.textContent).not.toContain(',00')
+    expect(container.textContent).not.toMatch(/R\$\s20/)
   })
 })
 

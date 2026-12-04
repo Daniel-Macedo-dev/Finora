@@ -153,7 +153,7 @@ export default function CreditCardDetailPage() {
         <h2 id="cc-limit-heading" className="cc-section-title">
           Limite
         </h2>
-        <CardUtilization limit={data.limit} />
+        <CardUtilization limit={data.limit} currency={data.currency} />
         <p className="cc-cycle-note">
           Compras feitas hoje entram na fatura de {formatMonth(data.currentCycle.referenceMonth)}{' '}
           (fecha em {formatDate(data.currentCycle.closingDate)}, vence em{' '}

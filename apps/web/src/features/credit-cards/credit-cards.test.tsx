@@ -67,6 +67,7 @@ describe('CardUtilization', () => {
   it('exposes utilization through the meter role', () => {
     render(
       <CardUtilization
+        currency="BRL"
         limit={{
           currency: 'BRL',
           creditLimit: 1000,
