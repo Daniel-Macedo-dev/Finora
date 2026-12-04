@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test'
-import { WEB_ORIGIN, WEB_PORT } from './e2e/env.ts'
+import { isIsolatedRun, WEB_ORIGIN, WEB_PORT } from './e2e/env.ts'
 
 /**
  * E2E suite. Expects the API (FINORA_API_URL, default localhost:8080, with PostgreSQL) to be running;
@@ -20,7 +20,8 @@ export default defineConfig({
   webServer: {
     command: `npm run build && npm run preview -- --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
     url: WEB_ORIGIN,
-    reuseExistingServer: true,
+    // An isolated run must start its own preview: a reused server could proxy to another API.
+    reuseExistingServer: !isIsolatedRun(),
     timeout: 60_000,
   },
 })

@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
-const apiTarget = process.env.FINORA_API_URL ?? 'http://localhost:8080'
+const apiTarget = (process.env.FINORA_API_URL?.trim() || 'http://localhost:8080').replace(/\/+$/, '')
 
 // https://vite.dev/config/
 export default defineConfig({
