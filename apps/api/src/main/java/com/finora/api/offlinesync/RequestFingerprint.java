@@ -1,5 +1,7 @@
 package com.finora.api.offlinesync;
 
+import com.finora.api.common.error.BusinessRuleException;
+import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.offlinesync.OfflineSyncDtos.MutationEnvelope;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -76,8 +78,36 @@ final class RequestFingerprint {
                         ? "-" : envelope.target().clientResourceId().toString()).append(SEPARATOR)
                 .append(envelope.baseVersion() == null
                         ? "-" : envelope.baseVersion().toString()).append(SEPARATOR);
+        // Same omitted-when-absent rule as the payload's currency: a legacy
+        // client sends no baseCurrency, and its receipt was hashed without the
+        // segment. An explicit base (even BRL) is always hashed, so it can never
+        // collide with an implicit one.
+        if (envelope.baseCurrency() != null) {
+            canonical.append("baseCurrency=")
+                    .append(requireSupportedBaseCurrency(envelope.baseCurrency()).name())
+                    .append(SEPARATOR);
+        }
         writeCanonical(mapper.valueToTree(canonicalPayload), canonical);
         return sha256Hex(canonical.toString());
+    }
+
+    /**
+     * Normalizes a client-supplied base currency to its catalogue code.
+     *
+     * <p>The fingerprint is computed during the service's shape validation, before
+     * any transaction opens, so a malformed code is refused here as a permanent
+     * rejection: nothing is written and no receipt exists for the key.
+     */
+    private static CurrencyCode requireSupportedBaseCurrency(String raw) {
+        try {
+            if (raw.isBlank()) {
+                throw new BusinessRuleException("CURRENCY_UNSUPPORTED", "Moeda não informada.");
+            }
+            return CurrencyCode.parse(raw);
+        } catch (BusinessRuleException e) {
+            throw new SyncRejectedException("SYNC_BASE_CURRENCY_INVALID",
+                    "A moeda base informada na operação não é válida.");
+        }
     }
 
     private static String sha256Hex(String value) {

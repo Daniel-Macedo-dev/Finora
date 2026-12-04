@@ -2,11 +2,13 @@ package com.finora.api.offlinesync;
 
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.offlinesync.MutationHandler.AppliedMutation;
 import com.finora.api.offlinesync.MutationHandler.MutationCommand;
 import com.finora.api.offlinesync.OfflineSyncDtos.MutationEnvelope;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.OptimisticLockException;
+import com.finora.api.settings.SettingsService;
 import jakarta.persistence.PersistenceContext;
 import org.hibernate.StaleStateException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -36,15 +38,17 @@ public class MutationExecutor {
     private final MutationReceiptRepository receipts;
     private final ResourceResolver resolver;
     private final ObjectMapper mapper;
+    private final SettingsService settings;
 
     @PersistenceContext
     private EntityManager entityManager;
 
     public MutationExecutor(MutationReceiptRepository receipts, ResourceResolver resolver,
-                            ObjectMapper mapper) {
+                            ObjectMapper mapper, SettingsService settings) {
         this.receipts = receipts;
         this.resolver = resolver;
         this.mapper = mapper;
+        this.settings = settings;
     }
 
     /**
@@ -64,6 +68,9 @@ public class MutationExecutor {
     public AppliedMutation applyAndRecord(Long userId, MutationEnvelope envelope,
                                           MutationHandler handler, Object canonicalPayload,
                                           String requestHash) {
+        if (handler.baseSensitive(envelope.operation(), canonicalPayload)) {
+            requireObservedBase(userId, envelope);
+        }
         AppliedMutation applied;
         try {
             applied = handler.apply(new MutationCommand(userId, envelope.operation(),
@@ -113,6 +120,35 @@ public class MutationExecutor {
         // inside this transaction, instead of at an unrelated commit later.
         receipts.saveAndFlush(receipt);
         return applied;
+    }
+
+    /**
+     * Refuses a base-sensitive mutation queued under a base currency the user no
+     * longer has.
+     *
+     * <p>The base is read through {@link SettingsService#baseCurrencyForWrite},
+     * which takes a shared lock on the settings row that lasts until this
+     * transaction ends. A concurrent base switch needs that row exclusively, so
+     * it either waits for this mutation to commit (and then refuses, because the
+     * ledger is no longer empty) or commits first (and this check sees the new
+     * base). Either way nothing is applied under a base the client never saw.
+     *
+     * <p>A client that predates {@code baseCurrency} sends none, which is read
+     * as BRL: that was the only base such a client could have had.
+     */
+    private void requireObservedBase(Long userId, MutationEnvelope envelope) {
+        CurrencyCode current = settings.baseCurrencyForWrite(userId);
+        CurrencyCode observed = envelope.baseCurrency() == null
+                ? CurrencyCode.BRL : CurrencyCode.parse(envelope.baseCurrency());
+        if (observed != current) {
+            throw new SyncConflictException(ConflictType.BASE_CURRENCY_CHANGED,
+                    ("Esta operação foi criada offline com a moeda base %s, mas a moeda base "
+                            + "atual é %s. Revise os valores na moeda atual e envie "
+                            + "novamente, ou descarte a operação local.")
+                            .formatted(observed, current),
+                    null, null, java.util.List.of(ResolutionOption.EDIT_AND_RETRY,
+                            ResolutionOption.DISCARD_LOCAL));
+        }
     }
 
     /**

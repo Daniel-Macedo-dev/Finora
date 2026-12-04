@@ -195,6 +195,42 @@ class OfflineSyncContractTest extends OfflineSyncTestSupport {
     }
 
     @Test
+    void rejectsAnInvalidBaseCurrencyAtShapeValidationBeforeAnyTransaction() throws Exception {
+        for (String invalid : List.of("XYZ", "US", "usd$", "", "  ", "REAL")) {
+            UUID mutationId = UUID.randomUUID();
+            UUID resourceId = UUID.randomUUID();
+            String payload = transactionPayload(foodCategory, "10.00", "Base inválida");
+            String envelope = """
+                    {"clientMutationId":"%s","resourceType":"TRANSACTION","operation":"CREATE",
+                     "target":{"clientResourceId":"%s"},"payload":%s,"baseCurrency":"%s"}
+                    """.formatted(mutationId, resourceId, payload, invalid);
+
+            JsonNode result = syncResults(user, envelope).get(0);
+
+            assertThat(result.get("status").stringValue())
+                    .as("baseCurrency '%s'", invalid).isEqualTo("REJECTED");
+            assertThat(result.get("error").get("code").stringValue())
+                    .isEqualTo("SYNC_BASE_CURRENCY_INVALID");
+
+            // Rejected at shape validation: no receipt, so the same key is still free.
+            JsonNode retry = syncResults(user, create(mutationId, "TRANSACTION", resourceId,
+                    payload)).get(0);
+            assertThat(retry.get("status").stringValue()).isEqualTo("APPLIED");
+        }
+    }
+
+    @Test
+    void acceptsASupportedBaseCurrencyInAnyCase() throws Exception {
+        JsonNode result = syncResults(user, """
+                {"clientMutationId":"%s","resourceType":"TRANSACTION","operation":"CREATE",
+                 "target":{"clientResourceId":"%s"},"payload":%s,"baseCurrency":"brl"}
+                """.formatted(UUID.randomUUID(), UUID.randomUUID(),
+                transactionPayload(foodCategory, "10.00", "Base minúscula"))).get(0);
+
+        assertThat(result.get("status").stringValue()).isEqualTo("APPLIED");
+    }
+
+    @Test
     void reportsFieldLevelDetailForAnInvalidPayload() throws Exception {
         JsonNode results = syncResults(user, create(UUID.randomUUID(), "TRANSACTION",
                 UUID.randomUUID(), """

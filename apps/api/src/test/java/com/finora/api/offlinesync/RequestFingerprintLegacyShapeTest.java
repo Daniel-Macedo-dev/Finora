@@ -109,6 +109,40 @@ class RequestFingerprintLegacyShapeTest {
                 .isNotEqualTo(RequestFingerprint.of(envelope(), withNotes, MAPPER));
     }
 
+    /**
+     * Fixed vector computed from the code as it was BEFORE the envelope gained
+     * baseCurrency. A receipt written by that build must still match.
+     */
+    private static final String PRE_BASE_CURRENCY_VECTOR =
+            "8ff18f2c7bfc651a1c8fd8eeba80e48be420d942c02e6c0239e4de98c0caf4ff";
+
+    private static MutationEnvelope envelopeWithBaseCurrency(String baseCurrency) {
+        return new MutationEnvelope(MUTATION, SyncResourceType.TRANSACTION, SyncOperation.CREATE,
+                new ResourceTarget(null, RESOURCE), null, null, baseCurrency);
+    }
+
+    @Test
+    void anEnvelopeWithoutBaseCurrencyKeepsThePreChangeHash() {
+        assertThat(RequestFingerprint.of(envelope(), withoutCurrency(), MAPPER))
+                .isEqualTo(PRE_BASE_CURRENCY_VECTOR);
+        assertThat(RequestFingerprint.of(envelopeWithBaseCurrency(null), withoutCurrency(), MAPPER))
+                .as("an explicit null baseCurrency is the same as an absent one")
+                .isEqualTo(PRE_BASE_CURRENCY_VECTOR);
+    }
+
+    @Test
+    void aBaseCurrencyChangesTheFingerprint() {
+        String legacy = RequestFingerprint.of(envelope(), withoutCurrency(), MAPPER);
+        String brl = RequestFingerprint.of(
+                envelopeWithBaseCurrency("BRL"), withoutCurrency(), MAPPER);
+        String usd = RequestFingerprint.of(
+                envelopeWithBaseCurrency("USD"), withoutCurrency(), MAPPER);
+
+        assertThat(brl).as("explicit BRL is not the legacy shape").isNotEqualTo(legacy);
+        assertThat(usd).isNotEqualTo(legacy);
+        assertThat(usd).as("two bases are two different requests").isNotEqualTo(brl);
+    }
+
     @Test
     void theSamePayloadAlwaysHashesTheSame() {
         assertThat(RequestFingerprint.of(envelope(), withoutCurrency(), MAPPER))
