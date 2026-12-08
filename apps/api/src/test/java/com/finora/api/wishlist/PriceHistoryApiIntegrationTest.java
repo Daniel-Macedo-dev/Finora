@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.finora.api.AbstractIntegrationTest;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -157,6 +158,141 @@ class PriceHistoryApiIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/wishlist/{id}/analysis", item).cookie(user.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.options[0].nominalCost").value(900.00));
+    }
+
+    @Test
+    void creatingAnObservationRefusesYenWithDecimalsInEveryMoneyField() throws Exception {
+        long item = createCurrencyItem(user, "Câmera", "JPY");
+
+        for (String[] money : new String[][] {
+                {"100.5", "0", "0"}, {"100", "5.5", "0"}, {"100", "0", "5.5"}}) {
+            postSnapshot(user, item, snapshotBody(UUID.randomUUID(), "CASH", money[0], money[1],
+                    money[2], null, null))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+        }
+    }
+
+    @Test
+    void creatingAnInstallmentObservationRefusesAYenInstallmentWithDecimals() throws Exception {
+        long item = createCurrencyItem(user, "Câmera", "JPY");
+
+        postSnapshot(user, item, snapshotBody(UUID.randomUUID(), "INSTALLMENT", "1001", "0", "0",
+                2, "500.5"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+    }
+
+    @Test
+    void updatingAnObservationRefusesYenWithDecimalsInEveryMoneyField() throws Exception {
+        long item = createCurrencyItem(user, "Câmera", "JPY");
+        long snapshot = createdId(postSnapshot(user, item, snapshotBody(UUID.randomUUID(), "CASH",
+                "1000", "0", "0", null, null)).andExpect(status().isCreated()));
+
+        for (String[] money : new String[][] {
+                {"100.5", "0", "0"}, {"100", "5.5", "0"}, {"100", "0", "5.5"}}) {
+            putSnapshot(user, item, snapshot, updateBody("CASH", money[0], money[1], money[2],
+                    null, null))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+        }
+        mockMvc.perform(get("/api/wishlist/{id}/price-snapshots", item).cookie(user.session()))
+                .andExpect(jsonPath("$.content[0].basePrice").value(1000.00));
+    }
+
+    @Test
+    void updatingAnObservationRefusesAYenInstallmentWithDecimals() throws Exception {
+        long item = createCurrencyItem(user, "Câmera", "JPY");
+        long snapshot = createdId(postSnapshot(user, item, snapshotBody(UUID.randomUUID(),
+                "INSTALLMENT", "1000", "0", "0", 2, "500")).andExpect(status().isCreated()));
+
+        putSnapshot(user, item, snapshot, updateBody("INSTALLMENT", "1001", "0", "0", 2, "500.5"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+    }
+
+    @Test
+    void observationsRefuseAThirdDecimalInBrlOnCreateAndUpdate() throws Exception {
+        long item = createCurrencyItem(user, "Câmera", "BRL");
+        long snapshot = createdId(postSnapshot(user, item, snapshotBody(UUID.randomUUID(), "CASH",
+                "1000.00", "0", "0", null, null)).andExpect(status().isCreated()));
+
+        postSnapshot(user, item, snapshotBody(UUID.randomUUID(), "CASH", "10.001", "0", "0",
+                null, null)).andExpect(status().is4xxClientError());
+        putSnapshot(user, item, snapshot, updateBody("CASH", "10.001", "0", "0", null, null))
+                .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void updatingAnObservationWithWholeYenStillWorks() throws Exception {
+        long item = createCurrencyItem(user, "Câmera", "JPY");
+        long snapshot = createdId(postSnapshot(user, item, snapshotBody(UUID.randomUUID(), "CASH",
+                "1000", "0", "0", null, null)).andExpect(status().isCreated()));
+
+        putSnapshot(user, item, snapshot, updateBody("CASH", "900", "50", "10", null, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nominalCost").value(960.00));
+    }
+
+    private long createCurrencyItem(TestUser owner, String name, String currency) throws Exception {
+        String body = mockMvc.perform(post("/api/wishlist").cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"%s","priority":"HIGH","currency":"%s"}
+                                """.formatted(name, currency)))
+                .andExpect(status().isCreated()).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(body).get("id").asLong();
+    }
+
+    private long createdId(org.springframework.test.web.servlet.ResultActions result)
+            throws Exception {
+        return objectMapper.readTree(result.andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8)).get("id").asLong();
+    }
+
+    /** A day safely in the past in any timezone, relative to the clock. */
+    private static String observedOn() {
+        return LocalDate.now().minusDays(2).toString();
+    }
+
+    private static String snapshotBody(UUID requestId, String kind, String basePrice,
+            String shipping, String fees, Integer count, String installmentAmount) {
+        return """
+                {"clientRequestId":"%s","merchant":"Loja","paymentKind":"%s","basePrice":%s,
+                 "shipping":%s,"fees":%s,%s"observedOn":"%s","updateLinkedOption":false}
+                """.formatted(requestId, kind, basePrice, shipping, fees,
+                installments(count, installmentAmount), observedOn());
+    }
+
+    private static String updateBody(String kind, String basePrice, String shipping, String fees,
+            Integer count, String installmentAmount) {
+        return """
+                {"merchant":"Loja","paymentKind":"%s","basePrice":%s,"shipping":%s,"fees":%s,
+                 %s"observedOn":"%s"}
+                """.formatted(kind, basePrice, shipping, fees,
+                installments(count, installmentAmount), observedOn());
+    }
+
+    private static String installments(Integer count, String installmentAmount) {
+        return count == null ? ""
+                : "\"installmentCount\":%d,\"installmentAmount\":%s,".formatted(count,
+                        installmentAmount);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions postSnapshot(TestUser owner,
+            long item, String body) throws Exception {
+        return mockMvc.perform(post("/api/wishlist/{id}/price-snapshots", item)
+                .cookie(owner.session()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions putSnapshot(TestUser owner,
+            long item, long snapshot, String body) throws Exception {
+        return mockMvc.perform(put("/api/wishlist/{item}/price-snapshots/{snapshot}", item,
+                        snapshot)
+                .cookie(owner.session()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     private long createItem(TestUser owner, String name, int target) throws Exception {
