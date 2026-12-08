@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrencyCode } from '../../lib/money'
 import CreditCardDetailPage from './CreditCardDetailPage'
@@ -28,6 +28,8 @@ import type {
 interface Call {
   method: string
   path: string
+  /** The raw query string, "" or "?type=EXPENSE". */
+  search: string
   body: unknown
 }
 
@@ -47,19 +49,24 @@ function problem(status: number, title: string, detail: string) {
   })
 }
 
-/** Routes are keyed "METHOD /path" (no query string, no /api prefix). */
+/**
+ * Routes are keyed "METHOD /path" (no query string, no /api prefix); the query
+ * string is kept on the recorded call so a handler can honour it.
+ */
 function stubApi(routes: Record<string, Handler>) {
   const calls: Call[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const method = (init?.method ?? 'GET').toUpperCase()
-      const path = String(input).split('?')[0].replace(/^.*\/api/, '')
+      const [rawPath, ...queryParts] = String(input).split('?')
+      const path = rawPath.replace(/^.*\/api/, '')
+      const search = queryParts.length > 0 ? `?${queryParts.join('?')}` : ''
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       if (path === '/auth/csrf') {
         return json({})
       }
-      const call = { method, path, body }
+      const call = { method, path, search, body }
       calls.push(call)
       const handler = routes[`${method} ${path}`]
       if (!handler) {
@@ -72,13 +79,27 @@ function stubApi(routes: Record<string, Handler>) {
   return calls
 }
 
-function renderWithProviders(ui: ReactNode, initialPath: string) {
+/** The list route: a marker plus a Back button to walk the history. */
+function CardListStub() {
+  const navigate = useNavigate()
+  return (
+    <>
+      <p>Lista de cartões</p>
+      <button type="button" onClick={() => navigate(-1)}>
+        Voltar
+      </button>
+    </>
+  )
+}
+
+/** `initialPath` may be a whole history; the last entry is the current page. */
+function renderWithProviders(ui: ReactNode, initialPath: string | string[]) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[initialPath]}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={Array.isArray(initialPath) ? initialPath : [initialPath]}>{ui}</MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -180,18 +201,26 @@ function invoiceState(currency: CurrencyCode, adjustments: InvoiceAdjustmentLine
 
 /* ---------- invoice page ---------- */
 
-const EXPENSE_CATEGORIES = [
+const CATEGORIES = [
   { id: 3, name: 'Tarifas', type: 'EXPENSE', active: true, isDefault: false },
   { id: 4, name: 'Lazer', type: 'EXPENSE', active: true, isDefault: false },
   { id: 5, name: 'Antiga', type: 'EXPENSE', active: false, isDefault: false },
+  { id: 6, name: 'Salário', type: 'INCOME', active: true, isDefault: false },
+  { id: 7, name: 'Freelance', type: 'INCOME', active: true, isDefault: false },
 ]
+
+/** Like the API: no `type` returns everything, `type=X` only that type. */
+function categoriesFor(call: Call) {
+  const type = new URLSearchParams(call.search).get('type')
+  return type ? CATEGORIES.filter((category) => category.type === type) : CATEGORIES
+}
 
 function renderInvoice(currency: CurrencyCode, extra: Record<string, Handler> = {}) {
   const { state, detail } = invoiceState(currency, [adjustmentLine({})])
   const calls = stubApi({
     'GET /credit-cards/1': () => cardOf(currency),
     'GET /credit-cards/1/invoices/9': () => detail(),
-    'GET /categories': () => EXPENSE_CATEGORIES,
+    'GET /categories': categoriesFor,
     ...extra,
   })
   renderWithProviders(
@@ -339,6 +368,65 @@ describe('creating an invoice adjustment', () => {
     })
   })
 
+  it.each(['0.500', '0.001', '00.500', '01.500', '0.500.000'])(
+    'refuses %s for a yen invoice instead of stripping the dot into a different amount',
+    async (typed) => {
+      const { calls } = renderInvoice('JPY')
+      const form = await openAdjustmentForm()
+      await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa')
+      await userEvent.type(form.getByLabelText('Valor (JPY)'), typed)
+      await chooseCategory(form)
+      await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+      expect(await form.findByText(/iene não tem centavos|valor inteiro|valor numérico/i)).toBeInTheDocument()
+      expect(adjustmentPosts(calls)).toHaveLength(0)
+    },
+  )
+
+  it.each([
+    ['1.500', 1500],
+    ['999.999', 999999],
+    ['1.234.567', 1234567],
+  ])('still posts the grouped yen amount %s as %d', async (typed, expected) => {
+    const { calls } = renderInvoice('JPY', {
+      'POST /credit-cards/1/invoices/9/adjustments': (call) => ({
+        id: 3,
+        invoiceId: 9,
+        ...(call.body as AdjustmentRequest),
+        status: 'ACTIVE',
+        reversedAt: null,
+      }),
+    })
+    const form = await openAdjustmentForm()
+    await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa')
+    await userEvent.type(form.getByLabelText('Valor (JPY)'), typed)
+    await chooseCategory(form)
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    await waitFor(() => expect(adjustmentPosts(calls)).toHaveLength(1))
+    expect((adjustmentPosts(calls)[0].body as AdjustmentRequest).amount).toBe(expected)
+  })
+
+  it('keeps a BRL amount below one real valid', async () => {
+    const { calls } = renderInvoice('BRL', {
+      'POST /credit-cards/1/invoices/9/adjustments': (call) => ({
+        id: 3,
+        invoiceId: 9,
+        ...(call.body as AdjustmentRequest),
+        status: 'ACTIVE',
+        reversedAt: null,
+      }),
+    })
+    const form = await openAdjustmentForm()
+    await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa')
+    await userEvent.type(form.getByLabelText('Valor (BRL)'), '0,50')
+    await chooseCategory(form)
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    await waitFor(() => expect(adjustmentPosts(calls)).toHaveLength(1))
+    expect((adjustmentPosts(calls)[0].body as AdjustmentRequest).amount).toBe(0.5)
+  })
+
   it('shows the server problem detail in the form and keeps it open', async () => {
     renderInvoice('BRL', {
       'POST /credit-cards/1/invoices/9/adjustments': () =>
@@ -386,11 +474,21 @@ describe('the category of an invoice adjustment', () => {
   })
 
   it('offers only active expense categories', async () => {
-    renderInvoice('BRL')
+    const { calls } = renderInvoice('BRL')
     const form = await openAdjustmentForm()
     await form.findByRole('option', { name: 'Tarifas' })
     expect(form.getByRole('option', { name: 'Lazer' })).toBeInTheDocument()
     expect(form.queryByRole('option', { name: 'Antiga' })).toBeNull()
+    // Income categories exist in the data: they show up only if the form asks
+    // for the wrong type (or for no type at all).
+    expect(form.queryByRole('option', { name: 'Salário' })).toBeNull()
+    expect(form.queryByRole('option', { name: 'Freelance' })).toBeNull()
+
+    const requests = calls.filter((call) => call.path === '/categories')
+    expect(requests.length).toBeGreaterThan(0)
+    for (const request of requests) {
+      expect(request.search).toBe('?type=EXPENSE')
+    }
   })
 
   it('posts the chosen category as a number for a debit kind', async () => {
@@ -561,6 +659,70 @@ describe('reversing an invoice adjustment', () => {
     expect(await dialog.findByText('Este ajuste já foi estornado.')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Estornar ajuste' })).toBeInTheDocument()
   })
+
+  it('forgets the refusal once the dialog is cancelled and reopened', async () => {
+    const { detail } = invoiceState('BRL', [adjustmentLine({})])
+    stubApi({
+      'GET /credit-cards/1': () => cardOf('BRL'),
+      'GET /credit-cards/1/invoices/9': () => detail(),
+      'POST /credit-cards/1/invoices/9/adjustments/2/reverse': () =>
+        problem(409, 'Conflito', 'Este ajuste já foi estornado.'),
+    })
+    renderWithProviders(
+      <Routes>
+        <Route path="/credit-cards/:cardId/invoices/:invoiceId" element={<InvoiceDetailPage />} />
+      </Routes>,
+      '/credit-cards/1/invoices/9',
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Estornar ajuste Anuidade' }))
+    const first = within(screen.getByRole('dialog', { name: 'Estornar ajuste' }))
+    await userEvent.click(first.getByRole('button', { name: 'Estornar' }))
+    await first.findByText('Este ajuste já foi estornado.')
+    await userEvent.click(first.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('dialog', { name: 'Estornar ajuste' })).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Estornar ajuste Anuidade' }))
+    const second = within(screen.getByRole('dialog', { name: 'Estornar ajuste' }))
+    expect(second.queryByText('Este ajuste já foi estornado.')).toBeNull()
+    expect(second.getByText(/Estornar o ajuste "Anuidade"\?/)).toBeInTheDocument()
+  })
+
+  it('forgets a refused payment reversal once the dialog is cancelled and reopened', async () => {
+    const { detail } = invoiceState('BRL', [])
+    const base = detail()
+    stubApi({
+      'GET /credit-cards/1': () => cardOf('BRL'),
+      'GET /credit-cards/1/invoices/9': () => ({
+        ...base,
+        payments: [
+          {
+            id: 7,
+            paidOn: '2031-03-12',
+            accountName: 'Conta corrente',
+            amount: 100,
+            status: 'COMPLETED',
+          },
+        ],
+      }),
+      'POST /credit-cards/1/invoices/9/payments/7/reverse': () =>
+        problem(409, 'Conflito', 'Este pagamento já foi estornado.'),
+    })
+    renderWithProviders(
+      <Routes>
+        <Route path="/credit-cards/:cardId/invoices/:invoiceId" element={<InvoiceDetailPage />} />
+      </Routes>,
+      '/credit-cards/1/invoices/9',
+    )
+    await userEvent.click(await screen.findByRole('button', { name: /Estornar pagamento de/ }))
+    const first = within(screen.getByRole('dialog', { name: 'Estornar pagamento' }))
+    await userEvent.click(first.getByRole('button', { name: 'Estornar' }))
+    await first.findByText('Este pagamento já foi estornado.')
+    await userEvent.click(first.getByRole('button', { name: 'Cancelar' }))
+
+    await userEvent.click(screen.getByRole('button', { name: /Estornar pagamento de/ }))
+    const second = within(screen.getByRole('dialog', { name: 'Estornar pagamento' }))
+    expect(second.queryByText('Este pagamento já foi estornado.')).toBeNull()
+  })
 })
 
 /* ---------- card page: delete ---------- */
@@ -568,19 +730,35 @@ describe('reversing an invoice adjustment', () => {
 describe('deleting a credit card', () => {
   const purchasesPage = { content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 }
 
-  function renderCard(deleteHandler: Handler) {
+  /**
+   * Once a DELETE succeeds the card is gone: every GET under /credit-cards/1
+   * answers 404, as the real API does. `gone` records that moment.
+   */
+  function renderCard(deleteHandler: Handler, history: string[] = ['/credit-cards/1']) {
+    let gone = false
+    const ifPresent =
+      (body: () => unknown): Handler =>
+      () =>
+        gone ? problem(404, 'Não encontrado', 'Cartão não encontrado.') : body()
     const calls = stubApi({
-      'GET /credit-cards/1': () => cardOf('BRL'),
-      'GET /credit-cards/1/invoices': () => [],
-      'GET /credit-cards/1/purchases': () => purchasesPage,
-      'DELETE /credit-cards/1': deleteHandler,
+      'GET /credit-cards/1': ifPresent(() => cardOf('BRL')),
+      'GET /credit-cards/1/invoices': ifPresent(() => []),
+      'GET /credit-cards/1/purchases': ifPresent(() => purchasesPage),
+      'GET /credit-cards': () => [],
+      'DELETE /credit-cards/1': (call) => {
+        const result = deleteHandler(call)
+        if (!(result instanceof Response) || result.ok) {
+          gone = true
+        }
+        return result
+      },
     })
     renderWithProviders(
       <Routes>
-        <Route path="/credit-cards" element={<p>Lista de cartões</p>} />
+        <Route path="/credit-cards" element={<CardListStub />} />
         <Route path="/credit-cards/:cardId" element={<CreditCardDetailPage />} />
       </Routes>,
-      '/credit-cards/1',
+      history,
     )
     return calls
   }
@@ -632,5 +810,32 @@ describe('deleting a credit card', () => {
 
     expect(await screen.findByText('Lista de cartões')).toBeInTheDocument()
     expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1)
+  })
+
+  it('never requests the deleted card again and shows no error before leaving', async () => {
+    const calls = renderCard(() => new Response(null, { status: 204 }))
+    const dialog = await askToDelete()
+    await userEvent.click(dialog.getByRole('button', { name: 'Excluir' }))
+    expect(await screen.findByText('Lista de cartões')).toBeInTheDocument()
+    // Let any stray refetch (they are async) land before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    const deleteIndex = calls.findIndex((call) => call.method === 'DELETE')
+    expect(deleteIndex).toBeGreaterThan(-1)
+    const after = calls.slice(deleteIndex + 1)
+    expect(after.filter((call) => /^\/credit-cards\/1(\/|$)/.test(call.path))).toEqual([])
+    expect(screen.queryByText('Cartão não encontrado.')).toBeNull()
+  })
+
+  it('replaces the card page in history, so Back cannot return to the deleted card', async () => {
+    renderCard(() => new Response(null, { status: 204 }), ['/credit-cards', '/credit-cards/1'])
+    const dialog = await askToDelete()
+    await userEvent.click(dialog.getByRole('button', { name: 'Excluir' }))
+    await screen.findByText('Lista de cartões')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Voltar' }))
+    // Back lands on the entry below the card page: still the list, not the card.
+    expect(screen.getByText('Lista de cartões')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Excluir cartão' })).toBeNull()
   })
 })

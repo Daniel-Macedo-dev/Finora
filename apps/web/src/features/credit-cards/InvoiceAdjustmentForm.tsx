@@ -37,11 +37,13 @@ interface FieldErrors {
  * Yen is shown as "JP¥ 1.500", so that is how people type it. `parseMoneyInput`
  * reads a lone dot as a decimal point, which would turn 1.500 into 1,5 and
  * refuse it; for a currency with no centavos a dot followed by exactly three
- * digits can only be a thousands separator.
+ * digits can only be a thousands separator. A leading zero ("0.500", "01.500")
+ * is not a valid first group, so those are left alone and refused by the parser
+ * instead of being silently read as 500 or 1500.
  */
 function normalizeAmountInput(raw: string, currency: CurrencyCode): string {
   const trimmed = raw.trim()
-  if (currencyFractionDigits(currency) === 0 && /^\d{1,3}(\.\d{3})+$/.test(trimmed)) {
+  if (currencyFractionDigits(currency) === 0 && /^[1-9]\d{0,2}(\.\d{3})+$/.test(trimmed)) {
     return trimmed.replace(/\./g, '')
   }
   return trimmed

@@ -373,7 +373,10 @@ export default function InvoiceDetailPage() {
             })
           }
         }}
-        onCancel={() => setReversingAdjustment(null)}
+        onCancel={() => {
+          setReversingAdjustment(null)
+          reverseAdjustment.reset()
+        }}
       />
 
       <ConfirmDialog
@@ -394,7 +397,10 @@ export default function InvoiceDetailPage() {
             })
           }
         }}
-        onCancel={() => setReversing(null)}
+        onCancel={() => {
+          setReversing(null)
+          reverseMutation.reset()
+        }}
       />
     </>
   )

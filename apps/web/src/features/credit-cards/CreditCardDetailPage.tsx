@@ -109,7 +109,7 @@ export default function CreditCardDetailPage() {
     // On refusal (e.g. the card is in use) the dialog stays open and shows the
     // server's reason; only a successful delete leaves this page.
     deleteCard.mutate(cardId, {
-      onSuccess: () => navigate('/credit-cards'),
+      onSuccess: () => navigate('/credit-cards', { replace: true }),
     })
   }
 

@@ -94,7 +94,17 @@ export function useDeleteCreditCard() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/credit-cards/${id}`),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: (_data, id) => {
+      // The card is gone: drop everything cached under it instead of
+      // invalidating, which would refetch it (and 404) while its page is
+      // still mounted. Only the list (exact) and the aggregates refresh.
+      queryClient.removeQueries({ queryKey: ['credit-cards', id] })
+      queryClient.invalidateQueries({ queryKey: ['credit-cards'], exact: true })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['insights'] })
+      queryClient.invalidateQueries({ queryKey: ['budgets'] })
+      queryClient.invalidateQueries({ queryKey: ['accounts'] })
+    },
   })
 }
 
