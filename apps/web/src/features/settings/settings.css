@@ -97,6 +97,150 @@
   gap: var(--space-2);
 }
 
+/* minmax(0, 1fr): an unbroken long name must wrap inside the column, not widen it. */
+.category-manager {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.category-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.category-form-name {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.category-form-type {
+  flex: 0 1 10rem;
+  min-width: 0;
+}
+
+.category-feedback {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.category-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.category-group-title {
+  font-size: var(--text-base);
+  color: var(--ink-primary);
+}
+
+.category-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.category-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.category-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.category-actions {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.category-action {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.category-action-danger {
+  color: var(--negative);
+}
+
+.category-rename {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.category-rename-input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.category-confirm {
+  display: grid;
+  flex: 1 1 100%;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  background: var(--warning-soft);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.category-confirm-title {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.category-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 640px) {
+  .category-form .input,
+  .category-form .select,
+  .category-form .btn,
+  .category-rename .input,
+  .category-rename .btn,
+  .category-confirm .btn {
+    min-height: 44px;
+  }
+
+  .category-form-type,
+  .category-form-submit {
+    flex: 1 1 100%;
+  }
+
+  /* Input on its own line, the two buttons sharing the next one. */
+  .category-rename-input {
+    flex-basis: 100%;
+  }
+
+  .category-rename .btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}
+
 .offline-status-list { display: grid; gap: var(--space-2); margin: 0; }
 .offline-status-list div { display: flex; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); }
 .offline-status-list dt { color: var(--ink-secondary); }
