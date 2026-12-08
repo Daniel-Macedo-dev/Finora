@@ -32,7 +32,7 @@ function accountOptionText(account: Account, currency: CurrencyCode): string {
   if (!isCurrencyCode(own)) {
     return account.name
   }
-  const base = `${account.name} (saldo ${formatMoney(account.currentBalance, own)})`
+  const base = `${account.name} — saldo ${formatMoney(account.currentBalance, own)}`
   return own === currency ? base : `${base} (conta em ${own}; a compra é em ${currency})`
 }
 
@@ -63,12 +63,18 @@ export default function ExecutePurchaseForm({
   const openAccounts = (accounts.data ?? []).filter((account) => !account.archived)
   const activeCards = (cards.data ?? []).filter((card) => !card.archived)
 
-  // A card in another currency is shown disabled, so it can never stay selected:
-  // the option's pre-selected card may be one, and the list may load after it.
+  // Only an active card in the item's currency can stay selected: a card in
+  // another currency is shown disabled and an archived one is not listed at all.
+  // The option's pre-selected card may be either, and the list may load after
+  // the form does, so the pre-selection is kept while the list is still loading
+  // and cleared as soon as it says the card is not selectable.
   const pickedCard = activeCards.find((card) => String(card.id) === pickedCardId)
   const pickedCardCurrency = pickedCard ? cardCurrency(pickedCard) : null
-  const cardId =
-    pickedCardCurrency !== null && pickedCardCurrency !== currency ? '' : pickedCardId
+  const pickedCardRefused =
+    cards.data !== undefined &&
+    (pickedCard === undefined ||
+      (pickedCardCurrency !== null && pickedCardCurrency !== currency))
+  const cardId = pickedCardRefused ? '' : pickedCardId
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()

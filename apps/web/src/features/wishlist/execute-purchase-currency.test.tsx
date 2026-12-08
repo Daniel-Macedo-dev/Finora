@@ -17,7 +17,8 @@ import type { ExecutePurchaseRequest, PurchaseOption } from './types'
 
 const data = vi.hoisted(() => ({
   accounts: [] as unknown[],
-  cards: [] as unknown[],
+  // undefined = the card list has not arrived yet (the query is still loading).
+  cards: [] as unknown[] | undefined,
 }))
 
 vi.mock('../shared/api', async (importOriginal) => ({
@@ -93,12 +94,12 @@ function cardOf(id: number, name: string, currency: CurrencyCode, available: num
   }
 }
 
-function renderForm(
+function formFor(
   option: PurchaseOption,
   currency: CurrencyCode,
-  onSubmit: (request: ExecutePurchaseRequest) => void = () => {},
+  onSubmit: (request: ExecutePurchaseRequest) => void,
 ) {
-  return render(
+  return (
     <ExecutePurchaseForm
       option={option}
       currency={currency}
@@ -106,8 +107,16 @@ function renderForm(
       submitError={null}
       onSubmit={onSubmit}
       onCancel={() => {}}
-    />,
+    />
   )
+}
+
+function renderForm(
+  option: PurchaseOption,
+  currency: CurrencyCode,
+  onSubmit: (request: ExecutePurchaseRequest) => void = () => {},
+) {
+  return render(formFor(option, currency, onSubmit))
 }
 
 afterEach(() => {
@@ -162,7 +171,7 @@ describe('execute purchase — USD item', () => {
     data.accounts = [accountOf(1, 'Conta USD', 'USD', 10)]
     renderForm(CASH, 'USD')
     const option = screen.getByRole('option', { name: /Conta USD/ })
-    expect(option).toHaveTextContent(/saldo US\$\s10,00/)
+    expect(option).toHaveTextContent(/^Conta USD — saldo US\$\s10,00$/)
     expect(option).not.toHaveTextContent(/conta em/)
     expect(option).toBeEnabled()
   })
@@ -173,6 +182,9 @@ describe('execute purchase — USD item', () => {
     const option = screen.getByRole('option', { name: /Conta BRL/ })
     expect(option).toHaveTextContent(/saldo R\$\s2\.500,00/)
     expect(option).toHaveTextContent('(conta em BRL; a compra é em USD)')
+    expect(option).toHaveTextContent(
+      /^Conta BRL — saldo R\$\s2\.500,00 \(conta em BRL; a compra é em USD\)$/,
+    )
     expect(option).toBeDisabled()
   })
 
@@ -207,7 +219,7 @@ describe('execute purchase — JPY item', () => {
     data.accounts = [accountOf(1, 'Conta Iene', 'JPY', 80000), accountOf(2, 'Conta USD', 'USD', 10)]
     renderForm(CASH, 'JPY')
     const yen = screen.getByRole('option', { name: /Conta Iene/ })
-    expect(yen).toHaveTextContent(/saldo JP¥\s80\.000\)$/)
+    expect(yen).toHaveTextContent(/^Conta Iene — saldo JP¥\s80\.000$/)
     expect(yen).toBeEnabled()
     const usd = screen.getByRole('option', { name: /Conta USD/ })
     expect(usd).toHaveTextContent('(conta em USD; a compra é em JPY)')
@@ -251,5 +263,77 @@ describe('execute purchase — pre-selected card in another currency', () => {
     expect(screen.getByLabelText('Cartão de crédito')).toHaveValue('5')
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar compra' }))
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ creditCardId: 5 }))
+  })
+})
+
+describe('execute purchase — pre-selected card when the card list arrives after mount', () => {
+  const CHOOSE_CARD = 'Escolha o cartão que receberá a compra parcelada.'
+
+  it('keeps the pre-selection while the cards are still loading', () => {
+    data.cards = undefined
+    const onSubmit = vi.fn()
+    renderForm({ ...INSTALLMENT, creditCardId: 5, creditCardName: 'Cartão Viagem' }, 'USD', onSubmit)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar compra' }))
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ creditCardId: 5 }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps a pre-selected card in the item currency once the cards load', () => {
+    data.cards = undefined
+    const onSubmit = vi.fn()
+    const option = { ...INSTALLMENT, creditCardId: 5, creditCardName: 'Cartão Viagem' }
+    const view = renderForm(option, 'USD', onSubmit)
+
+    data.cards = [cardOf(5, 'Cartão Viagem', 'USD', 3749.5), cardOf(6, 'Cartão BRL', 'BRL', 3000)]
+    view.rerender(formFor(option, 'USD', onSubmit))
+
+    expect(screen.getByLabelText('Cartão de crédito')).toHaveValue('5')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar compra' }))
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ creditCardId: 5 }))
+  })
+
+  it('clears a pre-selected card in another currency once the cards load', () => {
+    data.cards = undefined
+    const onSubmit = vi.fn()
+    const option = { ...INSTALLMENT, creditCardId: 6, creditCardName: 'Cartão BRL' }
+    const view = renderForm(option, 'USD', onSubmit)
+
+    data.cards = [cardOf(5, 'Cartão Viagem', 'USD', 3749.5), cardOf(6, 'Cartão BRL', 'BRL', 3000)]
+    view.rerender(formFor(option, 'USD', onSubmit))
+
+    expect(screen.getByLabelText('Cartão de crédito')).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar compra' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(CHOOSE_CARD)
+  })
+
+  it('clears a pre-selected archived card once the cards load', () => {
+    data.cards = undefined
+    const onSubmit = vi.fn()
+    const option = { ...INSTALLMENT, creditCardId: 6, creditCardName: 'Cartão Arquivado' }
+    const view = renderForm(option, 'USD', onSubmit)
+
+    data.cards = [
+      cardOf(5, 'Cartão Viagem', 'USD', 3749.5),
+      { ...cardOf(6, 'Cartão Arquivado', 'USD', 3000), archived: true },
+    ]
+    view.rerender(formFor(option, 'USD', onSubmit))
+
+    expect(screen.getByLabelText('Cartão de crédito')).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar compra' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(CHOOSE_CARD)
+  })
+
+  it('clears a pre-selected archived card when the cards are already loaded at mount', () => {
+    data.cards = [{ ...cardOf(6, 'Cartão Arquivado', 'USD', 3000), archived: true }]
+    const onSubmit = vi.fn()
+    renderForm({ ...INSTALLMENT, creditCardId: 6, creditCardName: 'Cartão Arquivado' }, 'USD', onSubmit)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar compra' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(CHOOSE_CARD)
   })
 })
