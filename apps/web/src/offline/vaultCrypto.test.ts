@@ -125,12 +125,23 @@ async function sealLegacy(
 describe('offline vault cryptography', () => {
   it('keeps queued mutations out of the encrypted record metadata', async () => {
     const { encrypted } = await createVault(payload, password)
-    const serialized = JSON.stringify(encrypted)
+    // Only what sits outside the random base64 fields is checked for plaintext.
+    const { ciphertext, iv, salt, ...outside } = encrypted
+    const serialized = JSON.stringify(outside)
+    expect(serialized).not.toContain(ciphertext)
+    expect(serialized).not.toContain(iv)
+    expect(serialized).not.toContain(salt)
     expect(serialized).not.toContain('987654.32')
     expect(serialized).not.toContain('Compra sigilosa')
     expect(serialized).not.toContain('synthetic@example.test')
     expect(serialized).not.toContain(queuedEntry.clientMutationId)
     expect(serialized).not.toContain(queuedEntry.clientResourceId)
+
+    // The data is still there, inside the ciphertext.
+    const { payload: decrypted } = await unlockVault(encrypted, password)
+    expect(decrypted.outbox[0].clientMutationId).toBe(queuedEntry.clientMutationId)
+    expect(decrypted.outbox[0].payload).toEqual(queuedEntry.payload)
+    expect(decrypted.owner.email).toBe(owner.email)
   })
 
   it('round-trips the whole payload including the outbox', async () => {
@@ -278,10 +289,28 @@ describe('offline vault cryptography', () => {
     const { payload: migrated, session } = await unlockVault(stored, password)
     const upgraded = await resealVault(migrated, session)
 
-    const serialized = JSON.stringify(upgraded)
+    // The ciphertext, IV and salt are random base64, so any short word can show
+    // up in them by chance. The claim is about everything else in the record.
+    const { ciphertext, iv, salt, ...outside } = upgraded
+    expect(ciphertext).toBeTruthy()
+    expect(iv).toBeTruthy()
+    expect(salt).toBeTruthy()
+    const serialized = JSON.stringify(outside)
+    expect(serialized).not.toContain(ciphertext)
+    expect(serialized).not.toContain(iv)
+    expect(serialized).not.toContain(salt)
+    expect(serialized).toContain('vaultSchemaVersion')
     expect(serialized).not.toContain('BRL')
     expect(serialized).not.toContain('accounts')
     expect(serialized).not.toContain(queuedEntry.clientMutationId)
+
+    // And the data is inside the ciphertext, not lost.
+    const { payload: reopened } = await unlockVault(upgraded, password)
+    expect(reopened.queries[0].queryKey).toEqual(['accounts'])
+    expect(JSON.stringify(reopened.queries[0].data)).toContain('"currency":"BRL"')
+    expect(reopened.outbox.map((entry) => entry.clientMutationId)).toContain(
+      queuedEntry.clientMutationId,
+    )
   })
 
   it('leaves the original record readable when the upgrade is never written', async () => {
