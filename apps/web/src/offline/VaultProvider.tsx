@@ -25,6 +25,8 @@ import {
   fetchOfflineDataset,
   hydrateAllowedQueries,
   isAllowedOfflineKey,
+  readCurrentSettings,
+  refreshSettingsInBackground,
   serializeAllowedQueries,
 } from './queryPersistence'
 import { setOfflineUnlocked } from './session'
@@ -351,6 +353,9 @@ export function VaultProvider({
       setOfflineUnlocked(false)
       setState('UNLOCKED_ONLINE')
       queryClient.invalidateQueries({ predicate: (query) => isAllowedOfflineKey(query.queryKey) })
+      // The offline snapshot's settings stay pinned (gcTime Infinity) and an
+      // unobserved entry is not refetched by the invalidation above.
+      refreshSettingsInBackground(queryClient)
       return true
     },
     [lock, queryClient, state],
@@ -397,6 +402,14 @@ export function VaultProvider({
         const totals = { ...outcome, applied, conflicts, rejected }
         await persist(pruneMappings(totals.payload))
         broadcast({ type: 'REPLAY_FINISHED', applied, conflicts })
+        // A refused base currency proves the cached one is stale.
+        if (
+          totals.payload.outbox.some(
+            (entry) => entry.conflict?.conflictType === 'BASE_CURRENCY_CHANGED',
+          )
+        ) {
+          refreshSettingsInBackground(queryClient)
+        }
         if (applied > 0) {
           queryClient.invalidateQueries({
             predicate: (query) => isAllowedOfflineKey(query.queryKey),
@@ -503,12 +516,16 @@ export function VaultProvider({
   )
 
   const reviseAndRetry = useCallback(
-    (clientMutationId: string, revised: Record<string, unknown>) =>
-      mutateEntry(clientMutationId, (entry) => {
-        // The revision is made against what the user sees now, so the base is
-        // re-observed: a stale one would conflict again. Nothing cached means
-        // no base at all (never a BRL fallback, never the stale value).
-        const baseCurrency = observedBaseCurrency(queryClient.getQueryData(['settings']))
+    async (clientMutationId: string, revised: Record<string, unknown>) => {
+      // The revision is made against what the user sees now, so the base is
+      // re-observed (the server's when online, the cache's when offline): a
+      // stale one would conflict again. Nothing available means no base at all
+      // (never a BRL fallback, never the stale value). Read before mutateEntry
+      // because its change callback is synchronous.
+      const baseCurrency = observedBaseCurrency(
+        await readCurrentSettings(queryClient, state === 'UNLOCKED_ONLINE'),
+      )
+      return mutateEntry(clientMutationId, (entry) => {
         const { baseCurrency: _stale, ...rest } = entry
         void _stale
         return {
@@ -524,8 +541,9 @@ export function VaultProvider({
           conflict: null,
           updatedAt: new Date().toISOString(),
         }
-      }),
-    [mutateEntry, queryClient],
+      })
+    },
+    [mutateEntry, queryClient, state],
   )
 
   const setAutoSync = useCallback(

@@ -1,6 +1,108 @@
-import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
-import { hydrateAllowedQueries, isAllowedOfflineKey, serializeAllowedQueries } from './queryPersistence'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  hydrateAllowedQueries,
+  isAllowedOfflineKey,
+  readCurrentSettings,
+  refreshSettingsInBackground,
+  serializeAllowedQueries,
+} from './queryPersistence'
+
+function serve(baseCurrency: string) {
+  const fetchMock = vi.fn(
+    async () =>
+      new Response(JSON.stringify({ baseCurrency }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function failing() {
+  const fetchMock = vi.fn(async () => {
+    throw new TypeError('Failed to fetch')
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('current settings for the base currency', () => {
+  it('asks the server when online even though a cached copy exists', async () => {
+    const fetchMock = serve('USD')
+    const client = new QueryClient()
+    client.setQueryData(['settings'], { baseCurrency: 'BRL' })
+
+    await expect(readCurrentSettings(client, true)).resolves.toEqual({ baseCurrency: 'USD' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
+  })
+
+  it('reads the cache without any request when offline', async () => {
+    const fetchMock = serve('USD')
+    const client = new QueryClient()
+    client.setQueryData(['settings'], { baseCurrency: 'BRL' })
+
+    await expect(readCurrentSettings(client, false)).resolves.toEqual({ baseCurrency: 'BRL' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the cache when the online fetch fails, and to nothing without one', async () => {
+    failing()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['settings'], { baseCurrency: 'BRL' })
+    await expect(readCurrentSettings(client, true)).resolves.toEqual({ baseCurrency: 'BRL' })
+
+    client.removeQueries({ queryKey: ['settings'] })
+    await expect(readCurrentSettings(client, true)).resolves.toBeUndefined()
+  })
+})
+
+describe('refreshing settings in the background', () => {
+  it('replaces an unobserved entry with the server value', async () => {
+    serve('USD')
+    const client = new QueryClient()
+    client.setQueryData(['settings'], { baseCurrency: 'BRL' })
+
+    refreshSettingsInBackground(client)
+    expect(client.getQueryData(['settings'])).toBeUndefined()
+    await vi.waitFor(() =>
+      expect(client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' }),
+    )
+  })
+
+  it('never throws when the refresh fails', async () => {
+    failing()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['settings'], { baseCurrency: 'BRL' })
+
+    expect(() => refreshSettingsInBackground(client)).not.toThrow()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(client.getQueryData(['settings'])).toBeUndefined()
+  })
+
+  it('leaves an observed entry in place', () => {
+    serve('USD')
+    const client = new QueryClient()
+    client.setQueryData(['settings'], { baseCurrency: 'BRL' })
+    const observer = new QueryObserver(client, {
+      queryKey: ['settings'],
+      queryFn: async () => ({ baseCurrency: 'BRL' }),
+      staleTime: Infinity,
+    })
+    const unsubscribe = observer.subscribe(() => {})
+
+    // The entry is active, so removal skips it (the invalidation covers it).
+    refreshSettingsInBackground(client)
+    expect(client.getQueryCache().find({ queryKey: ['settings'] })).toBeDefined()
+    unsubscribe()
+  })
+})
 
 describe('bounded offline query persistence', () => {
   it('allowlists bounded read keys and rejects sensitive or unbounded keys', () => {

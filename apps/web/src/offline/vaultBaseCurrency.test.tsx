@@ -21,7 +21,7 @@ const user = {
  * cache, so a page that never subscribes to settings (budgets, goals,
  * wishlist) must not make the base disappear from what gets queued.
  */
-function harness() {
+function harness(send: (envelopes: unknown[]) => Promise<unknown[]> = async () => []) {
   const api = {
     vault: null as ReturnType<typeof useVault> | null,
     outbox: null as ReturnType<typeof useOfflineOutbox> | null,
@@ -38,7 +38,7 @@ function harness() {
   api.client = client
   render(
     <QueryClientProvider client={client}>
-      <VaultProvider send={(async () => []) as never}>
+      <VaultProvider send={send as never}>
         <Probe />
       </VaultProvider>
     </QueryClientProvider>,
@@ -46,20 +46,50 @@ function harness() {
   return api
 }
 
-beforeEach(async () => {
-  await deleteVault()
-  resetCoordination()
+/** The base the stubbed server currently reports; tests move it between calls. */
+let serverBase = 'USD'
+let settingsRequests = 0
+
+function stubServer() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
-      const body = String(input).includes('/settings') ? { baseCurrency: 'USD' } : []
+      const isSettings = String(input).includes('/settings')
+      if (isSettings) settingsRequests += 1
+      const body = isSettings ? { baseCurrency: serverBase } : []
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })
     }),
   )
+}
+
+beforeEach(async () => {
+  await deleteVault()
+  resetCoordination()
+  serverBase = 'USD'
+  settingsRequests = 0
+  stubServer()
 })
+
+const updateRequest = {
+  resourceType: 'TRANSACTION',
+  operation: 'UPDATE',
+  clientResourceId: '11',
+  serverId: 11,
+  baseVersion: 0,
+  payload: { amount: 25 },
+  label: 'Mercado',
+} as const
+
+async function enabled(api: ReturnType<typeof harness>) {
+  await waitFor(() => expect(api.vault?.state).toBe('ABSENT'))
+  await act(async () => {
+    await api.vault!.enable(user, password)
+  })
+  await waitFor(() => expect(api.vault?.state).toBe('UNLOCKED_ONLINE'))
+}
 
 afterEach(() => {
   vi.useRealTimers()
@@ -100,6 +130,15 @@ describe('base currency while the vault is unlocked offline', () => {
 
     expect(api.vault!.entries).toHaveLength(1)
     expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+
+    // Only settings are exempt from collection: any other unobserved allowed
+    // query is still dropped after the default gcTime.
+    expect(api.client.getQueryData(['goals'])).toBeUndefined()
+    expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
+
+    // And locking still clears settings with everything else.
+    act(() => api.vault!.lock())
+    expect(api.client.getQueryData(['settings'])).toBeUndefined()
   })
 
   it('keeps settings that were already cached and unobserved before the unlock', async () => {
@@ -138,5 +177,177 @@ describe('base currency while the vault is unlocked offline', () => {
 
     expect(api.vault!.entries).toHaveLength(1)
     expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+  })
+})
+
+describe('edit and retry stamps the current base', () => {
+  it('after going back online, stamps the server base the offline snapshot never saw', async () => {
+    serverBase = 'BRL'
+    const api = harness()
+    await enabled(api)
+    act(() => api.vault!.lock())
+    await act(async () => {
+      await api.vault!.unlock(password, false)
+    })
+    expect(api.vault!.state).toBe('UNLOCKED_OFFLINE')
+    expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'BRL' })
+    await act(async () => {
+      await api.vault!.queue(updateRequest)
+    })
+
+    // The server moved on while the app was offline; no page observes settings.
+    serverBase = 'USD'
+    act(() => {
+      api.vault!.reconcileOnline(user)
+    })
+    expect(api.vault!.state).toBe('UNLOCKED_ONLINE')
+
+    const [entry] = api.vault!.entries
+    await act(async () => {
+      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+    })
+    expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+    // The pinned snapshot entry was replaced, not left stale for the next reader.
+    await waitFor(() => expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' }))
+  })
+
+  it('refreshes the cached base when reconciling online, even before anyone edits', async () => {
+    serverBase = 'BRL'
+    const api = harness()
+    await enabled(api)
+    act(() => api.vault!.lock())
+    await act(async () => {
+      await api.vault!.unlock(password, false)
+    })
+    serverBase = 'USD'
+    act(() => {
+      api.vault!.reconcileOnline(user)
+    })
+    await waitFor(() =>
+      expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' }),
+    )
+  })
+
+  it('after a replay reports BASE_CURRENCY_CHANGED, refreshes the base and stamps it', async () => {
+    serverBase = 'BRL'
+    const send = vi.fn(async (envelopes: { clientMutationId: string }[]) =>
+      envelopes.map((envelope) => ({
+        clientMutationId: envelope.clientMutationId,
+        resourceType: 'TRANSACTION',
+        operation: 'UPDATE',
+        status: 'CONFLICT',
+        clientResourceId: null,
+        resourceId: null,
+        version: null,
+        result: null,
+        conflict: {
+          conflictType: 'BASE_CURRENCY_CHANGED',
+          localBaseVersion: null,
+          serverVersion: null,
+          serverSnapshot: null,
+          resolutionOptions: ['EDIT_AND_RETRY', 'DISCARD_LOCAL'],
+          detail: 'A moeda base mudou de BRL para USD.',
+        },
+        error: null,
+      })),
+    )
+    const api = harness(send as never)
+    await enabled(api)
+    await act(async () => {
+      await api.vault!.queue(updateRequest)
+    })
+    expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'BRL' })
+
+    serverBase = 'USD'
+    await act(async () => {
+      await api.vault!.replay()
+    })
+    expect(api.vault!.entries[0].conflict?.conflictType).toBe('BASE_CURRENCY_CHANGED')
+    // The conflict proves the cached base is stale: it is refreshed unprompted.
+    await waitFor(() =>
+      expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' }),
+    )
+
+    await act(async () => {
+      await api.vault!.reviseAndRetry(api.vault!.entries[0].clientMutationId, { amount: 31 })
+    })
+    expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+  })
+
+  it('does not refresh settings after a replay that raised no base currency conflict', async () => {
+    const api = harness()
+    await enabled(api)
+    await act(async () => {
+      await api.vault!.queue(updateRequest)
+    })
+    const before = settingsRequests
+    await act(async () => {
+      await api.vault!.replay()
+    })
+    expect(settingsRequests).toBe(before)
+  })
+
+  it('keeps the cached base when offline, without asking the server', async () => {
+    serverBase = 'BRL'
+    const api = harness()
+    await enabled(api)
+    await act(async () => {
+      await api.vault!.queue(updateRequest)
+    })
+    act(() => api.vault!.lock())
+    await act(async () => {
+      await api.vault!.unlock(password, false)
+    })
+    expect(api.vault!.state).toBe('UNLOCKED_OFFLINE')
+
+    serverBase = 'USD'
+    const before = settingsRequests
+    const [entry] = api.vault!.entries
+    await act(async () => {
+      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+    })
+    expect(api.vault!.entries[0].baseCurrency).toBe('BRL')
+    expect(settingsRequests).toBe(before)
+  })
+
+  it('falls back to the cached base when the online fetch fails', async () => {
+    const api = harness()
+    await enabled(api)
+    await act(async () => {
+      await api.vault!.queue(updateRequest)
+    })
+    expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+    const [entry] = api.vault!.entries
+    await act(async () => {
+      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+    })
+    expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+  })
+
+  it('stamps no base at all when online, the fetch fails and nothing is cached', async () => {
+    const api = harness()
+    await enabled(api)
+    await act(async () => {
+      await api.vault!.queue(updateRequest)
+    })
+    api.client.removeQueries({ queryKey: ['settings'] })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+    const [entry] = api.vault!.entries
+    await act(async () => {
+      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+    })
+    expect(Object.keys(api.vault!.entries[0])).not.toContain('baseCurrency')
   })
 })

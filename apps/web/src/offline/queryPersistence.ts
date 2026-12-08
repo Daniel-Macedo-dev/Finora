@@ -94,6 +94,49 @@ export function keepSettingsCached(queryClient: QueryClient): void {
   queryClient.setQueryDefaults(SETTINGS_KEY, { gcTime: Infinity })
 }
 
+/** The one fetcher for settings, shared by the dataset, edit-and-retry and refreshes. */
+const fetchSettings = () => api.get('/settings')
+
+/**
+ * The settings to read the base currency from.
+ *
+ * Online it asks the server (never trusting a cached copy, which can be stale
+ * with no observer to refetch it); offline it keeps the cached value. A failed
+ * fetch falls back to the cache, and no cache yields undefined: the caller then
+ * stamps no base at all.
+ */
+export async function readCurrentSettings(
+  queryClient: QueryClient,
+  online: boolean,
+): Promise<unknown> {
+  if (online) {
+    try {
+      return await queryClient.fetchQuery({
+        queryKey: SETTINGS_KEY,
+        queryFn: fetchSettings,
+        staleTime: 0,
+      })
+    } catch {
+      // Fall through to whatever is cached.
+    }
+  }
+  return queryClient.getQueryData(SETTINGS_KEY)
+}
+
+/**
+ * Drops an unobserved settings entry and refetches it in the background.
+ *
+ * `invalidateQueries` only refetches observed queries, and with gcTime Infinity
+ * an unobserved entry would otherwise stay pinned at its stale value. Never
+ * throws: a failed refresh leaves the cache empty rather than stale.
+ */
+export function refreshSettingsInBackground(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: SETTINGS_KEY, exact: true, type: 'inactive' })
+  void queryClient
+    .fetchQuery({ queryKey: SETTINGS_KEY, queryFn: fetchSettings, staleTime: 0 })
+    .catch(() => {})
+}
+
 export interface HydrateOptions {
   /**
    * Hydrate the settings from the snapshot. False when unlocking online: the
@@ -145,12 +188,12 @@ export async function fetchOfflineDataset(queryClient: QueryClient, month: strin
     [['goals'], '/goals'],
     [['wishlist'], '/wishlist'],
     [['notifications', 'ACTIVE', 0, 20], '/notifications?filter=ACTIVE&page=0&size=20'],
-    [['settings'], '/settings'],
     [['notification-preferences'], '/notification-preferences'],
   ]
-  await Promise.all(
-    requests.map(([queryKey, path]) =>
+  await Promise.all([
+    ...requests.map(([queryKey, path]) =>
       queryClient.fetchQuery({ queryKey, queryFn: () => api.get(path) }),
     ),
-  )
+    queryClient.fetchQuery({ queryKey: SETTINGS_KEY, queryFn: fetchSettings }),
+  ])
 }

@@ -361,12 +361,27 @@ describe('vault outbox lifecycle', () => {
       return api
     }
 
+    /** The server reports `baseCurrency` for settings; everything else is empty. */
+    function serveBase(baseCurrency: string) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: unknown) => {
+          const body = String(input).includes('/settings') ? { baseCurrency } : []
+          return new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }),
+      )
+    }
+
     it.each([
       ['USD', 'JPY'],
       ['JPY', 'USD'],
       ['USD', undefined],
     ] as const)('stamps the current %s base over a stale %s one', async (current, stale) => {
       const api = await queuedWithBase(stale)
+      serveBase(current)
       api.client.setQueryData(['settings'], { baseCurrency: current })
       const [entry] = api.current!.entries
 
@@ -420,6 +435,16 @@ describe('vault outbox lifecycle', () => {
 
     // The server's base changed since the snapshot was taken, and the app has
     // already seen it online.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const body = String(input).includes('/settings') ? { baseCurrency: 'USD' } : []
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
     api.client.setQueryData(['settings'], { baseCurrency: 'USD' })
     await act(async () => {
       await api.current!.unlock(password, true)
