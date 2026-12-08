@@ -1,5 +1,6 @@
 package com.finora.api.commitment;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -10,7 +11,9 @@ import com.finora.api.category.CategoryType;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class RecurringCardMaterializationTest extends AbstractIntegrationTest {
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private TestUser user;
     private Long expenseCategory;
@@ -95,6 +101,117 @@ class RecurringCardMaterializationTest extends AbstractIntegrationTest {
                         .cookie(user.session()).with(csrf()))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("OCCURRENCE_ALREADY_MATERIALIZED"));
+    }
+
+    private long createJpyCard() throws Exception {
+        MvcResult card = mockMvc.perform(post("/api/credit-cards")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Cartão Iene", "brand": "VISA", "creditLimit": 500000,
+                                 "closingDay": 10, "dueDay": 17, "currency": "JPY"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(
+                        card.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .get("id").asLong();
+    }
+
+    /** A card commitment aimed at the given card; its currency is derived from the card. */
+    private long cardCommitmentOn(long targetCardId, String amount, int installments)
+            throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/commitments")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description": "Streaming anual", "amount": %s, "categoryId": %d,
+                                 "cadence": "MONTHLY", "dueDay": 5, "startDate": "2026-01-01",
+                                 "targetKind": "CREDIT_CARD_PURCHASE", "creditCardId": %d,
+                                 "installmentCount": %d}
+                                """.formatted(amount, expenseCategory, targetCardId, installments)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .get("id").asLong();
+    }
+
+    /** Materializes the March occurrence and returns the generated purchase as stored. */
+    private tools.jackson.databind.JsonNode materializeMarch(long commitmentId, long targetCardId)
+            throws Exception {
+        MvcResult result = mockMvc.perform(post(
+                                "/api/commitments/%d/occurrences/2026-03-05/materialize"
+                                        .formatted(commitmentId))
+                        .cookie(user.session()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("MATERIALIZED"))
+                .andReturn();
+        long purchaseId = objectMapper.readTree(
+                        result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .get("cardPurchaseId").asLong();
+        MvcResult purchase = mockMvc.perform(
+                        get("/api/credit-cards/%d/purchases/%d".formatted(targetCardId, purchaseId))
+                                .cookie(user.session()))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(
+                purchase.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private static void assertWholeYen(tools.jackson.databind.JsonNode amount) {
+        assertThat(amount.decimalValue().stripTrailingZeros().scale())
+                .as("a yen amount has no fractional part: %s", amount)
+                .isLessThanOrEqualTo(0);
+    }
+
+    @Test
+    void jpyCardOccurrenceWritesWholeYenInstallments() throws Exception {
+        long jpyCard = createJpyCard();
+        long id = cardCommitmentOn(jpyCard, "1000", 3);
+
+        tools.jackson.databind.JsonNode purchase = materializeMarch(id, jpyCard);
+
+        assertThat(purchase.get("totalAmount").decimalValue()).isEqualByComparingTo("1000");
+        assertWholeYen(purchase.get("totalAmount"));
+        java.math.BigDecimal sum = java.math.BigDecimal.ZERO;
+        for (tools.jackson.databind.JsonNode installment : purchase.get("installments")) {
+            assertWholeYen(installment.get("amount"));
+            sum = sum.add(installment.get("amount").decimalValue());
+        }
+        assertThat(purchase.get("installments").size()).isEqualTo(3);
+        // 1000 yen over 3 installments: no sen to hand out, the remainder is whole yen.
+        assertThat(sum).isEqualByComparingTo("1000");
+        assertThat(purchase.get("installments").get(0).get("amount").decimalValue())
+                .isEqualByComparingTo("333");
+        assertThat(purchase.get("installments").get(2).get("amount").decimalValue())
+                .isEqualByComparingTo("334");
+    }
+
+    @Test
+    void staleFractionalJpyDefinitionIsRoundedToWholeYenWhenMaterialized() throws Exception {
+        long jpyCard = createJpyCard();
+        long id = cardCommitmentOn(jpyCard, "1500", 1);
+        // The API refuses sen on a yen commitment, so a stale row is the only
+        // way to carry one. The materializer must still hand the card a whole
+        // yen amount instead of the 2-digit BRL-style rounding.
+        jdbc.update("UPDATE commitments SET amount = 1500.40 WHERE id = ?", id);
+
+        tools.jackson.databind.JsonNode purchase = materializeMarch(id, jpyCard);
+
+        assertThat(purchase.get("totalAmount").decimalValue()).isEqualByComparingTo("1500");
+        assertWholeYen(purchase.get("totalAmount"));
+        assertWholeYen(purchase.get("installments").get(0).get("amount"));
+    }
+
+    @Test
+    void brlCardOccurrenceKeepsTwoDecimals() throws Exception {
+        long id = cardCommitment("120.55", 1);
+
+        tools.jackson.databind.JsonNode purchase = materializeMarch(id, cardId);
+
+        assertThat(purchase.get("totalAmount").decimalValue()).isEqualByComparingTo("120.55");
+        assertThat(purchase.get("installments").get(0).get("amount").decimalValue())
+                .isEqualByComparingTo("120.55");
     }
 
     @Test
