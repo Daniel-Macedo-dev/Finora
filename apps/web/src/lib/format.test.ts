@@ -1,20 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBRL, formatDate, formatMonth, formatPercent, parseMoneyInput } from './format'
-
-describe('formatBRL', () => {
-  it('formats using pt-BR currency conventions', () => {
-    // Intl uses a non-breaking space between symbol and value.
-    expect(formatBRL(1234.56)).toBe('R$ 1.234,56')
-    expect(formatBRL(0)).toBe('R$ 0,00')
-    expect(formatBRL(-99.9)).toBe('-R$ 99,90')
-  })
-
-  it('renders a dash for missing values instead of a misleading zero', () => {
-    expect(formatBRL(null)).toBe('—')
-    expect(formatBRL(undefined)).toBe('—')
-    expect(formatBRL(Number.NaN)).toBe('—')
-  })
-})
+import { formatDate, formatMonth, formatPercent, parseMoneyInput } from './format'
 
 describe('formatDate', () => {
   it('formats ISO dates as dd/mm/yyyy', () => {

@@ -1,12 +1,9 @@
 /**
- * Centralized pt-BR formatting. Components never build currency or date
- * strings by hand.
+ * Centralized pt-BR formatting of dates, months and percentages. Components
+ * never build date strings by hand. Money is not formatted here: an amount
+ * always carries its currency, so use `formatMoney` from `./money` (or the
+ * `<Money>` component).
  */
-
-const brl = new Intl.NumberFormat('pt-BR', {
-  style: 'currency',
-  currency: 'BRL',
-})
 
 const decimal = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 0,
@@ -20,14 +17,6 @@ const monthFormat = new Intl.DateTimeFormat('pt-BR', {
   year: 'numeric',
   timeZone: 'UTC',
 })
-
-/** Formats a numeric amount (API sends JSON numbers) as BRL currency. */
-export function formatBRL(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return '—'
-  }
-  return brl.format(value)
-}
 
 /** Formats an ISO date string (yyyy-MM-dd) as dd/mm/yyyy. */
 export function formatDate(isoDate: string | null | undefined): string {

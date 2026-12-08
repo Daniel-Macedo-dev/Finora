@@ -97,18 +97,6 @@ public final class MoneyRules {
         return format.format(normalize(value, currency));
     }
 
-    /**
-     * Formats a value as BRL for human-readable API messages (pt-BR grouping).
-     *
-     * @deprecated genuinely BRL-specific callers only; prefer
-     *     {@link #format(BigDecimal, CurrencyCode)} so the amount carries its
-     *     own currency.
-     */
-    @Deprecated
-    public static String formatBrl(BigDecimal value) {
-        return format(value, CurrencyCode.BRL);
-    }
-
     public static boolean isPositive(BigDecimal value) {
         return value != null && value.signum() > 0;
     }

@@ -9,14 +9,29 @@ import { ApiError } from '../lib/api'
 
 describe('Money', () => {
   it('shows formatted currency with sign coloring', () => {
-    render(<Money value={-150.5} signed />)
+    render(<Money value={-150.5} currency="BRL" signed />)
     const element = screen.getByText('-R$ 150,50')
     expect(element).toHaveClass('money-negative')
   })
 
   it('renders a dash for unavailable values', () => {
-    render(<Money value={null} />)
+    render(<Money value={null} currency="BRL" />)
     expect(screen.getByText('—')).toBeInTheDocument()
+  })
+
+  it('renders a USD amount with its own symbol, never as reais', () => {
+    const { container } = render(<Money value={1234.5} currency="USD" />)
+    const text = container.textContent ?? ''
+    expect(text).toMatch(/US\$|\$/)
+    expect(text).not.toContain('R$')
+    expect(text).toContain('1.234,50')
+  })
+
+  it('renders a JPY amount without decimal places', () => {
+    const { container } = render(<Money value={1500} currency="JPY" />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('1.500')
+    expect(text).not.toContain(',00')
   })
 })
 

@@ -5,12 +5,10 @@ interface MoneyProps {
   /**
    * Currency the value is denominated in.
    *
-   * <p>Optional only while call sites are being migrated: an amount without its
-   * currency is ambiguous, and the BRL fallback below silently mislabels any
-   * foreign amount as reais. Every production caller must pass it, and the
-   * fallback is removed once the last one does.
+   * <p>Required, with no default: an amount without its currency is ambiguous,
+   * and assuming BRL would silently mislabel any foreign amount as reais.
    */
-  currency?: CurrencyCode
+  currency: CurrencyCode
   /** Colors the value by sign: positive green, negative red. */
   signed?: boolean
   className?: string
@@ -18,7 +16,7 @@ interface MoneyProps {
 
 export default function Money({
   value,
-  currency = 'BRL',
+  currency,
   signed = false,
   className = '',
 }: MoneyProps) {
