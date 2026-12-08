@@ -270,7 +270,7 @@ export function VaultProvider({
         }
         const { payload: decrypted, session: opened } = await unlockVault(encrypted, password)
         session.current = opened
-        hydrateAllowedQueries(queryClient, decrypted.queries)
+        hydrateAllowedQueries(queryClient, decrypted.queries, { includeSettings: !online })
         setDecrypted(decrypted)
         setUpdatedAt(decrypted.preparedAt)
         setSize(encryptedSize(encrypted))

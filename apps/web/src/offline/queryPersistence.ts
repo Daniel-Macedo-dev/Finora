@@ -82,15 +82,44 @@ export function serializeAllowedQueries(queryClient: QueryClient): OfflineQuery[
   return [...rest, ...boundedDetails]
 }
 
-export function hydrateAllowedQueries(queryClient: QueryClient, queries: OfflineQuery[]): void {
-  // The outbox stamps the base currency it reads from the cached settings. With
-  // no observer on a page (budgets, goals, wishlist) that entry would be
-  // collected after the default 5 min gcTime while the vault stays unlocked for
-  // 15, silently dropping the stamp. Registered before the data is set so the
-  // hydrated entry is built with it; locking clears the whole cache anyway.
-  queryClient.setQueryDefaults(['settings'], { gcTime: Infinity })
+export const SETTINGS_KEY = ['settings'] as const
+
+/**
+ * Keeps the cached settings for as long as the cache lives. The outbox stamps
+ * the base currency it reads from there, and with no observer on a page
+ * (budgets, goals, wishlist) the entry would be collected after the default
+ * 5 min gcTime while the vault stays unlocked for 15.
+ */
+export function keepSettingsCached(queryClient: QueryClient): void {
+  queryClient.setQueryDefaults(SETTINGS_KEY, { gcTime: Infinity })
+}
+
+export interface HydrateOptions {
+  /**
+   * Hydrate the settings from the snapshot. False when unlocking online: the
+   * cache may already hold a fresher server value, and with gcTime Infinity a
+   * stale snapshot would then never go away.
+   */
+  includeSettings?: boolean
+}
+
+export function hydrateAllowedQueries(
+  queryClient: QueryClient,
+  queries: OfflineQuery[],
+  { includeSettings = true }: HydrateOptions = {},
+): void {
+  // Registered before the data is set so a new entry is built with it.
+  keepSettingsCached(queryClient)
+  const isSettings = (key: readonly unknown[]) => key[0] === SETTINGS_KEY[0]
+  if (includeSettings && queries.some((query) => isSettings(query.queryKey))) {
+    // An existing unobserved entry was built with the previous gcTime and has
+    // its collection timer armed; defaults do not touch either. Rebuilding it
+    // clears the timer. An observed entry is left alone.
+    queryClient.removeQueries({ queryKey: SETTINGS_KEY, exact: true, type: 'inactive' })
+  }
   for (const query of queries) {
     if (!isAllowedOfflineKey(query.queryKey)) continue
+    if (!includeSettings && isSettings(query.queryKey)) continue
     queryClient.setQueryData(query.queryKey, query.data, { updatedAt: query.dataUpdatedAt })
   }
 }

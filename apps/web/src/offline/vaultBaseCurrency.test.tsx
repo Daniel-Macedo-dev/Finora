@@ -25,6 +25,7 @@ function harness() {
   const api = {
     vault: null as ReturnType<typeof useVault> | null,
     outbox: null as ReturnType<typeof useOfflineOutbox> | null,
+    client: null as unknown as QueryClient,
   }
   function Probe() {
     api.vault = useVault()
@@ -34,6 +35,7 @@ function harness() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  api.client = client
   render(
     <QueryClientProvider client={client}>
       <VaultProvider send={(async () => []) as never}>
@@ -81,6 +83,44 @@ describe('base currency while the vault is unlocked offline', () => {
     expect(api.vault!.state).toBe('UNLOCKED_OFFLINE')
 
     // Six minutes with nothing observing settings: past the 5 min default gcTime.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6 * 60 * 1000)
+    })
+
+    await act(async () => {
+      await api.outbox!.enqueue({
+        resourceType: 'TRANSACTION',
+        operation: 'CREATE',
+        clientResourceId: 'resource-1',
+        baseVersion: null,
+        payload: { amount: 10 },
+        label: 'Mercado',
+      })
+    })
+
+    expect(api.vault!.entries).toHaveLength(1)
+    expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+  })
+
+  it('keeps settings that were already cached and unobserved before the unlock', async () => {
+    const api = harness()
+    await waitFor(() => expect(api.vault?.state).toBe('ABSENT'))
+    await act(async () => {
+      await api.vault!.enable(user, password)
+    })
+    await waitFor(() => expect(api.vault?.state).toBe('UNLOCKED_ONLINE'))
+    act(() => api.vault!.lock())
+
+    // Settings seen online with the vault locked, then left with no observer:
+    // built with the client's own 5 min gcTime and its timer already armed.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    api.client.setQueryData(['settings'], { baseCurrency: 'USD' })
+
+    await act(async () => {
+      await api.vault!.unlock(password, false)
+    })
+    expect(api.vault!.state).toBe('UNLOCKED_OFFLINE')
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6 * 60 * 1000)
     })

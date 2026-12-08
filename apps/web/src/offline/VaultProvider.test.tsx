@@ -393,6 +393,46 @@ describe('vault outbox lifecycle', () => {
     )
   })
 
+  it('unlocking online keeps the fresher cached settings over the vault snapshot', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const body = String(input).includes('/settings') ? { baseCurrency: 'BRL' } : []
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+    const api = await enabledVault()
+    await act(async () => {
+      await api.current!.queue({
+        resourceType: 'TRANSACTION',
+        operation: 'UPDATE',
+        clientResourceId: '11',
+        serverId: 11,
+        baseVersion: 0,
+        payload: { amount: 25 },
+        label: 'Mercado',
+      })
+    })
+    act(() => api.current!.lock())
+
+    // The server's base changed since the snapshot was taken, and the app has
+    // already seen it online.
+    api.client.setQueryData(['settings'], { baseCurrency: 'USD' })
+    await act(async () => {
+      await api.current!.unlock(password, true)
+    })
+    expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
+
+    const [entry] = api.current!.entries
+    await act(async () => {
+      await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+    })
+    expect(api.current!.entries[0].baseCurrency).toBe('USD')
+  })
+
   it('removing the vault deletes the encrypted record and the queue with it', async () => {
     const api = await enabledVault()
     await act(async () => {
