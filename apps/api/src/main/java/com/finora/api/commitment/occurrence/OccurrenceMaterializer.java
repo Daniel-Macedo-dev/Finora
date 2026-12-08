@@ -157,10 +157,13 @@ public class OccurrenceMaterializer {
         Transaction transaction = new Transaction(
                 userId,
                 type,
-                MoneyRules.normalize(commitment.getAmount()),
+                MoneyRules.normalize(commitment.getAmount(), account.getCurrency()),
                 commitment.getDescription(),
                 occurrence.getEffectiveDate(),
                 commitment.getCategory());
+        // The (account, currency) composite FK requires the movement to carry
+        // the account's currency; the entity default would be BRL.
+        transaction.setCurrency(account.getCurrency());
         transaction.setAccount(account);
         transaction.setPaymentMethod(commitment.getPaymentMethod());
         transaction.setCommitmentId(commitment.getId());

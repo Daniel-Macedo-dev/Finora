@@ -46,6 +46,19 @@ class LegacyCardMappingIntegrationTest extends AbstractIntegrationTest {
         return json(result).get("id").asLong();
     }
 
+    private long createCard(TestUser owner, String name, String currency) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/credit-cards")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "%s", "brand": "VISA", "creditLimit": 5000,
+                                 "closingDay": 10, "dueDay": 17, "currency": "%s"}
+                                """.formatted(name, currency)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return json(result).get("id").asLong();
+    }
+
     /**
      * A legacy CREDIT definition: paymentMethod CREDIT with the default
      * PROJECTION_ONLY target, started long before the mapping. The due day
@@ -157,6 +170,38 @@ class LegacyCardMappingIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath(
                         "$[?(@.id == %d)].legacyProjectionOnly".formatted(commitmentId))
                         .value(true));
+    }
+
+    @Test
+    void rejectsCardInAnotherCurrencyAndLeavesTheDefinitionUntouched() throws Exception {
+        long commitmentId = createLegacyCreditCommitment();
+        long usdCard = createCard(user, "Cartão Dólar", "USD");
+
+        // The legacy definition settles in the base currency (BRL).
+        mapping(commitmentId, usdCard).performAs(user)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("COMMITMENT_CURRENCY_MISMATCH"));
+
+        mockMvc.perform(get("/api/commitments").cookie(user.session()))
+                .andExpect(jsonPath(
+                        "$[?(@.id == %d)].legacyProjectionOnly".formatted(commitmentId))
+                        .value(true));
+
+        // A card in the commitment's own currency still maps.
+        mapping(commitmentId, cardId).performAs(user)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.creditCardId").value(cardId));
+    }
+
+    @Test
+    void foreignCardInAnotherCurrencyIsStillNotFound() throws Exception {
+        long commitmentId = createLegacyCreditCommitment();
+        TestUser other = registerUser("Vizinho");
+        long foreignUsdCard = createCard(other, "Cartão Alheio USD", "USD");
+
+        // Ownership is checked before currency: no mismatch hint for a foreign card.
+        mapping(commitmentId, foreignUsdCard).performAs(user)
+                .andExpect(status().isNotFound());
     }
 
     @Test
