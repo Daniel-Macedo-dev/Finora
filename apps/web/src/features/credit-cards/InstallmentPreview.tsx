@@ -1,11 +1,11 @@
-import { formatMoney, type CurrencyCode } from '../../lib/money'
+import { currencyFractionDigits, formatMoney, type CurrencyCode } from '../../lib/money'
 import { previewInstallments } from './allocation'
 
 /**
  * Live preview of the installment split. Mirrors the backend's deterministic
- * cent allocation; the server-generated schedule shown after submission is
- * always the source of truth. Amounts are formatted in the card's currency;
- * the split itself is still allocated in centavos (see allocation.ts).
+ * allocation; the server-generated schedule shown after submission is always
+ * the source of truth. Amounts are formatted in the card's currency and split
+ * in that currency's smallest unit (see allocation.ts).
  */
 export default function InstallmentPreview({
   total,
@@ -19,10 +19,11 @@ export default function InstallmentPreview({
   if (total === null || total <= 0 || count < 1) {
     return null
   }
-  const parts = previewInstallments(total, count)
+  const parts = previewInstallments(total, count, currency)
   if (!parts) {
     return null
   }
+  const factor = 10 ** currencyFractionDigits(currency)
   const uniform = parts.every((part) => part === parts[0])
   return (
     <div className="cc-preview" aria-live="polite">
@@ -44,8 +45,8 @@ export default function InstallmentPreview({
         </ul>
       )}
       <span className="cc-preview-note">
-        Os centavos restantes vão para as últimas parcelas; a soma é exatamente{' '}
-        {formatMoney(Math.round(total * 100) / 100, currency)}.
+        O resto da divisão vai para as últimas parcelas; a soma é exatamente{' '}
+        {formatMoney(Math.round(total * factor) / factor, currency)}.
       </span>
     </div>
   )

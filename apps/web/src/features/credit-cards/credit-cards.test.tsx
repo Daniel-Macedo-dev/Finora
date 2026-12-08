@@ -7,8 +7,8 @@ import InvoiceStatusBadge from './InvoiceStatusBadge'
 
 describe('previewInstallments', () => {
   it('splits cents deterministically with the remainder on the last installments', () => {
-    expect(previewInstallments(100, 3)).toEqual([33.33, 33.33, 33.34])
-    expect(previewInstallments(100.01, 3)).toEqual([33.33, 33.34, 33.34])
+    expect(previewInstallments(100, 3, 'BRL')).toEqual([33.33, 33.33, 33.34])
+    expect(previewInstallments(100.01, 3, 'BRL')).toEqual([33.33, 33.34, 33.34])
   })
 
   it('sums exactly to the total for many shapes', () => {
@@ -18,7 +18,7 @@ describe('previewInstallments', () => {
       [0.05, 5],
       [123456.78, 48],
     ] as const) {
-      const parts = previewInstallments(total, count)!
+      const parts = previewInstallments(total, count, 'BRL')!
       expect(parts).toHaveLength(count)
       const cents = parts.reduce((sum, part) => sum + Math.round(part * 100), 0)
       expect(cents).toBe(Math.round(total * 100))
@@ -26,9 +26,26 @@ describe('previewInstallments', () => {
   })
 
   it('rejects impossible splits', () => {
-    expect(previewInstallments(0, 1)).toBeNull()
-    expect(previewInstallments(0.01, 2)).toBeNull()
-    expect(previewInstallments(10, 0)).toBeNull()
+    expect(previewInstallments(0, 1, 'BRL')).toBeNull()
+    expect(previewInstallments(0.01, 2, 'BRL')).toBeNull()
+    expect(previewInstallments(10, 0, 'BRL')).toBeNull()
+  })
+
+  it('keeps the cent split for two-decimal currencies', () => {
+    expect(previewInstallments(100, 3, 'BRL')).toEqual([33.33, 33.33, 33.34])
+    expect(previewInstallments(100, 3, 'USD')).toEqual([33.33, 33.33, 33.34])
+    expect(previewInstallments(0.01, 2, 'BRL')).toBeNull()
+  })
+
+  it('splits JPY in whole yen with the remainder on the last installments', () => {
+    expect(previewInstallments(1000, 3, 'JPY')).toEqual([333, 333, 334])
+    expect(previewInstallments(1001, 3, 'JPY')).toEqual([333, 334, 334])
+    expect(previewInstallments(100, 100, 'JPY')).toEqual(Array(100).fill(1))
+  })
+
+  it('rejects a JPY total below one yen per installment', () => {
+    expect(previewInstallments(99, 100, 'JPY')).toBeNull()
+    expect(previewInstallments(0, 1, 'JPY')).toBeNull()
   })
 })
 
@@ -43,6 +60,13 @@ describe('InstallmentPreview', () => {
     render(<InstallmentPreview total={100} count={3} currency="BRL" />)
     expect(screen.getAllByText('R$ 33,33')).toHaveLength(2)
     expect(screen.getByText('R$ 33,34')).toBeInTheDocument()
+  })
+
+  it('lists JPY installments in whole yen', () => {
+    render(<InstallmentPreview total={1000} count={3} currency="JPY" />)
+    expect(screen.getAllByText(/333(?![\d,.])/)).toHaveLength(2)
+    expect(screen.getByText(/334(?![\d,.])/)).toBeInTheDocument()
+    expect(screen.queryByText(/333[,.]/)).not.toBeInTheDocument()
   })
 
   it('renders nothing without a valid amount', () => {
