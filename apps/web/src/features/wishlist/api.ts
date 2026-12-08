@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
+import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
+import { localId } from '../../offline/outbox/projection'
 import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import { useOptionalVault } from '../../offline/VaultProvider'
 import type {
   ExecutePurchaseRequest,
   ExecutePurchaseResponse,
@@ -76,6 +79,34 @@ function invalidatePriceHistory(client: ReturnType<typeof useQueryClient>, itemI
   if (analysis) client.invalidateQueries({ queryKey: ['wishlist', itemId, 'analysis'] })
 }
 
+/**
+ * Resolves the currency a child write (purchase option, price snapshot) must be
+ * stamped with.
+ *
+ * The server checks a child against its PARENT item's currency, while the queue
+ * stamps every entry with the cached settings base unless the request names a
+ * currency. So the child names its parent's: the cached item detail when the
+ * item is on the server, otherwise the currency stamped on the item's queued
+ * CREATE. Nothing known returns undefined and the queue's default stamp stays.
+ */
+function useParentItemCurrency(itemId: number, itemClientResourceId?: string) {
+  const client = useQueryClient()
+  const entries = useOptionalVault()?.entries
+  return (): { baseCurrency?: CurrencyCode } => {
+    const cached = client.getQueryData<WishlistItemDetail>(['wishlist', itemId])
+    if (cached && isCurrencyCode(cached.currency)) return { baseCurrency: cached.currency }
+    const queuedParent = (entries ?? []).find(
+      (entry) =>
+        entry.resourceType === 'WISHLIST_ITEM' &&
+        entry.operation === 'CREATE' &&
+        (itemClientResourceId
+          ? entry.clientResourceId === itemClientResourceId
+          : itemId < 0 && localId(entry.clientResourceId) === itemId),
+    )
+    return queuedParent?.baseCurrency ? { baseCurrency: queuedParent.baseCurrency } : {}
+  }
+}
+
 function snapshotPayload(
   request: PriceSnapshotUpdateRequest,
   item: { serverId?: number; clientResourceId?: string },
@@ -113,6 +144,7 @@ export interface OfflineSnapshotParents {
 export function useCreatePriceSnapshot(itemId: number, parents: OfflineSnapshotParents = {}) {
   const client = useQueryClient()
   const outbox = useOfflineOutbox()
+  const parentCurrency = useParentItemCurrency(itemId, parents.itemClientResourceId)
   return useMutation({
     mutationFn: async (request: PriceSnapshotRequest): Promise<PriceSnapshot | QueuedMutation> => {
       if (outbox.enabled) {
@@ -133,6 +165,7 @@ export function useCreatePriceSnapshot(itemId: number, parents: OfflineSnapshotP
           // have to be kept in step with it.
           clientResourceId: request.clientRequestId,
           baseVersion: null,
+          ...parentCurrency(),
           payload: snapshotPayload(request, item, purchaseOption),
           dependencies: [
             parents.itemClientResourceId,
@@ -159,6 +192,7 @@ export function useCaptureOptionPrice(itemId: number, optionId: number) {
 export function useUpdatePriceSnapshot(itemId: number) {
   const client = useQueryClient()
   const outbox = useOfflineOutbox()
+  const parentCurrency = useParentItemCurrency(itemId)
   return useMutation({
     mutationFn: async ({
       id,
@@ -177,6 +211,7 @@ export function useUpdatePriceSnapshot(itemId: number) {
           clientResourceId: local ?? String(id),
           ...(local ? {} : { serverId: id }),
           baseVersion: local ? null : (version ?? 0),
+          ...parentCurrency(),
           payload: snapshotPayload(request, { serverId: itemId }, null),
           label: `${request.merchant} · ${request.observedOn}`,
         })
@@ -365,6 +400,7 @@ function optionPayload(
 export function useAddOption(itemId: number, itemClientResourceId?: string) {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const parentCurrency = useParentItemCurrency(itemId, itemClientResourceId)
   return useMutation({
     mutationFn: async (
       request: PurchaseOptionRequest,
@@ -378,6 +414,7 @@ export function useAddOption(itemId: number, itemClientResourceId?: string) {
           operation: 'CREATE',
           clientResourceId: outbox.newResourceId(),
           baseVersion: null,
+          ...parentCurrency(),
           payload: optionPayload(request, parent),
           // A child queued under an unsynchronized parent must never be sent
           // before it; the replay engine orders on exactly this.
@@ -394,6 +431,7 @@ export function useAddOption(itemId: number, itemClientResourceId?: string) {
 export function useUpdateOption(itemId: number) {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const parentCurrency = useParentItemCurrency(itemId)
   return useMutation({
     mutationFn: async ({
       optionId,
@@ -412,6 +450,7 @@ export function useUpdateOption(itemId: number) {
           clientResourceId: local ?? String(optionId),
           ...(local ? {} : { serverId: optionId }),
           baseVersion: local ? null : (version ?? 0),
+          ...parentCurrency(),
           payload: optionPayload(request, { serverId: itemId }),
           label: request.merchant,
         })
