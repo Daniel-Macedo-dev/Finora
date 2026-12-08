@@ -54,7 +54,13 @@ export default function LegacyCardMappingDialog({
         </p>
 
         <FormField label="Cartão de destino">
-          <CardSelect cards={cards.data ?? []} value={cardId} onChange={setCardId} required />
+          <CardSelect
+            cards={cards.data ?? []}
+            value={cardId}
+            onChange={setCardId}
+            requiredCurrency={commitment.currency}
+            required
+          />
         </FormField>
 
         <FormField label="Número de parcelas por ocorrência">
