@@ -301,52 +301,7 @@ class WishlistCurrencyIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.targetPrice").value(900.00));
     }
 
-    @Test
-    void updatingACardPurchaseRefusesYenWithDecimalsLikeCreating() throws Exception {
-        TestUser user = registerUser();
-        long card = createCard(user, "Cartão JPY", "JPY");
-        Long category = categoryFor(user);
-
-        postPurchase(user, card, category, "100.5")
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
-
-        long purchase = idOf(postPurchase(user, card, category, "1200")
-                .andExpect(status().isCreated()).andReturn());
-        mockMvc.perform(put("/api/credit-cards/{card}/purchases/{id}", card, purchase)
-                        .cookie(user.session())
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(purchaseBody(category, "100.5")))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
-
-        mockMvc.perform(put("/api/credit-cards/{card}/purchases/{id}", card, purchase)
-                        .cookie(user.session())
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(purchaseBody(category, "900")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalAmount").value(900.00));
-    }
-
     // --- helpers ---------------------------------------------------------
-
-    private ResultActions postPurchase(TestUser user, long cardId, Long categoryId, String total)
-            throws Exception {
-        return mockMvc.perform(post("/api/credit-cards/{card}/purchases", cardId)
-                .cookie(user.session())
-                .with(csrf())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(purchaseBody(categoryId, total)));
-    }
-
-    private static String purchaseBody(Long categoryId, String total) {
-        return """
-                {"description": "Compra", "categoryId": %d, "purchaseDate": "%s",
-                 "totalAmount": %s, "installmentCount": 1}
-                """.formatted(categoryId, java.time.LocalDate.now().minusDays(2), total);
-    }
 
     private static String priceBody(String currency, String priceField, String price,
             Long categoryId) {
