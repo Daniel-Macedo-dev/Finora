@@ -279,11 +279,11 @@ reais no plano e na implementação, todos corrigidos — entre eles o vazamento
 moeda pela `tag` do navegador e o laço infinito de re-notificação.
 
 **Próxima tarefa desta etapa:** interface completa de moeda — seletores,
-formulários e a tela de moeda base — junto com a remoção dos fallbacks em BRL
-fixo que restam em cartões, metas, lista de desejos, conversões legadas e
-comparação de conflito (60 ocorrências em 16 arquivos de produção, contadas em
-[multi-currency-fallbacks.md](multi-currency-fallbacks.md)). Continuam em aberto
-o E2E e o QA visual de fechamento da etapa multi-moeda inteira.
+formulários e a tela de moeda base. Os fallbacks em BRL fixo já foram removidos:
+`formatBRL` não existe mais, `<Money>` exige `currency` e as guardas dos testes
+impedem a volta (ver [multi-currency-fallbacks.md](multi-currency-fallbacks.md)).
+Continuam em aberto o E2E e o QA visual de fechamento da etapa multi-moeda
+inteira.
 
 **Proteção da troca de moeda base: entregue.** A troca trava a linha de
 configurações do dono e todo caminho de escrita que lê a base como fallback a lê

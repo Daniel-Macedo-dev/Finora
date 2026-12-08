@@ -236,8 +236,9 @@ npm run typecheck    # tsc -b
 npm run lint         # oxlint
 ```
 
-Testes de comportamento, não de snapshot: `formatBRL/formatDate` (inclusive
-imunidade a timezone), `parseMoneyInput` pt-BR, `ApiError`/`NetworkError`,
+Testes de comportamento, não de snapshot: `formatDate/formatMonth/formatPercent`
+(inclusive imunidade a timezone), `<Money>` com moeda obrigatória (BRL, USD sem
+`R$`, JPY sem centavos), `parseMoneyInput` pt-BR, `ApiError`/`NetworkError`,
 associação label/erro do `FormField`, navegação do `MonthPicker`, retry do
 `ErrorState`; formulário recorrente (campos condicionais por cadência e
 destino, sem `CREDIT` genérico, validação de destino, submit completo),
@@ -252,8 +253,8 @@ não zero, duplicata comparada na moeda da transação casada, totais na moeda d
 lote, as quatro explicações de origem com texto genuinamente diferente,
 consentimento começando desmarcado e bloqueando a confirmação com motivo,
 consentimento descartado ao trocar de conta, recusa de troca nomeando as duas
-moedas, e uma guarda que falha se `formatBRL` reaparecer em qualquer componente de
-produção da feature) — texto de privacidade no upload, mapeamento CSV com débito/crédito e delimitador,
+moedas, e uma guarda que falha se o nome `formatBRL` (função já removida)
+reaparecer em qualquer componente de produção da feature) — texto de privacidade no upload, mapeamento CSV com débito/crédito e delimitador,
 renderização da prévia e de linhas inválidas, sugestão e correção de
 categoria com salvar-como-regra, revisão de duplicata lado a lado com
 duplicata exata bloqueada e possível duplicata com override explícito,
