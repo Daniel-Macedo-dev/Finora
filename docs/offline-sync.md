@@ -51,11 +51,21 @@ que as criou.
       "operation": "CREATE",          // CREATE | UPDATE | DELETE
       "target": { "clientResourceId": "uuid" }, // ou { "serverId": 12 }
       "baseVersion": 3,               // obrigatório em UPDATE/DELETE
+      "baseCurrency": "BRL",          // opcional: a moeda base que o cliente viu ao enfileirar
       "payload": { }                  // validado por um record tipado
     }
   ]
 }
 ```
+
+`baseCurrency` é opcional e **não é autoridade**: é a moeda base que o aparelho
+enxergava quando a mutação foi enfileirada, e serve só para o servidor recusar
+uma repetição feita depois que a base mudou (ver
+[Moeda base e mutações dependentes dela](#moeda-base-e-mutações-dependentes-dela)).
+Um código que não seja uma moeda suportada é `REJECTED` na validação de forma,
+antes de qualquer transação. Entra no resumo canônico da requisição **apenas
+quando presente**, como `currency`: um cliente que não a envia continua gerando
+o mesmo hash dos recibos já gravados.
 
 O cliente nunca envia método HTTP, rota, nome de classe, repositório, SQL ou
 `userId`. O dono vem sempre da sessão autenticada. O despacho é um registro
@@ -186,7 +196,14 @@ entrada produz exatamente um resultado.
 ## Conflitos
 
 Tipos: `VERSION_MISMATCH`, `REMOTE_DELETED`, `RESOURCE_ALREADY_EXISTS`,
-`IDEMPOTENCY_KEY_REUSED`, `DEPENDENCY_CHANGED`.
+`IDEMPOTENCY_KEY_REUSED`, `DEPENDENCY_CHANGED`, `BASE_CURRENCY_CHANGED`.
+
+`BASE_CURRENCY_CHANGED` não carrega versão nem retrato do recurso (nada foi
+lido nem escrito): traz uma mensagem em português que nomeia a moeda base com
+que a mutação foi criada e a atual, e só duas ações, `EDIT_AND_RETRY` e
+`DISCARD_LOCAL`. Não há "Aplicar minha alteração": aplicar o mesmo número sob
+outra moeda é exatamente a reinterpretação silenciosa que este conflito impede.
+`MutationExecutor.java:139-163`.
 
 A resposta traz o tipo, a versão local, a versão do servidor, um retrato público
 do recurso (a mesma forma que o endpoint dele devolve) e as ações válidas. Nunca
@@ -211,6 +228,50 @@ cliente não é autoridade: uma alteração offline não vence por ser "mais nov
 Exclusão remota nunca recria o recurso automaticamente. Conflito de unicidade
 nunca transforma um `CREATE` em `UPDATE` silenciosamente — o caso concreto é dois
 aparelhos criando o orçamento da mesma categoria e mês.
+
+### Moeda base e mutações dependentes dela
+
+Algumas mutações não dizem em que moeda estão e o servidor as denomina na moeda
+base do dono: orçamento (criar e editar), lançamento sem conta e sem moeda, meta
+e item da lista de desejos sem moeda (só na criação). Uma dessas, enfileirada
+com a base em BRL e repetida depois que a base virou USD, gravaria o mesmo
+número em outra moeda. Por isso `MutationHandler.baseSensitive` (padrão `false`,
+sobrescrito pelos quatro handlers) marca essas mutações, e o executor, dentro da
+transação da própria mutação e antes de `handler.apply`, compara:
+
+- `observada = envelope.baseCurrency`, ou BRL quando ausente (um cliente que
+  não envia o campo só poderia ter tido BRL);
+- `atual = SettingsService.baseCurrencyForWrite`, que toma a trava
+  compartilhada (`FOR SHARE`) da linha de configurações até o fim da transação;
+- se diferem, `CONFLICT` `BASE_CURRENCY_CHANGED`: nada é gravado e **nenhum
+  recibo é criado**, então a nova tentativa, com outra chave, é uma mutação
+  nova. Uma resposta perdida de mutação já aplicada continua `ALREADY_APPLIED`,
+  porque o recibo é consultado antes.
+
+Mutações com moeda explícita ou com conta (que carrega a própria moeda) nunca
+são sensíveis à base, nem exclusão. `MutationExecutor.java:71-73`;
+`BudgetMutationHandler.java:64`, `TransactionMutationHandler.java:86`,
+`GoalMutationHandler.java:65`, `WishlistItemMutationHandler.java:69`.
+O protocolo de trava inteiro, incluindo a troca de base, está em
+[multi-currency-core.md](multi-currency-core.md#moeda-nativa-e-moeda-base).
+
+No cliente, o aparelho carimba `baseCurrency` em **toda** mutação enfileirada,
+lida da consulta `['settings']` em cache no `enqueue` (`useOutbox.ts:55-70`). Se
+não há cache, o campo é omitido — de propósito sem fallback para BRL, para que o
+servidor (que lê ausente como BRL) falhe fechado. A compactação mantém a base da
+entrada **mais antiga**, pelo mesmo motivo de `baseVersion`: ela registrou a
+moeda de onde o usuário partiu (`queue.ts:170-180`). O resultado
+`BASE_CURRENCY_CHANGED` vira `CONFLICT` com as opções e a mensagem do servidor
+(`replay.ts`, `types.ts:46`). O tipo é novo, mas o PWA já instalado o guarda sem
+fazer `switch` nele e mostra `detail` e `resolutionOptions`, então um aparelho
+atrasado não quebra.
+
+A comparação do conflito (`ConflictComparison.tsx`) formata as duas colunas numa
+só moeda, resolvida na ordem: retrato do servidor, payload enfileirado, moeda do
+item pai (só para opção de compra e histórico de preço) e, por último, BRL para
+dado legado sem moeda em lugar nenhum (`ConflictComparison.tsx:195-207`). Essa
+é a única constante BRL que sobrou ali, a mesma regra de leitura da migração V2
+→ V3.
 
 ## Fila local
 
@@ -382,6 +443,15 @@ acrescentar um campo mudaria esse hash, e um reenvio cuja resposta se perdeu
 voltaria como `IDEMPOTENCY_KEY_REUSED`. A moeda de uma mutação antiga é
 interpretada como BRL **na leitura** — projeção local e exibição de conflito —
 sem nunca ser escrita na requisição.
+
+Isso vale para **a leitura local** (projeção e comparação de conflito), que usa a
+constante BRL e nunca a moeda base atual. **Não** vale para o servidor: na hora
+de repetir, uma mutação antiga sem `baseCurrency` é lida como BRL e, se a base
+do dono já não é BRL, a mutação dependente da base vira `BASE_CURRENCY_CHANGED`
+em vez de ser gravada na moeda nova (ver
+[Moeda base e mutações dependentes dela](#moeda-base-e-mutações-dependentes-dela)).
+A migração do cofre continua sem tocar a fila: `baseCurrency` é um campo
+opcional, ausente nas entradas antigas, e o esquema de dados do cofre segue V3.
 
 Preservados sem alteração: `clientMutationId`, `clientResourceId`, `target`,
 `baseVersion`, `operation`, `dependencies`, `status`, `attemptCount`,
