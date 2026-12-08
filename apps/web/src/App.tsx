@@ -10,6 +10,7 @@ const TransactionsPage = lazy(() => import('./features/transactions/Transactions
 const StatementImportsPage = lazy(
   () => import('./features/statement-imports/StatementImportsPage'),
 )
+const AccountsPage = lazy(() => import('./features/accounts/AccountsPage'))
 const CreditCardsPage = lazy(() => import('./features/credit-cards/CreditCardsPage'))
 const LegacyConversionsPage = lazy(
   () => import('./features/legacy-conversions/LegacyConversionsPage'),
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/statement-imports" element={<StatementImportsPage />} />
+        <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/credit-cards" element={<CreditCardsPage />} />
         <Route path="/credit-cards/:cardId" element={<CreditCardDetailPage />} />
         <Route path="/credit-cards/:cardId/invoices/:invoiceId" element={<InvoiceDetailPage />} />
