@@ -3,11 +3,12 @@
 - **Tipo:** design doc
 - **Status:** rascunho (v2)
 - **Data:** 2026-12-08
-- **Base de código:** `main` em `5f50f64` (última migração: `V17__notification_currency_provenance.sql`)
+- **Base de código:** `main` em `b754917` (última migração: `V17__notification_currency_provenance.sql`). As citações `arquivo:linha` do back-end seguem `5f50f64`; as de `AppShell.tsx` foram reconferidas em `b754917` (`NAV_ITEMS` em `:36-49`, `offlineRouteSupported` em `:171-176`).
 - **Decisões:** as técnicas estão na seção 7; o que depende do mantenedor (custo, contas ou provedores externos, privacidade de dado que sai do dispositivo, política de cotação antiga) está na seção 8, marcado `[Daniel]`.
 - **v2 (2026-12-08):** responde à revisão de outra família (Antigravity gemini-4-neon-high, CHANGES_REQUIRED sobre `76a4d9a`; 5 obrigatórios e 3 recomendados). Muda: contrato JSON e CSV (5.3, 5.5), conversão e arredondamento (5.2, 5.3), contratos de análise de compra, média histórica, resultado do mês e metas (5.2), `Clock` nos consumidores (4), conflito de versão e índice da V18 (5.1, 5.4), exportação (5.5, P-03, P-04), cotação antiga (P-05) e grafo de tarefas com escopos de escrita (9). Decisões novas: D-17 a D-22.
+- **v2, R1 (2026-12-08):** RF-07 alinhada aos `status` disjuntos de 5.3 (exemplo próprio de `PARTIAL`); lista do que a exportação deixa de fora refeita a partir das migrações (5.5, P-03, FX-S14); tabela "Docs de domínio" com um dono por arquivo (9); `features/accounts/**` em FX-S5; citações de `AppShell.tsx` e base atualizadas para `b754917`.
 
-Convenção de citação: `arquivo:linha` sobre o estado de `5f50f64`. Caminhos de
+Convenção de citação: `arquivo:linha` sobre o estado de `5f50f64`, salvo onde indicado no cabeçalho. Caminhos de
 Java são relativos a `apps/api/src/main/java/com/finora/api/`.
 
 ## 1. Contexto e problema
@@ -137,11 +138,13 @@ Cada critério vale como aceite de pelo menos uma tarefa da seção 9.
   `RATE_MISSING` com `(from, to, asOf)` e **nunca** devolve o valor original, 1:1
   ou zero. Prova: `CurrencyConverterTest` (o resultado sem cotação é `RateMissing`, que
   não tem campo de valor) e, em cada `*ConvertedApiTest`, 1 caso com 100 USD sem
-  cotação e um valor em BRL conhecido: o `status` é `PARTIAL` (um grupo
-  estrangeiro sem cotação e um grupo em BRL), `converted.amount` é **nulo** e
-  nenhum campo `converted` carrega o valor nativo nem um subtotal; o BRL segue
-  visível nos totais nativos. Com só 100 USD sem cotação, o `status` é
-  `RATE_MISSING`. `ConversionResult` é `sealed` e os consumidores o tratam com
+  cotação e um valor em BRL conhecido: o `status` é `RATE_MISSING` (nenhum grupo
+  estrangeiro convertido; o grupo em BRL, a moeda base, não conta como
+  convertido), `converted.amount` é **nulo** e nenhum campo `converted` carrega
+  o valor nativo nem um subtotal; o BRL segue visível nos totais nativos. Um
+  2º caso cobre `PARTIAL`: 100 USD **com** cotação mais 50 EUR **sem** cotação
+  (com ou sem grupo em BRL) dá `PARTIAL`, também com `converted.amount` nulo.
+  Com todos os grupos resolvidos o `status` é `COMPLETE`. `ConversionResult` é `sealed` e os consumidores o tratam com
   `switch` sem `default`, então o compilador recusa um ramo esquecido.
 - [ ] **FX:RF-08** `GET /api/exchange-rates/convert` devolve 200 com
   `availability` `AVAILABLE` ou `RATE_MISSING` e, quando disponível, o valor, a
@@ -449,7 +452,7 @@ exchange_rates
    o grupo e soma-se. Não se converte lançamento a lançamento (custo) nem a soma
    do mês numa taxa única (erro). A diferença para a soma lançamento a lançamento é
    de no máximo `0,5 × (nº de grupos)` unidades da menor casa, e é documentada em
-   `docs/exchange-rates.md`.
+   `docs/exchange-rate-conversion.md` (escrito por FX-S4; seção 9, "Docs de domínio").
 9. **Ausência.** Sem cotação aplicável o resultado é `RATE_MISSING`; ver 5.3.
    Nunca 1:1, nunca a moeda base assumida, nunca zero.
 
@@ -519,7 +522,7 @@ Todas as rotas sob `/api/exchange-rates`, autenticadas; mutações exigem CSRF.
 | `PUT /api/exchange-rates/{id}` | altera só `rate` (par e data são a identidade), com `version` obrigatória; `version` diferente da gravada → 409 `EXCHANGE_RATE_VERSION_CONFLICT` |
 | `DELETE /api/exchange-rates/{id}` | remove |
 | `POST /api/exchange-rates/import/preview` | CSV `multipart`, devolve linhas válidas, inválidas (com motivo) e duplicadas, **sem gravar** |
-| `POST /api/exchange-rates/import` | regrava o mesmo arquivo com `onDuplicate=SKIP|OVERWRITE`, grava e devolve contagens |
+| `POST /api/exchange-rates/import` | regrava o mesmo arquivo com `onDuplicate=SKIP\|OVERWRITE`, grava e devolve contagens |
 | `GET /api/exchange-rates/convert?from&to&amount&date` | 200 com `availability` `AVAILABLE` ou `RATE_MISSING`; mesma natureza da disponibilidade tipada da análise de compra (`purchaseanalysis/PurchaseAnalysisDtos.java:16-28`) |
 
 Códigos de erro (`BusinessRuleException`, 422, campo `code`,
@@ -612,11 +615,17 @@ yearTotals: mesma forma
   (RF-16).
 - **Fora da exportação**: hash de senha, token de sessão, recibos de mutação
   offline, arquivos brutos de extrato e o conteúdo das notificações. O JSON
-  declara `schemaVersion: 1`. Hoje a exportação **não** cobre compras,
-  faturas, parcelas, pagamentos e ajustes de cartão, compromissos recorrentes,
-  aportes de meta, opções de compra e histórico de preço da lista de desejos e
-  as demais chaves de `app_settings` (`settings/BaseCurrencyGuard.java:32-49`):
-  é a pergunta P-03.
+  declara `schemaVersion: 1`. Hoje a exportação **não** cobre, conforme as
+  migrações V1 a V17 (tabelas de dados do dono): `budgets`, `commitments` e
+  `commitment_occurrences`, `category_mapping_rules`, `credit_card_purchases`,
+  `credit_card_installments`, `credit_card_invoices`, `credit_card_payments` e
+  `credit_card_adjustments`, `legacy_credit_conversions`, `purchase_options`,
+  `wishlist_price_snapshots`, `notification_preferences` e as demais chaves de
+  `app_settings` (`settings/BaseCurrencyGuard.java:32-49`): é a pergunta P-03.
+  Os aportes de meta não são uma tabela própria: são `goals.current_amount`
+  (`V2__planning_schema.sql:42`) e já saem com `goals`. Ficam de fora por
+  desenho, e não entram em P-03, `users`, a sessão, `notifications`,
+  `offline_mutation_receipts` e `statement_import_batches`/`statement_import_items`.
 - Relatório é `GET` sem efeito colateral; exportação é `POST` (P-04). Ambos só
   online: o Service Worker nunca cacheia API (`docs/security.md:132-140`).
 
@@ -640,7 +649,7 @@ yearTotals: mesma forma
 ## 7. Decisões
 
 | ID | Decisão | Data | Fonte |
-| --- | --- | --- | --- | --- |
+| --- | --- | --- | --- |
 | D-01 | **Q1 Fonte de cotação:** padrão sem rede, com 2 entradas: (a) cotação digitada por data e par, e (b) CSV genérico `date,from,to,rate` enviado pelo usuário e lido offline. Adaptadores de arquivos de terceiros (BCE, PTAX) vêm depois, sobre o mesmo contrato (FX-S12). Provedor de rede (c) **não** entra nesta etapa. | 2026-12-08 | `docs/multi-currency-core.md:216`; `docs/roadmap.md:300-303` |
 | D-02 | **Q2 Data:** vale a cotação de maior `rate_date <= D`; nunca cotação futura; sem calendário de feriados. | 2026-12-08 | seção 5.2 itens 1 e 2 |
 | D-03 | **Q2 Arredondamento:** casas do destino (JPY 0, demais 2), `HALF_UP`, **uma** divisão exata e 1 arredondamento final (seção 5.2, item 6); a taxa de 10 casas é só exibição. Fluxos: converte-se por grupo `(data, moeda)`. | 2026-12-08 | `common/money/MoneyRules.java:30-51` |
@@ -654,11 +663,11 @@ yearTotals: mesma forma
 | D-11 | **Q4 Exportação:** CSV por conjunto (6) e JSON completo, só do dono, só online, `no-store`, com proteção contra injeção de fórmula em CSV. | 2026-12-08 | `docs/security.md:61-65`, `:132-140` |
 | D-12 | Rotas de câmbio, relatório e exportação ficam fora da fila offline. | 2026-12-08 | `docs/multi-currency-core.md:189-208` |
 | D-13 | Cotação não entra na lista de dados que bloqueiam a troca da moeda base. | 2026-12-08 | `settings/BaseCurrencyGuard.java:64-88` |
-| D-14 | Docs de domínio (`docs/exchange-rates.md`, seções nos docs que mudam) ficam com cada fatia; `docs/testing.md` e `docs/roadmap.md` só mudam na tarefa de fechamento (FX-S13), para não criar ponto de colisão. Cada fatia lista, na descrição do PR, a linha de teste que o fechamento deve registrar. | 2026-12-08 | `AGENTS.md` ("Ao fechar uma fatia…"); divergência registrada aqui |
+| D-14 | Docs de domínio ficam com cada fatia, **um dono por arquivo entre fatias paralelas** (tabela "Docs de domínio" na seção 9); `docs/testing.md` e `docs/roadmap.md` só mudam na tarefa de fechamento (FX-S13), para não criar ponto de colisão. Cada fatia lista, na descrição do PR, a linha de teste que o fechamento deve registrar. | 2026-12-08 | `AGENTS.md` ("Ao fechar uma fatia…"); divergência registrada aqui |
 | D-15 | **Ordem dos adaptadores de arquivo (FX-S12):** PTAX do BCB primeiro, depois BCE, porque a moeda base padrão é BRL. Reordenar não bloqueia nenhuma outra fatia. | 2026-12-08 | `docs/multi-currency-core.md:46-53` |
 | D-16 | **Q2 Data da despesa de cartão e da projeção:** cartão converte em `min(último dia do mês de referência, hoje)`; projeção, em hoje (seção 5.2, item 4). | 2026-12-08 | `creditcard/installment/CardInstallmentRepository.java:80-91`; `financialcontext/FinancialContextService.java:101-104` |
 | D-17 | **Revisão v2, JSON e CSV (achado 1, aceito):** dinheiro segue número JSON; só `rate` é string decimal; célula de dinheiro do CSV usa as casas da moeda, nunca `normalize(..).toPlainString()`. | 2026-12-08 | `DashboardApiIntegrationTest.java:51-58`; `apps/web/src/lib/money.ts:146-162`; `MoneyRules.java:49-51` |
-| D-18 | **Revisão v2, rotas e relógio (achado 2, aceito):** FX-S3 só edita `NAV_ITEMS` (`AppShell.tsx:36-48`) e não `offlineRouteSupported` (`:169-175`), pois as rotas são online-only (D-12); `Clock` é injetado em `DashboardController:25`, `PurchaseAnalysisController:22`, `InsightController:25`, `AccountService` e `BudgetService`. | 2026-12-08 | seção 4; seção 9 |
+| D-18 | **Revisão v2, rotas e relógio (achado 2, aceito):** FX-S3 só edita `NAV_ITEMS` (`AppShell.tsx:36-49`) e não `offlineRouteSupported` (`:171-176`), pois as rotas são online-only (D-12); `Clock` é injetado em `DashboardController:25`, `PurchaseAnalysisController:22`, `InsightController:25`, `AccountService` e `BudgetService`. | 2026-12-08 | seção 4; seção 9 |
 | D-19 | **Revisão v2, conversão (achado 3, aceito):** `status` disjuntos e `converted.amount` nulo se não `COMPLETE`; direta e inversa juntas por `rate_date`, cruzada só sem as duas; divisão única com 1 arredondamento. | 2026-12-08 | seções 5.2 e 5.3 |
 | D-20 | **Revisão v2, análise de compra e contexto (achado 4, aceito):** `itemCurrency` e `baseCurrency` separados em `AnalysisResponse.available` (`PurchaseAnalysisDtos.java:176-183`) e `AnalysisPanel.tsx:94` formata valores de base com `baseCurrency`; `analyzeCard` compara limite na moeda do cartão (`PurchaseAnalysisService.java:312-313`); regras de `HistoricalAverage`, `monthResult` e `goalPace` na seção 5.2. | 2026-12-08 | seção 5.2 item 4 |
 | D-21 | **Revisão v2, grafo e escopos (achado 5, aceito):** S10 bloqueada por S1; S5 por S2, S3 e S4; S8 por S6 e S7; S13 por S12 (e S14 se existir); `lib/money.ts` e consulta por `(data, tipo, categoria, moeda)` em S5; SPI de adaptador em S2. | 2026-12-08 | seção 9 |
@@ -672,7 +681,7 @@ Toda pergunta técnica está decidida na seção 7. Só o que é reservado ao ma
 | --- | --- | --- | --- |
 | P-01 `[Daniel]` Aceitar um provedor de cotação **por rede** (rota c)? É dependência externa, fluxo novo de dado (pares consultados saem do servidor), possível chave de API e possível custo. | **Não adotar agora.** Melhor opção sem rede é D-01 (digitação + CSV). Se Daniel quiser a rota (c) depois, entra como tarefa separada com decisão sobre provedor, custo e política de privacidade. | Daniel | antes de qualquer tarefa de rede; nada nesta etapa depende dela |
 | P-02 `[Daniel]` O arquivo exportado sai **sem cifra** no dispositivo do dono (dado financeiro em texto). Aceitar com aviso na tela, ou exigir senha para gerar? | Aceitar com aviso, por ser dado do próprio dono e baixado por ele; cifrar exigiria definir senha e formato novo. | Daniel (privacidade do dado que sai do servidor) | antes de FX-S10 ir a produção |
-| P-03 `[Daniel]` Completude da exportação: hoje são os 6 conjuntos raiz mais `exchangeRates` e `settings.baseCurrency`; ficam de fora compras, faturas, parcelas, pagamentos e ajustes de cartão, recorrências, aportes de meta, opções de compra, histórico de preço e as demais chaves de `app_settings`. Exportar o razão completo (portabilidade total) ou só os 6 conjuntos? | **Razão completo.** Dado que o objetivo é o dono tirar os próprios dados, um export parcial engana. Se aceito, entra a fatia FX-S14 depois de S10; se recusado, o JSON declara os conjuntos cobertos em `schemaVersion: 1`. | Daniel (escopo de dado que sai do servidor) | antes de cortar FX-S10 |
+| P-03 `[Daniel]` Completude da exportação: hoje são os 6 conjuntos raiz mais `exchangeRates` e `settings.baseCurrency`; ficam de fora orçamentos (`budgets`), recorrências (`commitments`, `commitment_occurrences`), regras de mapeamento de categoria, compras, faturas, parcelas, pagamentos e ajustes de cartão, conversões de crédito legado, opções de compra, histórico de preço, preferências de notificação e as demais chaves de `app_settings` (lista completa na seção 5.5; aportes de meta já saem em `goals.current_amount`). Exportar o razão completo (portabilidade total) ou só os 6 conjuntos? | **Razão completo.** Dado que o objetivo é o dono tirar os próprios dados, um export parcial engana. Se aceito, entra a fatia FX-S14 depois de S10; se recusado, o JSON declara os conjuntos cobertos em `schemaVersion: 1`. | Daniel (escopo de dado que sai do servidor) | antes de cortar FX-S10 |
 | P-04 `[Daniel]` Método e reautenticação da exportação: `GET` simples sob cookie de sessão de 12 h, `POST` com CSRF, ou `POST` com CSRF e nova senha? | **`POST` com CSRF, sem pedir senha de novo.** O aviso de P-02 continua. Pedir senha exigiria fluxo novo de reautenticação que o projeto não tem. | Daniel (segurança de dado que sai do servidor) | antes de cortar FX-S10 |
 | P-05 `[Daniel]` Política de cotação antiga para veredito acionável (análise de compra, orçamentos, insights): só avisar, ou reter o veredito a partir de certa idade? | **Avisar com mais de 7 dias; com mais de 30 dias, reter o veredito acionável (status `RATE_STALE`) e seguir mostrando os valores convertidos.** Implementado como as constantes `STALE_WARN_DAYS = 7` e `STALE_WITHHOLD_DAYS = 30` (`exchangerate/RatePolicy.java`): a resposta muda um valor só. | Daniel (risco de veredito financeiro) | antes de cortar FX-S5 |
 
@@ -692,19 +701,19 @@ descartável (`AGENTS.md`, "E2E"), nunca no banco de desenvolvimento.
 | ID | Tarefa (fatia vertical) | Bloqueada por | Escopo de escrita (disjunto entre as que correm em paralelo) | Aceite e prova | Risco |
 | --- | --- | --- | --- | --- | --- |
 | FX-S1 | **Razão: migração e persistência.** `V18__exchange_rate_ledger.sql`, entidade, repositório, `docs/exchange-rates.md` (esqueleto). Sem endpoint. | nenhuma | `apps/api/src/main/resources/db/migration/V18__*`, `exchangerate/ExchangeRate.java`, `exchangerate/ExchangeRateRepository.java`, `docs/exchange-rates.md`, `MigrationFromPopulatedV17Test` | RF-02. Prova: `API -Dtest=MigrationFromPopulatedV17Test` | **R2** (migração) |
-| FX-S2 | **Razão: API.** CRUD, importação de CSV com pré-visualização, erros 5.4 (inclui 409 de versão), **SPI de adaptador** `ReferenceFileImporter` e seu registro, `ExchangeRateOwnershipTest`. | FX-S1 | `exchangerate/ExchangeRateService.java`, `ExchangeRateController.java`, `ExchangeRateDtos.java`, `ExchangeRateCsvImporter.java`, `ReferenceFileImporter.java`, `ReferenceFileImporterRegistry.java`, `common/csv/CsvReader.java`, `common/web/GlobalExceptionHandler.java`, testes `ExchangeRate{Api,Ownership,Import}*Test` | RF-01, RF-02, RF-03. Prova: `API -Dtest="ExchangeRate*Test"` | **R2** (escrita que muda todo total lido) |
-| FX-S3 | **Razão: tela "Câmbio".** Lista, formulário, importação com pré-visualização, rota `/exchange-rates`. | FX-S2 | `apps/web/src/features/exchange-rates/**`, `apps/web/src/App.tsx` (1 linha de rota), `apps/web/src/components/AppShell.tsx` (**só** `NAV_ITEMS`, `:36-48`; `offlineRouteSupported` não muda, D-12) | RF-17 (parte do razão); E2E `exchange-rates.spec.ts` + QA visual. Prova: `WEB` + `npm --prefix apps/web run e2e -- exchange-rates` | R0 |
-| FX-S4 | **Conversor determinístico.** `CurrencyConverter`, `RateBook`, `ConversionResult`, `ConvertedTotal`, `RatePolicy`, `GET /api/exchange-rates/convert`. | FX-S1 | `exchangerate/CurrencyConverter.java`, `RateBook.java`, `ConversionResult.java`, `ConvertedTotal.java`, `AppliedRate.java`, `RatePolicy.java`, `ExchangeRateConvertController.java`, testes `CurrencyConverterTest` e `ExchangeRateConvertApiTest` | RF-04 a RF-08. Prova: `API -Dtest="CurrencyConverterTest,ExchangeRateConvertApiTest"` | R1 |
-| FX-S5 | **Painel e saldos convertidos** + componentes web `CurrencyTotal`/`CurrencyStat` com "convertido a taxa X de D". Cria as consultas por `(data, tipo, moeda)` e `(data, tipo, categoria, moeda)` e `MonthlyFlowsReader`. Injeta `Clock` em `DashboardController` e `AccountService`. | FX-S2, FX-S3, FX-S4 (S2 e S3 porque o E2E semeia cotação pela API pública e segue o link para `/exchange-rates`) | `dashboard/**`, `account/AccountService.java` e `AccountDtos.java`, `transaction/TransactionRepository.java` (todas as consultas novas, para S6 e S9 só lerem), `creditcard/installment/CardInstallmentRepository.java`, `creditcard/adjustment/InvoiceAdjustmentRepository.java`, `apps/web/src/lib/money.ts` (tipos `ConvertedTotal`, `AppliedRate`, para todos os consumidores), `apps/web/src/components/CurrencyTotal.tsx`, `CurrencyStat.tsx`, `apps/web/src/features/dashboard/**` | RF-09, RF-17, RF-18. Prova: `API -Dtest="DashboardConvertedApiTest"` + `WEB` + E2E `dashboard-converted.spec.ts` | R1 |
-| FX-S6 | **Orçamentos convertidos.** Usa as consultas de S5, a data de cartão da seção 5.2, item 4 e `RATE_STALE`. Injeta `Clock` em `BudgetService`. | FX-S5 | `budget/**`, `apps/web/src/features/budgets/**` (tipos novos ficam aqui; `lib/money.ts` é de S5) | RF-10, RF-18. Prova: `API -Dtest="BudgetConvertedApiTest"` + `WEB` + E2E `budgets-converted.spec.ts` | R1 |
-| FX-S7 | **Análise de compra convertida** e o contexto financeiro que a alimenta: `itemCurrency` e `baseCurrency` separados, `analyzeCard` na moeda do cartão, `HistoricalAverage` com divisor único, `RATE_STALE`. Injeta `Clock` em `PurchaseAnalysisController`. | FX-S5 | `purchaseanalysis/**`, `financialcontext/**`, `apps/web/src/features/wishlist/**` (inclui `AnalysisPanel.tsx:94`) | RF-11, RF-18. Prova: `API -Dtest="PurchaseAnalysisConvertedApiTest"` + `WEB` + E2E `purchase-analysis-converted.spec.ts` | R1 |
-| FX-S8 | **Insights convertidos** (`aggregateCoverage` passa a considerar `converted.status`; `goalPace` em moeda estrangeira; `BUDGET_STATUS` lê o resumo convertido de S6). Injeta `Clock` em `InsightController`. | FX-S6, FX-S7 | `insight/**`, `apps/web/src/features/dashboard/InsightsPanel.tsx` | RF-12, RF-18. Prova: `API -Dtest="InsightConvertedApiTest"` + `WEB` + E2E `insights-converted.spec.ts` | R1 |
-| FX-S9 | **Relatório anual**: API, tela `/reports`, CSV (usa o `CsvWriter` de S10, o `MonthlyFlowsReader` e as consultas de S5). | FX-S3, FX-S5, FX-S10 | `report/**`, `apps/web/src/features/reports/**`, `apps/web/src/App.tsx` (1 linha de rota), `apps/web/src/components/AppShell.tsx` (só `NAV_ITEMS`) | RF-13, RF-14, RF-17 (parte do relatório). Prova: `API -Dtest="AnnualReport*Test"` + `WEB` + E2E `annual-report.spec.ts` | R1 |
-| FX-S10 | **Exportação de dados do dono** (6 CSV + JSON com `exchangeRates`), `CsvWriter` com proteção de fórmula, `transactions.csv` com `financiallyActive`, `clear()` a cada 500 linhas. O CSV não depende de câmbio; o JSON lê `ExchangeRateRepository`. | FX-S1 | `dataexport/**`, `common/csv/CsvWriter.java`, testes `DataExport*Test`, `CsvWriterTest`, `TransactionExportStreamingTest` | RF-15, RF-16. Prova: `API -Dtest="DataExport*Test,CsvWriterTest,TransactionExportStreamingTest"` | R1 |
+| FX-S2 | **Razão: API.** CRUD, importação de CSV com pré-visualização, erros 5.4 (inclui 409 de versão), **SPI de adaptador** `ReferenceFileImporter` e seu registro, `ExchangeRateOwnershipTest`. | FX-S1 | `exchangerate/ExchangeRateService.java`, `ExchangeRateController.java`, `ExchangeRateDtos.java`, `ExchangeRateCsvImporter.java`, `ReferenceFileImporter.java`, `ReferenceFileImporterRegistry.java`, `common/csv/CsvReader.java`, `common/web/GlobalExceptionHandler.java`, `docs/exchange-rates.md` (seções da API e da importação), testes `ExchangeRate{Api,Ownership,Import}*Test` | RF-01, RF-02, RF-03. Prova: `API -Dtest="ExchangeRate*Test"` | **R2** (escrita que muda todo total lido) |
+| FX-S3 | **Razão: tela "Câmbio".** Lista, formulário, importação com pré-visualização, rota `/exchange-rates`. | FX-S2 | `apps/web/src/features/exchange-rates/**`, `apps/web/src/App.tsx` (1 linha de rota), `apps/web/src/components/AppShell.tsx` (**só** `NAV_ITEMS`, `:36-49`; `offlineRouteSupported` não muda, D-12), `docs/exchange-rates.md` (seção da tela; o arquivo é de S1, S2 e S3 em sequência) | RF-17 (parte do razão); E2E `exchange-rates.spec.ts` + QA visual. Prova: `WEB` + `npm --prefix apps/web run e2e -- exchange-rates` | R0 |
+| FX-S4 | **Conversor determinístico.** `CurrencyConverter`, `RateBook`, `ConversionResult`, `ConvertedTotal`, `RatePolicy`, `GET /api/exchange-rates/convert`. | FX-S1 | `exchangerate/CurrencyConverter.java`, `RateBook.java`, `ConversionResult.java`, `ConvertedTotal.java`, `AppliedRate.java`, `RatePolicy.java`, `ExchangeRateConvertController.java`, `docs/exchange-rate-conversion.md` (novo), testes `CurrencyConverterTest` e `ExchangeRateConvertApiTest` | RF-04 a RF-08. Prova: `API -Dtest="CurrencyConverterTest,ExchangeRateConvertApiTest"` | R1 |
+| FX-S5 | **Painel e saldos convertidos** + componentes web `CurrencyTotal`/`CurrencyStat` com "convertido a taxa X de D". Cria as consultas por `(data, tipo, moeda)` e `(data, tipo, categoria, moeda)` e `MonthlyFlowsReader`. Injeta `Clock` em `DashboardController` e `AccountService`. | FX-S2, FX-S3, FX-S4 (S2 e S3 porque o E2E semeia cotação pela API pública e segue o link para `/exchange-rates`) | `dashboard/**`, `account/AccountService.java` e `AccountDtos.java`, `transaction/TransactionRepository.java` (todas as consultas novas, para S6 e S9 só lerem), `creditcard/installment/CardInstallmentRepository.java`, `creditcard/adjustment/InvoiceAdjustmentRepository.java`, `apps/web/src/lib/money.ts` (tipos `ConvertedTotal`, `AppliedRate`, para todos os consumidores), `apps/web/src/components/CurrencyTotal.tsx`, `CurrencyStat.tsx`, `apps/web/src/features/dashboard/**`, `apps/web/src/features/accounts/**` (a página de contas, criada no PR #28, renderiza `overview.totals` e `archivedTotals` com `CurrencyStat`, `AccountsPage.tsx:116-120`, `:304`, `:324`; recebe o `converted` do saldo e os testes `accounts.test.tsx`), `docs/converted-totals.md` (novo; painel, saldos e componentes) | RF-09, RF-17, RF-18. Prova: `API -Dtest="DashboardConvertedApiTest"` + `WEB` + E2E `dashboard-converted.spec.ts` | R1 |
+| FX-S6 | **Orçamentos convertidos.** Usa as consultas de S5, a data de cartão da seção 5.2, item 4 e `RATE_STALE`. Injeta `Clock` em `BudgetService`. | FX-S5 | `budget/**`, `apps/web/src/features/budgets/**` (tipos novos ficam aqui; `lib/money.ts` é de S5), `docs/converted-totals.md` (seção de orçamentos; arquivo de S5, S6 e S8 em sequência) | RF-10, RF-18. Prova: `API -Dtest="BudgetConvertedApiTest"` + `WEB` + E2E `budgets-converted.spec.ts` | R1 |
+| FX-S7 | **Análise de compra convertida** e o contexto financeiro que a alimenta: `itemCurrency` e `baseCurrency` separados, `analyzeCard` na moeda do cartão, `HistoricalAverage` com divisor único, `RATE_STALE`. Injeta `Clock` em `PurchaseAnalysisController`. | FX-S5 | `purchaseanalysis/**`, `financialcontext/**`, `apps/web/src/features/wishlist/**` (inclui `AnalysisPanel.tsx:94`), `docs/purchase-analysis.md` | RF-11, RF-18. Prova: `API -Dtest="PurchaseAnalysisConvertedApiTest"` + `WEB` + E2E `purchase-analysis-converted.spec.ts` | R1 |
+| FX-S8 | **Insights convertidos** (`aggregateCoverage` passa a considerar `converted.status`; `goalPace` em moeda estrangeira; `BUDGET_STATUS` lê o resumo convertido de S6). Injeta `Clock` em `InsightController`. | FX-S6, FX-S7 | `insight/**`, `apps/web/src/features/dashboard/InsightsPanel.tsx`, `docs/insights.md` | RF-12, RF-18. Prova: `API -Dtest="InsightConvertedApiTest"` + `WEB` + E2E `insights-converted.spec.ts` | R1 |
+| FX-S9 | **Relatório anual**: API, tela `/reports`, CSV (usa o `CsvWriter` de S10, o `MonthlyFlowsReader` e as consultas de S5). | FX-S3, FX-S5, FX-S10 | `report/**`, `apps/web/src/features/reports/**`, `apps/web/src/App.tsx` (1 linha de rota), `apps/web/src/components/AppShell.tsx` (só `NAV_ITEMS`), `docs/annual-report.md` (novo) | RF-13, RF-14, RF-17 (parte do relatório). Prova: `API -Dtest="AnnualReport*Test"` + `WEB` + E2E `annual-report.spec.ts` | R1 |
+| FX-S10 | **Exportação de dados do dono** (6 CSV + JSON com `exchangeRates`), `CsvWriter` com proteção de fórmula, `transactions.csv` com `financiallyActive`, `clear()` a cada 500 linhas. O CSV não depende de câmbio; o JSON lê `ExchangeRateRepository`. | FX-S1 | `dataexport/**`, `common/csv/CsvWriter.java`, `docs/data-export.md` (novo; arquivo de S10 e S14 em sequência), testes `DataExport*Test`, `CsvWriterTest`, `TransactionExportStreamingTest` | RF-15, RF-16. Prova: `API -Dtest="DataExport*Test,CsvWriterTest,TransactionExportStreamingTest"` | R1 |
 | FX-S11 | **Tela de exportação** em Configurações, com o aviso de P-02 e o `POST` de P-04. | FX-S10 | `apps/web/src/features/settings/DataExport*.tsx`, `SettingsPage.tsx` | RF-15 (lado web). Prova: `WEB` + E2E `data-export.spec.ts` | R0 |
-| FX-S12 | **Adaptadores de arquivo de referência** (PTAX, BCE) como implementações do SPI de S2, com amostras sintéticas. Só API. | FX-S2 | `exchangerate/importer/**`, testes `*ReferenceFileImporterTest` | importa 1 arquivo sintético por adaptador com 100% das linhas esperadas; formato conferido contra o publicado. Prova: `API -Dtest="*ReferenceFileImporterTest"` | **R2** (escrita no razão) |
+| FX-S12 | **Adaptadores de arquivo de referência** (PTAX, BCE) como implementações do SPI de S2, com amostras sintéticas. Só API. | FX-S2 | `exchangerate/importer/**`, `docs/exchange-rate-importers.md` (novo), testes `*ReferenceFileImporterTest` | importa 1 arquivo sintético por adaptador com 100% das linhas esperadas; formato conferido contra o publicado. Prova: `API -Dtest="*ReferenceFileImporterTest"` | **R2** (escrita no razão) |
 | FX-S13 | **Fechamento da etapa:** E2E multi-moeda ponta a ponta, QA visual (4 estados × 4 viewports × 2 temas), `docs/testing.md`, `docs/roadmap.md`, `docs/multi-currency-core.md` ("Limitações conhecidas"). | FX-S3, FX-S6, FX-S8, FX-S9, FX-S11, FX-S12 (e FX-S14 se P-03 aceitar o razão completo) | `docs/testing.md`, `docs/roadmap.md`, `docs/multi-currency-core.md`, `apps/web/e2e/fx-closing*.spec.ts` | todas as RF; matriz visual inspecionada. Prova: `API` + `WEB` + `npm --prefix apps/web run e2e` completo | R0 |
-| FX-S14 | **Condicional a P-03:** exportação do razão completo (cartões, recorrências, aportes, opções de compra, histórico de preço, `app_settings`). Só é cortada se Daniel aceitar a recomendação de P-03. | FX-S10 | `dataexport/**` (arquivos novos por domínio), testes `DataExportFull*Test` | RF-15 ampliada; prova: `API -Dtest="DataExportFull*Test"` | R1 |
+| FX-S14 | **Condicional a P-03:** exportação do razão completo (orçamentos, recorrências e ocorrências, regras de mapeamento de categoria, compras, faturas, parcelas, pagamentos e ajustes de cartão, conversões de crédito legado, opções de compra, histórico de preço, preferências de notificação, `app_settings`; a lista da seção 5.5). Só é cortada se Daniel aceitar a recomendação de P-03. | FX-S10 | `dataexport/**` (arquivos novos por domínio), `docs/data-export.md` (seção do razão completo; S11 não escreve doc, então não há colisão), testes `DataExportFull*Test` | RF-15 ampliada; prova: `API -Dtest="DataExportFull*Test"` | R1 |
 
 **Grafo de dependências** (fatia → bloqueada por): S1 → nenhuma; S2 → S1; S3 → S2;
 S4 → S1; S5 → S2, S3, S4; S6 → S5; S7 → S5; S8 → S6, S7; S9 → S3, S5, S10;
@@ -723,6 +732,23 @@ conversor é puro e usa um `RateBook` montado em teste).
 todo total lido) e FX-S12 (importação em lote no razão). Pedem revisão que
 confira a migração a partir de banco populado, a posse (404 alheio) e a
 ausência de qualquer caminho que grave valor convertido em tabela financeira.
+
+**Docs de domínio** (um dono por arquivo; fatias paralelas nunca dividem arquivo):
+
+| Arquivo | Escrito por (em sequência) |
+| --- | --- |
+| `docs/exchange-rates.md` | S1 (esqueleto), depois S2, depois S3 |
+| `docs/exchange-rate-conversion.md` | S4 |
+| `docs/converted-totals.md` | S5, depois S6, depois S8 |
+| `docs/purchase-analysis.md` (existente) | S7 |
+| `docs/insights.md` (existente) | S8 |
+| `docs/annual-report.md` | S9 |
+| `docs/data-export.md` | S10, depois S14 |
+| `docs/exchange-rate-importers.md` | S12 |
+| `docs/testing.md`, `docs/roadmap.md`, `docs/multi-currency-core.md` | S13 |
+
+S2, S4, S10 e S12 correm em paralelo e escrevem arquivos de doc distintos; S3 e
+S12 também (S3 em `exchange-rates.md`, S12 em `exchange-rate-importers.md`).
 
 **Pontos de colisão e como ficam resolvidos:** `apps/web/src/App.tsx` e
 `apps/web/src/components/AppShell.tsx` são editados por S3 e S9; S9 é
