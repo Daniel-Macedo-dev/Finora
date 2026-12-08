@@ -65,19 +65,36 @@ class LegacyCardMappingIntegrationTest extends AbstractIntegrationTest {
      * avoids today so no occurrence is due exactly on the automation horizon.
      */
     private long createLegacyCreditCommitment() throws Exception {
+        return createLegacyCreditCommitment("39.90", "BRL");
+    }
+
+    /**
+     * The same legacy definition in another currency. A projection-only
+     * commitment has no destination, so the request's {@code currency} decides
+     * what it settles in.
+     */
+    private long createLegacyCreditCommitment(String amount, String currency) throws Exception {
         int dueDay = LocalDate.now().getDayOfMonth() == 1 ? 2 : 1;
         MvcResult result = mockMvc.perform(post("/api/commitments")
                         .cookie(user.session()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"description": "Streaming antigo", "amount": 39.90,
+                                {"description": "Streaming antigo", "amount": %s,
                                  "categoryId": %d, "cadence": "MONTHLY", "dueDay": %d,
-                                 "startDate": "2025-01-%02d", "paymentMethod": "CREDIT"}
-                                """.formatted(expenseCategoryId, dueDay, dueDay)))
+                                 "startDate": "2025-01-%02d", "paymentMethod": "CREDIT",
+                                 "currency": "%s"}
+                                """.formatted(amount, expenseCategoryId, dueDay, dueDay, currency)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.legacyProjectionOnly").value(true))
                 .andReturn();
         return json(result).get("id").asLong();
+    }
+
+    private void assertStillAwaitingMigration(long commitmentId) throws Exception {
+        mockMvc.perform(get("/api/commitments").cookie(user.session()))
+                .andExpect(jsonPath(
+                        "$[?(@.id == %d)].legacyProjectionOnly".formatted(commitmentId))
+                        .value(true));
     }
 
     private MappingRequest mapping(long commitmentId, long targetCardId) {
@@ -191,6 +208,42 @@ class LegacyCardMappingIntegrationTest extends AbstractIntegrationTest {
         mapping(commitmentId, cardId).performAs(user)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.creditCardId").value(cardId));
+    }
+
+    @Test
+    void rejectsUsdCommitmentOnAJpyCardAndLeavesTheDefinitionUntouched() throws Exception {
+        long commitmentId = createLegacyCreditCommitment("19.90", "USD");
+        long jpyCard = createCard(user, "Cartão Iene", "JPY");
+
+        mapping(commitmentId, jpyCard).performAs(user)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("COMMITMENT_CURRENCY_MISMATCH"));
+
+        assertStillAwaitingMigration(commitmentId);
+    }
+
+    @Test
+    void rejectsJpyCommitmentOnAUsdCardAndLeavesTheDefinitionUntouched() throws Exception {
+        long commitmentId = createLegacyCreditCommitment("1500", "JPY");
+        long usdCard = createCard(user, "Cartão Dólar", "USD");
+
+        mapping(commitmentId, usdCard).performAs(user)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("COMMITMENT_CURRENCY_MISMATCH"));
+
+        assertStillAwaitingMigration(commitmentId);
+    }
+
+    @Test
+    void mapsNonBrlCommitmentToACardInTheSameCurrency() throws Exception {
+        long commitmentId = createLegacyCreditCommitment("1500", "JPY");
+        long jpyCard = createCard(user, "Cartão Iene", "JPY");
+
+        mapping(commitmentId, jpyCard).performAs(user)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.targetKind").value("CREDIT_CARD_PURCHASE"))
+                .andExpect(jsonPath("$.creditCardId").value(jpyCard))
+                .andExpect(jsonPath("$.legacyProjectionOnly").value(false));
     }
 
     @Test
