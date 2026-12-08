@@ -186,7 +186,8 @@ public class OccurrenceMaterializer {
                         null,
                         commitment.getCategory().getId(),
                         occurrence.getEffectiveDate(),
-                        MoneyRules.normalize(commitment.getAmount()),
+                        MoneyRules.normalize(commitment.getAmount(),
+                                commitment.getCreditCard().getCurrency()),
                         commitment.getInstallmentCount(),
                         "Gerado pelo recorrente \"%s\".".formatted(commitment.getDescription())),
                 commitment.getId());
