@@ -75,7 +75,7 @@ public class MutationExecutor {
         try {
             applied = handler.apply(new MutationCommand(userId, envelope.operation(),
                     envelope.target(), envelope.baseVersion(), canonicalPayload, resolver,
-                    entityManager::flush));
+                    entityManager::flush, observedBase(envelope)));
             // Force the write out now. Left to commit time it would escape this
             // block entirely and surface as a 500 that the client would treat as
             // a retryable transport failure — for a mutation that must never be
@@ -138,17 +138,30 @@ public class MutationExecutor {
      */
     private void requireObservedBase(Long userId, MutationEnvelope envelope) {
         CurrencyCode current = settings.baseCurrencyForWrite(userId);
-        CurrencyCode observed = envelope.baseCurrency() == null
-                ? CurrencyCode.BRL : CurrencyCode.parse(envelope.baseCurrency());
+        CurrencyCode observed = observedBase(envelope);
         if (observed != current) {
-            throw new SyncConflictException(ConflictType.BASE_CURRENCY_CHANGED,
+            throw baseCurrencyConflict(
                     ("Esta operação foi criada offline com a moeda base %s, mas a moeda base "
                             + "atual é %s. Revise os valores na moeda atual e envie "
                             + "novamente, ou descarte a operação local.")
-                            .formatted(observed, current),
-                    null, null, java.util.List.of(ResolutionOption.EDIT_AND_RETRY,
-                            ResolutionOption.DISCARD_LOCAL));
+                            .formatted(observed, current));
         }
+    }
+
+    /** The base the client saw when queuing; BRL for a client that sends none. */
+    private static CurrencyCode observedBase(MutationEnvelope envelope) {
+        return envelope.baseCurrency() == null
+                ? CurrencyCode.BRL : CurrencyCode.parse(envelope.baseCurrency());
+    }
+
+    /**
+     * The one conflict a mutation queued under a different currency than the one
+     * it would be written in gets: the user re-enters the values or drops it.
+     */
+    static SyncConflictException baseCurrencyConflict(String detail) {
+        return new SyncConflictException(ConflictType.BASE_CURRENCY_CHANGED, detail,
+                null, null, java.util.List.of(ResolutionOption.EDIT_AND_RETRY,
+                        ResolutionOption.DISCARD_LOCAL));
     }
 
     /**

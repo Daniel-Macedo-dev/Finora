@@ -3,7 +3,6 @@ package com.finora.api.offlinesync;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,6 +65,39 @@ class OfflineSyncBaseCurrencyTest extends OfflineSyncTestSupport {
                 create(UUID.randomUUID(), "BUDGET", resourceId, payload), "USD")).get(0);
         assertThat(retried.get("status").stringValue()).isEqualTo("APPLIED");
         assertThat(budgetCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aBrlQueuedBudgetIsAConflictUnderJpyNeverAFractionRejectionAndOnlyWholeYenApply()
+            throws Exception {
+        changeBaseTo("JPY");
+        UUID resourceId = UUID.randomUUID();
+        UUID mutationId = UUID.randomUUID();
+        String cents = BUDGET_PAYLOAD.formatted(foodCategory).replace("800.00", "800.50");
+
+        // Queued under BRL, 800.50 is a valid amount: the base is what moved.
+        JsonNode stale = syncResults(user,
+                withBase(create(mutationId, "BUDGET", resourceId, cents), "BRL")).get(0);
+        assertConflictBaseChanged(stale);
+        assertThat(budgetCount()).as("nothing written").isZero();
+        assertThat(receipts.findByUserIdAndClientMutationId(user.id(), mutationId)).isEmpty();
+
+        // Re-queued under JPY with the same fractional amount: now it is invalid.
+        JsonNode fractional = syncResults(user, withBase(
+                create(UUID.randomUUID(), "BUDGET", resourceId, cents), "JPY")).get(0);
+        assertThat(fractional.get("status").stringValue()).isEqualTo("REJECTED");
+        assertThat(fractional.get("error").get("code").stringValue())
+                .isEqualTo("CURRENCY_FRACTION_INVALID");
+        assertThat(budgetCount()).as("nothing written").isZero();
+
+        // Whole yen apply, denominated in JPY.
+        JsonNode whole = syncResults(user, withBase(create(UUID.randomUUID(), "BUDGET", resourceId,
+                BUDGET_PAYLOAD.formatted(foodCategory)), "JPY")).get(0);
+        assertThat(whole.get("status").stringValue()).isEqualTo("APPLIED");
+        mockMvc.perform(get("/api/budgets").cookie(user.session()).param("month", "2026-07"))
+                .andExpect(jsonPath("$.budgets.length()").value(1))
+                .andExpect(jsonPath("$.budgets[0].currency").value("JPY"))
+                .andExpect(jsonPath("$.budgets[0].limitAmount").value(800));
     }
 
     @Test
@@ -298,24 +330,9 @@ class OfflineSyncBaseCurrencyTest extends OfflineSyncTestSupport {
                 .isEqualTo("BASE_CURRENCY_CHANGED");
     }
 
-    /** Adds {@code baseCurrency} to an envelope built by the shared helpers. */
-    private static String withBase(String envelope, String baseCurrency) {
-        String trimmed = envelope.strip();
-        return trimmed.substring(0, trimmed.length() - 1)
-                + ",\"baseCurrency\":\"%s\"}".formatted(baseCurrency);
-    }
-
     /** Only possible while the ledger is empty, which is how every test starts. */
     private void changeBaseTo(String currency) throws Exception {
-        mockMvc.perform(put("/api/settings").cookie(user.session()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"baseCurrency":"%s","minimumCashBuffer":0,
-                                 "maxInstallmentCommitmentRatio":0.3,"monthlyOpportunityRate":0,
-                                 "budgetWarningThreshold":0.8}
-                                """.formatted(currency)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.baseCurrency").value(currency));
+        changeBaseTo(user, currency);
     }
 
     private JsonNode createBudgetOnline(String limit) throws Exception {

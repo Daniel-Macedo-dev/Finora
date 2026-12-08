@@ -1,5 +1,6 @@
 package com.finora.api.offlinesync;
 
+import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.offlinesync.OfflineSyncDtos.ResourceTarget;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
@@ -79,6 +80,9 @@ public interface MutationHandler {
      *                    Hibernate assigns it at flush time, so a version read
      *                    beforehand is the old one — and a client that stored it
      *                    would conflict with itself on its next edit.
+     * @param observedBase the base currency the client saw when it queued this
+     *                    mutation ({@code envelope.baseCurrency}, BRL when absent).
+     *                    Amounts in the payload are denominated in it.
      */
     record MutationCommand(Long userId,
                            SyncOperation operation,
@@ -86,6 +90,26 @@ public interface MutationHandler {
                            Long baseVersion,
                            Object payload,
                            ResourceResolver resolver,
-                           Runnable flush) {
+                           Runnable flush,
+                           CurrencyCode observedBase) {
+
+        /**
+         * Refuses a child created under a base other than the currency of the item
+         * it attaches to. The amounts were typed in {@link #observedBase}; storing
+         * them on an item denominated in another currency would silently reread
+         * them there. Compared with the item, not with the current base, so an item
+         * created online in another currency is covered too.
+         *
+         * @throws SyncConflictException BASE_CURRENCY_CHANGED, nothing written
+         */
+        public void requireItemCurrency(CurrencyCode itemCurrency) {
+            if (observedBase != itemCurrency) {
+                throw MutationExecutor.baseCurrencyConflict(
+                        ("Esta operação foi criada offline com a moeda base %s, mas o item "
+                                + "está em %s. Revise os valores na moeda do item e envie "
+                                + "novamente, ou descarte a operação local.")
+                                .formatted(observedBase, itemCurrency));
+            }
+        }
     }
 }

@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -177,7 +178,8 @@ class OfflineSyncConcurrencyTest extends OfflineSyncTestSupport {
                     () -> switchBaseAs(racer, "USD"));
 
             JsonNode replay = (JsonNode) outcomes.get(0);
-            int switchStatus = (Integer) outcomes.get(1);
+            MvcResult switched = (MvcResult) outcomes.get(1);
+            int switchStatus = switched.getResponse().getStatus();
             String base = settingsBaseOf(racer);
             int budgets = budgetsOf(racer);
 
@@ -186,7 +188,12 @@ class OfflineSyncConcurrencyTest extends OfflineSyncTestSupport {
                 assertThat(base).as("round %d: applied under BRL, so the base stayed", round)
                         .isEqualTo("BRL");
                 assertThat(switchStatus).as("round %d: the switch must have been refused", round)
-                        .isNotEqualTo(200);
+                        .isEqualTo(422);
+                assertThat(objectMapper.readTree(
+                                switched.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                        .get("code").stringValue())
+                        .as("round %d: refused because the ledger is no longer empty", round)
+                        .isEqualTo("BASE_CURRENCY_CHANGE_BLOCKED");
                 assertThat(budgets).isEqualTo(1);
             } else {
                 assertThat(status).as("round %d", round).isEqualTo("CONFLICT");
@@ -211,7 +218,7 @@ class OfflineSyncConcurrencyTest extends OfflineSyncTestSupport {
         return objectMapper.readTree(body).get("results").get(0);
     }
 
-    private int switchBaseAs(TestUser owner, String currency) throws Exception {
+    private MvcResult switchBaseAs(TestUser owner, String currency) throws Exception {
         return mockMvc.perform(
                         org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                                 .put("/api/settings")
@@ -222,7 +229,7 @@ class OfflineSyncConcurrencyTest extends OfflineSyncTestSupport {
                                          "maxInstallmentCommitmentRatio":0.3,
                                          "monthlyOpportunityRate":0,"budgetWarningThreshold":0.8}
                                         """.formatted(currency)))
-                .andReturn().getResponse().getStatus();
+                .andReturn();
     }
 
     private String settingsBaseOf(TestUser owner) throws Exception {

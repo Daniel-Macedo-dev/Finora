@@ -1,6 +1,8 @@
 package com.finora.api.offlinesync;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.finora.api.AbstractIntegrationTest;
@@ -88,6 +90,26 @@ abstract class OfflineSyncTestSupport extends AbstractIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return objectMapper.readTree(body).get("id").asLong();
+    }
+
+    /** Adds {@code baseCurrency} to an envelope built by the shared helpers. */
+    protected static String withBase(String envelope, String baseCurrency) {
+        String trimmed = envelope.strip();
+        return trimmed.substring(0, trimmed.length() - 1)
+                + ",\"baseCurrency\":\"%s\"}".formatted(baseCurrency);
+    }
+
+    /** Only possible while the ledger is empty, which is how these suites start. */
+    protected void changeBaseTo(TestUser user, String currency) throws Exception {
+        mockMvc.perform(put("/api/settings").cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseCurrency":"%s","minimumCashBuffer":0,
+                                 "maxInstallmentCommitmentRatio":0.3,"monthlyOpportunityRate":0,
+                                 "budgetWarningThreshold":0.8}
+                                """.formatted(currency)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.baseCurrency").value(currency));
     }
 
     protected long createWishlistItemOnline(TestUser user, String name) throws Exception {
