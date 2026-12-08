@@ -5,6 +5,7 @@ import com.finora.api.category.CategoryRepository;
 import com.finora.api.category.CategoryType;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.common.web.PageResponse;
 import com.finora.api.creditcard.CardLimitService;
@@ -295,17 +296,20 @@ public class CardPurchaseService {
     /**
      * Creates the purchase's installments, one per consecutive invoice month
      * starting at the invoice whose closing date covers the purchase date.
-     * Amounts come from the deterministic cent-exact allocator.
+     * Amounts come from the deterministic allocator, split in the card
+     * currency's own smallest unit.
      */
     private void generateInstallments(CardPurchase purchase) {
         CreditCard card = purchase.getCard();
         List<BigDecimal> amounts;
         try {
             amounts = InstallmentAllocator.allocate(
-                    purchase.getTotalAmount(), purchase.getInstallmentCount());
+                    purchase.getTotalAmount(), purchase.getInstallmentCount(), card.getCurrency());
         } catch (IllegalArgumentException ex) {
             throw new BusinessRuleException("PURCHASE_INSTALLMENTS_TOO_SMALL",
-                    "O valor da compra não permite parcelas de pelo menos R$ 0,01.");
+                    "O valor da compra não permite parcelas de pelo menos %s."
+                            .formatted(MoneyRules.format(
+                                    smallestUnit(card.getCurrency()), card.getCurrency())));
         }
         InvoiceCycle first = InvoiceCycleCalculator.cycleForPurchase(
                 card.getClosingDay(), card.getDueDay(), purchase.getPurchaseDate());
@@ -321,6 +325,11 @@ public class CardPurchaseService {
                     i + 1, amounts.size(), amounts.get(i)));
         }
         installments.saveAll(schedule);
+    }
+
+    /** The smallest amount the currency can express: 0.01 for two decimals, 1 for JPY. */
+    private static BigDecimal smallestUnit(CurrencyCode currency) {
+        return BigDecimal.ONE.movePointLeft(currency.getFractionDigits());
     }
 
     private void requireAvailableLimit(CreditCard card, BigDecimal amount) {

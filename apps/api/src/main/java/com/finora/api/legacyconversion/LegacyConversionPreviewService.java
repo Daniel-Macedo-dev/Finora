@@ -42,7 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Deterministic conversion preview. All financial mathematics is delegated to
  * the existing single authorities — {@link InstallmentAllocator} for the
- * cent-exact split, {@link InvoiceCycleCalculator} for cycle dates,
+ * currency-unit-exact split, {@link InvoiceCycleCalculator} for cycle dates,
  * {@link CardLimitService} for the limit formula and
  * {@link InvoiceService#deriveStatus} for invoice status — so the preview can
  * never drift from what the conversion engine will actually persist.
@@ -132,13 +132,17 @@ public class LegacyConversionPreviewService {
                     "A data efetiva da compra histórica não pode estar no futuro."));
         }
 
-        BigDecimal total = MoneyRules.normalize(source.getAmount());
+        BigDecimal total = MoneyRules.normalize(source.getAmount(), source.getCurrency());
         List<BigDecimal> amounts = List.of();
         try {
-            amounts = InstallmentAllocator.allocate(total, input.installmentCount());
+            amounts = InstallmentAllocator.allocate(
+                    total, input.installmentCount(), card.getCurrency());
         } catch (IllegalArgumentException tooSmall) {
             blockers.add(new PreviewMessage("PURCHASE_INSTALLMENTS_TOO_SMALL",
-                    "O valor da transação não permite parcelas de pelo menos R$ 0,01."));
+                    "O valor da transação não permite parcelas de pelo menos %s."
+                            .formatted(MoneyRules.format(
+                                    BigDecimal.ONE.movePointLeft(card.getCurrency().getFractionDigits()),
+                                    card.getCurrency()))));
         }
 
         InvoiceCycle first = InvoiceCycleCalculator.cycleForPurchase(

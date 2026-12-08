@@ -1,5 +1,7 @@
 package com.finora.api.creditcard;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -8,6 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
+import com.finora.api.common.money.CurrencyCode;
+import com.finora.api.common.money.MoneyRules;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -118,6 +123,43 @@ class CreditCardCurrencyIntegrationTest extends AbstractIntegrationTest {
         createPurchase(user, card, "1200.50", 1)
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+    }
+
+    @Test
+    void jpyPurchaseIsSplitInWholeYen() throws Exception {
+        TestUser user = registerUser();
+        long card = createCard(user, "Cartão JPY", "JPY", null);
+
+        createPurchase(user, card, "1000", 3)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.installments.length()").value(3))
+                .andExpect(jsonPath("$.installments[0].amount").value(333.00))
+                .andExpect(jsonPath("$.installments[1].amount").value(333.00))
+                .andExpect(jsonPath("$.installments[2].amount").value(334.00));
+    }
+
+    @Test
+    void jpyPurchaseTooSmallForItsInstallmentsNamesTheMinimumInYen() throws Exception {
+        TestUser user = registerUser();
+        long card = createCard(user, "Cartão JPY", "JPY", null);
+        String minimum = MoneyRules.format(BigDecimal.ONE, CurrencyCode.JPY);
+
+        createPurchase(user, card, "99", 100)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PURCHASE_INSTALLMENTS_TOO_SMALL"))
+                .andExpect(jsonPath("$.detail").value(containsString(minimum)))
+                .andExpect(jsonPath("$.detail").value(not(containsString("R$"))));
+    }
+
+    @Test
+    void brlPurchaseTooSmallForItsInstallmentsStillNamesOneCentavo() throws Exception {
+        TestUser user = registerUser();
+        long card = createCard(user, "Cartão", null, null);
+
+        createPurchase(user, card, "0.01", 2)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PURCHASE_INSTALLMENTS_TOO_SMALL"))
+                .andExpect(jsonPath("$.detail").value(containsString("R$\u00a00,01")));
     }
 
     @Test

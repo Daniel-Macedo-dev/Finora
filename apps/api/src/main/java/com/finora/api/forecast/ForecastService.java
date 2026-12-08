@@ -308,7 +308,8 @@ public class ForecastService {
                 List<BigDecimal> amounts;
                 try {
                     amounts = InstallmentAllocator.allocate(
-                            commitment.getAmount(), commitment.getInstallmentCount());
+                            commitment.getAmount(), commitment.getInstallmentCount(),
+                            card.getCurrency());
                 } catch (IllegalArgumentException tooSmall) {
                     continue;
                 }
