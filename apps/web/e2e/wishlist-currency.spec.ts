@@ -189,7 +189,7 @@ async function seed(page: Page): Promise<Seeded> {
 
   const jpy = await createItem(page, 'Câmera importada', 'JPY', 150000, 100000)
   await createCashOption(page, jpy, 'Loja Cash JP', 128000, 800, 200)
-  await createInstallmentOption(page, jpy, 'Loja Parcelada JP', 120000, 10, 12000, jpyCard)
+  await createInstallmentOption(page, jpy, 'Loja Parcelada JP', 135000, 10, 13500, jpyCard)
   for (const [ago, price] of [[20, 130000], [10, 125000], [2, 128000]] as const) {
     await snapshot(page, jpy, {
       merchant: 'Loja Cash JP',
@@ -201,9 +201,9 @@ async function seed(page: Page): Promise<Seeded> {
   await snapshot(page, jpy, {
     merchant: 'Loja Parcelada JP',
     paymentKind: 'INSTALLMENT',
-    basePrice: 120000,
+    basePrice: 135000,
     installmentCount: 10,
-    installmentAmount: 12000,
+    installmentAmount: 13500,
     observedOn: daysAgo(30),
   })
 
@@ -252,16 +252,18 @@ test.describe('Cenário — Lista de desejos e moedas', () => {
     await expect(main.getByRole('heading', { name: 'Lista de desejos' })).toBeVisible()
 
     const usdCard = main.getByRole('listitem').filter({ hasText: 'Notebook importado' })
-    await expect(usdCard).toContainText(money('US$', '900,00'))
-    await expect(usdCard).toContainText(money('US$', '1.150,00'))
-    await expect(usdCard).toContainText(money('US$', '1.000,00'))
+    // Per element: the card's text nodes are glued ("US$ 900,004 observações"), so
+    // the lookahead in money() would reject a valid amount on the whole card text.
+    await expect(usdCard.getByText(money('US$', '900,00')).first()).toBeVisible()
+    await expect(usdCard.getByText(money('US$', '1.150,00')).first()).toBeVisible()
+    await expect(usdCard.getByText(money('US$', '1.000,00')).first()).toBeVisible()
     await expect(usdCard).toContainText('Melhor opção atual')
     await expect(usdCard).not.toContainText(REAIS)
 
     const jpyCard = main.getByRole('listitem').filter({ hasText: 'Câmera importada' })
-    await expect(jpyCard).toContainText(money('JP¥', '100.000'))
-    await expect(jpyCard).toContainText(money('JP¥', '128.000'))
-    await expect(jpyCard).toContainText(money('JP¥', '125.000'))
+    await expect(jpyCard.getByText(money('JP¥', '100.000')).first()).toBeVisible()
+    await expect(jpyCard.getByText(money('JP¥', '128.000')).first()).toBeVisible()
+    await expect(jpyCard.getByText(money('JP¥', '125.000')).first()).toBeVisible()
     await expect(jpyCard).not.toContainText(REAIS)
     await expect(jpyCard).not.toContainText(YEN_WITH_CENTAVOS)
     await expect(jpyCard).not.toContainText(/,00/)
@@ -271,8 +273,8 @@ test.describe('Cenário — Lista de desejos e moedas', () => {
     await seed(page)
     await page.goto('/wishlist')
     const card = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Fone de ouvido' })
-    await expect(card).toContainText(money('R$', '450,00'))
-    await expect(card).toContainText(money('R$', '480,00'))
+    await expect(card.getByText(money('R$', '450,00')).first()).toBeVisible()
+    await expect(card.getByText(money('R$', '480,00')).first()).toBeVisible()
     await expect(card).not.toContainText(/US\$|JP¥/)
   })
 
@@ -318,8 +320,8 @@ test.describe('Cenário — Lista de desejos e moedas', () => {
     await expect(cash).not.toContainText(YEN_WITH_CENTAVOS)
 
     const installment = optionRow(page, 'Loja Parcelada JP')
-    await expect(installment).toContainText(money('JP¥', '12.000'))
-    await expect(installment).toContainText(money('JP¥', '120.000'))
+    await expect(installment).toContainText(money('JP¥', '13.500'))
+    await expect(installment).toContainText(money('JP¥', '135.000'))
     await expect(installment).not.toContainText(REAIS)
     await expect(installment).not.toContainText(YEN_WITH_CENTAVOS)
   })
@@ -368,8 +370,8 @@ test.describe('Cenário — Histórico de preços e moedas', () => {
     await expect(table.getByRole('row')).toHaveCount(5)
     await expect(table.getByRole('row').nth(1)).toContainText(money('JP¥', '128.000'))
     const installment = table.getByRole('row', { name: /Loja Parcelada JP/ })
-    await expect(installment).toContainText(money('JP¥', '12.000'))
-    await expect(installment).toContainText(money('JP¥', '120.000'))
+    await expect(installment).toContainText(money('JP¥', '13.500'))
+    await expect(installment).toContainText(money('JP¥', '135.000'))
 
     const chart = history.getByRole('img', { name: /evolução/ })
     await expect(chart).toBeVisible()
@@ -514,7 +516,7 @@ test.describe('Cenário — Compra pela lista de desejos e moedas', () => {
     await optionRow(page, 'Loja Parcelada JP').getByRole('button', { name: 'Comprar', exact: true }).click()
     const installment = page.getByRole('dialog', { name: 'Comprar — Loja Parcelada JP' })
     await expect(installment.locator('.option-execute-summary')).toContainText(
-      /Compra parcelada em Loja Parcelada JP: 10× · total JP¥\s120\.000(?!\d|,\d)/,
+      /Compra parcelada em Loja Parcelada JP: 10× · total JP¥\s135\.000(?!\d|,\d)/,
     )
     const cards = installment.getByLabel('Cartão de crédito')
     await expect(cards).toHaveValue(String(jpyCard))

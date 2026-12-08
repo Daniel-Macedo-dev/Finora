@@ -198,7 +198,7 @@ async function seed(page: Page, prefix: string): Promise<Seeded> {
     reference: 150000,
     target: 100000,
     cash: { merchant: 'Loja Cash JP', base: 128000, shipping: 800, fees: 200 },
-    installment: { merchant: 'Loja Parcelada JP', base: 120000, count: 10, amount: 12000 },
+    installment: { merchant: 'Loja Parcelada JP', base: 135000, count: 10, amount: 13500 },
     cardId: await card('Cartão em ienes', 'JPY', 2000000),
     cashPrices: [[20, 130000], [10, 125000], [2, 128000]],
   })
