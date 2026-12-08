@@ -626,6 +626,40 @@ idênticas simultâneas, duas criações com a mesma identidade de recurso, duas
 edições sobre a mesma versão base, edição contra exclusão, orçamentos duplicados e
 o lote inteiro enviado duas vezes ao mesmo tempo.
 
+A proteção da moeda base acrescenta, com PostgreSQL real:
+`BaseCurrencyConcurrencyTest` (corridas com threads e travas seguradas por uma
+transação de teste: cada escritor dependente da base — orçamento, edição de
+orçamento, lançamento sem conta, meta, item da lista — espera uma troca em voo e
+depois lê a base confirmada; a troca espera um escritor em voo e é então
+bloqueada pela linha dele; dois escritores com a linha compartilhada não se
+bloqueiam; `GET /api/settings` nunca espera pela trava; e a corrida liberada por
+trava entre `PUT` da base e cada escrita termina em um dos dois desfechos
+documentados, nunca "base nova com linha gravada na antiga"),
+`BaseCurrencyApiIntegrationTest` estendido (uma sonda por domínio sobre as 17
+tabelas que bloqueiam a troca, dado de outro dono que não bloqueia, e o recibo
+de mutação offline sozinho bloqueando) e `OfflineSyncBaseCurrencyTest`
+(`BASE_CURRENCY_CHANGED` para orçamento criado e editado sob outra base, envelope
+sem `baseCurrency` lido como BRL — conflito sob USD e aplicado sob BRL —, JPY
+nunca virando recusa de fração, lançamento com conta ou com moeda explícita,
+meta e item da lista com e sem moeda, atualização e exclusão fora da regra,
+resposta perdida ainda `ALREADY_APPLIED`, e as duas únicas ações oferecidas).
+`RequestFingerprintLegacyShapeTest` fixa o hash do envelope sem `baseCurrency` e
+`OfflineSyncContractTest` recusa um código inválido na validação de forma.
+
+No frontend, `queue.test.ts` e `replay.test.ts` cobrem o carimbo da base no
+`enqueue` (inclusive o hook, com cache presente, ausente e inválido), a
+compactação que mantém a base da entrada mais antiga, o envelope que carrega o
+campo, a entrada antiga que atravessa o cofre sem mudar um byte e o
+`BASE_CURRENCY_CHANGED` virando conflito com as opções do servidor.
+`BaseCurrencySetting.test.tsx` (14 casos) cobre a guarda local da troca em cada
+estado de risco, a recusa do servidor com a mensagem exibida, a confirmação, o
+controle focável com o motivo ligado por `aria-describedby` e o rótulo da reserva
+mínima nas três moedas; `ConflictComparison.test.tsx` fixa a ordem da moeda do
+conflito (retrato, payload, item pai, e só então BRL legado) e que o componente
+não importa nenhum formatador só de BRL. O cenário entre dois contextos reais
+(aparelho offline contra aparelho que troca a base) não é coberto aqui: é do
+E2E.
+
 Frontend: `queue.test.ts` (compactação, cancelamento em cascata, limites,
 ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de conexão,
 backoff, recusa permanente, conflito, dependência e lote limitado),
