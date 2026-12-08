@@ -1,3 +1,4 @@
+import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
 import {
   isActive,
@@ -22,6 +23,8 @@ export interface QueueRequest {
   serverId?: number
   /** The version the user was looking at; null for a create. */
   baseVersion: number | null
+  /** The base currency observed in the cached settings; absent when none was cached. */
+  baseCurrency?: CurrencyCode
   payload: Record<string, unknown>
   /** Client resource ids that must land first (parents created offline). */
   dependencies?: string[]
@@ -64,6 +67,18 @@ const REJECTION_MESSAGES: Record<QueueRejection, string> = {
 
 function reject(reason: QueueRejection): never {
   throw new QueueRejectedError(reason, REJECTION_MESSAGES[reason])
+}
+
+/**
+ * The base currency recorded in the cached `['settings']` query, or undefined.
+ *
+ * No fallback on purpose: an unknown base is left off the entry, and the server
+ * then reads BRL and fails closed rather than trusting a guess made here.
+ */
+export function observedBaseCurrency(settings: unknown): CurrencyCode | undefined {
+  if (!settings || typeof settings !== 'object') return undefined
+  const value = (settings as { baseCurrency?: unknown }).baseCurrency
+  return isCurrencyCode(value) ? value : undefined
 }
 
 function serializedSize(value: unknown): number {
@@ -157,6 +172,10 @@ function foldInto(
   const earliest = superseded.at(0)
   const operation: SyncOperation = create ? 'CREATE' : request.operation
   const baseVersion = create ? null : (earliest?.baseVersion ?? request.baseVersion)
+  // Same reasoning as the base version: the oldest entry recorded the currency
+  // the user actually started from. If it observed none, a later edit must not
+  // claim one on its behalf.
+  const baseCurrency = earliest ? earliest.baseCurrency : request.baseCurrency
   const target: ResourceRef = create
     ? { clientResourceId: request.clientResourceId }
     : request.serverId != null
@@ -173,6 +192,7 @@ function foldInto(
     target,
     clientResourceId: request.clientResourceId,
     baseVersion,
+    ...(baseCurrency ? { baseCurrency } : {}),
     payload: request.payload,
     dependencies: request.dependencies ?? earliest?.dependencies ?? [],
     status: 'PENDING',

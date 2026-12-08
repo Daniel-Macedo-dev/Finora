@@ -5,6 +5,7 @@ import {
   collectDependents,
   countByStatus,
   hasUnsyncedWork,
+  observedBaseCurrency,
   orderForReplay,
   pruneMappings,
   queueMutation,
@@ -111,6 +112,67 @@ describe('outbox compaction', () => {
     expect(removed.payload.outbox).toHaveLength(1)
     expect(removed.payload.outbox[0].operation).toBe('DELETE')
     expect(removed.payload.outbox[0].baseVersion).toBe(4)
+  })
+
+  it.each(['USD', 'JPY'] as const)('stamps the observed %s base currency on the entry', (code) => {
+    const queued = queueMutation(vault(), request({ baseCurrency: code }))
+    expect(queued.entry?.baseCurrency).toBe(code)
+    expect(queued.payload.outbox[0].baseCurrency).toBe(code)
+  })
+
+  it('reads the observed base from the cached settings, and omits it when absent', () => {
+    expect(observedBaseCurrency({ baseCurrency: 'USD', minimumCashBuffer: 500 })).toBe('USD')
+    expect(observedBaseCurrency({ baseCurrency: 'JPY' })).toBe('JPY')
+    expect(observedBaseCurrency(undefined)).toBeUndefined()
+    expect(observedBaseCurrency(null)).toBeUndefined()
+    expect(observedBaseCurrency({})).toBeUndefined()
+    expect(observedBaseCurrency({ baseCurrency: 'XXX' })).toBeUndefined()
+    expect(observedBaseCurrency({ baseCurrency: 5 })).toBeUndefined()
+  })
+
+  it('omits baseCurrency entirely when no base was observed', () => {
+    const queued = queueMutation(vault(), request())
+    expect(queued.entry).not.toBeNull()
+    expect(Object.keys(queued.entry ?? {})).not.toContain('baseCurrency')
+    expect(JSON.stringify(queued.entry)).not.toContain('baseCurrency')
+  })
+
+  it('keeps the oldest entry observed base when later edits are folded in', () => {
+    const first = queueMutation(
+      vault(),
+      request({ operation: 'UPDATE', serverId: 7, baseVersion: 3, baseCurrency: 'USD' }),
+    )
+    const second = queueMutation(
+      first.payload,
+      request({ operation: 'UPDATE', serverId: 7, baseVersion: 3, baseCurrency: 'JPY' }),
+    )
+
+    expect(second.payload.outbox).toHaveLength(1)
+    expect(second.payload.outbox[0].baseCurrency).toBe('USD')
+  })
+
+  it('does not claim a later base when the oldest entry observed none', () => {
+    const first = queueMutation(vault(), request({ operation: 'UPDATE', serverId: 7, baseVersion: 3 }))
+    const second = queueMutation(
+      first.payload,
+      request({ operation: 'UPDATE', serverId: 7, baseVersion: 3, baseCurrency: 'USD' }),
+    )
+
+    expect(Object.keys(second.payload.outbox[0])).not.toContain('baseCurrency')
+  })
+
+  it('leaves an old entry without the field byte-identical', () => {
+    const legacy = entry({ clientMutationId: 'legacy', clientResourceId: 'legacy-resource' })
+    const before = JSON.stringify(legacy)
+    const queued = queueMutation(
+      vault([legacy]),
+      request({ clientResourceId: 'other', baseCurrency: 'USD' }),
+    )
+
+    const kept = queued.payload.outbox.find((item) => item.clientMutationId === 'legacy')
+    expect(JSON.stringify(kept)).toBe(before)
+    expect(Object.keys(kept ?? {})).not.toContain('baseCurrency')
+    expect(JSON.stringify(JSON.parse(before))).toBe(before)
   })
 
   it('refuses to edit something already queued for deletion', () => {
