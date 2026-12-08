@@ -1,18 +1,20 @@
 import type { ReactNode } from 'react'
-import { AlertCircle, Inbox } from 'lucide-react'
+import { CircleAlert, CircleCheck } from 'lucide-react'
 import { ApiError, NetworkError } from '../lib/api'
 import './states.css'
 
 interface EmptyStateProps {
+  /** An invitation sentence ("Registre sua primeira transação"), not a label. */
   title: string
   description?: string
+  /** The button or link that does what the title invites. */
   action?: ReactNode
 }
 
+/** Nothing here yet: one sentence that invites an action, and the action. */
 export function EmptyState({ title, description, action }: EmptyStateProps) {
   return (
-    <div className="state-box" role="status">
-      <Inbox className="state-icon" aria-hidden="true" />
+    <div className="state-box state-empty" role="status">
       <h2 className="state-title">{title}</h2>
       {description && <p className="state-description">{description}</p>}
       {action && <div className="state-action">{action}</div>}
@@ -23,6 +25,8 @@ export function EmptyState({ title, description, action }: EmptyStateProps) {
 interface ErrorStateProps {
   error: unknown
   onRetry?: () => void
+  /** What the person can do about it. Defaults to a generic next step. */
+  hint?: string
 }
 
 export function errorMessage(error: unknown): string {
@@ -35,30 +39,108 @@ export function errorMessage(error: unknown): string {
   return 'Ocorreu um erro inesperado.'
 }
 
-export function ErrorState({ error, onRetry }: ErrorStateProps) {
+/** What happened (negative ink + icon), how to fix it, and a way to retry. */
+export function ErrorState({
+  error,
+  onRetry,
+  hint = 'Confira sua conexão e tente novamente.',
+}: ErrorStateProps) {
   return (
     <div className="state-box state-error" role="alert">
-      <AlertCircle className="state-icon" aria-hidden="true" />
-      <h2 className="state-title">Não foi possível carregar os dados</h2>
-      <p className="state-description">{errorMessage(error)}</p>
-      {onRetry && (
-        <div className="state-action">
-          <button type="button" className="btn btn-secondary" onClick={onRetry}>
-            Tentar novamente
-          </button>
-        </div>
-      )}
+      <CircleAlert className="state-icon" aria-hidden="true" />
+      <div className="state-body">
+        <h2 className="state-title">Não foi possível carregar os dados</h2>
+        <p className="state-description">{errorMessage(error)}</p>
+        <p className="state-hint">{hint}</p>
+        {onRetry && (
+          <div className="state-action">
+            <button type="button" className="btn btn-secondary" onClick={onRetry}>
+              Tentar novamente
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
-export function LoadingCards({ count = 3, height = 120 }: { count?: number; height?: number }) {
+interface SuccessStateProps {
+  /** Confirmation in the same verb as the button that caused it ("Transação salva"). */
+  title: string
+  description?: string
+  action?: ReactNode
+}
+
+export function SuccessState({ title, description, action }: SuccessStateProps) {
   return (
-    <div className="loading-cards" role="status" aria-live="polite">
+    <div className="state-box state-success" role="status">
+      <CircleCheck className="state-icon" aria-hidden="true" />
+      <div className="state-body">
+        <h2 className="state-title">{title}</h2>
+        {description && <p className="state-description">{description}</p>}
+        {action && <div className="state-action">{action}</div>}
+      </div>
+    </div>
+  )
+}
+
+interface LoadingProps {
+  /** Number of blocks (cards), rows (rows, table) or stats. */
+  count?: number
+  /** Height of one block in pixels. Used by the `cards` variant only. */
+  height?: number
+  /**
+   * Shape of the placeholder. `cards` is a stack of blocks, `rows` is a list of
+   * description + value rows, `stat` is a label + figure + caption, `table` is
+   * a header line followed by rows.
+   */
+  variant?: 'cards' | 'rows' | 'stat' | 'table'
+}
+
+function SkeletonRow() {
+  return (
+    <div className="loading-row">
+      <div className="loading-row-text">
+        <span className="skeleton loading-line loading-line-wide" />
+        <span className="skeleton loading-line loading-line-narrow" />
+      </div>
+      <span className="skeleton loading-line loading-value" />
+    </div>
+  )
+}
+
+export function LoadingCards({ count = 3, height = 120, variant = 'cards' }: LoadingProps) {
+  return (
+    <div className={`loading-${variant}`} role="status" aria-live="polite">
       <span className="visually-hidden">Carregando…</span>
-      {Array.from({ length: count }, (_, index) => (
-        <div key={index} className="skeleton" style={{ height }} aria-hidden="true" />
-      ))}
+      {variant === 'cards' &&
+        Array.from({ length: count }, (_, index) => (
+          <div key={index} className="skeleton" style={{ height }} aria-hidden="true" />
+        ))}
+      {variant === 'rows' &&
+        Array.from({ length: count }, (_, index) => (
+          <div key={index} aria-hidden="true">
+            <SkeletonRow />
+          </div>
+        ))}
+      {variant === 'stat' &&
+        Array.from({ length: count }, (_, index) => (
+          <div key={index} className="loading-stat-item" aria-hidden="true">
+            <span className="skeleton loading-line loading-line-narrow" />
+            <span className="skeleton loading-figure" />
+            <span className="skeleton loading-line loading-line-wide" />
+          </div>
+        ))}
+      {variant === 'table' && (
+        <>
+          <span className="skeleton loading-line loading-table-head" aria-hidden="true" />
+          {Array.from({ length: count }, (_, index) => (
+            <div key={index} aria-hidden="true">
+              <SkeletonRow />
+            </div>
+          ))}
+        </>
+      )}
     </div>
   )
 }

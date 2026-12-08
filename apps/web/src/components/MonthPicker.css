@@ -5,7 +5,8 @@
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 0.125rem;
+  /* Concentric: the buttons inside are radius-sm, 4px in from this edge. */
+  padding: var(--space-xs);
 }
 
 .month-picker-label {

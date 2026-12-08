@@ -1,13 +1,25 @@
 .dialog {
   border: none;
   border-radius: var(--radius-lg);
-  background: var(--bg-surface);
   color: var(--ink-primary);
   box-shadow: var(--shadow-raised);
   padding: 0;
   width: min(480px, calc(100vw - 2rem));
-  max-height: calc(100vh - 4rem);
+  /* Dynamic viewport units: on a phone the browser bar must not push the last
+     item out of reach. */
+  max-height: calc(100dvh - 4rem);
   overflow-y: auto;
+  /* A long sheet scrolls on its own; the page behind it does not follow. */
+  overscroll-behavior: contain;
+  /* Scroll cue: when the content is taller than the sheet, a soft edge shows on
+     the side that still has more to scroll to. The two "local" layers cover the
+     edge once the end is reached; the two "scroll" layers sit on the edges. */
+  background:
+    linear-gradient(var(--bg-surface) 30%, transparent) top / 100% var(--space-lg) local no-repeat,
+    linear-gradient(transparent, var(--bg-surface) 70%) bottom / 100% var(--space-lg) local no-repeat,
+    linear-gradient(var(--scroll-cue), transparent) top / 100% var(--space-md) scroll no-repeat,
+    linear-gradient(transparent, var(--scroll-cue)) bottom / 100% var(--space-md) scroll no-repeat,
+    var(--bg-surface);
 }
 
 .dialog-wide {
@@ -22,16 +34,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-4) 0;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-md) 0;
 }
 
 .dialog-title {
-  font-size: var(--text-md);
+  font-size: var(--fs-title);
 }
 
 .dialog-body {
-  padding: var(--space-4);
+  /* Room under the last control so it never sits flush against the sheet edge
+     or under the scroll cue. */
+  padding: var(--space-md) var(--space-md) var(--space-lg);
 }
 
 @media (max-width: 480px) {
