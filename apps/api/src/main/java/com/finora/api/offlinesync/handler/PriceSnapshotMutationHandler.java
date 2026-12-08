@@ -92,6 +92,7 @@ public class PriceSnapshotMutationHandler implements MutationHandler {
                     "Informe o item da lista de desejos desta observação de preço.");
         }
         WishlistItem item = command.resolver().requireParentItem(command.userId(), payload.item());
+        command.requireItemCurrency(item.getCurrency());
         Long optionId = null;
         if (payload.purchaseOption() != null) {
             PurchaseOption option = command.resolver()

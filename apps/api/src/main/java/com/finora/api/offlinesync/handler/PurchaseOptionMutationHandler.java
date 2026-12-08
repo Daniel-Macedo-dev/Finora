@@ -81,6 +81,7 @@ public class PurchaseOptionMutationHandler implements MutationHandler {
                     "Informe o item da lista de desejos desta opção de compra.");
         }
         WishlistItem item = command.resolver().requireParentItem(command.userId(), payload.item());
+        command.requireItemCurrency(item.getCurrency());
         PurchaseOptionResponse created = wishlist.addOption(
                 item.getId(), toRequest(payload), command.target().clientResourceId());
         return new AppliedMutation(command.target().clientResourceId(), created.id(),
