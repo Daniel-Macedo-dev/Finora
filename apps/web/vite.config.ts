@@ -3,7 +3,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
-const apiTarget = (process.env.FINORA_API_URL?.trim() || 'http://localhost:8080').replace(/\/+$/, '')
+// Same rule as e2e/env.ts parseApiOrigin: never an empty origin.
+const apiTarget = (process.env.FINORA_API_URL?.trim() ?? '').replace(/\/+$/, '') || 'http://localhost:8080'
 
 // https://vite.dev/config/
 export default defineConfig({
