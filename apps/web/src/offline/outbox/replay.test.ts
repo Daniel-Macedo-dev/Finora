@@ -155,6 +155,70 @@ describe('replay', () => {
     expect(isDue(only)).toBe(false)
   })
 
+  it('sends the observed base currency on the wire when present and omits it otherwise', async () => {
+    const send = vi.fn(async () => [
+      result({ clientMutationId: 'with-base' }),
+      result({ clientMutationId: 'without-base' }),
+    ])
+    await replayOnce(
+      vault([
+        entry({ clientMutationId: 'with-base', clientResourceId: 'r1', baseCurrency: 'JPY' }),
+        entry({ clientMutationId: 'without-base', clientResourceId: 'r2' }),
+      ]),
+      send,
+    )
+
+    const [batch] = send.mock.calls[0] as unknown as [Record<string, unknown>[]]
+    const withBase = batch.find((item) => item.clientMutationId === 'with-base')
+    const withoutBase = batch.find((item) => item.clientMutationId === 'without-base')
+    expect(withBase?.baseCurrency).toBe('JPY')
+    expect(Object.keys(withoutBase ?? {})).not.toContain('baseCurrency')
+  })
+
+  it('turns BASE_CURRENCY_CHANGED into a conflict with the server options and detail', async () => {
+    const options = ['EDIT_AND_RETRY', 'DISCARD_LOCAL'] as const
+    const outcome = await replayOnce(
+      vault([entry({ baseCurrency: 'USD' })]),
+      async () => [
+        result({
+          status: 'CONFLICT',
+          resourceId: null,
+          result: null,
+          conflict: {
+            conflictType: 'BASE_CURRENCY_CHANGED',
+            localBaseVersion: null,
+            serverVersion: null,
+            serverSnapshot: null,
+            resolutionOptions: [...options],
+            detail: 'A moeda base mudou de USD para BRL.',
+          },
+        }),
+      ],
+    )
+
+    expect(outcome.conflicts).toBe(1)
+    const [only] = outcome.payload.outbox
+    expect(only.status).toBe('CONFLICT')
+    expect(only.conflict?.conflictType).toBe('BASE_CURRENCY_CHANGED')
+    expect(only.conflict?.resolutionOptions).toEqual(options)
+    expect(only.conflict?.detail).toBe('A moeda base mudou de USD para BRL.')
+    expect(only.baseCurrency).toBe('USD')
+    // A refused create is not retried on its own: the user has to resolve it.
+    expect(isDue(only)).toBe(false)
+  })
+
+  it('does not give a legacy entry a base currency after a retryable transport error', async () => {
+    const legacy = entry()
+    const before = JSON.stringify(legacy)
+    const outcome = await replayOnce(vault([legacy]), async () => {
+      throw new Error('conexão perdida')
+    })
+    const [only] = outcome.payload.outbox
+    expect(Object.keys(only)).not.toContain('baseCurrency')
+    expect(only.status).toBe('FAILED_RETRYABLE')
+    expect(JSON.stringify({ ...only, status: legacy.status, updatedAt: legacy.updatedAt, attemptCount: 0, nextAttemptAt: null, lastError: null })).toBe(before)
+  })
+
   it('holds a child whose parent has not landed rather than failing it', async () => {
     const child = entry({ dependencies: [] })
     const outcome = await replayOnce(vault([child]), async () => [

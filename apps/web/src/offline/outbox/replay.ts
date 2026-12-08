@@ -1,3 +1,4 @@
+import type { CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
 import { archive, orderForReplay, rememberMapping, resolveTarget } from './queue'
 import type {
@@ -33,6 +34,7 @@ export interface WireEnvelope {
   operation: SyncOperation
   target: { serverId?: number; clientResourceId?: string }
   baseVersion?: number
+  baseCurrency?: CurrencyCode
   payload: Record<string, unknown>
 }
 
@@ -85,6 +87,7 @@ function toEnvelope(entry: OutboxEntry, vault: VaultPayload): WireEnvelope {
     operation: entry.operation,
     target,
     ...(entry.baseVersion != null ? { baseVersion: entry.baseVersion } : {}),
+    ...(entry.baseCurrency ? { baseCurrency: entry.baseCurrency } : {}),
     payload: entry.payload,
   }
 }

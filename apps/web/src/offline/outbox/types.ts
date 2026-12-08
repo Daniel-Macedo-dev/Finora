@@ -7,6 +7,8 @@
  * yet, which makes it the only copy.
  */
 
+import type { CurrencyCode } from '../../lib/money'
+
 export type SyncResourceType =
   | 'TRANSACTION'
   | 'BUDGET'
@@ -41,6 +43,7 @@ export type ConflictType =
   | 'RESOURCE_ALREADY_EXISTS'
   | 'IDEMPOTENCY_KEY_REUSED'
   | 'DEPENDENCY_CHANGED'
+  | 'BASE_CURRENCY_CHANGED'
 
 export type ResolutionOption =
   | 'KEEP_SERVER'
@@ -80,6 +83,13 @@ export interface OutboxEntry {
   clientResourceId: string
   /** The version this edit was based on; null for a create. */
   baseVersion: number | null
+  /**
+   * The base currency this device had cached when the change was queued. Absent
+   * when nothing was cached (the server then reads BRL and fails closed), and
+   * absent on entries queued before this field existed: it is never written as
+   * undefined or null, so those entries round-trip unchanged.
+   */
+  baseCurrency?: CurrencyCode
   payload: Record<string, unknown>
   /** Client resource ids that must be applied before this entry can be sent. */
   dependencies: string[]

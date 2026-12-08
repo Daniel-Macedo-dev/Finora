@@ -1,6 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useOptionalVault } from '../VaultProvider'
 import { localId } from './projection'
-import type { QueueRequest } from './queue'
+import { observedBaseCurrency, type QueueRequest } from './queue'
 import { newId } from './types'
 
 /** What a domain hook gets back instead of a server response while offline. */
@@ -26,6 +27,7 @@ export function isQueued(value: unknown): value is QueuedMutation {
  */
 export function useOfflineOutbox() {
   const vault = useOptionalVault()
+  const queryClient = useQueryClient()
   const enabled = vault?.state === 'UNLOCKED_OFFLINE'
 
   return {
@@ -52,7 +54,14 @@ export function useOfflineOutbox() {
     },
     async enqueue(request: QueueRequest): Promise<QueuedMutation> {
       if (!vault) throw new Error('A cópia offline não está disponível.')
-      const entry = await vault.queue(request)
+      // Stamp what this device last saw as the base currency, so the server can
+      // refuse a replay after the base changed. Nothing cached means nothing
+      // stamped; there is deliberately no BRL fallback here.
+      const baseCurrency = observedBaseCurrency(queryClient.getQueryData(['settings']))
+      const entry = await vault.queue({
+        ...request,
+        ...(baseCurrency && !request.baseCurrency ? { baseCurrency } : {}),
+      })
       return {
         queued: true,
         clientResourceId: request.clientResourceId,
