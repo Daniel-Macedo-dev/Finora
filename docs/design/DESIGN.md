@@ -7,6 +7,7 @@ colors:
   secondary: "#3c4a42"
   tertiary: "#855000"
   neutral: "#f1f4f2"
+  bg-page: "#f1f4f2"
   surface: "#ffffff"
   surface-subtle: "#e8eeea"
   surface-inset: "#dfe7e2"
@@ -18,6 +19,7 @@ colors:
   brand: "#0b5d49"
   brand-on: "#ffffff"
   brand-soft: "#d9eee6"
+  brand-ink: "#0b5d49"
   positive: "#09663a"
   negative: "#b3261e"
   warning: "#855000"
@@ -279,6 +281,7 @@ Raios concêntricos: um elemento interno tem o raio do externo menos o respiro e
 - **Orçamento**: nome, "gasto de limite", barra de 8 px com `role="progressbar"`, percentual e texto de situação. Barra âmbar a partir de 80 % e vermelha acima de 100 %, sempre com o texto.
 - **Cartão de crédito (`card-credit`)**: refina o tile existente sem acrescentar dados: valor usado na serifa, "de" limite, barra de uso, percentual e disponível, linha tracejada com fechamento e vencimento. Cada cartão na moeda dele.
 - **Tabela (`table-row`)**: ver Layout. Valores com sinal explícito para receita (`+`), sinal de menos tipográfico (`−`) para despesa, moeda sempre visível.
+- **Login**: no tema claro, o painel de marca usa `brand` com `brand-on`; no escuro, nunca o `brand` saturado: usa `brand-soft` com `ink` e a marca em `brand-ink`. Sem barra de abas nem folha "Mais" na tela de login.
 - **Navegação (`nav-item`)**: sem ícones no desktop (os rótulos bastam em 11 destinos agrupados); item ativo com `brand-soft` e peso 600, não só cor; hover `surface-subtle`; pressionado `scale(.99)`.
 - **Botão primário e campos**: altura 48 px, borda de campo `border-strong` (3,8:1), foco com anel de 2 px `focus` e distância de 2 px, anel único (corrige o anel duplo do baseline, C-15). Sem checkboxes nativos de 13 px: caixas de 24 px dentro de alvo de 44 px.
 - **Estados**: vazio (frase que convida a agir e o botão da ação), carregando (esqueleto com a forma do conteúdo), erro (o que houve e como corrigir, em `negative` com ícone), sucesso (confirmação com o mesmo verbo do botão). Cada um com forma própria, não uma tela genérica (C-13).

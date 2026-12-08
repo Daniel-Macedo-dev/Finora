@@ -14,7 +14,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .money{white-space:nowrap;font-variant-numeric:tabular-nums lining-nums}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
-[data-view=login] .app,[data-view=dashboard] .login{display:none}
+[data-view=login] .app,[data-view=login] .tabs,[data-view=login] .sheet,[data-view=dashboard] .login{display:none!important}
 .bar{height:8px;border-radius:99px;background:var(--bg-inset);overflow:hidden}
 .bar>i{display:block;height:100%;border-radius:inherit;background:var(--brand)}
 .bar.warn>i{background:var(--warning)}.bar.over>i{background:var(--negative)}
@@ -134,6 +134,8 @@ main{padding:36px clamp(20px,4vw,56px) 64px;max-width:1180px;width:100%}
 .login .l .brand{color:var(--brand-on);padding:0;font-size:2rem}
 .login .l p.k{font-family:var(--font-display);font-size:clamp(2.25rem,4.4vw,3.75rem);line-height:1.05;letter-spacing:-.02em;max-width:12ch;text-wrap:balance}
 .login .l small{opacity:.9;font-size:.875rem}
+:root[data-theme=dark] .login .l{background:var(--brand-soft);color:var(--ink)}
+:root[data-theme=dark] .login .l .brand{color:var(--brand-ink)}
 .login .r{display:grid;place-items:center;padding:32px}
 .lf{width:min(380px,100%);display:grid;gap:8px}
 .lf h1{font-family:var(--font-display);font-weight:500;font-size:2rem;letter-spacing:-.01em}
