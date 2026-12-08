@@ -386,13 +386,23 @@ export function VaultProvider({
         // the moment a round applies nothing, and never exceeds MAX_ROUNDS — so
         // a queue that cannot progress can never spin.
         const MAX_ROUNDS = 10
-        let outcome = await replayOnce(payloadRef.current ?? current, send)
+        // Only a conflict the server reports in this replay says the cached
+        // base is stale; an old unresolved one in the outbox says nothing new.
+        let baseCurrencyChanged = false
+        const observingSend: SendBatch = async (envelopes) => {
+          const results = await send(envelopes)
+          if (results.some((result) => result.conflict?.conflictType === 'BASE_CURRENCY_CHANGED')) {
+            baseCurrencyChanged = true
+          }
+          return results
+        }
+        let outcome = await replayOnce(payloadRef.current ?? current, observingSend)
         let applied = outcome.applied
         let conflicts = outcome.conflicts
         let rejected = outcome.rejected
         for (let round = 1; round < MAX_ROUNDS; round += 1) {
           if (outcome.transportError || outcome.applied === 0) break
-          const next = await replayOnce(outcome.payload, send)
+          const next = await replayOnce(outcome.payload, observingSend)
           if (!next.sent) break
           outcome = next
           applied += next.applied
@@ -403,13 +413,7 @@ export function VaultProvider({
         await persist(pruneMappings(totals.payload))
         broadcast({ type: 'REPLAY_FINISHED', applied, conflicts })
         // A refused base currency proves the cached one is stale.
-        if (
-          totals.payload.outbox.some(
-            (entry) => entry.conflict?.conflictType === 'BASE_CURRENCY_CHANGED',
-          )
-        ) {
-          refreshSettingsInBackground(queryClient)
-        }
+        if (baseCurrencyChanged) refreshSettingsInBackground(queryClient)
         if (applied > 0) {
           queryClient.invalidateQueries({
             predicate: (query) => isAllowedOfflineKey(query.queryKey),

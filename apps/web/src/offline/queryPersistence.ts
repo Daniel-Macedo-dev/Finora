@@ -98,6 +98,19 @@ export function keepSettingsCached(queryClient: QueryClient): void {
 const fetchSettings = () => api.get('/settings')
 
 /**
+ * Always attempts the request. With the default networkMode 'online', a dead
+ * link (the browser offline while the vault is still UNLOCKED_ONLINE) makes
+ * query-core pause the fetch forever instead of failing, so the cache fallback
+ * and the never-throwing refresh would both hang.
+ */
+const settingsFetch = {
+  queryKey: SETTINGS_KEY,
+  queryFn: fetchSettings,
+  staleTime: 0,
+  networkMode: 'always',
+} as const
+
+/**
  * The settings to read the base currency from.
  *
  * Online it asks the server (never trusting a cached copy, which can be stale
@@ -111,11 +124,7 @@ export async function readCurrentSettings(
 ): Promise<unknown> {
   if (online) {
     try {
-      return await queryClient.fetchQuery({
-        queryKey: SETTINGS_KEY,
-        queryFn: fetchSettings,
-        staleTime: 0,
-      })
+      return await queryClient.fetchQuery(settingsFetch)
     } catch {
       // Fall through to whatever is cached.
     }
@@ -132,9 +141,7 @@ export async function readCurrentSettings(
  */
 export function refreshSettingsInBackground(queryClient: QueryClient): void {
   queryClient.removeQueries({ queryKey: SETTINGS_KEY, exact: true, type: 'inactive' })
-  void queryClient
-    .fetchQuery({ queryKey: SETTINGS_KEY, queryFn: fetchSettings, staleTime: 0 })
-    .catch(() => {})
+  void queryClient.fetchQuery(settingsFetch).catch(() => {})
 }
 
 export interface HydrateOptions {

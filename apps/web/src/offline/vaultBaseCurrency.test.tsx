@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VaultProvider, useVault } from './VaultProvider'
@@ -92,6 +92,7 @@ async function enabled(api: ReturnType<typeof harness>) {
 }
 
 afterEach(() => {
+  onlineManager.setOnline(true)
   vi.useRealTimers()
 })
 
@@ -329,6 +330,108 @@ describe('edit and retry stamps the current base', () => {
       await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
     })
     expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+  })
+
+  it('does not hang when the browser is offline while the vault is still online', async () => {
+    const api = harness()
+    await enabled(api)
+    await act(async () => {
+      await api.vault!.queue(updateRequest)
+    })
+    expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
+    const [entry] = api.vault!.entries
+
+    onlineManager.setOnline(false)
+    try {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const bounded = Promise.race([
+        api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('reviseAndRetry hung while offline')), 1500)
+        }),
+      ])
+      await act(async () => {
+        await bounded.finally(() => clearTimeout(timer))
+      })
+    } finally {
+      onlineManager.setOnline(true)
+    }
+    expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+  })
+
+  it('does not refetch settings for an old base currency conflict on a later replay', async () => {
+    let call = 0
+    const send = vi.fn(async (envelopes: { clientMutationId: string }[]) => {
+      call += 1
+      return envelopes.map((envelope) =>
+        call === 1
+          ? {
+              clientMutationId: envelope.clientMutationId,
+              resourceType: 'TRANSACTION',
+              operation: 'UPDATE',
+              status: 'CONFLICT',
+              clientResourceId: null,
+              resourceId: null,
+              version: null,
+              result: null,
+              conflict: {
+                conflictType: 'BASE_CURRENCY_CHANGED',
+                localBaseVersion: null,
+                serverVersion: null,
+                serverSnapshot: null,
+                resolutionOptions: ['EDIT_AND_RETRY', 'DISCARD_LOCAL'],
+                detail: 'A moeda base mudou.',
+              },
+              error: null,
+            }
+          : {
+              clientMutationId: envelope.clientMutationId,
+              resourceType: 'TRANSACTION',
+              operation: 'CREATE',
+              status: 'APPLIED',
+              clientResourceId: null,
+              resourceId: 99,
+              version: 0,
+              result: { id: 99 },
+              conflict: null,
+              error: null,
+            },
+      )
+    })
+    const api = harness(send as never)
+    await enabled(api)
+    await act(async () => {
+      await api.vault!.queue(updateRequest)
+    })
+    await act(async () => {
+      await api.vault!.replay()
+    })
+    expect(api.vault!.entries[0].conflict?.conflictType).toBe('BASE_CURRENCY_CHANGED')
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    // The old conflict stays unresolved; a later replay raises nothing new.
+    await act(async () => {
+      await api.vault!.queue({
+        resourceType: 'TRANSACTION',
+        operation: 'CREATE',
+        clientResourceId: 'resource-2',
+        baseVersion: null,
+        payload: { amount: 10 },
+        label: 'Padaria',
+      })
+    })
+    const before = settingsRequests
+    await act(async () => {
+      await api.vault!.replay()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(api.vault!.entries.some((e) => e.conflict?.conflictType === 'BASE_CURRENCY_CHANGED')).toBe(true)
+    expect(settingsRequests).toBe(before)
   })
 
   it('stamps no base at all when online, the fetch fails and nothing is cached', async () => {
