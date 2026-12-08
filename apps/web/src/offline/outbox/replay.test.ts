@@ -176,7 +176,7 @@ describe('replay', () => {
   })
 
   it('turns BASE_CURRENCY_CHANGED into a conflict with the server options and detail', async () => {
-    const options = ['KEEP_SERVER', 'DISCARD_LOCAL'] as const
+    const options = ['EDIT_AND_RETRY', 'DISCARD_LOCAL'] as const
     const outcome = await replayOnce(
       vault([entry({ baseCurrency: 'USD' })]),
       async () => [
@@ -203,6 +203,20 @@ describe('replay', () => {
     expect(only.conflict?.resolutionOptions).toEqual(options)
     expect(only.conflict?.detail).toBe('A moeda base mudou de USD para BRL.')
     expect(only.baseCurrency).toBe('USD')
+    // A refused create is not retried on its own: the user has to resolve it.
+    expect(isDue(only)).toBe(false)
+  })
+
+  it('does not give a legacy entry a base currency after a retryable transport error', async () => {
+    const legacy = entry()
+    const before = JSON.stringify(legacy)
+    const outcome = await replayOnce(vault([legacy]), async () => {
+      throw new Error('conexão perdida')
+    })
+    const [only] = outcome.payload.outbox
+    expect(Object.keys(only)).not.toContain('baseCurrency')
+    expect(only.status).toBe('FAILED_RETRYABLE')
+    expect(JSON.stringify({ ...only, status: legacy.status, updatedAt: legacy.updatedAt, attemptCount: 0, nextAttemptAt: null, lastError: null })).toBe(before)
   })
 
   it('holds a child whose parent has not landed rather than failing it', async () => {

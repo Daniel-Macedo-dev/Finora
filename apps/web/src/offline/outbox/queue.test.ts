@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import { emptyPayload, type VaultPayload } from '../vaultCrypto'
+import { createElement, type ReactNode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { createVault, emptyPayload, resealVault, unlockVault, type VaultPayload } from '../vaultCrypto'
+import { useOptionalVault } from '../VaultProvider'
+import { useOfflineOutbox } from './useOutbox'
 import {
   archive,
   collectDependents,
@@ -161,18 +166,22 @@ describe('outbox compaction', () => {
     expect(Object.keys(second.payload.outbox[0])).not.toContain('baseCurrency')
   })
 
-  it('leaves an old entry without the field byte-identical', () => {
+  it('round-trips an old entry without the field byte-identical through the encrypted vault', async () => {
     const legacy = entry({ clientMutationId: 'legacy', clientResourceId: 'legacy-resource' })
     const before = JSON.stringify(legacy)
     const queued = queueMutation(
       vault([legacy]),
       request({ clientResourceId: 'other', baseCurrency: 'USD' }),
     )
+    const { encrypted, session } = await createVault(queued.payload, 'senha-local-de-teste')
+    const resealed = await resealVault((await unlockVault(encrypted, 'senha-local-de-teste')).payload, session)
+    const { payload: decrypted } = await unlockVault(resealed, 'senha-local-de-teste')
 
-    const kept = queued.payload.outbox.find((item) => item.clientMutationId === 'legacy')
+    const kept = decrypted.outbox.find((item) => item.clientMutationId === 'legacy')
     expect(JSON.stringify(kept)).toBe(before)
     expect(Object.keys(kept ?? {})).not.toContain('baseCurrency')
-    expect(JSON.stringify(JSON.parse(before))).toBe(before)
+    const stamped = decrypted.outbox.find((item) => item.clientResourceId === 'other')
+    expect(stamped?.baseCurrency).toBe('USD')
   })
 
   it('refuses to edit something already queued for deletion', () => {
@@ -388,5 +397,52 @@ describe('queue accounting', () => {
     }
     expect(current.syncHistory).toHaveLength(OUTBOX_LIMITS.maxHistory)
     expect(current.syncHistory[0].label).toBe(`Entrada ${OUTBOX_LIMITS.maxHistory + 9}`)
+  })
+})
+
+vi.mock('../VaultProvider', () => ({ useOptionalVault: vi.fn() }))
+
+describe('useOfflineOutbox().enqueue base currency stamping', () => {
+  function setup(settings?: unknown) {
+    const queued: QueueRequest[] = []
+    vi.mocked(useOptionalVault).mockReturnValue({
+      state: 'UNLOCKED_OFFLINE',
+      entries: [],
+      queue: async (req: QueueRequest) => {
+        queued.push(req)
+        return queueMutation(vault(), req).entry
+      },
+    } as unknown as ReturnType<typeof useOptionalVault>)
+    const client = new QueryClient()
+    if (settings !== undefined) client.setQueryData(['settings'], settings)
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    const { result } = renderHook(() => useOfflineOutbox(), { wrapper })
+    return { outbox: result.current, queued }
+  }
+
+  it.each(['USD', 'JPY'] as const)('stamps the cached %s base on the queued entry', async (code) => {
+    const { outbox, queued } = setup({ baseCurrency: code })
+    await outbox.enqueue(request())
+    expect(queued).toHaveLength(1)
+    expect(queued[0].baseCurrency).toBe(code)
+  })
+
+  it('omits the base, with no fallback, when no settings are cached', async () => {
+    const { outbox, queued } = setup()
+    await outbox.enqueue(request())
+    expect(Object.keys(queued[0])).not.toContain('baseCurrency')
+  })
+
+  it('omits the base when the cached settings carry no valid code', async () => {
+    const { outbox, queued } = setup({ baseCurrency: 'XXX' })
+    await outbox.enqueue(request())
+    expect(Object.keys(queued[0])).not.toContain('baseCurrency')
+  })
+
+  it('keeps an explicit request base over the cached one', async () => {
+    const { outbox, queued } = setup({ baseCurrency: 'USD' })
+    await outbox.enqueue(request({ baseCurrency: 'JPY' }))
+    expect(queued[0].baseCurrency).toBe('JPY')
   })
 })
