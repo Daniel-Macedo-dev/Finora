@@ -180,11 +180,18 @@ function invoiceState(currency: CurrencyCode, adjustments: InvoiceAdjustmentLine
 
 /* ---------- invoice page ---------- */
 
+const EXPENSE_CATEGORIES = [
+  { id: 3, name: 'Tarifas', type: 'EXPENSE', active: true, isDefault: false },
+  { id: 4, name: 'Lazer', type: 'EXPENSE', active: true, isDefault: false },
+  { id: 5, name: 'Antiga', type: 'EXPENSE', active: false, isDefault: false },
+]
+
 function renderInvoice(currency: CurrencyCode, extra: Record<string, Handler> = {}) {
   const { state, detail } = invoiceState(currency, [adjustmentLine({})])
   const calls = stubApi({
     'GET /credit-cards/1': () => cardOf(currency),
     'GET /credit-cards/1/invoices/9': () => detail(),
+    'GET /categories': () => EXPENSE_CATEGORIES,
     ...extra,
   })
   renderWithProviders(
@@ -199,6 +206,12 @@ function renderInvoice(currency: CurrencyCode, extra: Record<string, Handler> = 
 async function openAdjustmentForm() {
   await userEvent.click(await screen.findByRole('button', { name: 'Novo ajuste' }))
   return within(screen.getByRole('dialog', { name: 'Novo ajuste' }))
+}
+
+/** Picks "Tarifas" (id 3) once the expense categories have loaded. */
+async function chooseCategory(form: ReturnType<typeof within>, name = 'Tarifas') {
+  await form.findByRole('option', { name })
+  await userEvent.selectOptions(form.getByLabelText('Categoria'), name)
 }
 
 function adjustmentPosts(calls: Call[]) {
@@ -228,6 +241,7 @@ describe('creating an invoice adjustment', () => {
     await userEvent.selectOptions(form.getByLabelText('Tipo'), 'INTEREST')
     await userEvent.type(form.getByLabelText('Descrição'), 'Juros de mora')
     await userEvent.type(form.getByLabelText('Valor (BRL)'), '12,50')
+    await chooseCategory(form)
     await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
 
     await waitFor(() => expect(adjustmentPosts(calls)).toHaveLength(1))
@@ -235,6 +249,7 @@ describe('creating an invoice adjustment', () => {
       kind: 'INTEREST',
       description: 'Juros de mora',
       amount: 12.5,
+      categoryId: 3,
     })
 
     // The dialog closes and the new line + the server's new net total appear.
@@ -260,6 +275,7 @@ describe('creating an invoice adjustment', () => {
     await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
     expect(await form.findByText('Informe a descrição do ajuste.')).toBeInTheDocument()
     expect(form.getByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(form.getByText('Selecione a categoria do ajuste.')).toBeInTheDocument()
 
     await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa')
     await userEvent.type(form.getByLabelText('Valor (BRL)'), '0')
@@ -311,6 +327,7 @@ describe('creating an invoice adjustment', () => {
     const form = await openAdjustmentForm()
     await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa de saque')
     await userEvent.type(form.getByLabelText('Valor (JPY)'), '1.500')
+    await chooseCategory(form)
     await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
 
     await waitFor(() => expect(adjustmentPosts(calls)).toHaveLength(1))
@@ -318,6 +335,7 @@ describe('creating an invoice adjustment', () => {
       kind: 'FEE',
       description: 'Tarifa de saque',
       amount: 1500,
+      categoryId: 3,
     })
   })
 
@@ -329,11 +347,104 @@ describe('creating an invoice adjustment', () => {
     const form = await openAdjustmentForm()
     await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa')
     await userEvent.type(form.getByLabelText('Valor (BRL)'), '10')
+    await chooseCategory(form)
     await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
 
     const alert = await form.findByText('A fatura está paga e não aceita novos ajustes.')
     expect(alert).toHaveAttribute('role', 'alert')
     expect(screen.getByRole('dialog', { name: 'Novo ajuste' })).toBeInTheDocument()
+  })
+})
+
+describe('the category of an invoice adjustment', () => {
+  const okHandler: Handler = (call) => ({
+    id: 3,
+    invoiceId: 9,
+    ...(call.body as AdjustmentRequest),
+    categoryId: null,
+    categoryName: null,
+    status: 'ACTIVE',
+    reversedAt: null,
+  })
+  const route = { 'POST /credit-cards/1/invoices/9/adjustments': okHandler }
+
+  it.each([
+    ['FEE', 'Tarifa'],
+    ['INTEREST', 'Juros'],
+    ['OTHER_DEBIT', 'Outro débito'],
+  ])('requires a category for %s and does not post without one', async (_kind, label) => {
+    const { calls } = renderInvoice('BRL', route)
+    const form = await openAdjustmentForm()
+    await userEvent.selectOptions(form.getByLabelText('Tipo'), label)
+    await userEvent.type(form.getByLabelText('Descrição'), 'Cobrança')
+    await userEvent.type(form.getByLabelText('Valor (BRL)'), '10')
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    expect(await form.findByText('Selecione a categoria do ajuste.')).toBeInTheDocument()
+    expect(form.getByLabelText('Categoria')).toBeInvalid()
+    expect(adjustmentPosts(calls)).toHaveLength(0)
+  })
+
+  it('offers only active expense categories', async () => {
+    renderInvoice('BRL')
+    const form = await openAdjustmentForm()
+    await form.findByRole('option', { name: 'Tarifas' })
+    expect(form.getByRole('option', { name: 'Lazer' })).toBeInTheDocument()
+    expect(form.queryByRole('option', { name: 'Antiga' })).toBeNull()
+  })
+
+  it('posts the chosen category as a number for a debit kind', async () => {
+    const { calls } = renderInvoice('BRL', route)
+    const form = await openAdjustmentForm()
+    await userEvent.selectOptions(form.getByLabelText('Tipo'), 'Outro débito')
+    await userEvent.type(form.getByLabelText('Descrição'), 'Seguro')
+    await userEvent.type(form.getByLabelText('Valor (BRL)'), '8')
+    await chooseCategory(form, 'Lazer')
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    await waitFor(() => expect(adjustmentPosts(calls)).toHaveLength(1))
+    expect(adjustmentPosts(calls)[0].body).toEqual({
+      kind: 'OTHER_DEBIT',
+      description: 'Seguro',
+      amount: 8,
+      categoryId: 4,
+    })
+  })
+
+  it.each([
+    ['CREDIT', 'Crédito'],
+    ['REFUND', 'Estorno da loja'],
+  ])('has no category field for %s and posts without categoryId', async (kind, label) => {
+    const { calls } = renderInvoice('BRL', route)
+    const form = await openAdjustmentForm()
+    // A category picked for a debit must not leak into the credit.
+    await chooseCategory(form)
+    await userEvent.selectOptions(form.getByLabelText('Tipo'), label)
+    expect(form.queryByLabelText('Categoria')).toBeNull()
+
+    await userEvent.type(form.getByLabelText('Descrição'), 'Desconto')
+    await userEvent.type(form.getByLabelText('Valor (BRL)'), '5')
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    await waitFor(() => expect(adjustmentPosts(calls)).toHaveLength(1))
+    const body = adjustmentPosts(calls)[0].body as Record<string, unknown>
+    expect(body).toEqual({ kind, description: 'Desconto', amount: 5 })
+    expect(body).not.toHaveProperty('categoryId')
+  })
+
+  it('clears the category error when the kind changes to one that needs none', async () => {
+    renderInvoice('BRL', route)
+    const form = await openAdjustmentForm()
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+    expect(await form.findByText('Selecione a categoria do ajuste.')).toBeInTheDocument()
+
+    await userEvent.selectOptions(form.getByLabelText('Tipo'), 'Crédito')
+    expect(form.queryByText('Selecione a categoria do ajuste.')).toBeNull()
+
+    // Back to a debit: the field returns clean, the error only on the next submit.
+    await userEvent.selectOptions(form.getByLabelText('Tipo'), 'Juros')
+    expect(form.getByLabelText('Categoria')).not.toBeInvalid()
+    expect(form.queryByText('Selecione a categoria do ajuste.')).toBeNull()
   })
 })
 
