@@ -83,6 +83,12 @@ export function serializeAllowedQueries(queryClient: QueryClient): OfflineQuery[
 }
 
 export function hydrateAllowedQueries(queryClient: QueryClient, queries: OfflineQuery[]): void {
+  // The outbox stamps the base currency it reads from the cached settings. With
+  // no observer on a page (budgets, goals, wishlist) that entry would be
+  // collected after the default 5 min gcTime while the vault stays unlocked for
+  // 15, silently dropping the stamp. Registered before the data is set so the
+  // hydrated entry is built with it; locking clears the whole cache anyway.
+  queryClient.setQueryDefaults(['settings'], { gcTime: Infinity })
   for (const query of queries) {
     if (!isAllowedOfflineKey(query.queryKey)) continue
     queryClient.setQueryData(query.queryKey, query.data, { updatedAt: query.dataUpdatedAt })
