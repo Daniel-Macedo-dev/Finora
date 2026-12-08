@@ -1,6 +1,5 @@
-// The app tsconfig only loads the Vite client types, but these specs import the
-// Node-side e2e helpers (process, child_process), so they need the Node ones.
-/// <reference types="node" />
+// This file uses Node globals (process, Buffer). It is excluded from
+// tsconfig.app.json (Vite client types only) and checked by tsconfig.node.json.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isIsolatedRun, parseApiOrigin, parseWebPort } from '../../e2e/env.ts'
 
@@ -94,6 +93,59 @@ describe('resolvePgContainer', () => {
     expect(resolvePgContainer()).toBe('abc123')
     expect(execSyncMock).toHaveBeenCalledTimes(1)
   })
+
+  describe('with FINORA_PG_CONTAINER truly unset', () => {
+    // vi.stubEnv cannot unset a variable, so the real process.env is touched here
+    // and the original values are put back afterwards.
+    let originalContainer: string | undefined
+    let originalCi: string | undefined
+
+    beforeEach(() => {
+      originalContainer = process.env.FINORA_PG_CONTAINER
+      originalCi = process.env.CI
+      vi.unstubAllEnvs()
+      delete process.env.FINORA_PG_CONTAINER
+    })
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+      for (const [name, value] of [
+        ['FINORA_PG_CONTAINER', originalContainer],
+        ['CI', originalCi],
+      ] as const) {
+        if (value === undefined) {
+          delete process.env[name]
+        } else {
+          process.env[name] = value
+        }
+      }
+    })
+
+    it.each([
+      ['unset', undefined],
+      ['"false"', 'false'],
+    ])('throws without calling docker when CI is %s', async (_label, ci) => {
+      if (ci === undefined) {
+        delete process.env.CI
+      } else {
+        process.env.CI = ci
+      }
+      const resolvePgContainer = await loadResolvePgContainer()
+
+      expect(process.env.FINORA_PG_CONTAINER).toBeUndefined()
+      expect(() => resolvePgContainer()).toThrow('set FINORA_PG_CONTAINER to the isolated e2e container')
+      expect(execSyncMock).not.toHaveBeenCalled()
+    })
+
+    it('looks the container up by ancestry when CI is true', async () => {
+      process.env.CI = 'true'
+      const resolvePgContainer = await loadResolvePgContainer()
+
+      expect(process.env.FINORA_PG_CONTAINER).toBeUndefined()
+      expect(resolvePgContainer()).toBe('abc123')
+      expect(execSyncMock).toHaveBeenCalledTimes(1)
+    })
+  })
 })
 
 describe('parseApiOrigin', () => {
@@ -114,6 +166,10 @@ describe('parseApiOrigin', () => {
   })
 
   it.each([undefined, '', '   '])('falls back to the default for %j', (value) => {
+    expect(parseApiOrigin(value)).toBe('http://localhost:8080')
+  })
+
+  it.each(['/', '///', '  /  ', '  ///  '])('never returns an empty origin for %j', (value) => {
     expect(parseApiOrigin(value)).toBe('http://localhost:8080')
   })
 })
