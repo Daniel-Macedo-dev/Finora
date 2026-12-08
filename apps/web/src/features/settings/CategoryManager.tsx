@@ -1,0 +1,409 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Pencil, Trash2 } from 'lucide-react'
+import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { ApiError, OfflineMutationError } from '../../lib/api'
+import { useCategories } from '../shared/api'
+import type { Category, TransactionType } from '../shared/types'
+import { useCreateCategory, useDeleteCategory, useRenameCategory } from './categoryApi'
+
+const MAX_NAME_LENGTH = 60
+
+const GROUPS: Array<{ type: TransactionType; title: string; noun: string }> = [
+  { type: 'INCOME', title: 'Receitas', noun: 'receita' },
+  { type: 'EXPENSE', title: 'Despesas', noun: 'despesa' },
+]
+
+type Feedback = { kind: 'error' | 'saved'; text: string }
+
+/** The server's own pt-BR text, field by field when it sent them. */
+function messageOf(error: unknown): string {
+  if (error instanceof ApiError && error.fieldErrors.length > 0) {
+    return [...new Set(error.fieldErrors.map((item) => item.message))].join(' ')
+  }
+  if (error instanceof OfflineMutationError) {
+    return error.message
+  }
+  return errorMessage(error)
+}
+
+interface RowProps {
+  category: Category
+  busy: boolean
+  editing: boolean
+  draft: string
+  confirming: boolean
+  onDraftChange: (value: string) => void
+  onStartRename: () => void
+  onSaveRename: () => void
+  onCancelRename: () => void
+  onStartDelete: () => void
+  onConfirmDelete: () => void
+  onCancelDelete: () => void
+  deleting: boolean
+  renaming: boolean
+}
+
+function CategoryRow({
+  category,
+  busy,
+  editing,
+  draft,
+  confirming,
+  onDraftChange,
+  onStartRename,
+  onSaveRename,
+  onCancelRename,
+  onStartDelete,
+  onConfirmDelete,
+  onCancelDelete,
+  deleting,
+  renaming,
+}: RowProps) {
+  const id = useId()
+  const titleId = `${id}-confirm`
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (!busy) {
+      onSaveRename()
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      onCancelRename()
+    }
+  }
+
+  return (
+    <li className="category-row">
+      {editing ? (
+        <form className="category-rename" onSubmit={handleSubmit} noValidate>
+          <label htmlFor={`${id}-name`} className="visually-hidden">
+            Novo nome de {category.name}
+          </label>
+          <input
+            id={`${id}-name`}
+            className="input category-rename-input"
+            value={draft}
+            maxLength={MAX_NAME_LENGTH}
+            autoComplete="off"
+            data-focus={`edit-${category.id}`}
+            onChange={(event) => onDraftChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+          />
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {renaming ? 'Salvando…' : 'Salvar nome'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={busy}
+            aria-label="Cancelar renomeação"
+            onClick={onCancelRename}
+          >
+            Cancelar
+          </button>
+        </form>
+      ) : (
+        <>
+          <span className="category-name">{category.name}</span>
+          {category.isDefault && <span className="badge badge-neutral">Padrão</span>}
+          {!category.active && <span className="badge badge-warning">Inativa</span>}
+          <span className="category-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon category-action"
+              aria-label={`Renomear ${category.name}`}
+              data-focus={`rename-${category.id}`}
+              disabled={busy}
+              onClick={onStartRename}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon category-action category-action-danger"
+              aria-label={`Excluir ${category.name}`}
+              data-focus={`delete-${category.id}`}
+              disabled={busy}
+              onClick={onStartDelete}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+            </button>
+          </span>
+        </>
+      )}
+
+      {confirming && (
+        <div role="group" aria-labelledby={titleId} className="category-confirm">
+          <h4 id={titleId} className="category-confirm-title">
+            Excluir a categoria “{category.name}”?
+          </h4>
+          <p>Esta ação não pode ser desfeita.</p>
+          <div className="category-confirm-actions">
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={busy}
+              onClick={onConfirmDelete}
+            >
+              {deleting ? 'Excluindo…' : 'Confirmar exclusão'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy}
+              aria-label="Cancelar exclusão"
+              data-focus={`cancel-${category.id}`}
+              onClick={onCancelDelete}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+    </li>
+  )
+}
+
+export default function CategoryManager() {
+  const queryClient = useQueryClient()
+  const id = useId()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const categories = useCategories()
+  const create = useCreateCategory()
+  const rename = useRenameCategory()
+  const remove = useDeleteCategory()
+
+  const [name, setName] = useState('')
+  const [type, setType] = useState<TransactionType>('EXPENSE')
+  const [editing, setEditing] = useState<{ id: number; draft: string } | null>(null)
+  const [confirmingId, setConfirmingId] = useState<number | null>(null)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
+  const [pendingFocus, setPendingFocus] = useState<string | null>(null)
+
+  const busy = create.isPending || rename.isPending || remove.isPending
+
+  // The focus target may only exist after the render that asked for it.
+  useEffect(() => {
+    if (!pendingFocus) {
+      return
+    }
+    const target = rootRef.current?.querySelector<HTMLElement>(`[data-focus="${pendingFocus}"]`)
+    if (target) {
+      target.focus()
+      setPendingFocus(null)
+    }
+  }, [pendingFocus, categories.data])
+
+  // Anything but a list is shown as empty: the screen must outlive an odd answer.
+  const list: Category[] = Array.isArray(categories.data) ? categories.data : []
+
+  function fail(error: unknown, focus: string) {
+    setFeedback({ kind: 'error', text: messageOf(error) })
+    setPendingFocus(focus)
+    if (error instanceof ApiError && error.status === 404) {
+      // Gone elsewhere: re-read so the row stops being offered.
+      void queryClient.invalidateQueries({ queryKey: ['categories'] })
+    }
+  }
+
+  function handleCreate(event: FormEvent) {
+    event.preventDefault()
+    if (busy) {
+      return
+    }
+    const trimmed = name.trim()
+    if (trimmed === '') {
+      setFeedback({ kind: 'error', text: 'Informe o nome da categoria.' })
+      setPendingFocus('add-name')
+      return
+    }
+    setFeedback(null)
+    create.mutate(
+      { name: trimmed, type },
+      {
+        onSuccess: () => {
+          setName('')
+          setFeedback({ kind: 'saved', text: `Categoria “${trimmed}” criada.` })
+          setPendingFocus('add-name')
+        },
+        onError: (error) => fail(error, 'add-name'),
+      },
+    )
+  }
+
+  function startRename(category: Category) {
+    setFeedback(null)
+    setConfirmingId(null)
+    setEditing({ id: category.id, draft: category.name })
+    setPendingFocus(`edit-${category.id}`)
+  }
+
+  function cancelRename(category: Category) {
+    setEditing(null)
+    setPendingFocus(`rename-${category.id}`)
+  }
+
+  function saveRename(category: Category) {
+    if (!editing || busy) {
+      return
+    }
+    const trimmed = editing.draft.trim()
+    if (trimmed === '') {
+      setFeedback({ kind: 'error', text: 'Informe o nome da categoria.' })
+      setPendingFocus(`edit-${category.id}`)
+      return
+    }
+    if (trimmed === category.name) {
+      cancelRename(category)
+      return
+    }
+    setFeedback(null)
+    rename.mutate(
+      { id: category.id, name: trimmed, type: category.type, active: category.active },
+      {
+        onSuccess: () => {
+          setEditing(null)
+          setFeedback({ kind: 'saved', text: `Categoria renomeada para “${trimmed}”.` })
+          setPendingFocus(`rename-${category.id}`)
+        },
+        onError: (error) => fail(error, `edit-${category.id}`),
+      },
+    )
+  }
+
+  function startDelete(category: Category) {
+    setFeedback(null)
+    setEditing(null)
+    setConfirmingId(category.id)
+    setPendingFocus(`cancel-${category.id}`)
+  }
+
+  function cancelDelete(category: Category) {
+    setConfirmingId(null)
+    setPendingFocus(`delete-${category.id}`)
+  }
+
+  function confirmDelete(category: Category) {
+    if (busy) {
+      return
+    }
+    setFeedback(null)
+    remove.mutate(category.id, {
+      onSuccess: () => {
+        setConfirmingId(null)
+        setFeedback({ kind: 'saved', text: `Categoria “${category.name}” excluída.` })
+        // The row is gone, so focus goes to the heading of the list it was in.
+        setPendingFocus(`group-${category.type}`)
+      },
+      onError: (error) => {
+        // A refusal (in use, not found) keeps the row; the choice is over.
+        setConfirmingId(null)
+        fail(error, `delete-${category.id}`)
+      },
+    })
+  }
+
+  return (
+    <div className="category-manager" ref={rootRef}>
+      {categories.isError ? (
+        <ErrorState error={categories.error} onRetry={() => categories.refetch()} />
+      ) : categories.isPending ? (
+        <LoadingCards count={2} height={56} />
+      ) : (
+        <>
+          <form className="category-form" onSubmit={handleCreate} noValidate>
+            <div className="field category-form-name">
+              <label htmlFor={`${id}-name`}>Nome da nova categoria</label>
+              <input
+                id={`${id}-name`}
+                className="input"
+                value={name}
+                maxLength={MAX_NAME_LENGTH}
+                autoComplete="off"
+                data-focus="add-name"
+                onChange={(event) => setName(event.target.value)}
+              />
+            </div>
+            <div className="field category-form-type">
+              <label htmlFor={`${id}-type`}>Tipo</label>
+              <select
+                id={`${id}-type`}
+                className="select"
+                value={type}
+                onChange={(event) => setType(event.target.value as TransactionType)}
+              >
+                <option value="EXPENSE">Despesa</option>
+                <option value="INCOME">Receita</option>
+              </select>
+            </div>
+            <button type="submit" className="btn btn-primary category-form-submit" disabled={busy}>
+              {create.isPending ? 'Adicionando…' : 'Adicionar categoria'}
+            </button>
+          </form>
+
+          {feedback?.kind === 'error' && (
+            <div role="alert" className="field-error category-feedback">
+              {feedback.text}
+            </div>
+          )}
+          {feedback?.kind === 'saved' && (
+            <p role="status" className="settings-saved category-feedback">
+              {feedback.text}
+            </p>
+          )}
+
+          {GROUPS.map((group) => {
+            const items = list.filter((category) => category.type === group.type)
+            const titleId = `${id}-${group.type}`
+            return (
+              <div key={group.type} role="group" aria-labelledby={titleId} className="category-group">
+                <h3
+                  id={titleId}
+                  className="category-group-title"
+                  tabIndex={-1}
+                  data-focus={`group-${group.type}`}
+                >
+                  {group.title}
+                </h3>
+                {items.length === 0 ? (
+                  <p className="settings-note">
+                    Nenhuma categoria de {group.noun}. Use o formulário acima para criar a primeira.
+                  </p>
+                ) : (
+                  <ul className="category-list">
+                    {items.map((category) => (
+                      <CategoryRow
+                        key={category.id}
+                        category={category}
+                        busy={busy}
+                        editing={editing?.id === category.id}
+                        draft={editing?.id === category.id ? editing.draft : ''}
+                        confirming={confirmingId === category.id}
+                        deleting={remove.isPending && confirmingId === category.id}
+                        renaming={rename.isPending && editing?.id === category.id}
+                        onDraftChange={(value) =>
+                          setEditing((state) => state && { ...state, draft: value })
+                        }
+                        onStartRename={() => startRename(category)}
+                        onSaveRename={() => saveRename(category)}
+                        onCancelRename={() => cancelRename(category)}
+                        onStartDelete={() => startDelete(category)}
+                        onConfirmDelete={() => confirmDelete(category)}
+                        onCancelDelete={() => cancelDelete(category)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )
+          })}
+        </>
+      )}
+    </div>
+  )
+}

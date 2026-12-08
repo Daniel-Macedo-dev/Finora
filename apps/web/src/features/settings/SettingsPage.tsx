@@ -10,6 +10,7 @@ import { applyThemePreference, getThemePreference, type ThemePreference } from '
 import './settings.css'
 import NotificationPreferences from '../notifications/NotificationPreferences'
 import BaseCurrencySetting, { type SettingsData as Settings } from './BaseCurrencySetting'
+import CategoryManager from './CategoryManager'
 import OfflineSettings from './OfflineSettings'
 
 interface FormState {
@@ -176,6 +177,15 @@ export default function SettingsPage() {
         ) : (
           <LoadingCards count={1} height={56} />
         )}
+      </section>
+
+      <section className="card settings-section" aria-label="Categorias">
+        <h2 className="panel-title">Categorias</h2>
+        <p className="settings-note">
+          Organizam suas receitas e despesas. Uma categoria com transações não pode ser excluída, e
+          o tipo dela não muda depois de criada.
+        </p>
+        <CategoryManager />
       </section>
 
       <section className="card settings-section" aria-label="Premissas financeiras">
