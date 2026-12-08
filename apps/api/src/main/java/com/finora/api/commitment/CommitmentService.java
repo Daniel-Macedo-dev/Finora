@@ -266,6 +266,12 @@ public class CommitmentService {
             throw new BusinessRuleException("CARD_ARCHIVED",
                     "Um cartão arquivado não pode receber compras recorrentes.");
         }
+        // Checked after ownership so a foreign card stays a 404.
+        if (card.getCurrency() != commitment.getCurrency()) {
+            throw new BusinessRuleException("COMMITMENT_CURRENCY_MISMATCH",
+                    ("Este recorrente é em %s e não pode ter um destino em %s.")
+                            .formatted(commitment.getCurrency().name(), card.getCurrency().name()));
+        }
         commitment.setTargetKind(RecurrenceTarget.CREDIT_CARD_PURCHASE);
         commitment.setCreditCard(card);
         commitment.setAccount(null);
