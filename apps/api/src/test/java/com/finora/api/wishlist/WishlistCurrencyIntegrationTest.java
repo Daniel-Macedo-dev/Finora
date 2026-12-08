@@ -178,7 +178,169 @@ class WishlistCurrencyIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    // --- fraction digits on option writes --------------------------------
+
+    @Test
+    void creatingAnOptionRefusesYenWithDecimalsInEveryMoneyField() throws Exception {
+        TestUser user = registerUser();
+        long item = idOf(createItem(user, "Câmera", "JPY").andReturn());
+
+        postOption(user, item, cashBody("100.5", "0", "0"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+        postOption(user, item, cashBody("100", "5.5", "0"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+        postOption(user, item, cashBody("100", "0", "5.5"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+    }
+
+    @Test
+    void creatingAnInstallmentOptionRefusesAYenInstallmentWithDecimals() throws Exception {
+        TestUser user = registerUser();
+        long item = idOf(createItem(user, "Câmera", "JPY").andReturn());
+
+        postOption(user, item, installmentBody("1001", 2, "500.5"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+    }
+
+    @Test
+    void updatingAnOptionRefusesYenWithDecimalsInEveryMoneyField() throws Exception {
+        TestUser user = registerUser();
+        long item = idOf(createItem(user, "Câmera", "JPY").andReturn());
+        long option = idOf(addCashOption(user, item, "1000").andReturn());
+
+        putOption(user, item, option, cashBody("100.5", "0", "0"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+        putOption(user, item, option, cashBody("100", "5.5", "0"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+        putOption(user, item, option, cashBody("100", "0", "5.5"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+
+        mockMvc.perform(get("/api/wishlist/{id}", item).cookie(user.session()))
+                .andExpect(jsonPath("$.options[0].basePrice").value(1000.00));
+    }
+
+    @Test
+    void updatingAnInstallmentOptionRefusesAYenInstallmentWithDecimals() throws Exception {
+        TestUser user = registerUser();
+        long item = idOf(createItem(user, "Câmera", "JPY").andReturn());
+        long option = idOf(postOption(user, item, installmentBody("1000", 2, "500"))
+                .andExpect(status().isCreated()).andReturn());
+
+        putOption(user, item, option, installmentBody("1001", 2, "500.5"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+
+        mockMvc.perform(get("/api/wishlist/{id}", item).cookie(user.session()))
+                .andExpect(jsonPath("$.options[0].installmentAmount").value(500.00));
+    }
+
+    @Test
+    void updatingAnOptionRefusesAThirdDecimalInBrlLikeCreating() throws Exception {
+        TestUser user = registerUser();
+        long item = idOf(createItem(user, "Câmera", "BRL").andReturn());
+        long option = idOf(addCashOption(user, item, "1000.00").andReturn());
+
+        postOption(user, item, cashBody("10.001", "0", "0"))
+                .andExpect(status().is4xxClientError());
+        putOption(user, item, option, cashBody("10.001", "0", "0"))
+                .andExpect(status().is4xxClientError());
+
+        mockMvc.perform(get("/api/wishlist/{id}", item).cookie(user.session()))
+                .andExpect(jsonPath("$.options[0].basePrice").value(1000.00));
+    }
+
+    @Test
+    void updatingAnOptionWithWholeYenStillWorks() throws Exception {
+        TestUser user = registerUser();
+        long item = idOf(createItem(user, "Câmera", "JPY").andReturn());
+        long option = idOf(addCashOption(user, item, "1000").andReturn());
+
+        putOption(user, item, option, cashBody("900", "50", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.basePrice").value(900.00));
+    }
+
+    @Test
+    void itemPricesRefuseYenWithDecimalsOnCreateAndUpdate() throws Exception {
+        TestUser user = registerUser();
+        Long category = categoryFor(user);
+
+        for (String field : new String[] {"referencePrice", "targetPrice"}) {
+            mockMvc.perform(post("/api/wishlist")
+                            .cookie(user.session())
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(priceBody("JPY", field, "100.5", category)))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+        }
+
+        long item = idOf(createItem(user, "Câmera", "JPY").andReturn());
+        for (String field : new String[] {"referencePrice", "targetPrice"}) {
+            mockMvc.perform(put("/api/wishlist/{id}", item)
+                            .cookie(user.session())
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(priceBody("JPY", field, "100.5", category)))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("CURRENCY_FRACTION_INVALID"));
+        }
+        mockMvc.perform(put("/api/wishlist/{id}", item)
+                        .cookie(user.session())
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(priceBody("JPY", "targetPrice", "900", category)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.targetPrice").value(900.00));
+    }
+
     // --- helpers ---------------------------------------------------------
+
+    private static String priceBody(String currency, String priceField, String price,
+            Long categoryId) {
+        return """
+                {"name": "Câmera", "currency": "%s", "priority": "HIGH", "%s": %s,
+                 "categoryId": %d}
+                """.formatted(currency, priceField, price, categoryId);
+    }
+
+    private ResultActions postOption(TestUser user, long itemId, String body) throws Exception {
+        return mockMvc.perform(post("/api/wishlist/{id}/options", itemId)
+                .cookie(user.session())
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private ResultActions putOption(TestUser user, long itemId, long optionId, String body)
+            throws Exception {
+        return mockMvc.perform(put("/api/wishlist/{id}/options/{optionId}", itemId, optionId)
+                .cookie(user.session())
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private static String cashBody(String basePrice, String shipping, String fees) {
+        return """
+                {"merchant": "Loja", "kind": "CASH", "basePrice": %s,
+                 "shipping": %s, "fees": %s}
+                """.formatted(basePrice, shipping, fees);
+    }
+
+    private static String installmentBody(String basePrice, int count, String installmentAmount) {
+        return """
+                {"merchant": "Loja", "kind": "INSTALLMENT", "basePrice": %s,
+                 "installmentCount": %d, "installmentAmount": %s}
+                """.formatted(basePrice, count, installmentAmount);
+    }
 
     private ResultActions createItem(TestUser user, String name, String currency) throws Exception {
         return mockMvc.perform(post("/api/wishlist")

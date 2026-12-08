@@ -2,6 +2,7 @@ package com.finora.api.wishlist;
 
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.common.web.PageResponse;
 import com.finora.api.identity.CurrentUserProvider;
@@ -80,8 +81,8 @@ public class PriceHistoryService {
         requireRequestId(request.clientRequestId());
         validateDate(request.observedOn());
         String offerUrl = validateUrl(request.offerUrl());
-        SnapshotValues values = normalize(request.merchant(), request.paymentKind(),
-                request.basePrice(), request.shipping(), request.fees(),
+        SnapshotValues values = normalize(item.getCurrency(), request.merchant(),
+                request.paymentKind(), request.basePrice(), request.shipping(), request.fees(),
                 request.installmentCount(), request.installmentAmount());
         String seriesKey = option == null
                 ? "MANUAL:" + normalizeMerchant(values.merchant()) + ":" + values.kind()
@@ -120,15 +121,15 @@ public class PriceHistoryService {
 
     public SnapshotResponse update(Long itemId, Long snapshotId, SnapshotUpdateRequest request) {
         Long userId = currentUser.currentUserId();
-        findItem(itemId, userId);
+        WishlistItem item = findItem(itemId, userId);
         PriceSnapshot entity = snapshots.findByIdAndItemIdAndUserId(snapshotId, itemId, userId)
                 .orElseThrow(() -> new NotFoundException("Observação de preço", snapshotId));
         PurchaseOption option = request.purchaseOptionId() == null ? null
                 : findOption(itemId, request.purchaseOptionId(), userId);
         validateDate(request.observedOn());
-        SnapshotValues values = normalize(request.merchant(), request.paymentKind(),
-                request.basePrice(), request.shipping(), request.fees(), request.installmentCount(),
-                request.installmentAmount());
+        SnapshotValues values = normalize(item.getCurrency(), request.merchant(),
+                request.paymentKind(), request.basePrice(), request.shipping(), request.fees(),
+                request.installmentCount(), request.installmentAmount());
         String seriesKey = option == null
                 ? "MANUAL:" + normalizeMerchant(values.merchant()) + ":" + values.kind()
                 : "OPTION:" + option.getId();
@@ -267,14 +268,20 @@ public class PriceHistoryService {
         }
     }
 
-    private static SnapshotValues normalize(String merchant, PurchaseOptionKind kind,
-            BigDecimal basePrice, BigDecimal shipping, BigDecimal fees,
+    private static SnapshotValues normalize(CurrencyCode currency, String merchant,
+            PurchaseOptionKind kind, BigDecimal basePrice, BigDecimal shipping, BigDecimal fees,
             Integer installmentCount, BigDecimal installmentAmount) {
-        BigDecimal normalizedBase = MoneyRules.normalize(basePrice);
-        BigDecimal normalizedShipping = MoneyRules.normalize(shipping == null ? BigDecimal.ZERO : shipping);
-        BigDecimal normalizedFees = MoneyRules.normalize(fees == null ? BigDecimal.ZERO : fees);
+        MoneyRules.validateScale(basePrice, currency);
+        MoneyRules.validateScale(shipping, currency);
+        MoneyRules.validateScale(fees, currency);
+        MoneyRules.validateScale(installmentAmount, currency);
+        BigDecimal normalizedBase = MoneyRules.normalize(basePrice, currency);
+        BigDecimal normalizedShipping = MoneyRules.normalize(
+                shipping == null ? BigDecimal.ZERO : shipping, currency);
+        BigDecimal normalizedFees = MoneyRules.normalize(
+                fees == null ? BigDecimal.ZERO : fees, currency);
         BigDecimal normalizedInstallment = installmentAmount == null ? null
-                : MoneyRules.normalize(installmentAmount);
+                : MoneyRules.normalize(installmentAmount, currency);
         if (kind == PurchaseOptionKind.CASH
                 && (installmentCount != null || normalizedInstallment != null)) {
             throw new BusinessRuleException("OPTION_CASH_WITH_INSTALLMENTS",

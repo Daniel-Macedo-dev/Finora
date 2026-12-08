@@ -153,11 +153,16 @@ public class WishlistService {
                 .findByIdAndItemIdAndItemUserId(optionId, itemId, currentUser.currentUserId())
                 .orElseThrow(() -> new NotFoundException("Opção de compra", optionId));
         validateOption(request);
+        // Same rule as addOption: the option is priced in its item's currency.
+        CurrencyCode currency = option.getItem().getCurrency();
+        MoneyRules.validateScale(request.basePrice(), currency);
+        MoneyRules.validateScale(request.shipping(), currency);
+        MoneyRules.validateScale(request.fees(), currency);
         option.setMerchant(request.merchant().trim());
         option.setKind(request.kind());
-        option.setBasePrice(MoneyRules.normalize(request.basePrice()));
-        option.setShipping(MoneyRules.normalize(orZero(request.shipping())));
-        option.setFees(MoneyRules.normalize(orZero(request.fees())));
+        option.setBasePrice(MoneyRules.normalize(request.basePrice(), currency));
+        option.setShipping(MoneyRules.normalize(orZero(request.shipping()), currency));
+        option.setFees(MoneyRules.normalize(orZero(request.fees()), currency));
         applyInstallments(option, request);
         option.setNotes(trimmedOrNull(request.notes()));
         return PurchaseOptionResponse.from(option);
@@ -202,7 +207,10 @@ public class WishlistService {
     private void applyInstallments(PurchaseOption option, PurchaseOptionRequest request) {
         if (request.kind() == PurchaseOptionKind.INSTALLMENT) {
             option.setInstallmentCount(request.installmentCount());
-            option.setInstallmentAmount(MoneyRules.normalize(request.installmentAmount()));
+            CurrencyCode currency = option.getItem().getCurrency();
+            MoneyRules.validateScale(request.installmentAmount(), currency);
+            option.setInstallmentAmount(
+                    MoneyRules.normalize(request.installmentAmount(), currency));
             if (request.creditCardId() != null) {
                 // Owner-scoped: another user's card id behaves as absent.
                 CreditCard card = creditCards
@@ -247,8 +255,13 @@ public class WishlistService {
         } else {
             item.setCategory(null);
         }
-        item.setReferencePrice(normalizeOrNull(request.referencePrice()));
-        item.setTargetPrice(normalizeOrNull(request.targetPrice()));
+        // Reference and target are prices of the item, so its currency decides
+        // how many fraction digits they may carry (create sets it before this).
+        CurrencyCode currency = item.getCurrency();
+        MoneyRules.validateScale(request.referencePrice(), currency);
+        MoneyRules.validateScale(request.targetPrice(), currency);
+        item.setReferencePrice(normalizeOrNull(request.referencePrice(), currency));
+        item.setTargetPrice(normalizeOrNull(request.targetPrice(), currency));
         item.setDesiredDate(request.desiredDate());
         if (request.status() != null) {
             item.setStatus(request.status());
@@ -332,8 +345,8 @@ public class WishlistService {
         return value != null ? value : BigDecimal.ZERO;
     }
 
-    private static BigDecimal normalizeOrNull(BigDecimal value) {
-        return value != null ? MoneyRules.normalize(value) : null;
+    private static BigDecimal normalizeOrNull(BigDecimal value, CurrencyCode currency) {
+        return value != null ? MoneyRules.normalize(value, currency) : null;
     }
 
     private static String trimmedOrNull(String value) {
