@@ -1,0 +1,143 @@
+.accounts-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.accounts-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.accounts-section-title {
+  font-size: var(--text-md);
+  font-weight: 650;
+  /* Receives programmatic focus after a delete; keep the ring tight to the text. */
+  align-self: flex-start;
+  border-radius: var(--radius-sm);
+}
+
+.accounts-section-title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Result messages: kept in the layout only while they say something. */
+.accounts-notice {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  margin-bottom: var(--space-3);
+}
+
+.accounts-notice:empty {
+  display: none;
+}
+
+.accounts-total {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.accounts-total-label {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+}
+
+.accounts-total .money {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+/* Wide screens: one figure per currency side by side instead of a tall,
+   mostly empty card. Phones keep them stacked. */
+@media (min-width: 640px) {
+  .accounts-total .currency-stat-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    column-gap: var(--space-6);
+    row-gap: var(--space-1);
+  }
+}
+
+.account-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-4);
+}
+
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* A grid item with a long unbroken name must be allowed to shrink. */
+  min-width: 0;
+}
+
+/* Archived rows are marked by surface and badge, not by fading the text out. */
+.account-archived {
+  background: var(--bg-subtle);
+}
+
+/* The card and the badge share --bg-subtle there, so the badge needs the
+   next step down to stay visible as a badge. */
+.account-archived .badge-neutral {
+  background: var(--bg-inset);
+}
+
+.account-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.account-title {
+  min-width: 0;
+}
+
+.account-name {
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.account-meta {
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+}
+
+.account-balance {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.account-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin-top: auto;
+}
+
+/* Touch targets: 44px on phones, where these three sit side by side. */
+@media (max-width: 639px) {
+  .account-actions .btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.account-confirm-message {
+  color: var(--ink-secondary);
+  margin-bottom: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.account-confirm-error {
+  margin-bottom: var(--space-3);
+}
