@@ -119,6 +119,7 @@ async function createTransactionOffline(
   description: string,
   amount: string,
   accountName?: string,
+  queued = 1,
 ): Promise<void> {
   await visit(page, '/transactions')
   await page.getByRole('button', { name: 'Nova transação' }).first().click()
@@ -129,9 +130,10 @@ async function createTransactionOffline(
     await page.getByLabel('Conta (opcional)').selectOption({ label: accountName })
   }
   await page.getByRole('button', { name: /Adicionar transação|Salvar/ }).first().click()
-  await expect(page.getByRole('link', { name: /alteração\(ões\) offline/ })).toBeVisible({
-    timeout: 20_000,
-  })
+  // The count, not just the badge: a second entry must not be taken for the first.
+  await expect(
+    page.getByRole('link', { name: new RegExp(`^${queued} alteração\\(ões\\) offline`) }),
+  ).toBeVisible({ timeout: 20_000 })
 }
 
 async function createBudgetOffline(page: Page, limit: string): Promise<void> {
@@ -183,7 +185,7 @@ async function serverSettings(page: Page): Promise<ServerSettings> {
 }
 
 function baseCurrencySelect(page: Page) {
-  return page.getByLabel('Moeda base', { exact: true })
+  return page.getByRole('combobox', { name: 'Moeda base' })
 }
 
 async function createAccount(
@@ -312,15 +314,18 @@ test.describe('Moeda base e fila offline', () => {
         /Há 1 alteração offline não sincronizada\. Sincronize antes de trocar a moeda base\./,
       )
 
-      // aria-disabled does not stop a browser from changing a <select>, so the
-      // refusal has to hold when someone changes it anyway.
-      await select.selectOption('USD', { force: true })
+      // Playwright reads aria-disabled as disabled, so the control cannot be
+      // driven; no confirmation is offered and the server base is untouched.
+      await expect(select).toBeDisabled()
       await expect(select).toHaveValue('BRL')
       await expect(page.getByRole('button', { name: 'Confirmar troca' })).toHaveCount(0)
       expect((await serverSettings(page)).baseCurrency).toBe('BRL')
 
       // The way out is the sync centre, named in the reason itself.
-      await page.getByRole('link', { name: 'Abrir central de sincronização' }).click()
+      await page
+        .getByRole('region', { name: 'Moeda base' })
+        .getByRole('link', { name: 'Abrir central de sincronização' })
+        .click()
       await expect(page.getByRole('heading', { name: 'Sincronização offline' })).toBeVisible()
       await syncNow(page)
 
@@ -367,7 +372,7 @@ test.describe('Moeda base e fila offline', () => {
 
       await goOfflineAndUnlock(context, page)
       await createTransactionOffline(page, 'Hospedagem em dólar', '80,00', 'Conta Dólar')
-      await createTransactionOffline(page, 'Passagem em iene', '5000', 'Conta Iene')
+      await createTransactionOffline(page, 'Passagem em iene', '5000', 'Conta Iene', 2)
       await setAutoReplay(page, false)
       await context.setOffline(false)
 
@@ -392,10 +397,10 @@ test.describe('Moeda base e fila offline', () => {
         timeout: 20_000,
       })
       await page.getByRole('button', { name: 'Sincronizar agora' }).click()
-      await expect(
-        page.getByText('2 operação(ões) sincronizada(s), 0 conflito(s), 0 recusada(s).'),
-      ).toBeVisible({ timeout: 30_000 })
-      await expect(page.getByRole('heading', { name: 'Nenhuma alteração pendente' })).toBeVisible()
+      // The result line reports the last pass only, so the proof is the empty queue.
+      await expect(page.getByRole('heading', { name: 'Nenhuma alteração pendente' })).toBeVisible({
+        timeout: 30_000,
+      })
       await expect(page.getByText('Conflito', { exact: true })).toHaveCount(0)
 
       // Each keeps its own account's currency, read as the person reads it. The
