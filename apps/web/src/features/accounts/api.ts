@@ -27,6 +27,10 @@ export function useAccountsOverview() {
   return useQuery({
     queryKey: OVERVIEW_KEY,
     queryFn: () => api.get<AccountsOverview>('/accounts/overview'),
+    // Other screens (transactions, imports, invoice payments...) invalidate only
+    // ['accounts'], so inside the stale window this key would serve a balance
+    // those writes already moved. Reopening the page always asks again.
+    refetchOnMount: 'always',
   })
 }
 

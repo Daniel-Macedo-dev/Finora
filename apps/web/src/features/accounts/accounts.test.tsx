@@ -248,6 +248,41 @@ describe('accounts list', () => {
   })
 })
 
+describe('balances changed elsewhere', () => {
+  it('asks the server again when the page is reopened inside the stale window', async () => {
+    // Same cache, and a stale window as long as the app's own: a transaction
+    // posted on another screen only invalidates ['accounts'], so this page's
+    // cached overview would otherwise be served as fresh.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } },
+    })
+    const api = installApi([account({ id: 1, name: 'Nubank', currentBalance: 1000 })])
+    const overviewGets = () =>
+      api.calls.filter((call) => call.method === 'GET' && call.path === '/accounts/overview').length
+
+    const first = render(
+      <QueryClientProvider client={client}>
+        <AccountsPage />
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: 'Nubank' })
+    expect(card('Nubank')).toHaveTextContent(/R\$\s*1\.000,00/)
+    expect(overviewGets()).toBe(1)
+    first.unmount()
+
+    // A write on another screen moves the balance while this page is closed.
+    api.accounts[0].currentBalance = 850
+
+    render(
+      <QueryClientProvider client={client}>
+        <AccountsPage />
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(overviewGets()).toBe(2))
+    await waitFor(() => expect(card('Nubank')).toHaveTextContent(/R\$\s*850,00/))
+  })
+})
+
 describe('creating an account', () => {
   async function openCreate() {
     renderPage()
