@@ -5,6 +5,10 @@ import { isIsolatedRun, parseApiOrigin, parseWebPort } from '../../e2e/env.ts'
 
 const execSyncMock = vi.hoisted(() => vi.fn())
 
+// Real values, captured before any stub touches process.env.
+const initialContainer = process.env.FINORA_PG_CONTAINER
+const initialCi = process.env.CI
+
 vi.mock('node:child_process', () => ({
   default: { execSync: execSyncMock },
   execSync: execSyncMock,
@@ -101,9 +105,11 @@ describe('resolvePgContainer', () => {
     let originalCi: string | undefined
 
     beforeEach(() => {
+      // Unstub first: the outer beforeEach stubs both variables to '', which
+      // would otherwise be read as their "original" values.
+      vi.unstubAllEnvs()
       originalContainer = process.env.FINORA_PG_CONTAINER
       originalCi = process.env.CI
-      vi.unstubAllEnvs()
       delete process.env.FINORA_PG_CONTAINER
     })
 
@@ -145,6 +151,13 @@ describe('resolvePgContainer', () => {
       expect(resolvePgContainer()).toBe('abc123')
       expect(execSyncMock).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('process.env after the resolvePgContainer block', () => {
+  it('is back to the values it had before the file ran', () => {
+    expect(process.env.FINORA_PG_CONTAINER).toBe(initialContainer)
+    expect(process.env.CI).toBe(initialCi)
   })
 })
 
