@@ -1,6 +1,7 @@
 package com.finora.api.legacyconversion;
 
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.CardLimitService;
 import com.finora.api.creditcard.CreditCard;
@@ -132,17 +133,21 @@ public class LegacyConversionPreviewService {
                     "A data efetiva da compra histórica não pode estar no futuro."));
         }
 
-        BigDecimal total = MoneyRules.normalize(source.getAmount(), source.getCurrency());
+        // The source amount is only ever read in its own currency: a mismatched
+        // card already has its blocker, and reinterpreting the amount in the
+        // card's currency would round it and invent installments or shifts.
+        CurrencyCode sourceCurrency = source.getCurrency();
+        BigDecimal total = MoneyRules.normalize(source.getAmount(), sourceCurrency);
         List<BigDecimal> amounts = List.of();
         try {
             amounts = InstallmentAllocator.allocate(
-                    total, input.installmentCount(), card.getCurrency());
+                    total, input.installmentCount(), sourceCurrency);
         } catch (IllegalArgumentException tooSmall) {
             blockers.add(new PreviewMessage("PURCHASE_INSTALLMENTS_TOO_SMALL",
                     "O valor da transação não permite parcelas de pelo menos %s."
                             .formatted(MoneyRules.format(
-                                    BigDecimal.ONE.movePointLeft(card.getCurrency().getFractionDigits()),
-                                    card.getCurrency()))));
+                                    BigDecimal.ONE.movePointLeft(sourceCurrency.getFractionDigits()),
+                                    sourceCurrency))));
         }
 
         InvoiceCycle first = InvoiceCycleCalculator.cycleForPurchase(
