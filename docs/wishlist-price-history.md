@@ -10,7 +10,9 @@ lojas, não abre links, não faz scraping, não agenda coletas e não cria notif
 
 `wishlist_price_snapshots` guarda proprietário, item, vínculo opcional com a opção atual, chave de
 série, UUID idempotente, loja normalizada, pagamento, componentes e total nominal, parcelamento,
-data, URL e notas. Valores são BRL `NUMERIC(14,2)` e seguem `MoneyRules`.
+data, URL e notas. Valores são `NUMERIC(14,2)` e seguem `MoneyRules`. O histórico herda a moeda
+do item: os valores aparecem nela (resumo, gráfico, tabela e diálogos), e o iene (JPY) é exibido
+sem casas decimais.
 
 Uma observação é uma cópia histórica: editar a opção atual não a reescreve. A análise de compra
 continua lendo exclusivamente `purchase_options`; histórico, mínimo e alvo são informativos.

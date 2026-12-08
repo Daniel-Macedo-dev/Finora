@@ -24,7 +24,7 @@ const base: PriceHistorySummary = {
 
 describe('PriceSummary', () => {
   it('renders backend aggregates and target reached text', () => {
-    render(<PriceSummary data={base} />)
+    render(<PriceSummary data={base} currency="BRL" />)
     expect(screen.getByText('R$ 1.500,00')).toBeInTheDocument()
     expect(screen.getByText('R$ 1.450,00')).toBeInTheDocument()
     expect(screen.getByText('Preço alvo atingido')).toBeInTheDocument()
@@ -33,16 +33,16 @@ describe('PriceSummary', () => {
 
   it('describes an increase and a target not reached without relying on color', () => {
     render(<PriceSummary data={{ ...base, percentageChange: 5, targetReached: false,
-      distanceToTarget: 100 }} />)
+      distanceToTarget: 100 }} currency="BRL" />)
     expect(screen.getByText(/Preço aumentou 5%/)).toBeInTheDocument()
     expect(screen.getByText(/Preço alvo ainda não atingido/)).toBeInTheDocument()
   })
 
   it('renders unchanged and no-target states deterministically', () => {
-    const { rerender } = render(<PriceSummary data={{ ...base, percentageChange: 0 }} />)
+    const { rerender } = render(<PriceSummary data={{ ...base, percentageChange: 0 }} currency="BRL" />)
     expect(screen.getByText(/Preço sem alteração 0%/)).toBeInTheDocument()
     rerender(<PriceSummary data={{ ...base, targetReached: null, targetPrice: null,
-      distanceToTarget: null, distanceToTargetPercentage: null }} />)
+      distanceToTarget: null, distanceToTargetPercentage: null }} currency="BRL" />)
     expect(screen.queryByText(/Preço alvo/)).not.toBeInTheDocument()
   })
 })

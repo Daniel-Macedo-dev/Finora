@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { EmptyState } from '../../../components/states'
-import { formatBRL, formatDate } from '../../../lib/format'
-import type { CurrencyCode } from '../../../lib/money'
+import { formatDate } from '../../../lib/format'
+import { formatMoney, type CurrencyCode } from '../../../lib/money'
 import PendingBadge from '../../offline-sync/PendingBadge'
 import type { OutboxEntry } from '../../../offline/outbox/types'
 import type { PurchaseOption } from '../types'
@@ -15,7 +15,7 @@ interface Props {
   offline: OfflineParents
   entries: readonly OutboxEntry[]
   itemClientResourceId: string
-  /** The item's currency; declared for the amounts this section will render. */
+  /** The item's currency: every queued amount is shown in it. */
   currency: CurrencyCode
 }
 
@@ -41,6 +41,7 @@ export default function LocalPriceHistory({
   offline,
   entries,
   itemClientResourceId,
+  currency,
 }: Props) {
   const [formOpen, setFormOpen] = useState(false)
 
@@ -108,7 +109,7 @@ export default function LocalPriceHistory({
                   <td>{formatDate(observation.observedOn)}</td>
                   <td>{observation.merchant}</td>
                   <td>{observation.paymentKind}</td>
-                  <td>{formatBRL(observation.nominalCost)}</td>
+                  <td>{formatMoney(observation.nominalCost, currency)}</td>
                   <td>
                     <PendingBadge state="CREATED" />
                   </td>
@@ -124,6 +125,7 @@ export default function LocalPriceHistory({
         itemId={itemId}
         options={options}
         offline={offline}
+        currency={currency}
         open={formOpen}
         initial={null}
         onClose={() => setFormOpen(false)}
