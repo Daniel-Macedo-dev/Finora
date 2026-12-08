@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type PageResponse } from '../../lib/api'
 import type {
+  AdjustmentRequest,
+  AdjustmentResponse,
   CardPurchase,
   CreditCard,
   CreditCardRequest,
@@ -130,6 +132,29 @@ export function usePayInvoice(cardId: number, invoiceId: number) {
       api.post<PaymentResponse>(
         `/credit-cards/${cardId}/invoices/${invoiceId}/payments`,
         request,
+      ),
+    onSuccess: () => invalidateCardData(queryClient),
+  })
+}
+
+export function useCreateAdjustment(cardId: number, invoiceId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: AdjustmentRequest) =>
+      api.post<AdjustmentResponse>(
+        `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments`,
+        request,
+      ),
+    onSuccess: () => invalidateCardData(queryClient),
+  })
+}
+
+export function useReverseAdjustment(cardId: number, invoiceId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (adjustmentId: number) =>
+      api.post<AdjustmentResponse>(
+        `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments/${adjustmentId}/reverse`,
       ),
     onSuccess: () => invalidateCardData(queryClient),
   })

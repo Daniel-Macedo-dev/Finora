@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus, XCircle } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus, Trash2, XCircle } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
@@ -18,6 +18,7 @@ import {
   useCardPurchases,
   useCreatePurchase,
   useCreditCard,
+  useDeleteCreditCard,
   useUpdateCreditCard,
   useUpdatePurchase,
 } from './api'
@@ -32,6 +33,7 @@ import './credit-cards.css'
 export default function CreditCardDetailPage() {
   const params = useParams()
   const cardId = Number(params.cardId)
+  const navigate = useNavigate()
 
   const card = useCreditCard(cardId)
   const invoices = useCardInvoices(cardId)
@@ -43,9 +45,11 @@ export default function CreditCardDetailPage() {
   const [editingPurchase, setEditingPurchase] = useState<CardPurchase | null>(null)
   const [cancelling, setCancelling] = useState<CardPurchase | null>(null)
   const [archiveConfirm, setArchiveConfirm] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState(false)
 
   const updateCard = useUpdateCreditCard()
   const archiveCard = useArchiveCreditCard()
+  const deleteCard = useDeleteCreditCard()
   const createPurchase = useCreatePurchase(cardId)
   const updatePurchase = useUpdatePurchase(cardId)
   const cancelPurchase = useCancelPurchase(cardId)
@@ -101,6 +105,14 @@ export default function CreditCardDetailPage() {
     )
   }
 
+  function handleDelete() {
+    // On refusal (e.g. the card is in use) the dialog stays open and shows the
+    // server's reason; only a successful delete leaves this page.
+    deleteCard.mutate(cardId, {
+      onSuccess: () => navigate('/credit-cards'),
+    })
+  }
+
   const invoiceList = invoices.data ?? []
   const purchaseData = purchases.data
 
@@ -132,6 +144,17 @@ export default function CreditCardDetailPage() {
                 <Archive size={16} aria-hidden="true" />
               )}
               {data.archived ? 'Desarquivar' : 'Arquivar'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary cc-btn-danger-outline"
+              onClick={() => {
+                deleteCard.reset()
+                setDeleteConfirm(true)
+              }}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              Excluir cartão
             </button>
             {!data.archived && (
               <button type="button" className="btn btn-primary" onClick={openNewPurchase}>
@@ -393,6 +416,24 @@ export default function CreditCardDetailPage() {
         onCancel={() => {
           setCancelling(null)
           cancelPurchase.reset()
+        }}
+      />
+
+      <ConfirmDialog
+        open={deleteConfirm}
+        title="Excluir cartão"
+        message={
+          deleteCard.error
+            ? errorMessage(deleteCard.error)
+            : `Excluir o cartão "${data.name}"? A exclusão é definitiva. Cartões com compras ou faturas não podem ser excluídos; arquive-os para manter o histórico.`
+        }
+        confirmLabel="Excluir"
+        danger
+        busy={deleteCard.isPending}
+        onConfirm={handleDelete}
+        onCancel={() => {
+          setDeleteConfirm(false)
+          deleteCard.reset()
         }}
       />
 

@@ -131,6 +131,11 @@
   flex-wrap: wrap;
 }
 
+/* Destructive but not the page's primary action: outlined, red text. */
+.btn.cc-btn-danger-outline {
+  color: var(--negative);
+}
+
 .cc-section {
   display: flex;
   flex-direction: column;
