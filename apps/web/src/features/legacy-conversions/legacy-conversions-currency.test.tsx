@@ -111,7 +111,6 @@ function previewFor(
       transactionId: source.transactionId,
       description: source.description,
       amount: source.amount,
-      currency: source.currency,
       date: source.date,
       category: source.category,
       accountName: null,
@@ -360,6 +359,32 @@ describe('LegacyConversionWizard currencies', () => {
     expect(brlOption).toBeDisabled()
     expect(brlOption).toHaveTextContent('cartão em BRL; a compra é em USD')
     expect(screen.getByRole('option', { name: /Cartão Global/ })).toBeEnabled()
+  })
+
+  it('explains the currency restriction on step 2 when some card is in another currency', async () => {
+    mockApi({
+      inventory: inventory([USD_ITEM], USD_ONLY_TOTALS),
+      cards: [BRL_CARD, USD_CARD],
+      preview: previewFor(USD_ITEM, USD_CARD),
+    })
+    await openWizard(USD_ITEM)
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+
+    await screen.findByRole('option', { name: /Cartão Nacional/ })
+    expect(screen.getByText(/A compra original é em USD/)).toBeVisible()
+  })
+
+  it('hides the currency restriction note on step 2 when every card matches the source currency', async () => {
+    mockApi({
+      inventory: inventory([USD_ITEM], USD_ONLY_TOTALS),
+      cards: [USD_CARD],
+      preview: previewFor(USD_ITEM, USD_CARD),
+    })
+    await openWizard(USD_ITEM)
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+
+    await screen.findByRole('option', { name: /Cartão Global/ })
+    expect(screen.queryByText(/A compra original é em USD/)).not.toBeInTheDocument()
   })
 
   it('renders installments, total, limit and monthly shift in the source currency', async () => {
