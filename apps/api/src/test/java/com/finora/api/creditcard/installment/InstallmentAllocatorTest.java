@@ -149,7 +149,7 @@ class InstallmentAllocatorTest {
                         .as("%s in %d parts", total, count)
                         .isEqualByComparingTo(value);
                 assertThat(parts.getLast().subtract(parts.getFirst()))
-                        .isLessThanOrEqualTo(BigDecimal.ONE);
+                        .isBetween(BigDecimal.ZERO, BigDecimal.ONE);
             }
         }
     }
