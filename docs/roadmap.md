@@ -143,9 +143,8 @@ teste de disponibilidade enviava uma `referenceDate` que o endpoint ignora — o
 cenários estavam presos a meses fixos de 2026 contra o relógio real e teriam
 passado pelo motivo errado antes de falhar por data.
 
-Ainda em aberto nesta etapa: proteção da troca de moeda base entre dispositivos
-no replay do servidor, guarda local da moeda base nas configurações, interface
-completa de moeda (seletores, formulários, tela de moeda base) — o QA visual
+Ainda em aberto nesta etapa: interface completa de moeda (seletores,
+formulários, tela de moeda base) — o QA visual
 mostrou o efeito concreto disso: na página de um item em USD os preços fora do
 painel de análise ainda saem com `R$` — e o E2E e o QA visual de fechamento da
 etapa multi-moeda inteira. A importação CSV/OFX com `CURDEF` e a moeda nas
@@ -284,9 +283,15 @@ formulários e a tela de moeda base — junto com a remoção dos fallbacks em B
 fixo que restam em cartões, metas, lista de desejos, conversões legadas e
 comparação de conflito (60 ocorrências em 16 arquivos de produção, contadas em
 [multi-currency-fallbacks.md](multi-currency-fallbacks.md)). Continuam em aberto
-a proteção da troca de moeda base entre dispositivos no replay do servidor, a
-guarda local da moeda base nas configurações, e o E2E e o QA visual de fechamento
-da etapa multi-moeda inteira.
+o E2E e o QA visual de fechamento da etapa multi-moeda inteira.
+
+**Proteção da troca de moeda base: entregue.** A troca trava a linha de
+configurações do dono e todo caminho de escrita que lê a base como fallback a lê
+sob trava compartilhada; o replay offline recusa, com `BASE_CURRENCY_CHANGED`,
+uma mutação dependente da base enfileirada sob outra base; o aparelho carimba a
+base que viu em cada mutação; e as configurações têm a guarda local da troca.
+Ver [multi-currency-core.md](multi-currency-core.md) e
+[offline-sync.md](offline-sync.md). Sem migração nova.
 
 ## Próxima grande etapa
 
