@@ -4,6 +4,7 @@
  * nothing here recomputes installments, limits or budget effects.
  */
 
+import type { CurrencyCode, CurrencyTotals } from '../../lib/money'
 import type { InvoiceStatus } from '../credit-cards/types'
 
 /** Presentation state of one legacy-credit row in the conversion inventory. */
@@ -31,6 +32,8 @@ export interface ConversionInventoryItem {
   transactionId: number
   description: string
   amount: number
+  /** The source transaction's own currency: `amount` is denominated in it. */
+  currency: CurrencyCode
   date: string
   category: CategorySummary
   accountName: string | null
@@ -46,7 +49,17 @@ export interface ConversionInventorySummary {
   eligibleCount: number
   convertedCount: number
   reversedCount: number
+  /**
+   * Plain sum of the pending amounts, kept by the API only for old clients: it
+   * adds numbers of different currencies together. Never display it.
+   */
   pendingAmount: number
+  /**
+   * The figure to display: the same pending set grouped by currency. Optional
+   * because a cached or older payload may not carry it; the page then shows no
+   * pending figure rather than guess a currency.
+   */
+  pendingTotals?: CurrencyTotals
 }
 
 export interface ConversionInventoryResponse {
@@ -74,6 +87,8 @@ export interface Conversion {
   sourceTransactionId: number
   sourceDescription: string
   amount: number
+  /** The source transaction's currency, which a conversion guarantees is the card's too. */
+  currency: CurrencyCode
   originalTransactionDate: string
   cardPurchaseId: number
   cardId: number
@@ -96,6 +111,8 @@ export interface PreviewSource {
   transactionId: number
   description: string
   amount: number
+  /** The source transaction's currency. */
+  currency: CurrencyCode
   date: string
   category: CategorySummary
   accountName: string | null
@@ -108,6 +125,8 @@ export interface PreviewCard {
   closingDay: number
   dueDay: number
   archived: boolean
+  /** The card's own immutable currency; may differ from the source's. */
+  currency: CurrencyCode
 }
 
 /** One projected installment with the invoice cycle it lands on. */
@@ -123,11 +142,18 @@ export interface PreviewInstallment {
   invoiceAmountPaid: number | null
 }
 
+/** The card's limit figures, all denominated in `currency` (the card's). */
 export interface PreviewLimit {
   creditLimit: number
   availableBefore: number
-  availableAfter: number
+  /**
+   * Null (with `sufficient` false) when the source and the card differ in
+   * currency: without exchange rates the source amount is never subtracted from
+   * the limit.
+   */
+  availableAfter: number | null
   sufficient: boolean
+  currency: CurrencyCode
 }
 
 /** Expense recognition moving between months (negative leaves, positive enters). */
@@ -152,6 +178,11 @@ export interface CashFlowExplanation {
 export interface ConversionPreview {
   source: PreviewSource
   card: PreviewCard
+  /**
+   * The SOURCE currency: it denominates `totalAmount`, the installments and the
+   * monthly expense shift. The limit figures are in `limit.currency`.
+   */
+  currency: CurrencyCode
   totalAmount: number
   installmentCount: number
   firstInvoiceMonth: string

@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ArrowRightLeft, CheckCircle2, CircleDollarSign, Layers, Undo2 } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
+import CurrencyStat from '../../components/CurrencyStat'
 import Money from '../../components/Money'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
-import { formatBRL, formatDate } from '../../lib/format'
+import { formatDate } from '../../lib/format'
 import { useCategories } from '../shared/api'
 import { useConversionInventory } from './api'
 import LegacyConversionWizard from './LegacyConversionWizard'
@@ -138,13 +139,20 @@ export default function LegacyConversionsPage() {
               </span>
               <span className="stat-value">{data.summary.reversedCount}</span>
             </div>
-            <div className="card stat-card">
-              <span className="stat-label">
-                <CircleDollarSign size={16} aria-hidden="true" />
-                Valor histórico pendente
-              </span>
-              <span className="stat-value">{formatBRL(data.summary.pendingAmount)}</span>
-            </div>
+            {/* `pendingAmount` adds numbers of different currencies, so only the
+                grouped totals are shown. A payload without them (old or cached)
+                gets no figure at all rather than a guessed currency. */}
+            {data.summary.pendingTotals && (
+              <div className="card stat-card">
+                <span className="stat-label">
+                  <CircleDollarSign size={16} aria-hidden="true" />
+                  Valor histórico pendente
+                </span>
+                <span className="stat-value">
+                  <CurrencyStat totals={data.summary.pendingTotals} />
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="lc-filters">
@@ -328,7 +336,7 @@ export default function LegacyConversionsPage() {
                           <span className="badge badge-neutral">{item.category.name}</span>
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <Money value={-item.amount} signed />
+                          <Money value={-item.amount} currency={item.currency} signed />
                         </td>
                         <td>
                           <span

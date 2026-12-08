@@ -17,6 +17,7 @@ const ELIGIBLE_ITEM: ConversionInventoryItem = {
   transactionId: 101,
   description: 'Compra antiga no crédito',
   amount: 100,
+  currency: 'BRL',
   date: '2025-11-20',
   category: { id: 1, name: 'Compras' },
   accountName: null,
@@ -40,7 +41,22 @@ const CONVERTED_ITEM: ConversionInventoryItem = {
 }
 
 const INVENTORY = {
-  summary: { eligibleCount: 2, convertedCount: 1, reversedCount: 1, pendingAmount: 420 },
+  summary: {
+    eligibleCount: 2,
+    convertedCount: 1,
+    reversedCount: 1,
+    pendingAmount: 420,
+    pendingTotals: {
+      baseCurrency: 'BRL',
+      byCurrency: [{ amount: 420, currency: 'BRL' }],
+      homogeneous: true,
+      homogeneousCurrency: 'BRL',
+      nativeTotal: 420,
+      baseComplete: true,
+      baseTotal: 420,
+      unconvertedCurrencies: [],
+    },
+  },
   page: { content: [ELIGIBLE_ITEM, CONVERTED_ITEM], page: 0, size: 20, totalElements: 22, totalPages: 2 },
 }
 
@@ -49,7 +65,14 @@ const CARDS = [
     id: 20,
     name: 'Cartão Roxo',
     archived: false,
-    limit: { creditLimit: 10000, usedLimit: 0, availableLimit: 10000, utilizationPercent: 0 },
+    currency: 'BRL',
+    limit: {
+      currency: 'BRL',
+      creditLimit: 10000,
+      usedLimit: 0,
+      availableLimit: 10000,
+      utilizationPercent: 0,
+    },
   },
 ]
 
@@ -58,12 +81,14 @@ const PREVIEW = {
     transactionId: 101,
     description: 'Compra antiga no crédito',
     amount: 100,
+    currency: 'BRL',
     date: '2025-11-20',
     category: { id: 1, name: 'Compras' },
     accountName: null,
     affectsAccountBalance: false,
   },
-  card: { cardId: 20, name: 'Cartão Roxo', closingDay: 10, dueDay: 17, archived: false },
+  card: { cardId: 20, name: 'Cartão Roxo', closingDay: 10, dueDay: 17, archived: false, currency: 'BRL' },
+  currency: 'BRL',
   totalAmount: 100,
   installmentCount: 3,
   firstInvoiceMonth: '2025-12',
@@ -72,7 +97,7 @@ const PREVIEW = {
     { sequenceNumber: 2, totalInstallments: 3, amount: 33.33, invoiceMonth: '2026-01', closingDate: '2026-01-10', dueDate: '2026-01-17', invoiceExists: false, invoiceStatus: null, invoiceAmountPaid: null },
     { sequenceNumber: 3, totalInstallments: 3, amount: 33.34, invoiceMonth: '2026-02', closingDate: '2026-02-10', dueDate: '2026-02-17', invoiceExists: false, invoiceStatus: null, invoiceAmountPaid: null },
   ],
-  limit: { creditLimit: 10000, availableBefore: 10000, availableAfter: 9900, sufficient: true },
+  limit: { creditLimit: 10000, availableBefore: 10000, availableAfter: 9900, sufficient: true, currency: 'BRL' },
   monthlyExpenseShift: [
     { month: '2025-11', delta: -100 },
     { month: '2025-12', delta: 33.33 },
@@ -94,6 +119,7 @@ const CONVERSION = {
   sourceTransactionId: 102,
   sourceDescription: 'Notebook antigo',
   amount: 300,
+  currency: 'BRL',
   originalTransactionDate: '2025-11-20',
   cardPurchaseId: 55,
   cardId: 20,
