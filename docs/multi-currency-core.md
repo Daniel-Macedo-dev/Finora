@@ -55,6 +55,41 @@ owner-scoped: o dado de outro usuário nunca bloqueia nem vaza.
 Reenviar a moeda atual é no-op, não bloqueio. Omitir o campo preserva a moeda
 atual — um cliente instalado antes do multi-moeda não reverte ninguém para BRL.
 
+### Protocolo de trava e regra de replay
+
+A verificação sozinha não basta: um orçamento criado no mesmo instante da troca
+poderia ser gravado em BRL depois da base já ser USD. O protocolo fecha essa
+janela travando a linha de `app_settings` do dono:
+
+- `SettingsService.update` toma a linha com `PESSIMISTIC_WRITE` (`FOR UPDATE`)
+  **antes** de sondar o razão e de trocar a base
+  (`SettingsService.java:71-76`, `SettingsRepository.java:20`);
+- todo caminho de escrita que lê a base como fallback (orçamento, lançamento
+  sem conta, conta, compromisso, cartão, meta, item da lista) a lê por
+  `SettingsService.baseCurrencyForWrite`, que toma `PESSIMISTIC_READ`
+  (`FOR SHARE`) na mesma linha, na transação do chamador
+  (`SettingsService.java:65`, `SettingsRepository.java:30`;
+  `BudgetService.java:165,180`, `TransactionService.java:266`,
+  `GoalService.java:135`, `WishlistService.java:97`, `AccountService.java:158`,
+  `CommitmentService.java:420`, `CreditCardService.java:179`);
+- a ordem é sempre a linha de configurações primeiro. Dois escritores
+  compartilham a trava sem se bloquear; a troca espera os escritores em voo e,
+  ao entrar, já enxerga a linha deles e recusa; um escritor que chega durante a
+  troca espera e lê a base nova. Nunca resulta "base nova com linha gravada na
+  base antiga";
+- quem lê (`GET /api/settings`, painel, previsão, insights, contas e
+  compromissos em listagem) continua em `forUser`, sem trava, e nunca espera. O
+  método de escrita não pode ser `readOnly`: o PostgreSQL recusa `FOR SHARE`
+  em transação somente leitura.
+
+O replay offline aplica o mesmo protocolo. Uma mutação dependente da base
+(orçamento, lançamento sem conta e sem moeda, meta e item sem moeda) carrega a
+base que o aparelho viu (`baseCurrency` no envelope; ausente é lido como BRL) e,
+antes de gravar, o executor a compara com `baseCurrencyForWrite` sob a trava
+compartilhada. Se diferem, a resposta é `CONFLICT` `BASE_CURRENCY_CHANGED` sem
+gravar nem criar recibo (`MutationExecutor.java:71-73,139-150`). Detalhes do
+envelope e da fila em [offline-sync.md](offline-sync.md#moeda-base-e-mutações-dependentes-dela).
+
 ## V15 e imutabilidade
 
 `V15__multi_currency_core.sql` **já está publicada e não pode ser editada.**
