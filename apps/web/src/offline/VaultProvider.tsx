@@ -32,6 +32,7 @@ import {
   archive,
   countByStatus,
   hasUnsyncedWork,
+  observedBaseCurrency,
   pruneMappings,
   queueMutation,
   type QueueRequest,
@@ -503,19 +504,28 @@ export function VaultProvider({
 
   const reviseAndRetry = useCallback(
     (clientMutationId: string, revised: Record<string, unknown>) =>
-      mutateEntry(clientMutationId, (entry) => ({
-        ...entry,
-        clientMutationId: newId(),
-        payload: revised,
-        baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,
-        status: 'PENDING',
-        attemptCount: 0,
-        nextAttemptAt: null,
-        lastError: null,
-        conflict: null,
-        updatedAt: new Date().toISOString(),
-      })),
-    [mutateEntry],
+      mutateEntry(clientMutationId, (entry) => {
+        // The revision is made against what the user sees now, so the base is
+        // re-observed: a stale one would conflict again. Nothing cached means
+        // no base at all (never a BRL fallback, never the stale value).
+        const baseCurrency = observedBaseCurrency(queryClient.getQueryData(['settings']))
+        const { baseCurrency: _stale, ...rest } = entry
+        void _stale
+        return {
+          ...rest,
+          ...(baseCurrency ? { baseCurrency } : {}),
+          clientMutationId: newId(),
+          payload: revised,
+          baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,
+          status: 'PENDING',
+          attemptCount: 0,
+          nextAttemptAt: null,
+          lastError: null,
+          conflict: null,
+          updatedAt: new Date().toISOString(),
+        }
+      }),
+    [mutateEntry, queryClient],
   )
 
   const setAutoSync = useCallback(
