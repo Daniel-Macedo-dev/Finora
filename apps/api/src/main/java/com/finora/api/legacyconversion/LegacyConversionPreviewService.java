@@ -1,6 +1,7 @@
 package com.finora.api.legacyconversion;
 
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.CardLimitService;
 import com.finora.api.creditcard.CreditCard;
@@ -42,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Deterministic conversion preview. All financial mathematics is delegated to
  * the existing single authorities — {@link InstallmentAllocator} for the
- * cent-exact split, {@link InvoiceCycleCalculator} for cycle dates,
+ * currency-unit-exact split, {@link InvoiceCycleCalculator} for cycle dates,
  * {@link CardLimitService} for the limit formula and
  * {@link InvoiceService#deriveStatus} for invoice status — so the preview can
  * never drift from what the conversion engine will actually persist.
@@ -132,13 +133,21 @@ public class LegacyConversionPreviewService {
                     "A data efetiva da compra histórica não pode estar no futuro."));
         }
 
-        BigDecimal total = MoneyRules.normalize(source.getAmount());
+        // The source amount is only ever read in its own currency: a mismatched
+        // card already has its blocker, and reinterpreting the amount in the
+        // card's currency would round it and invent installments or shifts.
+        CurrencyCode sourceCurrency = source.getCurrency();
+        BigDecimal total = MoneyRules.normalize(source.getAmount(), sourceCurrency);
         List<BigDecimal> amounts = List.of();
         try {
-            amounts = InstallmentAllocator.allocate(total, input.installmentCount());
+            amounts = InstallmentAllocator.allocate(
+                    total, input.installmentCount(), sourceCurrency);
         } catch (IllegalArgumentException tooSmall) {
             blockers.add(new PreviewMessage("PURCHASE_INSTALLMENTS_TOO_SMALL",
-                    "O valor da transação não permite parcelas de pelo menos R$ 0,01."));
+                    "O valor da transação não permite parcelas de pelo menos %s."
+                            .formatted(MoneyRules.format(
+                                    BigDecimal.ONE.movePointLeft(sourceCurrency.getFractionDigits()),
+                                    sourceCurrency))));
         }
 
         InvoiceCycle first = InvoiceCycleCalculator.cycleForPurchase(

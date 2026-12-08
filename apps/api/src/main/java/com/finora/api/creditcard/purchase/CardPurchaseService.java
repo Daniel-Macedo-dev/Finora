@@ -5,6 +5,7 @@ import com.finora.api.category.CategoryRepository;
 import com.finora.api.category.CategoryType;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.common.web.PageResponse;
 import com.finora.api.creditcard.CardLimitService;
@@ -184,8 +185,13 @@ public class CardPurchaseService {
         purchase.setNotes(trimmedOrNull(request.notes()));
         purchase.setCategory(resolveExpenseCategory(userId, request.categoryId()));
 
-        boolean financialChange = purchase.getTotalAmount().compareTo(
-                        MoneyRules.normalize(request.totalAmount())) != 0
+        // The amount is read in the card's own currency, exactly as on creation:
+        // refuse what the currency cannot express instead of rounding it away.
+        CurrencyCode currency = purchase.getCard().getCurrency();
+        MoneyRules.validateScale(request.totalAmount(), currency);
+        BigDecimal newTotal = MoneyRules.normalize(request.totalAmount(), currency);
+
+        boolean financialChange = purchase.getTotalAmount().compareTo(newTotal) != 0
                 || !purchase.getPurchaseDate().equals(request.purchaseDate())
                 || purchase.getInstallmentCount() != request.installmentCount();
         if (financialChange) {
@@ -210,7 +216,7 @@ public class CardPurchaseService {
             installments.deleteAll(old);
             installments.flush();
             purchase.setPurchaseDate(request.purchaseDate());
-            purchase.setTotalAmount(MoneyRules.normalize(request.totalAmount()));
+            purchase.setTotalAmount(newTotal);
             purchase.setInstallmentCount(request.installmentCount());
             requireAvailableLimit(card, purchase.getTotalAmount());
             generateInstallments(purchase);
@@ -295,17 +301,20 @@ public class CardPurchaseService {
     /**
      * Creates the purchase's installments, one per consecutive invoice month
      * starting at the invoice whose closing date covers the purchase date.
-     * Amounts come from the deterministic cent-exact allocator.
+     * Amounts come from the deterministic allocator, split in the card
+     * currency's own smallest unit.
      */
     private void generateInstallments(CardPurchase purchase) {
         CreditCard card = purchase.getCard();
         List<BigDecimal> amounts;
         try {
             amounts = InstallmentAllocator.allocate(
-                    purchase.getTotalAmount(), purchase.getInstallmentCount());
+                    purchase.getTotalAmount(), purchase.getInstallmentCount(), card.getCurrency());
         } catch (IllegalArgumentException ex) {
             throw new BusinessRuleException("PURCHASE_INSTALLMENTS_TOO_SMALL",
-                    "O valor da compra não permite parcelas de pelo menos R$ 0,01.");
+                    "O valor da compra não permite parcelas de pelo menos %s."
+                            .formatted(MoneyRules.format(
+                                    smallestUnit(card.getCurrency()), card.getCurrency())));
         }
         InvoiceCycle first = InvoiceCycleCalculator.cycleForPurchase(
                 card.getClosingDay(), card.getDueDay(), purchase.getPurchaseDate());
@@ -321,6 +330,11 @@ public class CardPurchaseService {
                     i + 1, amounts.size(), amounts.get(i)));
         }
         installments.saveAll(schedule);
+    }
+
+    /** The smallest amount the currency can express: 0.01 for two decimals, 1 for JPY. */
+    private static BigDecimal smallestUnit(CurrencyCode currency) {
+        return BigDecimal.ONE.movePointLeft(currency.getFractionDigits());
     }
 
     private void requireAvailableLimit(CreditCard card, BigDecimal amount) {
@@ -367,7 +381,7 @@ public class CardPurchaseService {
                         i.getId(),
                         i.getSequenceNumber(),
                         i.getTotalInstallments(),
-                        MoneyRules.normalize(i.getAmount()),
+                        MoneyRules.normalize(i.getAmount(), purchase.getCard().getCurrency()),
                         i.getInvoice().getId(),
                         i.getInvoice().getReferenceMonth(),
                         i.getInvoice().getDueDate(),
@@ -380,7 +394,7 @@ public class CardPurchaseService {
                 purchase.getMerchant(),
                 new PurchaseCategory(purchase.getCategory().getId(), purchase.getCategory().getName()),
                 purchase.getPurchaseDate(),
-                MoneyRules.normalize(purchase.getTotalAmount()),
+                MoneyRules.normalize(purchase.getTotalAmount(), purchase.getCard().getCurrency()),
                 purchase.getInstallmentCount(),
                 purchase.getStatus(),
                 purchase.getWishlistItemId(),
