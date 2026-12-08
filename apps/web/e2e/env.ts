@@ -11,7 +11,7 @@
  * Playwright config that such a run must never reuse a server it did not start.
  */
 export function parseApiOrigin(value: string | undefined): string {
-  return (value?.trim() || 'http://localhost:8080').replace(/\/+$/, '')
+  return (value?.trim() ?? '').replace(/\/+$/, '') || 'http://localhost:8080'
 }
 
 export function parseWebPort(value: string | undefined): number {
