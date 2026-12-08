@@ -167,11 +167,13 @@ export default function LegacyConversionWizard({
               required
             />
           </FormField>
-          <p className="lc-note">
-            A compra original é em {source.currency}: só cartões em {source.currency} podem
-            recebê-la. Cartões em outra moeda aparecem desativados, porque o Finora não converte
-            valores entre moedas.
-          </p>
+          {(cards.data ?? []).some((card) => card.currency !== source.currency) && (
+            <p className="lc-note">
+              A compra original é em {source.currency}: só cartões em {source.currency} podem
+              recebê-la. Cartões em outra moeda aparecem desativados, porque o Finora não converte
+              valores entre moedas.
+            </p>
+          )}
           <FormField
             label="Data efetiva da compra"
             hint="Normalmente a data original; define em qual fatura a compra entra."
