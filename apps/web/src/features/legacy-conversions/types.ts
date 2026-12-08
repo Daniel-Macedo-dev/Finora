@@ -111,8 +111,6 @@ export interface PreviewSource {
   transactionId: number
   description: string
   amount: number
-  /** The source transaction's currency. */
-  currency: CurrencyCode
   date: string
   category: CategorySummary
   accountName: string | null
