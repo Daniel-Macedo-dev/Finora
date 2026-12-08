@@ -3,7 +3,8 @@ import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
-import { formatBRL, formatDate, formatMonth } from '../../lib/format'
+import { formatDate, formatMonth } from '../../lib/format'
+import { formatMoney } from '../../lib/money'
 import { INVOICE_STATUS_LABELS } from '../credit-cards/types'
 import { useCreditCards } from '../credit-cards/api'
 import CardSelect from '../credit-cards/CardSelect'
@@ -125,7 +126,7 @@ export default function LegacyConversionWizard({
             <div>
               <dt>Valor histórico</dt>
               <dd>
-                <Money value={-source.amount} signed />
+                <Money value={-source.amount} currency={source.currency} signed />
               </dd>
             </div>
             <div>
@@ -158,8 +159,19 @@ export default function LegacyConversionWizard({
           }}
         >
           <FormField label="Cartão que receberá a compra">
-            <CardSelect cards={cards.data ?? []} value={cardId} onChange={setCardId} required />
+            <CardSelect
+              cards={cards.data ?? []}
+              value={cardId}
+              onChange={setCardId}
+              requiredCurrency={source.currency}
+              required
+            />
           </FormField>
+          <p className="lc-note">
+            A compra original é em {source.currency}: só cartões em {source.currency} podem
+            recebê-la. Cartões em outra moeda aparecem desativados, porque o Finora não converte
+            valores entre moedas.
+          </p>
           <FormField
             label="Data efetiva da compra"
             hint="Normalmente a data original; define em qual fatura a compra entra."
@@ -227,7 +239,7 @@ export default function LegacyConversionWizard({
                           {installment.sequenceNumber}/{installment.totalInstallments}
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <Money value={installment.amount} />
+                          <Money value={installment.amount} currency={result.currency} />
                         </td>
                         <td>{formatMonth(installment.invoiceMonth)}</td>
                         <td className="lc-col-optional">{formatDate(installment.closingDate)}</td>
@@ -257,11 +269,22 @@ export default function LegacyConversionWizard({
               <div className="lc-impact-grid">
                 <div className="card stat-card">
                   <span className="stat-label">Limite disponível antes</span>
-                  <span className="stat-value">{formatBRL(result.limit.availableBefore)}</span>
+                  <span className="stat-value">
+                    {formatMoney(result.limit.availableBefore, result.limit.currency)}
+                  </span>
                 </div>
                 <div className="card stat-card">
                   <span className="stat-label">Limite disponível depois</span>
-                  <span className="stat-value">{formatBRL(result.limit.availableAfter)}</span>
+                  {typeof result.limit.availableAfter !== 'number' ? (
+                    <span className="lc-stat-reason">
+                      Não calculado: o cartão é em {result.limit.currency} e a compra é em{' '}
+                      {result.currency}. Sem cotação, o Finora não desconta a compra do limite.
+                    </span>
+                  ) : (
+                    <span className="stat-value">
+                      {formatMoney(result.limit.availableAfter, result.limit.currency)}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -281,7 +304,7 @@ export default function LegacyConversionWizard({
                       <tr key={shift.month}>
                         <td>{formatMonth(shift.month)}</td>
                         <td style={{ textAlign: 'right' }}>
-                          <Money value={shift.delta} signed />
+                          <Money value={shift.delta} currency={result.currency} signed />
                         </td>
                       </tr>
                     ))}
@@ -312,7 +335,7 @@ export default function LegacyConversionWizard({
             </div>
             <div>
               <dt>Valor total</dt>
-              <dd>{formatBRL(result.totalAmount)}</dd>
+              <dd>{formatMoney(result.totalAmount, result.currency)}</dd>
             </div>
             <div>
               <dt>Cartão</dt>

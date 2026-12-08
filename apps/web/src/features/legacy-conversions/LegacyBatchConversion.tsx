@@ -185,7 +185,12 @@ export default function LegacyBatchConversion({
                 <div className="lc-batch-item-head">
                   <strong>{item.source.description}</strong>
                   <span>
-                    {formatDate(item.source.date)} · <Money value={-item.source.amount} signed />
+                    {formatDate(item.source.date)} ·{' '}
+                    <Money
+                      value={-item.source.amount}
+                      currency={item.source.currency}
+                      signed
+                    />
                   </span>
                 </div>
                 <div className="lc-batch-item-controls">
@@ -193,6 +198,7 @@ export default function LegacyBatchConversion({
                     <CardSelect
                       cards={cards.data ?? []}
                       value={item.cardId}
+                      requiredCurrency={item.source.currency}
                       onChange={(cardId) => updateItem(item.source.transactionId, { cardId })}
                     />
                   </FormField>

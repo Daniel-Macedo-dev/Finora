@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
+import Money from '../../components/Money'
 import { ErrorState, errorMessage, LoadingCards } from '../../components/states'
-import { formatBRL, formatDate, formatMonth } from '../../lib/format'
+import { formatDate, formatMonth } from '../../lib/format'
 import { useConversion, useReverseConversion } from './api'
 import { CONVERSION_STATUS_LABELS } from './types'
 
@@ -82,7 +83,9 @@ export default function LegacyConversionDetail({
             </div>
             <div>
               <dt>Valor</dt>
-              <dd>{formatBRL(data.amount)}</dd>
+              <dd>
+                <Money value={data.amount} currency={data.currency} />
+              </dd>
             </div>
             <div>
               <dt>Cartão</dt>
