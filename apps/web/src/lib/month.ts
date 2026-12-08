@@ -11,8 +11,12 @@ export function addMonths(month: string, delta: number): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
-export function todayIso(): string {
-  const now = new Date()
+/**
+ * The user's local calendar day as yyyy-MM-dd. Never derive "today" from
+ * `toISOString()`: that is the UTC day, which is already tomorrow late in the
+ * evening west of Greenwich and makes the server refuse the date as future.
+ */
+export function todayIso(now: Date = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
     now.getDate(),
   ).padStart(2, '0')}`

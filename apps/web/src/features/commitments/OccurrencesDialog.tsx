@@ -7,6 +7,7 @@ import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { ErrorState, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
+import { todayIso } from '../../lib/month'
 import {
   useOccurrenceAction,
   useOccurrencePreview,
@@ -35,7 +36,7 @@ interface OccurrencesDialogProps {
 function isoDaysFromToday(days: number): string {
   const date = new Date()
   date.setDate(date.getDate() + days)
-  return date.toISOString().slice(0, 10)
+  return todayIso(date)
 }
 
 /**

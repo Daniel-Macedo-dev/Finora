@@ -7,6 +7,7 @@ import Dialog from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
+import { todayIso } from '../../lib/month'
 import CommitmentForm from './CommitmentForm'
 import OccurrencesDialog from './OccurrencesDialog'
 import LegacyCardMappingDialog from './LegacyCardMappingDialog'
@@ -66,7 +67,7 @@ export default function CommitmentsPage() {
   }
 
   function statusOf(commitment: Commitment): { label: string; className: string } | null {
-    const today = new Date().toISOString().slice(0, 10)
+    const today = todayIso()
     if (commitment.endDate && commitment.endDate < today) {
       return { label: 'Encerrado', className: 'badge-neutral' }
     }

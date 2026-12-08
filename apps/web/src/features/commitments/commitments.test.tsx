@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import CommitmentForm from './CommitmentForm'
-import { OCCURRENCE_STATUS_LABELS } from './types'
+import CommitmentsPage from './CommitmentsPage'
+import OccurrencesDialog from './OccurrencesDialog'
+import { OCCURRENCE_STATUS_LABELS, type Commitment } from './types'
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -194,6 +197,113 @@ describe('occurrence action invalidation', () => {
     ]) {
       expect(invalidated).toContain(key)
     }
+  })
+})
+
+describe('local "today" at 22:30 in UTC-3', () => {
+  // 22:30 on 2026-03-14 in São Paulo; the UTC date is already 2026-03-15.
+  const originalTz = process.env.TZ
+  beforeAll(() => {
+    process.env.TZ = 'America/Sao_Paulo'
+  })
+  afterAll(() => {
+    if (originalTz === undefined) delete process.env.TZ
+    else process.env.TZ = originalTz
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function atLateEvening() {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-03-15T01:30:00Z'))
+  }
+
+  function renderWithRouter(ui: React.ReactElement) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  const COMMITMENT: Commitment = {
+    id: 5,
+    description: 'Academia',
+    amount: 100,
+    currency: 'BRL',
+    category: { id: 1, name: 'Assinaturas', type: 'EXPENSE' },
+    cadence: 'MONTHLY',
+    dueDay: 5,
+    startDate: '2026-01-05',
+    endDate: '2026-03-14',
+    active: true,
+    paymentMethod: null,
+    nextDueDate: null,
+    executionMode: 'MANUAL',
+    targetKind: 'PROJECTION_ONLY',
+    accountId: null,
+    accountName: null,
+    creditCardId: null,
+    creditCardName: null,
+    installmentCount: 1,
+    legacyProjectionOnly: false,
+    failedOccurrences: 0,
+  }
+
+  it('does not mark a commitment ending today (local day) as already ended', async () => {
+    atLateEvening()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/commitments/upcoming')) {
+          return jsonResponse({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+        }
+        if (url.includes('/commitments')) return jsonResponse([COMMITMENT])
+        return jsonResponse([])
+      }),
+    )
+    renderWithRouter(<CommitmentsPage />)
+    const row = (await screen.findByText('Academia')).closest('li') as HTMLElement
+    expect(within(row).queryByText('Encerrado')).not.toBeInTheDocument()
+  })
+
+  it('marks a commitment that ended yesterday (local day) as ended', async () => {
+    atLateEvening()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/commitments/upcoming')) {
+          return jsonResponse({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+        }
+        if (url.includes('/commitments')) return jsonResponse([{ ...COMMITMENT, endDate: '2026-03-13' }])
+        return jsonResponse([])
+      }),
+    )
+    renderWithRouter(<CommitmentsPage />)
+    const row = (await screen.findByText('Academia')).closest('li') as HTMLElement
+    expect(within(row).getByText('Encerrado')).toBeInTheDocument()
+  })
+
+  it('asks for the occurrence window around the local day', async () => {
+    atLateEvening()
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        urls.push(String(input))
+        return jsonResponse({ from: '', to: '', occurrences: [] })
+      }),
+    )
+    renderWithRouter(<OccurrencesDialog commitment={COMMITMENT} onClose={() => undefined} />)
+    await waitFor(() => expect(urls.some((url) => url.includes('/occurrences?'))).toBe(true))
+    const url = urls.find((candidate) => candidate.includes('/occurrences?')) as string
+    // 92 days either side of 2026-03-14 (not of the UTC day 2026-03-15).
+    expect(url).toContain('from=2025-12-12')
+    expect(url).toContain('to=2026-06-14')
   })
 })
 
