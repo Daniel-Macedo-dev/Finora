@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
  * always comes from {@code CurrentUserProvider}.
  */
 @Component
-public class TransactionBatchReader {
+class TransactionBatchReader {
 
     private final EntityManager entityManager;
 

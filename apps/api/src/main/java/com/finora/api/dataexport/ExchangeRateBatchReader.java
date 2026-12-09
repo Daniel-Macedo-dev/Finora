@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  * transaction.
  */
 @Component
-public class ExchangeRateBatchReader {
+class ExchangeRateBatchReader {
 
     private final ExchangeRateRepository rates;
 

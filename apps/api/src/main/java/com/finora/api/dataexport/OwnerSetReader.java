@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
  * Must be called inside a transaction.
  */
 @Component
-public class OwnerSetReader {
+class OwnerSetReader {
 
     private final EntityManager entityManager;
 
