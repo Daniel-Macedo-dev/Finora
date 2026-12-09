@@ -10,8 +10,10 @@ import com.finora.api.creditcard.CardLimitService;
 import com.finora.api.creditcard.CardLimitService.CardLimit;
 import com.finora.api.creditcard.CreditCard;
 import com.finora.api.creditcard.InvoiceCycleCalculator;
+import com.finora.api.exchangerate.AppliedRates;
 import com.finora.api.exchangerate.ConversionResult.Converted;
 import com.finora.api.exchangerate.ConversionResult.RateMissing;
+import com.finora.api.exchangerate.ConvertedAmounts;
 import com.finora.api.exchangerate.CurrencyConverter;
 import com.finora.api.exchangerate.RateBook;
 import com.finora.api.exchangerate.RateBookLoader;
@@ -19,7 +21,6 @@ import com.finora.api.exchangerate.RatePolicy;
 import com.finora.api.financialcontext.FinancialContext;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.financialcontext.FinancialContextService;
-import com.finora.api.financialcontext.GroupConversion;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.AnalysisAssumptions;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.AnalysisResponse;
@@ -176,7 +177,7 @@ public class PurchaseAnalysisService {
 
     /** A base-currency amount at the currency's own fraction digits; null stays null. */
     private static BigDecimal inBase(BigDecimal amount, CurrencyCode base) {
-        return amount == null ? null : GroupConversion.round(amount, base);
+        return amount == null ? null : ConvertedAmounts.round(amount, base);
     }
 
     /** The one reason a stale rate gives: which rate, how old, and what to do. */
@@ -255,10 +256,10 @@ public class PurchaseAnalysisService {
         /** One division, one rounding, to the base currency's own fraction digits. */
         BigDecimal toBase(BigDecimal amount) {
             if (item == base) {
-                return GroupConversion.round(amount, base);
+                return ConvertedAmounts.round(amount, base);
             }
             return switch (converter.convert(book, amount, item, base, date)) {
-                case Converted converted -> GroupConversion.round(converted.amount(), base);
+                case Converted converted -> ConvertedAmounts.round(converted.amount(), base);
                 case RateMissing gap -> throw new IllegalStateException(
                         "The quotation probed at the start of the analysis disappeared");
             };
@@ -374,7 +375,7 @@ public class PurchaseAnalysisService {
                 : new BaseAmounts(base, cash, income.baseAverage(), expenses.baseAverage(),
                         surplus.baseAverage(), commitments, cardOutstanding, nextInstallments,
                         income.baseMonthsUsed());
-        List<AppliedRate> merged = GroupConversion.mergeApplied(applied).stream()
+        List<AppliedRate> merged = AppliedRates.merge(applied).stream()
                 .sorted(Comparator.comparing((AppliedRate rate) -> rate.from())
                         .thenComparing(AppliedRate::rateDate)
                         .thenComparing(rate -> rate.to()))
@@ -505,7 +506,7 @@ public class PurchaseAnalysisService {
                                          BaseAmounts context, ItemToBase toBase,
                                          LocalDate referenceDate) {
         CurrencyCode itemCurrency = toBase.item();
-        BigDecimal nominal = GroupConversion.round(option.nominalCost(), itemCurrency);
+        BigDecimal nominal = ConvertedAmounts.round(option.nominalCost(), itemCurrency);
         BigDecimal presentValue = presentValue(option, config.getMonthlyOpportunityRate());
         List<OptionIssue> issues = new ArrayList<>();
 
@@ -515,7 +516,7 @@ public class PurchaseAnalysisService {
         if (option.getKind() == PurchaseOptionKind.CASH) {
             upfront = nominal;
         } else {
-            upfront = GroupConversion.round(option.getShipping().add(option.getFees()),
+            upfront = ConvertedAmounts.round(option.getShipping().add(option.getFees()),
                     itemCurrency);
             monthlyBurden = option.getInstallmentAmount();
             checkInstallmentPressure(option, config, context, toBase, issues);
@@ -524,7 +525,7 @@ public class PurchaseAnalysisService {
 
         BigDecimal nominalBase = toBase.toBase(nominal);
         BigDecimal upfrontBase = toBase.toBase(upfront);
-        BigDecimal cashAfter = GroupConversion.round(
+        BigDecimal cashAfter = ConvertedAmounts.round(
                 context.availableCash().subtract(upfrontBase), context.currency());
         if (cashAfter.compareTo(config.getMinimumCashBuffer()) < 0) {
             issues.add(new OptionIssue(
@@ -597,7 +598,7 @@ public class PurchaseAnalysisService {
                 card.getId(),
                 card.getName(),
                 limit.availableLimit(),
-                GroupConversion.round(limit.availableLimit().subtract(nominal), currency),
+                ConvertedAmounts.round(limit.availableLimit().subtract(nominal), currency),
                 utilizationAfter,
                 InvoiceCycleCalculator.cycleForPurchase(
                         card.getClosingDay(), card.getDueDay(), referenceDate).referenceMonth(),
@@ -668,7 +669,7 @@ public class PurchaseAnalysisService {
     static BigDecimal presentValue(PurchaseOption option, BigDecimal monthlyRate) {
         CurrencyCode currency = option.getItem().getCurrency();
         if (option.getKind() == PurchaseOptionKind.CASH || monthlyRate.signum() == 0) {
-            return GroupConversion.round(option.nominalCost(), currency);
+            return ConvertedAmounts.round(option.nominalCost(), currency);
         }
         BigDecimal factor = BigDecimal.ONE;
         BigDecimal onePlusRate = BigDecimal.ONE.add(monthlyRate);
@@ -677,7 +678,7 @@ public class PurchaseAnalysisService {
             factor = factor.divide(onePlusRate, MoneyRules.RATE_SCALE, RoundingMode.HALF_UP);
             discounted = discounted.add(option.getInstallmentAmount().multiply(factor));
         }
-        return GroupConversion.round(discounted.add(option.getShipping()).add(option.getFees()),
+        return ConvertedAmounts.round(discounted.add(option.getShipping()).add(option.getFees()),
                 currency);
     }
 
@@ -773,7 +774,7 @@ public class PurchaseAnalysisService {
                         .subtract(context.availableCash()))
                 .filter(gap -> gap.signum() > 0)
                 .min(Comparator.naturalOrder())
-                .map(gap -> GroupConversion.round(gap, context.currency()))
+                .map(gap -> ConvertedAmounts.round(gap, context.currency()))
                 .orElse(null);
 
         Integer months = null;
