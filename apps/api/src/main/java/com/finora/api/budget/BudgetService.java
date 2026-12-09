@@ -18,8 +18,10 @@ import com.finora.api.common.money.MissingRate;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
+import com.finora.api.exchangerate.AppliedRates;
 import com.finora.api.exchangerate.ConversionResult.Converted;
 import com.finora.api.exchangerate.ConversionResult.RateMissing;
+import com.finora.api.exchangerate.ConvertedAmounts;
 import com.finora.api.exchangerate.CurrencyConverter;
 import com.finora.api.exchangerate.RateBook;
 import com.finora.api.exchangerate.RateBookLoader;
@@ -119,23 +121,8 @@ public class BudgetService {
             }
             // The groups were already rounded to the base's own places by the
             // converter; normalizing again would widen a yen to "2833.00".
-            return ConvertedTotal.of(base, sum.setScale(base.getFractionDigits(),
-                    MoneyRules.ROUNDING), applied, missing);
+            return ConvertedTotal.of(base, ConvertedAmounts.round(sum, base), applied, missing);
         }
-    }
-
-    /** The identity of a quotation, whatever day it was read on. */
-    private record RateKey(CurrencyCode from, CurrencyCode to, LocalDate rateDate) {
-
-        static RateKey of(AppliedRate rate) {
-            return new RateKey(rate.from(), rate.to(), rate.rateDate());
-        }
-    }
-
-    /** One entry per quotation; read on several days it keeps the oldest age. */
-    private static void keepOldest(Map<RateKey, AppliedRate> applied, AppliedRate rate) {
-        applied.merge(RateKey.of(rate), rate,
-                (kept, other) -> other.ageDays() > kept.ageDays() ? other : kept);
     }
 
     private final BudgetRepository budgets;
@@ -408,7 +395,7 @@ public class BudgetService {
         BigDecimal sum = BigDecimal.ZERO;
         BigDecimal baseOnly = BigDecimal.ZERO;
         boolean foreign = false;
-        Map<RateKey, AppliedRate> applied = new LinkedHashMap<>();
+        Map<AppliedRates.RateKey, AppliedRate> applied = new LinkedHashMap<>();
         Map<CurrencyCode, MissingRate> missing = new EnumMap<>(CurrencyCode.class);
 
         for (Map.Entry<Group, BigDecimal> group : groups.entrySet()) {
@@ -424,9 +411,7 @@ public class BudgetService {
             switch (converter.convert(book, amount, currency, base, date)) {
                 case Converted converted -> {
                     sum = sum.add(converted.amount());
-                    if (converted.rate() != null) {
-                        keepOldest(applied, converted.rate());
-                    }
+                    AppliedRates.keepOldest(applied, converted.rate());
                 }
                 case RateMissing gap -> missing.merge(currency,
                         MissingRate.on(currency, base, date), BudgetService::widen);
@@ -441,13 +426,13 @@ public class BudgetService {
         BigDecimal sum = BigDecimal.ZERO;
         BigDecimal baseOnly = BigDecimal.ZERO;
         boolean foreign = false;
-        Map<RateKey, AppliedRate> applied = new LinkedHashMap<>();
+        Map<AppliedRates.RateKey, AppliedRate> applied = new LinkedHashMap<>();
         Map<CurrencyCode, MissingRate> missing = new EnumMap<>(CurrencyCode.class);
         for (Conversion conversion : all) {
             sum = sum.add(conversion.sum());
             baseOnly = baseOnly.add(conversion.baseOnly());
             foreign |= conversion.foreign();
-            conversion.applied().forEach(rate -> keepOldest(applied, rate));
+            conversion.applied().forEach(rate -> AppliedRates.keepOldest(applied, rate));
             conversion.missing().forEach(gap -> missing.merge(gap.from(), gap, BudgetService::widen));
         }
         return new Conversion(sum, baseOnly, List.copyOf(applied.values()),

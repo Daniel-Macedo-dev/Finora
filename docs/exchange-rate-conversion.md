@@ -81,6 +81,15 @@ converte lançamento a lançamento (custo) nem a soma do mês numa taxa única
 consumidor (painel, orçamentos, relatório: fatias FX-S5 em diante); esta fatia
 entrega o conversor, o `ConvertedTotal` e o `RateBookLoader`.
 
+Duas regras desse somatório têm um único lugar, no pacote `exchangerate`:
+`AppliedRates.keepOldest` e `AppliedRates.merge` listam uma `AppliedRate` por
+`(from, to, rateDate)`, ficando com a de maior `ageDays()` quando a mesma
+cotação serviu a vários dias (no empate, a já guardada; taxa nula é ignorada), e
+`ConvertedAmounts.round` alinha o valor às casas da moeda base com
+`setScale(fractionDigits, MoneyRules.ROUNDING)`, sem `MoneyRules.normalize`, que
+alargaria um iene para "2833.00". Fatias novas (insights, relatório anual) usam
+esses métodos em vez de cópias privadas.
+
 ## Formato de `converted`
 
 Existe **um só** formato, `ConvertedTotal`, e ele mora no `CurrencyTotals` do

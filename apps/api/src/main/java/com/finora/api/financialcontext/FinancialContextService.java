@@ -11,6 +11,8 @@ import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
+import com.finora.api.exchangerate.AppliedRates;
+import com.finora.api.exchangerate.ConvertedAmounts;
 import com.finora.api.exchangerate.CurrencyConverter;
 import com.finora.api.exchangerate.RateBook;
 import com.finora.api.exchangerate.RateBookLoader;
@@ -233,8 +235,8 @@ public class FinancialContextService {
         BigDecimal expenseAverage = average(expenseSum.amount(), months, base);
 
         ConvertedTotal surplus = ConvertedTotal.of(base,
-                GroupConversion.round(incomeAverage.subtract(expenseAverage), base),
-                GroupConversion.mergeApplied(
+                ConvertedAmounts.round(incomeAverage.subtract(expenseAverage), base),
+                AppliedRates.merge(
                         List.of(incomeSum.appliedRates(), expenseSum.appliedRates())),
                 GroupConversion.mergeMissing(
                         List.of(incomeSum.missing(), expenseSum.missing())));
