@@ -16,7 +16,7 @@ vi.mock('../../offline/VaultProvider', () => ({
 }))
 
 const { default: EditAndRetryDialog } = await import('./EditAndRetryDialog')
-const { canEditAndRetry } = await import('./editableFields')
+const { canEditAndRetry, editableFieldsOf } = await import('./editableFields')
 
 function entryOf(
   resourceType: SyncResourceType,
@@ -71,6 +71,8 @@ let settingsBody: unknown = []
 let wishlistBody: unknown = []
 /** When set, GET /settings waits for it before answering. */
 let settingsGate: Promise<void> | null = null
+/** When 500, GET /settings fails. */
+let settingsStatus = 200
 
 beforeEach(() => {
   reviseAndRetry.mockReset()
@@ -79,11 +81,18 @@ beforeEach(() => {
   settingsBody = []
   wishlistBody = []
   settingsGate = null
+  settingsStatus = 200
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/settings') && settingsGate) await settingsGate
+      if (url.includes('/settings') && settingsStatus !== 200) {
+        return new Response(JSON.stringify({ title: 'Erro' }), {
+          status: settingsStatus,
+          headers: { 'Content-Type': 'application/problem+json' },
+        })
+      }
       const body = url.includes('/settings')
         ? settingsBody
         : url.includes('/wishlist')
@@ -450,6 +459,63 @@ describe('the parent currency of a child item', () => {
     },
   )
 
+  it.each([
+    ['PURCHASE_OPTION', { merchant: 'Loja', basePrice: 60 }],
+    ['PRICE_SNAPSHOT', { merchant: 'Loja', basePrice: 60, observedOn: '2026-07-01' }],
+  ] as const)(
+    'explains the disabled save of a %s to assistive tech, and Cancelar still works',
+    async (resourceType, payload) => {
+      const user = userEvent.setup()
+      const { onClose } = renderDialog(
+        entryOf(resourceType, { ...payload, item: { clientResourceId: 'item-1' } }),
+      )
+      const save = await screen.findByRole('button', { name: 'Salvar e tentar de novo' })
+      expect(save).toBeDisabled()
+      expect(save).toHaveAccessibleDescription('Aguardando a moeda do item para salvar.')
+      await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+      expect(onClose).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it.each([
+    ['loading', 'PURCHASE_OPTION'],
+    ['failed', 'PURCHASE_OPTION'],
+    ['loading', 'PRICE_SNAPSHOT'],
+    ['failed', 'PRICE_SNAPSHOT'],
+  ] as const)(
+    'keeps a serverId parent unresolved while GET /wishlist is %s (%s): no reais anywhere',
+    async (mode, resourceType) => {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+        if (!String(input).includes('/wishlist')) {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        if (mode === 'loading') return new Promise<Response>(() => undefined)
+        return new Response(JSON.stringify({ title: 'Erro' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/problem+json' },
+        })
+      })
+      renderDialog(
+        entryOf(resourceType, {
+          merchant: 'Loja',
+          basePrice: 60,
+          observedOn: '2026-07-01',
+          item: { serverId: 7 },
+        }),
+      )
+      await act(async () => {})
+      const save = screen.getByRole('button', { name: 'Salvar e tentar de novo' })
+      expect(save).toBeDisabled()
+      expect(save).toHaveAccessibleDescription('Aguardando a moeda do item para salvar.')
+      expect(screen.getByLabelText('Preço')).toHaveValue('60')
+      expect(screen.getByLabelText('Preço')).toBeDisabled()
+      expect(screen.queryByLabelText(/\(BRL\)/)).not.toBeInTheDocument()
+    },
+  )
+
   it('lets the save through once the parent currency arrives', async () => {
     wishlistBody = [{ id: 7, currency: 'USD' }]
     const user = userEvent.setup()
@@ -546,7 +612,12 @@ describe('a base currency the form and the save read at different moments', () =
     renderDialog(rootEntry(), vi.fn(), appClient('BRL'))
 
     expect(screen.getByLabelText('Valor (BRL)')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Verificando a moeda…' })).toBeDisabled()
+    const checking = await screen.findByRole('button', { name: 'Verificando a moeda…' })
+    expect(checking).toBeDisabled()
+    // A wait with no deadline must not trap the person: Cancelar stays usable,
+    // and the disabled button says why.
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled()
+    expect(checking).toHaveAccessibleDescription(/Verificando a moeda base/)
 
     await act(async () => {
       release()
@@ -645,6 +716,81 @@ describe('a base currency the form and the save read at different moments', () =
       .mock.calls.map((call) => String(call[0]))
       .filter((url) => url.includes('/settings'))
     expect(asked).toEqual([])
+  })
+})
+
+describe('a root CREATE that follows the base, with no base known', () => {
+  const REASON = 'A moeda base ainda não é conhecida. Conecte-se para salvar.'
+  const creates = [
+    ['TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }, 'Valor'],
+    ['BUDGET', { month: '2026-07', limitAmount: 25 }, 'Limite'],
+    ['GOAL', { name: 'Viagem', targetAmount: 25 }, 'Valor alvo'],
+    ['WISHLIST_ITEM', { name: 'Fone', targetPrice: 25 }, 'Preço alvo'],
+  ] as const
+
+  const create = (resourceType: SyncResourceType, payload: Record<string, unknown>) =>
+    entryOf(resourceType, payload, {
+      operation: 'CREATE',
+      target: { clientResourceId: 'c-1' },
+    })
+
+  it.each(creates)(
+    'disables the save of a %s, says why, and labels the amount without a currency',
+    async (resourceType, payload, label) => {
+      settingsStatus = 500
+      const user = userEvent.setup()
+      const { onClose } = renderDialog(create(resourceType, payload))
+
+      expect(await screen.findByText(REASON)).toBeVisible()
+      const save = screen.getByRole('button', { name: 'Salvar e tentar de novo' })
+      expect(save).toBeDisabled()
+      expect(save).toHaveAccessibleDescription(REASON)
+      expect(screen.getByLabelText(label)).toBeDisabled()
+      expect(screen.getByLabelText(label)).toHaveValue('25')
+      expect(screen.queryByLabelText(/\(BRL\)/)).not.toBeInTheDocument()
+
+      await user.click(save)
+      expect(reviseAndRetry).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+      expect(onClose).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('also waits offline when the settings cache is empty', async () => {
+    vault.state = 'UNLOCKED_OFFLINE'
+    renderDialog(create('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }))
+    expect(await screen.findByText(REASON)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Salvar e tentar de novo' })).toBeDisabled()
+    expect(screen.queryByLabelText(/\(BRL\)/)).not.toBeInTheDocument()
+  })
+
+  it.each(['JPY', 'USD'] as const)(
+    'saves in %s once the base is known (cached offline)',
+    async (base) => {
+      vault.state = 'UNLOCKED_OFFLINE'
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      })
+      client.setQueryData(['settings'], { baseCurrency: base })
+      const user = userEvent.setup()
+      renderDialog(
+        create('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
+        vi.fn(),
+        client,
+      )
+      expect(await screen.findByLabelText(`Valor (${base})`)).toBeEnabled()
+      expect(screen.queryByText(REASON)).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+      await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+      expect(reviseAndRetry.mock.calls[0][2]).toEqual({ expectedCurrency: base })
+    },
+  )
+
+  it('is not triggered by an UPDATE, which keeps the legacy reais reading', async () => {
+    settingsStatus = 500
+    renderDialog(entryOf('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }))
+    expect(await screen.findByLabelText('Valor (BRL)')).toBeEnabled()
+    expect(screen.queryByText(REASON)).not.toBeInTheDocument()
   })
 })
 
@@ -780,6 +926,62 @@ describe('installments', () => {
       })
     },
   )
+
+  it.each([
+    ['PURCHASE_OPTION', 'kind', { merchant: 'Loja', basePrice: 100 }],
+    [
+      'PRICE_SNAPSHOT',
+      'paymentKind',
+      { merchant: 'Loja', basePrice: 100, observedOn: '2026-07-01' },
+    ],
+  ] as const)(
+    'requires count and amount of an INSTALLMENT %s even when the payload carries neither',
+    async (resourceType, kindKey, base) => {
+      const user = userEvent.setup()
+      renderDialog(
+        entryOf(resourceType, { ...base, currency: 'BRL', [kindKey]: 'INSTALLMENT' }),
+      )
+      expect(screen.getByLabelText('Parcelas')).toHaveValue('')
+      expect(screen.getByLabelText('Valor da parcela (BRL)')).toHaveValue('')
+      await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+
+      expect(await screen.findByText('Preencha o campo "Parcelas".')).toBeVisible()
+      expect(screen.getByText('Informe um valor maior que zero.')).toBeVisible()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      expect(reviseAndRetry).not.toHaveBeenCalled()
+
+      await user.type(screen.getByLabelText('Parcelas'), '3')
+      await user.type(screen.getByLabelText('Valor da parcela (BRL)'), '35')
+      await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+      await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+      expect(reviseAndRetry.mock.calls[0][1]).toMatchObject({
+        installmentCount: 3,
+        installmentAmount: 35,
+      })
+    },
+  )
+
+  it.each(['CASH', 'cash', undefined])(
+    'does not require a plan when the kind is %s and the payload carries none',
+    async (kind) => {
+      const user = userEvent.setup()
+      renderDialog(
+        entryOf('PURCHASE_OPTION', { merchant: 'Loja', basePrice: 100, currency: 'BRL', kind }),
+      )
+      expect(screen.queryByLabelText('Parcelas')).not.toBeInTheDocument()
+      await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+      await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+    },
+  )
+
+  it('offers only the plan when an INSTALLMENT payload names nothing else editable', () => {
+    const entry = entryOf('PURCHASE_OPTION', { kind: 'INSTALLMENT' })
+    expect(editableFieldsOf(entry).map((field) => field.key)).toEqual([
+      'installmentCount',
+      'installmentAmount',
+    ])
+    expect(canEditAndRetry(entry)).toBe(true)
+  })
 
   it('does not require an instalment plan of a cash option', async () => {
     const user = userEvent.setup()

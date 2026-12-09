@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import Dialog from '../../components/Dialog'
-import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { currencyFractionDigits, parseMoneyInput, type CurrencyCode } from '../../lib/money'
 import type { OutboxEntry } from '../../offline/outbox/types'
@@ -18,10 +17,14 @@ import { editableFieldsOf, type EditableField } from './editableFields'
  * every payload key the dialog does not offer travels through untouched.
  */
 
-/** The queued value as the person would type it. */
-function toText(value: unknown, field: EditableField, currency: CurrencyCode): string {
+/**
+ * The queued value as the person would type it. With no currency yet (null) an
+ * amount is shown as stored, in no denomination.
+ */
+function toText(value: unknown, field: EditableField, currency: CurrencyCode | null): string {
   if (value === null || value === undefined) return ''
   if (field.kind === 'money') {
+    if (currency === null) return String(value).replace('.', ',')
     const amount = Number(value)
     if (!Number.isFinite(amount)) return String(value)
     const digits = currencyFractionDigits(currency)
@@ -120,7 +123,20 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   // The one denomination of this form: what it draws, what it validates the
   // typed amounts in, and what it hands to `reviseAndRetry`. It is read once,
   // here; the save does not look anything up again.
-  const { currency, resolved, awaitingParent, checkingBase } = useEntryCurrencyState(entry)
+  const { currency, resolved, awaitingParent, awaitingBase, checkingBase } =
+    useEntryCurrencyState(entry)
+  // `currency` is null when there is no denomination to type amounts in: a
+  // child whose parent is unknown, or a new root whose base is unknown. No
+  // currency is invented for either.
+  const reasonId = useId()
+  // Why the save is off, said in words and tied to the button by aria-describedby.
+  const reason = awaitingParent
+    ? 'Aguardando a moeda do item para salvar.'
+    : checkingBase
+      ? 'Verificando a moeda base antes de salvar.'
+      : awaitingBase
+        ? 'A moeda base ainda não é conhecida. Conecte-se para salvar.'
+        : null
   const fields = editableFieldsOf(entry)
   // The state alone is not a guard: two submits in the same tick both read the
   // value from before the first one re-rendered.
@@ -136,12 +152,9 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   /** The base a save found, when it is not the one the form was drawn in. */
   const [movedTo, setMovedTo] = useState<CurrencyCode | null>(null)
 
-  // While a child's parent is unknown no currency may shape the amounts: they
-  // are shown as stored, and not editable until the denomination arrives.
-  const original = (field: EditableField) =>
-    awaitingParent && field.kind === 'money'
-      ? String(entry.payload[field.key] ?? '').replace('.', ',')
-      : toText(entry.payload[field.key], field, currency)
+  // While the denomination is unknown no currency may shape the amounts: they
+  // are shown as stored, and not editable until it arrives.
+  const original = (field: EditableField) => toText(entry.payload[field.key], field, currency)
   const current = (field: EditableField) => edits[field.key] ?? original(field)
 
   function change(field: EditableField, value: string) {
@@ -151,7 +164,7 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (submitting.current || busy || checkingBase || awaitingParent) return
+    if (submitting.current || busy || reason !== null || currency === null) return
 
     const nextErrors: Record<string, string> = {}
     const revised: Record<string, unknown> = { ...entry.payload }
@@ -210,14 +223,14 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
 
         {fields.map((field) => {
           const label =
-            field.kind === 'money' && !awaitingParent ? `${field.label} (${currency})` : field.label
+            field.kind === 'money' && currency !== null ? `${field.label} (${currency})` : field.label
           const common = {
             value: current(field),
-            disabled: awaitingParent && field.kind === 'money',
+            disabled: currency === null && field.kind === 'money',
             onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
               change(field, event.target.value),
           }
-          const whole = currencyFractionDigits(currency) === 0
+          const whole = currency !== null && currencyFractionDigits(currency) === 0
           const inputMode =
             field.kind === 'integer' || (field.kind === 'money' && whole)
               ? 'numeric'
@@ -254,29 +267,26 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
           </p>
         )}
 
-        {awaitingParent ? (
-          <>
-            <p className="sync-note" role="status">
-              Aguardando a moeda do item para salvar.
-            </p>
-            {/* Same footer as FormActions, but Cancelar stays usable: the wait has no deadline. */}
-            <div className="form-footer">
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
-                Cancelar
-              </button>
-              <button type="submit" className="btn btn-primary" disabled>
-                Salvar e tentar de novo
-              </button>
-            </div>
-          </>
-        ) : (
-          <FormActions
-            busy={busy || checkingBase}
-            busyLabel={busy ? 'Salvando…' : 'Verificando a moeda…'}
-            submitLabel="Salvar e tentar de novo"
-            onCancel={onClose}
-          />
+        {reason && (
+          <p id={reasonId} className="sync-note" role="status">
+            {reason}
+          </p>
         )}
+        {/* Same footer as FormActions, but Cancelar is only off while a save is in
+            flight: a wait for the currency has no deadline, so it must not trap. */}
+        <div className="form-footer">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || reason !== null}
+            aria-describedby={reason ? reasonId : undefined}
+          >
+            {busy ? 'Salvando…' : checkingBase ? 'Verificando a moeda…' : 'Salvar e tentar de novo'}
+          </button>
+        </div>
       </div>
     </form>
   )

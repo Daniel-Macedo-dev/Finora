@@ -74,13 +74,18 @@ const FIELDS: Record<SyncResourceType, EditableField[]> = {
 const INSTALLMENT_KEYS: readonly string[] = ['installmentCount', 'installmentAmount']
 
 /**
- * True when the payload carries any part of an instalment plan. Only options
- * and price snapshots have one.
+ * True when the payload carries any part of an instalment plan, or says it is
+ * an INSTALLMENT purchase (`kind` of an option, `paymentKind` of a snapshot)
+ * even though both halves are absent. Only options and price snapshots have one.
  */
 function hasInstallmentPlan(entry: OutboxEntry): boolean {
+  if (entry.resourceType !== 'PURCHASE_OPTION' && entry.resourceType !== 'PRICE_SNAPSHOT') {
+    return false
+  }
   return (
-    (entry.resourceType === 'PURCHASE_OPTION' || entry.resourceType === 'PRICE_SNAPSHOT') &&
-    INSTALLMENT_KEYS.some((key) => entry.payload[key] != null)
+    INSTALLMENT_KEYS.some((key) => entry.payload[key] != null) ||
+    entry.payload.kind === 'INSTALLMENT' ||
+    entry.payload.paymentKind === 'INSTALLMENT'
   )
 }
 
@@ -88,10 +93,11 @@ function hasInstallmentPlan(entry: OutboxEntry): boolean {
  * The fields of this entry a person can edit: declared for the resource and
  * present in the payload.
  *
- * A plan with only one half (a count with no amount, or the reverse) offers
- * both, and both are required: saving half a plan would send the server a
- * payload it can only refuse, and clearing either would silently turn an
- * instalment purchase into one with no instalments.
+ * A plan with only one half (a count with no amount, or the reverse), or an
+ * INSTALLMENT kind with neither, offers both, and both are required: saving
+ * half a plan would send the server a payload it can only refuse, and clearing
+ * either would silently turn an instalment purchase into one with no
+ * instalments.
  */
 export function editableFieldsOf(entry: OutboxEntry): EditableField[] {
   const plan = hasInstallmentPlan(entry)

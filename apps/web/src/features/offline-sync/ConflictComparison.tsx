@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { formatDate } from '../../lib/format'
@@ -25,20 +25,26 @@ import type { OutboxEntry, ResourceMapping, SyncResourceType } from '../../offli
 
 /**
  * Legacy pre-multi-currency rule, for READING only: every amount queued before
- * currency existed was in reais, so a conflict whose resource currency cannot
- * be found anywhere (old payload, a DELETE whose empty payload names no parent
- * and no cached item owns the option) is drawn as BRL in the comparison. A
- * price snapshot DELETE with an empty payload also lands here: only the
- * price-history page cache would hold its parent. Nothing that saves uses it:
- * the edit dialog passes the resolved currency (or none) and waits for a
- * child's parent instead.
+ * currency existed was in reais, so a ROOT entry (transaction, budget, goal,
+ * wishlist item) whose currency cannot be found anywhere is drawn as BRL in
+ * the comparison. It never applies to a child item (purchase option, price
+ * snapshot): those are denominated by their parent, and while the parent is
+ * unknown their amounts are plain numbers, not reais. Nothing that saves uses
+ * it: the edit dialog passes the resolved currency (or none).
  */
 const LEGACY_CURRENCY: CurrencyCode = 'BRL'
 
-type Formatter = (value: unknown, currency: CurrencyCode) => string
+/** `null` means the denomination is not known yet: amounts are drawn as plain numbers. */
+type Formatter = (value: unknown, currency: CurrencyCode | null) => string
 
-const money: Formatter = (value, currency) =>
-  value == null || value === '' ? '—' : formatMoney(Number(value), currency)
+const plainNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 20 })
+
+const money: Formatter = (value, currency) => {
+  if (value == null || value === '') return '—'
+  const amount = Number(value)
+  if (currency !== null) return formatMoney(amount, currency)
+  return Number.isFinite(amount) ? plainNumber.format(amount) : String(value)
+}
 /** Fields that are not money do not depend on the currency. */
 type PlainFormatter = (value: unknown) => string
 
@@ -276,15 +282,20 @@ function resolveCurrency(
  * Subscribed, not just read: a one-off cache read never re-renders when the
  * wishlist or the settings arrive, and the entry is garbage-collected while
  * nobody observes it. This is for reading only (the comparison): it falls back
- * to reais for a legacy entry, which a save must never do.
+ * to reais for a legacy ROOT entry, which a save must never do. Null while a
+ * child's parent (or a new root's base) is not known: draw plain numbers.
  */
-export function useEntryCurrency(entry: OutboxEntry): CurrencyCode {
+export function useEntryCurrency(entry: OutboxEntry): CurrencyCode | null {
   return useEntryCurrencyState(entry).currency
 }
 
 export interface EntryCurrencyState {
-  /** What to draw amounts in: `resolved`, or reais for a legacy entry nothing names. */
-  currency: CurrencyCode
+  /**
+   * What to draw amounts in: `resolved`, or reais for a legacy root entry
+   * nothing names. Null when the denomination is awaited (`awaitingParent` or
+   * `awaitingBase`): there is no currency to show, and none may be invented.
+   */
+  currency: CurrencyCode | null
   /**
    * The currency something actually names (snapshot, payload, parent item or
    * base), or null. This is the one denomination a save passes on: the legacy
@@ -296,6 +307,12 @@ export interface EntryCurrencyState {
    * not in any cache). Its amounts have no denomination to be typed in.
    */
   awaitingParent: boolean
+  /**
+   * A root CREATE that follows the base while no base is known (settings not
+   * cached and not reachable). A queued UPDATE of an old entry keeps the
+   * legacy reais reading; a new entry has nothing legacy about it.
+   */
+  awaitingBase: boolean
   /**
    * True when nothing on the entry names its currency and it is a root
    * resource, so the amounts are in whatever the base is right now. Only then
@@ -333,10 +350,13 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
     observedBaseCurrency(settings.data),
     { entries: vault?.entries ?? [], mappings: vault?.mappings ?? [] },
   )
+  const awaitingParent = resolved === null && CHILD_RESOURCES.has(entry.resourceType)
+  const awaitingBase = resolved === null && followsBase && entry.operation === 'CREATE'
   return {
-    currency: resolved ?? LEGACY_CURRENCY,
+    currency: resolved ?? (awaitingParent || awaitingBase ? null : LEGACY_CURRENCY),
     resolved,
-    awaitingParent: resolved === null && CHILD_RESOURCES.has(entry.resourceType),
+    awaitingParent,
+    awaitingBase,
     followsBase,
     // 'paused' (browser offline) is not a pending answer: nothing is coming.
     checkingBase: followsBase && settings.fetchStatus === 'fetching',
@@ -344,7 +364,14 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
 }
 
 export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
-  const currency = useEntryCurrency(entry)
+  const { currency, awaitingParent, awaitingBase } = useEntryCurrencyState(entry)
+  const noteId = useId()
+  // Without a denomination the amounts are bare numbers; say so beside them.
+  const awaitingNote = awaitingParent
+    ? 'Valores sem moeda: aguardando a moeda do item.'
+    : awaitingBase
+      ? 'Valores sem moeda: aguardando a moeda base.'
+      : null
   // The queued payload stores references as ids, because that is what the
   // server resolves. Showing "5" next to "Alimentação" would both read as
   // nonsense and mark every referenced field as changed, so the ids are
@@ -378,6 +405,11 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
   return (
     <div className="sync-comparison">
       <p className="sync-conflict-detail">{conflict.detail}</p>
+      {snapshot && awaitingNote && (
+        <p id={noteId} className="sync-note" role="status">
+          {awaitingNote}
+        </p>
+      )}
       {snapshot ? (
         // The scroll container is a wrapper, never the table itself: giving a
         // <table> `display: block` strips its row and column semantics in
@@ -388,6 +420,7 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
           tabIndex={0}
           role="group"
           aria-label="Comparação de valores"
+          aria-describedby={awaitingNote ? noteId : undefined}
         >
         <table className="data sync-comparison-table">
           <caption className="visually-hidden">
