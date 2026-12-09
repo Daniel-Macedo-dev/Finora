@@ -1,8 +1,9 @@
-import { ArrowLeft, FileText } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { ErrorState, LoadingCards } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { currencyLabel } from '../../lib/money'
 import { useImportBatch } from './api'
+import Callout from './Callout'
 import CsvMappingStep from './CsvMappingStep'
 import DestinationAccountField from './DestinationAccountField'
 import ImportPreview from './ImportPreview'
@@ -28,11 +29,12 @@ const STATUS_BADGES: Record<StatementImportStatus, string> = {
 
 function BatchHeader({ batch }: { batch: BatchDetail }) {
   return (
-    <div className="si-batch-header card">
-      <h1 className="visually-hidden">Importação de extrato: {batch.originalFilename}</h1>
+    <header className="si-batch-header">
       <div className="si-batch-title">
-        <FileText size={18} aria-hidden="true" />
-        <span className="si-filename">{batch.originalFilename}</span>
+        <h1>
+          <span className="visually-hidden">Importação de extrato: </span>
+          <span className="si-filename">{batch.originalFilename}</span>
+        </h1>
         <span className={`badge ${STATUS_BADGES[batch.status]}`}>
           {BATCH_STATUS_LABELS[batch.status]}
         </span>
@@ -64,12 +66,12 @@ function BatchHeader({ batch }: { batch: BatchDetail }) {
         )}
       </dl>
       {batch.fileAlreadyImported && (
-        <p className="si-warning" role="status">
+        <Callout tone="warning" role="status">
           Este arquivo já foi enviado para esta conta antes. Lançamentos repetidos aparecem
           como duplicatas e não serão importados de novo sem uma decisão explícita.
-        </p>
+        </Callout>
       )}
-    </div>
+    </header>
   )
 }
 
@@ -85,7 +87,7 @@ export default function ImportDetail({ batchId, onBack }: ImportDetailProps) {
       </button>
 
       {batch.isPending ? (
-        <LoadingCards count={3} height={100} />
+        <LoadingCards variant="rows" count={4} />
       ) : batch.isError ? (
         <ErrorState error={batch.error} onRetry={() => batch.refetch()} />
       ) : batch.data ? (

@@ -135,7 +135,7 @@ export default function StatementUploadDialog({
           </p>
         )}
 
-        <p className="si-privacy-note">
+        <p className="si-note">
           O arquivo é lido apenas para gerar a pré-visualização e{' '}
           <strong>não fica armazenado</strong>: após o processamento, o conteúdo bruto é
           descartado e somente os lançamentos normalizados permanecem no histórico de
