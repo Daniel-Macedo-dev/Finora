@@ -70,7 +70,6 @@ public class FinancialContextService {
     private final SettingsService settings;
     private final CurrencyConverter converter;
     private final RateBookLoader rateBooks;
-    private final DailyFlowReader dailyFlows;
 
     public FinancialContextService(AccountRepository accounts,
                                            AccountBalanceService balances,
@@ -81,8 +80,7 @@ public class FinancialContextService {
                                            InvoicePaymentRepository payments,
                                            SettingsService settings,
                                            CurrencyConverter converter,
-                                           RateBookLoader rateBooks,
-                                           DailyFlowReader dailyFlows) {
+                                           RateBookLoader rateBooks) {
         this.accounts = accounts;
         this.balances = balances;
         this.transactions = transactions;
@@ -93,7 +91,6 @@ public class FinancialContextService {
         this.settings = settings;
         this.converter = converter;
         this.rateBooks = rateBooks;
-        this.dailyFlows = dailyFlows;
     }
 
     /**
@@ -214,27 +211,29 @@ public class FinancialContextService {
 
     private HistoryConversion convertHistory(Long userId, CurrencyCode base, RateBook book,
             LocalDate from, LocalDate to) {
-        DailyFlowReader.Flows flows = dailyFlows.read(userId, from, to);
+        // Daily groups, the grain a conversion on each day's own quotation needs:
+        // the same predicate (owner, financially active) as the monthly history.
+        List<GroupConversion.Group> income = new ArrayList<>();
+        List<GroupConversion.Group> expense = new ArrayList<>();
+        for (Object[] row : transactions.sumGroupedByDateTypeAndCurrency(userId, from, to)) {
+            GroupConversion.Group group = new GroupConversion.Group(
+                    (BigDecimal) row[3], (CurrencyCode) row[2], (LocalDate) row[0]);
+            (row[1] == TransactionType.INCOME ? income : expense).add(group);
+        }
         Set<YearMonth> activeMonths = new HashSet<>();
-        for (GroupConversion.Group group : flows.income()) {
-            addActive(activeMonths, group);
-        }
-        for (GroupConversion.Group group : flows.expense()) {
-            addActive(activeMonths, group);
-        }
+        income.forEach(group -> addActive(activeMonths, group));
+        expense.forEach(group -> addActive(activeMonths, group));
         if (activeMonths.isEmpty()) {
             return null;
         }
         int months = activeMonths.size();
-        GroupConversion.Sum incomeSum =
-                GroupConversion.convert(converter, book, base, flows.income());
-        GroupConversion.Sum expenseSum =
-                GroupConversion.convert(converter, book, base, flows.expense());
+        GroupConversion.Sum incomeSum = GroupConversion.convert(converter, book, base, income);
+        GroupConversion.Sum expenseSum = GroupConversion.convert(converter, book, base, expense);
         BigDecimal incomeAverage = average(incomeSum.amount(), months, base);
         BigDecimal expenseAverage = average(expenseSum.amount(), months, base);
 
         ConvertedTotal surplus = ConvertedTotal.of(base,
-                MoneyRules.normalize(incomeAverage.subtract(expenseAverage), base),
+                GroupConversion.round(incomeAverage.subtract(expenseAverage), base),
                 GroupConversion.mergeApplied(
                         List.of(incomeSum.appliedRates(), expenseSum.appliedRates())),
                 GroupConversion.mergeMissing(
@@ -251,10 +250,8 @@ public class FinancialContextService {
 
     /** One division, rounded once to the base currency's own fraction digits. */
     private static BigDecimal average(BigDecimal sum, int months, CurrencyCode base) {
-        return MoneyRules.normalize(
-                sum.divide(BigDecimal.valueOf(months), base.getFractionDigits(),
-                        MoneyRules.ROUNDING),
-                base);
+        return sum.divide(BigDecimal.valueOf(months), base.getFractionDigits(),
+                MoneyRules.ROUNDING);
     }
 
     // ── Available cash ───────────────────────────────────────────────────────

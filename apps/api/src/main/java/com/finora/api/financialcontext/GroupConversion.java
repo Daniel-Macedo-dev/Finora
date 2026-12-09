@@ -95,9 +95,7 @@ public final class GroupConversion {
                     group.date())) {
                 case Converted converted -> {
                     sum = sum.add(converted.amount());
-                    if (converted.rate() != null) {
-                        applied.putIfAbsent(keyOf(converted.rate()), converted.rate());
-                    }
+                    keepOldest(applied, converted.rate());
                 }
                 case RateMissing gap -> missing.merge(group.currency(),
                         new LocalDate[] {gap.asOf(), gap.asOf()},
@@ -108,19 +106,43 @@ public final class GroupConversion {
         List<MissingRate> gaps = new ArrayList<>(missing.size());
         missing.forEach((currency, range) ->
                 gaps.add(new MissingRate(currency, base, range[0], range[1])));
-        return new Sum(base, MoneyRules.normalize(sum, base), List.copyOf(applied.values()),
+        // The groups were already rounded to the base's own places by the
+        // converter, so only the scale is aligned here (a yen stays "2833").
+        return new Sum(base, round(sum, base), List.copyOf(applied.values()),
                 List.copyOf(gaps));
     }
 
-    /** The union of several lists of rates, one entry per {@code (from, to, rateDate)}. */
+    /**
+     * Rounds to the fraction digits the currency really has, with no trailing
+     * zeros added back: 2833 yen is "2833", never "2833.00" (the same rule as the
+     * budget and dashboard totals).
+     */
+    public static BigDecimal round(BigDecimal value, CurrencyCode currency) {
+        return value.setScale(currency.getFractionDigits(), MoneyRules.ROUNDING);
+    }
+
+    /**
+     * The union of several lists of rates, one entry per {@code (from, to,
+     * rateDate)}. When the same quotation served several dates, the oldest use is
+     * kept, so a withheld flag is never hidden by a fresher use of the same rate.
+     */
     public static List<AppliedRate> mergeApplied(Collection<? extends Collection<AppliedRate>> lists) {
         Map<List<Object>, AppliedRate> merged = new LinkedHashMap<>();
         for (Collection<AppliedRate> list : lists) {
             for (AppliedRate rate : list) {
-                merged.putIfAbsent(keyOf(rate), rate);
+                keepOldest(merged, rate);
             }
         }
         return List.copyOf(merged.values());
+    }
+
+    /** One entry per quotation; on a repeat, the use with the greater age wins. */
+    private static void keepOldest(Map<List<Object>, AppliedRate> applied, AppliedRate rate) {
+        if (rate == null) {
+            return;
+        }
+        applied.merge(keyOf(rate), rate,
+                (known, added) -> known.ageDays() >= added.ageDays() ? known : added);
     }
 
     /** The union of several lists of gaps, widening the dates of the same pair. */
