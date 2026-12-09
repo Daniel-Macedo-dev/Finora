@@ -109,7 +109,7 @@ export function formatMoney(
 }
 
 /**
- * Parses a pt-BR money input ("1.234,56" or "1234.56") for a given currency.
+ * Parses a pt-BR money input ("1.234,56", "1.500" as 1500, or "1234.56") for a given currency.
  *
  * <p>Returns null for anything unparseable, and for a fractional amount in a
  * zero-decimal currency: silently rounding 100,50 JPY to 101 would change what
@@ -123,9 +123,11 @@ export function parseMoneyInput(
   if (!trimmed) {
     return null
   }
-  const normalized = trimmed.includes(',')
-    ? trimmed.replace(/\./g, '').replace(',', '.')
-    : trimmed
+  const grouped = /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(trimmed)
+  const normalized =
+    grouped || trimmed.includes(',')
+      ? trimmed.replace(/\./g, '').replace(',', '.')
+      : trimmed
   const value = Number(normalized)
   if (!Number.isFinite(value)) {
     return null
