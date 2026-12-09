@@ -12,21 +12,17 @@ import {
 } from 'recharts'
 import Money from '../../components/Money'
 import { formatDate } from '../../lib/format'
-import { formatMoney, type CurrencyCode } from '../../lib/money'
-import { balanceAxisTicks, compactMoney, dateTickLabel, toTime } from './chartScale'
+import { formatMoney } from '../../lib/money'
+import {
+  balanceAxisTicks,
+  compactMoney,
+  dateTickLabel,
+  endLabelSide,
+  toTime,
+  zeroLabelPosition,
+} from './chartScale'
+import PointTooltip, { type ChartPoint } from './PointTooltip'
 import type { ForecastCurrencySummary, ForecastEvent } from './types'
-
-type PointKind = 'open' | 'event' | 'close'
-
-interface ChartPoint {
-  /** Midnight UTC of the point's date: the axis is a real time axis. */
-  t: number
-  date: string
-  balance: number
-  kind: PointKind
-  description?: string
-  amount?: number
-}
 
 interface BalanceChartProps {
   summary: ForecastCurrencySummary
@@ -87,38 +83,6 @@ function Marker({ cx = 0, cy = 0, label, anchor, side, tone }: MarkerProps) {
 
 function anchorFor(fraction: number): 'start' | 'middle' | 'end' {
   return fraction > 0.7 ? 'end' : fraction < 0.3 ? 'start' : 'middle'
-}
-
-function PointTooltip({
-  active,
-  point,
-  currency,
-}: {
-  active?: boolean
-  point?: ChartPoint
-  currency: CurrencyCode
-}) {
-  if (!active || !point) return null
-  const title =
-    point.kind === 'open'
-      ? 'Início do horizonte'
-      : point.kind === 'close'
-        ? 'Fim do horizonte'
-        : point.description
-  return (
-    <div className="balance-tooltip">
-      <p className="balance-tooltip-date">{formatDate(point.date)}</p>
-      <p className="balance-tooltip-title">{title}</p>
-      {point.amount !== undefined && (
-        <p className="balance-tooltip-amount">
-          <Money value={point.amount} currency={currency} signed />
-        </p>
-      )}
-      <p className="balance-tooltip-balance">
-        Saldo: <Money value={point.balance} currency={currency} />
-      </p>
-    </div>
-  )
 }
 
 /**
@@ -195,7 +159,7 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
     return (
       <p className="balance-empty">
         Sem eventos projetados no horizonte — o saldo permanece em{' '}
-        {formatMoney(summary.openingBalance, currency)}.
+        <Money value={summary.openingBalance} currency={currency} />.
       </p>
     )
   }
@@ -211,6 +175,8 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
     (lowestT === t1 && summary.lowestBalance === summary.closingBalance)
   const range = t1 - t0 || 1
 
+  const endSide = endLabelSide(points.map((point) => point.balance))
+
   const markers: ReactElement[] = []
   markers.push(
     <ReferenceDot
@@ -225,7 +191,7 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
           cy={props.cy}
           label={formatMoney(summary.closingBalance, currency)}
           anchor="end"
-          side="above"
+          side={endSide}
           tone="balance"
         />
       )}
@@ -313,7 +279,11 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
                 y={0}
                 stroke="var(--negative)"
                 strokeDasharray="4 4"
-                label={{ value: 'Saldo zero', position: 'insideTopLeft', className: 'balance-zero-label' }}
+                label={{
+                  value: 'Saldo zero',
+                  position: zeroLabelPosition(summary.openingBalance, summary.closingBalance),
+                  className: 'balance-zero-label',
+                }}
               />
             )}
             <Area

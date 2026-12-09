@@ -56,6 +56,40 @@ export function balanceAxisTicks(plotted: number[], lowest: number): number[] {
   return niceTicks(low - span * 0.18, high + span * 0.12)
 }
 
+/**
+ * Which side of the last point the end label goes on. The line is a step, so the
+ * level before the last change arrives as a vertical segment beside the label:
+ * after a drop it comes from above, so the label goes below, and the other way
+ * round. Layout only: no value is computed here.
+ */
+export function endLabelSide(balances: number[]): 'above' | 'below' {
+  const values = balances.filter(Number.isFinite)
+  const last = values.at(-1)
+  if (last === undefined) return 'above'
+  for (let i = values.length - 2; i >= 0; i--) {
+    if (values[i] !== last) return values[i] > last ? 'below' : 'above'
+  }
+  return 'above'
+}
+
+export type ZeroLabelPosition =
+  | 'insideTopLeft'
+  | 'insideTopRight'
+  | 'insideBottomLeft'
+  | 'insideBottomRight'
+
+/**
+ * Where the "Saldo zero" label sits on the zero line: at the end of the line
+ * where the balance is further from zero, on the side of the zero line away from
+ * the balance line, so the two never share the same pixels.
+ */
+export function zeroLabelPosition(opening: number, closing: number): ZeroLabelPosition {
+  const atRight = Math.abs(closing) > Math.abs(opening)
+  const balance = atRight ? closing : opening
+  const vertical = balance < 0 ? 'Top' : 'Bottom'
+  return `inside${vertical}${atRight ? 'Right' : 'Left'}`
+}
+
 const compactFormats = new Map<CurrencyCode, Intl.NumberFormat>()
 
 /** "R$ 23 mil", "US$ 1,5 mi": short enough for an axis, still with its currency. */

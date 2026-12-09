@@ -1,5 +1,54 @@
 import { describe, expect, it } from 'vitest'
-import { balanceAxisTicks, compactMoney, dateTickLabel, niceTicks, toTime } from './chartScale'
+import {
+  balanceAxisTicks,
+  compactMoney,
+  dateTickLabel,
+  endLabelSide,
+  niceTicks,
+  toTime,
+  zeroLabelPosition,
+} from './chartScale'
+
+describe('endLabelSide', () => {
+  // The line is a step: the level before the last change arrives as a vertical
+  // segment right next to the end label, so the label goes on the other side.
+  it('goes below the line when the last change was a drop', () => {
+    expect(endLabelSide([100, 90, -20, -20])).toBe('below')
+  })
+
+  it('goes above the line when the last change was a rise', () => {
+    expect(endLabelSide([-50, -80, 40, 40])).toBe('above')
+  })
+
+  it('skips the flat stretch and looks at the last change that moved the level', () => {
+    expect(endLabelSide([300, 10, 10, 10, 10])).toBe('below')
+  })
+
+  it('goes above when the balance never moved or there is a single point', () => {
+    expect(endLabelSide([70, 70, 70])).toBe('above')
+    expect(endLabelSide([70])).toBe('above')
+    expect(endLabelSide([])).toBe('above')
+  })
+
+  it('ignores values that are not numbers', () => {
+    expect(endLabelSide([5, Number.NaN, 5])).toBe('above')
+  })
+})
+
+describe('zeroLabelPosition', () => {
+  it('sits at the right end, above the zero line, when the line ends below zero', () => {
+    expect(zeroLabelPosition(120, -125)).toBe('insideTopRight')
+  })
+
+  it('sits at the left end when that end is the one further below zero', () => {
+    expect(zeroLabelPosition(-300, -125)).toBe('insideTopLeft')
+  })
+
+  it('goes under the zero line at an end where the line is above zero', () => {
+    expect(zeroLabelPosition(900, 20)).toBe('insideBottomLeft')
+    expect(zeroLabelPosition(20, 900)).toBe('insideBottomRight')
+  })
+})
 
 describe('dateTickLabel', () => {
   it('returns an empty label, and does not throw, for a time that is not a date', () => {
