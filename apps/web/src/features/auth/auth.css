@@ -85,10 +85,13 @@
    sample copy, aria-hidden in the markup; every colour is a token, so the sheet
    sits on the brand fill in light and on the soft fill in dark. */
 .auth-ledger {
+  /* Sheet dimensions in one place; the column layout overrides them below. */
   --ledger-row: 2.5rem;
+  --ledger-day: 2.25rem;
+  --ledger-measure: 28rem;
   margin: 0;
   width: 100%;
-  max-width: 28rem;
+  max-width: var(--ledger-measure);
   padding: var(--space-md) var(--space-md) var(--space-sm);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
@@ -130,7 +133,7 @@
 
 .ledger-row {
   display: grid;
-  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  grid-template-columns: var(--ledger-day) minmax(0, 1fr) auto;
   align-items: stretch;
   border-bottom: 1px solid var(--border);
 }
@@ -254,13 +257,20 @@
 }
 
 /* Helper and error text under a field: the 13px label token (the shared 12px
-   caption is too small to read comfortably on a phone). A message that
-   appears under a field grows from zero height instead of pushing the form
-   in one frame; with reduced motion it simply appears. */
+   caption is too small to read comfortably on a phone).
+
+   The message line is reserved: a field with no hint or error keeps the room
+   (gap + one label line) that a message would take, so showing or clearing a
+   one-line message moves nothing below it. Nothing animates height. A message
+   that wraps to two lines grows the field by the extra line. */
 .auth-form .field-hint,
 .auth-form .field-error {
   font-size: var(--fs-label);
   line-height: var(--lh-label);
+}
+
+.auth-form .field:not(:has(.field-hint, .field-error)) {
+  padding-bottom: calc(var(--space-xs) + var(--fs-label) * var(--lh-label));
 }
 
 .auth-form .field-error {
@@ -271,32 +281,11 @@
   color: inherit;
   font-weight: 600;
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-underline-offset: 0.2em;
 }
 
+/* A message only fades in; reduced motion gets it at once. */
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes field-message-in {
-    from {
-      opacity: 0;
-      max-height: 0;
-      overflow: hidden;
-    }
-
-    to {
-      opacity: 1;
-      max-height: 6em;
-      overflow: hidden;
-    }
-  }
-
-  .auth-form .field-error {
-    animation: field-message-in var(--dur-sheet) var(--ease);
-  }
-
-  .auth-error {
-    animation: field-message-fade var(--dur-sheet) var(--ease);
-  }
-
   @keyframes field-message-fade {
     from {
       opacity: 0;
@@ -305,6 +294,11 @@
     to {
       opacity: 1;
     }
+  }
+
+  .auth-form .field-error,
+  .auth-error {
+    animation: field-message-fade var(--dur-hover) var(--ease);
   }
 }
 
@@ -388,15 +382,12 @@
   .auth-page--compact .auth-ledger,
   .auth-ledger {
     --ledger-row: 2.75rem;
+    --ledger-day: 3rem;
+    --ledger-measure: 34rem;
     display: block;
-    max-width: 34rem;
     padding: var(--space-md) var(--space-lg) var(--space-sm);
     font-size: var(--fs-body-lg);
     line-height: var(--lh-body-lg);
-  }
-
-  .ledger-row {
-    grid-template-columns: 3rem minmax(0, 1fr) auto;
   }
 
   .ledger-tag,

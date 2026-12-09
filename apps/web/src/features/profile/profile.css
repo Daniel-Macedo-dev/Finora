@@ -48,6 +48,7 @@
    a wider column the label sits left and the value right (see below). Nothing
    here is computed: these are the API's own fields. */
 .profile-facts {
+  --facts-label: 9rem;
   display: grid;
   margin: var(--space-xs) 0 0;
   border-top: 1px solid var(--border);
@@ -63,7 +64,7 @@
 /* Room for label and value side by side: a ruled two-column list. */
 @media (min-width: 640px) {
   .profile-fact {
-    grid-template-columns: 9rem minmax(0, 1fr);
+    grid-template-columns: var(--facts-label) minmax(0, 1fr);
     align-items: baseline;
   }
 }
@@ -129,11 +130,18 @@
   min-width: 0;
 }
 
-/* Same 13px helper size as the auth forms, and a growing (not jumping) message. */
+/* Same 13px helper size and the same reserved message line as the auth forms:
+   a field with no hint or error keeps the room a one-line message would take,
+   so showing or clearing it moves nothing. No height animation; the message
+   only fades in (not under reduced motion). */
 .profile-form .field-hint,
 .profile-form .field-error {
   font-size: var(--fs-label);
   line-height: var(--lh-label);
+}
+
+.profile-form .field:not(:has(.field-hint, .field-error)) {
+  padding-bottom: calc(var(--space-xs) + var(--fs-label) * var(--lh-label));
 }
 
 .profile-form .field-error {
@@ -141,22 +149,18 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes profile-message-in {
+  @keyframes profile-message-fade {
     from {
       opacity: 0;
-      max-height: 0;
-      overflow: hidden;
     }
 
     to {
       opacity: 1;
-      max-height: 6em;
-      overflow: hidden;
     }
   }
 
   .profile-form .field-error {
-    animation: profile-message-in var(--dur-sheet) var(--ease);
+    animation: profile-message-fade var(--dur-hover) var(--ease);
   }
 }
 
