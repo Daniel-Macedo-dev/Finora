@@ -1,7 +1,9 @@
 package com.finora.api.common.web;
 
 import com.finora.api.common.error.BusinessRuleException;
+import com.finora.api.common.error.ConflictException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.exchangerate.ExchangeRate;
 import java.net.URI;
 import java.util.List;
 import org.slf4j.Logger;
@@ -12,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -41,6 +44,41 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setTitle("Regra de negócio violada");
         problem.setType(URI.create("https://finora.app/errors/business-rule"));
         problem.setProperty("code", ex.getCode());
+        return problem;
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    ProblemDetail handleConflict(ConflictException ex) {
+        return conflict(ex.getCode(), ex.getMessage());
+    }
+
+    /**
+     * A concurrent write lost the race on a {@code @Version} column. Twelve
+     * entities carry one, so the code names the exchange-rate conflict only
+     * when that entity is the one that failed; every other entity gets the
+     * generic {@code VERSION_CONFLICT}.
+     */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    ProblemDetail handleOptimisticLock(ObjectOptimisticLockingFailureException ex) {
+        log.warn("Optimistic lock failure on {}", ex.getPersistentClassName());
+        if (isExchangeRate(ex.getPersistentClassName())) {
+            return conflict("EXCHANGE_RATE_VERSION_CONFLICT",
+                    "A cotação foi alterada por outra operação. Recarregue e tente de novo.");
+        }
+        return conflict("VERSION_CONFLICT",
+                "O registro foi alterado por outra operação. Recarregue e tente de novo.");
+    }
+
+    private static boolean isExchangeRate(String persistentClassName) {
+        return ExchangeRate.class.getName().equals(persistentClassName)
+                || ExchangeRate.class.getSimpleName().equals(persistentClassName);
+    }
+
+    private static ProblemDetail conflict(String code, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
+        problem.setTitle("Conflito de versão");
+        problem.setType(URI.create("https://finora.app/errors/version-conflict"));
+        problem.setProperty("code", code);
         return problem;
     }
 
