@@ -7,7 +7,8 @@ import type { ImportPreview, ImportResult } from './types'
 /**
  * The CSV import dialog: choose a file, read what it would do without writing,
  * choose what happens to a rate the ledger already has, import, read the counts.
- * Internal format only; there is no format selector in this slice.
+ * The file's format (internal, PTAX, ECB) is chosen first and travels as the
+ * `format` query parameter on both the preview and the import.
  */
 
 const CSV = 'date,from,to,rate\n2026-12-05,USD,BRL,5.4321\n'
@@ -93,10 +94,9 @@ describe('escolha do arquivo', () => {
     renderPage()
     const dialog = await openImport()
 
-    expect(within(dialog).getByText(/date,from,to,rate/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/uma cotação por linha/)).toBeInTheDocument()
     expect(within(dialog).getByText(/2 MB/)).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Pré-visualizar' })).toBeDisabled()
-    expect(within(dialog).queryByLabelText(/formato/i)).not.toBeInTheDocument()
   })
 
   it('recusa um arquivo que não é CSV sem chamar o servidor', async () => {
@@ -129,8 +129,211 @@ describe('escolha do arquivo', () => {
   })
 })
 
+describe('formato do arquivo', () => {
+  async function chooseFormat(dialog: HTMLElement, value: string) {
+    await userEvent.setup().selectOptions(within(dialog).getByLabelText('Formato do arquivo'), value)
+  }
+
+  it('oferece os três formatos, com o do Finora escolhido por padrão', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+
+    const select = within(dialog).getByRole('combobox', { name: 'Formato do arquivo' })
+    expect(select).toHaveValue('internal')
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => [option.getAttribute('value'), option.textContent]),
+    ).toEqual([
+      ['internal', 'CSV do Finora (date,from,to,rate)'],
+      ['ptax', 'PTAX do Banco Central (fechamento diário)'],
+      ['ecb', 'Banco Central Europeu (histórico em EUR)'],
+    ])
+  })
+
+  it('descreve o arquivo de cada formato junto do seletor', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    const select = within(dialog).getByLabelText('Formato do arquivo')
+    expect(select).toHaveAccessibleDescription(/uma cotação por linha/)
+
+    await chooseFormat(dialog, 'ptax')
+    expect(select).toHaveAccessibleDescription(/fechamento do Banco Central.*DD\/MM\/AAAA/)
+
+    await chooseFormat(dialog, 'ecb')
+    expect(select).toHaveAccessibleDescription(/eurofxref-hist\.csv.*EUR/)
+  })
+
+  it.each(['ptax', 'ecb'])(
+    'envia format=%s na pré-visualização e na gravação do mesmo arquivo',
+    async (format) => {
+      const api = setup()
+      renderPage()
+      const dialog = await openImport()
+      await chooseFormat(dialog, format)
+
+      await chooseAndPreview(dialog)
+      await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Importar cotações' }))
+      await within(dialog).findByRole('status')
+
+      const previews = api.callsTo('POST', '/exchange-rates/import/preview')
+      const writes = api.callsTo('POST', '/exchange-rates/import')
+      expect(previews).toHaveLength(1)
+      expect(writes).toHaveLength(1)
+      expect(previews[0].query.get('format')).toBe(format)
+      expect(writes[0].query.get('format')).toBe(format)
+      expect(writes[0].query.get('onDuplicate')).toBe('SKIP')
+      expect(uploadedName(writes[0])).toBe(uploadedName(previews[0]))
+    },
+  )
+
+  it('diz na pré-visualização em que formato o arquivo foi lido', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseFormat(dialog, 'ptax')
+
+    await chooseAndPreview(dialog)
+
+    const region = await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+    expect(region).toHaveTextContent('PTAX do Banco Central (fechamento diário)')
+  })
+
+  it('descarta a recusa anterior ao trocar de formato, e mantém o arquivo escolhido', async () => {
+    const api = setup()
+    api.failNext = { status: 422, code: 'EXCHANGE_RATE_IMPORT_INVALID' }
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+    const field = await within(dialog).findByLabelText('Arquivo CSV')
+    await waitFor(() => expect(field).toHaveAccessibleDescription(/date,from,to,rate/))
+
+    await chooseFormat(dialog, 'ptax')
+
+    expect(field).not.toHaveAccessibleDescription(/date,from,to,rate/)
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/cotacoes\.csv/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Pré-visualizar' })).toBeEnabled()
+  })
+
+  it('explica a recusa 422 com o layout do formato que foi enviado', async () => {
+    const api = setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseFormat(dialog, 'ptax')
+    api.failNext = { status: 422, code: 'EXCHANGE_RATE_IMPORT_INVALID' }
+
+    await chooseAndPreview(dialog)
+
+    const field = await within(dialog).findByLabelText('Arquivo CSV')
+    await waitFor(() => expect(field).toHaveAccessibleDescription(/PTAX do Banco Central/))
+    expect(field).not.toHaveAccessibleDescription(/date,from,to,rate/)
+  })
+
+  it('escreve o motivo das linhas inválidas segundo o layout do formato', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseFormat(dialog, 'ptax')
+
+    await chooseAndPreview(dialog)
+
+    const table = await within(dialog).findByRole('table', { name: 'Linhas inválidas' })
+    expect(within(table).getByRole('row', { name: /4/ })).toHaveTextContent(
+      'Data inválida. Use DD/MM/AAAA.',
+    )
+  })
+
+  it('ao escolher outro arquivo, mantém o formato e some com a pré-visualização', async () => {
+    const api = setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseFormat(dialog, 'ecb')
+    await chooseAndPreview(dialog)
+    await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Escolher outro arquivo' }))
+
+    expect(within(dialog).queryByRole('region', { name: 'Pré-visualização' })).not.toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Formato do arquivo')).toHaveValue('ecb')
+    await chooseAndPreview(dialog)
+    await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+    const previews = api.callsTo('POST', '/exchange-rates/import/preview')
+    expect(previews.map((call) => call.query.get('format'))).toEqual(['ecb', 'ecb'])
+  })
+
+  it('mostra todas as linhas de um arquivo do BCE em que uma linha vira vários pares, sem chave repetida', async () => {
+    // One ECB date row becomes one quotation per currency: every row shares the line number.
+    const pair = (to: string, rate: string) => ({
+      line: 2,
+      from: 'EUR',
+      to,
+      rateDate: '2026-12-01',
+      rate,
+    })
+    const wide: ImportPreview = {
+      format: 'ecb',
+      totalRows: 8,
+      valid: [pair('USD', '1.0900000000'), pair('JPY', '160.5000000000'), pair('GBP', '0.8600000000')],
+      invalid: [
+        { line: 3, code: 'EXCHANGE_RATE_INVALID', message: 'Taxa inválida.' },
+        { line: 3, code: 'EXCHANGE_RATE_INVALID', message: 'Taxa inválida.' },
+      ],
+      duplicates: [
+        { ...pair('USD', '1.1000000000'), line: 4, reason: 'DUPLICATE_IN_FILE', existingRate: null },
+        { ...pair('JPY', '161.0000000000'), line: 4, reason: 'DUPLICATE_IN_FILE', existingRate: null },
+        {
+          ...pair('GBP', '0.8700000000'),
+          line: 4,
+          reason: 'DUPLICATE_IN_DATABASE',
+          existingRate: '0.8600000000',
+        },
+      ],
+    }
+    setup(wide)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      renderPage()
+      const dialog = await openImport()
+      await chooseFormat(dialog, 'ecb')
+
+      await chooseAndPreview(dialog)
+
+      const valid = await within(dialog).findByRole('table', { name: 'Linhas válidas' })
+      const invalid = within(dialog).getByRole('table', { name: 'Linhas inválidas' })
+      const duplicates = within(dialog).getByRole('table', { name: 'Linhas duplicadas' })
+      expect(within(valid).getAllByRole('row').slice(1)).toHaveLength(3)
+      expect(within(invalid).getAllByRole('row').slice(1)).toHaveLength(2)
+      expect(within(duplicates).getAllByRole('row').slice(1)).toHaveLength(3)
+      expect(within(valid).getByRole('row', { name: /EUR → JPY/ })).toHaveTextContent('160,50')
+
+      const keyWarnings = errors.mock.calls.filter((call) =>
+        /same key|unique "key"/.test(String(call[0])),
+      )
+      expect(keyWarnings).toEqual([])
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
+  it('volta ao formato do Finora ao reabrir o diálogo', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseFormat(dialog, 'ptax')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+
+    const reopened = await openImport()
+
+    expect(within(reopened).getByLabelText('Formato do arquivo')).toHaveValue('internal')
+  })
+})
+
 describe('pré-visualização', () => {
-  it('envia o arquivo para ler, sem formato e sem gravar nada', async () => {
+  it('envia o arquivo para ler, no formato interno por padrão, sem gravar nada', async () => {
     const api = setup()
     renderPage()
     const dialog = await openImport()
@@ -141,7 +344,7 @@ describe('pré-visualização', () => {
     const preview = api.callsTo('POST', '/exchange-rates/import/preview')
     expect(preview).toHaveLength(1)
     expect(uploadedName(preview[0])).toBe('cotacoes.csv')
-    expect(preview[0].query.has('format')).toBe(false)
+    expect(preview[0].query.get('format')).toBe('internal')
     expect(preview[0].form?.has('format')).toBe(false)
     expect(api.callsTo('POST', '/exchange-rates/import')).toHaveLength(0)
   })
@@ -291,7 +494,7 @@ describe('gravação', () => {
     expect(writes).toHaveLength(1)
     expect(writes[0].query.get('onDuplicate')).toBe('SKIP')
     expect(uploadedName(writes[0])).toBe('cotacoes.csv')
-    expect(writes[0].query.has('format')).toBe(false)
+    expect(writes[0].query.get('format')).toBe('internal')
   })
 
   it('envia OVERWRITE quando o usuário escolhe substituir', async () => {

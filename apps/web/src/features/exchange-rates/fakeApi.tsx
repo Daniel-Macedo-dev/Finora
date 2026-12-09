@@ -202,12 +202,15 @@ export function installApi(initial: ExchangeRate[] = []): FakeApi {
         return new Response(null, { status: 204 })
       }
 
+      // Like the API, both import routes answer with the format they read.
+      const format = url.searchParams.get('format') ?? 'internal'
+
       if (path === '/exchange-rates/import/preview' && method === 'POST') {
-        return json(state.preview)
+        return json({ ...state.preview, format })
       }
 
       if (path === '/exchange-rates/import' && method === 'POST') {
-        return json(state.importResult)
+        return json({ ...state.importResult, format })
       }
 
       return json({ detail: `Rota inesperada no teste: ${method} ${path}` }, 500)

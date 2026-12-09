@@ -68,6 +68,14 @@ describe('describeImportFailure', () => {
       'Falha no servidor.',
     )
   })
+
+  it('names the layout of the format that was sent', () => {
+    const refusal = problem(422, 'EXCHANGE_RATE_IMPORT_INVALID')
+    expect(describeImportFailure(refusal, 'internal')).toMatch(/date,from,to,rate/)
+    expect(describeImportFailure(refusal, 'ptax')).toMatch(/PTAX.*oito colunas/)
+    expect(describeImportFailure(refusal, 'ptax')).not.toMatch(/date,from,to,rate/)
+    expect(describeImportFailure(refusal, 'ecb')).toMatch(/Banco Central Europeu.*Date/)
+  })
 })
 
 describe('importInvalidMessage', () => {
@@ -84,6 +92,21 @@ describe('importInvalidMessage', () => {
 
   it('names a code it does not know instead of hiding the row', () => {
     expect(importInvalidMessage('SOMETHING_NEW')).toContain('SOMETHING_NEW')
+    expect(importInvalidMessage('SOMETHING_NEW', 'ptax')).toContain('SOMETHING_NEW')
+  })
+
+  it.each([
+    ['ptax', 'ROW_FIELD_COUNT_INVALID', /8 colunas/],
+    ['ptax', 'DATE_INVALID', /DD\/MM\/AAAA/],
+    ['ptax', 'EXCHANGE_RATE_INVALID', /vírgula/],
+    ['ecb', 'ROW_FIELD_COUNT_INVALID', /colunas do cabeçalho/],
+  ] as const)('speaks the layout of %s for %s', (format, code, message) => {
+    expect(importInvalidMessage(code, format)).toMatch(message)
+  })
+
+  it('keeps the generic sentence where the format adds nothing', () => {
+    expect(importInvalidMessage('DATE_INVALID', 'ecb')).toMatch(/AAAA-MM-DD/)
+    expect(importInvalidMessage('EXCHANGE_RATE_FUTURE_DATE', 'ptax')).toMatch(/posterior a hoje/)
   })
 })
 
