@@ -273,6 +273,130 @@ class EcbReferenceFileImporterTest {
                 .getBytes(StandardCharsets.UTF_8));
     }
 
+    // ── review round 3: non-positive cells, header, trailing comma, row guard ──
+
+    /** Three catalogue columns, so a row is short to write: USD JPY GBP. */
+    private static final String SHORT_HEADER = "Date,USD,JPY,GBP,";
+
+    private ParsedFile readShort(String... rows) {
+        return shared.read(adapter, file(SHORT_HEADER, rows));
+    }
+
+    @Test
+    void zeroAndNegativeCellsAreInvalidRatesAndNeverReachTheLedger() {
+        ParsedFile parsed = readShort(
+                day(1) + ",0,0.0,-1.5,",
+                day(2) + ",0.0000000000,-0.0001,+1,");
+
+        assertThat(parsed.valid()).isEmpty();
+        assertThat(parsed.invalid()).extracting(RowIssue::line, RowIssue::code)
+                .containsExactly(
+                        tuple(2, "EXCHANGE_RATE_INVALID"),
+                        tuple(2, "EXCHANGE_RATE_INVALID"),
+                        tuple(2, "EXCHANGE_RATE_INVALID"),
+                        tuple(3, "EXCHANGE_RATE_INVALID"),
+                        tuple(3, "EXCHANGE_RATE_INVALID"),
+                        tuple(3, "EXCHANGE_RATE_INVALID"));
+        assertThat(parsed.invalid()).extracting(RowIssue::message)
+                .noneMatch(m -> m.contains("-1.5") || m.contains("+1"));
+    }
+
+    @Test
+    void aPositiveCellNextToAZeroOneStillImportsAndOnlyTheZeroIsInvalid() {
+        ParsedFile parsed = readShort(day(1) + ",0,160.5,0.86,");
+
+        assertThat(parsed.valid()).extracting(ValidRow::to)
+                .containsExactly(CurrencyCode.JPY, CurrencyCode.GBP);
+        assertThat(parsed.invalid()).extracting(RowIssue::code)
+                .containsExactly("EXCHANGE_RATE_INVALID");
+    }
+
+    @Test
+    void theHeaderMustBeDateAndThenOnlyThreeLetterCodes() {
+        String rows = day(1) + ",1.1,2.2,0.86,";
+
+        assertFileRefused(file("date,from,to,rate", rows));
+        assertFileRefused(file("Date,Description,Amount", rows));
+        assertFileRefused(file("Date,US,JPY,", rows));
+        assertFileRefused(file("Date,USD1,JPY,", rows));
+        assertFileRefused(file("Date,USD,,", rows));
+        assertThatThrownBy(() -> shared.read(adapter, file("Date,Description,Amount", rows)))
+                .isInstanceOfSatisfying(BusinessRuleException.class,
+                        e -> assertThat(e.getMessage()).doesNotContain("Description"));
+    }
+
+    @Test
+    void thePublishedHeaderShapeWithItsTrailingCommaStillWorks() {
+        String header = "Date,USD,JPY,BGN,CYP,CZK,DKK,EEK,GBP,HUF,ZAR,";
+        String row = day(1) + ",1.09,160.5,1.95,N/A,24.5,7.45,N/A,0.86,390,19.8,";
+
+        ParsedFile parsed = shared.read(adapter, file(header, row));
+
+        assertThat(parsed.invalid()).isEmpty();
+        assertThat(parsed.valid()).extracting(ValidRow::to)
+                .containsExactly(CurrencyCode.USD, CurrencyCode.JPY, CurrencyCode.GBP);
+    }
+
+    @Test
+    void aLastCurrencyCellThatIsEmptyIsSkippedAndTheRowStaysAligned() {
+        ParsedFile parsed = readShort(day(1) + ",1.1,2.2,,");
+
+        assertThat(parsed.invalid()).isEmpty();
+        assertThat(parsed.valid()).extracting(ValidRow::to)
+                .containsExactly(CurrencyCode.USD, CurrencyCode.JPY);
+    }
+
+    @Test
+    void anEmptyMiddleCellIsSkippedLikeNotAvailable() {
+        ParsedFile parsed = readShort(day(1) + ",,2.2,0.86,");
+
+        assertThat(parsed.invalid()).isEmpty();
+        assertThat(parsed.valid()).extracting(ValidRow::to)
+                .containsExactly(CurrencyCode.JPY, CurrencyCode.GBP);
+    }
+
+    @Test
+    void aRowWithoutTheTrailingCommaAlignsToo() {
+        ParsedFile parsed = readShort(day(1) + ",1.1,2.2,0.86");
+
+        assertThat(parsed.invalid()).isEmpty();
+        assertThat(parsed.valid()).hasSize(3);
+    }
+
+    @Test
+    void twoTrailingEmptyCellsAreACellCountMismatchNotTheTrailingComma() {
+        ParsedFile parsed = readShort(day(1) + ",1.1,2.2,0.86,,");
+
+        assertThat(parsed.valid()).isEmpty();
+        assertThat(parsed.invalid()).extracting(RowIssue::line, RowIssue::code)
+                .containsExactly(tuple(2, "ROW_FIELD_COUNT_INVALID"));
+    }
+
+    @Test
+    void aMalformedRowAndABadDateCountAgainstTheRowGuardLikeValidRows() throws IOException {
+        String header = "Date,USD,JPY,GBP,CHF,";
+        String wide = day(1) + ",1.1,2.2,3.3,4.4,";
+        String atLimit = IntStream.range(0, 5_000).mapToObj(i -> wide)
+                .collect(Collectors.joining("\n"));
+
+        assertThat(adapter.parse(new ByteArrayInputStream(
+                (header + "\n" + atLimit + "\n").getBytes(StandardCharsets.UTF_8))))
+                .hasSize(20_000);
+
+        byte[] withMalformed = (header + "\n" + atLimit + "\n" + day(1) + ",1.1,\n")
+                .getBytes(StandardCharsets.UTF_8);
+        byte[] withBadDate = (header + "\n" + atLimit + "\n2026-02-31,1.1,2.2,3.3,4.4,\n")
+                .getBytes(StandardCharsets.UTF_8);
+
+        for (byte[] content : List.of(withMalformed, withBadDate)) {
+            assertThatThrownBy(() -> adapter.parse(new ByteArrayInputStream(content)))
+                    .isInstanceOfSatisfying(BusinessRuleException.class, e -> {
+                        assertThat(e.getCode()).isEqualTo("EXCHANGE_RATE_IMPORT_INVALID");
+                        assertThat(e.getMessage()).contains("20000");
+                    });
+        }
+    }
+
     @Test
     void theRegistryResolvesEcbPtaxAndStillInternal() {
         ReferenceFileImporter ptax = new PtaxReferenceFileImporter();

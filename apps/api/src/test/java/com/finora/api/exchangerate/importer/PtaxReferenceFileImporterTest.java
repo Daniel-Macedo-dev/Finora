@@ -96,6 +96,89 @@ class PtaxReferenceFileImporterTest {
     }
 
     @Test
+    void thePublishedEightDecimalBuyAndSellGiveTheExactMidpoint() {
+        ParsedFile parsed = read(
+                day(1).format(BR_DATE)
+                        + ";220;A;USD;5,43210001;5,43290000;1,00000000;1,00000000");
+
+        assertThat(parsed.invalid()).isEmpty();
+        assertThat(parsed.valid()).hasSize(1);
+        // (5.43210001 + 5.43290000) / 2 = 5.432500005: nine decimals, kept whole.
+        assertThat(parsed.valid().get(0).rate()).isEqualTo(new BigDecimal("5.4325000050"));
+    }
+
+    @Test
+    void aNonPositiveBuyOrSellIsAnInvalidRateInEveryOrderNeverTheOtherLegHalved() {
+        ParsedFile parsed = read(
+                line(day(1), "USD", "0,0000", "5,0000"),
+                line(day(1), "EUR", "5,0000", "0,0000"),
+                line(day(1), "GBP", "0,0000", "0,0000"),
+                line(day(1), "CAD", "-5,0000", "5,0000"),
+                line(day(1), "AUD", "5,0000", "-3,0000"),
+                line(day(1), "CHF", "-5,0000", "-3,0000"));
+
+        assertThat(parsed.valid()).isEmpty();
+        assertThat(parsed.duplicatesInFile()).isEmpty();
+        assertThat(parsed.invalid()).extracting(RowIssue::line, RowIssue::code)
+                .containsExactly(
+                        tuple(1, "EXCHANGE_RATE_INVALID"),
+                        tuple(2, "EXCHANGE_RATE_INVALID"),
+                        tuple(3, "EXCHANGE_RATE_INVALID"),
+                        tuple(4, "EXCHANGE_RATE_INVALID"),
+                        tuple(5, "EXCHANGE_RATE_INVALID"),
+                        tuple(6, "EXCHANGE_RATE_INVALID"));
+        assertThat(parsed.invalid()).extracting(RowIssue::message)
+                .noneMatch(m -> m.contains("5,0000") || m.contains("-"));
+    }
+
+    @Test
+    void aFirstLineThatIsAHeaderInsteadOfADateIsAFileLevelError() {
+        byte[] withHeader = bytes(
+                "Data;Código da moeda;Tipo;Moeda (ISO);Taxa compra;Taxa venda;"
+                        + "Paridade compra;Paridade venda",
+                line(day(1), "USD", "4,8506", "4,8512"));
+        byte[] shortHeader = bytes(
+                "Data;Cod;Tipo;ISO;Compra;Venda;Pc;Pv",
+                line(day(1), "USD", "4,8506", "4,8512"));
+
+        assertThatThrownBy(() -> shared.read(adapter, withHeader))
+                .isInstanceOfSatisfying(BusinessRuleException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo("EXCHANGE_RATE_IMPORT_INVALID");
+                    assertThat(e.getMessage()).doesNotContain("Taxa").doesNotContain("Data;");
+                });
+        assertThatThrownBy(() -> shared.read(adapter, shortHeader))
+                .isInstanceOfSatisfying(BusinessRuleException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("EXCHANGE_RATE_IMPORT_INVALID"));
+        // The internal CSV sent as ptax is refused as a file, not as N malformed rows.
+        assertThatThrownBy(() -> shared.read(adapter, bytes("date,from,to,rate", "x,y,z,1")))
+                .isInstanceOfSatisfying(BusinessRuleException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("EXCHANGE_RATE_IMPORT_INVALID"));
+    }
+
+    @Test
+    void linesThatStartWithADateButLackTheEightColumnsStayMalformedRowsNotAFileError() {
+        ParsedFile parsed = read(
+                day(2).format(BR_DATE) + ";USD;BRL;5",
+                day(1).format(BR_DATE) + ";EUR;BRL;6");
+
+        assertThat(parsed.valid()).isEmpty();
+        assertThat(parsed.invalid()).extracting(RowIssue::line, RowIssue::code)
+                .containsExactly(
+                        tuple(1, "ROW_FIELD_COUNT_INVALID"),
+                        tuple(2, "ROW_FIELD_COUNT_INVALID"));
+    }
+
+    @Test
+    void aByteOrderMarkAndBlankLinesBeforeTheFirstDateAreNotAHeader() {
+        String text = "﻿\n\n" + line(day(1), "USD", "4,8506", "4,8512") + "\n";
+
+        ParsedFile parsed = shared.read(adapter, text.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(parsed.invalid()).isEmpty();
+        assertThat(parsed.valid()).extracting(ValidRow::line).containsExactly(3);
+    }
+
+    @Test
     void aMidpointNeedingMoreThanTenDecimalsIsAnInvalidRowNotARoundedOne() {
         ParsedFile parsed = read(line(day(1), "USD", "1,0000000001", "1,0000000000"));
 

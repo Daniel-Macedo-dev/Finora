@@ -59,6 +59,13 @@ public class PtaxReferenceFileImporter implements ReferenceFileImporter {
         if (lines.isEmpty()) {
             throw ImportFileSupport.invalid("O arquivo está vazio.");
         }
+        // The published file has no header: a first line that does not start with a date
+        // is another file (a header copied in, the internal CSV), not N malformed rows.
+        if (!BR_DATE.matcher(lines.get(0).text().split(";", -1)[0].trim()).matches()) {
+            throw ImportFileSupport.invalid(
+                    "O arquivo não parece ser o fechamento do BCB: a primeira linha deve "
+                            + "começar com uma data DD/MM/AAAA (o arquivo não tem cabeçalho).");
+        }
         List<SourceRow> rows = new ArrayList<>(lines.size());
         for (Line line : lines) {
             String[] cells = line.text().split(";", -1);
@@ -82,18 +89,26 @@ public class PtaxReferenceFileImporter implements ReferenceFileImporter {
         return m.matches() ? m.group(3) + "-" + m.group(2) + "-" + m.group(1) : "";
     }
 
-    /** Exact (buy + sell) / 2 as a plain string; blank when either cell is not a decimal. */
+    /**
+     * Exact (buy + sell) / 2 as a plain string; blank when either leg is not a
+     * positive decimal, so a zero or negative leg is never averaged with the other.
+     */
     private static String midpoint(String buy, String sell) {
-        BigDecimal low = decimal(buy);
-        BigDecimal high = decimal(sell);
+        BigDecimal low = positiveDecimal(buy);
+        BigDecimal high = positiveDecimal(sell);
         if (low == null || high == null) {
             return "";
         }
         return low.add(high).multiply(HALF).stripTrailingZeros().toPlainString();
     }
 
-    private static BigDecimal decimal(String cell) {
+    /** The cell as a number, or {@code null} when it is not an unsigned decimal above zero. */
+    private static BigDecimal positiveDecimal(String cell) {
         String text = cell.trim();
-        return BR_DECIMAL.matcher(text).matches() ? new BigDecimal(text.replace(',', '.')) : null;
+        if (!BR_DECIMAL.matcher(text).matches()) {
+            return null;
+        }
+        BigDecimal value = new BigDecimal(text.replace(',', '.'));
+        return value.signum() > 0 ? value : null;
     }
 }
