@@ -1,64 +1,156 @@
+/* State visuals (empty, error, success, loading). Each has its own shape:
+   empty is a sentence and a button between two hairlines, error and success
+   are an icon beside a message, loading is shaped like the content it stands
+   for. Colours come from the roles, never from raw values. */
+
 .state-box {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: var(--space-7) var(--space-4);
-  background: var(--bg-surface);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  gap: var(--space-2);
-}
-
-.state-error {
-  border-style: solid;
-  border-color: var(--negative);
-  background: var(--negative-soft);
-}
-
-/* The icon is its own soft round chip: a 48px circle with the 24px glyph inside
-   (padding does the centring, so the markup stays a bare icon). */
-.state-icon {
-  width: 48px;
-  height: 48px;
-  padding: 12px;
-  margin-bottom: var(--space-1);
-  border-radius: var(--radius-full);
-  background: var(--bg-subtle);
-  color: var(--ink-muted);
-  flex: none;
-}
-
-.state-error .state-icon {
-  background: var(--bg-surface);
-  color: var(--danger-ink);
+  align-items: flex-start;
+  gap: var(--space-sm);
+  background: transparent;
 }
 
 .state-title {
-  font-size: var(--text-md);
+  /* Serif title tier from the global h2; the size is stated once here so a
+     state inside a card keeps the same scale. */
+  font-size: var(--fs-title);
   text-wrap: balance;
-}
-
-.state-error .state-title {
-  color: var(--danger-ink);
 }
 
 .state-description {
   color: var(--ink-secondary);
-  font-size: var(--text-sm);
-  max-width: 46ch;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  max-width: 60ch;
   text-wrap: pretty;
 }
 
-.state-error .state-description {
-  color: var(--ink-primary);
+.state-hint {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  max-width: 60ch;
 }
 
 .state-action {
-  margin-top: var(--space-2);
+  margin-top: var(--space-sm);
 }
 
-.loading-cards {
+/* Empty: an invitation, set between hairlines like a ruled line in a ledger. */
+.state-empty {
+  padding: var(--space-xl) 0;
+  border-block: 1px solid var(--border);
+}
+
+/* Error and success: a small icon beside the message. */
+.state-error,
+.state-success {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.state-error {
+  border-color: var(--negative);
+}
+
+.state-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.state-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  margin-top: 2px;
+}
+
+.state-error .state-icon,
+.state-error .state-title {
+  color: var(--negative);
+}
+
+.state-success .state-icon,
+.state-success .state-title {
+  color: var(--positive);
+}
+
+/* Loading */
+
+.loading-cards,
+.loading-rows,
+.loading-table {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-md);
+}
+
+.loading-rows,
+.loading-table {
+  gap: 0;
+}
+
+.loading-stat {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-lg);
+}
+
+.loading-stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.loading-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--row-height);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.loading-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.loading-line {
+  display: block;
+  height: 0.875rem;
+}
+
+.loading-line-wide {
+  width: 70%;
+}
+
+.loading-line-narrow {
+  width: 35%;
+}
+
+.loading-value {
+  width: 5rem;
+}
+
+.loading-figure {
+  display: block;
+  width: 60%;
+  height: 2rem;
+}
+
+.loading-table-head {
+  width: 100%;
+  height: var(--row-height);
+  border-radius: 0;
+  margin-bottom: var(--space-xs);
 }
