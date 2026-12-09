@@ -235,8 +235,7 @@ sobra, usam o valor convertido (`upfrontCostBase`; a parcela convertida).
   que continua valendo quando nada é convertido. A sobra média é a diferença das
   duas médias convertidas.
 - **Cada valor** passa por uma conversão e um arredondamento (HALF_UP, nas casas da
-  moeda de destino). `MoneyRules.normalize(valor, moeda)` substitui a versão sem
-  moeda e normaliza para as casas da moeda dada.
+  moeda de destino).
 - Nada convertido é gravado em tabela financeira. Só se lê; o dono vem de
   `CurrentUserProvider`, e a cotação de outro usuário nunca participa.
 
@@ -289,17 +288,35 @@ equivalente na base ("R$ 5.432,10 na moeda base"); caixa após a compra e premis
 em moeda base; a seção "Cotações aplicadas" com par, taxa, data e idade, e uma
 etiqueta "Confira" (8 a 30 dias) ou "Desatualizada" (retida). Em `RATE_STALE` o
 lugar da recomendação é ocupado por um bloco com o motivo (`role="status"`), sem
-badge de veredito.
+badge de veredito, e um único link "Atualizar o câmbio" para `/exchange-rates`.
 
 ### Divergências conhecidas com o desenho
 
 - O desenho prevê `appliedRates` vazio quando item e base coincidem. A lista traz
   também as cotações usadas para converter caixa, histórico e recorrentes; só fica
   vazia quando nada precisou de câmbio.
-- `MoneyRules.normalize(valor, moeda)` devolve a escala 2 (o padrão do domínio):
-  o iene continua serializando como `x.00` na API. A tela não mostra centavos.
 - As médias convertidas ficam em `HistoricalAverage.converted` (aditivo), não em
   um componente novo.
-- O leitor diário `(dia, tipo, moeda)` do histórico mora em `financialcontext`
-  (`DailyFlowReader`), porque o método previsto no repositório de transações
-  (S5) ainda não existe na main.
+
+### Casas decimais da base
+
+Todo valor em moeda base (custos, caixa após a compra, premissas, médias)
+sai arredondado às casas da própria moeda (`GroupConversion.round`, que usa
+`setScale(getFractionDigits(), HALF_UP)`, como orçamento e dashboard): em base JPY
+o JSON traz `2833`, nunca `2833.00`.
+
+### Uma cotação usada em várias datas
+
+A mesma cotação `(de, para, data)` pode servir a vários grupos (meses, renda e
+despesa, saldo de hoje). `appliedRates` guarda **uma** entrada por cotação, a de
+**maior idade**, como `TotalsConverter` e `BudgetService`. Assim, uma cotação de
+01/09 usada em 01/11 aparece com 61 dias e retém a recomendação (`RATE_STALE`),
+mesmo que outro uso dela tenha idade 0. Para cotação de histórico, `ageDays` conta
+a partir do dia do lançamento, não de hoje; por isso a tela escreve "usada N dias
+depois da cotação" e nunca "de hoje".
+
+### Histórico diário
+
+O histórico convertido lê `TransactionRepository.sumGroupedByDateTypeAndCurrency`
+(`(dia, tipo, moeda)`), o mesmo predicado do histórico mensal. Não há leitor
+próprio em `financialcontext`.
