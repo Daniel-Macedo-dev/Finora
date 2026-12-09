@@ -35,7 +35,7 @@ export default function CardUtilization({
     <div className="cc-utilization">
       <div className="cc-usage-row">
         <p className="cc-usage">
-          Usado
+          Usado{' '}
           <Money value={limit.usedLimit} currency={currency} className="t-figure" />
         </p>
         <p className="cc-usage-of">
@@ -46,7 +46,7 @@ export default function CardUtilization({
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.min(limit.utilizationPercent, 100)}
+        aria-valuenow={percent}
         aria-valuetext={`${formatPercent(limit.utilizationPercent)} do limite em uso`}
         aria-label="Utilização do limite"
         className={`cc-bar ${tone}`}

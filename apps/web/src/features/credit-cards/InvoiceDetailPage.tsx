@@ -167,7 +167,7 @@ export default function InvoiceDetailPage() {
         {data.installments.length === 0 && data.adjustments.length === 0 ? (
           <EmptyState title="Fatura sem lançamentos" />
         ) : (
-          <table className="data reflow cc-table">
+          <table className="data cc-table">
             <caption className="visually-hidden">
               Parcelas e ajustes da fatura de {formatMonth(invoice.referenceMonth)}
             </caption>
@@ -291,7 +291,7 @@ export default function InvoiceDetailPage() {
             description="O pagamento reduz o saldo da conta escolhida, mas não cria uma nova despesa."
           />
         ) : (
-          <table className="data reflow cc-table">
+          <table className="data cc-table">
             <caption className="visually-hidden">Pagamentos da fatura</caption>
             <thead>
               <tr>

@@ -216,7 +216,7 @@ export default function CreditCardDetailPage() {
             description="A primeira compra cria a fatura do ciclo correspondente."
           />
         ) : (
-          <table className="data reflow cc-table">
+          <table className="data cc-table">
             <caption className="visually-hidden">Faturas do cartão</caption>
             <thead>
               <tr>
@@ -288,7 +288,7 @@ export default function CreditCardDetailPage() {
           />
         ) : purchaseData ? (
           <>
-            <table className="data reflow cc-table">
+            <table className="data cc-table">
               <caption className="visually-hidden">Compras do cartão</caption>
               <thead>
                 <tr>
