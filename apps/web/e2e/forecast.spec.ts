@@ -273,8 +273,8 @@ test.describe('Cenário — Recorrentes e previsão no celular (390px)', () => {
       })
     ).json()
 
-    await page.getByRole('button', { name: 'Abrir menu' }).click()
-    await page.getByRole('link', { name: 'Recorrentes' }).click()
+    await page.getByRole('button', { name: 'Mais' }).click()
+    await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Recorrentes' }).click()
     await expect(page.getByRole('heading', { name: 'Recorrentes' })).toBeVisible()
 
     await page.getByRole('button', { name: 'Novo recorrente' }).first().click()
@@ -291,8 +291,8 @@ test.describe('Cenário — Recorrentes e previsão no celular (390px)', () => {
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(page.getByText('Internet fibra').first()).toBeVisible()
 
-    await page.getByRole('button', { name: 'Abrir menu' }).click()
-    await page.getByRole('link', { name: 'Previsão' }).click()
+    await page.getByRole('button', { name: 'Mais' }).click()
+    await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Previsão' }).click()
     await expect(page.getByRole('heading', { name: 'Previsão de caixa' })).toBeVisible()
     await expect(page.getByText(/Saldo hoje/)).toBeVisible()
     await expect(page.getByText('Internet fibra').first()).toBeVisible()
