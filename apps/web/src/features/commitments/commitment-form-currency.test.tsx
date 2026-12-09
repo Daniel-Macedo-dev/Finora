@@ -203,6 +203,22 @@ describe('CommitmentForm amount currency', () => {
     expect(request.currency).toBe('JPY')
   })
 
+  it('reads a pt-BR thousands grouping in yen as a whole amount', async () => {
+    const onSubmit = renderForm({ baseCurrency: 'USD' })
+    await ready()
+    await screen.findByLabelText('Valor (USD)')
+    await userEvent.selectOptions(screen.getByLabelText('Moeda'), 'JPY')
+    expect(screen.getByLabelText('Valor (JPY)')).toBeInTheDocument()
+
+    await fillCommon('1.500')
+    await userEvent.click(screen.getByRole('button', { name: 'Criar recorrente' }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    const request = onSubmit.mock.calls[0][0]
+    expect(request.amount).toBe(1500)
+    expect(request.currency).toBe('JPY')
+  })
+
   it('keeps the currency the user chose when the base currency arrives later', async () => {
     renderForm({ baseCurrency: 'USD' })
     await ready()
