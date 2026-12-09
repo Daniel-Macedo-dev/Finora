@@ -392,4 +392,122 @@ test.describe('visual', () => {
       })
     }
   }
+
+  /**
+   * The list endpoint answers 500 (RFC 9457). The frame is taken only once the
+   * query has given up retrying and the error UI is on screen: a skeleton
+   * photographed as the error state would prove nothing.
+   */
+  for (const theme of THEMES) {
+    test(`câmbio: erro-de-carga (${theme})`, async ({ browser }) => {
+      test.setTimeout(180_000)
+      const context = await themedContext(browser, theme)
+      const page = await context.newPage()
+      page.setDefaultTimeout(20_000)
+      await registerViaUi(page, uniqueIdentity('fx-qa-erro-de-carga'))
+
+      // context.route, not page.route: the service worker would hide the request from the page.
+      await context.route(/\/api\/exchange-rates(\?.*)?$/, async (route) => {
+        if (route.request().method() !== 'GET') {
+          await route.fallback()
+          return
+        }
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/problem+json',
+          body: JSON.stringify({
+            type: 'about:blank',
+            title: 'Erro interno',
+            status: 500,
+            detail: 'Não foi possível consultar as cotações agora.',
+          }),
+        })
+      })
+
+      for (const viewport of VIEWPORTS) {
+        const where = `erro-de-carga @ ${viewport.name} / ${theme}`
+        await page.setViewportSize({ width: viewport.width, height: viewport.height })
+        await page.goto('/exchange-rates')
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('heading', { level: 1, name: 'Câmbio' }), where).toBeVisible()
+
+        // Retries settle slowly: wait for the error UI itself, not for a delay.
+        const alert = page.getByRole('alert')
+        await expect(alert, where).toBeVisible({ timeout: 45_000 })
+        await expect(alert, where).toContainText('Não foi possível consultar as cotações agora.')
+        await expect(page.getByRole('button', { name: 'Tentar novamente' }), where).toBeVisible()
+        await expect(page.locator('.skeleton'), where).toHaveCount(0)
+        await expect(page.getByRole('table'), where).toHaveCount(0)
+
+        await expect(page.locator('html'), where).toHaveAttribute('data-theme', theme)
+        expect(await page.evaluate(() => window.innerWidth), where).toBe(viewport.width)
+        await page.mouse.move(0, 0)
+        await page.evaluate(() => document.fonts.ready)
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow, `rolagem horizontal da página em ${where}`).toBeLessThanOrEqual(1)
+
+        await page.screenshot({
+          path: `${OUT}/erro-de-carga-${viewport.name}-${theme}.png`,
+          fullPage: true,
+        })
+      }
+      await context.close()
+    })
+  }
+
+  /**
+   * Width sweep on the seeded list, across the 901px sidebar breakpoint and the
+   * widths where a fixed multi-column layout starves its title column. The pair
+   * ("USD → BRL") is the row's title: it must keep at least 12rem.
+   */
+  const SWEEP_WIDTHS = [768, 901, 960, 1024, 1280]
+  for (const theme of THEMES) {
+    test(`câmbio: lista em larguras intermediárias (${theme})`, async ({ browser }) => {
+      test.setTimeout(240_000)
+      const context = await themedContext(browser, theme)
+      const page = await context.newPage()
+      page.setDefaultTimeout(20_000)
+      await registerViaUi(page, uniqueIdentity('fx-qa-sweep'))
+      await seedRates(page)
+
+      for (const width of SWEEP_WIDTHS) {
+        const where = `lista @ ${width} / ${theme}`
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/exchange-rates')
+        await page.keyboard.press('Escape')
+        await expect(page.locator('.skeleton'), where).toHaveCount(0, { timeout: 15_000 })
+        await expect(page.getByRole('row', { name: /USD → BRL/ }), where).toBeVisible()
+        await expect(page.locator('html'), where).toHaveAttribute('data-theme', theme)
+        expect(await page.evaluate(() => window.innerWidth), where).toBe(width)
+
+        const measured = await page.evaluate(() => {
+          const pairs = Array.from(document.querySelectorAll('td.fx-pair')).filter(
+            (node) => (node as HTMLElement).offsetParent !== null,
+          )
+          const widths = pairs.map((node) => node.getBoundingClientRect().width)
+          const wrap = document.querySelector('.fx-list .table-wrap')
+          return {
+            count: widths.length,
+            narrowest: Math.min(...widths),
+            page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            insideScroll: wrap ? wrap.scrollWidth - wrap.clientWidth : 0,
+          }
+        })
+        expect(measured.count, `linhas visíveis em ${where}`).toBe(4)
+        expect(measured.narrowest, `título da linha (par) estreito em ${where}`).toBeGreaterThanOrEqual(192)
+        expect(measured.page, `rolagem horizontal da página em ${where}`).toBeLessThanOrEqual(1)
+        expect(measured.insideScroll, `tabela rolando de lado em ${where}`).toBeLessThanOrEqual(1)
+
+        await page.mouse.move(0, 0)
+        await page.evaluate(() => document.fonts.ready)
+        await page.screenshot({
+          path: `${OUT}/lista-${width}-${theme}.png`,
+          fullPage: true,
+        })
+      }
+      await context.close()
+    })
+  }
 })
