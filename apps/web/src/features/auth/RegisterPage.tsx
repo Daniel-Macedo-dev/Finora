@@ -99,6 +99,9 @@ export default function RegisterPage() {
     }
     setErrors(next)
     if (Object.keys(next).length > 0) {
+      // A server message from the previous attempt must not sit beside the
+      // field messages of this one.
+      register.reset()
       return
     }
     register.mutate({ displayName: displayName.trim(), email: email.trim(), password })
@@ -140,10 +143,12 @@ export default function RegisterPage() {
               }}
             />
           </FormField>
+          {/* The hint gives way to the error: FormField would still list the
+              hint's id in aria-describedby while not rendering it. */}
           <FormField
             label="Senha"
             error={errors.password}
-            hint="Entre 8 e 72 caracteres."
+            hint={errors.password ? undefined : 'Entre 8 e 72 caracteres.'}
           >
             <PasswordInput
               autoComplete="new-password"
@@ -157,6 +162,7 @@ export default function RegisterPage() {
           <FormField label="Confirmar senha" error={errors.confirmPassword}>
             <PasswordInput
               autoComplete="new-password"
+              subject="confirmação da senha"
               value={confirmPassword}
               onChange={(value) => {
                 setConfirmPassword(value)

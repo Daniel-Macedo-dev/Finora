@@ -6,6 +6,11 @@ interface PasswordInputProps {
   value: string
   onChange: (value: string) => void
   autoComplete: 'current-password' | 'new-password'
+  /**
+   * What the toggle shows or hides, as the end of its accessible name
+   * ("Mostrar senha atual"). One distinct name per field on a page.
+   */
+  subject?: string
   /** Injected by FormField: id, aria-invalid and aria-describedby. */
   id?: string
   'aria-invalid'?: boolean
@@ -21,6 +26,7 @@ export default function PasswordInput({
   value,
   onChange,
   autoComplete,
+  subject = 'senha',
   id,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
@@ -43,7 +49,7 @@ export default function PasswordInput({
         type="button"
         className="btn btn-ghost btn-icon password-toggle"
         onClick={() => setVisible((current) => !current)}
-        aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
+        aria-label={`${visible ? 'Ocultar' : 'Mostrar'} ${subject}`}
         aria-pressed={visible}
       >
         {visible ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}

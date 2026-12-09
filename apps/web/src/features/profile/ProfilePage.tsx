@@ -56,6 +56,7 @@ export default function ProfilePage() {
     setNameSaved(false)
     if (!nameValue.trim()) {
       setNameError('Informe um nome de exibição.')
+      updateProfile.reset()
       return
     }
     setNameError(undefined)
@@ -79,6 +80,8 @@ export default function ProfilePage() {
     }
     setPasswordErrors(next)
     if (Object.keys(next).length > 0) {
+      // The previous attempt's server message must not sit beside these.
+      changePassword.reset()
       return
     }
     changePassword.mutate(
@@ -150,6 +153,9 @@ export default function ProfilePage() {
                 onChange={(event) => {
                   setDisplayName(event.target.value)
                   setNameError(undefined)
+                  if (updateProfile.error) {
+                    updateProfile.reset()
+                  }
                 }}
               />
             </FormField>
@@ -187,6 +193,7 @@ export default function ProfilePage() {
             <FormField label="Senha atual" error={currentPasswordError}>
               <PasswordInput
                 autoComplete="current-password"
+                subject="senha atual"
                 value={currentPassword}
                 onChange={(value) => {
                   setCurrentPassword(value)
@@ -197,13 +204,15 @@ export default function ProfilePage() {
                 }}
               />
             </FormField>
+            {/* The hint gives way to the error (no dangling aria-describedby). */}
             <FormField
               label="Nova senha"
               error={passwordErrors.newPassword}
-              hint="Entre 8 e 72 caracteres."
+              hint={passwordErrors.newPassword ? undefined : 'Entre 8 e 72 caracteres.'}
             >
               <PasswordInput
                 autoComplete="new-password"
+                subject="nova senha"
                 value={newPassword}
                 onChange={(value) => {
                   setNewPassword(value)
@@ -214,6 +223,7 @@ export default function ProfilePage() {
             <FormField label="Confirmar nova senha" error={passwordErrors.confirmNewPassword}>
               <PasswordInput
                 autoComplete="new-password"
+                subject="confirmação da nova senha"
                 value={confirmNewPassword}
                 onChange={(value) => {
                   setConfirmNewPassword(value)

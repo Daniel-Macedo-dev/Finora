@@ -37,6 +37,13 @@ export default function LoginPage() {
     return from && from.startsWith('/') && !from.startsWith('//') ? from : '/dashboard'
   }
 
+  /** Editing a field retires the previous attempt's server message. */
+  function clearServerError() {
+    if (login.error) {
+      login.reset()
+    }
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const next: FieldErrors = {}
@@ -48,6 +55,7 @@ export default function LoginPage() {
     }
     setErrors(next)
     if (next.email || next.password) {
+      login.reset()
       return
     }
     login.mutate({ email: email.trim(), password })
@@ -79,6 +87,7 @@ export default function LoginPage() {
               onChange={(event) => {
                 setEmail(event.target.value)
                 setErrors((current) => ({ ...current, email: undefined }))
+                clearServerError()
               }}
             />
           </FormField>
@@ -89,6 +98,7 @@ export default function LoginPage() {
               onChange={(value) => {
                 setPassword(value)
                 setErrors((current) => ({ ...current, password: undefined }))
+                clearServerError()
               }}
             />
           </FormField>

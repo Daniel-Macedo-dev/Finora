@@ -16,6 +16,10 @@ const USER = {
 function expectErrorUnderField(field: HTMLElement, message: string) {
   expect(field).toHaveAttribute('aria-invalid', 'true')
   const ids = (field.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+  // No dangling reference: every id the field points at is in the document.
+  for (const id of ids) {
+    expect(document.getElementById(id), `aria-describedby id "${id}"`).not.toBeNull()
+  }
   const texts = ids.map((id) => document.getElementById(id)?.textContent)
   expect(texts).toContain(message)
 }
@@ -93,6 +97,41 @@ describe('ProfilePage', () => {
     expect(screen.getAllByRole('status').some((el) => el.textContent === 'Nome atualizado.')).toBe(
       true,
     )
+  })
+
+  it('o alerta de falha ao salvar o nome some quando o nome volta a ser editado', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile': () => jsonResponse(500, { title: 'Erro interno', detail: 'Falha no servidor.' }),
+    })
+    renderProfile()
+
+    await user.click(await screen.findByRole('button', { name: 'Salvar nome' }))
+    const stale = await screen.findByRole('alert')
+
+    await user.type(screen.getByLabelText('Nome de exibição'), 'x')
+
+    expect(stale).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('o alerta de falha não fica ao lado do erro de nome vazio', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile': () => jsonResponse(500, { title: 'Erro interno', detail: 'Falha no servidor.' }),
+    })
+    renderProfile()
+
+    await user.click(await screen.findByRole('button', { name: 'Salvar nome' }))
+    const stale = await screen.findByRole('alert')
+    await user.clear(screen.getByLabelText('Nome de exibição'))
+    await user.click(screen.getByRole('button', { name: 'Salvar nome' }))
+
+    expectErrorUnderField(screen.getByLabelText('Nome de exibição'), 'Informe um nome de exibição.')
+    expect(stale).not.toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
   it('anuncia o erro de validação da senha como alerta, sob a nova senha', async () => {
@@ -174,17 +213,17 @@ describe('ProfilePage', () => {
       screen.getByLabelText('Nova senha'),
       screen.getByLabelText('Confirmar nova senha'),
     ]
-    const botoes = screen.getAllByRole('button', { name: 'Mostrar senha' })
-    expect(botoes).toHaveLength(3)
+    const nomes = ['senha atual', 'nova senha', 'confirmação da nova senha']
+    const botoes = nomes.map((nome) => screen.getByRole('button', { name: `Mostrar ${nome}` }))
 
     for (const [i, botao] of botoes.entries()) {
       expect(botao).toHaveAttribute('aria-pressed', 'false')
       await user.click(botao)
       expect(campos[i]).toHaveAttribute('type', 'text')
       expect(botao).toHaveAttribute('aria-pressed', 'true')
-      expect(botao).toHaveAccessibleName('Ocultar senha')
+      expect(botao).toHaveAccessibleName(`Ocultar ${nomes[i]}`)
     }
-    await user.click(screen.getAllByRole('button', { name: 'Ocultar senha' })[0])
+    await user.click(screen.getByRole('button', { name: 'Ocultar senha atual' }))
     expect(campos[0]).toHaveAttribute('type', 'password')
     expect(campos[1]).toHaveAttribute('type', 'text')
   })

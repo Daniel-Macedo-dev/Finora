@@ -11,6 +11,10 @@ import RequireAuth from './RequireAuth'
 function expectErrorUnderField(field: HTMLElement, message: string) {
   expect(field).toHaveAttribute('aria-invalid', 'true')
   const ids = (field.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+  // No dangling reference: every id the field points at is in the document.
+  for (const id of ids) {
+    expect(document.getElementById(id), `aria-describedby id "${id}"`).not.toBeNull()
+  }
   const texts = ids.map((id) => document.getElementById(id)?.textContent)
   expect(texts).toContain(message)
 }
@@ -105,6 +109,42 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('E-mail ou senha inválidos.')
   })
 
+  async function failLogin(user: ReturnType<typeof userEvent.setup>) {
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/login': () =>
+        jsonResponse(401, { code: 'AUTH_INVALID_CREDENTIALS', detail: 'E-mail ou senha inválidos.' }),
+    })
+    renderWithProviders(<LoginPage />)
+    await user.type(screen.getByLabelText('E-mail'), 'user@test.dev')
+    await user.type(screen.getByLabelText('Senha'), 'senha-errada')
+    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('E-mail ou senha inválidos.')
+  }
+
+  it('o alerta do servidor some quando o usuário volta a digitar', async () => {
+    const user = userEvent.setup()
+    await failLogin(user)
+
+    await user.type(screen.getByLabelText('Senha'), 'x')
+
+    expect(screen.queryByText('E-mail ou senha inválidos.')).not.toBeInTheDocument()
+  })
+
+  it('o alerta do servidor não fica ao lado de um erro de campo novo', async () => {
+    const user = userEvent.setup()
+    await failLogin(user)
+
+    // Clearing the field resets the alert; submitting empty must show only the
+    // field message.
+    await user.clear(screen.getByLabelText('Senha'))
+    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+
+    expectErrorUnderField(screen.getByLabelText('Senha'), 'Informe sua senha.')
+    expect(screen.queryByText('E-mail ou senha inválidos.')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
   it('anuncia sessão expirada quando redirecionado com o estado', async () => {
     mockApi({ '/auth/me': () => jsonResponse(401, {}) })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -150,16 +190,16 @@ describe('RegisterPage', () => {
 
     const senha = screen.getByLabelText('Senha')
     const confirmar = screen.getByLabelText('Confirmar senha')
-    const toggles = screen.getAllByRole('button', { name: 'Mostrar senha' })
-    expect(toggles).toHaveLength(2)
+    // One distinct name per field, so a screen reader user knows which one.
+    const toggleSenha = screen.getByRole('button', { name: 'Mostrar senha' })
+    const toggleConfirmar = screen.getByRole('button', { name: 'Mostrar confirmação da senha' })
 
-    await user.click(toggles[1])
+    await user.click(toggleConfirmar)
     expect(confirmar).toHaveAttribute('type', 'text')
     expect(senha).toHaveAttribute('type', 'password')
-    expect(screen.getByRole('button', { name: 'Ocultar senha' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    expect(toggleConfirmar).toHaveAccessibleName('Ocultar confirmação da senha')
+    expect(toggleConfirmar).toHaveAttribute('aria-pressed', 'true')
+    expect(toggleSenha).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('mostra cada erro sob o campo que o causou, sem chamar a API', async () => {
@@ -178,6 +218,43 @@ describe('RegisterPage', () => {
       'A senha deve ter entre 8 e 72 caracteres.',
     )
     expectErrorUnderField(screen.getByLabelText('Confirmar senha'), 'As senhas não coincidem.')
+  })
+
+  it('o alerta do servidor não fica ao lado de um erro de campo novo', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/register': () => jsonResponse(500, { title: 'Erro interno', detail: 'Falha no servidor.' }),
+    })
+    renderWithProviders(<RegisterPage />)
+
+    await user.type(screen.getByLabelText('Nome'), 'Ana Exemplo')
+    await user.type(screen.getByLabelText('E-mail'), 'ana@example.com')
+    await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
+    await user.type(screen.getByLabelText('Confirmar senha'), 'senha-longa-1')
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+    const stale = await screen.findByRole('alert')
+
+    await user.clear(screen.getByLabelText('Nome'))
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+
+    expectErrorUnderField(screen.getByLabelText('Nome'), 'Informe seu nome.')
+    expect(stale).not.toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('com erro de tamanho, a senha só aponta para mensagens que existem', async () => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderWithProviders(<RegisterPage />)
+
+    await user.type(screen.getByLabelText('Senha'), 'curta')
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+
+    const senha = screen.getByLabelText('Senha')
+    expectErrorUnderField(senha, 'A senha deve ter entre 8 e 72 caracteres.')
+    expect(senha.getAttribute('aria-describedby')).not.toContain('hint')
+    expect(screen.queryByText('Entre 8 e 72 caracteres.')).not.toBeInTheDocument()
   })
 
   it('e-mail repetido: o erro fica sob o e-mail e "entrar" é um link para /login', async () => {
