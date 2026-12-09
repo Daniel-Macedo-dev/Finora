@@ -98,16 +98,33 @@ export function settingsBaseCurrency(settings: unknown): CurrencyCode {
 }
 
 /**
+ * The currency a queued item is denominated in: the one it was created with
+ * (`payload.currency`), or the base when it was created without choosing one.
+ *
+ * Every projection and form that shows or parses a queued item's amounts goes
+ * through this, so they all agree with what the replay will send.
+ */
+export function queuedItemCurrency(
+  entry: OutboxEntry | null | undefined,
+  base: CurrencyCode,
+): CurrencyCode {
+  const chosen = (entry?.payload as { currency?: unknown } | undefined)?.currency
+  return isCurrencyCode(chosen) ? chosen : base
+}
+
+/**
  * Builds the detail view of an item that exists only in the queue.
  *
- * The currency is a parameter so this stays pure: the caller reads it from the
- * cached settings (see {@link settingsBaseCurrency}).
+ * `baseCurrency` is a parameter so this stays pure: the caller reads it from
+ * the cached settings (see {@link settingsBaseCurrency}). It is only the
+ * fallback; the item's own queued currency wins (see {@link queuedItemCurrency}).
  */
 export function localItemDetail(
   entries: readonly OutboxEntry[],
   entry: OutboxEntry,
-  currency: CurrencyCode,
+  baseCurrency: CurrencyCode,
 ): WishlistItemDetail {
+  const currency = queuedItemCurrency(entry, baseCurrency)
   const payload = entry.payload as Partial<WishlistItemRequest>
   const options = entries
     .filter(

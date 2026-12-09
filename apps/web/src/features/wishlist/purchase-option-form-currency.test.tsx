@@ -4,8 +4,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrencyCode } from '../../lib/money'
+import { localId } from '../../offline/outbox/projection'
+import type { OutboxEntry } from '../../offline/outbox/types'
+import { useAddOption } from './api'
 import PurchaseOptionForm from './PurchaseOptionForm'
 import type { PurchaseOption, PurchaseOptionRequest, WishlistItemDetail } from './types'
+
+const vault = vi.hoisted(() => ({ current: null as unknown }))
+
+vi.mock('../../offline/VaultProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../offline/VaultProvider')>()),
+  useOptionalVault: () => vault.current,
+}))
 
 /**
  * A purchase option's amounts (price, installment, shipping, fees) belong to the
@@ -154,6 +164,7 @@ function chooseInstallment() {
 
 afterEach(() => {
   cleanup()
+  vault.current = null
   vi.unstubAllGlobals()
 })
 
@@ -412,6 +423,125 @@ describe('purchase option form — where the currency comes from', () => {
     await waitFor(() => expect(client.getQueryState(['settings'])?.status).toBe('success'))
     expect(client.getQueryData(['settings'])).toEqual({ baseCurrency: 'XXX' })
     expect(screen.getByLabelText('Preço à vista')).toBeInTheDocument()
+  })
+})
+
+describe('purchase option form — an item queued offline with its own currency', () => {
+  const LOCAL_PATH = `/wishlist/${localId('c1')}`
+
+  function queuedItem(currency?: unknown): OutboxEntry {
+    return {
+      clientMutationId: 'mutation-1',
+      resourceType: 'WISHLIST_ITEM',
+      operation: 'CREATE',
+      target: { clientResourceId: 'c1' },
+      clientResourceId: 'c1',
+      baseVersion: null,
+      payload: { name: 'Camera', priority: 'HIGH', ...(currency ? { currency } : {}) },
+      dependencies: [],
+      status: 'PENDING',
+      createdAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: '2026-07-01T00:00:00.000Z',
+      attemptCount: 0,
+      nextAttemptAt: null,
+      lastError: null,
+      conflict: null,
+      label: 'Camera',
+      ...(currency ? { baseCurrency: currency as CurrencyCode } : {}),
+    }
+  }
+
+  function setVault(entries: OutboxEntry[], queue = vi.fn(async (request: object) => request)) {
+    vault.current = { state: 'UNLOCKED_OFFLINE', queue, entries, mappings: [] }
+    return queue
+  }
+
+  it('labels and validates in the queued currency, not the cached base (USD under BRL)', async () => {
+    setVault([queuedItem('USD')])
+    stubBackend({ settings: { baseCurrency: 'BRL' } })
+    renderForm({ path: LOCAL_PATH, cachedSettings: { baseCurrency: 'BRL' } })
+    expect(await screen.findByLabelText('Preço à vista (USD)')).toBeInTheDocument()
+    expect(screen.getByLabelText('Frete (USD)')).toBeInTheDocument()
+    expect(screen.getByLabelText('Taxas (USD)')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('(BRL)')
+  })
+
+  it('queues the submitted option stamped with the queued item currency', async () => {
+    const queue = setVault([queuedItem('USD')])
+    stubBackend({ settings: { baseCurrency: 'BRL' } })
+    function Harness() {
+      const add = useAddOption(localId('c1'), 'c1')
+      return (
+        <PurchaseOptionForm
+          busy={false}
+          submitError={null}
+          onSubmit={(request) => add.mutate(request)}
+          onCancel={() => {}}
+        />
+      )
+    }
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    client.setQueryData(['settings'], { baseCurrency: 'BRL' })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[LOCAL_PATH]}>
+          <Routes>
+            <Route path="/wishlist/:id" element={<Harness />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('Preço à vista (USD)')
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (USD)', '100')
+    submit()
+    await waitFor(() => expect(queue).toHaveBeenCalledTimes(1))
+    expect(queue.mock.calls[0][0]).toMatchObject({
+      resourceType: 'PURCHASE_OPTION',
+      operation: 'CREATE',
+      baseCurrency: 'USD',
+      payload: { basePrice: 100 },
+    })
+  })
+
+  it('refuses cents on a queued yen item and accepts a whole amount (JPY under BRL)', async () => {
+    setVault([queuedItem('JPY')])
+    stubBackend({ settings: { baseCurrency: 'BRL' } })
+    const onSubmit = vi.fn()
+    renderForm({ path: LOCAL_PATH, cachedSettings: { baseCurrency: 'BRL' }, onSubmit })
+    await screen.findByLabelText('Preço à vista (JPY)')
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (JPY)', '99,90')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_CENTS)
+
+    type('Preço à vista (JPY)', '100')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ basePrice: 100 }))
+  })
+
+  it('keeps the base currency for a queued item created without a currency', async () => {
+    setVault([queuedItem()])
+    stubBackend({ settings: { baseCurrency: 'BRL' } })
+    renderForm({ path: LOCAL_PATH })
+    expect(await screen.findByLabelText('Preço à vista (BRL)')).toBeInTheDocument()
+  })
+
+  it('ignores a queued currency that is not a known one and keeps the base', async () => {
+    setVault([queuedItem('XXX')])
+    stubBackend({ settings: { baseCurrency: 'BRL' } })
+    renderForm({ path: LOCAL_PATH })
+    expect(await screen.findByLabelText('Preço à vista (BRL)')).toBeInTheDocument()
+  })
+
+  it('does not wait for the settings once the queued item names its currency', async () => {
+    setVault([queuedItem('USD')])
+    stubBackend({ settings: PENDING })
+    renderForm({ path: LOCAL_PATH })
+    expect(await screen.findByLabelText('Preço à vista (USD)')).toBeInTheDocument()
   })
 })
 
