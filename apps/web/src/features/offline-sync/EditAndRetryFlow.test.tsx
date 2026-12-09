@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import type { WireResult } from '../../offline/outbox/replay'
-import type { SyncOperation, SyncResourceType } from '../../offline/outbox/types'
+import type { OutboxEntry, SyncOperation, SyncResourceType } from '../../offline/outbox/types'
 import { deleteVault } from '../../offline/vaultStorage'
-import { useVault, VaultProvider } from '../../offline/VaultProvider'
+import { followsBase, useVault, VaultProvider } from '../../offline/VaultProvider'
 import OfflineSyncPage from './OfflineSyncPage'
 
 /**
@@ -175,6 +175,54 @@ async function queueUpdate(
   })
   await waitFor(() => expect(api.current!.entries[0]?.status).toBe('CONFLICT'))
 }
+
+/**
+ * The client's "follows the base" rule mirrors the server's per-handler
+ * `baseSensitive` (apps/api/.../offlinesync/handler):
+ * - BudgetMutationHandler.java:64-66: CREATE and UPDATE, always.
+ * - GoalMutationHandler.java:65-69: CREATE without a currency.
+ * - TransactionMutationHandler.java:86-92: CREATE without an account and
+ *   without a currency.
+ * - WishlistItemMutationHandler.java:69-73: CREATE without a currency.
+ * - Purchase options, price snapshots and every DELETE: the default of
+ *   MutationHandler.java:48 (false).
+ */
+describe('followsBase mirrors the server baseSensitive rule', () => {
+  const asEntry = (
+    resourceType: SyncResourceType,
+    operation: SyncOperation,
+    payload: Record<string, unknown>,
+  ) => ({ resourceType, operation, payload, conflict: null }) as unknown as OutboxEntry
+
+  it.each([
+    ['BUDGET', 'CREATE', {}, true],
+    ['BUDGET', 'UPDATE', {}, true],
+    ['BUDGET', 'DELETE', {}, false],
+    ['GOAL', 'CREATE', {}, true],
+    ['GOAL', 'CREATE', { currency: 'USD' }, false],
+    ['GOAL', 'UPDATE', {}, false],
+    ['GOAL', 'DELETE', {}, false],
+    ['TRANSACTION', 'CREATE', {}, true],
+    ['TRANSACTION', 'CREATE', { currency: 'USD' }, false],
+    ['TRANSACTION', 'CREATE', { accountId: 3 }, false],
+    ['TRANSACTION', 'UPDATE', {}, false],
+    ['TRANSACTION', 'DELETE', {}, false],
+    ['WISHLIST_ITEM', 'CREATE', {}, true],
+    ['WISHLIST_ITEM', 'CREATE', { currency: 'USD' }, false],
+    ['WISHLIST_ITEM', 'UPDATE', {}, false],
+    ['WISHLIST_ITEM', 'DELETE', {}, false],
+    ['PURCHASE_OPTION', 'CREATE', {}, false],
+    ['PURCHASE_OPTION', 'UPDATE', {}, false],
+    ['PURCHASE_OPTION', 'DELETE', {}, false],
+    ['PRICE_SNAPSHOT', 'CREATE', {}, false],
+    ['PRICE_SNAPSHOT', 'UPDATE', {}, false],
+    ['PRICE_SNAPSHOT', 'DELETE', {}, false],
+  ] as const)('%s %s %j -> %s', (resourceType, operation, payload, expected) => {
+    expect(followsBase(asEntry(resourceType, operation, { ...payload }), { ...payload })).toBe(
+      expected,
+    )
+  })
+})
 
 describe('editing a conflicted entry end to end', () => {
   it('saves the edit and the entry becomes pending again under a new key', async () => {
@@ -377,6 +425,66 @@ describe('the currency on screen is the currency that is saved', () => {
       baseCurrency: 'JPY',
       payload: { amount: 1500 },
     })
+  })
+
+  it('saves nothing when the base moved under a conflicted budget update', async () => {
+    // The server treats a budget UPDATE as base-sensitive as well as a CREATE
+    // (BudgetMutationHandler.baseSensitive), so the same fresh read applies.
+    settingsBody = { baseCurrency: 'BRL' }
+    const person = userEvent.setup()
+    const sent: Envelope[] = []
+    const api = await mountVault(async (envelopes) => {
+      sent.push(...envelopes)
+      return envelopes.map((envelope) => answer(envelope, 'CONFLICT'))
+    })
+    await queueAll(api, {
+      resourceType: 'BUDGET',
+      operation: 'UPDATE',
+      clientResourceId: '21',
+      serverId: 21,
+      baseVersion: 0,
+      baseCurrency: 'BRL',
+      payload: { month: '2026-07', limitAmount: 400 },
+      label: 'Mercado',
+    })
+    await replay(api)
+    await waitFor(() => expect(api.current!.entries[0]?.status).toBe('CONFLICT'))
+    const before = api.current!.entries[0]
+
+    await edit(person, 'Mercado')
+    const limit = await screen.findByLabelText('Limite (BRL)')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+
+    // Another device moves the account to yen; this tab has not heard yet.
+    settingsBody = { baseCurrency: 'JPY' }
+    await person.clear(limit)
+    await person.type(limit, '1500')
+    await person.click(saveButton())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A moeda base agora é JPY. Revise os valores e salve de novo.',
+    )
+    expect(api.current!.entries[0]).toEqual(before)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    const yen = await screen.findByLabelText('Limite (JPY)')
+    expect(screen.queryByLabelText('Limite (BRL)')).not.toBeInTheDocument()
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await act(async () => {})
+
+    await person.clear(yen)
+    await person.type(yen, '1500')
+    await person.click(saveButton())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(api.current!.entries[0]).toMatchObject({
+      status: 'PENDING',
+      baseCurrency: 'JPY',
+      payload: { limitAmount: 1500 },
+    })
+
+    sent.length = 0
+    await replay(api)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].baseCurrency).toBe('JPY')
   })
 
   it.each([
