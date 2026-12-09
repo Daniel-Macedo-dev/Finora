@@ -146,10 +146,15 @@ public class DashboardService {
 
         // Flows convert on the day of each transaction; card expense on the last
         // day of its invoice month, capped at today. One rate book answers the
-        // two months involved.
+        // two months involved. For a month further ahead than the next one the
+        // card groups still convert at today, which lies before the previous
+        // month's first day, so the window opens no later than today.
+        LocalDate windowStart = previousMonth.atDay(1).isBefore(today)
+                ? previousMonth.atDay(1)
+                : today;
         RateBook flowBook = converter.bookForPeriod(userId, base,
                 currenciesOf(flows, month, previousMonth),
-                previousMonth.atDay(1), month.atEndOfMonth());
+                windowStart, month.atEndOfMonth());
         ConvertedTotal convertedIncome = converter.ofDated(
                 flowBook, base, flows.incomeGroups(month));
         ConvertedTotal convertedExpense = converter.ofDated(

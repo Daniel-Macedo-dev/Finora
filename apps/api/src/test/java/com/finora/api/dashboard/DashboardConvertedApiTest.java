@@ -18,6 +18,7 @@ import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.exchangerate.ExchangeRate;
 import com.finora.api.exchangerate.ExchangeRateRepository;
 import com.finora.api.exchangerate.RateSource;
+import tools.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -362,6 +363,236 @@ class DashboardConvertedApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.totals.converted.status").value("RATE_MISSING"))
                 .andExpect(jsonPath("$.totals.converted.amount").value(nullValue()))
                 .andExpect(jsonPath("$.totals.converted.missing[0].from").value("USD"));
+    }
+
+    // ── the month result combines two converted totals ──────────────────
+
+    /**
+     * USD rated, EUR not: one side carries the quotation, the other the gap.
+     * Whichever side is the income, the result is PARTIAL with the union of what
+     * is known and what is missing, never a 500 from the status invariant.
+     */
+    private void assertPartialUsdEur(org.springframework.test.web.servlet.ResultActions result)
+            throws Exception {
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.monthResult.converted.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.monthResult.converted.amount").value(nullValue()))
+                .andExpect(jsonPath("$.monthResult.converted.appliedRates", hasSize(1)))
+                .andExpect(jsonPath("$.monthResult.converted.appliedRates[0].from").value("USD"))
+                .andExpect(jsonPath("$.monthResult.converted.missing", hasSize(1)))
+                .andExpect(jsonPath("$.monthResult.converted.missing[0].from").value("EUR"))
+                .andExpect(jsonPath("$.savingsRate").doesNotExist());
+    }
+
+    @Test
+    void aCompleteIncomeWithRatesAgainstAnUnratedExpenseGivesAPartialResult() throws Exception {
+        rate(alice, USD, BRL, month.atDay(1), "5.00");
+        transaction(alice, "INCOME", "100.00", month.atDay(5), aliceSalary, "USD");
+        transaction(alice, "EXPENSE", "50.00", month.atDay(6), aliceFood, "EUR");
+
+        assertPartialUsdEur(dashboard(alice));
+    }
+
+    @Test
+    void anUnratedIncomeAgainstACompleteExpenseWithRatesGivesAPartialResult() throws Exception {
+        rate(alice, USD, BRL, month.atDay(1), "5.00");
+        transaction(alice, "INCOME", "50.00", month.atDay(5), aliceSalary, "EUR");
+        transaction(alice, "EXPENSE", "100.00", month.atDay(6), aliceFood, "USD");
+
+        assertPartialUsdEur(dashboard(alice));
+    }
+
+    @Test
+    void aPartialIncomeAgainstAnUnratedExpenseKeepsTheRateAndBothGaps() throws Exception {
+        rate(alice, USD, BRL, month.atDay(1), "5.00");
+        transaction(alice, "INCOME", "100.00", month.atDay(5), aliceSalary, "USD");
+        transaction(alice, "INCOME", "100.00", month.atDay(5), aliceSalary, "EUR");
+        transaction(alice, "EXPENSE", "10.00", month.atDay(6), aliceFood, "GBP");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.income.converted.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.expense.converted.status").value("RATE_MISSING"))
+                .andExpect(jsonPath("$.monthResult.converted.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.monthResult.converted.amount").value(nullValue()))
+                .andExpect(jsonPath("$.monthResult.converted.appliedRates", hasSize(1)))
+                .andExpect(jsonPath("$.monthResult.converted.appliedRates[0].from").value("USD"))
+                .andExpect(jsonPath("$.monthResult.converted.missing", hasSize(2)))
+                .andExpect(jsonPath("$.monthResult.converted.missing[?(@.from == 'EUR')]",
+                        hasSize(1)))
+                .andExpect(jsonPath("$.monthResult.converted.missing[?(@.from == 'GBP')]",
+                        hasSize(1)));
+    }
+
+    @Test
+    void anUnratedIncomeAgainstAPartialExpenseKeepsTheRateAndBothGaps() throws Exception {
+        rate(alice, USD, BRL, month.atDay(1), "5.00");
+        transaction(alice, "INCOME", "10.00", month.atDay(5), aliceSalary, "GBP");
+        transaction(alice, "EXPENSE", "100.00", month.atDay(6), aliceFood, "USD");
+        transaction(alice, "EXPENSE", "100.00", month.atDay(6), aliceFood, "EUR");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.income.converted.status").value("RATE_MISSING"))
+                .andExpect(jsonPath("$.expense.converted.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.monthResult.converted.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.monthResult.converted.amount").value(nullValue()))
+                .andExpect(jsonPath("$.monthResult.converted.appliedRates", hasSize(1)))
+                .andExpect(jsonPath("$.monthResult.converted.missing", hasSize(2)));
+    }
+
+    @Test
+    void aBaseOnlyIncomeAgainstAnUnratedExpenseIsRateMissingWithNoRates() throws Exception {
+        transaction(alice, "INCOME", "1000.00", month.atDay(5), aliceSalary, "BRL");
+        transaction(alice, "EXPENSE", "50.00", month.atDay(6), aliceFood, "EUR");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.monthResult.converted.status").value("RATE_MISSING"))
+                .andExpect(jsonPath("$.monthResult.converted.amount").value(nullValue()))
+                .andExpect(jsonPath("$.monthResult.converted.appliedRates", hasSize(0)))
+                .andExpect(jsonPath("$.monthResult.converted.missing[0].from").value("EUR"));
+    }
+
+    @Test
+    void anUnratedIncomeAgainstABaseOnlyExpenseIsRateMissingWithNoRates() throws Exception {
+        transaction(alice, "INCOME", "50.00", month.atDay(5), aliceSalary, "EUR");
+        transaction(alice, "EXPENSE", "1000.00", month.atDay(6), aliceFood, "BRL");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.monthResult.converted.status").value("RATE_MISSING"))
+                .andExpect(jsonPath("$.monthResult.converted.amount").value(nullValue()))
+                .andExpect(jsonPath("$.monthResult.converted.appliedRates", hasSize(0)))
+                .andExpect(jsonPath("$.monthResult.converted.missing[0].from").value("EUR"));
+    }
+
+    @Test
+    void twoUnratedSidesStayRateMissingAndMergeTheirGaps() throws Exception {
+        transaction(alice, "INCOME", "50.00", month.atDay(5), aliceSalary, "EUR");
+        transaction(alice, "EXPENSE", "50.00", month.atDay(6), aliceFood, "USD");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.monthResult.converted.status").value("RATE_MISSING"))
+                .andExpect(jsonPath("$.monthResult.converted.appliedRates", hasSize(0)))
+                .andExpect(jsonPath("$.monthResult.converted.missing", hasSize(2)));
+    }
+
+    // ── rounding in a zero-decimal base ─────────────────────────────────
+
+    @Test
+    void aConvertedTotalInAZeroDecimalBaseIsNotRenormalizedToTwoPlaces() throws Exception {
+        mockMvc.perform(put("/api/settings")
+                        .cookie(alice.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseCurrency": "JPY", "minimumCashBuffer": 0,
+                                 "maxInstallmentCommitmentRatio": 0.3,
+                                 "monthlyOpportunityRate": 0, "budgetWarningThreshold": 0.8}
+                                """))
+                .andExpect(status().isOk());
+        // 20 x 141.6666 = 2833.332: one rounding, to the yen.
+        rate(alice, USD, CurrencyCode.JPY, month.atDay(1), "141.6666");
+        transaction(alice, "EXPENSE", "20.00", month.atDay(5), aliceFood, "USD");
+
+        String body = dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.expense.converted.currency").value("JPY"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        JsonNode amount = objectMapper.readTree(body).at("/expense/converted/amount");
+        assertThat(amount.decimalValue()).isEqualByComparingTo("2833");
+        // A whole number on the wire: "2833", not "2833.00".
+        assertThat(amount.isIntegralNumber())
+                .as("the yen amount has no decimal places: %s", amount).isTrue();
+        JsonNode result = objectMapper.readTree(body).at("/monthResult/converted/amount");
+        assertThat(result.decimalValue()).isEqualByComparingTo("-2833");
+        assertThat(result.isIntegralNumber())
+                .as("the yen result has no decimal places: %s", result).isTrue();
+    }
+
+    // ── the rate window follows the dates that are converted ────────────
+
+    @Test
+    void aFutureMonthStillConvertsTheCardAtTodaysQuotationNotALaterOne() throws Exception {
+        long card = createCard(alice, "Cartão USD", "USD");
+        // Six installments of 100.00 USD, so a month three ahead has one due.
+        mockMvc.perform(post("/api/credit-cards/{id}/purchases", card)
+                        .cookie(alice.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description": "Parcelada", "categoryId": %d,
+                                 "purchaseDate": "%s", "totalAmount": 600.00,
+                                 "installmentCount": 6}
+                                """.formatted(categoryId(alice, "Compras", CategoryType.EXPENSE),
+                                today)))
+                .andExpect(status().isCreated());
+        // The rate of today, and a later one still before the month the window
+        // opens on: the later one must not hide the one that applies today.
+        rate(alice, USD, BRL, today.minusDays(5), "4.00");
+        rate(alice, USD, BRL, today.plusDays(10), "9.00");
+
+        dashboard(alice, YearMonth.from(today).plusMonths(3)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.cards.monthCardExpense.converted.status")
+                        .value("COMPLETE"))
+                .andExpect(jsonPath("$.cards.monthCardExpense.converted.amount").value(400.00))
+                .andExpect(jsonPath("$.expense.converted.amount").value(400.00));
+    }
+
+    // ── upcoming commitments: a snapshot converted at today's quotation ─
+
+    private void monthEndCommitment(TestUser owner, String amount, String currency)
+            throws Exception {
+        mockMvc.perform(post("/api/commitments")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description": "Assinatura", "amount": %s, "categoryId": %d,
+                                 "cadence": "MONTHLY", "dueDay": 31, "startDate": "%s",
+                                 "currency": "%s"}
+                                """.formatted(amount,
+                                categoryId(owner, "Moradia", CategoryType.EXPENSE),
+                                today.minusMonths(2), currency)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void upcomingCommitmentsAreConvertedAtTodaysQuotation() throws Exception {
+        // Due on the last day of the month: always inside the window from today.
+        monthEndCommitment(alice, "100.00", "USD");
+        rate(alice, USD, BRL, today.minusDays(1), "5.00");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.upcomingCommitmentsTotal.byCurrency[0].currency")
+                        .value("USD"))
+                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.status")
+                        .value("COMPLETE"))
+                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.amount").value(500.00))
+                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.appliedRates[0].ageDays")
+                        .value(1));
+    }
+
+    @Test
+    void upcomingCommitmentsWithoutAQuotationAreRateMissing() throws Exception {
+        monthEndCommitment(alice, "100.00", "USD");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.status")
+                        .value("RATE_MISSING"))
+                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.amount")
+                        .value(nullValue()))
+                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.missing[0].from")
+                        .value("USD"));
+    }
+
+    // ── RF-18: the 30-day limit ─────────────────────────────────────────
+
+    @Test
+    void aThirtyDayOldQuotationIsStaleButStillActionable() throws Exception {
+        rate(alice, USD, BRL, month.atDay(20).minusDays(30), "5.00");
+        transaction(alice, "EXPENSE", "100.00", month.atDay(20), aliceFood, "USD");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.expense.converted.amount").value(500.00))
+                .andExpect(jsonPath("$.expense.converted.appliedRates[0].ageDays").value(30))
+                .andExpect(jsonPath("$.expense.converted.appliedRates[0].stale").value(true))
+                .andExpect(jsonPath("$.expense.converted.appliedRates[0].actionableBlocked")
+                        .value(false));
     }
 
     // ── ownership and persistence ───────────────────────────────────────

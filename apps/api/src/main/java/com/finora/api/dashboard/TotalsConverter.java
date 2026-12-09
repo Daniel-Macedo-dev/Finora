@@ -14,7 +14,6 @@ import com.finora.api.exchangerate.RateBook;
 import com.finora.api.exchangerate.RateBookLoader;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -125,15 +124,26 @@ public class TotalsConverter {
                 .map(entry -> new MissingRate(entry.getKey(), base,
                         entry.getValue()[0], entry.getValue()[1]))
                 .toList();
-        return ConvertedTotal.of(base, MoneyRules.normalize(sum, base),
+        // The groups were rounded to the base's own places by the converter, so
+        // only the scale is aligned here: normalizing again would widen a yen to
+        // "2833.00" (the same rule as the budget totals).
+        return ConvertedTotal.of(base,
+                sum.setScale(base.getFractionDigits(), MoneyRules.ROUNDING),
                 List.copyOf(applied.values()), gaps);
     }
 
     /**
      * {@code minuend − subtrahend}, the way the month result is derived (5.2, item
      * 4): the difference of two already rounded totals, never a conversion of the
-     * net. Without both amounts there is no difference; the status is then the
-     * worse of the two, and nothing known is hidden: rates and gaps are the union.
+     * net.
+     *
+     * <p>Without both amounts there is no difference. The status is then derived,
+     * as everywhere, from the union of what is known and what is missing
+     * ({@link ConvertedTotal#of}): PARTIAL when some quotation was applied on
+     * either side, RATE_MISSING when none was. Picking the "worse" of the two
+     * statuses instead would label a result that carries the other side's
+     * quotations RATE_MISSING, which the type refuses. Under disjoint statuses
+     * the two rules agree except exactly there.
      */
     public ConvertedTotal difference(CurrencyCode base, ConvertedTotal minuend,
             ConvertedTotal subtrahend) {
@@ -141,32 +151,23 @@ public class TotalsConverter {
         minuend.appliedRates().forEach(rate -> keepOldest(applied, rate));
         subtrahend.appliedRates().forEach(rate -> keepOldest(applied, rate));
 
-        if (minuend.amount() != null && subtrahend.amount() != null) {
-            return new ConvertedTotal(base, minuend.amount().subtract(subtrahend.amount()),
-                    ConvertedTotal.Status.COMPLETE, List.copyOf(applied.values()), List.of());
-        }
         Map<CurrencyCode, LocalDate[]> missing = new EnumMap<>(CurrencyCode.class);
-        for (MissingRate gap : concat(minuend.missing(), subtrahend.missing())) {
-            missing.merge(gap.from(), new LocalDate[] {gap.fromDate(), gap.toDate()},
-                    (known, added) -> new LocalDate[] {
-                            known[0].isBefore(added[0]) ? known[0] : added[0],
-                            known[1].isAfter(added[1]) ? known[1] : added[1]});
+        for (List<MissingRate> side : List.of(minuend.missing(), subtrahend.missing())) {
+            for (MissingRate gap : side) {
+                missing.merge(gap.from(), new LocalDate[] {gap.fromDate(), gap.toDate()},
+                        (known, added) -> new LocalDate[] {
+                                known[0].isBefore(added[0]) ? known[0] : added[0],
+                                known[1].isAfter(added[1]) ? known[1] : added[1]});
+            }
         }
         List<MissingRate> gaps = missing.entrySet().stream()
                 .map(entry -> new MissingRate(entry.getKey(), base,
                         entry.getValue()[0], entry.getValue()[1]))
                 .toList();
-        ConvertedTotal.Status worst =
-                minuend.status().compareTo(subtrahend.status()) >= 0
-                        ? minuend.status()
-                        : subtrahend.status();
-        return new ConvertedTotal(base, null, worst, List.copyOf(applied.values()), gaps);
-    }
-
-    private static List<MissingRate> concat(List<MissingRate> first, List<MissingRate> second) {
-        List<MissingRate> all = new ArrayList<>(first);
-        all.addAll(second);
-        return all;
+        BigDecimal amount = minuend.amount() != null && subtrahend.amount() != null
+                ? minuend.amount().subtract(subtrahend.amount())
+                : null;
+        return ConvertedTotal.of(base, amount, List.copyOf(applied.values()), gaps);
     }
 
     /**
