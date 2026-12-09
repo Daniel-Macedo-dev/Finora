@@ -79,6 +79,38 @@ describe('SnapshotDialog default date', () => {
       initial={null} onClose={() => undefined} />))
     expect(screen.getByLabelText('Data')).toHaveValue('2026-03-14')
   })
+
+  it('sends the local day, not the UTC day, when the form is submitted at 22:30 in UTC-3', async () => {
+    atLateEvening()
+    const bodies: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') bodies.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    render(withClient(<SnapshotDialog itemId={7} options={[]} currency="BRL" open
+      initial={null} onClose={() => undefined} />))
+
+    fireEvent.change(screen.getByLabelText('Loja'), { target: { value: 'Loja A' } })
+    fireEvent.change(screen.getByLabelText('Preço'), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar no histórico' }))
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({ merchant: 'Loja A', basePrice: 100, observedOn: '2026-03-14' })
+  })
+})
+
+describe.each<{ currency: CurrencyCode; inputMode: string }>([
+  { currency: 'JPY', inputMode: 'numeric' },
+  { currency: 'BRL', inputMode: 'decimal' },
+])('SnapshotDialog keyboard hint ($currency)', ({ currency, inputMode }) => {
+  it('asks for the keypad that fits the currency on every money input', () => {
+    render(withClient(<SnapshotDialog itemId={7} options={[]} currency={currency} open
+      initial={null} onClose={() => undefined} />))
+    fireEvent.change(screen.getByLabelText('Pagamento'), { target: { value: 'INSTALLMENT' } })
+    for (const label of ['Preço', 'Frete', 'Taxas', 'Valor da parcela']) {
+      expect(screen.getByLabelText(label), label).toHaveAttribute('inputmode', inputMode)
+    }
+  })
 })
 
 describe.each<{ currency: CurrencyCode; step: string; min: string }>([
