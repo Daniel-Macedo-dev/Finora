@@ -1,22 +1,28 @@
 package com.finora.api.dataexport;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 
 import com.finora.api.category.CategoryType;
 import jakarta.persistence.EntityManager;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.hibernate.engine.spi.SessionImplementor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -108,6 +114,34 @@ class AllJsonExportStreamingTest extends DataExportTestSupport {
 
         assertThat(rateBatches).containsExactly(500, 500, 200);
         assertThat(rateManagedAtStart).hasSize(3).containsOnly(0);
+    }
+
+    @Test
+    void aReadThatFailsMidStreamLeavesTruncatedJsonThatDoesNotParse() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        doAnswer(invocation -> {
+            if (calls.incrementAndGet() == 2) {
+                throw new IllegalStateException("simulated read failure");
+            }
+            return invocation.callRealMethod();
+        }).when(transactionReader).readBatch(any(), anyLong(), anyInt());
+
+        MvcResult started = mockMvc.perform(post("/api/exports/all.json")
+                        .cookie(owner.session()).with(csrf()))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        try {
+            started.getAsyncResult(30_000);
+        } catch (IllegalStateException | IllegalArgumentException ignored) {
+            // the stream failed, which is the point: what matters is the body left behind
+        }
+        String body = started.getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(body).contains("\"transactions\":[{");
+        // A cut after a finished row may end in '}', but never in the closers of the document.
+        assertThat(body.stripTrailing()).doesNotEndWith("]}");
+        assertThat(body).doesNotContain("\"exchangeRates\":[");
+        assertThatThrownBy(() -> objectMapper.readTree(body)).isInstanceOf(JacksonException.class);
     }
 
     @Test

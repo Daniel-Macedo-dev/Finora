@@ -96,8 +96,20 @@ coluna(s) de valor.
 - O corpo roda em outra thread, fora da requisição. Por isso o dono é lido em
   `CurrentUserProvider` **antes** de criar o fluxo e a leitura roda numa transação
   própria, somente leitura (`TransactionTemplate`).
-- Se a conexão cair no meio, o arquivo fica truncado (o cabeçalho HTTP já foi
-  enviado); nada é gravado no servidor por causa disso.
+- **Instantâneo único.** A transação de leitura é `REPEATABLE READ` (somente
+  leitura): no PostgreSQL, todos os lotes e conjuntos de uma exportação enxergam
+  o mesmo instante. Sem isso, uma edição concorrente poderia deixar um
+  lançamento apontando para uma conta ou categoria que não está nos arrays
+  exportados.
+- **Falha no meio da exportação.** O status 200 e os cabeçalhos já foram
+  enviados, então o cliente não recebe um erro HTTP: recebe um arquivo
+  **truncado e inválido**. O CSV termina no meio das linhas. O `all.json` fica
+  sem os `]` e `}` finais e **não passa em nenhum parser** (o gerador do Jackson é
+  criado sem `AUTO_CLOSE_CONTENT` nem `AUTO_CLOSE_TARGET`, justamente para não
+  fechar o documento e parecer completo). Quem importa deve tratar JSON que não
+  parseia como exportação incompleta e baixar de novo. O que ainda pode virar
+  erro limpo é só o que roda antes do primeiro byte, como a leitura da moeda
+  base. Nada é gravado no servidor por causa da falha.
 - **Log só de contagens** (`rows=…`), nunca de valor.
 
 ## `all.json`
@@ -156,7 +168,8 @@ quebras), `DataExportOwnershipTest` (7 chamadas × 2 usuários, mais POST sem CS
 404/405/401, dono nunca vindo da query), `TransactionExportStreamingTest` (5.000
 lançamentos, leituras contadas por um espião no leitor de lotes e contexto de
 persistência vazio no início de cada leitura) e `AllJsonExportStreamingTest` (5.000
-lançamentos e 1.200 cotações, JSON válido de ponta a ponta). Prova:
+lançamentos e 1.200 cotações, JSON válido de ponta a ponta; e, com uma leitura que
+falha no segundo lote, corpo truncado que não parseia e não termina em `}`). Prova:
 `apps/api/mvnw -f apps/api/pom.xml -B test -Dtest="DataExport*Test,CsvWriterTest,TransactionExportStreamingTest,AllJsonExportStreamingTest"`.
 Os testes de fluxo rodam sem a transação de teste (o corpo lê numa transação
 própria e só enxerga dado já gravado) e criam usuários novos a cada teste.
