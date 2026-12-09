@@ -4,10 +4,10 @@ import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { currencyFractionDigits, parseMoneyInput, type CurrencyCode } from '../../lib/money'
-import { observedBaseCurrency } from '../../offline/outbox/queue'
 import type { OutboxEntry } from '../../offline/outbox/types'
-import { readCurrentSettings } from '../../offline/queryPersistence'
+import { SETTINGS_KEY } from '../../offline/queryPersistence'
 import { useVault } from '../../offline/VaultProvider'
+import { BaseCurrencyChangedError } from './BaseCurrencyChangedError'
 import { useEntryCurrencyState } from './ConflictComparison'
 import { editableFieldsOf, type EditableField } from './editableFields'
 
@@ -117,7 +117,10 @@ interface EditFormProps {
 function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   const vault = useVault()
   const queryClient = useQueryClient()
-  const { currency, followsBase, checkingBase } = useEntryCurrencyState(entry)
+  // The one denomination of this form: what it draws, what it validates the
+  // typed amounts in, and what it hands to `reviseAndRetry`. It is read once,
+  // here; the save does not look anything up again.
+  const { currency, resolved, awaitingParent, checkingBase } = useEntryCurrencyState(entry)
   const fields = editableFieldsOf(entry)
   // The state alone is not a guard: two submits in the same tick both read the
   // value from before the first one re-rendered.
@@ -133,7 +136,12 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   /** The base a save found, when it is not the one the form was drawn in. */
   const [movedTo, setMovedTo] = useState<CurrencyCode | null>(null)
 
-  const original = (field: EditableField) => toText(entry.payload[field.key], field, currency)
+  // While a child's parent is unknown no currency may shape the amounts: they
+  // are shown as stored, and not editable until the denomination arrives.
+  const original = (field: EditableField) =>
+    awaitingParent && field.kind === 'money'
+      ? String(entry.payload[field.key] ?? '').replace('.', ',')
+      : toText(entry.payload[field.key], field, currency)
   const current = (field: EditableField) => edits[field.key] ?? original(field)
 
   function change(field: EditableField, value: string) {
@@ -143,7 +151,7 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (submitting.current || busy || checkingBase) return
+    if (submitting.current || busy || checkingBase || awaitingParent) return
 
     const nextErrors: Record<string, string> = {}
     const revised: Record<string, unknown> = { ...entry.payload }
@@ -172,25 +180,19 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
     setFailed(false)
     setMovedTo(null)
     try {
-      if (followsBase) {
-        // The amounts were typed in the currency on screen; a save stamps the
-        // base `reviseAndRetry` reads now. Read it the same way first, and if
-        // it moved, send nothing: the values would be in the wrong currency.
-        const fresh = observedBaseCurrency(
-          await readCurrentSettings(queryClient, vault.state === 'UNLOCKED_ONLINE'),
-        )
-        if (fresh && fresh !== currency) {
-          setMovedTo(fresh)
-          setBusy(false)
-          onBusyChange(false)
-          return
-        }
-      }
-      await vault.reviseAndRetry(entry.clientMutationId, revised)
+      // The currency on screen is the one stamped; the provider refuses, and
+      // saves nothing, if the base it finds is not the one this form was drawn in.
+      await vault.reviseAndRetry(entry.clientMutationId, revised, { expectedCurrency: resolved })
       onBusyChange(false)
       onClose()
-    } catch {
-      setFailed(true)
+    } catch (error) {
+      if (error instanceof BaseCurrencyChangedError) {
+        setMovedTo(error.baseCurrency)
+        // Redraw in the base that was found; the form reads it like any other.
+        void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
+      } else {
+        setFailed(true)
+      }
       setBusy(false)
       onBusyChange(false)
     } finally {
@@ -207,9 +209,11 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
         </p>
 
         {fields.map((field) => {
-          const label = field.kind === 'money' ? `${field.label} (${currency})` : field.label
+          const label =
+            field.kind === 'money' && !awaitingParent ? `${field.label} (${currency})` : field.label
           const common = {
             value: current(field),
+            disabled: awaitingParent && field.kind === 'money',
             onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
               change(field, event.target.value),
           }
@@ -250,12 +254,29 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
           </p>
         )}
 
-        <FormActions
-          busy={busy || checkingBase}
-          busyLabel={busy ? 'Salvando…' : 'Verificando a moeda…'}
-          submitLabel="Salvar e tentar de novo"
-          onCancel={onClose}
-        />
+        {awaitingParent ? (
+          <>
+            <p className="sync-note" role="status">
+              Aguardando a moeda do item para salvar.
+            </p>
+            {/* Same footer as FormActions, but Cancelar stays usable: the wait has no deadline. */}
+            <div className="form-footer">
+              <button type="button" className="btn btn-secondary" onClick={onClose}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn-primary" disabled>
+                Salvar e tentar de novo
+              </button>
+            </div>
+          </>
+        ) : (
+          <FormActions
+            busy={busy || checkingBase}
+            busyLabel={busy ? 'Salvando…' : 'Verificando a moeda…'}
+            submitLabel="Salvar e tentar de novo"
+            onCancel={onClose}
+          />
+        )}
       </div>
     </form>
   )

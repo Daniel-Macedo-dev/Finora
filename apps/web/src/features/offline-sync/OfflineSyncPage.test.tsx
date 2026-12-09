@@ -135,12 +135,17 @@ describe('edit and retry', () => {
     await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(vault.reviseAndRetry).toHaveBeenCalledWith('m-1', {
-      type: 'EXPENSE',
-      amount: 31,
-      description: 'Mercado',
-      date: '2026-07-01',
-    })
+    expect(vault.reviseAndRetry).toHaveBeenCalledWith(
+      'm-1',
+      {
+        type: 'EXPENSE',
+        amount: 31,
+        description: 'Mercado',
+        date: '2026-07-01',
+      },
+      // Neither the snapshot, the payload nor the base names a currency: none is stamped.
+      { expectedCurrency: null },
+    )
   })
 
   it('cancel leaves the entry untouched', async () => {

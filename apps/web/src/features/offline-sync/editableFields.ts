@@ -70,9 +70,39 @@ const FIELDS: Record<SyncResourceType, EditableField[]> = {
   ],
 }
 
-/** The fields of this entry a person can edit: declared for the resource and present in the payload. */
+/** An instalment plan is its count and its amount together. */
+const INSTALLMENT_KEYS: readonly string[] = ['installmentCount', 'installmentAmount']
+
+/**
+ * True when the payload carries any part of an instalment plan. Only options
+ * and price snapshots have one.
+ */
+function hasInstallmentPlan(entry: OutboxEntry): boolean {
+  return (
+    (entry.resourceType === 'PURCHASE_OPTION' || entry.resourceType === 'PRICE_SNAPSHOT') &&
+    INSTALLMENT_KEYS.some((key) => entry.payload[key] != null)
+  )
+}
+
+/**
+ * The fields of this entry a person can edit: declared for the resource and
+ * present in the payload.
+ *
+ * A plan with only one half (a count with no amount, or the reverse) offers
+ * both, and both are required: saving half a plan would send the server a
+ * payload it can only refuse, and clearing either would silently turn an
+ * instalment purchase into one with no instalments.
+ */
 export function editableFieldsOf(entry: OutboxEntry): EditableField[] {
-  return FIELDS[entry.resourceType].filter((field) => entry.payload[field.key] !== undefined)
+  const plan = hasInstallmentPlan(entry)
+  return FIELDS[entry.resourceType]
+    .filter(
+      (field) =>
+        entry.payload[field.key] !== undefined || (plan && INSTALLMENT_KEYS.includes(field.key)),
+    )
+    .map((field) =>
+      plan && INSTALLMENT_KEYS.includes(field.key) ? { ...field, required: true } : field,
+    )
 }
 
 /** A delete has nothing to edit, and a payload with no known scalar has nothing to offer. */

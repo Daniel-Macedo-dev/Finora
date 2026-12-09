@@ -83,6 +83,16 @@ const updateRequest = {
   label: 'Mercado',
 } as const
 
+/** A root create follows the base, so saving it is the one place the base is re-read. */
+const createRequest = {
+  resourceType: 'TRANSACTION',
+  operation: 'CREATE',
+  clientResourceId: 'tx-1',
+  baseVersion: null,
+  payload: { amount: 25 },
+  label: 'Mercado',
+} as const
+
 async function enabled(api: ReturnType<typeof harness>) {
   await waitFor(() => expect(api.vault?.state).toBe('ABSENT'))
   await act(async () => {
@@ -181,8 +191,8 @@ describe('base currency while the vault is unlocked offline', () => {
   })
 })
 
-describe('edit and retry stamps the current base', () => {
-  it('after going back online, stamps the server base the offline snapshot never saw', async () => {
+describe('edit and retry stamps the currency the form was drawn in', () => {
+  it('after going back online, refuses the offline snapshot base and then stamps the server one', async () => {
     serverBase = 'BRL'
     const api = harness()
     await enabled(api)
@@ -193,7 +203,7 @@ describe('edit and retry stamps the current base', () => {
     expect(api.vault!.state).toBe('UNLOCKED_OFFLINE')
     expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'BRL' })
     await act(async () => {
-      await api.vault!.queue(updateRequest)
+      await api.vault!.queue(createRequest)
     })
 
     // The server moved on while the app was offline; no page observes settings.
@@ -203,13 +213,23 @@ describe('edit and retry stamps the current base', () => {
     })
     expect(api.vault!.state).toBe('UNLOCKED_ONLINE')
 
+    // The form was drawn from the offline snapshot (BRL): the one fresh read
+    // finds the server's USD, so nothing is saved.
     const [entry] = api.vault!.entries
     await act(async () => {
-      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+      await expect(
+        api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }, { expectedCurrency: 'BRL' }),
+      ).rejects.toMatchObject({ name: 'BaseCurrencyChangedError', baseCurrency: 'USD' })
     })
-    expect(api.vault!.entries[0].baseCurrency).toBe('USD')
+    expect(api.vault!.entries[0]).toEqual(entry)
     // The pinned snapshot entry was replaced, not left stale for the next reader.
     await waitFor(() => expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' }))
+
+    // Reviewed in the new base, the same entry saves.
+    await act(async () => {
+      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }, { expectedCurrency: 'USD' })
+    })
+    expect(api.vault!.entries[0].baseCurrency).toBe('USD')
   })
 
   it('refreshes the cached base when reconciling online, even before anyone edits', async () => {
@@ -270,7 +290,11 @@ describe('edit and retry stamps the current base', () => {
     )
 
     await act(async () => {
-      await api.vault!.reviseAndRetry(api.vault!.entries[0].clientMutationId, { amount: 31 })
+      await api.vault!.reviseAndRetry(
+        api.vault!.entries[0].clientMutationId,
+        { amount: 31 },
+        { expectedCurrency: 'USD' },
+      )
     })
     expect(api.vault!.entries[0].baseCurrency).toBe('USD')
   })
@@ -293,7 +317,7 @@ describe('edit and retry stamps the current base', () => {
     const api = harness()
     await enabled(api)
     await act(async () => {
-      await api.vault!.queue(updateRequest)
+      await api.vault!.queue(createRequest)
     })
     act(() => api.vault!.lock())
     await act(async () => {
@@ -305,9 +329,33 @@ describe('edit and retry stamps the current base', () => {
     const before = settingsRequests
     const [entry] = api.vault!.entries
     await act(async () => {
-      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }, { expectedCurrency: 'BRL' })
     })
     expect(api.vault!.entries[0].baseCurrency).toBe('BRL')
+    expect(settingsRequests).toBe(before)
+  })
+
+  it('offline, refuses a form drawn in a currency the cache no longer holds', async () => {
+    serverBase = 'BRL'
+    const api = harness()
+    await enabled(api)
+    await act(async () => {
+      await api.vault!.queue(createRequest)
+    })
+    act(() => api.vault!.lock())
+    await act(async () => {
+      await api.vault!.unlock(password, false)
+    })
+    api.client.setQueryData(['settings'], { baseCurrency: 'JPY' })
+
+    const before = settingsRequests
+    const [entry] = api.vault!.entries
+    await act(async () => {
+      await expect(
+        api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }, { expectedCurrency: 'BRL' }),
+      ).rejects.toMatchObject({ name: 'BaseCurrencyChangedError', baseCurrency: 'JPY' })
+    })
+    expect(api.vault!.entries[0]).toEqual(entry)
     expect(settingsRequests).toBe(before)
   })
 
@@ -315,7 +363,7 @@ describe('edit and retry stamps the current base', () => {
     const api = harness()
     await enabled(api)
     await act(async () => {
-      await api.vault!.queue(updateRequest)
+      await api.vault!.queue(createRequest)
     })
     expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
 
@@ -327,7 +375,7 @@ describe('edit and retry stamps the current base', () => {
     )
     const [entry] = api.vault!.entries
     await act(async () => {
-      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }, { expectedCurrency: 'USD' })
     })
     expect(api.vault!.entries[0].baseCurrency).toBe('USD')
   })
@@ -336,7 +384,7 @@ describe('edit and retry stamps the current base', () => {
     const api = harness()
     await enabled(api)
     await act(async () => {
-      await api.vault!.queue(updateRequest)
+      await api.vault!.queue(createRequest)
     })
     expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
     const [entry] = api.vault!.entries
@@ -345,7 +393,7 @@ describe('edit and retry stamps the current base', () => {
     try {
       let timer: ReturnType<typeof setTimeout> | undefined
       const bounded = Promise.race([
-        api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }),
+        api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }, { expectedCurrency: 'USD' }),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error('reviseAndRetry hung while offline')), 1500)
         }),
@@ -438,7 +486,7 @@ describe('edit and retry stamps the current base', () => {
     const api = harness()
     await enabled(api)
     await act(async () => {
-      await api.vault!.queue(updateRequest)
+      await api.vault!.queue(createRequest)
     })
     api.client.removeQueries({ queryKey: ['settings'] })
     vi.stubGlobal(
@@ -449,7 +497,7 @@ describe('edit and retry stamps the current base', () => {
     )
     const [entry] = api.vault!.entries
     await act(async () => {
-      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+      await api.vault!.reviseAndRetry(entry.clientMutationId, { amount: 31 }, { expectedCurrency: null })
     })
     expect(Object.keys(api.vault!.entries[0])).not.toContain('baseCurrency')
   })

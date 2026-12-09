@@ -7,6 +7,7 @@ import { deleteVault, loadVault } from './vaultStorage'
 import { unlockVault } from './vaultCrypto'
 import type { WireResult } from './outbox/replay'
 import { resetCoordination } from './outbox/coordination'
+import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
 
 const password = 'senha-local-segura'
 const user = {
@@ -52,6 +53,31 @@ function appliedResult(clientMutationId: string, resourceId: number): WireResult
     version: 0,
     result: { id: resourceId },
     conflict: null,
+    error: null,
+  }
+}
+
+function conflictResult(
+  clientMutationId: string,
+  resourceType: WireResult['resourceType'] = 'TRANSACTION',
+): WireResult {
+  return {
+    clientMutationId,
+    resourceType,
+    operation: 'CREATE',
+    status: 'CONFLICT',
+    clientResourceId: null,
+    resourceId: null,
+    version: null,
+    result: null,
+    conflict: {
+      conflictType: 'VERSION_MISMATCH',
+      localBaseVersion: null,
+      serverVersion: 3,
+      serverSnapshot: null,
+      resolutionOptions: ['KEEP_SERVER', 'EDIT_AND_RETRY', 'DISCARD_LOCAL'],
+      detail: 'Alterado em outro dispositivo.',
+    },
     error: null,
   }
 }
@@ -334,7 +360,11 @@ describe('vault outbox lifecycle', () => {
     const [entry] = api.current!.entries
 
     await act(async () => {
-      await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+      await api.current!.reviseAndRetry(
+        entry.clientMutationId,
+        { amount: 31 },
+        { expectedCurrency: null },
+      )
     })
 
     const revised = api.current!.entries[0]
@@ -343,20 +373,44 @@ describe('vault outbox lifecycle', () => {
     expect(revised.status).toBe('PENDING')
   })
 
-  describe('editing and retrying re-stamps the base currency', () => {
-    async function queuedWithBase(baseCurrency: 'USD' | 'JPY' | 'BRL' | undefined) {
+  describe('editing and retrying stamps the one currency the form was drawn in', () => {
+    type Request = Parameters<ReturnType<typeof useVault>['queue']>[0]
+
+    const settingsRequests = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/settings')).length
+
+    /** A root transaction created offline: it follows whatever the base is. */
+    const rootCreate: Request = {
+      resourceType: 'TRANSACTION',
+      operation: 'CREATE',
+      clientResourceId: 'tx-1',
+      baseVersion: null,
+      payload: { amount: 25, description: 'Mercado' },
+      label: 'Mercado',
+    }
+    const rootUpdate: Request = {
+      resourceType: 'TRANSACTION',
+      operation: 'UPDATE',
+      clientResourceId: '11',
+      serverId: 11,
+      baseVersion: 0,
+      payload: { amount: 25 },
+      label: 'Mercado',
+    }
+    const childCreate = (resourceType: 'PURCHASE_OPTION' | 'PRICE_SNAPSHOT'): Request => ({
+      resourceType,
+      operation: 'CREATE',
+      clientResourceId: 'child-1',
+      baseVersion: null,
+      baseCurrency: 'BRL',
+      payload: { item: { serverId: 7 }, merchant: 'Loja', basePrice: 60 },
+      label: 'Loja',
+    })
+
+    async function queued(request: Request) {
       const api = await enabledVault()
       await act(async () => {
-        await api.current!.queue({
-          resourceType: 'TRANSACTION',
-          operation: 'UPDATE',
-          clientResourceId: '11',
-          serverId: 11,
-          baseVersion: 0,
-          payload: { amount: 25 },
-          label: 'Mercado',
-          ...(baseCurrency ? { baseCurrency } : {}),
-        })
+        await api.current!.queue(request)
       })
       return api
     }
@@ -378,56 +432,171 @@ describe('vault outbox lifecycle', () => {
     it.each([
       ['USD', 'JPY'],
       ['JPY', 'USD'],
-      ['USD', undefined],
-    ] as const)('stamps the current %s base over a stale %s one', async (current, stale) => {
-      const api = await queuedWithBase(stale)
-      serveBase(current)
-      api.client.setQueryData(['settings'], { baseCurrency: current })
-      const [entry] = api.current!.entries
-
-      await act(async () => {
-        await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
-      })
-
-      expect(api.current!.entries[0].baseCurrency).toBe(current)
-    })
-
-    it('lets the server base win over a stale, non-empty cached one while online', async () => {
-      // Queued under JPY, and the cache still says JPY: both are stale, the
-      // server has moved to USD. Reading the cache would stamp JPY again and
-      // the replay would conflict a second time.
-      const api = await queuedWithBase('JPY')
-      serveBase('USD')
-      api.client.setQueryData(['settings'], { baseCurrency: 'JPY' })
-      expect(api.current!.state).toBe('UNLOCKED_ONLINE')
-      const [entry] = api.current!.entries
-      expect(entry.baseCurrency).toBe('JPY')
-
-      await act(async () => {
-        await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
-      })
-
-      const revised = api.current!.entries[0]
-      expect(revised.baseCurrency).toBe('USD')
-      expect(revised.status).toBe('PENDING')
-      expect(
-        vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/settings')),
-      ).toBe(true)
-      expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
-    })
-
-    it.each(['JPY', undefined] as const)(
-      'drops the base, with no fallback, when no settings are cached (stale %s)',
-      async (stale) => {
-        const api = await queuedWithBase(stale)
-        api.client.removeQueries({ queryKey: ['settings'] })
+      ['BRL', undefined],
+    ] as const)(
+      'stamps exactly the %s it is given over a stale %s one, never choosing from a settings read',
+      async (expected, stale) => {
+        const api = await queued({ ...rootUpdate, ...(stale ? { baseCurrency: stale } : {}) })
+        serveBase('EUR')
+        api.client.setQueryData(['settings'], { baseCurrency: 'EUR' })
         const [entry] = api.current!.entries
 
         await act(async () => {
-          await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+          await api.current!.reviseAndRetry(
+            entry.clientMutationId,
+            { amount: 31 },
+            { expectedCurrency: expected },
+          )
+        })
+
+        expect(api.current!.entries[0].baseCurrency).toBe(expected)
+        expect(settingsRequests()).toBe(0)
+      },
+    )
+
+    it.each(['JPY', undefined] as const)(
+      'drops the base, with no fallback, when it is given no currency (stale %s)',
+      async (stale) => {
+        const api = await queued({ ...rootUpdate, ...(stale ? { baseCurrency: stale } : {}) })
+        serveBase('USD')
+        api.client.setQueryData(['settings'], { baseCurrency: 'USD' })
+        const [entry] = api.current!.entries
+
+        await act(async () => {
+          await api.current!.reviseAndRetry(
+            entry.clientMutationId,
+            { amount: 31 },
+            { expectedCurrency: null },
+          )
         })
 
         expect(Object.keys(api.current!.entries[0])).not.toContain('baseCurrency')
+      },
+    )
+
+    it('refuses a root create whose fresh base differs, with the fresh base, and saves nothing', async () => {
+      const api = await queued({ ...rootCreate, baseCurrency: 'BRL' })
+      serveBase('JPY')
+      const [entry] = api.current!.entries
+
+      let thrown: unknown
+      await act(async () => {
+        thrown = await api
+          .current!.reviseAndRetry(entry.clientMutationId, { amount: 31 }, { expectedCurrency: 'BRL' })
+          .catch((error: unknown) => error)
+      })
+
+      expect(thrown).toBeInstanceOf(BaseCurrencyChangedError)
+      expect((thrown as BaseCurrencyChangedError).baseCurrency).toBe('JPY')
+      expect(api.current!.entries[0]).toEqual(entry)
+      expect(settingsRequests()).toBe(1)
+      // The read that refused is also the one that corrects the cache.
+      expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'JPY' })
+    })
+
+    it('saves a root create whose fresh base is the expected one, reading it once', async () => {
+      const api = await queued({ ...rootCreate, baseCurrency: 'BRL' })
+      serveBase('JPY')
+      const [entry] = api.current!.entries
+
+      await act(async () => {
+        await api.current!.reviseAndRetry(
+          entry.clientMutationId,
+          { amount: 31 },
+          { expectedCurrency: 'JPY' },
+        )
+      })
+
+      expect(api.current!.entries[0].baseCurrency).toBe('JPY')
+      expect(api.current!.entries[0].status).toBe('PENDING')
+      expect(settingsRequests()).toBe(1)
+    })
+
+    it('refuses a root create when the form knew no base and the server has one', async () => {
+      const api = await queued(rootCreate)
+      serveBase('JPY')
+      const [entry] = api.current!.entries
+
+      await act(async () => {
+        await expect(
+          api.current!.reviseAndRetry(
+            entry.clientMutationId,
+            { amount: 31 },
+            { expectedCurrency: null },
+          ),
+        ).rejects.toBeInstanceOf(BaseCurrencyChangedError)
+      })
+      expect(api.current!.entries[0]).toEqual(entry)
+    })
+
+    it('does not read the base for a root create that carries its own currency', async () => {
+      const api = await queued({
+        resourceType: 'GOAL',
+        operation: 'CREATE',
+        clientResourceId: 'goal-1',
+        baseVersion: null,
+        payload: { name: 'Viagem', targetAmount: 150000, currency: 'JPY' },
+        label: 'Viagem',
+      })
+      serveBase('BRL')
+      const [entry] = api.current!.entries
+
+      await act(async () => {
+        await api.current!.reviseAndRetry(
+          entry.clientMutationId,
+          { name: 'Viagem', targetAmount: 200000, currency: 'JPY' },
+          { expectedCurrency: 'JPY' },
+        )
+      })
+
+      expect(api.current!.entries[0].baseCurrency).toBe('JPY')
+      expect(settingsRequests()).toBe(0)
+    })
+
+    it.each(['PURCHASE_OPTION', 'PRICE_SNAPSHOT'] as const)(
+      'stamps the parent currency on a %s create under a base in another currency, and replays it',
+      async (resourceType) => {
+        const sent: { baseCurrency?: string }[] = []
+        let conflicting = true
+        const send = vi.fn(
+          async (envelopes: { clientMutationId: string; baseCurrency?: string }[]) => {
+            sent.push(...envelopes)
+            return envelopes.map((envelope) =>
+              conflicting
+                ? conflictResult(envelope.clientMutationId, resourceType)
+                : { ...appliedResult(envelope.clientMutationId, 5), resourceType },
+            )
+          },
+        )
+        const api = await enabledVault(send as never)
+        await act(async () => {
+          await api.current!.queue(childCreate(resourceType))
+        })
+        await act(async () => {
+          await api.current!.replay()
+        })
+        expect(api.current!.entries[0].status).toBe('CONFLICT')
+        serveBase('BRL')
+        const [entry] = api.current!.entries
+
+        await act(async () => {
+          await api.current!.reviseAndRetry(
+            entry.clientMutationId,
+            { ...entry.payload, basePrice: 61 },
+            { expectedCurrency: 'USD' },
+          )
+        })
+
+        expect(api.current!.entries[0].baseCurrency).toBe('USD')
+        expect(settingsRequests()).toBe(0)
+
+        conflicting = false
+        sent.length = 0
+        await act(async () => {
+          await api.current!.replay()
+        })
+        expect(sent).toHaveLength(1)
+        expect(sent[0].baseCurrency).toBe('USD')
       },
     )
   })
@@ -447,10 +616,9 @@ describe('vault outbox lifecycle', () => {
     await act(async () => {
       await api.current!.queue({
         resourceType: 'TRANSACTION',
-        operation: 'UPDATE',
-        clientResourceId: '11',
-        serverId: 11,
-        baseVersion: 0,
+        operation: 'CREATE',
+        clientResourceId: 'tx-1',
+        baseVersion: null,
         payload: { amount: 25 },
         label: 'Mercado',
       })
@@ -477,7 +645,13 @@ describe('vault outbox lifecycle', () => {
 
     const [entry] = api.current!.entries
     await act(async () => {
-      await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+      // The form was drawn from the cache the unlock left (USD), and the one
+      // fresh read at save time agrees with it.
+      await api.current!.reviseAndRetry(
+        entry.clientMutationId,
+        { amount: 31 },
+        { expectedCurrency: 'USD' },
+      )
     })
     expect(api.current!.entries[0].baseCurrency).toBe('USD')
   })

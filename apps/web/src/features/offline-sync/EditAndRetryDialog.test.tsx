@@ -166,6 +166,7 @@ describe('EditAndRetryDialog', () => {
     expect(reviseAndRetry).toHaveBeenCalledWith(
       'm-1',
       expect.objectContaining({ targetAmount: 200000 }),
+      { expectedCurrency: 'JPY' },
     )
   })
 
@@ -189,15 +190,19 @@ describe('EditAndRetryDialog', () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(reviseAndRetry).toHaveBeenCalledTimes(1)
-    expect(reviseAndRetry).toHaveBeenCalledWith('m-1', {
-      type: 'EXPENSE',
-      amount: 31.75,
-      description: 'Mercado',
-      date: '2026-07-01',
-      categoryId: 3,
-      currency: 'USD',
-      futureField: { keep: true },
-    })
+    expect(reviseAndRetry).toHaveBeenCalledWith(
+      'm-1',
+      {
+        type: 'EXPENSE',
+        amount: 31.75,
+        description: 'Mercado',
+        date: '2026-07-01',
+        categoryId: 3,
+        currency: 'USD',
+        futureField: { keep: true },
+      },
+      { expectedCurrency: 'USD' },
+    )
   })
 
   it('drops an optional field the user cleared instead of sending an empty one', async () => {
@@ -318,23 +323,141 @@ describe('currency of a conflict the server answered without a snapshot', () => 
     expect(reviseAndRetry).toHaveBeenCalledWith(
       'm-1',
       expect.objectContaining({ amount: 1500 }),
+      { expectedCurrency: 'JPY' },
     )
   })
 
-  it('keeps reais when nothing is known about the base', async () => {
+  it('keeps reais on screen, but stamps nothing, when nothing is known about the base', async () => {
+    const user = userEvent.setup()
     renderDialog(
       baseChanged('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
     )
     expect(await screen.findByLabelText('Valor (BRL)')).toHaveValue('25,00')
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+    expect(reviseAndRetry.mock.calls[0][2]).toEqual({ expectedCurrency: null })
   })
 
   it('still prices a child in its parent item currency, whatever the base', async () => {
     settingsBody = { baseCurrency: 'JPY' }
     wishlistBody = [{ id: 7, currency: 'USD' }]
+    const user = userEvent.setup()
     renderDialog(
       baseChanged('PURCHASE_OPTION', { merchant: 'Loja', basePrice: 60, item: { serverId: 7 } }),
     )
     expect(await screen.findByLabelText('Preço (USD)')).toHaveValue('60,00')
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+    expect(reviseAndRetry.mock.calls[0][2]).toEqual({ expectedCurrency: 'USD' })
+  })
+})
+
+describe('the parent currency of a child item', () => {
+  const option = (item: Record<string, unknown>) =>
+    entryOf('PURCHASE_OPTION', { merchant: 'Loja', basePrice: 60, item })
+  const queuedParent = (overrides: Partial<OutboxEntry> = {}) =>
+    entryOf(
+      'WISHLIST_ITEM',
+      { name: 'Fone', targetPrice: 60 },
+      {
+        clientMutationId: 'm-parent',
+        clientResourceId: 'item-1',
+        operation: 'CREATE',
+        target: { clientResourceId: 'item-1' },
+        status: 'PENDING',
+        conflict: null,
+        ...overrides,
+      },
+    )
+  const mapping = (serverId: number) => ({
+    resourceType: 'WISHLIST_ITEM' as const,
+    clientResourceId: 'item-1',
+    serverId,
+    serverVersion: 0,
+    mappedAt: '2026-07-01T12:00:00Z',
+  })
+
+  beforeEach(() => {
+    Object.assign(vault, { entries: [], mappings: [] })
+  })
+
+  it.each([
+    ['USD', 'BRL'],
+    ['JPY', 'USD'],
+  ])('reads %s from the parent queued offline, not the %s base', async (parentBase, base) => {
+    settingsBody = { baseCurrency: base }
+    Object.assign(vault, { entries: [queuedParent({ baseCurrency: parentBase as 'USD' })] })
+    const user = userEvent.setup()
+    renderDialog(option({ clientResourceId: 'item-1' }))
+
+    const price = await screen.findByLabelText(`Preço (${parentBase})`)
+    expect(price).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+    expect(reviseAndRetry.mock.calls[0][2]).toEqual({ expectedCurrency: parentBase })
+  })
+
+  it('takes the latest revision of the queued parent, not the one it was queued with', async () => {
+    Object.assign(vault, {
+      entries: [queuedParent({ baseCurrency: 'JPY', payload: { name: 'Fone', targetPrice: 1500 } })],
+    })
+    renderDialog(option({ clientResourceId: 'item-1' }))
+    expect(await screen.findByLabelText('Preço (JPY)')).toHaveValue('60')
+  })
+
+  it('prefers a currency carried by the queued parent payload over its stamp', async () => {
+    Object.assign(vault, {
+      entries: [
+        queuedParent({
+          baseCurrency: 'BRL',
+          payload: { name: 'Fone', targetPrice: 60, currency: 'EUR' },
+        }),
+      ],
+    })
+    renderDialog(option({ clientResourceId: 'item-1' }))
+    expect(await screen.findByLabelText('Preço (EUR)')).toBeInTheDocument()
+  })
+
+  it('follows a mapped parent to the server item, by its client id', async () => {
+    Object.assign(vault, { mappings: [mapping(55)] })
+    wishlistBody = [{ id: 55, currency: 'JPY' }]
+    renderDialog(option({ clientResourceId: 'item-1' }))
+    expect(await screen.findByLabelText('Preço (JPY)')).toBeInTheDocument()
+  })
+
+  it('reads a parent addressed by its server id even when a mapping exists too', async () => {
+    wishlistBody = [{ id: 55, currency: 'USD' }]
+    Object.assign(vault, { mappings: [mapping(55)] })
+    renderDialog(option({ serverId: 55 }))
+    expect(await screen.findByLabelText('Preço (USD)')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['PURCHASE_OPTION', { merchant: 'Loja', basePrice: 60 }, 'Preço'],
+    ['PRICE_SNAPSHOT', { merchant: 'Loja', basePrice: 60, observedOn: '2026-07-01' }, 'Preço'],
+  ] as const)(
+    'cannot save a %s while the parent currency is unknown, and says why',
+    async (resourceType, payload, label) => {
+      const user = userEvent.setup()
+      renderDialog(entryOf(resourceType, { ...payload, item: { clientResourceId: 'item-1' } }))
+
+      expect(await screen.findByText('Aguardando a moeda do item para salvar.')).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Salvar e tentar de novo' })).toBeDisabled()
+      expect(screen.queryByLabelText(/\(BRL\)/)).not.toBeInTheDocument()
+      expect(screen.getByLabelText(label)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+      expect(reviseAndRetry).not.toHaveBeenCalled()
+    },
+  )
+
+  it('lets the save through once the parent currency arrives', async () => {
+    wishlistBody = [{ id: 7, currency: 'USD' }]
+    const user = userEvent.setup()
+    renderDialog(option({ serverId: 7 }))
+    expect(await screen.findByLabelText('Preço (USD)')).toBeInTheDocument()
+    expect(screen.queryByText('Aguardando a moeda do item para salvar.')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
   })
 })
 
@@ -432,15 +555,40 @@ describe('a base currency the form and the save read at different moments', () =
     await waitFor(() => expect(save()).toBeEnabled())
   })
 
-  it('never saves values typed in a base that changed after the form was drawn', async () => {
+  it('passes the displayed currency and reads settings no further when it saves', async () => {
     settingsBody = { baseCurrency: 'BRL' }
     const user = userEvent.setup()
     renderDialog(rootEntry(), vi.fn(), appClient('BRL'))
     const field = await screen.findByLabelText('Valor (BRL)')
     await waitFor(() => expect(save()).toBeEnabled())
+    await act(async () => {})
 
-    // Another device moves the account to yen; this tab has not heard yet.
+    const asked = () =>
+      vi.mocked(fetch).mock.calls.filter((call) => String(call[0]).includes('/settings')).length
+    const before = asked()
+    await user.clear(field)
+    await user.type(field, '31,75')
+    await user.click(save())
+
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalledTimes(1))
+    expect(reviseAndRetry).toHaveBeenCalledWith('m-1', expect.objectContaining({ amount: 31.75 }), {
+      expectedCurrency: 'BRL',
+    })
+    // The provider owns the one read that checks the base; the dialog has none.
+    expect(asked()).toBe(before)
+  })
+
+  it('shows the alert and redraws in the base the provider found, saving nothing', async () => {
+    const { BaseCurrencyChangedError } = await import('./BaseCurrencyChangedError')
+    settingsBody = { baseCurrency: 'BRL' }
+    const user = userEvent.setup()
+    const { onClose } = renderDialog(rootEntry(), vi.fn(), appClient('BRL'))
+    const field = await screen.findByLabelText('Valor (BRL)')
+    await waitFor(() => expect(save()).toBeEnabled())
+
+    // Another device moves the account to yen; the provider's read finds it.
     settingsBody = { baseCurrency: 'JPY' }
+    reviseAndRetry.mockRejectedValueOnce(new BaseCurrencyChangedError('JPY'))
     await user.clear(field)
     await user.type(field, '25,00')
     await user.click(save())
@@ -448,17 +596,21 @@ describe('a base currency the form and the save read at different moments', () =
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'A moeda base agora é JPY. Revise os valores e salve de novo.',
     )
-    expect(reviseAndRetry).not.toHaveBeenCalled()
+    expect(screen.queryByText('Não foi possível salvar a alteração. Tente novamente.')).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
     expect(await screen.findByLabelText('Valor (JPY)')).toBeInTheDocument()
     expect(screen.queryByLabelText('Valor (BRL)')).not.toBeInTheDocument()
 
     // Reviewed in the new base, the same form saves.
+    await waitFor(() => expect(save()).toBeEnabled())
     const yen = screen.getByLabelText('Valor (JPY)')
     await user.clear(yen)
     await user.type(yen, '25')
     await user.click(save())
-    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalledTimes(1))
-    expect(reviseAndRetry).toHaveBeenCalledWith('m-1', expect.objectContaining({ amount: 25 }))
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalledTimes(2))
+    expect(reviseAndRetry).toHaveBeenLastCalledWith('m-1', expect.objectContaining({ amount: 25 }), {
+      expectedCurrency: 'JPY',
+    })
   })
 
   it('still saves when the cached base equals the fresh one', async () => {
@@ -472,7 +624,9 @@ describe('a base currency the form and the save read at different moments', () =
     await user.click(save())
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
-    expect(reviseAndRetry).toHaveBeenCalledWith('m-1', expect.objectContaining({ amount: 31.75 }))
+    expect(reviseAndRetry).toHaveBeenCalledWith('m-1', expect.objectContaining({ amount: 31.75 }), {
+      expectedCurrency: 'BRL',
+    })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -562,7 +716,7 @@ describe('installments', () => {
     renderDialog(option())
     const field = screen.getByLabelText(label)
     await user.clear(field)
-    await user.type(field, value)
+    if (value) await user.type(field, value)
     await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
   }
 
@@ -587,6 +741,52 @@ describe('installments', () => {
     await submitWith('Valor da parcela (BRL)', value)
     expect(await screen.findByText('Informe um valor maior que zero.')).toBeVisible()
     expect(reviseAndRetry).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Parcelas', 'Preencha o campo "Parcelas".'],
+    ['Valor da parcela (BRL)', 'Informe um valor maior que zero.'],
+  ])('keeps the dialog open when %s is cleared, since count and amount go together', async (label, message) => {
+    await submitWith(label, '')
+    expect(await screen.findByText(message)).toBeVisible()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(reviseAndRetry).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['PURCHASE_OPTION', { merchant: 'Loja', basePrice: 100, currency: 'BRL' }],
+    [
+      'PRICE_SNAPSHOT',
+      { merchant: 'Loja', basePrice: 100, observedOn: '2026-07-01', currency: 'BRL' },
+    ],
+  ] as const)(
+    'asks for the missing half of a %s plan that carries only one of the two',
+    async (resourceType, base) => {
+      const user = userEvent.setup()
+      renderDialog(entryOf(resourceType, { ...base, installmentCount: 3 }))
+      const amount = screen.getByLabelText('Valor da parcela (BRL)')
+      expect(amount).toHaveValue('')
+      await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+
+      expect(await screen.findByText('Informe um valor maior que zero.')).toBeVisible()
+      expect(reviseAndRetry).not.toHaveBeenCalled()
+
+      await user.type(amount, '35')
+      await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+      await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+      expect(reviseAndRetry.mock.calls[0][1]).toMatchObject({
+        installmentCount: 3,
+        installmentAmount: 35,
+      })
+    },
+  )
+
+  it('does not require an instalment plan of a cash option', async () => {
+    const user = userEvent.setup()
+    renderDialog(entryOf('PURCHASE_OPTION', { merchant: 'Loja', basePrice: 100, currency: 'BRL' }))
+    expect(screen.queryByLabelText('Parcelas')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
   })
 
   it('applies the same limits to a price snapshot', async () => {
