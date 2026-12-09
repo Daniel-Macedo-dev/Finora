@@ -57,16 +57,24 @@ export default function CreditCardForm({
   const [errors, setErrors] = useState<FieldErrors>({})
 
   const accounts = useAccounts()
-  const openAccounts = (accounts.data ?? []).filter(
-    (account) => !account.archived || String(account.id) === accountId,
-  )
 
-  // The card's own currency on edit (immutable); on create the user's choice,
-  // else the base currency, else the first catalogue entry while /settings loads.
+  // What is sent on create: the user's choice, else the base currency, else
+  // nothing (undefined while /settings is pending or failed) so the API decides.
+  // An immutable card must never be created in a currency nobody picked.
+  const resolvedCurrency: CurrencyCode | undefined =
+    currencyChoice ?? settings.data?.baseCurrency
+  // The card's own currency on edit (immutable). On create, BRL (the first
+  // catalogue entry) only stands in for the label and parsing while it is unknown.
   const currency: CurrencyCode = initial
     ? initial.currency
-    : (currencyChoice ?? settings.data?.baseCurrency ?? currencyOptions[0].code)
+    : (resolvedCurrency ?? currencyOptions[0].code)
   const noCents = currencyFractionDigits(currency) === 0
+
+  // The API refuses a default account in another currency than the card's.
+  const openAccounts = (accounts.data ?? []).filter(
+    (account) =>
+      account.currency === currency && (!account.archived || String(account.id) === accountId),
+  )
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -77,12 +85,14 @@ export default function CreditCardForm({
     if (!name.trim()) {
       nextErrors.name = 'Informe o nome do cartão.'
     }
-    if (parsedLimit === null || parsedLimit <= 0) {
+    if (parsedLimit === null) {
       nextErrors.creditLimit = refusedAmountMessage(
         creditLimit,
         currency,
         'Informe um limite maior que zero.',
       )
+    } else if (parsedLimit <= 0) {
+      nextErrors.creditLimit = 'Informe um limite maior que zero.'
     }
     if (!Number.isInteger(closing) || closing < 1 || closing > 31) {
       nextErrors.closingDay = 'Dia de fechamento entre 1 e 31.'
@@ -103,7 +113,7 @@ export default function CreditCardForm({
       brand,
       lastFourDigits: lastFourDigits || null,
       // The currency is chosen once, on create; an update leaves it out.
-      ...(initial ? {} : { currency }),
+      ...(initial || !resolvedCurrency ? {} : { currency: resolvedCurrency }),
       creditLimit: parsedLimit!,
       closingDay: closing,
       dueDay: due,
@@ -175,9 +185,17 @@ export default function CreditCardForm({
                 className="select"
                 value={currency}
                 onChange={(event) => {
-                  if (isCurrencyCode(event.target.value)) {
-                    setCurrencyChoice(event.target.value)
+                  const next = event.target.value
+                  if (isCurrencyCode(next)) {
+                    setCurrencyChoice(next)
                     setErrors((state) => ({ ...state, creditLimit: undefined }))
+                    // A default account in another currency would be refused.
+                    const chosen = (accounts.data ?? []).find(
+                      (account) => String(account.id) === accountId,
+                    )
+                    if (chosen && chosen.currency !== next) {
+                      setAccountId('')
+                    }
                   }
                 }}
               >

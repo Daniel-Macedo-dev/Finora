@@ -137,9 +137,11 @@ afterEach(() => {
 /* ---------- CreditCardForm ---------- */
 
 describe('CreditCardForm currency', () => {
-  function renderCardForm(options: { initial?: CreditCard; baseCurrency?: CurrencyCode } = {}) {
+  function renderCardForm(
+    options: { initial?: CreditCard; baseCurrency?: CurrencyCode; accounts?: Account[] } = {},
+  ) {
     stubApi({
-      '/accounts': [],
+      '/accounts': options.accounts ?? [],
       ...(options.baseCurrency ? { '/settings': { baseCurrency: options.baseCurrency } } : {}),
     })
     const onSubmit = vi.fn()
@@ -186,6 +188,79 @@ describe('CreditCardForm currency', () => {
     await fillAndSubmit('Limite (USD)', '12,34')
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ creditLimit: 12.34, currency: 'USD' })
+  })
+
+  it('omits the currency when the base currency is unknown and nothing was chosen', async () => {
+    // /settings answers 404: the form must not invent BRL for an immutable card.
+    const onSubmit = renderCardForm()
+    await fillAndSubmit('Limite (BRL)', '12,34')
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    const request = onSubmit.mock.calls[0][0] as Record<string, unknown>
+    expect(request.creditLimit).toBe(12.34)
+    expect('currency' in request).toBe(false)
+  })
+
+  it('still sends the currency the user picked when the base currency is unknown', async () => {
+    const onSubmit = renderCardForm()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Moeda' }), 'JPY')
+    await fillAndSubmit('Limite (JPY)', '1.500')
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ creditLimit: 1500, currency: 'JPY' })
+  })
+
+  it('shows the zero message, not the yen one, for 0 yen', async () => {
+    const onSubmit = renderCardForm({ baseCurrency: 'JPY' })
+    await screen.findByLabelText('Limite (JPY)')
+    await fillAndSubmit('Limite (JPY)', '0')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(await screen.findByText('Informe um limite maior que zero.')).toBeInTheDocument()
+    expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
+  })
+
+  describe('default payment account', () => {
+    const accounts = [accountOf(1, 'Conta Real', 'BRL'), accountOf(2, 'Conta Dólar', 'USD')]
+
+    it('offers only accounts in the chosen currency and drops a mismatched choice', async () => {
+      const onSubmit = renderCardForm({ baseCurrency: 'BRL', accounts })
+      await screen.findByLabelText('Limite (BRL)')
+      const account = screen.getByRole('combobox', {
+        name: 'Conta padrão de pagamento (opcional)',
+      }) as HTMLSelectElement
+      await within(account).findByRole('option', { name: 'Conta Real' })
+      expect(within(account).queryByRole('option', { name: 'Conta Dólar' })).toBeNull()
+
+      await userEvent.selectOptions(account, 'Conta Real')
+      expect(account.value).toBe('1')
+
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Moeda' }), 'USD')
+      expect(within(account).queryByRole('option', { name: 'Conta Real' })).toBeNull()
+      expect(within(account).getByRole('option', { name: 'Conta Dólar' })).toBeInTheDocument()
+      expect(account.value).toBe('')
+
+      await fillAndSubmit('Limite (USD)', '800,00')
+      const request = onSubmit.mock.calls[0][0] as { defaultPaymentAccountId: number | null }
+      expect(request.defaultPaymentAccountId).toBeNull()
+    })
+
+    it('sends a default account that matches the chosen currency', async () => {
+      const onSubmit = renderCardForm({ baseCurrency: 'USD', accounts })
+      await screen.findByLabelText('Limite (USD)')
+      const account = screen.getByRole('combobox', {
+        name: 'Conta padrão de pagamento (opcional)',
+      })
+      await within(account).findByRole('option', { name: 'Conta Dólar' })
+      await userEvent.selectOptions(account, 'Conta Dólar')
+      await fillAndSubmit('Limite (USD)', '800,00')
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({ defaultPaymentAccountId: 2 })
+    })
+
+    it('filters by the card’s own currency on edit', async () => {
+      renderCardForm({ initial: cardOf('USD'), accounts })
+      const account = screen.getByRole('combobox', {
+        name: 'Conta padrão de pagamento (opcional)',
+      })
+      await within(account).findByRole('option', { name: 'Conta Dólar' })
+      expect(within(account).queryByRole('option', { name: 'Conta Real' })).toBeNull()
+    })
   })
 
   it('lets the user’s choice win over the base currency', async () => {
@@ -315,6 +390,14 @@ describe('CreditPurchaseForm currency', () => {
   it('keeps the existing message for a value that is not a number', async () => {
     const onSubmit = renderPurchaseForm(cardOf('JPY'))
     await fillAndSubmit('Valor total (JPY)', 'abc')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
+  })
+
+  it('shows the zero message, not the yen one, for 0 yen', async () => {
+    const onSubmit = renderPurchaseForm(cardOf('JPY'))
+    await fillAndSubmit('Valor total (JPY)', '0')
     expect(onSubmit).not.toHaveBeenCalled()
     expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()

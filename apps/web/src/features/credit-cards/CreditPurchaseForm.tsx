@@ -64,12 +64,14 @@ export default function CreditPurchaseForm({
     if (!description.trim()) {
       nextErrors.description = 'Informe a descrição.'
     }
-    if (parsedAmount === null || parsedAmount <= 0) {
+    if (parsedAmount === null) {
       nextErrors.totalAmount = refusedAmountMessage(
         totalAmount,
         card.currency,
         'Informe um valor maior que zero.',
       )
+    } else if (parsedAmount <= 0) {
+      nextErrors.totalAmount = 'Informe um valor maior que zero.'
     }
     if (!purchaseDate) {
       nextErrors.purchaseDate = 'Informe a data da compra.'
