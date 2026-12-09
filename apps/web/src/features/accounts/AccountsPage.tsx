@@ -5,7 +5,7 @@ import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
-import { formatMoney, type CurrencyTotals } from '../../lib/money'
+import type { CurrencyTotals } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS } from '../shared/types'
 import AccountDeleteDialog from './AccountDeleteDialog'
 import AccountForm from './AccountForm'
@@ -73,7 +73,7 @@ function AccountRow({
       </p>
 
       <p className="account-opening">
-        Saldo inicial: {formatMoney(account.openingBalance, account.currency)}
+        Saldo inicial: <Money value={account.openingBalance} currency={account.currency} />
       </p>
 
       <div className="account-actions">

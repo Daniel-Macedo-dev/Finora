@@ -5,9 +5,10 @@ import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
-import { currencyLabel, formatMoney, type CurrencyCode } from '../../lib/money'
+import { currencyLabel } from '../../lib/money'
 import { useAccounts } from '../shared/api'
 import BalanceChart from './BalanceChart'
+import EventAmount from './EventAmount'
 import { useForecast } from './api'
 import {
   FORECAST_SOURCE_LABELS,
@@ -92,7 +93,10 @@ function CurrencySection({
           </p>
           <p className="forecast-story">
             Em {formatDate(forecast.to)}, o saldo projetado é{' '}
-            <strong>{formatMoney(summary.closingBalance, currency)}</strong>.
+            <strong>
+              <Money value={summary.closingBalance} currency={currency} />
+            </strong>
+            .
           </p>
         </div>
 
@@ -145,9 +149,9 @@ function CurrencySection({
           <AlertTriangle size={20} strokeWidth={1.75} aria-hidden="true" />
           <span>
             Fluxos em {currency} sem conta definida — não afetam o saldo projetado: entradas de{' '}
-            {formatMoney(summary.unassignedInflows, currency)} e saídas de{' '}
-            {formatMoney(summary.unassignedOutflows, currency)}. Defina contas de destino nos
-            recorrentes ou uma conta padrão de pagamento nos cartões.
+            <Money value={summary.unassignedInflows} currency={currency} /> e saídas de{' '}
+            <Money value={summary.unassignedOutflows} currency={currency} />. Defina contas de
+            destino nos recorrentes ou uma conta padrão de pagamento nos cartões.
           </span>
         </div>
       )}
@@ -211,15 +215,6 @@ function CurrencySection({
         </section>
       )}
     </section>
-  )
-}
-
-function EventAmount({ amount, currency }: { amount: number; currency: CurrencyCode }) {
-  return (
-    <>
-      {amount > 0 && <span className="forecast-sign">+</span>}
-      <Money value={amount} currency={currency} signed />
-    </>
   )
 }
 
@@ -340,7 +335,7 @@ export default function ForecastPage() {
                       </span>
                       {event.balanceAfter !== null && (
                         <span className="forecast-event-balance">
-                          saldo {formatMoney(event.balanceAfter, event.currency)}
+                          saldo <Money value={event.balanceAfter} currency={event.currency} />
                         </span>
                       )}
                     </li>

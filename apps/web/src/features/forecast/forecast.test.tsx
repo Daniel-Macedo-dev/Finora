@@ -217,6 +217,60 @@ describe('ForecastPage', () => {
     expect(status).toHaveTextContent(/120,00/)
   })
 
+  describe('amounts written inside a sentence use the shared Money element', () => {
+    it('the projected balance at the end of the horizon', async () => {
+      renderForecast(BASE_FORECAST)
+      const story = (await screen.findByText(/o saldo projetado é/)).closest('p')!
+      expect(story.querySelector('.money')).toHaveTextContent(/^R\$\s*2\.500,00$/)
+    })
+
+    it('the unassigned flows, one element per amount, in the currency of the section', async () => {
+      renderForecast({
+        ...BASE_FORECAST,
+        byCurrency: [{ ...BRL_SUMMARY, unassignedInflows: 500, unassignedOutflows: 120 }],
+      })
+      await screen.findByText(/Saldo hoje/)
+      const status = screen.getByRole('status')
+      const amounts = [...status.querySelectorAll('.money')].map((el) => el.textContent)
+      expect(amounts).toHaveLength(2)
+      expect(amounts[0]).toMatch(/^R\$\s*500,00$/)
+      expect(amounts[1]).toMatch(/^R\$\s*120,00$/)
+    })
+
+    it('the balance after each event', async () => {
+      renderForecast(BASE_FORECAST)
+      const salary = (await screen.findByText('Salário')).closest('li')!
+      const balance = salary.querySelector('.forecast-event-balance .money')
+      expect(balance).toHaveTextContent(/^R\$\s*4\.500,00$/)
+    })
+
+    it('the balance that stays when there is nothing to plot', async () => {
+      renderForecast({
+        ...BASE_FORECAST,
+        events: [],
+        months: [],
+        byCurrency: [{ ...BRL_SUMMARY, months: [] }],
+      })
+      const note = (await screen.findByText(/Sem eventos projetados no horizonte/)).closest('p')!
+      expect(note.querySelector('.money')).toHaveTextContent(/^R\$\s*1\.500,00$/)
+    })
+
+    it('keeps the foreign currency symbol on a USD section', async () => {
+      const usd: ForecastCurrencySummary = {
+        ...BRL_SUMMARY,
+        currency: 'USD',
+        closingBalance: 950.25,
+        unassignedInflows: 10,
+        months: [],
+      }
+      renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, usd] })
+      const dollars = await screen.findByRole('region', { name: 'Previsão em USD' })
+      const story = within(dollars).getByText(/o saldo projetado é/).closest('p')!
+      expect(story.querySelector('.money')).toHaveTextContent(/^US\$\s*950,25$/)
+      expect(within(dollars).getByRole('status').querySelector('.money')).toHaveTextContent(/^US\$/)
+    })
+  })
+
   it('labels each event with its deterministic source', async () => {
     renderForecast(BASE_FORECAST)
     expect(await screen.findByText(/Recorrente projetado/)).toBeInTheDocument()

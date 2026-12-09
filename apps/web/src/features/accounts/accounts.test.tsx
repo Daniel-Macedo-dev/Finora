@@ -528,6 +528,17 @@ describe('reading a row', () => {
     expect(card('Conta Tóquio')).toHaveTextContent(/Saldo inicial: JP¥\s*12\.000/)
   })
 
+  it('writes the opening balance through the shared Money element, in the account own currency', async () => {
+    installApi(MIXED)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Nubank' })
+
+    const opening = (name: string) => card(name).querySelector('.account-opening .money')
+    expect(opening('Nubank')).toHaveTextContent(/^R\$\s*800,00$/)
+    expect(opening('Wise USD')).toHaveTextContent(/^US\$\s*250,00$/)
+    expect(opening('Conta Tóquio')).toHaveTextContent(/^JP¥\s*12\.000$/)
+  })
+
   it('keeps the minus sign on an overdrawn account and keeps its total apart from the others', async () => {
     installApi([
       account({ id: 1, name: 'Nubank', currentBalance: 1000 }),
