@@ -10,7 +10,7 @@ interface PageHeaderProps {
 export default function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
     <header className="page-header">
-      <div>
+      <div className="page-heading">
         <h1 className="page-title">{title}</h1>
         {description && <p className="page-description">{description}</p>}
       </div>

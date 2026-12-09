@@ -1,46 +1,49 @@
+/* The page's own header row: the title in the serif headline tier, an optional
+   sentence under it, and the page's actions. The sync indicator and the bell
+   are not here: the shell floats them to the end of this row, in the flow, so
+   this row is a flex box that simply takes the room that is left. */
+
 .page-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-4);
   flex-wrap: wrap;
-  margin-bottom: var(--space-5);
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+}
+
+.page-heading {
+  /* A title never gets narrower than 14rem: past that the actions wrap below. */
+  flex: 1 1 14rem;
+  min-width: 0;
 }
 
 .page-title {
-  font-size: var(--text-xl);
-  letter-spacing: -0.015em;
+  font-family: var(--font-serif);
+  font-size: var(--fs-headline);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-headline);
+  letter-spacing: var(--ls-headline);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .page-description {
-  margin-top: var(--space-1);
-  color: var(--ink-secondary);
-  font-size: var(--text-sm);
+  margin-top: var(--space-xs);
+  color: var(--ink-muted);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
   max-width: 60ch;
 }
 
 .page-actions {
   display: flex;
-  gap: var(--space-2);
   flex-wrap: wrap;
+  gap: var(--space-sm);
 }
 
-/* The sync indicator and the notification bell float over the top-right corner
-   of the viewport, in the same band as this header's own actions. Wherever the
-   content column reaches that corner they sit on top of it — visibly, and for a
-   pointer as well, since the overlay is above the page. So the header gives up
-   exactly as much room as the overlap needs and nothing more: on a screen wide
-   enough for the column to stop short of the corner, this resolves to zero.
-   Only above the sidebar breakpoint; below it the overlay lives in the mobile
-   top bar, which is a band of its own. */
-@media (min-width: 901px) {
+@media (min-width: 640px) {
   .page-header {
-    padding-right: clamp(
-      0px,
-      calc(
-        var(--sidebar-width) + var(--page-max-width) + var(--space-6) * 2 + 7rem - 100vw
-      ),
-      7rem
-    );
+    margin-bottom: var(--space-xl);
   }
 }

@@ -1,25 +1,24 @@
-import { Suspense, useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { matchPath, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LoadingCards } from './states'
 import {
-  LayoutDashboard,
   ArrowLeftRight,
-  FileUp,
-  Landmark,
   CreditCard,
-  PiggyBank,
-  CalendarClock,
-  ChartSpline,
-  History,
-  Target,
-  Heart,
-  Settings,
-  Menu,
-  X,
-  UserRound,
+  Ellipsis,
+  House,
   LogOut,
-  WifiOff,
   RefreshCw,
+  Target,
+  WifiOff,
+  X,
 } from 'lucide-react'
 import { useCurrentUser, useLogout } from '../features/auth/api'
 import NotificationBell from '../features/notifications/NotificationBell'
@@ -34,29 +33,117 @@ import { UNSUPPORTED_OFFLINE_MESSAGE } from '../offline/outbox/useOutbox'
 import SyncIndicator from '../features/offline-sync/SyncIndicator'
 import { useReplayTriggers } from '../features/offline-sync/useReplayTriggers'
 
-const NAV_ITEMS = [
-  { to: '/dashboard', label: 'Visão geral', icon: LayoutDashboard },
-  { to: '/transactions', label: 'Transações', icon: ArrowLeftRight },
-  { to: '/statement-imports', label: 'Importar extrato', icon: FileUp },
-  { to: '/accounts', label: 'Contas', icon: Landmark },
-  { to: '/credit-cards', label: 'Cartões', icon: CreditCard },
-  { to: '/legacy-credit', label: 'Crédito legado', icon: History },
-  { to: '/budgets', label: 'Orçamentos', icon: PiggyBank },
-  { to: '/commitments', label: 'Recorrentes', icon: CalendarClock },
-  { to: '/forecast', label: 'Previsão', icon: ChartSpline },
-  { to: '/goals', label: 'Metas', icon: Target },
-  { to: '/wishlist', label: 'Lista de desejos', icon: Heart },
-  { to: '/settings', label: 'Configurações', icon: Settings },
+/**
+ * The five groups of the Caderno navigation (docs/design/DESIGN.md, "Layout").
+ * The first has no label. Every route of the app is listed exactly once.
+ */
+const NAV_GROUPS: ReadonlyArray<{
+  label: string | null
+  items: ReadonlyArray<{ to: string; label: string }>
+}> = [
+  { label: null, items: [{ to: '/dashboard', label: 'Visão geral' }] },
+  {
+    label: 'Movimento',
+    items: [
+      { to: '/transactions', label: 'Transações' },
+      { to: '/statement-imports', label: 'Importar extrato' },
+      { to: '/commitments', label: 'Recorrentes' },
+    ],
+  },
+  {
+    label: 'Crédito',
+    items: [
+      { to: '/credit-cards', label: 'Cartões' },
+      { to: '/legacy-credit', label: 'Crédito legado' },
+    ],
+  },
+  {
+    label: 'Planejamento',
+    items: [
+      { to: '/budgets', label: 'Orçamentos' },
+      { to: '/goals', label: 'Metas' },
+      { to: '/forecast', label: 'Previsão' },
+      { to: '/wishlist', label: 'Lista de desejos' },
+    ],
+  },
+  {
+    label: 'Conta',
+    items: [
+      { to: '/accounts', label: 'Contas' },
+      { to: '/settings', label: 'Configurações' },
+    ],
+  },
 ]
 
+const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items)
+
+/** The four destinations that get a tab; everything else lives behind "Mais". */
+const TAB_ITEMS = [
+  { to: '/dashboard', label: 'Início', icon: House },
+  { to: '/transactions', label: 'Transações', icon: ArrowLeftRight },
+  { to: '/credit-cards', label: 'Cartões', icon: CreditCard },
+  { to: '/goals', label: 'Metas', icon: Target },
+]
+
+/** Same threshold as the 900px breakpoint in AppShell.css: sidebar from here up. */
+const DESKTOP_QUERY = '(min-width: 900px)'
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+
+/** Where the shell tools (sync and bell) render: top bar below 900px, page row above. */
+function useDesktopLayout(): boolean {
+  return useSyncExternalStore(
+    (notify) => {
+      if (typeof window.matchMedia !== 'function') return () => undefined
+      const query = window.matchMedia(DESKTOP_QUERY)
+      query.addEventListener('change', notify)
+      return () => query.removeEventListener('change', notify)
+    },
+    () => (typeof window.matchMedia === 'function' ? window.matchMedia(DESKTOP_QUERY).matches : true),
+    () => true,
+  )
+}
+
+/** How long the sheet exit runs before it unmounts: --dur-sheet, or nothing under reduced motion. */
+function sheetExitDuration(): number {
+  if (typeof window.matchMedia !== 'function' || window.matchMedia(REDUCED_MOTION_QUERY).matches) {
+    return 0
+  }
+  const parsed = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-sheet'))
+  return Number.isFinite(parsed) ? parsed : 240
+}
+
+/** The serif wordmark, set the way the login brand panel sets it. */
 function BrandMark() {
+  return <span className="brand-wordmark">Finora</span>
+}
+
+/** One labelled list per group; the label is serif italic, in sentence case. */
+function NavGroups({ onNavigate }: { onNavigate?: () => void }) {
+  const prefix = useId()
   return (
-    <span className="brand">
-      <span className="brand-mark" aria-hidden="true">
-        F
-      </span>
-      <span className="brand-name">Finora</span>
-    </span>
+    <>
+      {NAV_GROUPS.map((group, index) => {
+        const labelId = group.label ? `${prefix}-group-${index}` : undefined
+        return (
+          <div key={group.label ?? 'overview'} className="nav-group">
+            {group.label && (
+              <p id={labelId} className="nav-group-label">
+                {group.label}
+              </p>
+            )}
+            <ul className="nav-list" aria-labelledby={labelId}>
+              {group.items.map(({ to, label }) => (
+                <li key={to}>
+                  <NavLink to={to} className="nav-link" onClick={onNavigate}>
+                    {label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })}
+    </>
   )
 }
 
@@ -111,11 +198,13 @@ export function UserPanel() {
     removal.ask()
   }
 
+  const initial = (user.displayName.trim() || user.email).charAt(0).toUpperCase()
+
   return (
     <div className="user-panel">
       <NavLink to="/profile" className="user-identity" title="Abrir perfil">
         <span className="user-avatar" aria-hidden="true">
-          <UserRound size={16} />
+          {initial}
         </span>
         <span className="user-meta">
           <span className="user-name">{user.displayName}</span>
@@ -134,7 +223,7 @@ export function UserPanel() {
         aria-describedby={removal.settling ? 'logout-settling' : undefined}
         title="Sair"
       >
-        <LogOut size={16} aria-hidden="true" />
+        <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
       </button>
       {removal.settling && (
         <span id="logout-settling" role="status" className="visually-hidden">
@@ -160,12 +249,18 @@ export function UserPanel() {
   )
 }
 
+type SheetState = 'closed' | 'open' | 'closing'
+
 export default function AppShell() {
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [sheet, setSheet] = useState<SheetState>('closed')
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const sheetPanel = useRef<HTMLDivElement>(null)
+  const sheetClose = useRef<HTMLButtonElement>(null)
   const location = useLocation()
   const connection = useConnection()
   const pwa = usePwa()
   const vault = useVault()
+  const desktop = useDesktopLayout()
   useReplayTriggers()
   const offlineUnlocked = vault.state === 'UNLOCKED_OFFLINE'
   const offlineRouteSupported =
@@ -183,23 +278,77 @@ export default function AppShell() {
     || location.pathname === '/offline-sync'
     || location.pathname.startsWith('/wishlist')
 
-  // Close the mobile drawer on navigation.
+  const sheetShown = sheet !== 'closed'
+
+  const openSheet = useCallback(() => setSheet('open'), [])
+  /** Closing always hands focus back to the "Mais" button that opened the sheet. */
+  const closeSheet = useCallback(() => {
+    setSheet((current) => (current === 'open' ? 'closing' : current))
+    moreButton.current?.focus()
+  }, [])
+
+  // A link inside the sheet closes it through closeSheet (which also returns
+  // focus); this covers the other way a route changes, such as the browser's back.
   useEffect(() => {
-    setMenuOpen(false)
+    setSheet((current) => (current === 'open' ? 'closing' : current))
   }, [location.pathname])
 
+  // The exit plays for --dur-sheet and then the sheet leaves the DOM; under
+  // reduced motion it leaves at once.
   useEffect(() => {
-    if (!menuOpen) {
-      return
+    if (sheet !== 'closing') return
+    const timer = window.setTimeout(() => setSheet('closed'), sheetExitDuration())
+    return () => window.clearTimeout(timer)
+  }, [sheet])
+
+  // A sheet left open while the window grows into the desktop layout has no
+  // reason to exist any more.
+  useEffect(() => {
+    if (desktop && sheet === 'open') setSheet('closing')
+  }, [desktop, sheet])
+
+  // The page behind the sheet does not scroll while it is up.
+  useEffect(() => {
+    if (!sheetShown) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previous
     }
+  }, [sheetShown])
+
+  // Focus moves into the sheet when it opens; Escape closes it; Tab stays in it.
+  useEffect(() => {
+    if (sheet !== 'open') return
+    sheetClose.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
+      // A confirmation dialog raised from the sheet's own sign-out owns its keys.
+      if ((event.target as Element | null)?.closest('dialog')) return
       if (event.key === 'Escape') {
-        setMenuOpen(false)
+        event.preventDefault()
+        closeSheet()
+        return
+      }
+      if (event.key !== 'Tab' || !sheetPanel.current) return
+      const focusable = Array.from(
+        sheetPanel.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      )
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [menuOpen])
+  }, [sheet, closeSheet])
 
   // Offline mode is no longer read-only, but only the allowlisted domains can
   // be queued. On those routes everything is enabled except controls marked as
@@ -215,6 +364,9 @@ export default function AppShell() {
       : "#main-content button:not([data-offline-allowed='true'])"
     const disableMutations = () => {
       document.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => {
+        // The bell lives in the page row on desktop. It reads and clears the
+        // inbox, it is not a workflow the offline mode needs to hold back.
+        if (button.closest('.shell-tools')) return
         if (!button.disabled) {
           button.dataset.offlineDisabled = 'true'
           button.disabled = true
@@ -251,12 +403,20 @@ export default function AppShell() {
     }
   }, [location.pathname, offlineUnlocked, offlineWritableRoute])
 
-  const navLinks = NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-    <NavLink key={to} to={to} className="nav-link">
-      <Icon size={18} aria-hidden="true" />
-      <span>{label}</span>
-    </NavLink>
-  ))
+  /** "Mais" is the current place when the route is in the sheet but has no tab. */
+  const moreIsCurrent = NAV_ITEMS.some(
+    (item) =>
+      !TAB_ITEMS.some((tab) => tab.to === item.to) &&
+      matchPath({ path: item.to, end: false }, location.pathname) !== null,
+  )
+
+  // One instance, two places: the top bar below 900px, the page header row above.
+  const tools = (
+    <div className="shell-tools">
+      <SyncIndicator />
+      <NotificationBell />
+    </div>
+  )
 
   return (
     <div className={`app-shell ${offlineUnlocked ? 'offline-unlocked' : ''}`}>
@@ -265,7 +425,7 @@ export default function AppShell() {
       </a>
       {connection.state !== 'ONLINE' && (
         <div className="connection-banner" role="status" aria-live="polite">
-          {connection.state === 'OFFLINE' ? <WifiOff size={18} aria-hidden="true" /> : <RefreshCw size={18} aria-hidden="true" />}
+          {connection.state === 'OFFLINE' ? <WifiOff size={18} strokeWidth={1.8} aria-hidden="true" /> : <RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" />}
           <span>{connection.state === 'OFFLINE' ? 'Sem conexão. Algumas alterações podem ser feitas e ficam na fila até a conexão voltar.' : 'Reconectando ao Finora…'}</span>
           <button type="button" className="btn btn-secondary" onClick={connection.retry}>Tentar novamente</button>
         </div>
@@ -278,48 +438,26 @@ export default function AppShell() {
           </button>
         </div>
       )}
-      <div className="shell-notification-bell">
-        <SyncIndicator />
-        <NotificationBell />
-      </div>
 
-      <header className="mobile-topbar">
-        <BrandMark />
-        <div className="mobile-topbar-actions"><button
-          type="button"
-          className="btn btn-ghost btn-icon"
-          aria-expanded={menuOpen}
-          aria-controls="mobile-nav"
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
-          <span className="visually-hidden">{menuOpen ? 'Fechar menu' : 'Abrir menu'}</span>
-        </button></div>
-      </header>
-
-      {menuOpen && (
-        <div
-          className="mobile-backdrop"
-          onClick={() => setMenuOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-
-      <nav
-        id="mobile-nav"
-        className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}
-        aria-label="Navegação principal"
-      >
+      <nav className="sidebar" aria-label="Navegação principal">
         <div className="sidebar-brand">
           <BrandMark />
         </div>
-        {navLinks}
+        <div className="sidebar-nav">
+          <NavGroups />
+        </div>
         <div className="sidebar-footer">
           <UserPanel />
         </div>
       </nav>
 
+      <header className="mobile-topbar">
+        <BrandMark />
+        {!desktop && tools}
+      </header>
+
       <main id="main-content" className="app-main">
+        {desktop && tools}
         {offlineUnlocked && (
           <div className="offline-context" role="status">
             <strong>{offlineWritableRoute ? 'Modo offline' : 'Modo offline (somente leitura)'}</strong>
@@ -338,6 +476,61 @@ export default function AppShell() {
           </Suspense>
         )}
       </main>
+
+      <nav className="tabbar" aria-label="Navegação rápida">
+        {TAB_ITEMS.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} className="tabbar-item">
+            <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+        <button
+          ref={moreButton}
+          type="button"
+          className="tabbar-item"
+          data-current={moreIsCurrent ? 'true' : undefined}
+          aria-haspopup="dialog"
+          aria-expanded={sheet === 'open'}
+          aria-controls={sheetShown ? 'nav-sheet' : undefined}
+          onClick={openSheet}
+        >
+          <Ellipsis size={22} strokeWidth={1.8} aria-hidden="true" />
+          <span>Mais</span>
+        </button>
+      </nav>
+
+      {sheetShown && (
+        <div className="nav-sheet-layer" data-state={sheet}>
+          <div className="nav-sheet-overlay" onClick={closeSheet} aria-hidden="true" />
+          <div
+            id="nav-sheet"
+            ref={sheetPanel}
+            className="nav-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="nav-sheet-title"
+          >
+            <div className="nav-sheet-head">
+              <h2 id="nav-sheet-title" className="nav-sheet-title">Navegação</h2>
+              <button
+                ref={sheetClose}
+                type="button"
+                className="nav-sheet-close"
+                onClick={closeSheet}
+                aria-label="Fechar navegação"
+              >
+                <X size={20} strokeWidth={1.8} aria-hidden="true" />
+              </button>
+            </div>
+            <nav aria-label="Todas as seções">
+              <NavGroups onNavigate={closeSheet} />
+            </nav>
+            <div className="nav-sheet-user">
+              <UserPanel />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
