@@ -49,8 +49,9 @@ adaptadores nunca veem usuário.
   "Linhas lidas".
 - Linha com número de colunas diferente de oito: `ROW_FIELD_COUNT_INVALID`.
   Data que não é `DD/MM/AAAA` ou não existe no calendário: `DATE_INVALID`.
-  Compra ou venda que não é decimal com vírgula (`x7q9`, `1.234,50`, vazio):
-  `EXCHANGE_RATE_INVALID`. A mensagem de cada linha nunca contém o conteúdo da
+  Compra ou venda que não é decimal **acima de zero** com vírgula (`x7q9`,
+  `1.234,50`, vazio, `0,0000`, negativo): `EXCHANGE_RATE_INVALID`. A conferência
+  é feita **antes** da média, nas duas pernas: `0,0000;5,0000` não vira `2.5`. A mensagem de cada linha nunca contém o conteúdo da
   célula.
 
 ## `ecb`: histórico em euros do BCE
@@ -69,11 +70,16 @@ adaptadores nunca veem usuário.
   (ponto decimal); a regra de casas é a do contrato interno.
 - Pulado, e **não é erro**: colunas fora do catálogo e células `N/A`. Uma coluna
   `EUR` não existe no arquivo e, se existisse, também seria pulada.
-- O cabeçalho precisa começar por `Date` (sem distinguir maiúsculas) e ter ao
-  menos uma coluna de moeda; senão `EXCHANGE_RATE_IMPORT_INVALID`. Linha de
-  dados com número de células diferente do cabeçalho: `ROW_FIELD_COUNT_INVALID`.
-  Data inválida: **uma** linha `DATE_INVALID` por data, não uma por moeda.
-  Célula de moeda que não é decimal: `EXCHANGE_RATE_INVALID` só para aquele par.
+- O cabeçalho precisa ser `Date` (sem distinguir maiúsculas) seguido **só** de
+  códigos de 3 letras, com ao menos um; a vírgula final publicada (uma célula
+  vazia no fim) é aceita. Senão, `EXCHANGE_RATE_IMPORT_INVALID`.
+- Linha de dados: tem as mesmas células do cabeçalho, e só a **única** célula
+  vazia da vírgula final é descartada. Qualquer outra contagem é
+  `ROW_FIELD_COUNT_INVALID` (duas vírgulas finais contam como erro, não como a
+  vírgula final). Uma célula de moeda **vazia** é tratada como `N/A`: pulada.
+- Data inválida: **uma** linha `DATE_INVALID` por data, não uma por moeda.
+  Célula de moeda que não é decimal acima de zero (`0`, `0.0`, negativo, texto):
+  `EXCHANGE_RATE_INVALID` só para aquele par.
 
 ## Limites e erros de arquivo
 
@@ -94,6 +100,19 @@ adaptadores nunca veem usuário.
   linha física do arquivo (CRLF, LF e CR sozinho).
 - Datas futuras (pelo `Clock` injetado) são `EXCHANGE_RATE_FUTURE_DATE`; esta
   regra é do leitor compartilhado, não dos adaptadores.
+
+## Entradas recusadas
+
+O que derruba o **arquivo** (422 `EXCHANGE_RATE_IMPORT_INVALID`, mensagem sem
+conteúdo do arquivo) e o que vira só **linha** inválida:
+
+| Formato | Arquivo inteiro recusado | Só a linha é inválida |
+| --- | --- | --- |
+| `ptax` | vazio; não UTF-8; a primeira linha não vazia não começa com uma data `DD/MM/AAAA` (cabeçalho copiado, CSV do Finora enviado como PTAX); mais de 20.000 linhas | linha que começa com data mas não tem 8 colunas (`ROW_FIELD_COUNT_INVALID`); data, compra ou venda ilegíveis, zero ou negativas |
+| `ecb` | vazio; não UTF-8; CSV malformado; cabeçalho que não seja `Date` + códigos de 3 letras (`date,from,to,rate`, `Date,Description,Amount`); mais de 20.000 linhas de data ou de cotações depois da expansão | linha com contagem de células diferente do cabeçalho; data inexistente; célula que não é decimal acima de zero |
+
+O PTAX não tem cabeçalho: só a **primeira** linha não vazia é conferida como
+data; as outras linhas são julgadas uma a uma.
 
 ## A tela
 
