@@ -1,5 +1,6 @@
-/* Budgets, direction "Caderno": a typographic hero for the month (what is left),
-   then one ruled row per category. No stacked boxes. Tokens only (index.css). */
+/* Budgets, direction "Caderno": a typographic hero for the month (what is left,
+   with one bar for the whole plan), then one ruled row per category. No stacked
+   boxes. Tokens only (index.css). */
 
 /* ---------- hero ---------- */
 
@@ -51,9 +52,15 @@
   line-height: var(--lh-body-md);
 }
 
+/* The whole plan in one bar: full width of the hero. */
+.budget-hero .budget-gauge {
+  align-self: stretch;
+  margin-top: var(--space-sm);
+}
+
 .budget-flags {
   list-style: none;
-  margin: var(--space-sm) 0 0;
+  margin: var(--space-xs) 0 0;
   padding: 0;
   display: flex;
   flex-wrap: wrap;
@@ -85,6 +92,116 @@
   color: var(--positive);
 }
 
+/* ---------- gauge: track, fill, 100% mark, overrun ---------- */
+
+.budget-gauge {
+  --gauge-h: var(--space-sm);
+  /* Where 100% of the limit sits along the track; the component sets it inline
+     when the bar is stretched to hold an overrun. */
+  --mark: 100%;
+  position: relative;
+  /* Room above and below the track for the 100% mark to stick out. */
+  padding-block: var(--space-xs);
+}
+
+.budget-gauge-total {
+  --gauge-h: calc(var(--space-sm) + var(--space-xs));
+  /* The label of the mark lives under the bar. */
+  padding-bottom: var(--space-lg);
+}
+
+/* The ring makes the whole track readable at 3:1 (WCAG 1.4.11), not only the
+   filled part; the fill is always the stronger colour of the two. */
+.budget-track {
+  display: flex;
+  height: var(--gauge-h);
+  border-radius: var(--radius-full);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--control-border);
+  overflow: hidden;
+}
+
+/* No percentage to draw: a dashed outline says "unknown", not "zero". */
+.budget-track-unknown {
+  background: transparent;
+  box-shadow: none;
+  border: 1px dashed var(--control-border);
+}
+
+.budget-fill {
+  flex: none;
+  height: 100%;
+  border-radius: var(--radius-full);
+  min-width: var(--space-xs);
+  background: var(--brand);
+}
+
+/* Followed by the overrun: the track already rounds the outer ends. */
+.budget-fill-cut {
+  border-radius: 0;
+}
+
+.budget-fill-healthy {
+  background: var(--brand);
+}
+
+/* A clean amber (the series colour of the charts), not the text-weight brown of
+   --warning: the badge carries the words, the bar only has to be seen. 3:1 or
+   better against the track in both themes. */
+.budget-fill-warning {
+  background: var(--chart-3);
+}
+
+.budget-fill-exceeded {
+  background: var(--negative);
+}
+
+/* No verdict: the bar shows how much was used, in a colour that judges nothing. */
+.budget-fill-rate_stale {
+  background: var(--ink-muted);
+}
+
+/* What went past the limit: the same red, hatched, so it is not told by colour
+   alone. */
+.budget-overrun {
+  flex: none;
+  height: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--negative) 0 var(--space-xs),
+    var(--negative-soft) var(--space-xs) var(--space-sm)
+  );
+}
+
+/* Where 100% of the limit sits. */
+.budget-mark {
+  position: absolute;
+  top: 0;
+  left: calc(var(--mark) - 1px);
+  width: 2px;
+  height: calc(var(--gauge-h) + var(--space-sm));
+  border-radius: 1px;
+  background: var(--ink-primary);
+}
+
+.budget-mark-label {
+  position: absolute;
+  top: calc(var(--gauge-h) + var(--space-sm) + 2px);
+  left: max(var(--mark), 6.5rem);
+  transform: translateX(calc(-100% + 1px));
+  color: var(--ink-secondary);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .budget-fill,
+  .budget-overrun {
+    transition: width var(--dur-sheet) var(--ease);
+  }
+}
+
 /* ---------- ruled rows ---------- */
 
 .budget-section {
@@ -101,8 +218,13 @@
   padding: 0;
 }
 
-/* Small screens: name and actions on the first line, then the spent amount, the
-   track and the footnote, each on its own full-width line. */
+/* Small screens, one fixed shape for every row:
+     1  name ............................ actions
+     2  amount, the whole line
+     3  bar, full width
+     4  status  percent ............. what is left
+   The status always opens the last line, so it never depends on how wide the
+   amount is. */
 .budget-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -117,22 +239,15 @@
   border-bottom: none;
 }
 
-.budget-row-head {
-  grid-column: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
 .budget-category {
+  grid-column: 1;
+  grid-row: 1;
   /* The title keeps a readable measure: it wraps before it is squeezed. */
-  flex: 1 1 8rem;
   min-width: 0;
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .budget-actions {
@@ -141,15 +256,9 @@
   display: flex;
 }
 
-.budget-spent,
-.budget-track,
-.budget-row-footer,
-.budget-pending-note,
-.budget-row .budget-incomplete-note {
-  grid-column: 1 / -1;
-}
-
 .budget-spent {
+  grid-column: 1 / -1;
+  grid-row: 2;
   font-size: var(--fs-body-md);
   font-weight: 600;
   line-height: var(--lh-body-md);
@@ -160,62 +269,49 @@
   font-weight: 400;
 }
 
-/* 8px track. The ring makes the whole track readable at 3:1 (WCAG 1.4.11), not
-   only the filled part; the fill is always the stronger colour of the two. */
-.budget-track {
-  height: var(--space-sm);
-  border-radius: var(--radius-full);
-  background: var(--bg-inset);
-  box-shadow: inset 0 0 0 1px var(--control-border);
-  overflow: hidden;
-  margin-block: var(--space-xs);
+.budget-row > .budget-gauge {
+  grid-column: 1 / -1;
+  grid-row: 3;
 }
 
-/* No percentage to draw: a dashed outline says "unknown", not "zero". */
-.budget-track-unknown {
-  background: transparent;
-  box-shadow: none;
-  border: 1px dashed var(--control-border);
-}
-
-.budget-fill {
-  height: 100%;
-  border-radius: var(--radius-full);
-  min-width: var(--space-xs);
-  background: var(--brand);
-}
-
-.budget-fill-healthy {
-  background: var(--brand);
-}
-
-.budget-fill-warning {
-  background: var(--warning);
-}
-
-.budget-fill-exceeded {
-  background: var(--negative);
-}
-
-/* No verdict: the bar shows how much was used, in a colour that judges nothing. */
-.budget-fill-rate_stale {
-  background: var(--ink-muted);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .budget-fill {
-    transition: width var(--dur-sheet) var(--ease);
-  }
-}
-
-.budget-row-footer {
+/* Status, percent and what is left: one line on a phone (wrapping only when a
+   long message needs the room), loose grid items from 640px up. */
+.budget-foot {
+  grid-column: 1 / -1;
+  grid-row: 4;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--space-xs) var(--space-md);
+  min-width: 0;
+}
+
+.budget-percent,
+.budget-remaining {
   color: var(--ink-secondary);
   font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
   line-height: var(--lh-label);
+}
+
+.budget-percent {
+  position: relative;
+}
+
+/* The word "usado" is for the wide layout; the bar's name and the screen reader
+   keep it, the phone line does not have the room. */
+.budget-percent-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.budget-remaining {
+  margin-left: auto;
+  text-align: right;
 }
 
 .budget-over {
@@ -223,8 +319,22 @@
   font-weight: 600;
 }
 
-/* Replaces the track while a budget is queued: consumption depends on the
-   month's transactions, which may themselves be waiting in the queue. */
+.budget-pending-note,
+.budget-row .budget-incomplete-note {
+  grid-column: 1 / -1;
+}
+
+.budget-row-pending .budget-foot {
+  grid-row: 2;
+}
+
+.budget-row-pending .budget-pending-note {
+  grid-row: 3;
+}
+
+/* A queued row has no amounts yet: its status and note take the lines under
+   the name. Replaces the bar: consumption depends on the month's transactions,
+   which may themselves be waiting in the queue. */
 .budget-pending-note {
   color: var(--ink-secondary);
   font-size: var(--fs-label);
@@ -241,26 +351,84 @@
   line-height: var(--lh-label);
 }
 
-/* ---------- 640px and up: amount beside the name ---------- */
+/* ---------- 640px and up: columns shared by every row ---------- */
 
+/* The list owns the columns and each row takes them over (subgrid), so the
+   status, the amount and the actions line up from row to row whatever the
+   width of the numbers. The bar and the notes stop at the amount's right edge;
+   the actions sit in their own gutter. */
 @media (min-width: 640px) {
+  .budget-list {
+    display: grid;
+    grid-template-columns: minmax(10rem, 1fr) auto auto auto;
+    column-gap: var(--space-md);
+  }
+
   .budget-row {
-    grid-template-columns: minmax(12rem, 1fr) auto auto;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .budget-category {
+    grid-column: 1;
+  }
+
+  /* The foot dissolves: its three children become cells of the row's grid. */
+  .budget-foot {
+    display: contents;
+  }
+
+  .budget-status {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: start;
   }
 
   .budget-spent {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1;
     justify-self: end;
     text-align: right;
   }
 
   .budget-actions {
-    grid-column: 3;
+    grid-column: 4;
+    grid-row: 1;
   }
 
-  /* A queued row has no amounts yet: its note takes the line under the name. */
-  .budget-pending-note {
+  .budget-row > .budget-gauge {
+    grid-column: 1 / 4;
     grid-row: 2;
+  }
+
+  .budget-percent {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: start;
+  }
+
+  .budget-percent-word {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+
+  .budget-remaining {
+    grid-column: 2 / 4;
+    grid-row: 3;
+    margin-left: 0;
+    justify-self: end;
+  }
+
+  .budget-row-pending .budget-pending-note {
+    grid-column: 1 / 4;
+    grid-row: 2;
+  }
+
+  .budget-row .budget-incomplete-note {
+    grid-column: 1 / 4;
   }
 }
