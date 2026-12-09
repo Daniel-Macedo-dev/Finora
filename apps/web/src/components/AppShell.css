@@ -1,7 +1,8 @@
 /* App shell, direction "Caderno" (docs/design/DESIGN.md, "Layout").
    Mobile first. Below 900px: a top bar (wordmark, sync, bell), a bottom tab bar
    and a "Mais" sheet. From 900px: a 260px sidebar in five labelled groups, and
-   the sync indicator and the bell sit in the page header row, in the flow.
+   the sync indicator and the bell float to the end of the content column, in a
+   header that sits before <main> so the page header row makes room for them.
    Every colour, radius, shadow and font size is a token from index.css. */
 
 .app-shell {
@@ -201,8 +202,6 @@
 /* ---------- main column ---------- */
 
 .app-main {
-  /* Contains the floated shell tools on desktop. */
-  display: flow-root;
   min-width: 0;
   padding: var(--space-lg) var(--page-gutter)
     calc(var(--tabbar-height) + var(--space-xl) + env(safe-area-inset-bottom));
@@ -223,7 +222,7 @@
   display: none;
 }
 
-.mobile-topbar {
+.shell-header {
   position: sticky;
   top: 0;
   z-index: 50;
@@ -419,9 +418,9 @@
     border-top: 1px solid var(--border);
   }
 
-  .mobile-topbar,
   .tabbar,
-  .nav-sheet-layer {
+  .nav-sheet-layer,
+  .shell-header-brand {
     display: none;
   }
 
@@ -431,11 +430,22 @@
     padding-block: var(--space-xl) var(--space-section);
   }
 
-  /* In the flow, at the end of the page header's row. The page header is a flex
-     container, so it takes the room beside the float and nothing overlaps. */
-  .shell-tools {
+  /* The header is a float that precedes <main> in the DOM (sidebar, header,
+     main). The page header is a flex container, so it takes the room beside the
+     float and nothing overlaps; what comes after it runs full width. The float's
+     top and right margins reproduce <main>'s own: its top padding is --space-xl,
+     and its content edge is the page gutter, plus half of whatever the column
+     has beyond the page's maximum width (main is centred there). */
+  .shell-header {
+    position: static;
     float: right;
-    margin: 0 0 var(--space-md) var(--space-md);
+    min-height: 0;
+    padding: 0;
+    background: none;
+    border-bottom: 0;
+    margin: var(--space-xl)
+      calc(max(0px, (100% - var(--page-max-width) - 2 * var(--page-gutter)) / 2) + var(--page-gutter))
+      var(--space-md) var(--space-md);
   }
 }
 

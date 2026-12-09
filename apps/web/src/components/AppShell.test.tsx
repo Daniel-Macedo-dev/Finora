@@ -69,8 +69,10 @@ describe('AppShell navigation', () => {
     matchMedia(true)
     renderShell('/budgets')
     const sidebar = screen.getByRole('navigation', { name: 'Navegação principal' })
+    // Five groups: the unlabelled overview and four headed ones, as plain lists.
+    expect(within(sidebar).getAllByRole('list')).toHaveLength(5)
     for (const group of ['Movimento', 'Crédito', 'Planejamento', 'Conta']) {
-      expect(within(sidebar).getByRole('list', { name: group })).toBeInTheDocument()
+      expect(within(sidebar).getByText(group)).toBeVisible()
     }
     expect(within(sidebar).getAllByRole('link')).toHaveLength(14) // 13 destinations + profile
     expect(within(sidebar).getByRole('link', { name: 'Contas' })).toHaveAttribute('href', '/accounts')
@@ -78,18 +80,42 @@ describe('AppShell navigation', () => {
     expect(within(sidebar).getByRole('link', { name: 'Metas' })).not.toHaveAttribute('aria-current')
   })
 
-  it('keeps the shell tools in the page row on desktop, not in a top bar', () => {
-    matchMedia(true)
+  it.each([
+    ['desktop', true],
+    ['mobile', false],
+  ])('renders the shell tools in a header before <main>, never inside it (%s)', (_name, desktop) => {
+    matchMedia(desktop)
     renderShell()
     const bell = screen.getByRole('button', { name: /Notificações/ })
-    expect(bell.closest('main')).not.toBeNull()
+    const header = bell.closest('header')
+    const main = document.getElementById('main-content')!
+    expect(header).toHaveClass('shell-header')
+    expect(main.contains(bell)).toBe(false)
+    // DOM order: sidebar, then header, then main (focus order follows it).
+    const sidebar = screen.getByRole('navigation', { name: 'Navegação principal' })
+    expect(sidebar.compareDocumentPosition(header!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(header!.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('puts the tools in the top bar below 900px', () => {
+  it('names no list or landmark like a page form label', async () => {
     matchMedia(false)
-    renderShell()
-    const bell = screen.getByRole('button', { name: /Notificações/ })
-    expect(bell.closest('header')).toHaveClass('mobile-topbar')
+    const user = userEvent.setup()
+    renderShell('/transactions')
+    // Both copies of the groups are on screen: the sidebar's and the sheet's.
+    await user.click(screen.getByRole('button', { name: 'Mais' }))
+    const forbidden = ['Conta', 'Cartões', 'Transações', 'Movimento', 'Crédito', 'Planejamento']
+    for (const role of ['list', 'navigation', 'region', 'group'] as const) {
+      for (const name of forbidden) {
+        expect(screen.queryAllByRole(role, { name, hidden: true })).toHaveLength(0)
+      }
+    }
+    // The group headings stay visible as text.
+    for (const heading of ['Movimento', 'Crédito', 'Planejamento', 'Conta']) {
+      expect(screen.getAllByText(heading).length).toBeGreaterThan(0)
+    }
+    // The three navigations keep the names the rest of the app relies on.
+    expect(screen.getAllByRole('navigation', { hidden: true }).map((nav) => nav.getAttribute('aria-label')).sort())
+      .toEqual(['Navegação principal', 'Navegação rápida', 'Todas as seções'])
   })
 
   it('names the tabs and opens the Mais sheet with focus inside, Escape returns it', async () => {

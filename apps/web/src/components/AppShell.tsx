@@ -2,7 +2,6 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -90,7 +89,7 @@ const TAB_ITEMS = [
 const DESKTOP_QUERY = '(min-width: 900px)'
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
-/** Where the shell tools (sync and bell) render: top bar below 900px, page row above. */
+/** True from 900px up, where the sidebar replaces the tab bar and the sheet. */
 function useDesktopLayout(): boolean {
   return useSyncExternalStore(
     (notify) => {
@@ -118,32 +117,29 @@ function BrandMark() {
   return <span className="brand-wordmark">Finora</span>
 }
 
-/** One labelled list per group; the label is serif italic, in sentence case. */
+/**
+ * One list per group; the group's heading is serif italic, in sentence case.
+ * The lists are deliberately not named after their heading: a list called
+ * "Conta" or "Cartões" would answer to the same label as the form fields of
+ * the pages (getByLabel), and the heading is already read right before it.
+ */
 function NavGroups({ onNavigate }: { onNavigate?: () => void }) {
-  const prefix = useId()
   return (
     <>
-      {NAV_GROUPS.map((group, index) => {
-        const labelId = group.label ? `${prefix}-group-${index}` : undefined
-        return (
-          <div key={group.label ?? 'overview'} className="nav-group">
-            {group.label && (
-              <p id={labelId} className="nav-group-label">
-                {group.label}
-              </p>
-            )}
-            <ul className="nav-list" aria-labelledby={labelId}>
-              {group.items.map(({ to, label }) => (
-                <li key={to}>
-                  <NavLink to={to} className="nav-link" onClick={onNavigate}>
-                    {label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )
-      })}
+      {NAV_GROUPS.map((group) => (
+        <div key={group.label ?? 'overview'} className="nav-group">
+          {group.label && <p className="nav-group-label">{group.label}</p>}
+          <ul className="nav-list">
+            {group.items.map(({ to, label }) => (
+              <li key={to}>
+                <NavLink to={to} className="nav-link" onClick={onNavigate}>
+                  {label}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </>
   )
 }
@@ -365,9 +361,6 @@ export default function AppShell() {
       : "#main-content button:not([data-offline-allowed='true'])"
     const disableMutations = () => {
       document.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => {
-        // The bell lives in the page row on desktop. It reads and clears the
-        // inbox, it is not a workflow the offline mode needs to hold back.
-        if (button.closest('.shell-tools')) return
         if (!button.disabled) {
           button.dataset.offlineDisabled = 'true'
           button.disabled = true
@@ -411,14 +404,6 @@ export default function AppShell() {
       matchPath({ path: item.to, end: false }, location.pathname) !== null,
   )
 
-  // One instance, two places: the top bar below 900px, the page header row above.
-  const tools = (
-    <div className="shell-tools">
-      <SyncIndicator />
-      <NotificationBell />
-    </div>
-  )
-
   return (
     <div className={`app-shell ${offlineUnlocked ? 'offline-unlocked' : ''}`}>
       <a className="skip-link" href="#main-content">
@@ -452,13 +437,22 @@ export default function AppShell() {
         </div>
       </nav>
 
-      <header className="mobile-topbar">
-        <BrandMark />
-        {!desktop && tools}
+      {/* One header, outside <main> on every width: the sync indicator and the bell
+          are shell controls, so the offline sweep scoped to #main-content never
+          sees them. Below 900px it is the sticky top bar (wordmark + tools); from
+          900px the wordmark is hidden and the tools float to the end of the
+          content column, where the page header row makes room for them. */}
+      <header className="shell-header">
+        <span className="shell-header-brand">
+          <BrandMark />
+        </span>
+        <div className="shell-tools">
+          <SyncIndicator />
+          <NotificationBell />
+        </div>
       </header>
 
       <main id="main-content" className="app-main">
-        {desktop && tools}
         {offlineUnlocked && (
           <div className="offline-context" role="status">
             <strong>{offlineWritableRoute ? 'Modo offline' : 'Modo offline (somente leitura)'}</strong>
