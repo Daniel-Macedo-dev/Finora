@@ -206,11 +206,21 @@ function resolveCurrency(
   )
 }
 
-export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
+/**
+ * The currency an entry's amounts are denominated in.
+ *
+ * Subscribed, not just read: a one-off cache read never re-renders when the
+ * wishlist arrives, and the entry is garbage-collected while nobody observes
+ * it. Shared with the edit dialog so both speak the same currency.
+ */
+export function useEntryCurrency(entry: OutboxEntry): CurrencyCode {
   const queryClient = useQueryClient()
-  // Subscribed, not just read: a one-off cache read never re-renders when the
-  // list arrives, and the entry is garbage-collected while nobody observes it.
   const wishlist = useWishlist()
+  return resolveCurrency(queryClient, entry, entry.conflict?.serverSnapshot ?? null, wishlist.data)
+}
+
+export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
+  const currency = useEntryCurrency(entry)
   // The queued payload stores references as ids, because that is what the
   // server resolves. Showing "5" next to "Alimentação" would both read as
   // nonsense and mark every referenced field as changed, so the ids are
@@ -228,7 +238,6 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
   if (!conflict) return null
   const snapshot = conflict.serverSnapshot
   const fields = FIELDS[entry.resourceType]
-  const currency = resolveCurrency(queryClient, entry, snapshot, wishlist.data)
 
   const rows = fields.map((field) => {
     const raw = read(entry.payload, field.local)

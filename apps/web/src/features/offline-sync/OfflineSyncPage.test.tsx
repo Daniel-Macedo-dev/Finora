@@ -1,0 +1,272 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { OutboxEntry } from '../../offline/outbox/types'
+
+/**
+ * The sync screen's wiring: what each button on a queued entry does, and what
+ * the person sees when the action fails. The vault is a stub so a failure can
+ * be forced; the real provider is exercised by EditAndRetryFlow.test.tsx.
+ */
+
+const vault = vi.hoisted(() => ({
+  state: 'UNLOCKED_ONLINE',
+  entries: [] as unknown[],
+  counts: {
+    total: 1,
+    pending: 0,
+    blocked: 0,
+    syncing: 0,
+    conflicts: 1,
+    retryable: 0,
+    permanent: 0,
+  },
+  replaying: false,
+  lastSyncAt: null as string | null,
+  error: null as string | null,
+  retry: vi.fn(),
+  discard: vi.fn(),
+  resolve: vi.fn(),
+  reviseAndRetry: vi.fn(),
+  replay: vi.fn(),
+  unlock: vi.fn(),
+}))
+
+vi.mock('../../offline/VaultProvider', () => ({
+  useVault: () => vault,
+}))
+
+const { default: OfflineSyncPage } = await import('./OfflineSyncPage')
+const { ConnectionProvider } = await import('../../offline/connection')
+
+function conflictEntry(overrides: Partial<OutboxEntry> = {}): OutboxEntry {
+  return {
+    clientMutationId: 'm-1',
+    resourceType: 'TRANSACTION',
+    operation: 'UPDATE',
+    target: { serverId: 1 },
+    clientResourceId: 'c-1',
+    baseVersion: 1,
+    payload: { type: 'EXPENSE', amount: 25, description: 'Mercado', date: '2026-07-01' },
+    dependencies: [],
+    status: 'CONFLICT',
+    createdAt: '2026-07-01T12:00:00Z',
+    updatedAt: '2026-07-01T12:00:00Z',
+    attemptCount: 1,
+    nextAttemptAt: null,
+    lastError: null,
+    conflict: {
+      conflictType: 'VERSION_MISMATCH',
+      localBaseVersion: 1,
+      serverVersion: 2,
+      serverSnapshot: { amount: 80 },
+      resolutionOptions: ['KEEP_SERVER', 'EDIT_AND_RETRY', 'DISCARD_LOCAL'],
+      detail: 'O servidor tem uma versão mais recente.',
+    },
+    label: 'Mercado',
+    ...overrides,
+  }
+}
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <ConnectionProvider>
+        <OfflineSyncPage />
+      </ConnectionProvider>
+    </QueryClientProvider>,
+  )
+}
+
+async function openConflict(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Resolver conflito: Mercado' }))
+}
+
+beforeEach(() => {
+  vault.state = 'UNLOCKED_ONLINE'
+  vault.entries = [conflictEntry()]
+  vault.replaying = false
+  vault.error = null
+  for (const key of ['retry', 'discard', 'resolve', 'reviseAndRetry', 'replay', 'unlock'] as const) {
+    vault[key].mockReset()
+    vault[key].mockResolvedValue(undefined)
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ),
+  )
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('edit and retry', () => {
+  it('opens the dialog from the button instead of silently resolving', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+    await user.click(screen.getByRole('button', { name: 'Editar e tentar de novo' }))
+
+    expect(screen.getByRole('dialog', { name: 'Editar e tentar de novo' })).toBeVisible()
+    expect(screen.getByLabelText('Descrição')).toHaveValue('Mercado')
+    expect(vault.resolve).not.toHaveBeenCalled()
+  })
+
+  it('saves through reviseAndRetry and closes the dialog', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+    await user.click(screen.getByRole('button', { name: 'Editar e tentar de novo' }))
+
+    const amount = screen.getByLabelText(/^Valor/)
+    await user.clear(amount)
+    await user.type(amount, '31')
+    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(vault.reviseAndRetry).toHaveBeenCalledWith('m-1', {
+      type: 'EXPENSE',
+      amount: 31,
+      description: 'Mercado',
+      date: '2026-07-01',
+    })
+  })
+
+  it('cancel leaves the entry untouched', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+    await user.click(screen.getByRole('button', { name: 'Editar e tentar de novo' }))
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(vault.reviseAndRetry).not.toHaveBeenCalled()
+    expect(vault.resolve).not.toHaveBeenCalled()
+    expect(vault.discard).not.toHaveBeenCalled()
+  })
+
+  it('does not offer the button for a delete', async () => {
+    vault.entries = [conflictEntry({ operation: 'DELETE', payload: {} })]
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+
+    expect(screen.getByRole('button', { name: 'Manter o do servidor' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Editar e tentar de novo' })).not.toBeInTheDocument()
+  })
+})
+
+describe('action failures are shown, not swallowed', () => {
+  it('shows an alert when discarding fails and keeps the entry listed', async () => {
+    vault.discard.mockRejectedValue(new Error('storage'))
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Descartar: Mercado' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar definitivamente' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível descartar "Mercado". Tente novamente.',
+    )
+    expect(screen.getByText('Mercado', { selector: '.sync-entry-title' })).toBeVisible()
+  })
+
+  it('shows an alert when keeping the server version fails', async () => {
+    vault.resolve.mockRejectedValue(new Error('storage'))
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+    await user.click(screen.getByRole('button', { name: 'Manter o do servidor' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível resolver o conflito de "Mercado". Tente novamente.',
+    )
+  })
+
+  it('shows an alert when discarding the local change of a conflict fails', async () => {
+    vault.resolve.mockRejectedValue(new Error('storage'))
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+    await user.click(screen.getByRole('button', { name: 'Descartar minha alteração' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível resolver o conflito de "Mercado". Tente novamente.',
+    )
+  })
+
+  it('shows an alert when applying the local change fails', async () => {
+    vault.entries = [
+      conflictEntry({
+        conflict: {
+          conflictType: 'VERSION_MISMATCH',
+          localBaseVersion: 1,
+          serverVersion: 2,
+          serverSnapshot: { amount: 80 },
+          resolutionOptions: ['KEEP_SERVER', 'APPLY_LOCAL'],
+          detail: 'O servidor tem uma versão mais recente.',
+        },
+      }),
+    ]
+    vault.resolve.mockRejectedValue(new Error('storage'))
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+    await user.click(screen.getByRole('button', { name: 'Aplicar minha alteração' }))
+    const confirm = screen.getByRole('dialog', { name: 'Aplicar sua alteração' })
+    await user.click(within(confirm).getByRole('button', { name: 'Aplicar minha alteração' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível aplicar sua alteração em "Mercado". Tente novamente.',
+    )
+  })
+
+  it('shows an alert when a retry fails', async () => {
+    vault.entries = [conflictEntry({ status: 'FAILED_RETRYABLE', conflict: null })]
+    vault.retry.mockRejectedValue(new Error('storage'))
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente: Mercado' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível tentar de novo "Mercado". Tente novamente.',
+    )
+  })
+
+  it('clears the alert once a later action succeeds', async () => {
+    vault.entries = [conflictEntry({ status: 'FAILED_RETRYABLE', conflict: null })]
+    vault.retry.mockRejectedValueOnce(new Error('storage'))
+    const user = userEvent.setup()
+    renderPage()
+    const retry = screen.getByRole('button', { name: 'Tentar novamente: Mercado' })
+    await user.click(retry)
+    await screen.findByRole('alert')
+    await user.click(retry)
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+})
+
+describe('connection wording', () => {
+  it('says Conectado while online and Sem conexão while offline', async () => {
+    renderPage()
+    const row = screen.getByText('Conexão').closest('div') as HTMLElement
+    expect(within(row).getByText('Conectado')).toBeVisible()
+
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+    await waitFor(() => expect(within(row).getByText('Sem conexão')).toBeVisible())
+    expect(screen.queryByText('Online')).not.toBeInTheDocument()
+    expect(screen.queryByText('Offline')).not.toBeInTheDocument()
+  })
+})

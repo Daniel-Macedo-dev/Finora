@@ -1,7 +1,13 @@
+import { useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { useVault } from '../../offline/VaultProvider'
 import type { OutboxEntry, OutboxStatus, ResolutionOption } from '../../offline/outbox/types'
 import ConflictComparison from './ConflictComparison'
+import { canEditAndRetry } from './editableFields'
+
+function resolveFailedMessage(entry: OutboxEntry): string {
+  return `Não foi possível resolver o conflito de "${entry.label}". Tente novamente.`
+}
 
 const RESOURCE_LABELS: Record<OutboxEntry['resourceType'], string> = {
   TRANSACTION: 'Transação',
@@ -59,6 +65,8 @@ interface SyncEntryRowProps {
   /** Destructive actions raise a confirmation the page owns. */
   onConfirmDiscard(entry: OutboxEntry): void
   onConfirmApplyLocal(entry: OutboxEntry): void
+  /** Editing needs a form, which the page owns alongside its other dialogs. */
+  onEditAndRetry(entry: OutboxEntry): void
 }
 
 /**
@@ -66,7 +74,8 @@ interface SyncEntryRowProps {
  *
  * Non-destructive actions (retry, keep server, discard the local change on a
  * conflict) are applied here; the two that overwrite or destroy something the
- * user cannot get back are raised to the page, which owns the confirmations.
+ * user cannot get back, and the edit form, are raised to the page, which owns
+ * the dialogs.
  */
 export default function SyncEntryRow({
   entry,
@@ -74,8 +83,22 @@ export default function SyncEntryRow({
   onToggle,
   onConfirmDiscard,
   onConfirmApplyLocal,
+  onEditAndRetry,
 }: SyncEntryRowProps) {
   const vault = useVault()
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  /** Runs one vault action; a failure is shown on the row instead of being dropped. */
+  async function run(action: () => Promise<void>, failure: string): Promise<boolean> {
+    setActionError(null)
+    try {
+      await action()
+      return true
+    } catch {
+      setActionError(failure)
+      return false
+    }
+  }
 
   return (
     <li className="card sync-entry">
@@ -116,6 +139,11 @@ export default function SyncEntryRow({
       </dl>
 
       {entry.lastError && <p className="sync-error">{entry.lastError.detail}</p>}
+      {actionError && (
+        <p role="alert" className="sync-error">
+          {actionError}
+        </p>
+      )}
 
       <div className="sync-entry-actions">
         {entry.status === 'CONFLICT' && (
@@ -132,7 +160,12 @@ export default function SyncEntryRow({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => void vault.retry(entry.clientMutationId)}
+            onClick={() =>
+              void run(
+                () => vault.retry(entry.clientMutationId),
+                `Não foi possível tentar de novo "${entry.label}". Tente novamente.`,
+              )
+            }
           >
             <RotateCcw size={16} aria-hidden="true" />
             Tentar novamente: {entry.label}
@@ -154,23 +187,34 @@ export default function SyncEntryRow({
         <div className="sync-conflict">
           <ConflictComparison entry={entry} />
           <div className="sync-entry-actions">
-            {(entry.conflict?.resolutionOptions ?? []).map((option) => (
-              <button
-                key={option}
-                type="button"
-                className={option === 'DISCARD_LOCAL' ? 'btn btn-danger' : 'btn btn-secondary'}
-                onClick={() => {
-                  if (option === 'APPLY_LOCAL') {
-                    onConfirmApplyLocal(entry)
-                    return
-                  }
-                  void vault.resolve(entry.clientMutationId, option)
-                  onToggle()
-                }}
-              >
-                {RESOLUTION_LABELS[option]}
-              </button>
-            ))}
+            {(entry.conflict?.resolutionOptions ?? [])
+              // A delete has nothing to edit, so the option would open an empty form.
+              .filter((option) => option !== 'EDIT_AND_RETRY' || canEditAndRetry(entry))
+              .map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={option === 'DISCARD_LOCAL' ? 'btn btn-danger' : 'btn btn-secondary'}
+                  onClick={() => {
+                    if (option === 'APPLY_LOCAL') {
+                      onConfirmApplyLocal(entry)
+                      return
+                    }
+                    if (option === 'EDIT_AND_RETRY') {
+                      onEditAndRetry(entry)
+                      return
+                    }
+                    void run(
+                      () => vault.resolve(entry.clientMutationId, option),
+                      resolveFailedMessage(entry),
+                    ).then((done) => {
+                      if (done) onToggle()
+                    })
+                  }}
+                >
+                  {RESOLUTION_LABELS[option]}
+                </button>
+              ))}
           </div>
         </div>
       )}

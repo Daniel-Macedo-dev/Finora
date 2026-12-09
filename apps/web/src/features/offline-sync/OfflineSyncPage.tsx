@@ -6,6 +6,7 @@ import { EmptyState } from '../../components/states'
 import { useVault } from '../../offline/VaultProvider'
 import { useConnection } from '../../offline/connection'
 import type { OutboxEntry } from '../../offline/outbox/types'
+import EditAndRetryDialog from './EditAndRetryDialog'
 import SyncEntryRow from './SyncEntryRow'
 import './offline-sync.css'
 
@@ -19,16 +20,37 @@ export default function OfflineSyncPage() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<OutboxEntry | null>(null)
   const [applying, setApplying] = useState<OutboxEntry | null>(null)
+  const [editing, setEditing] = useState<OutboxEntry | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [password, setPassword] = useState('')
 
   const online = connection.state === 'ONLINE'
   const unlocked = vault.state === 'UNLOCKED_ONLINE' || vault.state === 'UNLOCKED_OFFLINE'
   const canSync = online && vault.state === 'UNLOCKED_ONLINE' && !vault.replaying
 
+  /** Runs one vault action; a failure is announced instead of being dropped. */
+  async function run(action: () => Promise<unknown>, failure: string): Promise<boolean> {
+    setActionError(null)
+    try {
+      await action()
+      return true
+    } catch {
+      setActionError(failure)
+      return false
+    }
+  }
+
   async function syncNow() {
     setFeedback(null)
-    const outcome = await vault.replay()
+    setActionError(null)
+    let outcome: Awaited<ReturnType<typeof vault.replay>>
+    try {
+      outcome = await vault.replay()
+    } catch {
+      setActionError('Não foi possível sincronizar agora. Tente novamente.')
+      return
+    }
     if (!outcome) {
       setFeedback('Outra aba já está sincronizando. Aguarde alguns instantes.')
       return
@@ -143,7 +165,7 @@ export default function OfflineSyncPage() {
           </div>
           <div>
             <dt>Conexão</dt>
-            <dd>{online ? 'Online' : 'Offline'}</dd>
+            <dd>{online ? 'Conectado' : 'Sem conexão'}</dd>
           </div>
           <div>
             <dt>Cópia offline</dt>
@@ -159,6 +181,11 @@ export default function OfflineSyncPage() {
         <p role="status" className="sync-feedback">
           {vault.replaying ? 'Sincronizando alterações pendentes…' : feedback}
         </p>
+        {actionError && (
+          <p role="alert" className="sync-error">
+            {actionError}
+          </p>
+        )}
         {!online && (
           <p className="sync-note">
             A sincronização acontece apenas com o aplicativo aberto, com conexão e com a cópia
@@ -186,6 +213,7 @@ export default function OfflineSyncPage() {
               }
               onConfirmDiscard={setConfirming}
               onConfirmApplyLocal={setApplying}
+              onEditAndRetry={setEditing}
             />
           ))}
         </ul>
@@ -201,8 +229,14 @@ export default function OfflineSyncPage() {
         confirmLabel="Descartar definitivamente"
         danger
         onConfirm={() => {
-          if (confirming) void vault.discard(confirming.clientMutationId)
+          const target = confirming
           setConfirming(null)
+          if (target) {
+            void run(
+              () => vault.discard(target.clientMutationId),
+              `Não foi possível descartar "${target.label}". Tente novamente.`,
+            )
+          }
         }}
         onCancel={() => setConfirming(null)}
       />
@@ -217,12 +251,21 @@ export default function OfflineSyncPage() {
         confirmLabel="Aplicar minha alteração"
         danger
         onConfirm={() => {
-          if (applying) void vault.resolve(applying.clientMutationId, 'APPLY_LOCAL')
+          const target = applying
           setApplying(null)
-          setExpanded(null)
+          if (target) {
+            void run(
+              () => vault.resolve(target.clientMutationId, 'APPLY_LOCAL'),
+              `Não foi possível aplicar sua alteração em "${target.label}". Tente novamente.`,
+            ).then((done) => {
+              if (done) setExpanded(null)
+            })
+          }
         }}
         onCancel={() => setApplying(null)}
       />
+
+      <EditAndRetryDialog entry={editing} onClose={() => setEditing(null)} />
     </>
   )
 }

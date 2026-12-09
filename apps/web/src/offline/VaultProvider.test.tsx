@@ -392,6 +392,30 @@ describe('vault outbox lifecycle', () => {
       expect(api.current!.entries[0].baseCurrency).toBe(current)
     })
 
+    it('lets the server base win over a stale, non-empty cached one while online', async () => {
+      // Queued under JPY, and the cache still says JPY: both are stale, the
+      // server has moved to USD. Reading the cache would stamp JPY again and
+      // the replay would conflict a second time.
+      const api = await queuedWithBase('JPY')
+      serveBase('USD')
+      api.client.setQueryData(['settings'], { baseCurrency: 'JPY' })
+      expect(api.current!.state).toBe('UNLOCKED_ONLINE')
+      const [entry] = api.current!.entries
+      expect(entry.baseCurrency).toBe('JPY')
+
+      await act(async () => {
+        await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+      })
+
+      const revised = api.current!.entries[0]
+      expect(revised.baseCurrency).toBe('USD')
+      expect(revised.status).toBe('PENDING')
+      expect(
+        vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/settings')),
+      ).toBe(true)
+      expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
+    })
+
     it.each(['JPY', undefined] as const)(
       'drops the base, with no fallback, when no settings are cached (stale %s)',
       async (stale) => {
