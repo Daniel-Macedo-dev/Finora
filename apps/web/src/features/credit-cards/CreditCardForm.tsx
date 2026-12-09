@@ -70,11 +70,25 @@ export default function CreditCardForm({
     : (resolvedCurrency ?? currencyOptions[0].code)
   const noCents = currencyFractionDigits(currency) === 0
 
-  // The API refuses a default account in another currency than the card's.
-  const openAccounts = (accounts.data ?? []).filter(
-    (account) =>
-      account.currency === currency && (!account.archived || String(account.id) === accountId),
-  )
+  // The API refuses a default account in another currency than the card's. The
+  // currency that counts is the one that will really be sent, never the display
+  // fallback: while it is unknown no account is offered.
+  const accountCurrency: CurrencyCode | undefined = initial ? initial.currency : resolvedCurrency
+  const openAccounts =
+    accountCurrency === undefined
+      ? []
+      : (accounts.data ?? []).filter(
+          (account) =>
+            account.currency === accountCurrency &&
+            (!account.archived || String(account.id) === accountId),
+        )
+  // Derived, not stored: what the select shows is what is submitted. On edit
+  // the card's default is kept until /accounts has loaded.
+  const effectiveAccountId =
+    openAccounts.some((account) => String(account.id) === accountId) ||
+    (initial !== undefined && accounts.data === undefined)
+      ? accountId
+      : ''
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -117,7 +131,7 @@ export default function CreditCardForm({
       creditLimit: parsedLimit!,
       closingDay: closing,
       dueDay: due,
-      defaultPaymentAccountId: accountId ? Number(accountId) : null,
+      defaultPaymentAccountId: effectiveAccountId ? Number(effectiveAccountId) : null,
     })
   }
 
@@ -189,13 +203,6 @@ export default function CreditCardForm({
                   if (isCurrencyCode(next)) {
                     setCurrencyChoice(next)
                     setErrors((state) => ({ ...state, creditLimit: undefined }))
-                    // A default account in another currency would be refused.
-                    const chosen = (accounts.data ?? []).find(
-                      (account) => String(account.id) === accountId,
-                    )
-                    if (chosen && chosen.currency !== next) {
-                      setAccountId('')
-                    }
                   }
                 }}
               >
@@ -244,7 +251,7 @@ export default function CreditCardForm({
         <FormField label="Conta padrão de pagamento (opcional)">
           <select
             className="select"
-            value={accountId}
+            value={effectiveAccountId}
             onChange={(event) => setAccountId(event.target.value)}
           >
             <option value="">Sem conta padrão</option>

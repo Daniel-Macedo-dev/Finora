@@ -253,6 +253,94 @@ describe('CreditCardForm currency', () => {
       expect(onSubmit.mock.calls[0][0]).toMatchObject({ defaultPaymentAccountId: 2 })
     })
 
+    const accountSelectName = 'Conta padrão de pagamento (opcional)'
+
+    it('offers no account while the base currency is still unknown and sends none once it resolves', async () => {
+      // /accounts answers at once, /settings only after the user has tried to pick.
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const path = String(input).split('?')[0].replace(/^.*\/api/, '')
+          if (path === '/settings') {
+            await gate
+          }
+          const routes: Record<string, unknown> = {
+            '/accounts': accounts,
+            '/settings': { baseCurrency: 'USD' },
+          }
+          return new Response(JSON.stringify(routes[path]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }),
+      )
+      const onSubmit = vi.fn()
+      renderWithProviders(
+        <CreditCardForm busy={false} submitError={null} onSubmit={onSubmit} onCancel={() => undefined} />,
+      )
+      const account = screen.getByRole('combobox', { name: accountSelectName }) as HTMLSelectElement
+      // The label already falls back to BRL, but no account may be offered for it.
+      await screen.findByLabelText('Limite (BRL)')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(within(account).queryByRole('option', { name: 'Conta Real' })).toBeNull()
+      expect(within(account).queryByRole('option', { name: 'Conta Dólar' })).toBeNull()
+
+      release()
+      await screen.findByLabelText('Limite (USD)')
+      await within(account).findByRole('option', { name: 'Conta Dólar' })
+      expect(within(account).queryByRole('option', { name: 'Conta Real' })).toBeNull()
+      expect(account.value).toBe('')
+
+      await fillAndSubmit('Limite (USD)', '800,00')
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({
+        currency: 'USD',
+        defaultPaymentAccountId: null,
+      })
+    })
+
+    it('offers no account and sends none when /settings fails and no currency is sent', async () => {
+      const onSubmit = renderCardForm({ accounts })
+      await screen.findByLabelText('Limite (BRL)')
+      const account = screen.getByRole('combobox', { name: accountSelectName }) as HTMLSelectElement
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(within(account).getAllByRole('option')).toHaveLength(1)
+      expect(within(account).queryByRole('option', { name: 'Conta Real' })).toBeNull()
+
+      await fillAndSubmit('Limite (BRL)', '800,00')
+      const request = onSubmit.mock.calls[0][0] as Record<string, unknown>
+      expect(request.defaultPaymentAccountId).toBeNull()
+      expect('currency' in request).toBe(false)
+    })
+
+    it('keeps a BRL account once /settings resolves as BRL', async () => {
+      const onSubmit = renderCardForm({ baseCurrency: 'BRL', accounts })
+      await screen.findByLabelText('Limite (BRL)')
+      const account = screen.getByRole('combobox', { name: accountSelectName }) as HTMLSelectElement
+      await within(account).findByRole('option', { name: 'Conta Real' })
+      await userEvent.selectOptions(account, 'Conta Real')
+      await fillAndSubmit('Limite (BRL)', '800,00')
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({
+        currency: 'BRL',
+        defaultPaymentAccountId: 1,
+      })
+    })
+
+    it('keeps the card’s default account on edit, in the card’s currency', async () => {
+      const onSubmit = renderCardForm({
+        initial: { ...cardOf('USD'), defaultPaymentAccountId: 2 },
+        accounts,
+      })
+      const account = screen.getByRole('combobox', { name: accountSelectName }) as HTMLSelectElement
+      await within(account).findByRole('option', { name: 'Conta Dólar' })
+      expect(account.value).toBe('2')
+      await userEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }))
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({ defaultPaymentAccountId: 2 })
+    })
+
     it('filters by the card’s own currency on edit', async () => {
       renderCardForm({ initial: cardOf('USD'), accounts })
       const account = screen.getByRole('combobox', {
@@ -475,6 +563,27 @@ describe('InvoicePaymentForm currency', () => {
     expect(onSubmit).not.toHaveBeenCalled()
     expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
+  })
+
+  it('shows the zero message, not the yen one, for 0 yen', async () => {
+    const onSubmit = await renderPaymentForm(invoiceOf('JPY', 20000), 3)
+    await payPartial('Valor parcial (JPY)', '0')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
+  })
+
+  it('clears the amount error when the payment mode changes back to the full amount', async () => {
+    const onSubmit = await renderPaymentForm(invoiceOf('JPY', 20000), 3)
+    await payPartial('Valor parcial (JPY)', '0')
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /Total em aberto/ }))
+    expect(screen.queryByText('Informe um valor maior que zero.')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar pagamento' }))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0][0].amount).toBe(20000)
   })
 
   it('sends the outstanding amount untouched in full mode', async () => {

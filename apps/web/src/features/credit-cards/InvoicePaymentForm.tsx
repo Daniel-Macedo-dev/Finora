@@ -52,6 +52,12 @@ export default function InvoicePaymentForm({
 
   const noCents = currencyFractionDigits(invoice.currency) === 0
 
+  // An amount error belongs to the mode it was raised in.
+  function changeMode(next: 'full' | 'partial') {
+    setMode(next)
+    setErrors((state) => ({ ...state, amount: undefined }))
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const value =
@@ -141,7 +147,7 @@ export default function InvoicePaymentForm({
               type="button"
               aria-pressed={mode === 'full'}
               className={`btn ${mode === 'full' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setMode('full')}
+              onClick={() => changeMode('full')}
             >
               Total em aberto ({formatMoney(invoice.outstandingAmount, invoice.currency)})
             </button>
@@ -149,7 +155,7 @@ export default function InvoicePaymentForm({
               type="button"
               aria-pressed={mode === 'partial'}
               className={`btn ${mode === 'partial' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setMode('partial')}
+              onClick={() => changeMode('partial')}
             >
               Valor parcial
             </button>
