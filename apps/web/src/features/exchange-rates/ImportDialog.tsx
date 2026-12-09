@@ -247,7 +247,9 @@ function ImportFlow({
                   <td data-label="Linha" data-show-label data-secondary>
                     {row.line}
                   </td>
-                  <td data-label="Par">{pairLabel(row.from, row.to)}</td>
+                  <td data-label="Par" className="fx-pair">
+                    {pairLabel(row.from, row.to)}
+                  </td>
                   <td data-label="Data" data-secondary>
                     {formatDate(row.rateDate)}
                   </td>
@@ -285,7 +287,9 @@ function ImportFlow({
                   <td data-label="Linha" data-show-label data-secondary>
                     {row.line}
                   </td>
-                  <td data-label="Par">{pairLabel(row.from, row.to)}</td>
+                  <td data-label="Par" className="fx-pair">
+                    {pairLabel(row.from, row.to)}
+                  </td>
                   <td data-label="Data" data-secondary>
                     {formatDate(row.rateDate)}
                   </td>

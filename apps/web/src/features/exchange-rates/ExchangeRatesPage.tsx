@@ -337,23 +337,25 @@ export default function ExchangeRatesPage() {
                     <td data-label="Taxa" className="num">
                       {`1 ${rate.from} = ${formatRate(rate.rate)} ${rate.to}`}
                     </td>
-                    <td data-actions className="fx-actions">
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => openEdit(rate)}
-                        aria-label={`Editar cotação ${describe(rate)}`}
-                      >
-                        <Pencil size={16} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => openDelete(rate)}
-                        aria-label={`Excluir cotação ${describe(rate)}`}
-                      >
-                        <Trash2 size={16} aria-hidden="true" />
-                      </button>
+                    <td data-actions>
+                      <div className="fx-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => openEdit(rate)}
+                          aria-label={`Editar cotação ${describe(rate)}`}
+                        >
+                          <Pencil size={16} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => openDelete(rate)}
+                          aria-label={`Excluir cotação ${describe(rate)}`}
+                        >
+                          <Trash2 size={16} aria-hidden="true" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
