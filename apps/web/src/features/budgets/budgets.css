@@ -248,7 +248,6 @@
     grid-row: 1;
     justify-self: end;
     text-align: right;
-    white-space: nowrap;
   }
 
   .budget-actions {
