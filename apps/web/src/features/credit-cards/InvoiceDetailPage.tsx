@@ -11,6 +11,7 @@ import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
 import InvoicePaymentForm from './InvoicePaymentForm'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
+import { descTextClass } from './desc-text'
 import {
   useCreateAdjustment,
   useCreditCard,
@@ -167,117 +168,133 @@ export default function InvoiceDetailPage() {
         {data.installments.length === 0 && data.adjustments.length === 0 ? (
           <EmptyState title="Fatura sem lançamentos" />
         ) : (
-          <table className="data cc-table">
-            <caption className="visually-hidden">
-              Parcelas e ajustes da fatura de {formatMonth(invoice.referenceMonth)}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Compra</th>
-                <th scope="col">Data da compra</th>
-                <th scope="col">Categoria</th>
-                <th scope="col">Parcela</th>
-                <th scope="col" className="num">
-                  Valor
-                </th>
-                <th scope="col">
-                  <span className="visually-hidden">Ações</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.installments.map((line) => (
-                <tr
-                  key={`i-${line.id}`}
-                  className={line.status === 'CANCELLED' ? 'cc-row-cancelled' : ''}
-                >
-                  <td data-label="Compra">
-                    <div className="cc-desc">
-                      {line.description}
-                      {line.merchant ? ` · ${line.merchant}` : ''}
-                      {line.status === 'CANCELLED' && (
-                        <span className="badge badge-neutral">Cancelada</span>
-                      )}
-                    </div>
-                  </td>
-                  <td data-secondary data-label="Data da compra">
-                    {formatDate(line.purchaseDate)}
-                  </td>
-                  <td data-secondary data-label="Categoria">
-                    <span className="badge badge-neutral">{line.categoryName}</span>
-                  </td>
-                  <td data-secondary data-label="Parcela" data-show-label>
-                    {line.sequenceNumber}/{line.totalInstallments}
-                  </td>
-                  <td className="num" data-label="Valor">
-                    <Money value={line.amount} currency={currency} />
-                  </td>
-                  <td data-actions />
+          <div className="table-wrap">
+            <table className="data cc-table">
+              <caption className="visually-hidden">
+                Parcelas e ajustes da fatura de {formatMonth(invoice.referenceMonth)}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Compra</th>
+                  <th scope="col">Data da compra</th>
+                  <th scope="col">Categoria</th>
+                  <th scope="col">Parcela</th>
+                  <th scope="col" className="num">
+                    Valor
+                  </th>
+                  <th scope="col">
+                    <span className="visually-hidden">Ações</span>
+                  </th>
                 </tr>
-              ))}
-              {data.adjustments.map((line) => (
-                <tr
-                  key={`a-${line.id}`}
-                  className={line.status === 'REVERSED' ? 'cc-row-cancelled' : ''}
-                >
-                  <td data-label="Compra">
-                    <div className="cc-desc">
-                      {line.description}
-                      <span className="badge badge-neutral">
-                        {ADJUSTMENT_KIND_LABELS[line.kind]}
-                      </span>
-                      {line.status === 'REVERSED' && (
-                        <span className="badge badge-neutral">Estornado</span>
-                      )}
-                    </div>
-                  </td>
-                  <td data-secondary data-empty data-label="Data da compra">
-                    —
-                  </td>
-                  <td
-                    data-secondary
-                    data-label="Categoria"
-                    data-empty={line.categoryName ? undefined : ''}
+              </thead>
+              <tbody>
+                {data.installments.map((line) => {
+                  const text = `${line.description}${line.merchant ? ` · ${line.merchant}` : ''}`
+                  return (
+                    <tr
+                      key={`i-${line.id}`}
+                      className={line.status === 'CANCELLED' ? 'cc-row-cancelled' : ''}
+                    >
+                      <td data-label="Compra">
+                        <div className="cc-desc">
+                          <span className={descTextClass(text)}>{text}</span>
+                          {line.status === 'CANCELLED' && (
+                            <span className="badge badge-neutral">Cancelada</span>
+                          )}
+                        </div>
+                      </td>
+                      <td data-secondary data-label="Data da compra">
+                        {formatDate(line.purchaseDate)}
+                      </td>
+                      <td data-secondary data-label="Categoria">
+                        <span
+                          className="badge badge-neutral cc-badge-fit"
+                          title={line.categoryName}
+                        >
+                          {line.categoryName}
+                        </span>
+                      </td>
+                      <td data-secondary data-label="Parcela" data-show-label>
+                        {line.sequenceNumber}/{line.totalInstallments}
+                      </td>
+                      <td className="num" data-label="Valor">
+                        <Money value={line.amount} currency={currency} />
+                      </td>
+                      <td data-actions />
+                    </tr>
+                  )
+                })}
+                {data.adjustments.map((line) => (
+                  <tr
+                    key={`a-${line.id}`}
+                    className={line.status === 'REVERSED' ? 'cc-row-cancelled' : ''}
                   >
-                    {line.categoryName ? (
-                      <span className="badge badge-neutral">{line.categoryName}</span>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td data-secondary data-empty data-label="Parcela">
-                    —
-                  </td>
-                  <td className="num" data-label="Valor">
-                    <Money
-                      value={
-                        line.kind === 'CREDIT' || line.kind === 'REFUND'
-                          ? -line.amount
-                          : line.amount
-                      }
-                      currency={currency}
-                      signed
-                    />
-                  </td>
-                  <td data-actions>
-                    {line.status === 'ACTIVE' && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => {
-                          reverseAdjustment.reset()
-                          setReversingAdjustment(line)
-                        }}
-                        aria-label={`Estornar ajuste ${line.description}`}
-                      >
-                        <Undo2 size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <td data-label="Compra">
+                      <div className="cc-desc">
+                        <span className={descTextClass(line.description)}>
+                          {line.description}
+                        </span>
+                        <span className="badge badge-neutral">
+                          {ADJUSTMENT_KIND_LABELS[line.kind]}
+                        </span>
+                        {line.status === 'REVERSED' && (
+                          <span className="badge badge-neutral">Estornado</span>
+                        )}
+                      </div>
+                    </td>
+                    <td data-secondary data-empty data-label="Data da compra">
+                      —
+                    </td>
+                    <td
+                      data-secondary
+                      data-label="Categoria"
+                      data-empty={line.categoryName ? undefined : ''}
+                    >
+                      {line.categoryName ? (
+                        <span
+                          className="badge badge-neutral cc-badge-fit"
+                          title={line.categoryName}
+                        >
+                          {line.categoryName}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td data-secondary data-empty data-label="Parcela">
+                      —
+                    </td>
+                    <td className="num" data-label="Valor">
+                      <Money
+                        value={
+                          line.kind === 'CREDIT' || line.kind === 'REFUND'
+                            ? -line.amount
+                            : line.amount
+                        }
+                        currency={currency}
+                        signed
+                      />
+                    </td>
+                    <td data-actions>
+                      {line.status === 'ACTIVE' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => {
+                            reverseAdjustment.reset()
+                            setReversingAdjustment(line)
+                          }}
+                          aria-label={`Estornar ajuste ${line.description}`}
+                        >
+                          <Undo2 size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
@@ -291,60 +308,62 @@ export default function InvoiceDetailPage() {
             description="O pagamento reduz o saldo da conta escolhida, mas não cria uma nova despesa."
           />
         ) : (
-          <table className="data cc-table">
-            <caption className="visually-hidden">Pagamentos da fatura</caption>
-            <thead>
-              <tr>
-                <th scope="col">Data</th>
-                <th scope="col">Conta</th>
-                <th scope="col">Situação</th>
-                <th scope="col" className="num">
-                  Valor
-                </th>
-                <th scope="col">
-                  <span className="visually-hidden">Ações</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.payments.map((payment) => (
-                <tr
-                  key={payment.id}
-                  className={payment.status === 'REVERSED' ? 'cc-row-cancelled' : ''}
-                >
-                  <td data-label="Data">{formatDate(payment.paidOn)}</td>
-                  <td data-secondary data-label="Conta">
-                    {payment.accountName}
-                  </td>
-                  <td data-secondary data-label="Situação">
-                    {payment.status === 'REVERSED' ? (
-                      <span className="badge badge-neutral">Estornado</span>
-                    ) : (
-                      <span className="badge badge-positive">Efetuado</span>
-                    )}
-                  </td>
-                  <td className="num" data-label="Valor">
-                    <Money value={payment.amount} currency={currency} />
-                  </td>
-                  <td data-actions>
-                    {payment.status === 'COMPLETED' && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => {
-                          reverseMutation.reset()
-                          setReversing(payment)
-                        }}
-                        aria-label={`Estornar pagamento de ${formatDate(payment.paidOn)}`}
-                      >
-                        <Undo2 size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data cc-table">
+              <caption className="visually-hidden">Pagamentos da fatura</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Data</th>
+                  <th scope="col">Conta</th>
+                  <th scope="col">Situação</th>
+                  <th scope="col" className="num">
+                    Valor
+                  </th>
+                  <th scope="col">
+                    <span className="visually-hidden">Ações</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.payments.map((payment) => (
+                  <tr
+                    key={payment.id}
+                    className={payment.status === 'REVERSED' ? 'cc-row-cancelled' : ''}
+                  >
+                    <td data-label="Data">{formatDate(payment.paidOn)}</td>
+                    <td data-secondary data-label="Conta">
+                      {payment.accountName}
+                    </td>
+                    <td data-secondary data-label="Situação">
+                      {payment.status === 'REVERSED' ? (
+                        <span className="badge badge-neutral">Estornado</span>
+                      ) : (
+                        <span className="badge badge-positive">Efetuado</span>
+                      )}
+                    </td>
+                    <td className="num" data-label="Valor">
+                      <Money value={payment.amount} currency={currency} />
+                    </td>
+                    <td data-actions>
+                      {payment.status === 'COMPLETED' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => {
+                            reverseMutation.reset()
+                            setReversing(payment)
+                          }}
+                          aria-label={`Estornar pagamento de ${formatDate(payment.paidOn)}`}
+                        >
+                          <Undo2 size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 

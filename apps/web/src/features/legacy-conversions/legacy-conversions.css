@@ -86,16 +86,37 @@
 
 /* ---------- filters and selection ---------- */
 
-.lc-filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: var(--space-2);
+/* The host is a size container, so the bar follows the room the page has (the
+   sidebar eats ~260px of the viewport between 901 and 1200px), not the
+   viewport. Two columns by default, three from 44rem, and a single row of seven
+   only from 80rem, so no label or placeholder ("Todas as categorias", "Todos os
+   estados", "Valor mínimo") is ever cut. Below 30rem the two selects take a
+   whole row each. */
+.lc-filters-host {
+  container: lc-filters / inline-size;
   margin-bottom: var(--space-4);
 }
 
-/* Seven filters on one line: the two selects get the wider tracks so their
-   labels are not cut. */
-@media (min-width: 1100px) {
+.lc-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+@container lc-filters (max-width: 30rem) {
+  .lc-filters .select {
+    grid-column: 1 / -1;
+  }
+}
+
+@container lc-filters (min-width: 44rem) {
+  .lc-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* The two selects get the wider tracks. */
+@container lc-filters (min-width: 80rem) {
   .lc-filters {
     grid-template-columns: 1.25fr 1.25fr 1.25fr 1.5fr 1fr 1fr 1.5fr;
   }
@@ -167,6 +188,9 @@ table.data.lc-table td[data-actions] .btn + .btn {
 .lc-table-host {
   container: lc-host / inline-size;
   position: relative;
+  /* Also a `.table-wrap` (index.css): the only element that may scroll
+     sideways. */
+  overflow-x: auto;
 }
 
 .lc-table-host:not(.lc-table-host-dialog) {
@@ -187,17 +211,71 @@ td.lc-description {
   min-width: 12rem;
   max-width: 28ch;
   overflow: hidden;
+  overflow-wrap: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
+  word-break: normal;
+}
+
+/* A badge that carries user text (a category, a state with its explanation)
+   stays on one line and clips with an ellipsis; the title and the DOM keep the
+   whole text. The max-width is a length, not a percentage, so an auto-layout
+   table cell cannot grow to the full string; `position: relative` keeps the
+   visually hidden explanation inside the badge. */
+.badge.lc-badge-fit {
+  display: inline-block;
+  position: relative;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* Between a stacked list (under 40rem) and a roomy table (64rem and up) the
+   seven columns do not fit, and the amount must stay on screen: the three
+   user-text columns give up room (description 6rem, badge 7rem, cell padding
+   one step tighter) so the Valor column is visible without scrolling; only the
+   state and the row buttons, at the end, may scroll inside the wrapper. */
+@container lc-host (max-width: 64rem) {
+  table.data.lc-table th,
+  table.data.lc-table td {
+    padding-inline: var(--space-sm);
+  }
+
+  td.lc-description {
+    min-width: 6rem;
+    max-width: 16ch;
+  }
+
+  .badge.lc-badge-fit {
+    max-width: 7rem;
+  }
+}
+
+/* Just above the stacked layout (about 640 to 770px) one more step: the cells
+   keep the smallest padding and the row buttons are as wide as their label, so
+   the whole row, buttons included, still fits. */
+@container lc-host (min-width: 40.01rem) and (max-width: 48rem) {
+  table.data.lc-table th,
+  table.data.lc-table td {
+    padding-inline: var(--space-xs);
+  }
+
+  table.data.lc-table td[data-actions] .btn {
+    padding-inline: var(--space-sm);
+  }
 }
 
 .lc-select-all-text {
   display: none;
 }
 
-/* The sidebar takes ~260px between 901 and 1200px of viewport, and a reversed
-   row carries two buttons, so the table needs ~60rem to stay a table. */
-@container lc-host (max-width: 60rem) {
+/* Stacked rows only when the host is narrower than 640px (it is a size
+   container, so the sidebar's share between 901 and 1200px of viewport counts).
+   Wider than that the table stays a table and scrolls inside its `.table-wrap`
+   host; the page never scrolls sideways. */
+@container lc-host (max-width: 40rem) {
   table.data.lc-table,
   table.data.lc-table tbody {
     display: block;
@@ -280,12 +358,17 @@ td.lc-description {
     height: auto;
     min-width: 0;
     max-width: none;
-    padding: 2px 0;
+    padding: calc(var(--space-1) / 2) 0;
     border: 0;
     text-align: left;
     white-space: normal;
     overflow: visible;
     overflow-wrap: anywhere;
+  }
+
+  /* The column is a fixed track here, so the badge may use all of it. */
+  table.data.lc-table .badge.lc-badge-fit {
+    max-width: 100%;
   }
 
   table.data.lc-table tbody tr td.lc-description {

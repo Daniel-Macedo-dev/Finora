@@ -12,6 +12,7 @@ import { CardPageLoading } from './CreditCardLoading'
 import CreditCardForm from './CreditCardForm'
 import CreditPurchaseForm from './CreditPurchaseForm'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
+import { descTextClass } from './desc-text'
 import {
   useArchiveCreditCard,
   useCancelPurchase,
@@ -216,52 +217,59 @@ export default function CreditCardDetailPage() {
             description="A primeira compra cria a fatura do ciclo correspondente."
           />
         ) : (
-          <table className="data cc-table">
-            <caption className="visually-hidden">Faturas do cartão</caption>
-            <thead>
-              <tr>
-                <th scope="col">Mês</th>
-                <th scope="col">Fechamento</th>
-                <th scope="col">Vencimento</th>
-                <th scope="col">Status</th>
-                <th scope="col" className="num">
-                  Total
-                </th>
-                <th scope="col" className="num">
-                  Em aberto
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoiceList.map((invoice) => (
-                <tr key={invoice.id}>
-                  <td data-label="Mês">
-                    <Link
-                      to={`/credit-cards/${cardId}/invoices/${invoice.id}`}
-                      className="cc-month-link"
-                    >
-                      {formatMonth(invoice.referenceMonth)}
-                    </Link>
-                  </td>
-                  <td data-secondary data-label="Fechamento" data-show-label>
-                    {formatDate(invoice.closingDate)}
-                  </td>
-                  <td data-secondary data-label="Vencimento" data-show-label>
-                    {formatDate(invoice.dueDate)}
-                  </td>
-                  <td data-secondary data-label="Status">
-                    <InvoiceStatusBadge status={invoice.status} />
-                  </td>
-                  <td data-secondary className="cc-total-cell" data-label="Total" data-show-label>
-                    <Money value={invoice.invoiceTotal} currency={invoice.currency} />
-                  </td>
-                  <td className="num cc-open-cell" data-label="Em aberto" data-show-label>
-                    <Money value={invoice.outstandingAmount} currency={invoice.currency} />
-                  </td>
+          <div className="table-wrap">
+            <table className="data cc-table">
+              <caption className="visually-hidden">Faturas do cartão</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Mês</th>
+                  <th scope="col">Fechamento</th>
+                  <th scope="col">Vencimento</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="num">
+                    Total
+                  </th>
+                  <th scope="col" className="num">
+                    Em aberto
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {invoiceList.map((invoice) => (
+                  <tr key={invoice.id}>
+                    <td data-label="Mês">
+                      <Link
+                        to={`/credit-cards/${cardId}/invoices/${invoice.id}`}
+                        className="cc-month-link"
+                      >
+                        {formatMonth(invoice.referenceMonth)}
+                      </Link>
+                    </td>
+                    <td data-secondary data-label="Fechamento" data-show-label>
+                      {formatDate(invoice.closingDate)}
+                    </td>
+                    <td data-secondary data-label="Vencimento" data-show-label>
+                      {formatDate(invoice.dueDate)}
+                    </td>
+                    <td data-secondary data-label="Status">
+                      <InvoiceStatusBadge status={invoice.status} />
+                    </td>
+                    <td
+                      data-secondary
+                      className="cc-total-cell"
+                      data-label="Total"
+                      data-show-label
+                    >
+                      <Money value={invoice.invoiceTotal} currency={invoice.currency} />
+                    </td>
+                    <td className="num cc-open-cell" data-label="Em aberto" data-show-label>
+                      <Money value={invoice.outstandingAmount} currency={invoice.currency} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
@@ -288,75 +296,84 @@ export default function CreditCardDetailPage() {
           />
         ) : purchaseData ? (
           <>
-            <table className="data cc-table">
-              <caption className="visually-hidden">Compras do cartão</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Data</th>
-                  <th scope="col">Descrição</th>
-                  <th scope="col">Categoria</th>
-                  <th scope="col">Parcelas</th>
-                  <th scope="col" className="num">
-                    Total
-                  </th>
-                  <th scope="col">
-                    <span className="visually-hidden">Ações</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {purchaseData.content.map((purchase) => (
-                  <tr
-                    key={purchase.id}
-                    className={purchase.status === 'CANCELLED' ? 'cc-row-cancelled' : ''}
-                  >
-                    <td data-secondary data-label="Data">
-                      {formatDate(purchase.purchaseDate)}
-                    </td>
-                    <td data-label="Descrição">
-                      <div className="cc-desc">
-                        {purchase.description}
-                        {purchase.status === 'CANCELLED' && (
-                          <span className="badge badge-neutral">Cancelada</span>
-                        )}
-                      </div>
-                    </td>
-                    <td data-secondary data-label="Categoria">
-                      <span className="badge badge-neutral">{purchase.category.name}</span>
-                    </td>
-                    <td data-secondary data-label="Parcelas" data-show-label>
-                      {purchase.installmentCount}×
-                    </td>
-                    <td className="num" data-label="Total" data-show-label>
-                      {/* A purchase carries no currency of its own: it is the card's. */}
-                      <Money value={purchase.totalAmount} currency={data.currency} />
-                    </td>
-                    <td data-actions>
-                      {purchase.status === 'ACTIVE' && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon"
-                            onClick={() => openEditPurchase(purchase)}
-                            aria-label={`Editar ${purchase.description}`}
-                          >
-                            <Pencil size={16} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon"
-                            onClick={() => setCancelling(purchase)}
-                            aria-label={`Cancelar ${purchase.description}`}
-                          >
-                            <XCircle size={16} aria-hidden="true" />
-                          </button>
-                        </>
-                      )}
-                    </td>
+            <div className="table-wrap">
+              <table className="data cc-table">
+                <caption className="visually-hidden">Compras do cartão</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Data</th>
+                    <th scope="col">Descrição</th>
+                    <th scope="col">Categoria</th>
+                    <th scope="col">Parcelas</th>
+                    <th scope="col" className="num">
+                      Total
+                    </th>
+                    <th scope="col">
+                      <span className="visually-hidden">Ações</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {purchaseData.content.map((purchase) => (
+                    <tr
+                      key={purchase.id}
+                      className={purchase.status === 'CANCELLED' ? 'cc-row-cancelled' : ''}
+                    >
+                      <td data-secondary data-label="Data">
+                        {formatDate(purchase.purchaseDate)}
+                      </td>
+                      <td data-label="Descrição">
+                        <div className="cc-desc">
+                          <span className={descTextClass(purchase.description)}>
+                            {purchase.description}
+                          </span>
+                          {purchase.status === 'CANCELLED' && (
+                            <span className="badge badge-neutral">Cancelada</span>
+                          )}
+                        </div>
+                      </td>
+                      <td data-secondary data-label="Categoria">
+                        <span
+                          className="badge badge-neutral cc-badge-fit"
+                          title={purchase.category.name}
+                        >
+                          {purchase.category.name}
+                        </span>
+                      </td>
+                      <td data-secondary data-label="Parcelas" data-show-label>
+                        {purchase.installmentCount}×
+                      </td>
+                      <td className="num" data-label="Total" data-show-label>
+                        {/* A purchase carries no currency of its own: it is the card's. */}
+                        <Money value={purchase.totalAmount} currency={data.currency} />
+                      </td>
+                      <td data-actions>
+                        {purchase.status === 'ACTIVE' && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              onClick={() => openEditPurchase(purchase)}
+                              aria-label={`Editar ${purchase.description}`}
+                            >
+                              <Pencil size={16} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              onClick={() => setCancelling(purchase)}
+                              aria-label={`Cancelar ${purchase.description}`}
+                            >
+                              <XCircle size={16} aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             {purchaseData.totalPages > 1 && (
               <nav className="cc-pagination" aria-label="Paginação de compras">
                 <button

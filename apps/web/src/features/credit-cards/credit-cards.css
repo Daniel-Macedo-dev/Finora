@@ -269,6 +269,13 @@
   border-bottom: 0;
 }
 
+/* An empty state brings its own hairline underneath; where the section closes
+   with a hairline too, the two would stack, so the section's one is kept. */
+.cc-section:not(:last-of-type) > .state-empty {
+  border-bottom: 0;
+  padding-bottom: var(--space-3);
+}
+
 .cc-section > .cc-section-title {
   margin: 0;
   font-family: var(--font-serif);
@@ -327,7 +334,7 @@ table.data.cc-table td.cc-total-cell {
   white-space: nowrap;
 }
 
-@container cc-host (max-width: 48rem) {
+@container cc-host (max-width: 40rem) {
   table.data.cc-table tbody tr td.cc-total-cell {
     text-align: left;
     white-space: normal;
@@ -353,17 +360,66 @@ table.data.cc-table td.cc-total-cell {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-2);
+  /* In a table the description keeps a readable measure (the category badge
+     next to it would otherwise squeeze it to six lines); stacked rows reset it. */
+  min-width: 12rem;
+}
+
+/* A description wraps at spaces and never inside a word ("Notebo/ok"). Only a
+   string with no space at all (`.cc-desc-text-unbroken`) may break anywhere,
+   because it has nowhere else to go. */
+.cc-desc-text {
   min-width: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.cc-desc-text-unbroken {
   overflow-wrap: anywhere;
 }
 
+/* A badge that carries user text (a category, a status) stays on one line and
+   clips with an ellipsis; the title and the DOM keep the whole text. The
+   max-width is a length, not a percentage, so an auto-layout table cell cannot
+   grow to the full string; `position: relative` keeps the visually hidden
+   children of a badge inside it. */
+.badge.cc-badge-fit {
+  display: inline-block;
+  position: relative;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* Between a stacked list (under 40rem) and a roomy table (56rem and up) the
+   amount must stay on screen: the description gives back some measure, the
+   badge shrinks and the cells take one step less padding. Only the wrapper may
+   scroll, and what scrolls is never the amount. */
+@container cc-host (max-width: 56rem) {
+  .cc-desc {
+    min-width: 8rem;
+  }
+
+  .badge.cc-badge-fit {
+    max-width: 8rem;
+  }
+
+  table.data.cc-table th,
+  table.data.cc-table td {
+    padding-inline: var(--space-sm);
+  }
+}
+
 /* A cancelled or reversed row stays at full contrast: muted ink, struck
-   through, and its badge says so. */
+   through, and its badge says so. Only the description is struck, never the
+   badge that names the state. */
 .cc-row-cancelled td {
   color: var(--ink-muted);
 }
 
-.cc-row-cancelled .cc-desc {
+.cc-row-cancelled .cc-desc-text {
   text-decoration: line-through;
 }
 
@@ -383,13 +439,14 @@ table.data.cc-table td.cc-total-cell {
   color: var(--ink-secondary);
 }
 
-/* Stacked rows. The section is a size container, so a table turns into
-   two-column rows by the room it has (the sidebar eats ~260px between 901 and
-   1200px of viewport), not by the viewport. Same contract as the shared
-   `table.data.reflow` block in index.css: text on the left, the one value on
-   the right and never clipped, secondary text muted after the primary, row
-   buttons on their own line. */
-@container cc-host (max-width: 48rem) {
+/* Stacked rows, only when the section is narrower than 640px (it is a size
+   container, so the sidebar's share between 901 and 1200px of viewport counts).
+   Wider than that the table stays a table inside its `.table-wrap`, which is
+   the only thing that may scroll sideways; the page never does. Same contract
+   as the shared `table.data.reflow` block in index.css: text on the left, the
+   one value on the right and never clipped, secondary text muted after the
+   primary, row buttons on their own line. */
+@container cc-host (max-width: 40rem) {
   table.data.cc-table,
   table.data.cc-table tbody {
     display: block;
@@ -428,11 +485,25 @@ table.data.cc-table td.cc-total-cell {
     grid-column: 1;
     height: auto;
     min-width: 0;
-    padding: 2px 0;
+    padding: calc(var(--space-1) / 2) 0;
     border: 0;
     text-align: left;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  /* The column is a fixed track here, so a word that does not fit may break
+     (and only then); the badge may use the whole column. */
+  table.data.cc-table .cc-desc {
+    min-width: 0;
+  }
+
+  table.data.cc-table .cc-desc-text {
+    overflow-wrap: anywhere;
+  }
+
+  table.data.cc-table .badge.cc-badge-fit {
+    max-width: 100%;
   }
 
   table.data.cc-table tbody tr td[data-secondary] {
