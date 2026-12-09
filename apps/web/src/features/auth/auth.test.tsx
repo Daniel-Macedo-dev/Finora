@@ -1,10 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import LoginPage from './LoginPage'
+import RegisterPage from './RegisterPage'
 import RequireAuth from './RequireAuth'
+
+/** The field is flagged invalid and describedby points at its own message. */
+function expectErrorUnderField(field: HTMLElement, message: string) {
+  expect(field).toHaveAttribute('aria-invalid', 'true')
+  const ids = (field.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+  const texts = ids.map((id) => document.getElementById(id)?.textContent)
+  expect(texts).toContain(message)
+}
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -55,13 +64,29 @@ afterEach(() => {
 })
 
 describe('LoginPage', () => {
-  it('valida campos vazios sem chamar a API', async () => {
+  it('marca os campos vazios, cada um com a sua mensagem, sem chamar a API', async () => {
     const user = userEvent.setup()
     mockApi({ '/auth/me': () => jsonResponse(401, {}) })
     renderWithProviders(<LoginPage />)
 
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Informe e-mail e senha.')
+
+    const email = screen.getByLabelText('E-mail')
+    const senha = screen.getByLabelText('Senha')
+    expectErrorUnderField(email, 'Informe seu e-mail.')
+    expectErrorUnderField(senha, 'Informe sua senha.')
+  })
+
+  it('marca só o campo que falta', async () => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderWithProviders(<LoginPage />)
+
+    await user.type(screen.getByLabelText('E-mail'), 'user@test.dev')
+    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+
+    expect(screen.getByLabelText('E-mail')).not.toHaveAttribute('aria-invalid')
+    expectErrorUnderField(screen.getByLabelText('Senha'), 'Informe sua senha.')
   })
 
   it('mostra erro genérico para credenciais inválidas', async () => {
@@ -102,10 +127,80 @@ describe('LoginPage', () => {
 
     const senha = screen.getByLabelText('Senha')
     expect(senha).toHaveAttribute('type', 'password')
-    await user.click(screen.getByRole('button', { name: 'Mostrar senha' }))
+    const mostrar = screen.getByRole('button', { name: 'Mostrar senha' })
+    expect(mostrar).toHaveAttribute('aria-pressed', 'false')
+    await user.click(mostrar)
     expect(senha).toHaveAttribute('type', 'text')
-    await user.click(screen.getByRole('button', { name: 'Ocultar senha' }))
+    const ocultar = screen.getByRole('button', { name: 'Ocultar senha' })
+    expect(ocultar).toHaveAttribute('aria-pressed', 'true')
+    await user.click(ocultar)
     expect(senha).toHaveAttribute('type', 'password')
+    expect(screen.getByRole('button', { name: 'Mostrar senha' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+})
+
+describe('RegisterPage', () => {
+  it('oferece o botão de mostrar senha nos dois campos de senha, cada um independente', async () => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderWithProviders(<RegisterPage />)
+
+    const senha = screen.getByLabelText('Senha')
+    const confirmar = screen.getByLabelText('Confirmar senha')
+    const toggles = screen.getAllByRole('button', { name: 'Mostrar senha' })
+    expect(toggles).toHaveLength(2)
+
+    await user.click(toggles[1])
+    expect(confirmar).toHaveAttribute('type', 'text')
+    expect(senha).toHaveAttribute('type', 'password')
+    expect(screen.getByRole('button', { name: 'Ocultar senha' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('mostra cada erro sob o campo que o causou, sem chamar a API', async () => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderWithProviders(<RegisterPage />)
+
+    await user.type(screen.getByLabelText('Senha'), 'curta')
+    await user.type(screen.getByLabelText('Confirmar senha'), 'outra')
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+
+    expectErrorUnderField(screen.getByLabelText('Nome'), 'Informe seu nome.')
+    expectErrorUnderField(screen.getByLabelText('E-mail'), 'Informe um e-mail válido.')
+    expectErrorUnderField(
+      screen.getByLabelText('Senha'),
+      'A senha deve ter entre 8 e 72 caracteres.',
+    )
+    expectErrorUnderField(screen.getByLabelText('Confirmar senha'), 'As senhas não coincidem.')
+  })
+
+  it('e-mail repetido: o erro fica sob o e-mail e "entrar" é um link para /login', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/register': () =>
+        jsonResponse(409, { code: 'EMAIL_ALREADY_REGISTERED', detail: 'E-mail já cadastrado.' }),
+    })
+    renderWithProviders(<RegisterPage />)
+
+    await user.type(screen.getByLabelText('Nome'), 'Ana Exemplo')
+    await user.type(screen.getByLabelText('E-mail'), 'ana@example.com')
+    await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
+    await user.type(screen.getByLabelText('Confirmar senha'), 'senha-longa-1')
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Este e-mail já possui uma conta. Tente entrar.')
+    expect(within(alert).getByRole('link', { name: 'entrar' })).toHaveAttribute('href', '/login')
+    const email = screen.getByLabelText('E-mail')
+    expect(email).toHaveAttribute('aria-invalid', 'true')
+    expect(email.getAttribute('aria-describedby')).toContain(alert.id)
   })
 })
 

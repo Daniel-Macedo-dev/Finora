@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { AlertCircle, Eye, EyeOff, Info } from 'lucide-react'
+import { AlertCircle, Info } from 'lucide-react'
+import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
 import AuthShell from './AuthShell'
+import PasswordInput from './PasswordInput'
 import { useCurrentUser, useLogin } from './api'
 
 interface LocationState {
@@ -11,11 +13,15 @@ interface LocationState {
   sessionExpired?: boolean
 }
 
+interface FieldErrors {
+  email?: string
+  password?: string
+}
+
 export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [errors, setErrors] = useState<FieldErrors>({})
 
   const location = useLocation()
   const state = (location.state ?? {}) as LocationState
@@ -33,11 +39,17 @@ export default function LoginPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!email.trim() || !password) {
-      setFormError('Informe e-mail e senha.')
+    const next: FieldErrors = {}
+    if (!email.trim()) {
+      next.email = 'Informe seu e-mail.'
+    }
+    if (!password) {
+      next.password = 'Informe sua senha.'
+    }
+    setErrors(next)
+    if (next.email || next.password) {
       return
     }
-    setFormError(null)
     login.mutate({ email: email.trim(), password })
   }
 
@@ -58,44 +70,33 @@ export default function LoginPage() {
         )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          <div className="field">
-            <label htmlFor="login-email">E-mail</label>
+          <FormField label="E-mail" error={errors.email}>
             <input
-              id="login-email"
               className="input"
               type="email"
               autoComplete="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value)
+                setErrors((current) => ({ ...current, email: undefined }))
+              }}
             />
-          </div>
-          <div className="field">
-            <label htmlFor="login-password">Senha</label>
-            <div className="password-field">
-              <input
-                id="login-password"
-                className="input"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon password-toggle"
-                onClick={() => setShowPassword((value) => !value)}
-                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                aria-pressed={showPassword}
-              >
-                {showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
-              </button>
-            </div>
-          </div>
+          </FormField>
+          <FormField label="Senha" error={errors.password}>
+            <PasswordInput
+              autoComplete="current-password"
+              value={password}
+              onChange={(value) => {
+                setPassword(value)
+                setErrors((current) => ({ ...current, password: undefined }))
+              }}
+            />
+          </FormField>
 
-          {(formError || serverError) && (
+          {serverError && (
             <div className="auth-error" role="alert">
               <AlertCircle size={18} aria-hidden="true" />
-              <span>{formError ?? serverError}</span>
+              <span>{serverError}</span>
             </div>
           )}
 
