@@ -3,10 +3,10 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { parseMoneyInput } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
+import { currencyFractionDigits, formatMoney, parseMoneyInput } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useAccounts } from '../shared/api'
+import { refusedAmountMessage } from './money-input'
 import type { InvoiceSummary, PaymentRequest } from './types'
 
 interface InvoicePaymentFormProps {
@@ -50,14 +50,29 @@ export default function InvoicePaymentForm({
   const candidate = openAccounts.find((account) => String(account.id) === candidateId)
   const accountId = candidate && candidate.currency === invoice.currency ? candidateId : ''
 
+  const noCents = currencyFractionDigits(invoice.currency) === 0
+
+  // An amount error belongs to the mode it was raised in.
+  function changeMode(next: 'full' | 'partial') {
+    setMode(next)
+    setErrors((state) => ({ ...state, amount: undefined }))
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const value = mode === 'full' ? invoice.outstandingAmount : parseMoneyInput(amount)
+    const value =
+      mode === 'full' ? invoice.outstandingAmount : parseMoneyInput(amount, invoice.currency)
     const nextErrors: FieldErrors = {}
     if (!accountId) {
       nextErrors.accountId = 'Selecione a conta que pagará a fatura.'
     }
-    if (value === null || value <= 0) {
+    if (value === null) {
+      nextErrors.amount = refusedAmountMessage(
+        amount,
+        invoice.currency,
+        'Informe um valor maior que zero.',
+      )
+    } else if (value <= 0) {
       nextErrors.amount = 'Informe um valor maior que zero.'
     } else if (value > invoice.outstandingAmount) {
       nextErrors.amount = `O pagamento não pode exceder o valor em aberto (${formatMoney(invoice.outstandingAmount, invoice.currency)}).`
@@ -132,7 +147,7 @@ export default function InvoicePaymentForm({
               type="button"
               aria-pressed={mode === 'full'}
               className={`btn ${mode === 'full' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setMode('full')}
+              onClick={() => changeMode('full')}
             >
               Total em aberto ({formatMoney(invoice.outstandingAmount, invoice.currency)})
             </button>
@@ -140,7 +155,7 @@ export default function InvoicePaymentForm({
               type="button"
               aria-pressed={mode === 'partial'}
               className={`btn ${mode === 'partial' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setMode('partial')}
+              onClick={() => changeMode('partial')}
             >
               Valor parcial
             </button>
@@ -148,11 +163,11 @@ export default function InvoicePaymentForm({
         </div>
 
         {mode === 'partial' && (
-          <FormField label="Valor parcial (R$)" error={errors.amount}>
+          <FormField label={`Valor parcial (${invoice.currency})`} error={errors.amount}>
             <input
               className="input"
-              inputMode="decimal"
-              placeholder="0,00"
+              inputMode={noCents ? 'numeric' : 'decimal'}
+              placeholder={noCents ? '0' : '0,00'}
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
             />

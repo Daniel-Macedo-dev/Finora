@@ -182,4 +182,67 @@ A preencher em FX-S4 (`docs/exchange-rate-conversion.md`).
 
 ## Tela "Câmbio"
 
-A preencher em FX-S3.
+Rota `/exchange-rates`, item "Câmbio" na navegação lateral. É só online: a rota
+não entra em `offlineRouteSupported`, como as demais de câmbio (decisão D-12). O
+código vive em `apps/web/src/features/exchange-rates/`.
+
+O que a tela faz:
+
+- **Lista** as cotações do usuário, da data mais recente para a mais antiga, 20
+  por página (`Anterior`/`Próxima`, "Página X de Y"). Cada linha mostra o par
+  ("USD → BRL"), a data, a origem (Manual ou Importada (CSV)) e a taxa como
+  "1 USD = 5,4321 BRL". Os filtros (moeda de origem, moeda de destino, data
+  inicial e final) vão como parâmetros para o servidor e voltam à primeira página.
+  Em telas estreitas a tabela usa `table.data.reflow`, sem rolagem lateral.
+- **Registra** uma cotação (origem, destino, data, taxa). A data aceita no máximo
+  o dia de hoje do usuário (`max` do campo); quem decide o que é "hoje" para a
+  regra é a API.
+- **Edita só a taxa**: o par e a data aparecem como leitura. A requisição leva a
+  `version` que o diálogo viu.
+- **Exclui** depois de uma confirmação que nomeia a cotação. Valores já gravados
+  em contas e lançamentos não mudam. Se o servidor recusa, o motivo fica dentro do
+  diálogo.
+- **Importa CSV** (formato interno, sem seletor de formato) em três passos:
+  escolher o arquivo (`.csv`, até 2 MB, conferido antes de ir ao servidor), ler
+  (`POST /exchange-rates/import/preview`, não grava) e gravar
+  (`POST /exchange-rates/import?onDuplicate=SKIP|OVERWRITE`, que lê o mesmo arquivo
+  de novo). A pré-visualização conta linhas lidas, válidas, inválidas e
+  duplicadas e lista cada grupo (até 100 linhas por tabela, com aviso do total).
+  Duplicata dentro do arquivo vale a primeira ocorrência; duplicata contra o razão
+  mostra a taxa guardada ao lado da do arquivo, e só nesse caso aparece a escolha
+  "Manter a taxa guardada" (padrão) ou "Substituir pela taxa do arquivo". O
+  resultado mostra as contagens que o servidor devolveu.
+
+A taxa nunca vira número no navegador: é texto do teclado ao pedido (`rate.ts`).
+Vírgula ou ponto aceitos na digitação ("5,4321" vira "5.4321"), pontos antes da
+vírgula são milhar. Mais de 10 casas segue como foi digitado, e a API responde
+`EXCHANGE_RATE_INVALID`. Na exibição, zeros à direita do armazenamento de 10 casas
+somem, mas ficam pelo menos 2 casas ("5,00").
+
+Estados: carregando (esqueleto), vazio de primeiro uso (convite com "Nova
+cotação" e "Importar CSV"), vazio por filtro (com "Limpar filtros"), erro com
+"Tentar novamente", e a lista. Depois de excluir, o foco vai ao título da lista;
+se a página fica vazia, a tela volta uma página.
+
+Erros do servidor viram frases em pt-BR (`messages.ts`), mostradas junto do campo
+só depois que o usuário confirma um valor, e somem quando ele edita o campo:
+
+| Código | Onde aparece |
+|---|---|
+| `EXCHANGE_RATE_SAME_CURRENCY` | campo "Moeda de destino" |
+| `EXCHANGE_RATE_INVALID` | campo "Taxa" |
+| `EXCHANGE_RATE_FUTURE_DATE` | campo "Data da cotação" |
+| `EXCHANGE_RATE_DUPLICATE` | campo "Data da cotação" (diz para editar a existente) |
+| `CURRENCY_UNSUPPORTED` | alerta do formulário |
+| `EXCHANGE_RATE_VERSION_CONFLICT` e 404 na edição | alerta do formulário: "desatualizada" ou "não existe mais", com o botão "Recarregar cotações" |
+| `EXCHANGE_RATE_IMPORT_INVALID`, `EXCHANGE_RATE_FILE_TOO_LARGE`, 413 | campo "Arquivo CSV" |
+
+Uma mutação bem-sucedida invalida `exchange-rates` e também `dashboard`,
+`accounts`, `budgets` e `insights`, que mostram totais convertidos.
+
+Provas: `exchange-rates.test.tsx` (lista, filtros, paginação, criar, editar,
+excluir e o mapa de erros), `exchange-rates-import.test.tsx` (arquivo,
+pré-visualização, `onDuplicate`, contagens), `rate.test.ts` e `messages.test.ts`,
+sobre uma API simulada que guarda estado (`fakeApi.tsx`). E2E em
+`apps/web/e2e/exchange-rates.spec.ts` (fluxos reais; o bloco `visual`, só com
+`VISUAL_QA=1`, grava capturas em `qa-screenshots/exchange-rates/`).

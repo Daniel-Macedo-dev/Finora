@@ -621,8 +621,8 @@ describe('CreditPurchaseForm', () => {
     )
   }
 
-  async function typeAmount(amount: string, installments: string) {
-    await userEvent.type(screen.getByLabelText('Valor total (R$)'), amount)
+  async function typeAmount(currency: CurrencyCode, amount: string, installments: string) {
+    await userEvent.type(screen.getByLabelText(`Valor total (${currency})`), amount)
     const count = screen.getByLabelText('Parcelas')
     await userEvent.clear(count)
     await userEvent.type(count, installments)
@@ -630,18 +630,18 @@ describe('CreditPurchaseForm', () => {
 
   it('warns about a dollar limit in dollars and previews the split in dollars', async () => {
     const { container } = renderForm(cardOf('USD'))
-    await typeAmount('5000,00', '2')
+    await typeAmount('USD', '5000,00', '2')
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toMatch(/limite disponível de US\$\s3\.749,50\./)
     expect(screen.getByText(usd('2\\.500,00'))).toBeInTheDocument()
-    // The "(R$)" input label stays (FIN3-D4); only a reais *amount* is wrong.
+    // The input label names the card's currency; a reais *amount* would be wrong.
     expect(container.textContent).not.toMatch(/R\$\s\d/)
   })
 
   it('warns about a yen limit in yen, with no centavos', async () => {
     const { container } = renderForm(cardOf('JPY'))
-    await typeAmount('400000', '2')
+    await typeAmount('JPY', '400000', '2')
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toMatch(/limite disponível de JP¥\s375\.000\./)
@@ -673,7 +673,7 @@ describe('InvoicePaymentForm over-payment', () => {
     // Both accounts have loaded once the select holds more than the empty choice.
     await within(select).findAllByRole('option', { name: /saldo/ })
     await userEvent.click(screen.getByRole('button', { name: 'Valor parcial' }))
-    await userEvent.type(screen.getByLabelText('Valor parcial (R$)'), amount)
+    await userEvent.type(screen.getByLabelText(`Valor parcial (${invoice.currency})`), amount)
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar pagamento' }))
     return container
   }

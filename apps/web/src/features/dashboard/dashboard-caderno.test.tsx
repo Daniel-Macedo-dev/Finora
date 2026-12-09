@@ -71,6 +71,7 @@ function dashboard(overrides: Partial<DashboardData> = {}): DashboardData {
       warningCount: 0,
       exceededCount: 0,
       incompleteCount: 0,
+      staleCount: 0,
     },
     topCategories: [],
     trend: [],
@@ -197,6 +198,7 @@ describe('barras de progresso', () => {
     warningCount: 0,
     exceededCount: 1,
     incompleteCount: 0,
+    staleCount: 0,
   }
 
   it('orçamento estourado: barra vermelha e o texto "Limite excedido", sem valor calculado', async () => {

@@ -25,7 +25,7 @@ test.describe('Cenário — Cartões no celular (390px)', () => {
 
     await page.getByRole('button', { name: 'Adicionar cartão' }).first().click()
     await page.getByLabel('Nome do cartão').fill('Cartão Mobile')
-    await page.getByLabel('Limite (R$)').fill('800,00')
+    await page.getByLabel('Limite (BRL)').fill('800,00')
     await page.getByLabel('Dia de fechamento').fill('10')
     await page.getByLabel('Dia de vencimento').fill('17')
     await page.getByRole('button', { name: 'Adicionar cartão' }).last().click()
@@ -35,7 +35,7 @@ test.describe('Cenário — Cartões no celular (390px)', () => {
     await page.getByLabel('Descrição').fill('Fone bluetooth')
     await page.getByLabel('Categoria').selectOption({ label: 'Compras' })
     await page.getByLabel('Data da compra').fill('2031-03-05')
-    await page.getByLabel('Valor total (R$)').fill('240,00')
+    await page.getByLabel('Valor total (BRL)').fill('240,00')
     await page.getByLabel('Parcelas').fill('2')
     await page.getByRole('button', { name: 'Registrar compra' }).click()
     await expect(page.getByRole('dialog')).toBeHidden()
