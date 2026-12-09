@@ -5,8 +5,7 @@ import { ArrowLeft, Plus, Pencil, ShoppingCart, Tag, Trash2 } from 'lucide-react
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
-import ConfirmDialog from '../../components/ConfirmDialog'
-import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
 import WishlistItemForm from './WishlistItemForm'
@@ -165,6 +164,26 @@ export default function WishlistItemPage() {
     )
   }
 
+  function openDeleteItem() {
+    deleteItem.reset()
+    setDeleteOpen(true)
+  }
+
+  function closeDeleteItem() {
+    deleteItem.reset()
+    setDeleteOpen(false)
+  }
+
+  function openDeleteOption(option: PurchaseOption) {
+    deleteOption.reset()
+    setDeletingOption(option)
+  }
+
+  function closeDeleteOption() {
+    deleteOption.reset()
+    setDeletingOption(null)
+  }
+
   function handleOptionSubmit(request: PurchaseOptionRequest) {
     const onSuccess = () => {
       setOptionFormOpen(false)
@@ -210,7 +229,7 @@ export default function WishlistItemPage() {
             <button
               type="button"
               className="btn btn-danger"
-              onClick={() => setDeleteOpen(true)}
+              onClick={openDeleteItem}
             >
               <Trash2 size={15} aria-hidden="true" />
               Excluir
@@ -365,7 +384,7 @@ export default function WishlistItemPage() {
                   <button
                     type="button"
                     className="btn btn-ghost btn-icon"
-                    onClick={() => setDeletingOption(option)}
+                    onClick={() => openDeleteOption(option)}
                     aria-label={`Excluir opção de ${option.merchant}`}
                   >
                     <Trash2 size={16} aria-hidden="true" />
@@ -446,21 +465,42 @@ export default function WishlistItemPage() {
         />
       </Dialog>
 
-      <ConfirmDialog
-        open={deleteOpen}
-        title="Excluir item"
-        message={`Excluir "${data.name}", todas as opções e todas as observações do histórico de preços?`}
-        confirmLabel="Excluir"
-        danger
-        busy={deleteItem.isPending}
-        onConfirm={() =>
-          deleteItem.mutate(
-            { id: itemId, name: data.name, version: data.version },
-            { onSuccess: () => navigate('/wishlist') },
-          )
-        }
-        onCancel={() => setDeleteOpen(false)}
-      />
+      {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
+          background of a modal dialog is inert, so the reason has to live here.
+          The dialog stays open on a refusal and the item stays on screen. */}
+      <Dialog open={deleteOpen} title="Excluir item" onClose={closeDeleteItem}>
+        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+          {`Excluir "${data.name}", todas as opções e todas as observações do histórico de preços?`}
+        </p>
+        {deleteItem.isError && (
+          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+            {errorMessage(deleteItem.error)}
+          </div>
+        )}
+        <div className="form-footer">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={closeDeleteItem}
+            disabled={deleteItem.isPending}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() =>
+              deleteItem.mutate(
+                { id: itemId, name: data.name, version: data.version },
+                { onSuccess: () => navigate('/wishlist') },
+              )
+            }
+            disabled={deleteItem.isPending}
+          >
+            {deleteItem.isPending ? 'Aguarde…' : 'Excluir'}
+          </button>
+        </div>
+      </Dialog>
 
       <Dialog
         open={executingOption !== null}
@@ -485,21 +525,39 @@ export default function WishlistItemPage() {
         )}
       </Dialog>
 
-      <ConfirmDialog
-        open={deletingOption !== null}
-        title="Excluir opção"
-        message={`Excluir a opção de ${deletingOption?.merchant}?`}
-        confirmLabel="Excluir"
-        danger
-        busy={deleteOption.isPending}
-        onConfirm={() =>
-          deletingOption &&
-          deleteOption.mutate(deletingOption, {
-            onSuccess: () => setDeletingOption(null),
-          })
-        }
-        onCancel={() => setDeletingOption(null)}
-      />
+      <Dialog open={deletingOption !== null} title="Excluir opção" onClose={closeDeleteOption}>
+        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+          {`Excluir a opção de ${deletingOption?.merchant}?`}
+        </p>
+        {deleteOption.isError && (
+          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+            {errorMessage(deleteOption.error)}
+          </div>
+        )}
+        <div className="form-footer">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={closeDeleteOption}
+            disabled={deleteOption.isPending}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() =>
+              deletingOption &&
+              deleteOption.mutate(deletingOption, {
+                onSuccess: () => setDeletingOption(null),
+              })
+            }
+            disabled={deleteOption.isPending}
+          >
+            {deleteOption.isPending ? 'Aguarde…' : 'Excluir'}
+          </button>
+        </div>
+      </Dialog>
 
       <CaptureOptionPriceDialog
         key={capturingOption?.id ?? 'closed'}
