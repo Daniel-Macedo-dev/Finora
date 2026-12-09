@@ -104,7 +104,7 @@ test.describe('Cenário — Análise de compra convertida', () => {
     // The two currencies side by side, each labelled as what it is.
     await expect(section.getByText('US$ 1.000,00').first()).toBeVisible()
     await expect(section.getByText('R$ 5.432,10 na moeda base')).toBeVisible()
-    await expect(section.getByText('R$ 14.567,90')).toBeVisible()
+    await expect(section.getByText('R$ 14.567,90', { exact: true })).toBeVisible()
     await expect(section.getByText(/Valores das opções em/)).toContainText('USD — Dólar americano')
     await expect(section.getByText(/Valores das opções em/)).toContainText('BRL — Real brasileiro')
     // The explanation and the applied rates both name the quotation.
@@ -216,4 +216,60 @@ test.describe('Cenário — Análise de compra convertida', () => {
     await expect(page.getByRole('region', { name: 'Análise indisponível' })).toBeVisible()
     await expectNoVerdict(page)
   })
+})
+
+/**
+ * Visual QA: capture only. Run explicitly with
+ *   VISUAL_QA=1 npx playwright test e2e/purchase-analysis-converted.spec.ts -g "visual"
+ *
+ * 3 states (fresh, 12-day and 40-day quotation) x 2 viewports x 2 themes.
+ * Horizontal overflow is asserted before every shutter.
+ */
+test.describe('visual', () => {
+  test.skip(!process.env.VISUAL_QA, 'Somente com VISUAL_QA=1')
+
+  const OUT = process.env.VISUAL_QA_OUT ?? '../../qa-screenshots/purchase-analysis-converted'
+  const VIEWPORTS = [
+    { name: '390x844', width: 390, height: 844 },
+    { name: '1440x900', width: 1440, height: 900 },
+  ]
+  const STATES = [
+    { name: 'fresh', daysAgo: 0 },
+    { name: 'stale-12d', daysAgo: 12 },
+    { name: 'withheld-40d', daysAgo: 40 },
+  ]
+
+  for (const theme of ['light', 'dark'] as const) {
+    for (const state of STATES) {
+      test(`captures ${state.name} ${theme}`, async ({ browser }) => {
+        const context = await browser.newContext({
+          locale: 'pt-BR',
+          colorScheme: theme,
+          reducedMotion: 'reduce',
+          viewport: { width: 1440, height: 900 },
+        })
+        await context.addInitScript((value) => {
+          localStorage.setItem('finora.theme', value as string)
+        }, theme)
+        const page = await context.newPage()
+        await registerViaUi(page)
+        await account(page, 'Conta', 20000)
+        await rate(page, 'USD', 'BRL', isoDaysAgo(state.daysAgo), 5.4321)
+        const item = await usdItemWithCashOption(page, 'Câmera importada', 1000)
+        for (const viewport of VIEWPORTS) {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height })
+          await openAnalysis(page, item.id)
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          )
+          expect(overflow, 'no horizontal scroll').toBeLessThanOrEqual(0)
+          await page.screenshot({
+            path: `${OUT}/${state.name}-${theme}-${viewport.name}.png`,
+            fullPage: true,
+          })
+        }
+        await context.close()
+      })
+    }
+  }
 })
