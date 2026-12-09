@@ -109,25 +109,14 @@ export default function TransactionForm({
     <form onSubmit={handleSubmit} noValidate>
       <div className="form-grid">
         <div className="field">
-          <span
-            style={{
-              fontSize: 'var(--text-sm)',
-              fontWeight: 550,
-              color: 'var(--ink-secondary)',
-            }}
-            id="tx-type-label"
-          >
+          <span className="tx-type-label" id="tx-type-label">
             Tipo
           </span>
-          <div
-            role="group"
-            aria-labelledby="tx-type-label"
-            style={{ display: 'flex', gap: 'var(--space-2)' }}
-          >
+          <div role="group" aria-labelledby="tx-type-label" className="tx-segment">
             <button
               type="button"
               aria-pressed={type === 'EXPENSE'}
-              className={`btn ${type === 'EXPENSE' ? 'btn-danger' : 'btn-secondary'}`}
+              className="btn btn-secondary"
               onClick={() => handleTypeChange('EXPENSE')}
             >
               Despesa
@@ -135,7 +124,7 @@ export default function TransactionForm({
             <button
               type="button"
               aria-pressed={type === 'INCOME'}
-              className={`btn ${type === 'INCOME' ? 'btn-primary' : 'btn-secondary'}`}
+              className="btn btn-secondary"
               onClick={() => handleTypeChange('INCOME')}
             >
               Receita

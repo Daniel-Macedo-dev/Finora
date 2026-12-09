@@ -1,63 +1,266 @@
-.tx-filters {
+/* Transactions: a ruled ledger on the shared table contract (index.css, "Table
+   contract"). Tokens only: no raw colours, radii or sizes in this sheet. */
+
+/* ---------- toolbar ---------- */
+
+/* Phone: the month is the first decision, so it spans the row; the two selects
+   share the next one; the search takes a row of its own. */
+.tx-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  align-items: center;
+  margin-bottom: var(--space-lg);
+}
+
+.tx-toolbar .month-picker {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+}
+
+.tx-toolbar .month-picker-label {
+  flex: 1;
+}
+
+.tx-toolbar .tx-search {
+  grid-column: 1 / -1;
+}
+
+.tx-count {
+  grid-column: 1 / -1;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+@media (min-width: 640px) {
+  .tx-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .tx-toolbar .month-picker {
+    display: inline-flex;
+  }
+
+  .tx-toolbar .tx-filter {
+    width: auto;
+    min-width: 11rem;
+  }
+
+  .tx-toolbar .tx-search {
+    flex: 1 1 14rem;
+    max-width: 22rem;
+  }
+
+  .tx-count {
+    margin-left: auto;
+  }
+}
+
+/* ---------- ledger ---------- */
+
+/* One white sheet on the page, closed by a hairline. */
+.tx-ledger {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.tx-table td.tx-date,
+.tx-table td.tx-category,
+.tx-table td.tx-payment {
+  color: var(--ink-secondary);
+}
+
+.tx-table td.tx-date {
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* The description is the line the eye reads first. It wraps and, past two
+   lines, is cut with the full text in the title: the cell never forces a
+   fixed character width. */
+.tx-description-line {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
   align-items: center;
+  gap: var(--space-xs) var(--space-sm);
 }
 
-.tx-filter {
-  width: auto;
-  min-width: 160px;
-}
-
-.tx-search {
-  flex: 1;
-  min-width: 200px;
-  max-width: 320px;
-}
-
-.tx-description {
-  max-width: 28ch;
+.tx-description-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  max-width: 52ch;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-primary);
+  font-weight: 500;
 }
 
-.tx-pagination {
+.tx-table td[data-numeric] .money {
+  font-weight: 600;
+}
+
+.tx-actions {
   display: flex;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+}
+
+/* The badge is the look; the link around it is the 44px target. */
+.tx-payment-link {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
-
-@media (max-width: 640px) {
-  .tx-col-optional {
-    display: none;
-  }
-
-  .tx-description {
-    max-width: 16ch;
-  }
-}
-
-.tx-credit-hint {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-secondary);
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
-}
-
-.tx-credit-hint a {
-  color: var(--accent);
-  font-weight: 550;
+  min-height: var(--target-min);
+  text-decoration: none;
 }
 
 /* A row whose values differ from the server's last snapshot. The badge next to
    the description carries the meaning; this only reinforces it. */
 .tx-pending {
-  background: var(--surface-subtle, transparent);
+  background: var(--bg-subtle);
+}
+
+/* ---------- phone: one entry per row, nothing hidden ----------
+   Line 1 description and amount, line 2 date, category and payment, line 3 the
+   row buttons. The base grid is the shared reflow one; this only splits its
+   single text column in three so the second line stays one line. */
+@media (max-width: 639.98px) {
+  /* The header is hidden here, so the wrapper stops being a scroll box. */
+  .table-wrap.sticky.tx-ledger {
+    max-height: none;
+    overflow: hidden;
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    column-gap: var(--space-sm);
+    /* The shared row rule sets height: 48px; a grid row that holds three lines
+       has to size to its content (min-height still applies). */
+    height: auto;
+    padding: var(--space-md);
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-description {
+    grid-column: 1 / 4;
+    grid-row: 1;
+    font-size: var(--fs-body-md);
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr td[data-numeric] {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-date {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-category {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  /* No payment method: nothing to say, so no dangling dash. */
+  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment[data-empty] {
+    display: none;
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr td[data-actions] {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .tx-description-text {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    max-width: none;
+  }
+
+  /* Separator between the three facts of line 2. The empty alternative text
+     keeps a screen reader from reading it out. */
+  .tx-table td.tx-category::before,
+  .tx-table td.tx-payment::before {
+    content: '·' / '';
+    margin-inline-end: var(--space-sm);
+  }
+}
+
+/* ---------- pagination ---------- */
+
+.tx-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-top: var(--space-lg);
+}
+
+.tx-pagination-info {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: center;
+}
+
+/* ---------- dialogs ---------- */
+
+.tx-delete-message {
+  color: var(--ink-secondary);
+  margin-bottom: var(--space-md);
+  overflow-wrap: anywhere;
+}
+
+.tx-delete-error {
+  margin-bottom: var(--space-md);
+}
+
+/* Expense / income: a two-way switch that reads as a choice, not as one
+   button warning in red and another inviting in green. */
+.tx-type-label {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  line-height: var(--lh-label);
+}
+
+.tx-segment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.tx-segment .btn[aria-pressed='true'],
+.tx-segment .btn[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand);
+  color: var(--brand-ink);
+}
+
+.tx-credit-hint {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  /* Concentric with the sheet it sits in: outer radius minus the padding. */
+  border-radius: calc(var(--radius-lg) - var(--space-md));
+  padding: var(--space-md);
+}
+
+.tx-credit-hint a {
+  color: var(--brand-ink);
+  font-weight: 600;
 }
