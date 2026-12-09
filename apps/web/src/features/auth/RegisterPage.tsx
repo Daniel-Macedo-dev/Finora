@@ -106,7 +106,7 @@ export default function RegisterPage() {
 
           {serverError && (
             <div className="auth-error" role="alert">
-              <AlertCircle size={16} aria-hidden="true" />
+              <AlertCircle size={18} aria-hidden="true" />
               <span>{serverError}</span>
             </div>
           )}

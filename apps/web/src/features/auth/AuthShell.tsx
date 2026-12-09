@@ -7,23 +7,34 @@ interface AuthShellProps {
   children: ReactNode
 }
 
-/** Shared chrome for the public auth pages: centered card, brand mark, heading. */
+/**
+ * Shared chrome for the public auth pages, direction "Caderno": an editorial
+ * brand panel on one side and the form column on the other. Below 900px the
+ * panel stacks above the form. The page owns the single h1 (the form title).
+ */
 export default function AuthShell({ title, subtitle, children }: AuthShellProps) {
   return (
-    <main className="auth-page">
-      <div className="auth-card">
-        <div className="auth-brand">
-          <span className="brand-mark" aria-hidden="true">
-            F
-          </span>
-          <span className="brand-name">Finora</span>
+    <div className="auth-page">
+      <aside className="auth-panel">
+        <p className="auth-wordmark">Finora</p>
+        <div className="auth-statement enter">
+          <p className="auth-statement-text">Seu dinheiro, em ordem.</p>
+          <p className="auth-support">Contas, cartões e metas em um só lugar.</p>
         </div>
-        <div>
-          <h1 className="auth-title">{title}</h1>
-          <p className="auth-subtitle">{subtitle}</p>
+        <ul className="auth-proof">
+          <li>Cada valor com a sua moeda</li>
+          <li>Seus dados só aparecem para você</li>
+        </ul>
+      </aside>
+      <main className="auth-main">
+        <div className="auth-column">
+          <header className="auth-head">
+            <h1 className="auth-title">{title}</h1>
+            <p className="auth-subtitle">{subtitle}</p>
+          </header>
+          {children}
         </div>
-        {children}
-      </div>
-    </main>
+      </main>
+    </div>
   )
 }
