@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import FormActions from '../../components/FormActions'
@@ -16,6 +16,7 @@ import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import { useAccounts } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type PaymentMethod, type TransactionType } from '../shared/types'
+import { displayToIso, isoToDisplay, maskDateInput } from './dateInput'
 import type { Transaction, TransactionRequest } from './types'
 
 interface TransactionFormProps {
@@ -70,7 +71,8 @@ export default function TransactionForm({
       : '',
   )
   const [description, setDescription] = useState(initial?.description ?? '')
-  const [date, setDate] = useState(initial?.date ?? todayIso())
+  // Typed and shown as dd/mm/aaaa; converted to ISO only when the request is built.
+  const [dateText, setDateText] = useState(isoToDisplay(initial?.date ?? todayIso()))
   const [categoryId, setCategoryId] = useState<string>(
     initial ? String(initial.category.id) : '',
   )
@@ -83,6 +85,7 @@ export default function TransactionForm({
   // settings response never overrides their choice.
   const [chosenCurrency, setChosenCurrency] = useState<CurrencyCode | null>(null)
   const [errors, setErrors] = useState<FieldErrors>({})
+  const formRef = useRef<HTMLFormElement>(null)
 
   const categories = useCategories(type)
   const accounts = useAccounts()
@@ -137,14 +140,22 @@ export default function TransactionForm({
     if (!description.trim()) {
       nextErrors.description = 'Informe a descrição.'
     }
-    if (!date) {
+    const isoDate = displayToIso(dateText)
+    if (!dateText.trim()) {
       nextErrors.date = 'Informe a data.'
+    } else if (!isoDate) {
+      nextErrors.date = 'Use uma data válida, como 09/12/2026.'
     }
     if (!categoryId) {
       nextErrors.categoryId = 'Selecione a categoria.'
     }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) {
+      // The sheet scrolls under a pinned header and footer: bring the first
+      // field that needs attention into view instead of leaving it off screen.
+      requestAnimationFrame(() => {
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+      })
       return
     }
     onSubmit({
@@ -152,7 +163,7 @@ export default function TransactionForm({
       amount: parsedAmount!,
       ...(chooseCurrency ? { currency } : {}),
       description: description.trim(),
-      date,
+      date: isoDate!,
       categoryId: Number(categoryId),
       accountId: accountId ? Number(accountId) : null,
       paymentMethod: (paymentMethod || null) as PaymentMethod | null,
@@ -164,8 +175,11 @@ export default function TransactionForm({
     submitError instanceof ApiError ? submitError.fieldErrors : []
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
-      <div className="form-grid">
+    <form ref={formRef} className="tx-form" onSubmit={handleSubmit} noValidate>
+      {/* Only this block scrolls: the dialog header above and the actions below
+          stay pinned, so the buttons are never cut by the sheet edge. */}
+      <div className="tx-form-body">
+        <div className="tx-form-grid">
         <div className="field">
           <span className="tx-type-label" id="tx-type-label">
             Tipo
@@ -190,6 +204,32 @@ export default function TransactionForm({
           </div>
         </div>
 
+        {/* The date: dd/mm/aaaa typed as text, because the native control
+            follows the browser's locale and can show mm/dd/yyyy on a pt-BR page. */}
+        <FormField label="Data" error={errors.date}>
+          <input
+            className="input"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="dd/mm/aaaa"
+            maxLength={10}
+            value={dateText}
+            onChange={(event) => setDateText(maskDateInput(event.target.value))}
+          />
+        </FormField>
+
+        <div className={chooseCurrency ? undefined : 'tx-span'}>
+          <FormField label={`Valor (${currency})`} error={errors.amount}>
+            <input
+              className="input"
+              inputMode={wholeUnits ? 'numeric' : 'decimal'}
+              placeholder={wholeUnits ? '0' : '0,00'}
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          </FormField>
+        </div>
+
         {chooseCurrency && (
           <FormField label="Moeda">
             <select
@@ -211,35 +251,18 @@ export default function TransactionForm({
           </FormField>
         )}
 
-        <FormField label={`Valor (${currency})`} error={errors.amount}>
-          <input
-            className="input"
-            inputMode={wholeUnits ? 'numeric' : 'decimal'}
-            placeholder={wholeUnits ? '0' : '0,00'}
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-          />
-        </FormField>
-
-        <FormField label="Descrição" error={errors.description}>
-          <input
-            className="input"
-            maxLength={200}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-        </FormField>
-
-        <div className="form-columns">
-          <FormField label="Data" error={errors.date}>
+        <div className="tx-span">
+          <FormField label="Descrição" error={errors.description}>
             <input
               className="input"
-              type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
+              maxLength={200}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
             />
           </FormField>
+        </div>
 
+        <div className="tx-span">
           <FormField label="Categoria" error={errors.categoryId}>
             <select
               className="select"
@@ -254,68 +277,73 @@ export default function TransactionForm({
               ))}
             </select>
           </FormField>
-
-          <FormField label="Conta (opcional)">
-            <select
-              className="select"
-              value={accountId}
-              onChange={(event) => setAccountId(event.target.value)}
-            >
-              <option value="">Sem conta</option>
-              {openAccounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-          </FormField>
-
-          <FormField label="Forma de pagamento (opcional)">
-            <select
-              className="select"
-              value={paymentMethod}
-              onChange={(event) => setPaymentMethod(event.target.value)}
-            >
-              <option value="">Não informar</option>
-              {paymentMethodOptions.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </FormField>
         </div>
 
+        <FormField label="Conta (opcional)">
+          <select
+            className="select"
+            value={accountId}
+            onChange={(event) => setAccountId(event.target.value)}
+          >
+            <option value="">Sem conta</option>
+            {openAccounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </select>
+        </FormField>
+
+        <FormField label="Forma de pagamento (opcional)">
+          <select
+            className="select"
+            value={paymentMethod}
+            onChange={(event) => setPaymentMethod(event.target.value)}
+          >
+            <option value="">Não informar</option>
+            {paymentMethodOptions.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </FormField>
+
         {type === 'EXPENSE' && !initial?.legacyCredit && (
-          <p className="tx-credit-hint">
+          <p className="tx-credit-hint tx-span">
             Compra no crédito? <Link to="/credit-cards">Registre na área de Cartões</Link> para
             acompanhar fatura, parcelas e limite.
           </p>
         )}
 
-        <FormField label="Observações (opcional)">
-          <textarea
-            className="textarea"
-            maxLength={2000}
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        </FormField>
-
-        {submitError != null && (
-          <div role="alert" className="field-error">
-            {serverFieldErrors.length > 0
-              ? serverFieldErrors.map((fieldError) => fieldError.message).join(' ')
-              : errorMessage(submitError)}
-          </div>
-        )}
-
-        <FormActions
-          busy={busy}
-          submitLabel={initial ? 'Salvar alterações' : 'Adicionar transação'}
-          onCancel={onCancel}
-        />
+        <div className="tx-span">
+          <FormField label="Observações (opcional)">
+            <textarea
+              className="textarea"
+              maxLength={2000}
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </FormField>
+        </div>
+        </div>
       </div>
+
+      {/* Outside the scrolling block on purpose: a refusal from the server is
+          read next to the button that caused it, wherever the sheet is scrolled. */}
+      {submitError != null && (
+        <div role="alert" className="field-error tx-form-error">
+          {serverFieldErrors.length > 0
+            ? serverFieldErrors.map((fieldError) => fieldError.message).join(' ')
+            : errorMessage(submitError)}
+        </div>
+      )}
+
+      <FormActions
+        busy={busy}
+        submitLabel={initial ? 'Salvar alterações' : 'Adicionar transação'}
+        onCancel={onCancel}
+      />
     </form>
   )
 }
