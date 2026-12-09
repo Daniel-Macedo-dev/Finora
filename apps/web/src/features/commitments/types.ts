@@ -54,6 +54,11 @@ export interface Commitment {
 export interface CommitmentRequest {
   description: string
   amount: number
+  /**
+   * Only for a planning-only commitment on create: an account or card target
+   * owns the currency, and an update never changes it.
+   */
+  currency?: CurrencyCode
   categoryId: number
   cadence: CommitmentCadence
   dueDay?: number | null

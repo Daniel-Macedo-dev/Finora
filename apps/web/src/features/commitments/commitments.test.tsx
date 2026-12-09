@@ -17,10 +17,10 @@ const CATEGORIES = [
   { id: 2, name: 'Salário', type: 'INCOME', active: true, isDefault: true },
 ]
 const ACCOUNTS = [
-  { id: 10, name: 'Conta Principal', type: 'CHECKING', openingBalance: 0, currentBalance: 100, archived: false, displayOrder: 0 },
+  { id: 10, name: 'Conta Principal', type: 'CHECKING', currency: 'BRL', openingBalance: 0, currentBalance: 100, archived: false, displayOrder: 0 },
 ]
 const CARDS = [
-  { id: 20, name: 'Cartão Roxo', archived: false },
+  { id: 20, name: 'Cartão Roxo', currency: 'BRL', archived: false },
 ]
 
 function mockApi() {
@@ -36,6 +36,9 @@ function mockApi() {
       }
       if (url.includes('/credit-cards')) {
         return jsonResponse(CARDS)
+      }
+      if (url.includes('/settings')) {
+        return jsonResponse({ baseCurrency: 'BRL', baseCurrencyChangeable: true })
       }
       return jsonResponse([])
     }),
@@ -121,7 +124,7 @@ describe('CommitmentForm', () => {
       expect(screen.getByLabelText('O que cada ocorrência vira')).toBeInTheDocument(),
     )
     await userEvent.type(screen.getByLabelText('Descrição'), 'Internet')
-    await userEvent.type(screen.getByLabelText('Valor (R$)'), '99,90')
+    await userEvent.type(screen.getByLabelText('Valor (BRL)'), '99,90')
     await userEvent.selectOptions(screen.getByLabelText('Categoria'), '1')
     await userEvent.type(screen.getByLabelText('Dia de vencimento'), '10')
     await userEvent.selectOptions(
@@ -139,7 +142,7 @@ describe('CommitmentForm', () => {
       expect(screen.getByLabelText('O que cada ocorrência vira')).toBeInTheDocument(),
     )
     await userEvent.type(screen.getByLabelText('Descrição'), 'Internet')
-    await userEvent.type(screen.getByLabelText('Valor (R$)'), '99,90')
+    await userEvent.type(screen.getByLabelText('Valor (BRL)'), '99,90')
     await userEvent.selectOptions(screen.getByLabelText('Categoria'), '1')
     await userEvent.type(screen.getByLabelText('Dia de vencimento'), '10')
     await userEvent.selectOptions(
