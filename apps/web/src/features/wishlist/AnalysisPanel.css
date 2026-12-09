@@ -4,6 +4,13 @@
   gap: var(--space-5);
 }
 
+/* Every block may shrink to the card: the options table scrolls inside its own
+   .table-wrap and must never set the width of the page. */
+.analysis > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .analysis-recommendation {
   display: flex;
   flex-direction: column;

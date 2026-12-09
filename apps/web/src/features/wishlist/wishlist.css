@@ -149,6 +149,11 @@
 
 .option-actions {
   display: flex;
+  /* Four controls do not fit one line at phone width; wrapping keeps them
+     inside the card instead of widening the page. */
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 @media (max-width: 640px) {
@@ -162,6 +167,8 @@
 
   .option-actions {
     margin-left: auto;
+    gap: var(--space-2);
+    justify-content: flex-end;
   }
 }
 
