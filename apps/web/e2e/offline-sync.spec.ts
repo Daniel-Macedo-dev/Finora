@@ -473,7 +473,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
 
     await page.getByRole('button', { name: 'Nova opção' }).click()
     await page.getByLabel('Loja / vendedor').fill('Loja offline')
-    await page.getByLabel('Preço à vista (R$)').fill('3500,00')
+    await page.getByLabel('Preço à vista (BRL)').fill('3500,00')
     await page.getByRole('button', { name: 'Adicionar opção' }).click()
 
     await expect(page.getByLabel('Opções de compra').getByText('Loja offline')).toBeVisible()
