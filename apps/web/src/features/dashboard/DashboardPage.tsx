@@ -9,13 +9,13 @@ import CurrencyStat from '../../components/CurrencyStat'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
-import { currencyLabel, formatMoney, type CurrencyCode } from '../../lib/money'
+import { currencyLabel, type CurrencyCode } from '../../lib/money'
 import { useDashboard, useInsights } from './api'
 import TrendChart from './TrendChart'
 import CategoryBars from './CategoryBars'
 import InsightsPanel from './InsightsPanel'
 import ProgressBar from './ProgressBar'
-import { limitTone } from './progress'
+import { budgetTone } from './progress'
 import InvoiceStatusBadge from '../credit-cards/InvoiceStatusBadge'
 import type { DashboardData } from './types'
 import './dashboard.css'
@@ -81,9 +81,9 @@ function Hero({ data }: { data: DashboardData }) {
   if (others.length === 0) {
     story = `Soma das contas ativas em ${baseCurrencyName(base)}, hoje.`
   } else if (!baseEntry) {
-    story = `Nenhuma conta ativa em ${baseCurrencyName(base)}. Os saldos em outras moedas ficam ao lado, cada um no seu valor.`
+    story = `Nenhuma conta ativa em ${baseCurrencyName(base)}. Os saldos em outras moedas ficam separados, cada um no seu valor.`
   } else {
-    story = `Soma das contas ativas em ${baseCurrencyName(base)}. As outras moedas ficam ao lado, cada uma no seu valor: os saldos não são somados entre moedas.`
+    story = `Soma das contas ativas em ${baseCurrencyName(base)}. As outras moedas ficam separadas, cada uma no seu valor: os saldos não são somados entre moedas.`
   }
 
   return (
@@ -162,11 +162,6 @@ function MonthStats({ data }: { data: DashboardData }) {
   )
 }
 
-/** Display rounding of a difference of two figures the API already sent. */
-function overage(consumed: number, limit: number): number {
-  return Math.round((consumed - limit) * 100) / 100
-}
-
 function BudgetsSection({ data }: { data: DashboardData }) {
   const budgets = data.budgets
   if (budgets.budgetCount === 0) {
@@ -187,22 +182,18 @@ function BudgetsSection({ data }: { data: DashboardData }) {
   }
 
   const percent = budgets.percentUsed
-  const tone = limitTone(percent)
-  const exceeded = percent !== null && percent > 100
-  const over = overage(budgets.totalConsumed, budgets.totalLimit)
+  // Status and colour come from the API's own counts (exceeded, near the user's
+  // alert threshold); the percentage is only displayed, never compared here.
+  const tone = percent === null ? 'ok' : budgetTone(budgets)
 
   let status: ReactNode
   let spoken: string
   if (percent === null) {
     status = 'Percentual indisponível: há consumo em outra moeda'
     spoken = 'Percentual indisponível'
-  } else if (exceeded) {
-    status = (
-      <span className="dash-status-over">
-        Excedeu em <Money value={over} currency={data.baseCurrency} />
-      </span>
-    )
-    spoken = `${formatPercent(percent)} do limite, excedeu em ${formatMoney(over, data.baseCurrency)}`
+  } else if (tone === 'over') {
+    status = <span className="dash-status-over">Limite excedido</span>
+    spoken = `${formatPercent(percent)} do limite, limite excedido`
   } else if (tone === 'warn') {
     status = <span className="dash-status-warn">Perto do limite</span>
     spoken = `${formatPercent(percent)} do limite, perto do limite`
@@ -514,12 +505,16 @@ function DashboardLoading() {
         <div className="dash-stats">
           <LoadingCards variant="stat" count={3} />
         </div>
-        <div className="dash-split">
-          <div className="dash-section">
-            <span className="skeleton dash-skel-chart" />
+        <div className="dash-columns">
+          <div className="dash-col">
+            <div className="dash-section">
+              <span className="skeleton dash-skel-chart" />
+            </div>
           </div>
-          <div className="dash-section">
-            <LoadingCards variant="rows" count={5} />
+          <div className="dash-col">
+            <div className="dash-section">
+              <LoadingCards variant="rows" count={5} />
+            </div>
           </div>
         </div>
         <div className="dash-section">
@@ -535,10 +530,20 @@ export default function DashboardPage() {
   const dashboard = useDashboard(month)
   const insights = useInsights(month)
 
+  // The header, and with it the month picker, stays mounted through loading and
+  // failure: someone stuck on a month that errors can move to another one.
+  const header = (
+    <PageHeader
+      title="Visão geral"
+      description="Resumo do mês com base nas transações registradas."
+      actions={<MonthPicker month={month} onChange={setMonth} />}
+    />
+  )
+
   if (dashboard.isPending) {
     return (
       <>
-        <PageHeader title="Visão geral" />
+        {header}
         <DashboardLoading />
       </>
     )
@@ -547,7 +552,7 @@ export default function DashboardPage() {
   if (dashboard.isError) {
     return (
       <>
-        <PageHeader title="Visão geral" />
+        {header}
         <ErrorState
           error={dashboard.error}
           onRetry={() => dashboard.refetch()}
@@ -569,11 +574,7 @@ export default function DashboardPage() {
 
   return (
     <>
-      <PageHeader
-        title="Visão geral"
-        description="Resumo do mês com base nas transações registradas."
-        actions={<MonthPicker month={month} onChange={setMonth} />}
-      />
+      {header}
 
       {!hasAnyData ? (
         <EmptyState
@@ -590,63 +591,62 @@ export default function DashboardPage() {
           <Hero data={data} />
           <MonthStats data={data} />
 
-          <div className="dash-split">
-            <Section
-              title="Receitas e despesas, seis meses"
-              label="Evolução mensal"
-              link={{ to: '/forecast', text: 'Ver previsão' }}
-            >
-              <TrendChart series={data.trend} />
-            </Section>
-            <Section
-              title="Para onde foi o dinheiro"
-              label="Principais categorias"
-              link={{ to: '/transactions', text: 'Ver transações' }}
-            >
-              {data.topCategories.length === 0 ? (
-                <p className="dash-empty">Nenhuma despesa registrada neste mês.</p>
-              ) : (
-                <CategoryBars categories={data.topCategories} />
-              )}
-            </Section>
-          </div>
+          {/* Two independent stacks, not rows of a grid: a tall section in one column
+              never leaves a void under its neighbour in the other. On a narrow
+              screen they become one column, the plan stack first. */}
+          <div className="dash-columns">
+            <div className="dash-col">
+              <Section
+                title="Receitas e despesas, seis meses"
+                label="Evolução mensal"
+                link={{ to: '/forecast', text: 'Ver previsão' }}
+              >
+                <TrendChart series={data.trend} />
+              </Section>
+              <BudgetsSection data={data} />
+              {data.futureCash && <FutureCashSection futureCash={data.futureCash} />}
+              <GoalsSection data={data} />
+            </div>
 
-          <div className="dash-pair">
-            <BudgetsSection data={data} />
-            {data.cards && <CardsSection cards={data.cards} />}
-          </div>
-
-          <div className="dash-pair">
-            {data.futureCash && <FutureCashSection futureCash={data.futureCash} />}
-            <CommitmentsSection data={data} />
-          </div>
-
-          <div className="dash-pair">
-            <GoalsSection data={data} />
-            <Section title="Observações">
-              {insights.isPending ? (
-                <p className="dash-empty">Analisando dados…</p>
-              ) : insights.isError ? (
-                <div className="dash-inline-error">
-                  <CircleAlert className="dash-inline-error-icon" aria-hidden="true" />
-                  <div className="dash-inline-error-body">
-                    <p className="dash-inline-error-title">
-                      Não foi possível gerar as observações agora.
-                    </p>
-                    <p className="dash-empty">O restante da página continua valendo.</p>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => insights.refetch()}
-                    >
-                      Tentar novamente
-                    </button>
+            <div className="dash-col">
+              <Section
+                title="Para onde foi o dinheiro"
+                label="Principais categorias"
+                link={{ to: '/transactions', text: 'Ver transações' }}
+              >
+                {data.topCategories.length === 0 ? (
+                  <p className="dash-empty">Nenhuma despesa registrada neste mês.</p>
+                ) : (
+                  <CategoryBars categories={data.topCategories} />
+                )}
+              </Section>
+              {data.cards && <CardsSection cards={data.cards} />}
+              <CommitmentsSection data={data} />
+              <Section title="Observações">
+                {insights.isPending ? (
+                  <p className="dash-empty">Analisando dados…</p>
+                ) : insights.isError ? (
+                  <div className="dash-inline-error">
+                    <CircleAlert className="dash-inline-error-icon" aria-hidden="true" />
+                    <div className="dash-inline-error-body">
+                      <p className="dash-inline-error-title">
+                        Não foi possível gerar as observações agora.
+                      </p>
+                      <p className="dash-empty">O restante da página continua valendo.</p>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => insights.refetch()}
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <InsightsPanel data={insights.data} />
-              )}
-            </Section>
+                ) : (
+                  <InsightsPanel data={insights.data} />
+                )}
+              </Section>
+            </div>
           </div>
 
           <Section
@@ -663,7 +663,11 @@ export default function DashboardPage() {
                     <tr>
                       <th scope="col">Data</th>
                       <th scope="col">Descrição</th>
-                      {showAccount && <th scope="col">Conta</th>}
+                      {showAccount && (
+                        <th scope="col" className="dash-hide-narrow">
+                          Conta
+                        </th>
+                      )}
                       <th scope="col" className="num">
                         Valor
                       </th>

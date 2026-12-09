@@ -1,8 +1,8 @@
 /* Dashboard, direction A "Caderno" (docs/design/DESIGN.md).
    The page is a sheet, not a grid of cards: one display figure, a row of three
-   figures between hairlines, then ruled sections. Asymmetric two columns where
-   one side is the main read (chart | categories), symmetric pairs only for
-   things that compare (budgets | cards, goals | observations). Only tokens from
+   figures between hairlines, then ruled sections in two independent stacks
+   (wide: chart and plans; narrow: breakdowns and what comes next), so no
+   section waits on a row shared with the other column. Only tokens from
    index.css; the 640 and 900 breakpoints follow its convention. */
 
 .dash {
@@ -145,25 +145,21 @@
 
 /* ---------- sections ---------- */
 
-.dash-split,
-.dash-pair {
+/* Two independent stacks. Each column is its own flow, so sections stack one
+   under the other with no row shared across columns: a tall section on one side
+   leaves no void under its neighbour on the other. The wide column carries the
+   chart and the plans, the narrow one the breakdowns and what comes next. */
+.dash-columns {
   display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   column-gap: var(--space-xxl);
   align-items: start;
 }
 
-.dash-split {
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-}
-
-.dash-pair {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-/* A pair with one member (no cards, no forecast) takes the whole row instead of
-   leaving half of it empty. */
-.dash-pair > :only-child {
-  grid-column: 1 / -1;
+.dash-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .dash-section {
@@ -174,6 +170,7 @@
 
 .dash-section-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-md);
@@ -296,6 +293,11 @@
 .dash-chart-grid {
   stroke: var(--chart-grid);
   stroke-width: 1;
+}
+
+/* The zero line is the one reference that matters once a month goes negative. */
+.dash-chart-zero {
+  stroke: var(--border-strong);
 }
 
 .dash-chart-area {
@@ -666,11 +668,6 @@ table.data.dash-tx th {
     padding-bottom: var(--space-lg);
   }
 
-  .dash-split,
-  .dash-pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   /* Label on the left, value on the right; the note takes its own line. */
   .dash-stat-list {
     grid-template-columns: minmax(0, 1fr);
@@ -725,7 +722,8 @@ table.data.dash-tx th {
 
 @media (max-width: 639.98px) {
   /* Outranks the shared reflow rule that turns every cell into a block. */
-  table.data.reflow.dash-tx tbody tr td.dash-hide-narrow {
+  table.data.reflow.dash-tx tbody tr td.dash-hide-narrow,
+  table.data.reflow.dash-tx thead tr th.dash-hide-narrow {
     display: none;
   }
 
@@ -738,5 +736,13 @@ table.data.dash-tx th {
 
   .dash-ups li {
     grid-template-columns: 4rem minmax(0, 1fr) auto;
+  }
+}
+
+/* Two columns need room: the shell sidebar takes ~16rem, so below 1100 px the
+   narrow column would starve its titles and links. Stack until there is space. */
+@media (max-width: 1099.98px) {
+  .dash-columns {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

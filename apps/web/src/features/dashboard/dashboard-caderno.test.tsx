@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import DashboardPage from './DashboardPage'
 import ProgressBar from './ProgressBar'
-import { limitTone } from './progress'
+import { budgetTone } from './progress'
 import type { DashboardData, InsightsData } from './types'
 import { emptyTotals, type CurrencyTotals } from '../../lib/money'
 import type { Transaction } from '../transactions/types'
@@ -199,30 +199,77 @@ describe('barras de progresso', () => {
     incompleteCount: 0,
   }
 
-  it('orçamento estourado: barra com valores e texto "Excedeu em R$ x"', async () => {
+  it('orçamento estourado: barra vermelha e o texto "Limite excedido", sem valor calculado', async () => {
     renderDashboard(dashboard({ budgets: BUDGETS }))
 
     const bar = await screen.findByRole('progressbar', { name: 'Consumo dos orçamentos do mês' })
     expect(bar).toHaveAttribute('aria-valuemin', '0')
     expect(bar).toHaveAttribute('aria-valuemax', '100')
     expect(bar).toHaveAttribute('aria-valuenow', '100')
-    // Intl puts a no-break space after the symbol, hence \s.
-    expect(bar).toHaveAttribute('aria-valuetext', expect.stringMatching(/excedeu em R\$\s12,30/))
+    expect(bar).toHaveClass('dash-bar-over')
+    expect(bar).toHaveAttribute('aria-valuetext', expect.stringMatching(/limite excedido/i))
     // The colour is never the only signal: the same fact is written out.
     const budgets = screen.getByRole('region', { name: 'Orçamentos' })
-    expect(within(budgets).getByText(/Excedeu em/)).toHaveTextContent('Excedeu em R$ 12,30')
+    expect(within(budgets).getByText('Limite excedido')).toBeInTheDocument()
+    // The web does not subtract: no computed amount, no "Excedeu em".
+    expect(within(budgets).queryByText(/Excedeu em/)).not.toBeInTheDocument()
+    expect(bar.getAttribute('aria-valuetext')).not.toMatch(/12,30/)
   })
 
-  it('a partir de 80% avisa "Perto do limite" em texto', async () => {
+  it('100% com exceededCount 1: vermelho e "Limite excedido", nunca o âmbar "Perto do limite"', async () => {
     renderDashboard(
       dashboard({
-        budgets: { ...BUDGETS, totalConsumed: 425, percentUsed: 85, warningCount: 1, exceededCount: 0 },
+        budgets: { ...BUDGETS, totalConsumed: 500, percentUsed: 100, exceededCount: 1, warningCount: 0 },
       }),
     )
 
     const budgets = await screen.findByRole('region', { name: 'Orçamentos' })
-    expect(within(budgets).getAllByText('Perto do limite').length).toBeGreaterThan(0)
-    expect(within(budgets).queryByText(/Excedeu em/)).not.toBeInTheDocument()
+    expect(within(budgets).getByRole('progressbar')).toHaveClass('dash-bar-over')
+    expect(within(budgets).getByText('Limite excedido')).toBeInTheDocument()
+    expect(within(budgets).queryByText('Perto do limite')).not.toBeInTheDocument()
+    expect(within(budgets).getByText('1 estourado(s)')).toBeInTheDocument()
+  })
+
+  it('85% sem aviso da API: o cliente não inventa limiar, fica "Dentro do limite" e "Tudo sob controle"', async () => {
+    renderDashboard(
+      dashboard({
+        budgets: { ...BUDGETS, totalConsumed: 425, percentUsed: 85, warningCount: 0, exceededCount: 0 },
+      }),
+    )
+
+    const budgets = await screen.findByRole('region', { name: 'Orçamentos' })
+    expect(within(budgets).getByRole('progressbar')).toHaveClass('dash-bar-ok')
+    expect(within(budgets).queryByText('Perto do limite')).not.toBeInTheDocument()
+    expect(within(budgets).getByText('Dentro do limite')).toBeInTheDocument()
+    expect(within(budgets).getByText('Tudo sob controle')).toBeInTheDocument()
+  })
+
+  it('75% com warningCount 1: âmbar, "Perto do limite" e a insígnia concordam', async () => {
+    renderDashboard(
+      dashboard({
+        budgets: { ...BUDGETS, totalConsumed: 375, percentUsed: 75, warningCount: 1, exceededCount: 0 },
+      }),
+    )
+
+    const budgets = await screen.findByRole('region', { name: 'Orçamentos' })
+    const bar = within(budgets).getByRole('progressbar')
+    expect(bar).toHaveClass('dash-bar-warn')
+    expect(within(budgets).getByText('Perto do limite')).toBeInTheDocument()
+    expect(within(budgets).getByText('1 perto do limite')).toBeInTheDocument()
+    expect(bar).toHaveAttribute('aria-valuetext', expect.stringMatching(/perto do limite/i))
+    expect(within(budgets).queryByText('Tudo sob controle')).not.toBeInTheDocument()
+  })
+
+  it('exceededCount vence warningCount quando os dois existem', async () => {
+    renderDashboard(
+      dashboard({
+        budgets: { ...BUDGETS, percentUsed: 60, warningCount: 1, exceededCount: 1 },
+      }),
+    )
+
+    const budgets = await screen.findByRole('region', { name: 'Orçamentos' })
+    expect(within(budgets).getByRole('progressbar')).toHaveClass('dash-bar-over')
+    expect(within(budgets).getByText('Limite excedido')).toBeInTheDocument()
   })
 
   it('percentual indisponível não vira zero: a barra não declara valor', async () => {
@@ -259,12 +306,11 @@ describe('barras de progresso', () => {
     expect(bar).toHaveAttribute('aria-valuetext', '51% alcançado')
   })
 
-  it('limitTone: âmbar a partir de 80% e vermelho acima de 100%', () => {
-    expect(limitTone(null)).toBe('ok')
-    expect(limitTone(79.9)).toBe('ok')
-    expect(limitTone(80)).toBe('warn')
-    expect(limitTone(100)).toBe('warn')
-    expect(limitTone(100.1)).toBe('over')
+  it('budgetTone: só as contagens da API decidem a cor, nunca o percentual', () => {
+    expect(budgetTone({ exceededCount: 0, warningCount: 0 })).toBe('ok')
+    expect(budgetTone({ exceededCount: 0, warningCount: 2 })).toBe('warn')
+    expect(budgetTone({ exceededCount: 1, warningCount: 0 })).toBe('over')
+    expect(budgetTone({ exceededCount: 1, warningCount: 3 })).toBe('over')
   })
 
   it('ProgressBar limita o valor lido a 0–100', () => {
@@ -318,6 +364,144 @@ describe('gráfico de evolução', () => {
     expect(screen.getByRole('img', { name: /em USD/ })).toBeInTheDocument()
     expect(screen.getByRole('note')).toHaveTextContent(/não são somados entre moedas/)
   })
+
+  it('a tabela escondida usa <Money> com a moeda da série, não texto formatado à mão', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [
+          {
+            currency: 'USD',
+            points: [
+              { month: '2026-07', income: 100, expense: 40 },
+              { month: '2026-08', income: 120, expense: 60 },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const table = await screen.findByRole('table', { name: 'Receitas e despesas por mês em USD' })
+    const amounts = table.querySelectorAll('tbody td .money')
+    expect(amounts).toHaveLength(4)
+    expect(amounts[0]).toHaveTextContent(/US\$\s100,00/)
+  })
+
+  function plotted(polyline: Element | null): number[] {
+    return (polyline?.getAttribute('points') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((pair) => Number(pair.split(',')[1]))
+  }
+
+  it('despesa negativa no mês: a linha fica dentro do gráfico e o eixo mostra o lado negativo', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [
+          {
+            currency: 'BRL',
+            points: [
+              { month: '2026-06', income: 1000, expense: 500 },
+              { month: '2026-07', income: 1200, expense: -300 },
+              { month: '2026-08', income: 1100, expense: 400 },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
+    const ys = plotted(chart.querySelector('.dash-chart-expense'))
+    expect(ys).toHaveLength(3)
+    // The plot is 200 high: nothing is drawn below its floor, over the month labels.
+    for (const y of ys) {
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(200)
+    }
+    // The negative month sits under the positive ones, on a lower rung of the axis.
+    expect(ys[1]).toBeGreaterThan(ys[0])
+    const ticks = [...chart.querySelectorAll('.dash-chart-tick')].map((tick) => tick.textContent ?? '')
+    expect(ticks.some((text) => /^[-−]/.test(text))).toBe(true)
+    expect(ticks).toContain('0')
+  })
+
+  it('série só com valores negativos ainda é desenhada, não vira "sem dados"', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [
+          {
+            currency: 'BRL',
+            points: [
+              { month: '2026-07', income: 0, expense: -100 },
+              { month: '2026-08', income: 0, expense: -200 },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
+    expect(screen.queryByText('Ainda não há dados suficientes para o gráfico.')).not.toBeInTheDocument()
+    for (const y of plotted(chart.querySelector('.dash-chart-expense'))) {
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(200)
+    }
+  })
+
+  it('série toda em zero continua sem gráfico', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [{ currency: 'BRL', points: [{ month: '2026-08', income: 0, expense: 0 }] }],
+      }),
+    )
+
+    expect(await screen.findByText('Ainda não há dados suficientes para o gráfico.')).toBeInTheDocument()
+  })
+
+  it('valores todos positivos mantêm o zero no pé do gráfico', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [
+          {
+            currency: 'BRL',
+            points: [
+              { month: '2026-07', income: 800, expense: 300 },
+              { month: '2026-08', income: 900, expense: 350 },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
+    const ticks = [...chart.querySelectorAll('.dash-chart-tick')].map((tick) => tick.textContent ?? '')
+    expect(ticks[0]).toBe('0')
+    expect(ticks.some((text) => /^[-−]/.test(text))).toBe(false)
+  })
+})
+
+describe('colunas independentes', () => {
+  it('duas pilhas: cada seção flui na sua coluna, sem alinhar linhas entre colunas', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [{ currency: 'BRL', points: [{ month: '2026-08', income: 100, expense: 50 }] }],
+      }),
+    )
+
+    const evolution = await screen.findByRole('region', { name: 'Evolução mensal' })
+    const budgets = screen.getByRole('region', { name: 'Orçamentos' })
+    const categories = screen.getByRole('region', { name: 'Principais categorias' })
+    const commitments = screen.getByRole('region', { name: 'Próximos compromissos' })
+
+    const left = evolution.closest('.dash-col')
+    const right = categories.closest('.dash-col')
+    expect(left).not.toBeNull()
+    expect(right).not.toBeNull()
+    expect(left).not.toBe(right)
+    expect(budgets.closest('.dash-col')).toBe(left)
+    expect(commitments.closest('.dash-col')).toBe(right)
+    // Row-aligned grids are what left the voids; none may come back.
+    expect(document.querySelector('.dash-pair, .dash-split')).toBeNull()
+  })
 })
 
 describe('transações recentes', () => {
@@ -354,6 +538,23 @@ describe('transações recentes', () => {
     // The value cell is the numeric one the shared stylesheet pins to the right.
     expect(within(table).getByText('Valor').closest('th')).toHaveClass('num')
     expect(table.querySelector('tbody td.num')).not.toBeNull()
+  })
+
+  it('a coluna Conta some inteira no celular: o cabeçalho leva a mesma classe da célula', async () => {
+    renderDashboard(dashboard())
+
+    const table = await screen.findByRole('table', { name: 'Transações recentes' })
+    const header = within(table).getByRole('columnheader', { name: 'Conta' })
+    const cell = within(table).getByText('Conta corrente')
+    expect(header).toHaveClass('dash-hide-narrow')
+    expect(cell).toHaveClass('dash-hide-narrow')
+  })
+
+  it('sem conta em nenhuma transação, nem coluna nem cabeçalho', async () => {
+    renderDashboard(dashboard({ recentTransactions: [transaction({ account: null })] }))
+
+    const table = await screen.findByRole('table', { name: 'Transações recentes' })
+    expect(within(table).queryByRole('columnheader', { name: 'Conta' })).not.toBeInTheDocument()
   })
 })
 
@@ -395,7 +596,54 @@ describe('estados', () => {
     expect(screen.queryByRole('region', { name: 'Saldo em reais' })).not.toBeInTheDocument()
   })
 
-  it('sem cartões nem previsão, os pares não deixam meia linha vazia', async () => {
+  it('o seletor de mês continua montado carregando e com erro, para sair de um mês com falha', async () => {
+    renderDashboard('pending')
+    expect(screen.getByRole('group', { name: 'Selecionar mês' })).toBeInTheDocument()
+  })
+
+  it('erro: o usuário troca de mês sem recarregar a página', async () => {
+    const fetchMock = renderDashboard('error')
+
+    await screen.findByRole('alert')
+    expect(screen.getByRole('heading', { level: 1, name: 'Visão geral' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Mês anterior' }))
+
+    await vi.waitFor(() => {
+      const months = new Set(
+        fetchMock.mock.calls
+          .map(([input]) => String(input))
+          .filter((url) => url.includes('/dashboard'))
+          .map((url) => new URL(url, 'http://localhost').searchParams.get('month')),
+      )
+      expect(months.size).toBeGreaterThan(1)
+    })
+    expect(screen.getByRole('group', { name: 'Selecionar mês' })).toBeInTheDocument()
+  })
+
+  it('o texto do saldo não promete posição: outras moedas ficam "separadas", não "ao lado"', async () => {
+    renderDashboard(
+      dashboard({
+        accountBalances: totals([
+          { amount: 1000, currency: 'BRL' },
+          { amount: 50, currency: 'USD' },
+        ]),
+      }),
+    )
+
+    const hero = await screen.findByRole('region', { name: 'Saldo em reais' })
+    expect(hero.textContent).not.toMatch(/ao lado/)
+    expect(hero.textContent).toMatch(/ficam separadas/)
+  })
+
+  it('sem conta em reais, o texto também não promete posição', async () => {
+    renderDashboard(dashboard({ accountBalances: totals([{ amount: 50, currency: 'USD' }]) }))
+
+    const hero = await screen.findByRole('region', { name: 'Saldo em reais' })
+    expect(hero.textContent).not.toMatch(/ao lado/)
+    expect(hero.textContent).toMatch(/Nenhuma conta ativa em reais/)
+  })
+
+  it('sem cartões nem previsão, as colunas seguem sem lacuna', async () => {
     renderDashboard(dashboard())
 
     await screen.findByRole('region', { name: 'Orçamentos' })

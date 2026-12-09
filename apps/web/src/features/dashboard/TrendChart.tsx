@@ -1,3 +1,4 @@
+import Money from '../../components/Money'
 import { formatMonth } from '../../lib/format'
 import { currencyLabel, formatMoney, type CurrencyCode } from '../../lib/money'
 import type { MonthTrendSeries } from './types'
@@ -21,17 +22,21 @@ function shortMonth(month: string): string {
 }
 
 /**
- * A round axis maximum, so the ticks read 0 / 5 mil / 10 mil / 15 mil rather
- * than fractions of the largest value. This is chart scaling only: no figure
- * shown to the reader is derived from it.
+ * Round axis bounds, so the ticks read 0 / 5 mil / 10 mil rather than fractions
+ * of the largest value. The domain always contains zero and reaches below it
+ * when a month is negative, so no point is ever drawn outside the plot. This is
+ * chart scaling only: no figure shown to the reader is derived from it.
  */
-function niceAxis(max: number): { step: number; top: number } {
-  const raw = max / TICK_INTERVALS
+function niceAxis(lowest: number, highest: number): { step: number; bottom: number; top: number } {
+  const low = Math.min(0, lowest)
+  const high = Math.max(0, highest)
+  const raw = (high - low) / TICK_INTERVALS
   const magnitude = 10 ** Math.floor(Math.log10(raw))
   const normalized = raw / magnitude
   const factor = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10
   const step = factor * magnitude
-  return { step, top: step * TICK_INTERVALS }
+  // `+ 0` turns a -0 into 0 so the axis never prints "-0".
+  return { step, bottom: Math.floor(low / step) * step + 0, top: Math.ceil(high / step) * step + 0 }
 }
 
 function describe(series: MonthTrendSeries): string {
@@ -50,17 +55,20 @@ function describe(series: MonthTrendSeries): string {
 function SeriesChart({ series }: { series: MonthTrendSeries }) {
   const currency: CurrencyCode = series.currency
   const { points } = series
-  const max = Math.max(...points.flatMap((point) => [point.income, point.expense]))
-  const { step, top } = niceAxis(max)
-  const ticks = Array.from({ length: TICK_INTERVALS + 1 }, (_, index) => index * step)
+  const values = points.flatMap((point) => [point.income, point.expense])
+  const { step, bottom, top } = niceAxis(Math.min(...values), Math.max(...values))
+  const intervals = Math.max(1, Math.round((top - bottom) / step))
+  const ticks = Array.from({ length: intervals + 1 }, (_, index) => bottom + index * step + 0)
 
   const x = (index: number) => ((index + 0.5) / points.length) * PLOT_WIDTH
-  const y = (value: number) => PLOT_HEIGHT - (value / top) * PLOT_HEIGHT
+  const y = (value: number) => PLOT_HEIGHT - ((value - bottom) / (top - bottom)) * PLOT_HEIGHT
   const line = (pick: (point: (typeof points)[number]) => number) =>
     points.map((point, index) => `${x(index).toFixed(1)},${y(pick(point)).toFixed(1)}`).join(' ')
   const incomeLine = line((point) => point.income)
   const expenseLine = line((point) => point.expense)
-  const area = `${x(0).toFixed(1)},${PLOT_HEIGHT} ${incomeLine} ${x(points.length - 1).toFixed(1)},${PLOT_HEIGHT}`
+  // The income area is filled down to the zero line, not to the plot floor.
+  const zeroY = y(0).toFixed(1)
+  const area = `${x(0).toFixed(1)},${zeroY} ${incomeLine} ${x(points.length - 1).toFixed(1)},${zeroY}`
 
   return (
     <figure className="dash-chart">
@@ -70,7 +78,7 @@ function SeriesChart({ series }: { series: MonthTrendSeries }) {
             <span
               key={tick}
               className="dash-chart-tick"
-              style={{ bottom: `${(tick / top) * 100}%` }}
+              style={{ bottom: `${((tick - bottom) / (top - bottom)) * 100}%` }}
             >
               {tickFormat.format(tick)}
             </span>
@@ -86,7 +94,7 @@ function SeriesChart({ series }: { series: MonthTrendSeries }) {
           {ticks.map((tick) => (
             <line
               key={tick}
-              className="dash-chart-grid"
+              className={tick === 0 ? 'dash-chart-grid dash-chart-zero' : 'dash-chart-grid'}
               x1={0}
               x2={PLOT_WIDTH}
               y1={y(tick)}
@@ -128,8 +136,12 @@ function SeriesChart({ series }: { series: MonthTrendSeries }) {
           {points.map((point) => (
             <tr key={point.month}>
               <th scope="row">{formatMonth(point.month)}</th>
-              <td>{formatMoney(point.income, currency)}</td>
-              <td>{formatMoney(point.expense, currency)}</td>
+              <td>
+                <Money value={point.income} currency={currency} />
+              </td>
+              <td>
+                <Money value={point.expense} currency={currency} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -161,7 +173,7 @@ function Legend() {
  */
 export default function TrendChart({ series }: { series: MonthTrendSeries[] }) {
   const withData = series.filter((entry) =>
-    entry.points.length > 0 && entry.points.some((point) => point.income > 0 || point.expense > 0),
+    entry.points.length > 0 && entry.points.some((point) => point.income !== 0 || point.expense !== 0),
   )
   if (withData.length === 0) {
     return <p className="dash-empty">Ainda não há dados suficientes para o gráfico.</p>
