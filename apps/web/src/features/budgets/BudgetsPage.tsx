@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   AlertOctagon,
   CheckCircle2,
+  Clock,
   HelpCircle,
 } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
@@ -16,13 +17,14 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { currentMonth } from '../../lib/month'
-import { formatPercent } from '../../lib/format'
+import { formatDate, formatPercent } from '../../lib/format'
 import {
   currencyFractionDigits,
   currencyOptions,
   emptyTotals,
   formatMoney,
   parseMoneyInput,
+  type AppliedRate,
   type CurrencyCode,
 } from '../../lib/money'
 import { useCategories } from '../shared/api'
@@ -30,7 +32,7 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { useBudgets, useCreateBudget, useDeleteBudget, useUpdateBudget } from './api'
-import type { Budget, BudgetStatus } from './types'
+import type { Budget, BudgetStatus, BudgetSummary } from './types'
 import './budgets.css'
 
 const STATUS_META: Record<
@@ -41,11 +43,115 @@ const STATUS_META: Record<
   WARNING: { label: 'Perto do limite', badge: 'badge-warning', icon: AlertTriangle },
   EXCEEDED: { label: 'Estourado', badge: 'badge-negative', icon: AlertOctagon },
   INCOMPLETE: { label: 'Consumo incompleto', badge: 'badge-warning', icon: HelpCircle },
+  RATE_STALE: { label: 'Cotação antiga', badge: 'badge-warning', icon: Clock },
 }
+
+/** At most this many quotations are spelled out; the rest are counted. */
+const MAX_QUOTES_SHOWN = 3
 
 interface BudgetFormState {
   categoryId: string
   limit: string
+}
+
+/**
+ * The quotations that converted this budget's foreign spending, one per
+ * distinct pair, rate and date, oldest first. The server decides every figure;
+ * this only lists what it reports. `converted` is absent in an offline cache
+ * written before exchange rates, and that renders as no quotation at all.
+ */
+function conversionQuotes(budget: Budget): AppliedRate[] {
+  const distinct = new Map<string, AppliedRate>()
+  for (const rate of budget.consumedTotals.converted?.appliedRates ?? []) {
+    const key = `${rate.from}|${rate.to}|${rate.rateDate}|${rate.rate}`
+    const known = distinct.get(key)
+    if (!known || rate.ageDays > known.ageDays) {
+      distinct.set(key, rate)
+    }
+  }
+  return [...distinct.values()].sort((a, b) => a.rateDate.localeCompare(b.rateDate))
+}
+
+/**
+ * Which currencies an INCOMPLETE budget lacks a quotation for. They come from
+ * the converted total's gaps: `unconvertedCurrencies` lists every foreign
+ * currency present, including the ones that converted fine, so it is only the
+ * fallback when the server sent no converted total (an offline cache written
+ * before exchange rates).
+ */
+function missingCurrencies(budget: Budget): CurrencyCode[] {
+  const gaps = budget.consumedTotals.converted?.missing ?? []
+  if (gaps.length === 0) {
+    return budget.consumedTotals.unconvertedCurrencies
+  }
+  return [...new Set(gaps.map((gap) => gap.from))]
+}
+
+/** "Há gastos nesta categoria em EUR: € 50,00", naming only what lacks a quotation. */
+function uncoveredSpendNote(budget: Budget): string {
+  const lacking = missingCurrencies(budget)
+  const spent = budget.consumedTotals.byCurrency
+    .filter((entry) => lacking.includes(entry.currency))
+    .map((entry) => formatMoney(entry.amount, entry.currency))
+  return `Há gastos nesta categoria em ${lacking.join(', ')}: ${spent.join(', ')}`
+}
+
+/** Why the month's remaining total is not shown; never a bare "Indisponível:". */
+function unavailableReason(data: BudgetSummary): string {
+  const reasons: string[] = []
+  if (data.incompleteCount > 0) {
+    reasons.push(`${data.incompleteCount} orçamento(s) têm gastos em outra moeda.`)
+  }
+  if ((data.staleCount ?? 0) > 0) {
+    reasons.push(`${data.staleCount} orçamento(s) usam cotação antiga.`)
+  }
+  return reasons.length > 0 ? `Indisponível: ${reasons.join(' ')}` : 'Indisponível.'
+}
+
+/** "5.4321000000" as "5,4321": the stored ten decimals are for the machine. */
+function formatRate(rate: string): string {
+  return Number(rate).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
+}
+
+/**
+ * Why a RATE_STALE budget has figures but no status. The values stay on screen;
+ * only the verdict is withheld, so the way out (a newer rate) is stated.
+ */
+function StaleRateNote({ budget }: { budget: Budget }) {
+  const oldest = conversionQuotes(budget)
+    .filter((rate) => rate.actionableBlocked)
+    .sort((a, b) => b.ageDays - a.ageDays)[0]
+  return (
+    <p className="budget-incomplete-note" role="note">
+      {oldest
+        ? `Cotação de ${formatDate(oldest.rateDate)}, ${oldest.ageDays} dias: `
+        : 'Cotação antiga: '}
+      atualize o câmbio para ver o status do orçamento.
+    </p>
+  )
+}
+
+/** "Convertido a <taxa> de <data>" for foreign spending; nothing when none was converted. */
+function ConvertedNote({ budget }: { budget: Budget }) {
+  const quotes = conversionQuotes(budget)
+  if (quotes.length === 0) {
+    return null
+  }
+  const shown = quotes.slice(0, MAX_QUOTES_SHOWN)
+  const hidden = quotes.length - shown.length
+  return (
+    <p className="budget-incomplete-note" role="note">
+      {shown
+        .map(
+          (rate) =>
+            `Convertido a ${formatRate(rate.rate)} de ${formatDate(rate.rateDate)} (${rate.from} para ${rate.to}${
+              rate.stale ? `, ${rate.ageDays} dias antes` : ''
+            })`,
+        )
+        .join('; ')}
+      {hidden > 0 ? `; e mais ${hidden} cotação(ões)` : ''}.
+    </p>
+  )
 }
 
 /** The amount as it is typed: the currency's own fraction digits, with a comma. */
@@ -265,7 +371,7 @@ export default function BudgetsPage() {
                   <Money value={data.totalRemaining} currency={data.baseCurrency} signed />
                 ) : (
                   <span className="stat-footnote" role="note">
-                    Indisponível: {data.incompleteCount} orçamento(s) têm gastos em outra moeda.
+                    {unavailableReason(data)}
                   </span>
                 )}
               </p>
@@ -339,14 +445,11 @@ export default function BudgetsPage() {
                               : `${formatMoney(Math.abs(budget.remainingAmount), budget.currency)} acima do limite`}
                         </span>
                       </div>
+                      {budget.status === 'RATE_STALE' && <StaleRateNote budget={budget} />}
+                      {budget.status !== 'INCOMPLETE' && <ConvertedNote budget={budget} />}
                       {budget.status === 'INCOMPLETE' && (
                         <p className="budget-incomplete-note" role="note">
-                          Há gastos nesta categoria em{' '}
-                          {budget.consumedTotals.unconvertedCurrencies.join(', ')}:{' '}
-                          {budget.consumedTotals.byCurrency
-                            .filter((entry) => entry.currency !== budget.currency)
-                            .map((entry) => formatMoney(entry.amount, entry.currency))
-                            .join(', ')}
+                          {uncoveredSpendNote(budget)}
                           . Sem cotações, o consumo total e a porcentagem não podem ser calculados —
                           tratá-los como zero poderia mostrar como saudável um orçamento já
                           estourado.

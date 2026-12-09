@@ -112,6 +112,7 @@ public class ExchangeRateService {
             throw new BusinessRuleException("EXCHANGE_RATE_FUTURE_DATE",
                     "A data da cotação não pode ser posterior a hoje.");
         }
+        ExchangeRateDates.requireNotTooOld(request.rateDate());
         if (rates.existsByUserIdAndFromCurrencyAndToCurrencyAndRateDate(
                 userId, from, to, request.rateDate())) {
             throw duplicate();

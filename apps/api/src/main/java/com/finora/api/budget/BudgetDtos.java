@@ -27,7 +27,13 @@ public final class BudgetDtos {
         HEALTHY,
         WARNING,
         EXCEEDED,
-        INCOMPLETE
+        INCOMPLETE,
+        /**
+         * Every figure is known, but a rate used to convert foreign spending is
+         * older than {@code RatePolicy.STALE_WITHHOLD_DAYS}. The values stay
+         * visible; only the verdict (healthy, warning, exceeded) is withheld.
+         */
+        RATE_STALE
     }
 
     public record BudgetRequest(
@@ -55,13 +61,16 @@ public final class BudgetDtos {
      *
      * @param currency the base currency {@code limitAmount} and
      *     {@code consumedAmount} are denominated in
-     * @param consumedAmount consumption already known in the base currency; a
-     *     floor, not a total, when {@code status} is INCOMPLETE
+     * @param consumedAmount consumption in the base currency, foreign spending
+     *     converted at the rate of each spend's day; a floor, not a total, when
+     *     {@code status} is INCOMPLETE
      * @param consumedTotals every expense that landed in this category and
-     *     month, grouped by its own currency and never summed across them
-     * @param remainingAmount null when consumption is incomplete
+     *     month, grouped by its own currency and never summed across them; its
+     *     {@code converted} carries the conversion (null when nothing foreign)
+     * @param remainingAmount null when consumption is incomplete; filled for
+     *     RATE_STALE (the values stay visible)
      * @param percentUsed null when consumption is incomplete; an understated
-     *     percentage reads as a complete one
+     *     percentage reads as a complete one; filled for RATE_STALE
      */
     public record BudgetResponse(
             Long id,
@@ -85,7 +94,10 @@ public final class BudgetDtos {
      * @param consumedTotals the same consumption grouped by currency
      * @param totalRemaining null when any budget's consumption is incomplete
      * @param percentUsed null when any budget's consumption is incomplete
-     * @param incompleteCount budgets whose category holds foreign spending
+     * @param incompleteCount budgets whose foreign spending has a day without a rate
+     * @param staleCount budgets converted with a rate older than the withhold
+     *     threshold ({@link BudgetStatus#RATE_STALE}); never counted as exceeded
+     *     or warning, and their presence keeps the roll-up from being complete
      */
     public record BudgetSummaryResponse(
             YearMonth month,
@@ -98,6 +110,7 @@ public final class BudgetDtos {
             int exceededCount,
             int warningCount,
             int incompleteCount,
+            int staleCount,
             List<BudgetResponse> budgets) {
     }
 }

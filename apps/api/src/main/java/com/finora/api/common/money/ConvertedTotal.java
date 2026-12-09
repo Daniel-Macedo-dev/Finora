@@ -64,6 +64,14 @@ public record ConvertedTotal(
             throw new IllegalArgumentException(
                     "missing must be empty exactly when status is COMPLETE");
         }
+        if (status == Status.PARTIAL && appliedRates.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "PARTIAL needs the applied rates of the groups that converted");
+        }
+        if (status == Status.RATE_MISSING && !appliedRates.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "RATE_MISSING converted nothing, so appliedRates must be empty");
+        }
     }
 
     /**

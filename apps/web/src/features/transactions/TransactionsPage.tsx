@@ -64,6 +64,15 @@ export default function TransactionsPage() {
     setPage(0)
   }
 
+  const hasFilters = Boolean(search || type || categoryId)
+
+  function clearFilters() {
+    setType('')
+    setCategoryId('')
+    setSearch('')
+    resetToFirstPage()
+  }
+
   function openCreate() {
     setEditing(null)
     createMutation.reset()
@@ -197,7 +206,7 @@ export default function TransactionsPage() {
         }
       />
 
-      <div className="tx-filters">
+      <div className="tx-toolbar">
         <MonthPicker
           month={month}
           onChange={(value) => {
@@ -245,41 +254,52 @@ export default function TransactionsPage() {
             resetToFirstPage()
           }}
         />
+        {data && rows.length > 0 && (
+          <p className="tx-count">
+            {data.totalPages > 1
+              ? `${rows.length} de ${data.totalElements} transações`
+              : `${rows.length} ${rows.length === 1 ? 'transação' : 'transações'}`}
+          </p>
+        )}
       </div>
 
       {transactions.isPending ? (
-        <LoadingCards count={4} height={64} />
+        <LoadingCards variant="table" count={6} />
       ) : transactions.isError ? (
         <ErrorState error={transactions.error} onRetry={() => transactions.refetch()} />
       ) : data && rows.length === 0 ? (
         <EmptyState
           title="Nenhuma transação encontrada"
           description={
-            search || type || categoryId
+            hasFilters
               ? 'Nenhuma transação corresponde aos filtros selecionados.'
               : 'Comece registrando sua primeira receita ou despesa deste mês.'
           }
           action={
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} aria-hidden="true" />
-              Nova transação
-            </button>
+            hasFilters ? (
+              <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+                Limpar filtros
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} aria-hidden="true" />
+                Nova transação
+              </button>
+            )
           }
         />
       ) : data ? (
         <>
           <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
-          <div className="card table-wrap" style={{ padding: 0 }}>
-            <table className="data">
+          <div className="table-wrap sticky tx-ledger">
+            <table className="data reflow tx-table">
               <thead>
                 <tr>
                   <th scope="col">Data</th>
                   <th scope="col">Descrição</th>
                   <th scope="col">Categoria</th>
-                  <th scope="col" className="tx-col-optional">
-                    Pagamento
-                  </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
+                  <th scope="col">Pagamento</th>
+                  <th scope="col" data-numeric>
                     Valor
                   </th>
                   <th scope="col">
@@ -290,20 +310,28 @@ export default function TransactionsPage() {
               <tbody>
                 {rows.map(({ item: transaction, pending }) => (
                   <tr key={transaction.id} className={pending ? 'tx-pending' : undefined}>
-                    <td>{formatDate(transaction.date)}</td>
-                    <td className="tx-description">
-                      {transaction.description}
-                      {pending && (
-                        <>
-                          {' '}
-                          <PendingBadge state={pending} />
-                        </>
-                      )}
+                    <td className="tx-date" data-secondary data-label="Data">
+                      {formatDate(transaction.date)}
                     </td>
-                    <td>
-                      <span className="badge badge-neutral">{transaction.category.name}</span>
+                    <td className="tx-description" data-label="Descrição">
+                      <div className="tx-description-line">
+                        <span className="tx-description-text" title={transaction.description}>
+                          {transaction.description}
+                        </span>
+                        {pending && <PendingBadge state={pending} />}
+                      </div>
                     </td>
-                    <td className="tx-col-optional">
+                    <td className="tx-category" data-secondary data-label="Categoria">
+                      {transaction.category.name}
+                    </td>
+                    <td
+                      className="tx-payment"
+                      data-secondary
+                      data-label="Pagamento"
+                      data-empty={
+                        !transaction.legacyCredit && !transaction.paymentMethod ? '' : undefined
+                      }
+                    >
                       {transaction.legacyCredit && !transaction.financiallyActive ? (
                         <span
                           className="badge badge-positive"
@@ -314,10 +342,10 @@ export default function TransactionsPage() {
                       ) : transaction.legacyCredit ? (
                         <Link
                           to="/legacy-credit"
-                          className="badge badge-warning"
+                          className="tx-payment-link"
                           title="Registro de crédito anterior à área de Cartões. Abra a página de crédito legado para convertê-lo em uma compra real."
                         >
-                          Crédito legado
+                          <span className="badge badge-warning">Crédito legado</span>
                         </Link>
                       ) : transaction.paymentMethod ? (
                         PAYMENT_METHOD_LABELS[transaction.paymentMethod]
@@ -325,7 +353,9 @@ export default function TransactionsPage() {
                         '—'
                       )}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td data-numeric data-label="Valor">
+                      {/* Only income is tinted: a ledger full of red reads as an
+                          alarm. The sign and the currency carry the meaning. */}
                       <Money
                         value={
                           transaction.type === 'EXPENSE'
@@ -333,37 +363,39 @@ export default function TransactionsPage() {
                             : transaction.amount
                         }
                         currency={transaction.currency}
-                        signed
+                        signed={transaction.type === 'INCOME'}
                       />
                     </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {/* A converted source is a protected audit record: the
-                          backend rejects edits and deletion, so the actions
-                          are not offered. */}
-                      {transaction.financiallyActive ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon"
-                            onClick={() => openEdit(transaction)}
-                            aria-label={`Editar ${transaction.description}`}
-                          >
-                            <Pencil size={16} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon"
-                            onClick={() => openDelete(transaction)}
-                            aria-label={`Excluir ${transaction.description}`}
-                          >
-                            <Trash2 size={16} aria-hidden="true" />
-                          </button>
-                        </>
-                      ) : (
-                        <Link className="btn btn-ghost" to="/legacy-credit">
-                          Ver conversão
-                        </Link>
-                      )}
+                    <td data-actions>
+                      <div className="tx-actions">
+                        {/* A converted source is a protected audit record: the
+                            backend rejects edits and deletion, so the actions
+                            are not offered. */}
+                        {transaction.financiallyActive ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              onClick={() => openEdit(transaction)}
+                              aria-label={`Editar ${transaction.description}`}
+                            >
+                              <Pencil size={16} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              onClick={() => openDelete(transaction)}
+                              aria-label={`Excluir ${transaction.description}`}
+                            >
+                              <Trash2 size={16} aria-hidden="true" />
+                            </button>
+                          </>
+                        ) : (
+                          <Link className="btn btn-ghost" to="/legacy-credit">
+                            Ver conversão
+                          </Link>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -381,7 +413,7 @@ export default function TransactionsPage() {
               >
                 Anterior
               </button>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
+              <span className="tx-pagination-info">
                 Página {data.page + 1} de {data.totalPages}
               </span>
               <button
@@ -416,11 +448,11 @@ export default function TransactionsPage() {
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
       <Dialog open={deleting !== null} title="Excluir transação" onClose={closeDelete}>
-        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+        <p className="tx-delete-message">
           {`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
         </p>
         {deleteMutation.isError && (
-          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+          <div role="alert" className="field-error tx-delete-error">
             {errorMessage(deleteMutation.error)}
           </div>
         )}

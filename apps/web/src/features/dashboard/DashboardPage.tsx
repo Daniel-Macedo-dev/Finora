@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertOctagon, AlertTriangle, CheckCircle2, CircleAlert } from 'lucide-react'
+import { AlertOctagon, AlertTriangle, CheckCircle2, CircleAlert, Clock } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
@@ -268,9 +268,18 @@ function BudgetsSection({ data }: { data: DashboardData }) {
             {budgets.warningCount} perto do limite
           </span>
         )}
+        {budgets.staleCount > 0 && (
+          <span className="badge badge-warning">
+            <Clock size={13} aria-hidden="true" />
+            Cotação antiga
+          </span>
+        )}
+        {/* `=== 0`, not `!staleCount`: a dashboard cached before exchange rates has
+            no staleCount, and an unknown count must not read as "all under control". */}
         {budgets.exceededCount === 0 &&
           budgets.warningCount === 0 &&
-          budgets.incompleteCount === 0 && (
+          budgets.incompleteCount === 0 &&
+          budgets.staleCount === 0 && (
             <span className="badge badge-positive">
               <CheckCircle2 size={13} aria-hidden="true" />
               Tudo sob controle

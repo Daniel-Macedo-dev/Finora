@@ -99,6 +99,7 @@ string. Nenhum valor convertido é gravado em lugar nenhum.
 | `EXCHANGE_RATE_SAME_CURRENCY` | `from == to` |
 | `EXCHANGE_RATE_INVALID` | taxa `<= 0`, com mais de 10 casas ou acima de `9999999999.9999999999` |
 | `EXCHANGE_RATE_FUTURE_DATE` | `rateDate` posterior a hoje pelo `Clock` injetado (hoje vale) |
+| `EXCHANGE_RATE_DATE_TOO_OLD` | `rateDate` (e `date` do `convert`) anterior a 0001-01-01; abaixo disso o banco não é um limite seguro |
 | `EXCHANGE_RATE_DUPLICATE` | o dono já tem o triplo `(from, to, rateDate)`; uma corrida no `UNIQUE` (violação de integridade no flush) vira o mesmo código |
 | `EXCHANGE_RATE_FILE_TOO_LARGE` | arquivo de importação com mais de 2 MB, conferido pelo serviço **antes** de ler; o limite do servlet (5 MB) continua respondendo 413 pelo manipulador existente |
 | `EXCHANGE_RATE_IMPORT_INVALID` | cabeçalho ausente ou diferente de `date,from,to,rate`, mais de 20.000 linhas de dados, arquivo que não é UTF-8, aspas malformadas ou `format` desconhecido |

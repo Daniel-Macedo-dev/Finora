@@ -222,7 +222,7 @@ public class DashboardService {
                         budgetSummary.warningCount(),
                         budgetSummary.exceededCount(),
                         budgetSummary.incompleteCount(),
-                        0), // FX-S6 replaces this stub
+                        budgetSummary.staleCount()),
                 topCategories(userId, month, flows.expenseByCurrency(month)),
                 trend(flows, month, base),
 
