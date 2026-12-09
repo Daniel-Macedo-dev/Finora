@@ -268,4 +268,51 @@ describe('RATE_STALE', () => {
     ).toBeInTheDocument()
     expect(within(row).queryByText(/Convertido a/)).not.toBeInTheDocument()
   })
+
+  it('o aviso de incompleto cita só a moeda sem cotação, não a que já foi convertida', async () => {
+    renderPage(
+      summary(
+        [
+          budget({
+            status: 'INCOMPLETE',
+            remainingAmount: null,
+            percentUsed: null,
+            consumedAmount: 400,
+            consumedTotals: {
+              ...totals({
+                currency: 'BRL',
+                amount: null,
+                status: 'PARTIAL',
+                appliedRates: [appliedRate()],
+                missing: [{ from: 'EUR', to: 'BRL', fromDate: '2026-08-05', toDate: '2026-08-05' }],
+              }),
+              byCurrency: [
+                { amount: 400, currency: 'BRL' },
+                { amount: 100, currency: 'USD' },
+                { amount: 50, currency: 'EUR' },
+              ],
+              unconvertedCurrencies: ['USD', 'EUR'],
+            },
+          }),
+        ],
+        { incompleteCount: 1, totalRemaining: null, percentUsed: null },
+      ),
+    )
+
+    const row = (await screen.findByText('Alimentação')).closest('li')!
+    const note = plain(within(row).getByText(/Há gastos nesta categoria em/))
+    expect(note).toContain('em EUR: € 50,00. Sem cotações')
+    expect(note).not.toContain('USD')
+    expect(note).not.toContain('US$')
+  })
+
+  it('sem motivo conhecido, o resumo não deixa um "Indisponível:" solto', async () => {
+    renderPage(
+      summary([budget()], { totalRemaining: null, percentUsed: null, staleCount: undefined }),
+    )
+
+    await screen.findByText('Alimentação')
+    expect(screen.getByText('Indisponível.')).toBeInTheDocument()
+    expect(screen.queryByText('Indisponível:')).not.toBeInTheDocument()
+  })
 })

@@ -32,7 +32,7 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { useBudgets, useCreateBudget, useDeleteBudget, useUpdateBudget } from './api'
-import type { Budget, BudgetStatus } from './types'
+import type { Budget, BudgetStatus, BudgetSummary } from './types'
 import './budgets.css'
 
 const STATUS_META: Record<
@@ -70,6 +70,42 @@ function conversionQuotes(budget: Budget): AppliedRate[] {
     }
   }
   return [...distinct.values()].sort((a, b) => a.rateDate.localeCompare(b.rateDate))
+}
+
+/**
+ * Which currencies an INCOMPLETE budget lacks a quotation for. They come from
+ * the converted total's gaps: `unconvertedCurrencies` lists every foreign
+ * currency present, including the ones that converted fine, so it is only the
+ * fallback when the server sent no converted total (an offline cache written
+ * before exchange rates).
+ */
+function missingCurrencies(budget: Budget): CurrencyCode[] {
+  const gaps = budget.consumedTotals.converted?.missing ?? []
+  if (gaps.length === 0) {
+    return budget.consumedTotals.unconvertedCurrencies
+  }
+  return [...new Set(gaps.map((gap) => gap.from))]
+}
+
+/** "Há gastos nesta categoria em EUR: € 50,00", naming only what lacks a quotation. */
+function uncoveredSpendNote(budget: Budget): string {
+  const lacking = missingCurrencies(budget)
+  const spent = budget.consumedTotals.byCurrency
+    .filter((entry) => lacking.includes(entry.currency))
+    .map((entry) => formatMoney(entry.amount, entry.currency))
+  return `Há gastos nesta categoria em ${lacking.join(', ')}: ${spent.join(', ')}`
+}
+
+/** Why the month's remaining total is not shown; never a bare "Indisponível:". */
+function unavailableReason(data: BudgetSummary): string {
+  const reasons: string[] = []
+  if (data.incompleteCount > 0) {
+    reasons.push(`${data.incompleteCount} orçamento(s) têm gastos em outra moeda.`)
+  }
+  if ((data.staleCount ?? 0) > 0) {
+    reasons.push(`${data.staleCount} orçamento(s) usam cotação antiga.`)
+  }
+  return reasons.length > 0 ? `Indisponível: ${reasons.join(' ')}` : 'Indisponível.'
 }
 
 /** "5.4321000000" as "5,4321": the stored ten decimals are for the machine. */
@@ -335,12 +371,7 @@ export default function BudgetsPage() {
                   <Money value={data.totalRemaining} currency={data.baseCurrency} signed />
                 ) : (
                   <span className="stat-footnote" role="note">
-                    {data.incompleteCount > 0
-                      ? `Indisponível: ${data.incompleteCount} orçamento(s) têm gastos em outra moeda.`
-                      : 'Indisponível:'}
-                    {(data.staleCount ?? 0) > 0
-                      ? ` ${data.staleCount} orçamento(s) usam cotação antiga.`
-                      : ''}
+                    {unavailableReason(data)}
                   </span>
                 )}
               </p>
@@ -418,12 +449,7 @@ export default function BudgetsPage() {
                       {budget.status !== 'INCOMPLETE' && <ConvertedNote budget={budget} />}
                       {budget.status === 'INCOMPLETE' && (
                         <p className="budget-incomplete-note" role="note">
-                          Há gastos nesta categoria em{' '}
-                          {budget.consumedTotals.unconvertedCurrencies.join(', ')}:{' '}
-                          {budget.consumedTotals.byCurrency
-                            .filter((entry) => entry.currency !== budget.currency)
-                            .map((entry) => formatMoney(entry.amount, entry.currency))
-                            .join(', ')}
+                          {uncoveredSpendNote(budget)}
                           . Sem cotações, o consumo total e a porcentagem não podem ser calculados —
                           tratá-los como zero poderia mostrar como saudável um orçamento já
                           estourado.
