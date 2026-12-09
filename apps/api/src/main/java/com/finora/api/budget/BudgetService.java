@@ -10,21 +10,37 @@ import com.finora.api.category.CategoryRepository;
 import com.finora.api.category.CategoryType;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.money.AppliedRate;
+import com.finora.api.common.money.ConvertedTotal;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
+import com.finora.api.common.money.MissingRate;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
+import com.finora.api.exchangerate.ConversionResult.Converted;
+import com.finora.api.exchangerate.ConversionResult.RateMissing;
+import com.finora.api.exchangerate.CurrencyConverter;
+import com.finora.api.exchangerate.RateBook;
+import com.finora.api.exchangerate.RateBookLoader;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.settings.SettingsService;
 import com.finora.api.transaction.TransactionRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,15 +52,75 @@ import org.springframework.transaction.annotation.Transactional;
  * 100%; percentUsed may exceed 100.
  *
  * <p>A budget is denominated in the owner's base currency. Spending in the same
- * category can be denominated in another one, and Finora has no rates to bring
- * it in. Rather than treating that spending as zero — which would let a blown
- * budget report as HEALTHY — those budgets are marked INCOMPLETE, their
- * foreign totals are reported alongside, and the remaining amount and
- * percentage are withheld instead of understated.
+ * category can be denominated in another one, and it is brought in through the
+ * owner's exchange-rate ledger (design 5.2): every group of
+ * {@code (conversion date, category, currency)} is converted on its own,
+ * rounded once, and the rounded groups are summed. Nothing converted is stored.
+ * The conversion date of a transaction is its own day; card installments and
+ * card adjustments have no day, so they use
+ * {@code min(end of the reference month, today)}.
+ *
+ * <p>Two honest outcomes replace a made-up number:
+ * <ul>
+ *   <li>a group with no applicable rate makes the budget INCOMPLETE — the
+ *       remaining amount and percentage are withheld instead of understated,
+ *       and the base-currency part is reported as a floor;
+ *   <li>a group converted with a rate older than
+ *       {@code RatePolicy.STALE_WITHHOLD_DAYS} makes the budget RATE_STALE — the
+ *       values stay visible, but no verdict (healthy, warning, exceeded) is
+ *       given. A missing rate wins over a stale one.
+ * </ul>
  */
 @Service
 @Transactional
 public class BudgetService {
+
+    /** One day's spending in one currency, in one category. */
+    private record Flow(LocalDate date, CurrencyCode currency, BigDecimal amount) {
+    }
+
+    /** The key of a conversion group inside a category. */
+    private record Group(LocalDate date, CurrencyCode currency) {
+    }
+
+    /**
+     * The outcome of converting some flows into the base currency.
+     *
+     * @param sum every resolved group (base and converted); only a total when
+     *     {@code missing} is empty
+     * @param baseOnly the part that was already in the base currency
+     * @param applied the distinct rates the converted groups used
+     * @param missing one entry per currency that lacked a rate on some date
+     * @param foreign whether any group needed a conversion at all
+     */
+    private record Conversion(BigDecimal sum, BigDecimal baseOnly, List<AppliedRate> applied,
+                              List<MissingRate> missing, boolean foreign) {
+
+        static final Conversion NONE =
+                new Conversion(BigDecimal.ZERO, BigDecimal.ZERO, List.of(), List.of(), false);
+
+        boolean complete() {
+            return missing.isEmpty();
+        }
+
+        /** Some rate used is old enough that a verdict built on it is withheld. */
+        boolean blocked() {
+            return applied.stream().anyMatch(AppliedRate::actionableBlocked);
+        }
+
+        /** The consumption a budget reports: the total, or the known floor. */
+        BigDecimal consumed() {
+            return complete() ? sum : baseOnly;
+        }
+
+        /** Null when nothing foreign was involved: there was nothing to convert. */
+        ConvertedTotal total(CurrencyCode base) {
+            if (!foreign) {
+                return null;
+            }
+            return ConvertedTotal.of(base, MoneyRules.normalize(sum, base), applied, missing);
+        }
+    }
 
     private final BudgetRepository budgets;
     private final CategoryRepository categories;
@@ -53,6 +129,9 @@ public class BudgetService {
     private final InvoiceAdjustmentRepository adjustments;
     private final SettingsService settings;
     private final CurrentUserProvider currentUser;
+    private final Clock clock;
+    private final RateBookLoader rateBooks;
+    private final CurrencyConverter converter;
 
     public BudgetService(BudgetRepository budgets,
                          CategoryRepository categories,
@@ -60,7 +139,10 @@ public class BudgetService {
                          CardInstallmentRepository installments,
                          InvoiceAdjustmentRepository adjustments,
                          SettingsService settings,
-                         CurrentUserProvider currentUser) {
+                         CurrentUserProvider currentUser,
+                         Clock clock,
+                         RateBookLoader rateBooks,
+                         CurrencyConverter converter) {
         this.budgets = budgets;
         this.categories = categories;
         this.transactions = transactions;
@@ -68,14 +150,17 @@ public class BudgetService {
         this.adjustments = adjustments;
         this.settings = settings;
         this.currentUser = currentUser;
+        this.clock = clock;
+        this.rateBooks = rateBooks;
+        this.converter = converter;
     }
 
     /**
      * The month's budgets, consumption included.
      *
      * <p>Consumption for every budget comes from three grouped queries covering
-     * the whole month, not three per budget: a summary of twenty budgets costs
-     * the same round trips as a summary of one.
+     * the whole month, and the rates from one windowed query: a summary of
+     * twenty budgets costs the same round trips as a summary of one.
      */
     @Transactional(readOnly = true)
     public BudgetSummaryResponse summary(YearMonth month) {
@@ -84,13 +169,18 @@ public class BudgetService {
         CurrencyCode base = userSettings.getBaseCurrency();
         BigDecimal threshold = userSettings.getBudgetWarningThreshold();
 
-        Map<Long, List<CurrencyTotals.Entry>> consumption = consumptionByCategory(userId, month);
+        Map<Long, List<Flow>> consumption = consumptionByCategory(userId, month);
+        RateBook book = rateBook(userId, base, month, consumption.values());
+        Map<Long, Conversion> conversions = new HashMap<>();
+        consumption.forEach((categoryId, flows) ->
+                conversions.put(categoryId, convert(flows, base, book)));
 
         List<BudgetResponse> items = budgets
                 .findAllByUserIdAndMonthRefOrderByIdAsc(userId, month.atDay(1)).stream()
                 .map(budget -> toResponse(
                         budget,
                         consumption.getOrDefault(budget.getCategory().getId(), List.of()),
+                        conversions.getOrDefault(budget.getCategory().getId(), Conversion.NONE),
                         base,
                         threshold))
                 .toList();
@@ -104,14 +194,17 @@ public class BudgetService {
 
         // Grouping across budgets is safe: each entry keeps its own currency.
         List<CurrencyTotals.Entry> everything = new ArrayList<>();
-        for (List<CurrencyTotals.Entry> entries : consumption.values()) {
-            everything.addAll(entries);
+        for (List<Flow> flows : consumption.values()) {
+            everything.addAll(entries(flows));
         }
-        CurrencyTotals consumedTotals = CurrencyTotals.of(everything, base);
+        CurrencyTotals consumedTotals = CurrencyTotals.of(everything, base)
+                .withConverted(combine(conversions.values()).total(base));
 
-        int incompleteCount =
-                (int) items.stream().filter(b -> b.status() == BudgetStatus.INCOMPLETE).count();
-        boolean complete = incompleteCount == 0;
+        int incompleteCount = count(items, BudgetStatus.INCOMPLETE);
+        int staleCount = count(items, BudgetStatus.RATE_STALE);
+        // A stale budget has every figure, but no verdict: the roll-up cannot
+        // call itself complete (or healthy) on top of it.
+        boolean complete = incompleteCount == 0 && staleCount == 0;
 
         return new BudgetSummaryResponse(
                 month,
@@ -121,21 +214,20 @@ public class BudgetService {
                 consumedTotals,
                 complete ? MoneyRules.normalize(totalLimit.subtract(totalConsumed), base) : null,
                 complete ? percent(totalConsumed, totalLimit) : null,
-                (int) items.stream().filter(b -> b.status() == BudgetStatus.EXCEEDED).count(),
-                (int) items.stream().filter(b -> b.status() == BudgetStatus.WARNING).count(),
+                count(items, BudgetStatus.EXCEEDED),
+                count(items, BudgetStatus.WARNING),
                 incompleteCount,
+                staleCount,
                 items);
+    }
+
+    private static int count(List<BudgetResponse> items, BudgetStatus status) {
+        return (int) items.stream().filter(b -> b.status() == status).count();
     }
 
     @Transactional(readOnly = true)
     public BudgetResponse get(Long id) {
-        Budget budget = find(id);
-        var userSettings = settings.forUser(budget.getUserId());
-        return toResponse(
-                budget,
-                consumptionOf(budget),
-                userSettings.getBaseCurrency(),
-                userSettings.getBudgetWarningThreshold());
+        return read(find(id));
     }
 
     public BudgetResponse create(BudgetRequest request) {
@@ -193,77 +285,187 @@ public class BudgetService {
     }
 
     private BudgetResponse reread(Budget budget) {
-        var userSettings = settings.forUser(budget.getUserId());
-        return toResponse(
-                budget,
-                consumptionOf(budget),
-                userSettings.getBaseCurrency(),
+        return read(budget);
+    }
+
+    /** One budget's figures, with the same conversion as the summary. */
+    private BudgetResponse read(Budget budget) {
+        Long userId = budget.getUserId();
+        var userSettings = settings.forUser(userId);
+        CurrencyCode base = userSettings.getBaseCurrency();
+        List<Flow> flows = consumptionByCategory(userId, budget.getMonth())
+                .getOrDefault(budget.getCategory().getId(), List.of());
+        RateBook book = rateBook(userId, base, budget.getMonth(), List.of(flows));
+        return toResponse(budget, flows, convert(flows, base, book), base,
                 userSettings.getBudgetWarningThreshold());
     }
 
     /**
      * Everything spent in every budgeted category this month, tagged with the
-     * currency it was spent in.
+     * day it is converted on and the currency it was spent in.
      *
      * <p>Consumption = regular expenses in the month + active card installments
      * whose invoice falls in the month + net card debit adjustments
      * (fees/interest minus categorized credits). Invoice payments never appear
      * here — the installments already did. Transactions carry their own
-     * currency; card rows inherit the billing card's.
+     * currency and day; card rows inherit the billing card's currency and are
+     * dated {@code min(end of the reference month, today)}, so a future month
+     * never asks for a rate that cannot exist yet.
      */
-    private Map<Long, List<CurrencyTotals.Entry>> consumptionByCategory(Long userId, YearMonth month) {
-        Map<Long, List<CurrencyTotals.Entry>> byCategory = new LinkedHashMap<>();
-        collect(byCategory, transactions.sumExpensesGroupedByCategoryAndCurrency(
-                userId, month.atDay(1), month.atEndOfMonth()));
-        collect(byCategory, installments.sumActiveGroupedByCategoryAndCurrency(
+    private Map<Long, List<Flow>> consumptionByCategory(Long userId, YearMonth month) {
+        Map<Long, List<Flow>> byCategory = new LinkedHashMap<>();
+        for (Object[] row : transactions.sumExpensesGroupedByDateCategoryAndCurrency(
+                userId, month.atDay(1), month.atEndOfMonth())) {
+            byCategory.computeIfAbsent((Long) row[1], key -> new ArrayList<>())
+                    .add(new Flow((LocalDate) row[0], (CurrencyCode) row[2], (BigDecimal) row[3]));
+        }
+        LocalDate cardDate = cardConversionDate(month);
+        collectCard(byCategory, cardDate, installments.sumActiveGroupedByCategoryAndCurrency(
                 userId, month.atDay(1)));
-        collect(byCategory, adjustments.sumActiveNetGroupedByCategoryAndCurrency(
+        collectCard(byCategory, cardDate, adjustments.sumActiveNetGroupedByCategoryAndCurrency(
                 userId, month.atDay(1)));
         return byCategory;
     }
 
+    private LocalDate cardConversionDate(YearMonth month) {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate endOfMonth = month.atEndOfMonth();
+        return endOfMonth.isBefore(today) ? endOfMonth : today;
+    }
+
     /** Rows are {@code [categoryId, categoryName, currency, total]}. */
-    private static void collect(Map<Long, List<CurrencyTotals.Entry>> target, List<Object[]> rows) {
+    private static void collectCard(Map<Long, List<Flow>> target, LocalDate date,
+                                    List<Object[]> rows) {
         for (Object[] row : rows) {
             Long categoryId = (Long) row[0];
             if (categoryId == null) {
                 continue;
             }
             target.computeIfAbsent(categoryId, key -> new ArrayList<>())
-                    .add(new CurrencyTotals.Entry((BigDecimal) row[3], (CurrencyCode) row[2]));
+                    .add(new Flow(date, (CurrencyCode) row[2], (BigDecimal) row[3]));
         }
     }
 
-    /** Single-budget consumption, for the read paths that fetch one row. */
-    private List<CurrencyTotals.Entry> consumptionOf(Budget budget) {
-        YearMonth month = budget.getMonth();
-        Long userId = budget.getUserId();
-        Long categoryId = budget.getCategory().getId();
-        List<CurrencyTotals.Entry> entries = new ArrayList<>();
-        for (Object[] row : transactions.sumExpensesByCategoryAndPeriodGroupedByCurrency(
-                userId, categoryId, month.atDay(1), month.atEndOfMonth())) {
-            entries.add(new CurrencyTotals.Entry((BigDecimal) row[1], (CurrencyCode) row[0]));
+    private static List<CurrencyTotals.Entry> entries(List<Flow> flows) {
+        return flows.stream()
+                .map(flow -> new CurrencyTotals.Entry(flow.amount(), flow.currency()))
+                .toList();
+    }
+
+    /**
+     * The rates the month's foreign spending needs, in one query; null when
+     * nothing is foreign, so a base-only month never touches the ledger.
+     */
+    private RateBook rateBook(Long userId, CurrencyCode base, YearMonth month,
+                              Collection<List<Flow>> allFlows) {
+        Set<CurrencyCode> foreign = EnumSet.noneOf(CurrencyCode.class);
+        for (List<Flow> flows : allFlows) {
+            for (Flow flow : flows) {
+                if (flow.currency() != base) {
+                    foreign.add(flow.currency());
+                }
+            }
         }
-        Map<Long, List<CurrencyTotals.Entry>> cardRows = new LinkedHashMap<>();
-        collect(cardRows, installments.sumActiveGroupedByCategoryAndCurrency(userId, month.atDay(1)));
-        collect(cardRows, adjustments.sumActiveNetGroupedByCategoryAndCurrency(userId, month.atDay(1)));
-        entries.addAll(cardRows.getOrDefault(categoryId, List.of()));
-        return entries;
+        if (foreign.isEmpty()) {
+            return null;
+        }
+        // The window starts no later than the card date, which is capped at today.
+        LocalDate from = month.atDay(1).isBefore(LocalDate.now(clock))
+                ? month.atDay(1)
+                : LocalDate.now(clock);
+        return rateBooks.loadWindow(userId, base, foreign, from, month.atEndOfMonth());
+    }
+
+    /**
+     * Converts each {@code (date, currency)} group of one category on its own
+     * date, rounding per group (the converter rounds once), then sums.
+     */
+    private Conversion convert(List<Flow> flows, CurrencyCode base, RateBook book) {
+        if (flows.isEmpty()) {
+            return Conversion.NONE;
+        }
+        Map<Group, BigDecimal> groups = new LinkedHashMap<>();
+        for (Flow flow : flows) {
+            groups.merge(new Group(flow.date(), flow.currency()), flow.amount(), BigDecimal::add);
+        }
+
+        BigDecimal sum = BigDecimal.ZERO;
+        BigDecimal baseOnly = BigDecimal.ZERO;
+        boolean foreign = false;
+        Set<AppliedRate> applied = new LinkedHashSet<>();
+        Map<CurrencyCode, MissingRate> missing = new EnumMap<>(CurrencyCode.class);
+
+        for (Map.Entry<Group, BigDecimal> group : groups.entrySet()) {
+            CurrencyCode currency = group.getKey().currency();
+            LocalDate date = group.getKey().date();
+            BigDecimal amount = group.getValue();
+            if (currency == base) {
+                sum = sum.add(amount);
+                baseOnly = baseOnly.add(amount);
+                continue;
+            }
+            foreign = true;
+            switch (converter.convert(book, amount, currency, base, date)) {
+                case Converted converted -> {
+                    sum = sum.add(converted.amount());
+                    if (converted.rate() != null) {
+                        applied.add(converted.rate());
+                    }
+                }
+                case RateMissing gap -> missing.merge(currency,
+                        MissingRate.on(currency, base, date), BudgetService::widen);
+            }
+        }
+        return new Conversion(sum, baseOnly, List.copyOf(applied),
+                List.copyOf(missing.values()), foreign);
+    }
+
+    /** Several categories' conversions as one, for the month's roll-up. */
+    private static Conversion combine(Collection<Conversion> all) {
+        BigDecimal sum = BigDecimal.ZERO;
+        BigDecimal baseOnly = BigDecimal.ZERO;
+        boolean foreign = false;
+        Set<AppliedRate> applied = new LinkedHashSet<>();
+        Map<CurrencyCode, MissingRate> missing = new EnumMap<>(CurrencyCode.class);
+        for (Conversion conversion : all) {
+            sum = sum.add(conversion.sum());
+            baseOnly = baseOnly.add(conversion.baseOnly());
+            foreign |= conversion.foreign();
+            applied.addAll(conversion.applied());
+            conversion.missing().forEach(gap -> missing.merge(gap.from(), gap, BudgetService::widen));
+        }
+        return new Conversion(sum, baseOnly, List.copyOf(applied),
+                List.copyOf(missing.values()), foreign);
+    }
+
+    /** The same pair's gaps as one span from the first to the last date lacking a rate. */
+    private static MissingRate widen(MissingRate a, MissingRate b) {
+        return new MissingRate(a.from(), a.to(),
+                a.fromDate().isBefore(b.fromDate()) ? a.fromDate() : b.fromDate(),
+                a.toDate().isAfter(b.toDate()) ? a.toDate() : b.toDate());
     }
 
     private BudgetResponse toResponse(Budget budget,
-                                      List<CurrencyTotals.Entry> consumption,
+                                      List<Flow> flows,
+                                      Conversion conversion,
                                       CurrencyCode base,
                                       BigDecimal warningThreshold) {
-        CurrencyTotals consumedTotals = CurrencyTotals.of(consumption, base);
-        // The base-currency portion is known even when the rest is not, and
+        CurrencyTotals consumedTotals = CurrencyTotals.of(entries(flows), base)
+                .withConverted(conversion.total(base));
+        // When a rate is missing, the base-currency portion is still known, and
         // reporting it is what keeps INCOMPLETE from reading as "no data".
-        BigDecimal consumedInBase = consumption.stream()
-                .filter(entry -> entry.currency() == base)
-                .map(CurrencyTotals.Entry::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal consumed = MoneyRules.normalize(conversion.consumed(), base);
         BigDecimal limit = MoneyRules.normalize(budget.getLimitAmount(), base);
-        boolean complete = consumedTotals.baseComplete();
+        boolean complete = conversion.complete();
+
+        BudgetStatus status;
+        if (!complete) {
+            status = BudgetStatus.INCOMPLETE;
+        } else if (conversion.blocked()) {
+            status = BudgetStatus.RATE_STALE;
+        } else {
+            status = status(consumed, limit, warningThreshold);
+        }
 
         return new BudgetResponse(
                 budget.getId(),
@@ -274,11 +476,11 @@ public class BudgetService {
                         budget.getCategory().getType()),
                 limit,
                 base.name(),
-                MoneyRules.normalize(consumedInBase, base),
+                consumed,
                 consumedTotals,
-                complete ? MoneyRules.normalize(limit.subtract(consumedInBase), base) : null,
-                complete ? percent(consumedInBase, limit) : null,
-                complete ? status(consumedInBase, limit, warningThreshold) : BudgetStatus.INCOMPLETE,
+                complete ? MoneyRules.normalize(limit.subtract(consumed), base) : null,
+                complete ? percent(consumed, limit) : null,
+                status,
                 budget.getVersion());
     }
 

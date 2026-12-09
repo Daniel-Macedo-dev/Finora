@@ -360,10 +360,16 @@ public class InsightService {
                                 budget.percentUsed().setScale(0, RoundingMode.HALF_UP)),
                         MoneyRules.normalize(budget.remainingAmount(), base),
                         base.name())));
+        // RATE_STALE is withheld exactly like INCOMPLETE: every figure is known,
+        // but a verdict on a rate older than 30 days is not given, and no alert
+        // is emitted for it. It blocks no currency: the rate exists, it is old.
         monthBudgets.stream()
-                .filter(budget -> budget.status() == BudgetStatus.INCOMPLETE)
+                .filter(budget -> budget.status() == BudgetStatus.INCOMPLETE
+                        || budget.status() == BudgetStatus.RATE_STALE)
                 .forEach(budget -> coverage.withhold(InsightRule.BUDGET_STATUS,
-                        budget.consumedTotals().unconvertedCurrencies()));
+                        budget.status() == BudgetStatus.INCOMPLETE
+                                ? budget.consumedTotals().unconvertedCurrencies()
+                                : List.of()));
     }
 
     /** Commitments over income: a ratio, so both sides must be base-complete. */
