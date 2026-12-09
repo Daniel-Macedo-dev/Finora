@@ -79,6 +79,7 @@ describe('SettingsPage: section index', () => {
       'Categorias',
       'Premissas',
       'Notificações',
+      'Exportar dados',
       'Aplicativo e acesso offline',
     ])
     for (const link of links) {
