@@ -23,7 +23,7 @@ test.describe('Cenário — Ciclo de vida da sessão', () => {
     const identity = await registerViaUi(page)
 
     await page.goto('/profile')
-    await page.getByLabel('Senha atual').fill(identity.password)
+    await page.getByLabel('Senha atual', { exact: true }).fill(identity.password)
     await page.getByLabel('Nova senha', { exact: true }).fill('senha-nova-forte-9')
     await page.getByLabel('Confirmar nova senha').fill('senha-nova-forte-9')
     await page.getByRole('button', { name: 'Alterar senha' }).click()

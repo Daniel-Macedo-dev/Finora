@@ -6,7 +6,23 @@ import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { ApiError } from '../../lib/api'
 import { useChangePassword, useCurrentUser, useUpdateProfile } from '../auth/api'
+import PasswordInput from '../auth/PasswordInput'
 import './profile.css'
+
+interface PasswordErrors {
+  currentPassword?: string
+  newPassword?: string
+  confirmNewPassword?: string
+}
+
+/** First letter of the first and last words: "ana exemplo" becomes "AE". */
+function monogram(displayName: string): string {
+  const words = displayName.trim().split(/\s+/).filter(Boolean)
+  const letters = [words[0], words.length > 1 ? words[words.length - 1] : undefined]
+    .map((word) => (word ? Array.from(word)[0] : ''))
+    .join('')
+  return letters.toLocaleUpperCase('pt-BR') || '?'
+}
 
 export default function ProfilePage() {
   const currentUser = useCurrentUser()
@@ -16,10 +32,12 @@ export default function ProfilePage() {
   const [displayName, setDisplayName] = useState<string | null>(null)
   const [nameSaved, setNameSaved] = useState(false)
 
+  const [nameError, setNameError] = useState<string | undefined>()
+
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
-  const [passwordError, setPasswordError] = useState<string | null>(null)
+  const [passwordErrors, setPasswordErrors] = useState<PasswordErrors>({})
   const [passwordSaved, setPasswordSaved] = useState(false)
 
   const user = currentUser.data
@@ -29,12 +47,27 @@ export default function ProfilePage() {
 
   const nameValue = displayName ?? user.displayName
 
+  /**
+   * Editing any password field ends the previous attempt: its own field error,
+   * the server message (wherever it is shown) and the success line all go.
+   */
+  function clearPasswordError(field: keyof PasswordErrors) {
+    setPasswordErrors((current) => ({ ...current, [field]: undefined }))
+    setPasswordSaved(false)
+    if (changePassword.error) {
+      changePassword.reset()
+    }
+  }
+
   function handleNameSubmit(event: FormEvent) {
     event.preventDefault()
     setNameSaved(false)
     if (!nameValue.trim()) {
+      setNameError('Informe um nome de exibição.')
+      updateProfile.reset()
       return
     }
+    setNameError(undefined)
     updateProfile.mutate(
       { displayName: nameValue.trim() },
       { onSuccess: () => setNameSaved(true) },
@@ -44,15 +77,21 @@ export default function ProfilePage() {
   function handlePasswordSubmit(event: FormEvent) {
     event.preventDefault()
     setPasswordSaved(false)
+    const next: PasswordErrors = {}
+    if (!currentPassword) {
+      next.currentPassword = 'Informe a senha atual.'
+    }
     if (newPassword.length < 8 || newPassword.length > 72) {
-      setPasswordError('A nova senha deve ter entre 8 e 72 caracteres.')
+      next.newPassword = 'A nova senha deve ter entre 8 e 72 caracteres.'
+    } else if (confirmNewPassword !== newPassword) {
+      next.confirmNewPassword = 'A confirmação não coincide com a nova senha.'
+    }
+    setPasswordErrors(next)
+    if (Object.keys(next).length > 0) {
+      // The previous attempt's server message must not sit beside these.
+      changePassword.reset()
       return
     }
-    if (confirmNewPassword !== newPassword) {
-      setPasswordError('A confirmação não coincide com a nova senha.')
-      return
-    }
-    setPasswordError(null)
     changePassword.mutate(
       { currentPassword, newPassword },
       {
@@ -66,16 +105,19 @@ export default function ProfilePage() {
     )
   }
 
-  const passwordServerError = changePassword.error
-    ? changePassword.error instanceof ApiError &&
-      changePassword.error.code === 'CURRENT_PASSWORD_INVALID'
-      ? 'Senha atual incorreta.'
-      : errorMessage(changePassword.error)
-    : null
+  // The wrong current password belongs under "Senha atual"; any other server
+  // failure has no field and stays a form-level message.
+  const currentPasswordRejected =
+    changePassword.error instanceof ApiError &&
+    changePassword.error.code === 'CURRENT_PASSWORD_INVALID'
+  const currentPasswordError =
+    passwordErrors.currentPassword ?? (currentPasswordRejected ? 'Senha atual incorreta.' : undefined)
+  const passwordServerError =
+    changePassword.error && !currentPasswordRejected ? errorMessage(changePassword.error) : null
 
-  const initial = Array.from(user.displayName.trim())[0]?.toLocaleUpperCase('pt-BR') ?? '?'
   const showNameSaved = nameSaved && !updateProfile.error
-  const showPasswordSaved = passwordSaved && !passwordError && !changePassword.error
+  const hasPasswordError = Object.values(passwordErrors).some(Boolean)
+  const showPasswordSaved = passwordSaved && !hasPasswordError && !changePassword.error
 
   return (
     <>
@@ -87,14 +129,20 @@ export default function ProfilePage() {
       <div className="profile-body">
         <section className="profile-hero enter" aria-label="Identidade">
           <span className="profile-avatar" aria-hidden="true">
-            {initial}
+            {monogram(user.displayName)}
           </span>
           <div className="profile-identity">
             <p className="t-headline profile-name">{user.displayName}</p>
-            <p className="profile-email">{user.email}</p>
-            <p className="profile-since">
-              Conta criada em {formatDate(user.createdAt.slice(0, 10))}
-            </p>
+            <dl className="profile-facts">
+              <div className="profile-fact">
+                <dt>E-mail</dt>
+                <dd>{user.email}</dd>
+              </div>
+              <div className="profile-fact">
+                <dt>Membro desde</dt>
+                <dd>{formatDate(user.createdAt.slice(0, 10))}</dd>
+              </div>
+            </dl>
           </div>
         </section>
 
@@ -104,13 +152,20 @@ export default function ProfilePage() {
             <p className="profile-note">É como o Finora se dirige a você dentro do app.</p>
           </div>
           <form onSubmit={handleNameSubmit} noValidate className="form-grid profile-form">
-            <FormField label="Nome de exibição">
+            <FormField label="Nome de exibição" error={nameError}>
               <input
                 className="input"
                 maxLength={100}
                 autoComplete="name"
                 value={nameValue}
-                onChange={(event) => setDisplayName(event.target.value)}
+                onChange={(event) => {
+                  setDisplayName(event.target.value)
+                  setNameError(undefined)
+                  setNameSaved(false)
+                  if (updateProfile.error) {
+                    updateProfile.reset()
+                  }
+                }}
               />
             </FormField>
             {updateProfile.error != null && (
@@ -144,37 +199,48 @@ export default function ProfilePage() {
             </p>
           </div>
           <form onSubmit={handlePasswordSubmit} noValidate className="form-grid profile-form">
-            <FormField label="Senha atual">
-              <input
-                className="input"
-                type="password"
+            <FormField label="Senha atual" error={currentPasswordError}>
+              <PasswordInput
                 autoComplete="current-password"
+                subject="senha atual"
                 value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
+                onChange={(value) => {
+                  setCurrentPassword(value)
+                  clearPasswordError('currentPassword')
+                }}
               />
             </FormField>
-            <FormField label="Nova senha" hint="Entre 8 e 72 caracteres.">
-              <input
-                className="input"
-                type="password"
+            {/* The hint gives way to the error (no dangling aria-describedby). */}
+            <FormField
+              label="Nova senha"
+              error={passwordErrors.newPassword}
+              hint={passwordErrors.newPassword ? undefined : 'Entre 8 e 72 caracteres.'}
+            >
+              <PasswordInput
                 autoComplete="new-password"
+                subject="nova senha"
                 value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
+                onChange={(value) => {
+                  setNewPassword(value)
+                  clearPasswordError('newPassword')
+                }}
               />
             </FormField>
-            <FormField label="Confirmar nova senha">
-              <input
-                className="input"
-                type="password"
+            <FormField label="Confirmar nova senha" error={passwordErrors.confirmNewPassword}>
+              <PasswordInput
                 autoComplete="new-password"
+                subject="confirmação da nova senha"
                 value={confirmNewPassword}
-                onChange={(event) => setConfirmNewPassword(event.target.value)}
+                onChange={(value) => {
+                  setConfirmNewPassword(value)
+                  clearPasswordError('confirmNewPassword')
+                }}
               />
             </FormField>
-            {(passwordError || passwordServerError) && (
+            {passwordServerError && (
               <div role="alert" className="profile-error">
                 <AlertCircle size={18} aria-hidden="true" />
-                <span>{passwordError ?? passwordServerError}</span>
+                <span>{passwordServerError}</span>
               </div>
             )}
             <div className="profile-actions">
