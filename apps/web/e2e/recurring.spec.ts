@@ -42,7 +42,7 @@ async function createRecurringViaUi(
   await page.goto('/commitments')
   await page.getByRole('button', { name: 'Novo recorrente' }).first().click()
   await page.getByLabel('Descrição').fill(options.description)
-  await page.getByLabel('Valor (R$)').fill(options.amount)
+  await page.getByLabel('Valor (BRL)').fill(options.amount)
   await page.getByLabel('Categoria').selectOption({ label: options.categoryLabel })
   await page.getByLabel('Recorrência').selectOption('WEEKLY')
   await page.getByLabel('Início').fill(options.startDate)

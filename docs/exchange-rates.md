@@ -1,7 +1,7 @@
 # Razão de cotações
 
-Esqueleto escrito em FX-S1 (persistência). As seções de API, importação e tela
-são preenchidas por FX-S2 e FX-S3; a conversão é documentada em
+Esqueleto escrito em FX-S1 (persistência); API e importação em FX-S2. A seção
+de tela é preenchida por FX-S3; a conversão é documentada em
 `docs/exchange-rate-conversion.md` (FX-S4). Desenho completo em
 `docs/design/2026-12-08-cambio-e-relatorios.md`.
 
@@ -66,9 +66,115 @@ podem ser vazios (o chamador trata o caso vazio antes).
 | `findByUserIdAndIdGreaterThanOrderByIdAsc(userId, lastId, Pageable)` | lote por chave para a exportação (`id > :lastId`, ordem por id); começa em `lastId = 0` | FX-S10 |
 | `findAllByUserIdOrderByIdAsc` | todas as linhas do dono em ordem de id, para exportações pequenas | FX-S10 |
 
-## API e importação
+## API e importação (FX-S2)
 
-A preencher em FX-S2.
+Todas as rotas ficam sob `/api/exchange-rates`, exigem sessão e, nas mutações
+(`POST`, `PUT`, `DELETE`), o token CSRF. O dono vem de `CurrentUserProvider`;
+`?userId=` é ignorado. Rotas de câmbio não entram na fila offline.
+
+### Rotas
+
+| Rota | Efeito |
+| --- | --- |
+| `GET /api/exchange-rates?from&to&dateFrom&dateTo&page&size` | lista paginada (`PageResponse`) do dono, `rate_date` mais recente primeiro; filtros opcionais, datas inclusivas (`AAAA-MM-DD`); `size` é limitado a 1..100 (padrão 20) |
+| `GET /api/exchange-rates/{id}` | uma cotação do dono |
+| `POST /api/exchange-rates` | cria `{from, to, rateDate, rate}` com `source = MANUAL`; 201 |
+| `PUT /api/exchange-rates/{id}` | altera só `rate`; corpo `{rate, version}` com `version` obrigatória |
+| `DELETE /api/exchange-rates/{id}` | remove; 204 |
+| `POST /api/exchange-rates/import/preview` | CSV `multipart` (parte `file`, parâmetro opcional `format`, padrão `internal`); **não grava** |
+| `POST /api/exchange-rates/import` | relê o mesmo arquivo e grava; parâmetros `format` e `onDuplicate=SKIP\|OVERWRITE` (padrão `SKIP`) |
+
+A resposta de uma cotação é `{id, from, to, rateDate, rate, source, version,
+createdAt, updatedAt}`. `rate` é **string decimal com 10 casas** (`"5.4321000000"`),
+porque um número JSON perderia precisão; no pedido, `rate` pode ser número ou
+string. Nenhum valor convertido é gravado em lugar nenhum.
+
+### Erros (RFC 9457)
+
+422 (`BusinessRuleException`, campo `code`), na ordem em que são verificados:
+
+| `code` | Quando |
+| --- | --- |
+| `CURRENCY_UNSUPPORTED` | moeda fora do catálogo de 8 códigos (também nos filtros de lista) |
+| `EXCHANGE_RATE_SAME_CURRENCY` | `from == to` |
+| `EXCHANGE_RATE_INVALID` | taxa `<= 0`, com mais de 10 casas ou acima de `9999999999.9999999999` |
+| `EXCHANGE_RATE_FUTURE_DATE` | `rateDate` posterior a hoje pelo `Clock` injetado (hoje vale) |
+| `EXCHANGE_RATE_DUPLICATE` | o dono já tem o triplo `(from, to, rateDate)`; uma corrida no `UNIQUE` (violação de integridade no flush) vira o mesmo código |
+| `EXCHANGE_RATE_FILE_TOO_LARGE` | arquivo de importação com mais de 2 MB, conferido pelo serviço **antes** de ler; o limite do servlet (5 MB) continua respondendo 413 pelo manipulador existente |
+| `EXCHANGE_RATE_IMPORT_INVALID` | cabeçalho ausente ou diferente de `date,from,to,rate`, mais de 20.000 linhas de dados, arquivo que não é UTF-8, aspas malformadas ou `format` desconhecido |
+
+Outros: 400 para campo ausente (incluindo `version` no `PUT`) e `onDuplicate`
+inválido; 404 para id inexistente **ou de outro dono**, indistinguíveis; 409
+`EXCHANGE_RATE_VERSION_CONFLICT` quando `version` do `PUT` difere da gravada
+(`ConflictException`, conferida em `ExchangeRateService`).
+
+`GlobalExceptionHandler` ganhou dois manipuladores: `ConflictException` → 409
+com o `code` da exceção, e `ObjectOptimisticLockingFailureException` → 409
+`EXCHANGE_RATE_VERSION_CONFLICT` **só** quando a entidade que falhou é
+`ExchangeRate`, e 409 `VERSION_CONFLICT` para as demais entidades com `@Version`
+(antes esse caso fora do replay offline era um erro de servidor). Provado em
+`OptimisticLockMappingTest`.
+
+### Contrato do CSV de importação
+
+- Cabeçalho exato `date,from,to,rate` (maiúsculas e espaços ao redor são
+  tolerados); UTF-8 estrito (BOM tolerado); separador vírgula, aspas RFC 4180;
+  CRLF, LF ou CR; linhas em branco são ignoradas (mas contadas na numeração).
+- `date` em `AAAA-MM-DD`; `from` e `to` em código de 3 letras do catálogo
+  (minúsculas são aceitas); `rate` decimal com ponto, sem sinal nem expoente.
+- Limites: 2 MB e 20.000 linhas de dados por arquivo; `CsvReader`
+  (`common/csv`) interrompe a leitura na linha 20.001.
+- **Linha inválida não derruba o arquivo**: vira item de `invalid` com o número da
+  linha, um `code` estável (`ROW_FIELD_COUNT_INVALID`, `DATE_INVALID`,
+  `CURRENCY_UNSUPPORTED`, `EXCHANGE_RATE_SAME_CURRENCY`, `EXCHANGE_RATE_INVALID`,
+  `EXCHANGE_RATE_FUTURE_DATE`) e uma mensagem que **nunca ecoa** o conteúdo da
+  célula (`docs/security.md`, "Modelo de posse").
+
+### Pré-visualização e importação: uma só leitura (RF-20)
+
+A pré-visualização e a importação passam pela **mesma função de leitura**,
+`ExchangeRateCsvImporter.read`, que mantém um conjunto dos
+`(from, to, date)` já vistos:
+
+- a **primeira** linha válida de cada identidade segue o fluxo normal;
+- as seguintes saem como `DUPLICATE_IN_FILE` (com o número da linha), nas duas
+  rotas, e **nunca chegam ao banco**: o `UNIQUE` não é atingido por linha do
+  mesmo arquivo. Uma linha inválida não registra a identidade, então uma linha
+  válida posterior da mesma identidade ainda vale;
+- as linhas válidas são cruzadas com o banco numa só consulta por lote
+  (`findForImport`, um superconjunto que o serviço filtra pela chave exata em
+  memória). Uma colisão é `DUPLICATE_IN_DATABASE`, com a taxa guardada
+  (`existingRate`).
+
+`onDuplicate` só decide o que fazer com a colisão **com o banco**: `SKIP` mantém a
+taxa guardada (conta em `skipped`); `OVERWRITE` troca a taxa e marca a origem
+como `CSV_IMPORT` (conta em `overwritten`). A importação é uma transação: tudo
+ou nada.
+
+Resposta da pré-visualização: `{format, totalRows, valid[], invalid[],
+duplicates[]}` (cada duplicata traz `reason`). Resposta da importação:
+`{format, totalRows, created, overwritten, skipped, duplicatesInFile, invalid}`.
+O log registra só contagens.
+
+### SPI de adaptadores de arquivo
+
+`ReferenceFileImporter` (`id()`, `parse(InputStream)` que devolve `SourceRow`s no
+contrato interno, ainda como texto) e `ReferenceFileImporterRegistry` (recebe a
+`List<ReferenceFileImporter>` do Spring e escolhe pelo parâmetro `format`;
+formato desconhecido é 422 `EXCHANGE_RATE_IMPORT_INVALID`, sem ecoar o valor; dois
+adaptadores com o mesmo `id` impedem a subida). O CSV interno é o adaptador
+`internal`. Um adaptador novo (PTAX, BCE; FX-S12) é só um bean: validação,
+limites, duplicatas e gravação são os mesmos para todos, porque `read` os aplica
+às linhas que o adaptador devolve. Uma linha que o adaptador não consegue separar
+em colunas sai como `SourceRow.malformed(line)`.
+
+### Provas
+
+`ExchangeRateApiIntegrationTest` (RF-01, RF-02, RF-19), `ExchangeRateOwnershipTest`
+(RF-03), `ExchangeRateImportApiTest` (RF-20, SPI de ponta a ponta com um adaptador
+de teste), `ExchangeRateImporterRegistryTest`, `ExchangeRateCsvReaderTest`,
+`ExchangeRateServiceRaceTest` (corrida no `UNIQUE`, com repositório simulado, porque
+um teste de uma só transação não a provoca) e `OptimisticLockMappingTest`.
 
 ## Conversão
 

@@ -2,11 +2,20 @@ import { useState, type FormEvent } from 'react'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
-import { formatDate, parseMoneyInput } from '../../lib/format'
+import { formatDate } from '../../lib/format'
+import {
+  currencyFractionDigits,
+  currencyLabel,
+  currencyOptions,
+  isCurrencyCode,
+  parseMoneyInput,
+  type CurrencyCode,
+} from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useAccounts, useCategories } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '../shared/types'
 import { useCreditCards } from '../credit-cards/api'
+import { useBaseCurrency } from './api'
 import type {
   Commitment,
   CommitmentCadence,
@@ -57,10 +66,15 @@ const EMPTY_FORM: FormState = {
   installmentCount: '1',
 }
 
+/** The amount as it is typed: the currency's own fraction digits, with a comma. */
+function amountInputValue(value: number, currency: CurrencyCode): string {
+  return value.toFixed(currencyFractionDigits(currency)).replace('.', ',')
+}
+
 function fromCommitment(commitment: Commitment): FormState {
   return {
     description: commitment.description,
-    amount: commitment.amount.toFixed(2).replace('.', ','),
+    amount: amountInputValue(commitment.amount, commitment.currency),
     categoryId: String(commitment.category.id),
     cadence: commitment.cadence,
     dueDay: commitment.dueDay !== null ? String(commitment.dueDay) : '',
@@ -89,10 +103,33 @@ export default function CommitmentForm({
   const categories = useCategories()
   const accounts = useAccounts()
   const cards = useCreditCards()
+  const settings = useBaseCurrency()
+  // A planning-only commitment names its own currency; null = still following the base.
+  const [currencyChoice, setCurrencyChoice] = useState<CurrencyCode | null>(null)
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((state) => ({ ...state, [key]: value }))
   }
+
+  // The user's own choice, else the base currency; undefined while /settings is
+  // pending or failed. Only this is ever sent: the API defaults to the base itself.
+  const resolvedCurrency: CurrencyCode | undefined = currencyChoice ?? settings.data?.baseCurrency
+  // Display-only fallback (label, placeholder, parsing) while the base is unknown.
+  const baseCurrency: CurrencyCode = settings.data?.baseCurrency ?? currencyOptions[0].code
+  const selectedAccount = (accounts.data ?? []).find(
+    (account) => String(account.id) === form.accountId,
+  )
+  const selectedCard = (cards.data ?? []).find((card) => String(card.id) === form.creditCardId)
+  // Who owns the currency: the commitment when editing, the destination for an
+  // account or card, otherwise the user's choice (base currency by default).
+  const currency: CurrencyCode = editing
+    ? editing.currency
+    : form.targetKind === 'ACCOUNT_TRANSACTION'
+      ? (selectedAccount?.currency ?? baseCurrency)
+      : form.targetKind === 'CREDIT_CARD_PURCHASE'
+        ? (selectedCard?.currency ?? baseCurrency)
+        : (currencyChoice ?? baseCurrency)
+  const noCents = currencyFractionDigits(currency) === 0
 
   const selectedCategory = (categories.data ?? []).find(
     (category) => String(category.id) === form.categoryId,
@@ -101,12 +138,21 @@ export default function CommitmentForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const amount = parseMoneyInput(form.amount)
+    const amount = parseMoneyInput(form.amount, currency)
     if (!form.description.trim()) {
       setFormError('Informe a descrição.')
       return
     }
-    if (amount === null || amount <= 0) {
+    if (amount === null) {
+      // A readable number that parseMoneyInput refused can only be centavos in yen.
+      setFormError(
+        noCents && parseMoneyInput(form.amount, 'BRL') !== null
+          ? 'O iene não tem centavos: informe um valor inteiro.'
+          : 'Informe um valor maior que zero.',
+      )
+      return
+    }
+    if (amount <= 0) {
       setFormError('Informe um valor maior que zero.')
       return
     }
@@ -138,6 +184,10 @@ export default function CommitmentForm({
     onSubmit({
       description: form.description.trim(),
       amount,
+      // Account and card targets own the currency and an update never changes it.
+      ...(!editing && form.targetKind === 'PROJECTION_ONLY' && resolvedCurrency
+        ? { currency: resolvedCurrency }
+        : {}),
       categoryId: Number(form.categoryId),
       cadence: form.cadence,
       dueDay: form.cadence === 'MONTHLY' ? Number(form.dueDay) : null,
@@ -174,15 +224,43 @@ export default function CommitmentForm({
           />
         </FormField>
         <div className="commitment-form-grid">
-          <FormField label="Valor (R$)">
+          <FormField label={`Valor (${currency})`}>
             <input
               className="input"
-              inputMode="decimal"
-              placeholder="0,00"
+              inputMode={noCents ? 'numeric' : 'decimal'}
+              placeholder={noCents ? '0' : '0,00'}
               value={form.amount}
               onChange={(event) => set('amount', event.target.value)}
             />
           </FormField>
+          {editing ? (
+            <FormField
+              label="Moeda"
+              hint="A moeda não pode ser alterada depois que o recorrente é criado."
+            >
+              <input className="input" readOnly value={currencyLabel(editing.currency)} />
+            </FormField>
+          ) : (
+            form.targetKind === 'PROJECTION_ONLY' && (
+              <FormField label="Moeda">
+                <select
+                  className="select"
+                  value={currency}
+                  onChange={(event) => {
+                    if (isCurrencyCode(event.target.value)) {
+                      setCurrencyChoice(event.target.value)
+                    }
+                  }}
+                >
+                  {currencyOptions.map((option) => (
+                    <option key={option.code} value={option.code}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            )
+          )}
           <FormField label="Categoria" hint="Receitas geram entradas; despesas, saídas.">
             <select
               className="select"

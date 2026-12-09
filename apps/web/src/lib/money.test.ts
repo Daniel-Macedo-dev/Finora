@@ -89,6 +89,52 @@ describe('parseMoneyInput', () => {
   it('accepts whole amounts in JPY', () => {
     expect(parseMoneyInput('1200', 'JPY')).toBe(1200)
   })
+
+  // A pt-BR user typing 1.500 means one thousand five hundred; only a string
+  // that is not a well-formed thousands grouping keeps the plain-number reading.
+  it.each([
+    ['JPY', '1.500', 1500],
+    ['JPY', '1.500,25', null],
+    ['JPY', '12.34', null],
+    ['JPY', '0,5', null],
+    ['JPY', '1.50', null],
+    ['JPY', '', null],
+    ['JPY', '-1.000', -1000],
+    ['JPY', '-1.500', -1500],
+    ['JPY', '0.500', null],
+    ['JPY', '0.005', null],
+    ['JPY', '-0.500', null],
+    ['JPY', '1.000.000', 1000000],
+    ['BRL', '1.500', 1500],
+    ['BRL', '1.500,25', 1500.25],
+    ['BRL', '1.234,56', 1234.56],
+    ['BRL', '1.234.567', 1234567],
+    ['BRL', '12.34', 12.34],
+    ['BRL', '0,5', 0.5],
+    ['BRL', '1.50', 1.5],
+    ['BRL', '', null],
+    ['BRL', '-1.000', -1000],
+    ['BRL', '-1.500', -1500],
+    ['BRL', '0.500', 0.5],
+    ['BRL', '0.005', 0.005],
+    ['BRL', '-0.500', -0.5],
+    ['BRL', '1.000.000', 1000000],
+    ['BRL', '-12.345,67', -12345.67],
+    ['USD', '1.500', 1500],
+    ['USD', '1.500,25', 1500.25],
+    ['USD', '12.34', 12.34],
+    ['USD', '0,5', 0.5],
+    ['USD', '1.50', 1.5],
+    ['USD', '', null],
+    ['USD', '-1.000', -1000],
+    ['USD', '0.500', 0.5],
+    ['USD', '0.005', 0.005],
+    ['USD', '-0.500', -0.5],
+    ['USD', '1.000.000', 1000000],
+    ['USD', '-12.345,67', -12345.67],
+  ] as const)('reads %s input %j as %j', (currency, raw, expected) => {
+    expect(parseMoneyInput(raw, currency)).toBe(expected)
+  })
 })
 
 describe('currency catalogue', () => {

@@ -20,7 +20,7 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
 
     await page.getByRole('button', { name: 'Nova transação' }).first().click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('Valor (R$)').fill('49,90')
+    await dialog.getByLabel(/^Valor \(/).fill('49,90')
     await dialog.getByLabel('Descrição').fill('Lanche mobile')
     await dialog.getByLabel('Categoria').selectOption({ label: 'Alimentação' })
     await dialog.getByRole('button', { name: 'Adicionar transação' }).click()

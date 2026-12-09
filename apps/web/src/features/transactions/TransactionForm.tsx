@@ -1,10 +1,17 @@
 import { useState, type FormEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
-import { ApiError } from '../../lib/api'
-import { parseMoneyInput } from '../../lib/format'
+import { api, ApiError } from '../../lib/api'
+import {
+  currencyFractionDigits,
+  currencyOptions,
+  isCurrencyCode,
+  parseMoneyInput,
+  type CurrencyCode,
+} from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import { useAccounts } from '../shared/api'
@@ -26,6 +33,29 @@ interface FieldErrors {
   categoryId?: string
 }
 
+/** Currency used only while the user's settings have not arrived. */
+const FALLBACK_CURRENCY: CurrencyCode = currencyOptions[0].code
+
+/** A pt-BR thousands-grouped whole number such as "1.500" or "12.000.000". */
+const GROUPED_INTEGER = /^\d{1,3}(\.\d{3})+$/
+
+/**
+ * Parses the typed amount for a currency.
+ *
+ * <p>In a zero-decimal currency a "." can only be a thousands separator ("1.500"
+ * is fifteen hundred yen), while the shared parser reads it as a decimal point.
+ * The grouping is therefore dropped first; a fractional amount still comes back
+ * null and is never rounded.
+ */
+function parseAmount(raw: string, currency: CurrencyCode): number | null {
+  const trimmed = raw.trim()
+  const text =
+    currencyFractionDigits(currency) === 0 && GROUPED_INTEGER.test(trimmed)
+      ? trimmed.replace(/\./g, '')
+      : trimmed
+  return parseMoneyInput(text, currency)
+}
+
 export default function TransactionForm({
   initial,
   busy,
@@ -35,7 +65,9 @@ export default function TransactionForm({
 }: TransactionFormProps) {
   const [type, setType] = useState<TransactionType>(initial?.type ?? 'EXPENSE')
   const [amount, setAmount] = useState(
-    initial ? initial.amount.toFixed(2).replace('.', ',') : '',
+    initial
+      ? initial.amount.toFixed(currencyFractionDigits(initial.currency)).replace('.', ',')
+      : '',
   )
   const [description, setDescription] = useState(initial?.description ?? '')
   const [date, setDate] = useState(initial?.date ?? todayIso())
@@ -47,10 +79,30 @@ export default function TransactionForm({
   )
   const [paymentMethod, setPaymentMethod] = useState<string>(initial?.paymentMethod ?? '')
   const [notes, setNotes] = useState(initial?.notes ?? '')
+  // Only set once the user picks a currency themselves, so a late-arriving
+  // settings response never overrides their choice.
+  const [chosenCurrency, setChosenCurrency] = useState<CurrencyCode | null>(null)
   const [errors, setErrors] = useState<FieldErrors>({})
 
   const categories = useCategories(type)
   const accounts = useAccounts()
+  // Same cache entry as the settings screen; only the base currency is read here.
+  const settings = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
+  })
+
+  // The record's currency: fixed on edit, the account's when one is chosen, and
+  // the user's pick (default: their base currency) for an account-less create.
+  const selectedAccount = initial
+    ? undefined
+    : (accounts.data ?? []).find((account) => String(account.id) === accountId)
+  const settingsCurrency = settings.data?.baseCurrency
+  const baseCurrency = isCurrencyCode(settingsCurrency) ? settingsCurrency : FALLBACK_CURRENCY
+  const currency: CurrencyCode =
+    initial?.currency ?? selectedAccount?.currency ?? chosenCurrency ?? baseCurrency
+  const chooseCurrency = !initial && !selectedAccount
+  const wholeUnits = currencyFractionDigits(currency) === 0
 
   // New credit purchases belong to the card flow (invoices, installments,
   // limit); the generic CREDIT method survives only on legacy entries.
@@ -72,10 +124,15 @@ export default function TransactionForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const parsedAmount = parseMoneyInput(amount)
+    const parsedAmount = parseAmount(amount, currency)
     const nextErrors: FieldErrors = {}
     if (parsedAmount === null || parsedAmount <= 0) {
-      nextErrors.amount = 'Informe um valor maior que zero.'
+      // A zero-decimal currency refuses a fractional amount instead of rounding it.
+      const fractional =
+        parsedAmount === null && wholeUnits && parseMoneyInput(amount, 'BRL') !== null
+      nextErrors.amount = fractional
+        ? 'O iene não tem centavos: informe um valor inteiro.'
+        : 'Informe um valor maior que zero.'
     }
     if (!description.trim()) {
       nextErrors.description = 'Informe a descrição.'
@@ -93,6 +150,7 @@ export default function TransactionForm({
     onSubmit({
       type,
       amount: parsedAmount!,
+      ...(chooseCurrency ? { currency } : {}),
       description: description.trim(),
       date,
       categoryId: Number(categoryId),
@@ -132,11 +190,32 @@ export default function TransactionForm({
           </div>
         </div>
 
-        <FormField label="Valor (R$)" error={errors.amount}>
+        {chooseCurrency && (
+          <FormField label="Moeda">
+            <select
+              className="select"
+              value={currency}
+              onChange={(event) => {
+                if (isCurrencyCode(event.target.value)) {
+                  setChosenCurrency(event.target.value)
+                  setErrors((current) => ({ ...current, amount: undefined }))
+                }
+              }}
+            >
+              {currencyOptions.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </FormField>
+        )}
+
+        <FormField label={`Valor (${currency})`} error={errors.amount}>
           <input
             className="input"
-            inputMode="decimal"
-            placeholder="0,00"
+            inputMode={wholeUnits ? 'numeric' : 'decimal'}
+            placeholder={wholeUnits ? '0' : '0,00'}
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
           />
