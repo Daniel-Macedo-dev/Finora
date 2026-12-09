@@ -60,6 +60,7 @@ function dashboard(recentTransactions: Transaction[]): DashboardData {
       warningCount: 0,
       exceededCount: 0,
       incompleteCount: 0,
+      staleCount: 0,
     },
     topCategories: [],
     trend: [],

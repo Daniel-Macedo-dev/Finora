@@ -42,7 +42,7 @@ export default function DuplicateReview({
 
   return (
     <Dialog open title="Revisar duplicidade" onClose={onClose} wide>
-      <p className="si-duplicate-reason">
+      <p className="si-intro">
         {item.duplicateStatus === 'POSSIBLE_DUPLICATE' &&
           'Encontramos uma transação existente com a mesma data, valor e descrição equivalente. Compare os dois lados e decida.'}
         {item.duplicateStatus === 'EXACT_DUPLICATE' &&
@@ -52,7 +52,7 @@ export default function DuplicateReview({
       </p>
 
       <div className="si-duplicate-compare">
-        <section className="card si-duplicate-side" aria-label="Lançamento do extrato">
+        <section className="si-duplicate-side" aria-label="Lançamento do extrato">
           <h3 className="si-subtitle">
             Lançamento do extrato{' '}
             <span className="badge badge-warning">
@@ -71,7 +71,11 @@ export default function DuplicateReview({
             <div>
               <dt>Valor</dt>
               <dd>
-                <Money value={signedAmount(item.amount, item.type)} currency={item.currency} signed />
+                <Money
+                  value={signedAmount(item.amount, item.type)}
+                  currency={item.currency}
+                  signed={item.type === 'INCOME'}
+                />
               </dd>
             </div>
             <div>
@@ -88,7 +92,7 @@ export default function DuplicateReview({
         </section>
 
         {match && (
-          <section className="card si-duplicate-side" aria-label="Transação existente no Finora">
+          <section className="si-duplicate-side" aria-label="Transação existente no Finora">
             <h3 className="si-subtitle">Transação existente no Finora</h3>
             <dl className="si-duplicate-facts">
               <div>
@@ -108,7 +112,7 @@ export default function DuplicateReview({
                   <Money
                     value={signedAmount(match.amount, match.type)}
                     currency={match.currency}
-                    signed
+                    signed={match.type === 'INCOME'}
                   />
                 </dd>
               </div>

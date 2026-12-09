@@ -1,5 +1,6 @@
 import { AlertOctagon, AlertTriangle, CheckCircle2, Info } from 'lucide-react'
-import { currencyLabel, formatMoney } from '../../lib/money'
+import Money from '../../components/Money'
+import { currencyLabel } from '../../lib/money'
 import type { AggregateCoverage, Insight, InsightSeverity, InsightsData } from './types'
 
 const INSIGHT_ICONS: Record<InsightSeverity, typeof Info> = {
@@ -66,7 +67,9 @@ function InsightCard({ insight }: { insight: Insight }) {
             it; there is no fallback, because a wrong denomination is a wrong
             figure. An absent amount renders nothing at all, never a zero. */}
         {insight.amount !== null && insight.currency !== null && (
-          <p className="insight-amount">{formatMoney(insight.amount, insight.currency)}</p>
+          <p className="insight-amount">
+            <Money value={insight.amount} currency={insight.currency} />
+          </p>
         )}
       </div>
     </li>
@@ -113,7 +116,7 @@ export default function InsightsPanel({ data }: { data: InsightsData }) {
     <>
       {!data.aggregateCoverage.complete && <CoverageNotice coverage={data.aggregateCoverage} />}
       {data.insights.length === 0 ? (
-        <p className="panel-empty">
+        <p className="dash-empty">
           Nada digno de nota por enquanto — as observações aparecem conforme os dados evoluem.
         </p>
       ) : (

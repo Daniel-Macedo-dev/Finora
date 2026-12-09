@@ -3,6 +3,7 @@ package com.finora.api.insight;
 import com.finora.api.budget.BudgetDtos.BudgetResponse;
 import com.finora.api.budget.BudgetDtos.BudgetStatus;
 import com.finora.api.budget.BudgetService;
+import com.finora.api.common.money.ConvertedTotal;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MoneyRules;
@@ -360,10 +361,32 @@ public class InsightService {
                                 budget.percentUsed().setScale(0, RoundingMode.HALF_UP)),
                         MoneyRules.normalize(budget.remainingAmount(), base),
                         base.name())));
+        // RATE_STALE is withheld exactly like INCOMPLETE: every figure is known,
+        // but a verdict on a rate older than 30 days is not given, and no alert
+        // is emitted for it. It blocks no currency: the rate exists, it is old.
         monthBudgets.stream()
-                .filter(budget -> budget.status() == BudgetStatus.INCOMPLETE)
+                .filter(budget -> budget.status() == BudgetStatus.INCOMPLETE
+                        || budget.status() == BudgetStatus.RATE_STALE)
                 .forEach(budget -> coverage.withhold(InsightRule.BUDGET_STATUS,
-                        budget.consumedTotals().unconvertedCurrencies()));
+                        budget.status() == BudgetStatus.INCOMPLETE
+                                ? missingCurrencies(budget)
+                                : List.of()));
+    }
+
+    /**
+     * The currencies an INCOMPLETE budget actually lacks a rate for.
+     *
+     * <p>Read from the converted total's gaps, never from the native totals:
+     * {@code unconvertedCurrencies} names every non-base currency present, so it
+     * would also blame a currency that converted fine. It is the fallback only
+     * when there is no converted total to read.
+     */
+    private static List<String> missingCurrencies(BudgetResponse budget) {
+        ConvertedTotal converted = budget.consumedTotals().converted();
+        if (converted == null) {
+            return budget.consumedTotals().unconvertedCurrencies();
+        }
+        return converted.missing().stream().map(gap -> gap.from().name()).distinct().toList();
     }
 
     /** Commitments over income: a ratio, so both sides must be base-complete. */

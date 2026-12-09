@@ -120,6 +120,26 @@ public interface TransactionRepository
                                                            @Param("from") LocalDate from,
                                                            @Param("to") LocalDate to);
 
+    /**
+     * Expense totals of a period by day, category and currency:
+     * {@code [occurredOn, categoryId, currency, total]}. The day is what lets a
+     * foreign expense be converted at the rate of the day it happened (one
+     * group per day, never one rate for a whole month).
+     */
+    @Query("""
+            select t.occurredOn, t.category.id, t.currency, sum(t.amount)
+            from Transaction t
+            where t.userId = :userId
+              and t.type = com.finora.api.transaction.TransactionType.EXPENSE
+              and t.financiallyActive = true
+              and t.occurredOn >= :from
+              and t.occurredOn <= :to
+            group by t.occurredOn, t.category.id, t.currency
+            """)
+    List<Object[]> sumExpensesGroupedByDateCategoryAndCurrency(@Param("userId") Long userId,
+                                                               @Param("from") LocalDate from,
+                                                               @Param("to") LocalDate to);
+
     List<Transaction> findTop10ByUserIdOrderByOccurredOnDescIdDesc(Long userId);
 
     /** Future-dated real transactions inside the forecast window (active cash only). */

@@ -1,16 +1,6 @@
-import { useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  TrendingUp,
-  TrendingDown,
-  Wallet,
-  PiggyBank,
-  AlertTriangle,
-  CheckCircle2,
-  AlertOctagon,
-  CreditCard,
-  ChartSpline,
-} from 'lucide-react'
+import { AlertOctagon, AlertTriangle, CheckCircle2, CircleAlert, Clock } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
@@ -19,24 +9,551 @@ import CurrencyStat from '../../components/CurrencyStat'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
+import { currencyLabel, type CurrencyCode } from '../../lib/money'
 import { useDashboard, useInsights } from './api'
 import TrendChart from './TrendChart'
 import CategoryBars from './CategoryBars'
 import InsightsPanel from './InsightsPanel'
+import ProgressBar from './ProgressBar'
+import { budgetTone } from './progress'
 import InvoiceStatusBadge from '../credit-cards/InvoiceStatusBadge'
+import type { DashboardData } from './types'
 import './dashboard.css'
+
+interface SectionProps {
+  title: string
+  /** Accessible name of the region; defaults to the heading text. */
+  label?: string
+  /** A "see all" link in the header. At least 44 px high by the stylesheet. */
+  link?: { to: string; text: string }
+  children: ReactNode
+}
+
+/** A hairline-ruled section: a serif title, an optional link, then the content. */
+function Section({ title, label, link, children }: SectionProps) {
+  const headingId = useId()
+  return (
+    <section
+      className="dash-section"
+      aria-labelledby={label ? undefined : headingId}
+      aria-label={label}
+    >
+      <header className="dash-section-head">
+        <h2 id={headingId}>{title}</h2>
+        {link && (
+          <Link className="dash-link" to={link.to}>
+            {link.text}
+          </Link>
+        )}
+      </header>
+      {children}
+    </section>
+  )
+}
+
+/** An invitation inside a section: one sentence and the action it points at. */
+function SectionEmpty({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="dash-empty-block">
+      <p className="dash-empty">{children}</p>
+      {action}
+    </div>
+  )
+}
+
+function baseCurrencyName(currency: CurrencyCode): string {
+  return currency === 'BRL' ? 'reais' : currency
+}
+
+/**
+ * The one display figure on the page: the balance in the base currency, with a
+ * sentence that says what it is. Balances in other currencies sit beside it, one
+ * value per currency, and are never added to it.
+ */
+function Hero({ data }: { data: DashboardData }) {
+  const base = data.baseCurrency
+  const balances = data.accountBalances.byCurrency
+  const baseEntry = balances.find((entry) => entry.currency === base)
+  const others = balances.filter((entry) => entry.currency !== base)
+  const labelId = useId()
+
+  let story: string
+  if (others.length === 0) {
+    story = `Soma das contas ativas em ${baseCurrencyName(base)}, hoje.`
+  } else if (!baseEntry) {
+    story = `Nenhuma conta ativa em ${baseCurrencyName(base)}. Os saldos em outras moedas ficam separados, cada um no seu valor.`
+  } else {
+    story = `Soma das contas ativas em ${baseCurrencyName(base)}. As outras moedas ficam separadas, cada uma no seu valor: os saldos não são somados entre moedas.`
+  }
+
+  return (
+    <section className="dash-hero enter" aria-labelledby={labelId}>
+      <div className="dash-hero-main">
+        <p className="dash-hero-label" id={labelId}>
+          Saldo em {baseCurrencyName(base)}
+        </p>
+        <p className="dash-hero-value t-display">
+          <Money value={baseEntry?.amount ?? 0} currency={base} />
+        </p>
+        <p className="dash-hero-story t-body-lg">{story}</p>
+      </div>
+      {others.length > 0 && (
+        <div className="dash-hero-others">
+          <h2>Outras moedas</h2>
+          <dl className="dash-kv">
+            {others.map((entry) => (
+              <div key={entry.currency}>
+                <dt>{currencyLabel(entry.currency)}</dt>
+                <dd>
+                  <Money value={entry.amount} currency={entry.currency} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Receitas, despesas and result of the month: three figures between hairlines. */
+function MonthStats({ data }: { data: DashboardData }) {
+  const savingsNote =
+    data.savingsRate !== null
+      ? `Taxa de poupança: ${formatPercent(data.savingsRate)}`
+      : !data.income.baseComplete || !data.expense.baseComplete
+        ? `Taxa de poupança indisponível: há valores fora de ${data.baseCurrency} neste mês.`
+        : 'Sem receitas neste mês'
+  const variationNote =
+    data.expenseVariationPercent !== null
+      ? `${data.expenseVariationPercent > 0 ? '+' : ''}${formatPercent(
+          data.expenseVariationPercent,
+        )} em relação ao mês anterior`
+      : !data.expense.baseComplete || !data.previousMonthExpense.baseComplete
+        ? `Comparação indisponível: há valores fora de ${data.baseCurrency} em um dos meses.`
+        : 'Sem base de comparação anterior'
+
+  return (
+    <section className="dash-stats" aria-label="Indicadores do mês">
+      <dl className="dash-stat-list">
+        <div className="dash-stat">
+          <dt>Receitas do mês</dt>
+          <dd className="dash-stat-value">
+            <CurrencyStat totals={data.income} />
+          </dd>
+          <dd className="dash-stat-note">{savingsNote}</dd>
+        </div>
+        <div className="dash-stat">
+          <dt>Despesas do mês</dt>
+          <dd className="dash-stat-value">
+            <CurrencyStat totals={data.expense} />
+          </dd>
+          <dd className="dash-stat-note">{variationNote}</dd>
+        </div>
+        <div className="dash-stat">
+          <dt>Resultado do mês</dt>
+          <dd className="dash-stat-value">
+            <CurrencyStat totals={data.monthResult} signed />
+          </dd>
+          <dd className="dash-stat-note">Receitas menos despesas</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}
+
+function BudgetsSection({ data }: { data: DashboardData }) {
+  const budgets = data.budgets
+  if (budgets.budgetCount === 0) {
+    return (
+      <Section title="Orçamentos do mês" label="Orçamentos">
+        <SectionEmpty
+          action={
+            <Link className="btn btn-secondary" to="/budgets">
+              Criar orçamentos
+            </Link>
+          }
+        >
+          Nenhum orçamento definido para este mês. Defina um limite por categoria e acompanhe
+          quanto já foi gasto.
+        </SectionEmpty>
+      </Section>
+    )
+  }
+
+  const percent = budgets.percentUsed
+  // Status and colour come from the API's own counts (exceeded, near the user's
+  // alert threshold); the percentage is only displayed, never compared here.
+  const tone = percent === null ? 'ok' : budgetTone(budgets)
+
+  let status: ReactNode
+  let spoken: string
+  if (percent === null) {
+    status = 'Percentual indisponível: há consumo em outra moeda'
+    spoken = 'Percentual indisponível'
+  } else if (tone === 'over') {
+    status = <span className="dash-status-over">Limite excedido</span>
+    spoken = `${formatPercent(percent)} do limite, limite excedido`
+  } else if (tone === 'warn') {
+    status = <span className="dash-status-warn">Perto do limite</span>
+    spoken = `${formatPercent(percent)} do limite, perto do limite`
+  } else {
+    status = 'Dentro do limite'
+    spoken = `${formatPercent(percent)} do limite, dentro do limite`
+  }
+
+  return (
+    <Section
+      title="Orçamentos do mês"
+      label="Orçamentos"
+      link={{ to: '/budgets', text: 'Ver orçamentos' }}
+    >
+      <div className="dash-limit">
+        <div className="dash-limit-head">
+          <span>Consumido</span>
+          <span>
+            <Money value={budgets.totalConsumed} currency={data.baseCurrency} />{' '}
+            <span className="dash-of">
+              de <Money value={budgets.totalLimit} currency={data.baseCurrency} />
+            </span>
+          </span>
+        </div>
+        <ProgressBar
+          label="Consumo dos orçamentos do mês"
+          percent={percent}
+          tone={tone}
+          valueText={spoken}
+        />
+        <div className="dash-limit-foot">
+          <span>{percent !== null ? `${formatPercent(percent)} usado` : 'Sem percentual'}</span>
+          <span>{status}</span>
+        </div>
+      </div>
+      <div className="dash-badges">
+        {budgets.incompleteCount > 0 && (
+          <span className="badge badge-warning">
+            <AlertTriangle size={13} aria-hidden="true" />
+            {budgets.incompleteCount} com consumo incompleto
+          </span>
+        )}
+        {budgets.exceededCount > 0 && (
+          <span className="badge badge-negative">
+            <AlertOctagon size={13} aria-hidden="true" />
+            {budgets.exceededCount} estourado(s)
+          </span>
+        )}
+        {budgets.warningCount > 0 && (
+          <span className="badge badge-warning">
+            <AlertTriangle size={13} aria-hidden="true" />
+            {budgets.warningCount} perto do limite
+          </span>
+        )}
+        {budgets.staleCount > 0 && (
+          <span className="badge badge-warning">
+            <Clock size={13} aria-hidden="true" />
+            Cotação antiga
+          </span>
+        )}
+        {/* `=== 0`, not `!staleCount`: a dashboard cached before exchange rates has
+            no staleCount, and an unknown count must not read as "all under control". */}
+        {budgets.exceededCount === 0 &&
+          budgets.warningCount === 0 &&
+          budgets.incompleteCount === 0 &&
+          budgets.staleCount === 0 && (
+            <span className="badge badge-positive">
+              <CheckCircle2 size={13} aria-hidden="true" />
+              Tudo sob controle
+            </span>
+          )}
+      </div>
+    </Section>
+  )
+}
+
+function CardsSection({ cards }: { cards: NonNullable<DashboardData['cards']> }) {
+  if (cards.cardCount === 0) {
+    return (
+      <Section title="Cartões" label="Cartões de crédito">
+        <SectionEmpty
+          action={
+            <Link className="btn btn-secondary" to="/credit-cards">
+              Cadastrar cartão
+            </Link>
+          }
+        >
+          Nenhum cartão cadastrado. Cadastre um para acompanhar fatura, limite e vencimento.
+        </SectionEmpty>
+      </Section>
+    )
+  }
+  return (
+    <Section
+      title="Cartões"
+      label="Cartões de crédito"
+      link={{ to: '/credit-cards', text: 'Ver cartões' }}
+    >
+      <dl className="dash-kv">
+        <div>
+          <dt>Dívida de cartão</dt>
+          <dd>
+            <CurrencyStat totals={cards.outstanding} />
+          </dd>
+        </div>
+        <div>
+          <dt>Limite disponível</dt>
+          <dd>
+            <CurrencyStat totals={cards.availableLimit} />
+          </dd>
+        </div>
+        <div>
+          <dt>Despesa no cartão (mês)</dt>
+          <dd>
+            <CurrencyStat totals={cards.monthCardExpense} />
+          </dd>
+        </div>
+      </dl>
+      {cards.overdueCount > 0 && (
+        <div className="dash-badges">
+          <span className="badge badge-negative">
+            <AlertOctagon size={13} aria-hidden="true" />
+            {cards.overdueCount} fatura(s) vencida(s)
+          </span>
+        </div>
+      )}
+      {cards.nextDueInvoice ? (
+        <div className="dash-next">
+          <p className="dash-next-head">
+            <span>
+              Próxima fatura: <strong>{cards.nextDueInvoice.cardName}</strong>
+            </span>
+            <InvoiceStatusBadge status={cards.nextDueInvoice.status} />
+          </p>
+          <p className="dash-next-meta">
+            Vence em {formatDate(cards.nextDueInvoice.dueDate)} ·{' '}
+            <Money
+              value={cards.nextDueInvoice.outstandingAmount}
+              currency={cards.nextDueInvoice.currency}
+            />{' '}
+            em aberto
+          </p>
+        </div>
+      ) : (
+        <p className="dash-next dash-next-meta">Nenhuma fatura em aberto.</p>
+      )}
+    </Section>
+  )
+}
+
+function FutureCashSection({ futureCash }: { futureCash: NonNullable<DashboardData['futureCash']> }) {
+  const negatives = futureCash.projections.filter((projection) => projection.firstNegativeDate !== null)
+  return (
+    <Section
+      title="Caixa futuro (30 dias)"
+      label="Caixa futuro"
+      link={{ to: '/forecast', text: 'Ver previsão completa' }}
+    >
+      <dl className="dash-kv">
+        {futureCash.projections.map((projection) => (
+          <div key={projection.currency}>
+            <dt>
+              Saldo projetado <span className="currency-total-code">{projection.currency}</span>
+            </dt>
+            <dd>
+              <Money value={projection.balance} currency={projection.currency} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {futureCash.projections.length > 1 && (
+        <p className="dash-note" role="note">
+          Um saldo por moeda. Eles não são somados — consolidar exigiria cotações, que ainda não
+          existem no Finora.
+        </p>
+      )}
+      {(negatives.length > 0 || futureCash.failedOccurrences > 0) && (
+        <div className="dash-badges">
+          {negatives.map((projection) => (
+            <span key={projection.currency} className="badge badge-negative">
+              <AlertOctagon size={13} aria-hidden="true" />
+              Saldo em {projection.currency} negativo previsto em{' '}
+              {formatDate(projection.firstNegativeDate as string)}
+            </span>
+          ))}
+          {futureCash.failedOccurrences > 0 && (
+            <span className="badge badge-warning">
+              {futureCash.failedOccurrences} recorrência(s) com falha
+            </span>
+          )}
+        </div>
+      )}
+      {futureCash.nextRecurringEvent && (
+        <p className="dash-note">
+          Próximo recorrente: {futureCash.nextRecurringEvent.description} em{' '}
+          {formatDate(futureCash.nextRecurringEvent.date)} (
+          <Money
+            value={Math.abs(futureCash.nextRecurringEvent.amount)}
+            currency={futureCash.nextRecurringEvent.currency}
+          />
+          )
+        </p>
+      )}
+      {futureCash.nextInvoiceObligation && (
+        <p className="dash-note">
+          Próxima fatura a pagar: {futureCash.nextInvoiceObligation.description} em{' '}
+          {formatDate(futureCash.nextInvoiceObligation.date)} (
+          <Money
+            value={Math.abs(futureCash.nextInvoiceObligation.amount)}
+            currency={futureCash.nextInvoiceObligation.currency}
+          />
+          )
+        </p>
+      )}
+    </Section>
+  )
+}
+
+function CommitmentsSection({ data }: { data: DashboardData }) {
+  if (data.upcomingCommitments.length === 0) {
+    return (
+      <Section title="Próximos compromissos">
+        <SectionEmpty
+          action={
+            <Link className="btn btn-secondary" to="/commitments">
+              Cadastrar recorrentes
+            </Link>
+          }
+        >
+          Nenhum compromisso recorrente próximo. Cadastre aluguel, assinaturas e contas fixas
+          para vê-los antes do vencimento.
+        </SectionEmpty>
+      </Section>
+    )
+  }
+  return (
+    <Section title="Próximos compromissos" link={{ to: '/commitments', text: 'Ver recorrentes' }}>
+      <ul className="dash-ups">
+        {data.upcomingCommitments.slice(0, 5).map((commitment) => (
+          <li key={`${commitment.commitmentId}-${commitment.dueDate}`}>
+            <span className="dash-up-date">{formatDate(commitment.dueDate)}</span>
+            <span className="dash-up-name">{commitment.description}</span>
+            <Money
+              value={commitment.category.type === 'EXPENSE' ? -commitment.amount : commitment.amount}
+              currency={commitment.currency}
+            />
+          </li>
+        ))}
+      </ul>
+      <CurrencyTotal label="Total projetado" totals={data.upcomingCommitmentsTotal} />
+    </Section>
+  )
+}
+
+function GoalsSection({ data }: { data: DashboardData }) {
+  if (data.goals.length === 0) {
+    return (
+      <Section title="Metas">
+        <SectionEmpty
+          action={
+            <Link className="btn btn-secondary" to="/goals">
+              Criar metas
+            </Link>
+          }
+        >
+          Nenhuma meta criada. Dê um nome e um valor a um objetivo e acompanhe o quanto já
+          avançou.
+        </SectionEmpty>
+      </Section>
+    )
+  }
+  return (
+    <Section title="Metas" link={{ to: '/goals', text: 'Ver metas' }}>
+      <ul className="dash-goals">
+        {data.goals.slice(0, 4).map((goal) => (
+          <li key={goal.id}>
+            <div className="dash-goal-head">
+              <span className="dash-goal-name">{goal.name}</span>
+              <span className="dash-goal-percent">{formatPercent(goal.percentAchieved)}</span>
+            </div>
+            <ProgressBar
+              label={goal.name}
+              percent={goal.percentAchieved}
+              valueText={`${formatPercent(goal.percentAchieved)} alcançado`}
+            />
+            <p className="dash-goal-foot">
+              {goal.status === 'COMPLETED'
+                ? 'Meta concluída'
+                : goal.targetDate
+                  ? `${formatPercent(goal.percentAchieved)} alcançado · até ${formatDate(goal.targetDate)}`
+                  : `${formatPercent(goal.percentAchieved)} alcançado`}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+function DashboardLoading() {
+  return (
+    <div className="dash">
+      <span className="visually-hidden" role="status">
+        Carregando…
+      </span>
+      <div aria-hidden="true">
+        <div className="dash-hero dash-skel-hero">
+          <div className="dash-skel-stack">
+            <span className="skeleton dash-skel-line dash-skel-short" />
+            <span className="skeleton dash-skel-display" />
+            <span className="skeleton dash-skel-line" />
+          </div>
+          <div className="dash-skel-stack">
+            <span className="skeleton dash-skel-line dash-skel-short" />
+            <LoadingCards variant="rows" count={2} />
+          </div>
+        </div>
+        <div className="dash-stats">
+          <LoadingCards variant="stat" count={3} />
+        </div>
+        <div className="dash-columns">
+          <div className="dash-col">
+            <div className="dash-section">
+              <span className="skeleton dash-skel-chart" />
+            </div>
+          </div>
+          <div className="dash-col">
+            <div className="dash-section">
+              <LoadingCards variant="rows" count={5} />
+            </div>
+          </div>
+        </div>
+        <div className="dash-section">
+          <LoadingCards variant="table" count={5} />
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export default function DashboardPage() {
   const [month, setMonth] = useState(currentMonth())
   const dashboard = useDashboard(month)
   const insights = useInsights(month)
 
+  // The header, and with it the month picker, stays mounted through loading and
+  // failure: someone stuck on a month that errors can move to another one.
+  const header = (
+    <PageHeader
+      title="Visão geral"
+      description="Resumo do mês com base nas transações registradas."
+      actions={<MonthPicker month={month} onChange={setMonth} />}
+    />
+  )
+
   if (dashboard.isPending) {
     return (
       <>
-        <PageHeader title="Visão geral" />
-        <LoadingCards count={4} height={110} />
+        {header}
+        <DashboardLoading />
       </>
     )
   }
@@ -44,8 +561,12 @@ export default function DashboardPage() {
   if (dashboard.isError) {
     return (
       <>
-        <PageHeader title="Visão geral" />
-        <ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} />
+        {header}
+        <ErrorState
+          error={dashboard.error}
+          onRetry={() => dashboard.refetch()}
+          hint="Confira sua conexão e tente novamente. Seus dados continuam guardados."
+        />
       </>
     )
   }
@@ -57,335 +578,106 @@ export default function DashboardPage() {
     data.recentTransactions.length > 0 ||
     data.accountBalances.byCurrency.length > 0
 
+  // A column of dashes says nothing: show the account only when one is set.
+  const showAccount = data.recentTransactions.some((transaction) => transaction.account !== null)
+
   return (
     <>
-      <PageHeader
-        title="Visão geral"
-        description="Resumo do mês com base nas transações registradas."
-        actions={<MonthPicker month={month} onChange={setMonth} />}
-      />
+      {header}
 
       {!hasAnyData ? (
         <EmptyState
-          title="Sem dados por enquanto"
-          description="Registre suas primeiras transações para ver o resumo financeiro do mês."
+          title="Sem dados por enquanto: registre sua primeira transação"
+          description="Com uma receita ou uma despesa registrada, o saldo, o resumo do mês e o gráfico de seis meses aparecem aqui."
           action={
             <Link className="btn btn-primary" to="/transactions">
-              Registrar transações
+              Registrar primeira transação
             </Link>
           }
         />
       ) : (
-        <div className="dash-grid">
-          <section className="dash-stats" aria-label="Indicadores do mês">
-            <div className="card stat-card">
-              <span className="stat-label">
-                <Wallet size={15} aria-hidden="true" /> Saldo total
-              </span>
-              <span className="stat-value">
-                <CurrencyStat totals={data.accountBalances} />
-              </span>
-              <span className="stat-footnote">Somando todas as contas ativas</span>
-            </div>
-            <div className="card stat-card">
-              <span className="stat-label">
-                <TrendingUp size={15} aria-hidden="true" /> Receitas
-              </span>
-              <span className="stat-value stat-income">
-                <CurrencyStat totals={data.income} />
-              </span>
-              <span className="stat-footnote">
-                {data.savingsRate !== null
-                  ? `Taxa de poupança: ${formatPercent(data.savingsRate)}`
-                  : !data.income.baseComplete || !data.expense.baseComplete
-                    ? `Taxa de poupança indisponível: há valores fora de ${data.baseCurrency} neste mês.`
-                    : 'Sem receitas neste mês'}
-              </span>
-            </div>
-            <div className="card stat-card">
-              <span className="stat-label">
-                <TrendingDown size={15} aria-hidden="true" /> Despesas
-              </span>
-              <span className="stat-value stat-expense">
-                <CurrencyStat totals={data.expense} />
-              </span>
-              <span className="stat-footnote">
-                {data.expenseVariationPercent !== null
-                  ? `${data.expenseVariationPercent > 0 ? '+' : ''}${formatPercent(
-                      data.expenseVariationPercent,
-                    )} em relação ao mês anterior`
-                  : !data.expense.baseComplete || !data.previousMonthExpense.baseComplete
-                    ? `Comparação indisponível: há valores fora de ${data.baseCurrency} em um dos meses.`
-                    : 'Sem base de comparação anterior'}
-              </span>
-            </div>
-            <div className="card stat-card">
-              <span className="stat-label">
-                <PiggyBank size={15} aria-hidden="true" /> Resultado do mês
-              </span>
-              <span className="stat-value">
-                <CurrencyStat totals={data.monthResult} signed />
-              </span>
-              <span className="stat-footnote">Receitas menos despesas</span>
-            </div>
-          </section>
+        <div className="dash">
+          <Hero data={data} />
+          <MonthStats data={data} />
 
-          <section className="card dash-panel" aria-label="Evolução mensal">
-            <h2 className="panel-title">Evolução (últimos 6 meses)</h2>
-            <TrendChart series={data.trend} />
-          </section>
+          {/* Two independent stacks, not rows of a grid: a tall section in one column
+              never leaves a void under its neighbour in the other. On a narrow
+              screen they become one column, the plan stack first. */}
+          <div className="dash-columns">
+            <div className="dash-col">
+              <Section
+                title="Receitas e despesas, seis meses"
+                label="Evolução mensal"
+                link={{ to: '/forecast', text: 'Ver previsão' }}
+              >
+                <TrendChart series={data.trend} />
+              </Section>
+              <BudgetsSection data={data} />
+              {data.futureCash && <FutureCashSection futureCash={data.futureCash} />}
+              <GoalsSection data={data} />
+            </div>
 
-          <section className="card dash-panel" aria-label="Principais categorias">
-            <h2 className="panel-title">Onde o dinheiro foi</h2>
-            {data.topCategories.length === 0 ? (
-              <p className="panel-empty">Nenhuma despesa registrada neste mês.</p>
-            ) : (
-              <CategoryBars categories={data.topCategories} />
-            )}
-          </section>
-
-          <section className="card dash-panel" aria-label="Orçamentos">
-            <h2 className="panel-title">Orçamentos do mês</h2>
-            {data.budgets.budgetCount === 0 ? (
-              <p className="panel-empty">
-                Nenhum orçamento definido. <Link to="/budgets">Criar orçamentos</Link>
-              </p>
-            ) : (
-              <>
-                <div className="budget-overview">
-                  <div>
-                    <span className="stat-footnote">Consumido</span>
-                    <p className="budget-overview-value">
-                      {formatMoney(data.budgets.totalConsumed, data.baseCurrency)}{' '}
-                      <span className="stat-footnote">
-                        de {formatMoney(data.budgets.totalLimit, data.baseCurrency)}
-                        {data.budgets.percentUsed !== null
-                          ? ` (${formatPercent(data.budgets.percentUsed)})`
-                          : ''}
-                      </span>
-                    </p>
+            <div className="dash-col">
+              <Section
+                title="Para onde foi o dinheiro"
+                label="Principais categorias"
+                link={{ to: '/transactions', text: 'Ver transações' }}
+              >
+                {data.topCategories.length === 0 ? (
+                  <p className="dash-empty">Nenhuma despesa registrada neste mês.</p>
+                ) : (
+                  <CategoryBars categories={data.topCategories} />
+                )}
+              </Section>
+              {data.cards && <CardsSection cards={data.cards} />}
+              <CommitmentsSection data={data} />
+              <Section title="Observações">
+                {insights.isPending ? (
+                  <p className="dash-empty">Analisando dados…</p>
+                ) : insights.isError ? (
+                  <div className="dash-inline-error">
+                    <CircleAlert className="dash-inline-error-icon" aria-hidden="true" />
+                    <div className="dash-inline-error-body">
+                      <p className="dash-inline-error-title">
+                        Não foi possível gerar as observações agora.
+                      </p>
+                      <p className="dash-empty">O restante da página continua valendo.</p>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => insights.refetch()}
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
                   </div>
-                  <div className="budget-overview-badges">
-                    {data.budgets.incompleteCount > 0 && (
-                      <span className="badge badge-warning">
-                        <AlertTriangle size={13} aria-hidden="true" />
-                        {data.budgets.incompleteCount} com consumo incompleto
-                      </span>
-                    )}
-                    {data.budgets.exceededCount > 0 && (
-                      <span className="badge badge-negative">
-                        <AlertOctagon size={13} aria-hidden="true" />
-                        {data.budgets.exceededCount} estourado(s)
-                      </span>
-                    )}
-                    {data.budgets.warningCount > 0 && (
-                      <span className="badge badge-warning">
-                        <AlertTriangle size={13} aria-hidden="true" />
-                        {data.budgets.warningCount} perto do limite
-                      </span>
-                    )}
-                    {data.budgets.exceededCount === 0 &&
-                      data.budgets.warningCount === 0 &&
-                      data.budgets.incompleteCount === 0 && (
-                        <span className="badge badge-positive">
-                          <CheckCircle2 size={13} aria-hidden="true" />
-                          Tudo sob controle
-                        </span>
-                      )}
-                  </div>
-                </div>
-                <Link to="/budgets" className="panel-link">
-                  Ver orçamentos
-                </Link>
-              </>
-            )}
-          </section>
+                ) : (
+                  <InsightsPanel data={insights.data} />
+                )}
+              </Section>
+            </div>
+          </div>
 
-          {data.cards && (
-            <section className="card dash-panel" aria-label="Cartões de crédito">
-              <h2 className="panel-title">
-                <CreditCard size={15} aria-hidden="true" /> Cartões
-              </h2>
-              <div className="dash-cards-figures">
-                <div>
-                  <span className="stat-footnote">Dívida de cartão</span>
-                  <p className="dash-cards-value">
-                    <CurrencyStat totals={data.cards.outstanding} />
-                  </p>
-                </div>
-                <div>
-                  <span className="stat-footnote">Limite disponível</span>
-                  <p className="dash-cards-value">
-                    <CurrencyStat totals={data.cards.availableLimit} />
-                  </p>
-                </div>
-                <div>
-                  <span className="stat-footnote">Despesa no cartão (mês)</span>
-                  <p className="dash-cards-value">
-                    <CurrencyStat totals={data.cards.monthCardExpense} />
-                  </p>
-                </div>
-              </div>
-              {data.cards.overdueCount > 0 && (
-                <span className="badge badge-negative">
-                  <AlertOctagon size={13} aria-hidden="true" />
-                  {data.cards.overdueCount} fatura(s) vencida(s)
-                </span>
-              )}
-              {data.cards.nextDueInvoice ? (
-                <p className="stat-footnote dash-cards-next">
-                  Próxima fatura: {data.cards.nextDueInvoice.cardName} vence em{' '}
-                  {formatDate(data.cards.nextDueInvoice.dueDate)} (
-                  {formatMoney(
-                    data.cards.nextDueInvoice.outstandingAmount,
-                    data.cards.nextDueInvoice.currency,
-                  )}{' '}
-                  em aberto){' '}
-                  <InvoiceStatusBadge status={data.cards.nextDueInvoice.status} />
-                </p>
-              ) : (
-                <p className="stat-footnote dash-cards-next">Nenhuma fatura em aberto.</p>
-              )}
-              <Link to="/credit-cards" className="panel-link">
-                Ver cartões
-              </Link>
-            </section>
-          )}
-
-          {data.futureCash && (
-            <section className="card dash-panel" aria-label="Caixa futuro">
-              <h2 className="panel-title">
-                <ChartSpline size={15} aria-hidden="true" /> Caixa futuro (30 dias)
-              </h2>
-              <div className="dash-cards-figures">
-                {data.futureCash.projections.map((projection) => (
-                  <div key={projection.currency}>
-                    <span className="stat-footnote">
-                      Saldo projetado{' '}
-                      <span className="currency-total-code">{projection.currency}</span>
-                    </span>
-                    <p className="dash-cards-value">
-                      {formatMoney(projection.balance, projection.currency)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-              {data.futureCash.projections.length > 1 && (
-                <p className="stat-footnote" role="note">
-                  Um saldo por moeda. Eles não são somados — consolidar exigiria cotações, que
-                  ainda não existem no Finora.
-                </p>
-              )}
-              {data.futureCash.projections
-                .filter((projection) => projection.firstNegativeDate !== null)
-                .map((projection) => (
-                  <span key={projection.currency} className="badge badge-negative">
-                    <AlertOctagon size={13} aria-hidden="true" />
-                    Saldo em {projection.currency} negativo previsto em{' '}
-                    {formatDate(projection.firstNegativeDate as string)}
-                  </span>
-                ))}
-              {data.futureCash.failedOccurrences > 0 && (
-                <span className="badge badge-warning">
-                  {data.futureCash.failedOccurrences} recorrência(s) com falha
-                </span>
-              )}
-              {data.futureCash.nextRecurringEvent && (
-                <p className="stat-footnote dash-cards-next">
-                  Próximo recorrente: {data.futureCash.nextRecurringEvent.description} em{' '}
-                  {formatDate(data.futureCash.nextRecurringEvent.date)} (
-                  {formatMoney(
-                    Math.abs(data.futureCash.nextRecurringEvent.amount),
-                    data.futureCash.nextRecurringEvent.currency,
-                  )})
-                </p>
-              )}
-              {data.futureCash.nextInvoiceObligation && (
-                <p className="stat-footnote dash-cards-next">
-                  Próxima fatura a pagar: {data.futureCash.nextInvoiceObligation.description} em{' '}
-                  {formatDate(data.futureCash.nextInvoiceObligation.date)} (
-                  {formatMoney(
-                    Math.abs(data.futureCash.nextInvoiceObligation.amount),
-                    data.futureCash.nextInvoiceObligation.currency,
-                  )})
-                </p>
-              )}
-              <Link to="/forecast" className="panel-link">
-                Ver previsão completa
-              </Link>
-            </section>
-          )}
-
-          <section className="card dash-panel" aria-label="Próximos compromissos">
-            <h2 className="panel-title">Próximos compromissos</h2>
-            {data.upcomingCommitments.length === 0 ? (
-              <p className="panel-empty">
-                Nenhum compromisso recorrente próximo.{' '}
-                <Link to="/commitments">Cadastrar recorrentes</Link>
-              </p>
-            ) : (
-              <>
-                <ul className="mini-list">
-                  {data.upcomingCommitments.slice(0, 5).map((commitment) => (
-                    <li key={`${commitment.commitmentId}-${commitment.dueDate}`}>
-                      <span className="mini-list-main">{commitment.description}</span>
-                      <span className="mini-list-meta">{formatDate(commitment.dueDate)}</span>
-                      <Money value={commitment.amount} currency={commitment.currency} />
-                    </li>
-                  ))}
-                </ul>
-                <CurrencyTotal label="Total projetado" totals={data.upcomingCommitmentsTotal} />
-              </>
-            )}
-          </section>
-
-          <section className="card dash-panel" aria-label="Metas">
-            <h2 className="panel-title">Metas</h2>
-            {data.goals.length === 0 ? (
-              <p className="panel-empty">
-                Nenhuma meta criada. <Link to="/goals">Criar metas</Link>
-              </p>
-            ) : (
-              <ul className="mini-list">
-                {data.goals.slice(0, 4).map((goal) => (
-                  <li key={goal.id}>
-                    <span className="mini-list-main">{goal.name}</span>
-                    <progress
-                      max={100}
-                      value={goal.percentAchieved}
-                      aria-label={`${goal.name}: ${formatPercent(goal.percentAchieved)} alcançado`}
-                    />
-                    <span className="mini-list-meta">{formatPercent(goal.percentAchieved)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="card dash-panel dash-panel-wide" aria-label="Observações">
-            <h2 className="panel-title">Observações</h2>
-            {insights.isPending ? (
-              <p className="panel-empty">Analisando dados…</p>
-            ) : insights.isError ? (
-              <p className="panel-empty">Não foi possível gerar as observações agora.</p>
-            ) : (
-              <InsightsPanel data={insights.data} />
-            )}
-          </section>
-
-          <section className="card dash-panel dash-panel-wide" aria-label="Transações recentes">
-            <h2 className="panel-title">Transações recentes</h2>
+          <Section
+            title="Transações recentes"
+            link={{ to: '/transactions', text: 'Ver todas' }}
+          >
             {data.recentTransactions.length === 0 ? (
-              <p className="panel-empty">Nenhuma transação registrada ainda.</p>
+              <p className="dash-empty">Nenhuma transação registrada ainda.</p>
             ) : (
               <div className="table-wrap">
-                <table className="data">
+                <table className="data reflow dash-tx">
+                  <caption className="visually-hidden">Transações recentes</caption>
                   <thead>
                     <tr>
                       <th scope="col">Data</th>
                       <th scope="col">Descrição</th>
-                      <th scope="col">Categoria</th>
-                      <th scope="col" style={{ textAlign: 'right' }}>
+                      {showAccount && (
+                        <th scope="col" className="dash-hide-narrow">
+                          Conta
+                        </th>
+                      )}
+                      <th scope="col" className="num">
                         Valor
                       </th>
                     </tr>
@@ -393,23 +685,32 @@ export default function DashboardPage() {
                   <tbody>
                     {data.recentTransactions.slice(0, 8).map((transaction) => (
                       <tr key={transaction.id}>
-                        <td>{formatDate(transaction.date)}</td>
-                        <td>{transaction.description}</td>
-                        <td>
-                          <span className="badge badge-neutral">
-                            {transaction.category.name}
-                          </span>
+                        <td data-secondary data-label="Data">
+                          {formatDate(transaction.date)}
                         </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <Money
-                            value={
-                              transaction.type === 'EXPENSE'
-                                ? -transaction.amount
-                                : transaction.amount
-                            }
-                            currency={transaction.currency}
-                            signed
-                          />
+                        <td data-label="Descrição">
+                          <div className="dash-tx-main">
+                            <span className="dash-tx-desc">{transaction.description}</span>
+                            <span className="dash-tx-cat">{transaction.category.name}</span>
+                          </div>
+                        </td>
+                        {showAccount && (
+                          <td className="dash-hide-narrow" data-label="Conta">
+                            {transaction.account?.name ?? '—'}
+                          </td>
+                        )}
+                        <td className="num" data-label="Valor">
+                          <span className="dash-tx-amount">
+                            {transaction.type === 'INCOME' && <span>+</span>}
+                            <Money
+                              value={
+                                transaction.type === 'EXPENSE'
+                                  ? -transaction.amount
+                                  : transaction.amount
+                              }
+                              currency={transaction.currency}
+                            />
+                          </span>
                         </td>
                       </tr>
                     ))}
@@ -417,7 +718,7 @@ export default function DashboardPage() {
                 </table>
               </div>
             )}
-          </section>
+          </Section>
         </div>
       )}
     </>

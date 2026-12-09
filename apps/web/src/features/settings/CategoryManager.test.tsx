@@ -322,6 +322,113 @@ describe('CategoryManager: creating', () => {
   })
 })
 
+/**
+ * A message belongs next to what the person just did. Above the lists it can end
+ * up off-screen after deleting the last row of a long list, so it is placed by
+ * what was acted on: the add form, the row, or (when the row is gone) the list.
+ */
+describe('CategoryManager: where the feedback appears', () => {
+  const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('answers a create right under the add form, before any list', async () => {
+    apiPost.mockResolvedValue({ ...GROCERIES, id: 20, name: 'Padaria' })
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.type(screen.getByLabelText('Nome da nova categoria'), 'Padaria{Enter}')
+
+    const status = await screen.findByRole('status')
+    const form = screen.getByLabelText('Nome da nova categoria').closest('form') as HTMLElement
+    expect(before(form, status)).toBe(true)
+    expect(before(status, group('Receitas'))).toBe(true)
+    expect(screen.queryByRole('group', { name: 'Receitas' })?.contains(status)).toBe(false)
+  })
+
+  it('shows a refused delete inside the row that was acted on', async () => {
+    apiDelete.mockRejectedValue(
+      new ApiError(422, 'Regra de negócio', 'Esta categoria possui transações.', 'CATEGORY_HAS_TRANSACTIONS'),
+    )
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir Mercado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.closest('li')).toBe(screen.getByText('Mercado').closest('li'))
+    expect(within(group('Receitas')).queryByRole('alert')).toBeNull()
+  })
+
+  it('shows a rename result inside the renamed row, and a refused one too', async () => {
+    apiPut.mockResolvedValueOnce({ ...GROCERIES, name: 'Supermercado' })
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Renomear Mercado' }))
+    const field = screen.getByLabelText('Novo nome de Mercado')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Supermercado{Enter}')
+
+    const status = await screen.findByRole('status')
+    expect(status.closest('li')).toContainElement(screen.getByRole('button', { name: 'Renomear Mercado' }))
+
+    apiPut.mockRejectedValueOnce(new ApiError(422, 'Regra de negócio', 'Nome em uso.', 'CATEGORY_NAME_TAKEN'))
+    await userEvent.click(screen.getByRole('button', { name: 'Renomear Salário' }))
+    await userEvent.type(screen.getByLabelText('Novo nome de Salário'), '2{Enter}')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.closest('li')).toContainElement(screen.getByLabelText('Novo nome de Salário'))
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('answers a delete that worked under the heading of the list the row left', async () => {
+    const server = [GROCERIES, RENT]
+    apiGet.mockImplementation(() => Promise.resolve([...server]))
+    apiDelete.mockImplementation(() => {
+      server.shift()
+      return Promise.resolve(undefined)
+    })
+    render(
+      <QueryClientProvider client={newClient()}>
+        <CategoryManager />
+      </QueryClientProvider>,
+    )
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir Mercado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }))
+
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('Categoria “Mercado” excluída.')
+    expect(group('Despesas')).toContainElement(status)
+    expect(status.closest('li')).toBeNull()
+    // The heading that takes focus and the answer to the delete are neighbours.
+    expect(screen.getByRole('heading', { name: 'Despesas' })).toHaveFocus()
+  })
+
+  it('keeps a message in view when its row has gone elsewhere (404)', async () => {
+    const server = [GROCERIES, RENT]
+    apiGet.mockImplementation(() => Promise.resolve([...server]))
+    apiDelete.mockImplementation(() => {
+      server.shift()
+      return Promise.reject(new ApiError(404, 'Não encontrado', 'Categoria não encontrada.'))
+    })
+    render(
+      <QueryClientProvider client={newClient()}>
+        <CategoryManager />
+      </QueryClientProvider>,
+    )
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir Mercado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }))
+
+    await waitFor(() => expect(screen.queryByText('Mercado')).toBeNull())
+    expect(group('Despesas')).toContainElement(await screen.findByRole('alert'))
+    expect(screen.getByRole('alert')).toHaveTextContent('Categoria não encontrada.')
+  })
+})
+
 describe('CategoryManager: renaming', () => {
   it('sends the new name with the category own type and keeps active', async () => {
     apiPut.mockResolvedValue({ ...GROCERIES, name: 'Supermercado' })

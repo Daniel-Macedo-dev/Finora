@@ -1,47 +1,67 @@
-.category-bars {
+.category-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
 
-.category-bar-header {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  margin-bottom: var(--space-1);
+/* swatch | name | amount | share. The amount column is `auto` so a value is as
+   wide as its number and never clipped; the name takes the rest and wraps. */
+.category-row {
+  display: grid;
+  grid-template-columns: var(--space-md) minmax(0, 1fr) auto 3.5rem;
+  align-items: center;
+  column-gap: var(--space-sm);
+  min-height: var(--row-height);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
 }
 
-.category-bar-name {
-  font-weight: 550;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.category-row:last-child {
+  border-bottom: 0;
 }
 
-.category-bar-meta {
-  color: var(--ink-secondary);
-  white-space: nowrap;
+.category-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.category-bar-percent {
+.category-share {
+  text-align: right;
   color: var(--ink-muted);
-  font-size: var(--text-xs);
+  font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
 }
 
-.category-bar-track {
-  height: 8px;
-  border-radius: var(--radius-full);
-  background: var(--bg-inset);
-  overflow: hidden;
+.category-swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: var(--radius-xs);
+  background: var(--ink-muted);
 }
 
-.category-bar-fill {
-  height: 100%;
-  border-radius: var(--radius-full);
-  background: var(--chart-expense);
-  min-width: 2px;
+.category-swatch-chart-1 {
+  background: var(--chart-1);
+}
+
+.category-swatch-chart-2 {
+  background: var(--chart-2);
+}
+
+.category-swatch-chart-3 {
+  background: var(--chart-3);
+}
+
+.category-swatch-chart-4 {
+  background: var(--chart-4);
+}
+
+.category-swatch-chart-5 {
+  background: var(--chart-5);
+}
+
+.category-swatch-chart-other {
+  background: var(--chart-other);
 }

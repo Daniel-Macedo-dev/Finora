@@ -186,7 +186,7 @@ function RuleForm({ initial, busy, error, onSubmit, onCancel }: RuleFormProps) {
       </div>
 
       <div className="field">
-        <label className="si-checkbox-row" htmlFor="si-rule-active">
+        <label className="si-check" htmlFor="si-rule-active">
           <input
             id="si-rule-active"
             type="checkbox"
@@ -271,7 +271,7 @@ export default function CategoryRuleManager({ onClose }: CategoryRuleManagerProp
         />
       ) : (
         <>
-          <p className="si-step-intro">
+          <p className="si-intro">
             As regras aplicam categorias automaticamente aos lançamentos importados, por
             comparação de texto determinística. Regras de conta específica e maior prioridade
             vencem.
@@ -287,19 +287,17 @@ export default function CategoryRuleManager({ onClose }: CategoryRuleManagerProp
               description="Crie regras para categorizar automaticamente os próximos extratos."
             />
           ) : (
-            <div className="table-wrap">
-              <table className="data">
+            <div className="table-wrap si-rules">
+              <table className="data reflow">
                 <thead>
                   <tr>
                     <th scope="col">Regra</th>
                     <th scope="col">Categoria</th>
-                    <th scope="col" className="si-col-optional">
-                      Escopo
-                    </th>
-                    <th scope="col" className="si-col-optional" style={{ textAlign: 'right' }}>
+                    <th scope="col">Escopo</th>
+                    <th scope="col" className="si-end">
                       Prioridade
                     </th>
-                    <th scope="col" className="si-col-optional" style={{ textAlign: 'right' }}>
+                    <th scope="col" className="si-end">
                       Usos
                     </th>
                     <th scope="col">Ativa</th>
@@ -312,24 +310,28 @@ export default function CategoryRuleManager({ onClose }: CategoryRuleManagerProp
                   {(rules.data ?? []).map((rule) => (
                     <tr key={rule.id}>
                       <td>
-                        <span className="si-rule-pattern">
-                          {RULE_FIELD_LABELS[rule.matchField]}{' '}
-                          {RULE_OPERATION_LABELS[rule.operation].toLowerCase()} “{rule.pattern}”
-                        </span>
-                        <span className="si-rule-type">
-                          {rule.transactionType === 'EXPENSE' ? 'Despesa' : 'Receita'}
-                        </span>
+                        <div>
+                          <span className="si-rule-pattern">
+                            {RULE_FIELD_LABELS[rule.matchField]}{' '}
+                            {RULE_OPERATION_LABELS[rule.operation].toLowerCase()} “{rule.pattern}”
+                          </span>
+                          <span className="si-rule-type">
+                            {rule.transactionType === 'EXPENSE' ? 'Despesa' : 'Receita'}
+                          </span>
+                        </div>
                       </td>
-                      <td>{rule.categoryName}</td>
-                      <td className="si-col-optional">{rule.accountName ?? 'Todas as contas'}</td>
-                      <td className="si-col-optional" style={{ textAlign: 'right' }}>
+                      <td data-secondary>{rule.categoryName}</td>
+                      <td data-secondary data-label="Escopo" data-show-label>
+                        {rule.accountName ?? 'Todas as contas'}
+                      </td>
+                      <td className="si-end" data-secondary data-label="Prioridade" data-show-label>
                         {rule.priority}
                       </td>
-                      <td className="si-col-optional" style={{ textAlign: 'right' }}>
+                      <td className="si-end" data-secondary data-label="Usos" data-show-label>
                         {rule.matchCount}
                       </td>
-                      <td>
-                        <label className="si-checkbox-row">
+                      <td data-secondary>
+                        <label className="si-check">
                           <input
                             type="checkbox"
                             checked={rule.active}
@@ -337,28 +339,28 @@ export default function CategoryRuleManager({ onClose }: CategoryRuleManagerProp
                             disabled={updateRule.isPending}
                             aria-label={`Regra “${rule.pattern}” ativa`}
                           />
-                          <span className="visually-hidden">
-                            {rule.active ? 'Ativa' : 'Inativa'}
-                          </span>
+                          <span>{rule.active ? 'Ativa' : 'Inativa'}</span>
                         </label>
                       </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          onClick={() => setEditing(rule)}
-                        >
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon"
-                          onClick={() => deleteRule.mutate(rule.id)}
-                          disabled={deleteRule.isPending}
-                          aria-label={`Excluir regra “${rule.pattern}”`}
-                        >
-                          <Trash2 size={16} aria-hidden="true" />
-                        </button>
+                      <td data-actions>
+                        <div className="si-actions">
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            onClick={() => setEditing(rule)}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            onClick={() => deleteRule.mutate(rule.id)}
+                            disabled={deleteRule.isPending}
+                            aria-label={`Excluir regra “${rule.pattern}”`}
+                          >
+                            <Trash2 size={16} aria-hidden="true" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

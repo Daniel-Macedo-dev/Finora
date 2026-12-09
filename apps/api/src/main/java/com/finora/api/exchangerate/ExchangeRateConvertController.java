@@ -112,6 +112,7 @@ public class ExchangeRateConvertController {
             throw new BusinessRuleException("EXCHANGE_RATE_FUTURE_DATE",
                     "A data da conversão não pode ser posterior a hoje.");
         }
+        ExchangeRateDates.requireNotTooOld(asOf);
         if (amount.signum() <= 0 || amount.compareTo(MAX_AMOUNT) > 0) {
             throw new BusinessRuleException("EXCHANGE_RATE_AMOUNT_INVALID",
                     "O valor deve ser maior que zero e no máximo 999999999999,99.");

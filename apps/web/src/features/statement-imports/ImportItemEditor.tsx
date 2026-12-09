@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
+import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
-import { currencyFractionDigits, formatMoney, parseMoneyInput } from '../../lib/money'
+import { currencyFractionDigits, parseMoneyInput } from '../../lib/money'
 import { useCategories } from '../shared/api'
 import { useCreateCategoryRule, usePatchItem } from './api'
 import type { StatementItem, TransactionType } from './types'
@@ -108,10 +109,10 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
   return (
     <Dialog open title="Editar lançamento" onClose={onClose}>
       <form onSubmit={handleSubmit} noValidate>
-        <p className="si-original-values">
+        <p className="si-note">
           Valores lidos do arquivo: {formatDate(item.originalDate)} ·{' '}
-          {item.originalDescription ?? '—'} · {formatMoney(item.originalAmount, currency)}. Eles ficam
-          preservados para auditoria.
+          {item.originalDescription ?? '—'} · <Money value={item.originalAmount} currency={currency} />.
+          Eles ficam preservados para auditoria.
         </p>
 
         <FormField label="Descrição">
@@ -182,7 +183,7 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
         </div>
 
         <div className="field">
-          <label className="si-checkbox-row" htmlFor="si-save-rule">
+          <label className="si-check" htmlFor="si-save-rule">
             <input
               id="si-save-rule"
               type="checkbox"

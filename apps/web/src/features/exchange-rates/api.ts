@@ -1,0 +1,109 @@
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
+import { api, queryString, type PageResponse } from '../../lib/api'
+import type {
+  ExchangeRate,
+  ExchangeRateCreateRequest,
+  ExchangeRateUpdateRequest,
+  ImportPreview,
+  ImportResult,
+  OnDuplicate,
+  RateFilters,
+} from './types'
+
+export const PAGE_SIZE = 20
+
+/**
+ * The ledger feeds every converted total (dashboard, accounts, budgets,
+ * insights), so a change to it refreshes those too. Returned so a mutation's own
+ * callbacks run after the list on screen is already fresh.
+ */
+function invalidateLedger(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['exchange-rates'] }),
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+    queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+    queryClient.invalidateQueries({ queryKey: ['budgets'] }),
+    queryClient.invalidateQueries({ queryKey: ['insights'] }),
+  ])
+}
+
+export function useExchangeRates(filters: RateFilters) {
+  return useQuery({
+    queryKey: ['exchange-rates', 'list', filters],
+    queryFn: () =>
+      api.get<PageResponse<ExchangeRate>>(
+        `/exchange-rates${queryString({
+          from: filters.from,
+          to: filters.to,
+          dateFrom: filters.dateFrom,
+          dateTo: filters.dateTo,
+          page: filters.page,
+          size: PAGE_SIZE,
+        })}`,
+      ),
+    // A new filter or page keeps the rows on screen until the next ones arrive.
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useCreateExchangeRate() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: ExchangeRateCreateRequest) =>
+      api.post<ExchangeRate>('/exchange-rates', request),
+    onSuccess: () => invalidateLedger(queryClient),
+  })
+}
+
+/** Only the rate changes; the pair and the date are the identity. */
+export function useUpdateExchangeRate() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, request }: { id: number; request: ExchangeRateUpdateRequest }) =>
+      api.put<ExchangeRate>(`/exchange-rates/${id}`, request),
+    onSuccess: () => invalidateLedger(queryClient),
+  })
+}
+
+export function useDeleteExchangeRate() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (rate: ExchangeRate) => api.delete(`/exchange-rates/${rate.id}`),
+    onSuccess: () => invalidateLedger(queryClient),
+    // A 404 means it is already gone: the list must stop showing it.
+    onError: () => queryClient.invalidateQueries({ queryKey: ['exchange-rates'] }),
+  })
+}
+
+/** Reads the file and reports what an import would do. Writes nothing. */
+export function usePreviewImport() {
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData()
+      form.append('file', file)
+      return api.postMultipart<ImportPreview>('/exchange-rates/import/preview', form)
+    },
+  })
+}
+
+/** Reads the same file again and writes it, in one transaction. */
+export function useImportRates() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ file, onDuplicate }: { file: File; onDuplicate: OnDuplicate }) => {
+      const form = new FormData()
+      form.append('file', file)
+      return api.postMultipart<ImportResult>(
+        `/exchange-rates/import${queryString({ onDuplicate })}`,
+        form,
+      )
+    },
+    onSuccess: () => invalidateLedger(queryClient),
+  })
+}

@@ -10,6 +10,8 @@ import {
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { AuthUser } from '../features/auth/types'
+import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
+import { isCurrencyCode, type CurrencyCode } from '../lib/money'
 import {
   createVault,
   emptyPayload,
@@ -46,6 +48,7 @@ import {
   type OutboxEntry,
   type ResolutionOption,
   type ResourceMapping,
+  type SyncResourceType,
 } from './outbox/types'
 import { sendMutations } from './outbox/transport'
 import { destructiveRiskOf, type DestructiveRisk } from './destructiveRisk'
@@ -67,6 +70,28 @@ export interface VaultCounts {
   conflicts: number
   retryable: number
   permanent: number
+}
+
+export interface ReviseOptions {
+  /**
+   * The currency the revised amounts were shown and validated in, or null when
+   * nothing names one (no base known): then no currency is stamped at all.
+   */
+  expectedCurrency: CurrencyCode | null
+}
+
+/** Purchase options and price snapshots are denominated by their parent item. */
+const CHILD_RESOURCES: ReadonlySet<SyncResourceType> = new Set(['PURCHASE_OPTION', 'PRICE_SNAPSHOT'])
+
+/**
+ * Whether the amounts of this entry mean "the account's base currency": a root
+ * resource that is still to be created and names no currency anywhere.
+ */
+function followsBase(entry: OutboxEntry, revised: Record<string, unknown>): boolean {
+  if (entry.operation !== 'CREATE' || CHILD_RESOURCES.has(entry.resourceType)) return false
+  return ![entry.payload, revised, entry.conflict?.serverSnapshot].some((source) =>
+    isCurrencyCode(source?.currency),
+  )
 }
 
 interface VaultContextValue {
@@ -113,7 +138,18 @@ interface VaultContextValue {
   retry(clientMutationId: string): Promise<void>
   discard(clientMutationId: string): Promise<void>
   resolve(clientMutationId: string, action: ResolutionOption): Promise<void>
-  reviseAndRetry(clientMutationId: string, payload: Record<string, unknown>): Promise<void>
+  /**
+   * Saves the user's revision of a refused change and queues it again.
+   *
+   * Stamps exactly `options.expectedCurrency`. For a root create that follows
+   * the base it first reads the base once and throws `BaseCurrencyChangedError`
+   * (saving nothing) when that is not the currency the form was drawn in.
+   */
+  reviseAndRetry(
+    clientMutationId: string,
+    payload: Record<string, unknown>,
+    options: ReviseOptions,
+  ): Promise<void>
   setAutoSync(value: boolean): Promise<void>
 }
 
@@ -520,21 +556,36 @@ export function VaultProvider({
   )
 
   const reviseAndRetry = useCallback(
-    async (clientMutationId: string, revised: Record<string, unknown>) => {
-      // The revision is made against what the user sees now, so the base is
-      // re-observed (the server's when online, the cache's when offline): a
-      // stale one would conflict again. Nothing available means no base at all
-      // (never a BRL fallback, never the stale value). Read before mutateEntry
-      // because its change callback is synchronous.
-      const baseCurrency = observedBaseCurrency(
-        await readCurrentSettings(queryClient, state === 'UNLOCKED_ONLINE'),
+    async (
+      clientMutationId: string,
+      revised: Record<string, unknown>,
+      { expectedCurrency }: ReviseOptions,
+    ) => {
+      // One denomination, chosen once by the caller: the currency the amounts
+      // were shown and validated in. It is stamped as is. This never picks the
+      // stamp from a settings read, and never falls back to reais: null means
+      // nothing was known, so nothing is stamped.
+      //
+      // The one exception is a root create that follows the base (no currency
+      // of its own, not a child). Its amounts mean "whatever the base is", so
+      // the base is read once more, here, and a form drawn in another currency
+      // is refused rather than stamped. Read before mutateEntry because its
+      // change callback is synchronous.
+      const target = payloadRef.current?.outbox.find(
+        (candidate) => candidate.clientMutationId === clientMutationId,
       )
+      if (target && followsBase(target, revised)) {
+        const fresh = observedBaseCurrency(
+          await readCurrentSettings(queryClient, state === 'UNLOCKED_ONLINE'),
+        )
+        if (fresh && fresh !== expectedCurrency) throw new BaseCurrencyChangedError(fresh)
+      }
       return mutateEntry(clientMutationId, (entry) => {
         const { baseCurrency: _stale, ...rest } = entry
         void _stale
         return {
           ...rest,
-          ...(baseCurrency ? { baseCurrency } : {}),
+          ...(expectedCurrency ? { baseCurrency: expectedCurrency } : {}),
           clientMutationId: newId(),
           payload: revised,
           baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,

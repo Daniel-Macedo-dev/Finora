@@ -51,7 +51,9 @@ public final class DashboardDtos {
             int budgetCount,
             int warningCount,
             int exceededCount,
-            int incompleteCount) {
+            int incompleteCount,
+            /** Budgets whose converted consumption rests on a stale exchange rate. */
+            int staleCount) {
     }
 
     public record MonthTrendPoint(

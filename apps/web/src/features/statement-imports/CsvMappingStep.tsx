@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import FormField from '../../components/FormField'
+import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
 import ImportCurrencyNotice from './ImportCurrencyNotice'
 import { useCsvMapping, useReparse } from './api'
 import type {
@@ -153,7 +153,7 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
   return (
     <section aria-label="Mapeamento das colunas do CSV">
       <h2 className="visually-hidden">Mapeamento das colunas do CSV</h2>
-      <p className="si-step-intro">
+      <p className="si-intro">
         Confirme como o arquivo deve ser interpretado. As primeiras linhas abaixo ajudam a
         identificar cada coluna — nada é importado até a confirmação final.
       </p>
@@ -168,8 +168,8 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
       />
 
       {rawRows.length > 0 && (
-        <div className="card table-wrap si-raw-preview" style={{ padding: 0 }}>
-          <table className="data">
+        <div className="table-wrap si-ledger si-raw-preview">
+          <table className="data reflow si-raw">
             <caption className="visually-hidden">Primeiras linhas do arquivo enviado</caption>
             <thead>
               <tr>
@@ -184,7 +184,13 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
               {rawRows.map((row, rowIndex) => (
                 <tr key={rowIndex}>
                   {Array.from({ length: columnCount }, (_, columnIndex) => (
-                    <td key={columnIndex} className="si-raw-cell">
+                    <td
+                      key={columnIndex}
+                      className="si-raw-cell"
+                      data-label={`Coluna ${columnIndex + 1}`}
+                      data-show-label
+                      title={row[columnIndex] ?? undefined}
+                    >
                       {row[columnIndex] ?? ''}
                     </td>
                   ))}
@@ -253,7 +259,7 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
           </FormField>
           <div className="field">
             <label htmlFor="si-has-header">Primeira linha</label>
-            <label className="si-checkbox-row" htmlFor="si-has-header">
+            <label className="si-check" htmlFor="si-has-header">
               <input
                 id="si-has-header"
                 type="checkbox"
@@ -278,7 +284,7 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
           </FormField>
           <fieldset className="field si-amount-mode">
             <legend>Como o valor aparece no arquivo</legend>
-            <label className="si-checkbox-row">
+            <label className="si-check">
               <input
                 type="radio"
                 name="amount-mode"
@@ -287,7 +293,7 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
               />
               Uma coluna com sinal (negativo = despesa)
             </label>
-            <label className="si-checkbox-row">
+            <label className="si-check">
               <input
                 type="radio"
                 name="amount-mode"
@@ -368,14 +374,14 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
             Prévia: {preview.validCount} de {preview.sampleSize}{' '}
             {preview.sampleSize === 1 ? 'linha válida' : 'linhas válidas'}
           </h3>
-          <div className="card table-wrap" style={{ padding: 0 }}>
-            <table className="data">
+          <div className="table-wrap si-ledger">
+            <table className="data reflow si-table-plain">
               <thead>
                 <tr>
                   <th scope="col">Linha</th>
                   <th scope="col">Data</th>
                   <th scope="col">Descrição</th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
+                  <th scope="col" data-numeric>
                     Valor ({preview.accountCurrency})
                   </th>
                   <th scope="col">Situação</th>
@@ -384,12 +390,21 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
               <tbody>
                 {preview.entries.map((entry) => (
                   <tr key={entry.sourceIndex}>
-                    <td>{entry.sourceIndex}</td>
-                    <td>{formatDate(entry.postedDate)}</td>
+                    <td data-secondary data-label="Linha" data-show-label>
+                      {entry.sourceIndex}
+                    </td>
+                    <td data-secondary>{formatDate(entry.postedDate)}</td>
                     <td className="si-description">{entry.description ?? '—'}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      {entry.amount !== null && entry.type === 'EXPENSE' ? '−' : ''}
-                      {formatMoney(entry.amount, preview.accountCurrency)}
+                    <td data-numeric>
+                      <Money
+                        value={
+                          entry.amount !== null && entry.type === 'EXPENSE'
+                            ? -entry.amount
+                            : entry.amount
+                        }
+                        currency={preview.accountCurrency}
+                        signed={entry.type === 'INCOME'}
+                      />
                     </td>
                     <td>
                       {entry.validationMessage ? (

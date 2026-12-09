@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Info } from 'lucide-react'
 import { currencyLabel } from '../../lib/money'
 import type {
   StatementCurrencyContext,
@@ -93,21 +94,24 @@ export default function ImportCurrencyNotice({
 
   return (
     <section className="si-currency-notice" aria-label="Moeda da importação">
-      <p className="si-currency-headline">{EXPLANATIONS[currency.currencySource](wording)}</p>
+      <Info className="si-callout-icon" aria-hidden="true" />
+      <div className="si-currency-body">
+        <p className="si-currency-headline">{EXPLANATIONS[currency.currencySource](wording)}</p>
 
-      {needsAck && (
-        <div className="si-currency-ack">
-          <label className="si-checkbox-row" htmlFor="si-currency-ack">
-            <input
-              id="si-currency-ack"
-              type="checkbox"
-              checked={acknowledged ?? false}
-              onChange={(event) => onAcknowledgedChange?.(event.target.checked)}
-            />
-            Confirmo que os valores deste arquivo devem ser interpretados em {wording.code}.
-          </label>
-        </div>
-      )}
+        {needsAck && (
+          <div className="si-currency-ack">
+            <label className="si-check" htmlFor="si-currency-ack">
+              <input
+                id="si-currency-ack"
+                type="checkbox"
+                checked={acknowledged ?? false}
+                onChange={(event) => onAcknowledgedChange?.(event.target.checked)}
+              />
+              Confirmo que os valores deste arquivo devem ser interpretados em {wording.code}.
+            </label>
+          </div>
+        )}
+      </div>
     </section>
   )
 }

@@ -1,0 +1,166 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VaultState } from '../../offline/VaultProvider'
+
+/**
+ * The page is long, so it carries an index. The index is built from the same
+ * list as the sections; these tests hold it to that: every link lands on a
+ * section that exists, and the danger zone is offered only when there is a
+ * local copy to delete.
+ */
+
+const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }))
+
+vi.mock('../../lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api')>()
+  return { ...actual, api: { get: apiGet, put: vi.fn() } }
+})
+
+let vaultState: VaultState = 'ABSENT'
+
+vi.mock('../../offline/VaultProvider', () => ({
+  useVault: () => ({
+    state: vaultState,
+    destructiveRisk: vaultState === 'ABSENT' ? 'NO_LOCAL_COPY' : 'KNOWN_SAFE',
+    counts: { total: 0 },
+  }),
+}))
+
+vi.mock('./OfflineSettings', () => ({ default: () => null }))
+vi.mock('./CategoryManager', () => ({ default: () => null }))
+vi.mock('../notifications/NotificationPreferences', () => ({ default: () => null }))
+
+const { default: SettingsPage } = await import('./SettingsPage')
+
+const SETTINGS = {
+  baseCurrency: 'BRL' as const,
+  baseCurrencyChangeable: true,
+  minimumCashBuffer: 1000,
+  maxInstallmentCommitmentRatio: 0.3,
+  monthlyOpportunityRate: 0.01,
+  budgetWarningThreshold: 0.8,
+}
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+function index() {
+  return screen.getByRole('navigation', { name: 'Seções de configurações' })
+}
+
+beforeEach(() => {
+  apiGet.mockReset()
+  apiGet.mockResolvedValue(SETTINGS)
+  vaultState = 'ABSENT'
+})
+
+describe('SettingsPage: section index', () => {
+  it('lists the sections in page order, each link pointing at a section that exists', async () => {
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    const links = within(index()).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Aparência',
+      'Moeda base',
+      'Categorias',
+      'Premissas',
+      'Notificações',
+      'Aplicativo e acesso offline',
+    ])
+    for (const link of links) {
+      const target = link.getAttribute('href')
+      expect(target).toMatch(/^#settings-/)
+      const section = document.getElementById((target as string).slice(1))
+      expect(section).not.toBeNull()
+      expect(section?.tagName).toBe('SECTION')
+    }
+  })
+
+  it('names every section by its own heading, so the index and the page agree', async () => {
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    for (const link of within(index()).getAllByRole('link')) {
+      const section = document.getElementById((link.getAttribute('href') as string).slice(1))
+      const heading = within(section as HTMLElement).getByRole('heading', { level: 2 })
+      // "Premissas" is the short form of "Premissas dos cálculos".
+      expect(heading.textContent).toContain(link.textContent)
+    }
+  })
+
+  it('offers the danger zone only while this device holds an offline copy', async () => {
+    const absent = renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+    expect(within(index()).queryByRole('link', { name: 'Zona de risco' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Zona de risco' })).toBeNull()
+    absent.unmount()
+
+    vaultState = 'LOCKED'
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+    const link = within(index()).getByRole('link', { name: 'Zona de risco' })
+    expect(link).toHaveAttribute('href', '#settings-risco')
+    expect(document.getElementById('settings-risco')).toBe(
+      screen.getByRole('region', { name: 'Zona de risco' }),
+    )
+  })
+
+  it('puts the danger zone last', async () => {
+    vaultState = 'UNLOCKED_ONLINE'
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    const links = within(index()).getAllByRole('link')
+    expect(links[links.length - 1]).toHaveTextContent('Zona de risco')
+    const regions = screen.getAllByRole('region')
+    expect(regions[regions.length - 1]).toHaveAccessibleName('Zona de risco')
+  })
+})
+
+describe('SettingsPage: appearance', () => {
+  it('shows the three themes as pressed-state buttons and moves the pressed one', async () => {
+    renderPage()
+    const group = screen.getByRole('group', { name: 'Tema' })
+
+    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Claro',
+      'Escuro',
+      'Sistema',
+    ])
+    await userEvent.click(within(group).getByRole('button', { name: 'Escuro' }))
+
+    expect(within(group).getByRole('button', { name: 'Escuro' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(group).getByRole('button', { name: 'Claro' })).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+describe('SettingsPage: when the settings cannot be read', () => {
+  it('offers a retry in the base currency and in the assumptions, and recovers', async () => {
+    const { NetworkError } = await import('../../lib/api')
+    apiGet.mockRejectedValueOnce(new NetworkError())
+    renderPage()
+
+    const retries = await screen.findAllByRole('button', { name: 'Tentar novamente' })
+    expect(retries).toHaveLength(2)
+    expect(screen.getByRole('region', { name: 'Moeda base' })).toContainElement(retries[0])
+    expect(screen.getByRole('region', { name: 'Premissas dos cálculos' })).toContainElement(retries[1])
+
+    await userEvent.click(retries[0])
+    expect(await screen.findByLabelText('Reserva mínima de caixa (BRL)')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
