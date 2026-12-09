@@ -66,11 +66,9 @@ const EMPTY_FORM: FormState = {
   installmentCount: '1',
 }
 
-/** The amount as it is typed: yen has no decimals, the others use a comma and two. */
+/** The amount as it is typed: the currency's own fraction digits, with a comma. */
 function amountInputValue(value: number, currency: CurrencyCode): string {
-  return currencyFractionDigits(currency) === 0
-    ? String(value)
-    : value.toFixed(2).replace('.', ',')
+  return value.toFixed(currencyFractionDigits(currency)).replace('.', ',')
 }
 
 function fromCommitment(commitment: Commitment): FormState {
