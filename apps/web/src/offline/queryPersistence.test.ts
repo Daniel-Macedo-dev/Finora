@@ -96,10 +96,19 @@ describe('refreshing settings in the background', () => {
       staleTime: Infinity,
     })
     const unsubscribe = observer.subscribe(() => {})
+    const before = client.getQueryCache().find({ queryKey: ['settings'] })
+    const dataBefore = before?.state.data
+    const updatedAtBefore = before?.state.dataUpdatedAt
+    expect(dataBefore).toEqual({ baseCurrency: 'BRL' })
 
     // The entry is active, so removal skips it (the invalidation covers it).
+    // `toBeDefined` alone would also pass for a removed-and-rebuilt entry, so
+    // the entry's identity, data and timestamp are all held to what they were.
     refreshSettingsInBackground(client)
-    expect(client.getQueryCache().find({ queryKey: ['settings'] })).toBeDefined()
+    const after = client.getQueryCache().find({ queryKey: ['settings'] })
+    expect(after).toBe(before)
+    expect(after?.state.data).toBe(dataBefore)
+    expect(after?.state.dataUpdatedAt).toBe(updatedAtBefore)
     unsubscribe()
   })
 })

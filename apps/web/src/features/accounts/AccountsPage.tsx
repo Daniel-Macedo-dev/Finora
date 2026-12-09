@@ -5,7 +5,7 @@ import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
-import { formatMoney, type CurrencyTotals } from '../../lib/money'
+import type { CurrencyTotals } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS } from '../shared/types'
 import AccountDeleteDialog from './AccountDeleteDialog'
 import AccountForm from './AccountForm'
@@ -27,7 +27,7 @@ type FocusRequest =
   | { kind: 'toggle'; id: number; archived: boolean }
   | { kind: 'list'; removedId: number }
 
-interface AccountCardProps {
+interface AccountRowProps {
   account: Account
   archiving: boolean
   error: unknown
@@ -36,25 +36,30 @@ interface AccountCardProps {
   onDelete: (account: Account) => void
 }
 
-function AccountCard({
+/**
+ * One line of the ledger: what the account is, what it holds, what can be done
+ * to it. Rows are ruled lines, not cards: they are entries in a list, not
+ * objects.
+ */
+function AccountRow({
   account,
   archiving,
   error,
   onEdit,
   onToggleArchive,
   onDelete,
-}: AccountCardProps) {
+}: AccountRowProps) {
   return (
-    <li className={`card account-card ${account.archived ? 'account-archived' : ''}`.trim()}>
-      <div className="account-header">
-        <div className="account-title">
+    <li className={`account-row${account.archived ? ' account-archived' : ''}`}>
+      <div className="account-title">
+        <div className="account-heading">
           <h3 className="account-name">{account.name}</h3>
-          <p className="account-meta">
-            {ACCOUNT_TYPE_LABELS[account.type]} ·{' '}
-            <span className="currency-total-code">{account.currency}</span>
-          </p>
+          {account.archived && <span className="badge badge-neutral">Arquivada</span>}
         </div>
-        {account.archived && <span className="badge badge-neutral">Arquivada</span>}
+        <p className="account-meta">
+          {ACCOUNT_TYPE_LABELS[account.type]} ·{' '}
+          <span className="currency-total-code">{account.currency}</span>
+        </p>
       </div>
 
       <p className="account-balance">
@@ -66,8 +71,9 @@ function AccountCard({
           className={account.currentBalance < 0 ? 'money-negative' : ''}
         />
       </p>
-      <p className="stat-footnote">
-        Saldo inicial: {formatMoney(account.openingBalance, account.currency)}
+
+      <p className="account-opening">
+        Saldo inicial: <Money value={account.openingBalance} currency={account.currency} />
       </p>
 
       <div className="account-actions">
@@ -77,7 +83,7 @@ function AccountCard({
           onClick={() => onEdit(account)}
           aria-label={`Editar ${account.name}`}
         >
-          <Pencil size={16} aria-hidden="true" />
+          <Pencil size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -88,9 +94,9 @@ function AccountCard({
           aria-label={`${account.archived ? 'Desarquivar' : 'Arquivar'} ${account.name}`}
         >
           {account.archived ? (
-            <ArchiveRestore size={16} aria-hidden="true" />
+            <ArchiveRestore size={18} strokeWidth={1.75} aria-hidden="true" />
           ) : (
-            <Archive size={16} aria-hidden="true" />
+            <Archive size={18} strokeWidth={1.75} aria-hidden="true" />
           )}
         </button>
         <button
@@ -99,12 +105,12 @@ function AccountCard({
           onClick={() => onDelete(account)}
           aria-label={`Excluir ${account.name}`}
         >
-          <Trash2 size={16} aria-hidden="true" />
+          <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
 
       {error != null && (
-        <p role="alert" className="field-error">
+        <p role="alert" className="field-error account-error">
           {serverMessage(error)}
         </p>
       )}
@@ -112,10 +118,26 @@ function AccountCard({
   )
 }
 
-/** One figure per currency, exactly as the API grouped them. */
-function TotalsPanel({ label, totals }: { label: string; totals: CurrencyTotals }) {
+/**
+ * One figure per currency, exactly as the API grouped them.
+ *
+ * <p>The active total is the page's one large number when it is a single
+ * figure; when the currencies cannot be consolidated they are listed one per
+ * currency at figure size, so none is made to look like "the" balance.
+ */
+function TotalsPanel({
+  label,
+  totals,
+  hero = false,
+}: {
+  label: string
+  totals: CurrencyTotals
+  hero?: boolean
+}) {
+  const single = totals.baseComplete || (totals.homogeneous && totals.homogeneousCurrency !== null)
+  const tier = hero && single ? 'accounts-total-display' : 'accounts-total-figure'
   return (
-    <section className="card accounts-total" aria-label={label}>
+    <section className={`accounts-total ${tier}${hero ? ' enter' : ''}`} aria-label={label}>
       <p className="accounts-total-label">{label}</p>
       <CurrencyStat totals={totals} />
     </section>
@@ -236,9 +258,9 @@ export default function AccountsPage() {
   const archivingId = archiveMutation.isPending ? archiveMutation.variables?.account.id : undefined
   const archiveFailedId = archiveMutation.isError ? archiveMutation.variables?.account.id : undefined
 
-  function renderCard(account: Account) {
+  function renderRow(account: Account) {
     return (
-      <AccountCard
+      <AccountRow
         key={account.id}
         account={account}
         archiving={archivingId === account.id}
@@ -253,14 +275,14 @@ export default function AccountsPage() {
   const hasAccounts = overview.data !== undefined && accounts.length > 0
 
   return (
-    <>
+    <div className="accounts-page">
       <PageHeader
         title="Contas"
         description="Saldos na moeda de cada conta, sem somar moedas diferentes."
         actions={
           hasAccounts ? (
             <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} aria-hidden="true" />
+              <Plus size={18} strokeWidth={1.75} aria-hidden="true" />
               Nova conta
             </button>
           ) : undefined
@@ -272,7 +294,7 @@ export default function AccountsPage() {
       </p>
 
       {overview.isPending ? (
-        <LoadingCards count={3} height={120} />
+        <LoadingCards variant="rows" count={4} />
       ) : overview.isError ? (
         <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
       ) : accounts.length === 0 ? (
@@ -282,7 +304,7 @@ export default function AccountsPage() {
           action={
             <span ref={emptyActionRef}>
               <button type="button" className="btn btn-primary" onClick={openCreate}>
-                <Plus size={16} aria-hidden="true" />
+                <Plus size={18} strokeWidth={1.75} aria-hidden="true" />
                 Nova conta
               </button>
             </span>
@@ -301,11 +323,15 @@ export default function AccountsPage() {
             </h2>
             {active.length > 0 ? (
               <>
-                <TotalsPanel label="Saldo das contas ativas" totals={overview.data.totals} />
-                <ul className="account-grid">{active.map(renderCard)}</ul>
+                <TotalsPanel
+                  hero
+                  label="Saldo das contas ativas"
+                  totals={overview.data.totals}
+                />
+                <ul className="account-list">{active.map(renderRow)}</ul>
               </>
             ) : (
-              <p className="panel-empty">
+              <p className="accounts-empty-note">
                 Nenhuma conta ativa. Crie uma nova conta ou desarquive uma existente.
               </p>
             )}
@@ -316,14 +342,14 @@ export default function AccountsPage() {
               <h2 id="accounts-archived-heading" className="accounts-section-title">
                 Contas arquivadas
               </h2>
-              <p className="panel-empty">
+              <p className="accounts-section-note">
                 Arquivadas ficam fora do saldo disponível, mas preservam o histórico.
               </p>
               <TotalsPanel
                 label="Saldo das contas arquivadas"
                 totals={overview.data.archivedTotals}
               />
-              <ul className="account-grid">{archived.map(renderCard)}</ul>
+              <ul className="account-list">{archived.map(renderRow)}</ul>
             </section>
           )}
         </div>
@@ -355,6 +381,6 @@ export default function AccountsPage() {
         onConfirm={confirmDelete}
         onCancel={closeDelete}
       />
-    </>
+    </div>
   )
 }

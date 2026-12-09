@@ -1,11 +1,15 @@
-import { useMemo } from 'react'
-import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useId, useMemo } from 'react'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { api } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { isCurrencyCode, formatMoney, type CurrencyCode } from '../../lib/money'
+import { SETTINGS_KEY } from '../../offline/queryPersistence'
+import { useOptionalVault } from '../../offline/VaultProvider'
+import { observedBaseCurrency } from '../../offline/outbox/queue'
 import { useAccounts, useCategories } from '../shared/api'
 import { useWishlist } from '../wishlist/api'
 import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '../shared/types'
-import type { OutboxEntry, SyncResourceType } from '../../offline/outbox/types'
+import type { OutboxEntry, ResourceMapping, SyncResourceType } from '../../offline/outbox/types'
 
 /**
  * Shows a conflict as two readable columns rather than raw data.
@@ -20,20 +24,27 @@ import type { OutboxEntry, SyncResourceType } from '../../offline/outbox/types'
  */
 
 /**
- * Legacy pre-multi-currency rule: every amount queued before currency existed
- * was in reais, so a conflict whose resource currency cannot be found anywhere
- * (old payload, a parent that only lives in the queue, a DELETE whose empty
- * payload names no parent and no cached item owns the option) is read as BRL.
- * A price snapshot DELETE with an empty payload also lands here: only the
- * price-history page cache would hold its parent. This is the only BRL
- * fallback here.
+ * Legacy pre-multi-currency rule, for READING only: every amount queued before
+ * currency existed was in reais, so a ROOT entry (transaction, budget, goal,
+ * wishlist item) whose currency cannot be found anywhere is drawn as BRL in
+ * the comparison. It never applies to a child item (purchase option, price
+ * snapshot): those are denominated by their parent, and while the parent is
+ * unknown their amounts are plain numbers, not reais. Nothing that saves uses
+ * it: the edit dialog passes the resolved currency (or none).
  */
 const LEGACY_CURRENCY: CurrencyCode = 'BRL'
 
-type Formatter = (value: unknown, currency: CurrencyCode) => string
+/** `null` means the denomination is not known yet: amounts are drawn as plain numbers. */
+type Formatter = (value: unknown, currency: CurrencyCode | null) => string
 
-const money: Formatter = (value, currency) =>
-  value == null || value === '' ? '—' : formatMoney(Number(value), currency)
+const plainNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 20 })
+
+const money: Formatter = (value, currency) => {
+  if (value == null || value === '') return '—'
+  const amount = Number(value)
+  if (currency !== null) return formatMoney(amount, currency)
+  return Number.isFinite(amount) ? plainNumber.format(amount) : String(value)
+}
 /** Fields that are not money do not depend on the currency. */
 type PlainFormatter = (value: unknown) => string
 
@@ -153,18 +164,65 @@ function currencyOfItemOwningOption(client: QueryClient, optionId: number): Curr
   return null
 }
 
+/** A cached item, found by its server id: the detail first, then the list. */
+function cachedItemCurrency(
+  client: QueryClient,
+  serverId: number,
+  wishlist: unknown,
+): CurrencyCode | null {
+  const detail = client.getQueryData<unknown>(['wishlist', serverId])
+  const fromDetail = isRecord(detail) ? validCurrency(detail) : null
+  if (fromDetail) return fromDetail
+  if (Array.isArray(wishlist)) {
+    const match = wishlist.find((candidate) => isRecord(candidate) && candidate.id === serverId)
+    if (isRecord(match)) return validCurrency(match)
+  }
+  return null
+}
+
+/**
+ * An item that only exists in the queue is denominated in what its CREATE says
+ * now: a currency in its payload, otherwise the one stamped on the entry. That
+ * is the latest revision, because revising an entry replaces it in place, so a
+ * parent revised from reais to yen reads as yen.
+ */
+function queuedItemCurrency(
+  entries: readonly OutboxEntry[],
+  clientResourceId: string,
+): CurrencyCode | null {
+  const parent = entries.find(
+    (candidate) =>
+      candidate.resourceType === 'WISHLIST_ITEM' &&
+      candidate.operation === 'CREATE' &&
+      candidate.clientResourceId === clientResourceId,
+  )
+  return parent ? (validCurrency(parent.payload) ?? parent.baseCurrency ?? null) : null
+}
+
+interface QueueView {
+  entries: readonly OutboxEntry[]
+  mappings: readonly ResourceMapping[]
+}
+
 /**
  * Purchase options and price snapshots carry no currency in the API: they are
- * denominated in their wishlist item's. The item comes from a cached detail
- * when there is one, otherwise from the subscribed wishlist list (`wishlist`),
- * which is what keeps this working when nothing else holds the cache open. The
- * web types do not declare `currency` on the item, but the API returns it, so
- * it is read as unknown and validated.
+ * denominated in their wishlist item's. The item is addressed by its server id
+ * or, when it was created offline, by its client resource id; that one is
+ * followed through the queued CREATE (the item is still waiting) or through the
+ * mapping replay recorded (the item now exists on the server). The server item
+ * comes from a cached detail when there is one, otherwise from the subscribed
+ * wishlist list (`wishlist`), which is what keeps this working when nothing
+ * else holds the cache open. The web types do not declare `currency` on the
+ * item, but the API returns it, so it is read as unknown and validated.
+ *
+ * Null means the parent cannot be found yet. Callers that save must wait; no
+ * guess is made here.
  */
 function parentCurrency(
   client: QueryClient,
   entry: OutboxEntry,
   wishlist: unknown,
+  queue: QueueView,
 ): CurrencyCode | null {
   const item = entry.payload.item
   if (!isRecord(item)) {
@@ -176,41 +234,144 @@ function parentCurrency(
       ? currencyOfItemOwningOption(client, optionId)
       : null
   }
-  const serverId = item.serverId
-  if (typeof serverId !== 'number') return null
-
-  const detail = client.getQueryData<unknown>(['wishlist', serverId])
-  const fromDetail = isRecord(detail) ? validCurrency(detail) : null
-  if (fromDetail) return fromDetail
-  if (Array.isArray(wishlist)) {
-    const match = wishlist.find((candidate) => isRecord(candidate) && candidate.id === serverId)
-    if (isRecord(match)) return validCurrency(match)
+  if (typeof item.serverId === 'number') {
+    const found = cachedItemCurrency(client, item.serverId, wishlist)
+    if (found) return found
   }
-  return null
+  const clientResourceId = item.clientResourceId
+  if (typeof clientResourceId !== 'string') return null
+
+  const queued = queuedItemCurrency(queue.entries, clientResourceId)
+  if (queued) return queued
+  const mapping = queue.mappings.find(
+    (candidate) =>
+      candidate.resourceType === 'WISHLIST_ITEM' && candidate.clientResourceId === clientResourceId,
+  )
+  return mapping ? cachedItemCurrency(client, mapping.serverId, wishlist) : null
 }
 
+/** Same set as the vault's: these are denominated by their parent item, never the base. */
 const CHILD_RESOURCES: ReadonlySet<SyncResourceType> = new Set(['PURCHASE_OPTION', 'PRICE_SNAPSHOT'])
 
-/** Server snapshot, then the queued payload, then (children only) the parent item. */
+/**
+ * Server snapshot, then the queued payload, then the owner of the amounts: the
+ * parent item for a child, the observed base currency for a root resource.
+ * Null when none of them is known.
+ *
+ * A real BASE_CURRENCY_CHANGED refusal carries no snapshot, and writes never
+ * put a currency in a root payload, so without the base this would fall to
+ * reais for an account that has just moved to yen.
+ */
 function resolveCurrency(
   client: QueryClient,
   entry: OutboxEntry,
   snapshot: Record<string, unknown> | null,
   wishlist: unknown,
-): CurrencyCode {
-  return (
-    validCurrency(snapshot) ??
-    validCurrency(entry.payload) ??
-    (CHILD_RESOURCES.has(entry.resourceType) ? parentCurrency(client, entry, wishlist) : null) ??
-    LEGACY_CURRENCY
+  base: CurrencyCode | undefined,
+  queue: QueueView,
+): CurrencyCode | null {
+  const owner = CHILD_RESOURCES.has(entry.resourceType)
+    ? parentCurrency(client, entry, wishlist, queue)
+    : (base ?? null)
+  return validCurrency(snapshot) ?? validCurrency(entry.payload) ?? owner
+}
+
+/**
+ * The currency an entry's amounts are shown in.
+ *
+ * Subscribed, not just read: a one-off cache read never re-renders when the
+ * wishlist or the settings arrive, and the entry is garbage-collected while
+ * nobody observes it. This is for reading only (the comparison): it falls back
+ * to reais for a legacy ROOT entry, which a save must never do. Null while a
+ * child's parent (or a new root's base) is not known: draw plain numbers.
+ */
+export function useEntryCurrency(entry: OutboxEntry): CurrencyCode | null {
+  return useEntryCurrencyState(entry).currency
+}
+
+export interface EntryCurrencyState {
+  /**
+   * What to draw amounts in: `resolved`, or reais for a legacy root entry
+   * nothing names. Null when the denomination is awaited (`awaitingParent` or
+   * `awaitingBase`): there is no currency to show, and none may be invented.
+   */
+  currency: CurrencyCode | null
+  /**
+   * The currency something actually names (snapshot, payload, parent item or
+   * base), or null. This is the one denomination a save passes on: the legacy
+   * reais of `currency` are never stamped.
+   */
+  resolved: CurrencyCode | null
+  /**
+   * A child item whose parent's currency is not known yet (still loading, or
+   * not in any cache). Its amounts have no denomination to be typed in.
+   */
+  awaitingParent: boolean
+  /**
+   * A root CREATE that follows the base while no base is known (settings not
+   * cached and not reachable). A queued UPDATE of an old entry keeps the
+   * legacy reais reading; a new entry has nothing legacy about it.
+   */
+  awaitingBase: boolean
+  /**
+   * True when nothing on the entry names its currency and it is a root
+   * resource, so the amounts are in whatever the base is right now. Only then
+   * is the base on screen the one that matters.
+   */
+  followsBase: boolean
+  /** The base is being re-read from the server right now. */
+  checkingBase: boolean
+}
+
+/** `useEntryCurrency` plus what the edit form needs to keep the denomination honest. */
+export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
+  const queryClient = useQueryClient()
+  const vault = useOptionalVault()
+  const wishlist = useWishlist()
+  const snapshot = entry.conflict?.serverSnapshot ?? null
+  const followsBase =
+    !CHILD_RESOURCES.has(entry.resourceType) &&
+    validCurrency(snapshot) === null &&
+    validCurrency(entry.payload) === null
+  // Same cache entry as the settings screen; only the denomination is read.
+  const settings = useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
+    // A base this entry depends on is never trusted from a 30 s old cache: the
+    // form must show what a save will stamp. Offline there is no server to ask.
+    ...(followsBase ? { staleTime: 0 } : {}),
+    enabled: vault?.state !== 'UNLOCKED_OFFLINE',
+  })
+  const resolved = resolveCurrency(
+    queryClient,
+    entry,
+    snapshot,
+    wishlist.data,
+    observedBaseCurrency(settings.data),
+    { entries: vault?.entries ?? [], mappings: vault?.mappings ?? [] },
   )
+  const awaitingParent = resolved === null && CHILD_RESOURCES.has(entry.resourceType)
+  const awaitingBase = resolved === null && followsBase && entry.operation === 'CREATE'
+  return {
+    currency: resolved ?? (awaitingParent || awaitingBase ? null : LEGACY_CURRENCY),
+    resolved,
+    awaitingParent,
+    awaitingBase,
+    followsBase,
+    // 'paused' (browser offline) is not a pending answer: nothing is coming.
+    checkingBase: followsBase && settings.fetchStatus === 'fetching',
+  }
 }
 
 export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
-  const queryClient = useQueryClient()
-  // Subscribed, not just read: a one-off cache read never re-renders when the
-  // list arrives, and the entry is garbage-collected while nobody observes it.
-  const wishlist = useWishlist()
+  const { currency, awaitingParent, awaitingBase } = useEntryCurrencyState(entry)
+  const noteId = useId()
+  // Without a denomination the amounts are bare numbers; say so beside them.
+  const awaitingNote = awaitingParent
+    ? 'Valores sem moeda: aguardando a moeda do item.'
+    : awaitingBase
+      ? 'Valores sem moeda: aguardando a moeda base.'
+      : null
   // The queued payload stores references as ids, because that is what the
   // server resolves. Showing "5" next to "Alimentação" would both read as
   // nonsense and mark every referenced field as changed, so the ids are
@@ -228,7 +389,6 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
   if (!conflict) return null
   const snapshot = conflict.serverSnapshot
   const fields = FIELDS[entry.resourceType]
-  const currency = resolveCurrency(queryClient, entry, snapshot, wishlist.data)
 
   const rows = fields.map((field) => {
     const raw = read(entry.payload, field.local)
@@ -245,6 +405,11 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
   return (
     <div className="sync-comparison">
       <p className="sync-conflict-detail">{conflict.detail}</p>
+      {snapshot && awaitingNote && (
+        <p id={noteId} className="sync-note" role="status">
+          {awaitingNote}
+        </p>
+      )}
       {snapshot ? (
         // The scroll container is a wrapper, never the table itself: giving a
         // <table> `display: block` strips its row and column semantics in
@@ -255,6 +420,7 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
           tabIndex={0}
           role="group"
           aria-label="Comparação de valores"
+          aria-describedby={awaitingNote ? noteId : undefined}
         >
         <table className="data sync-comparison-table">
           <caption className="visually-hidden">

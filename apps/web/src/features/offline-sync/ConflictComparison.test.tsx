@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ConflictComparison from './ConflictComparison'
@@ -67,13 +67,24 @@ function cellsOf(label: string): { server: string; local: string; row: HTMLEleme
 
 /** What GET /wishlist answers; every other lookup (names) answers an empty list. */
 let wishlistBody: unknown[] = []
+/** 'failed' answers GET /wishlist with a 500; 'loading' never answers it. */
+let wishlistMode: 'ok' | 'failed' | 'loading' = 'ok'
 
 beforeEach(() => {
   wishlistBody = []
+  wishlistMode = 'ok'
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
-      const body = String(input).includes('/wishlist') ? wishlistBody : []
+      const isWishlist = String(input).includes('/wishlist')
+      if (isWishlist && wishlistMode === 'loading') return new Promise<Response>(() => undefined)
+      if (isWishlist && wishlistMode === 'failed') {
+        return new Response(JSON.stringify({ title: 'Erro' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/problem+json' },
+        })
+      }
+      const body = isWishlist ? wishlistBody : []
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -259,16 +270,47 @@ describe('conflict amounts in the resource currency', () => {
     expect(local).toContain('R$')
   })
 
-  it('reads a child of an item that only exists in the queue as reais', () => {
+  it.each(['PURCHASE_OPTION', 'PRICE_SNAPSHOT'] as const)(
+    'shows a %s whose parent only exists in the queue as plain numbers, never as reais',
+    (resourceType) => {
+      renderComparison(
+        entryOf(
+          resourceType,
+          { basePrice: 60, item: { clientResourceId: 'c-item' } },
+          { basePrice: 80 },
+        ),
+        (client) => client.setQueryData(['wishlist'], [{ id: 7, currency: 'USD' }]),
+      )
+      const { server, local, row } = cellsOf('Preço')
+      expect(local).toBe('60')
+      expect(server).toContain('80')
+      expect(row.textContent).not.toMatch(/R\$|BRL/)
+      expect(screen.getByText(/aguardando a moeda do item/i)).toBeVisible()
+    },
+  )
+
+  it('draws a plain amount with its decimals and thousands, still no currency symbol', () => {
     renderComparison(
       entryOf(
         'PURCHASE_OPTION',
-        { basePrice: 60, item: { clientResourceId: 'c-item' } },
+        { basePrice: 1250.5, item: { clientResourceId: 'c-item' } },
         { basePrice: 80 },
       ),
-      (client) => client.setQueryData(['wishlist'], [{ id: 7, currency: 'USD' }]),
     )
-    expect(cellsOf('Preço').local).toBe(formatMoney(60, 'BRL'))
+    expect(cellsOf('Preço').local).toBe('1.250,5')
+  })
+
+  it('does not mark a resolved child as awaiting', () => {
+    renderComparison(
+      entryOf('PURCHASE_OPTION', { basePrice: 60, item: { serverId: 7 } }, { basePrice: 80 }),
+      (client) => client.setQueryData(['wishlist', 7], { id: 7, currency: 'USD' }),
+    )
+    expect(screen.queryByText(/aguardando a moeda do item/i)).not.toBeInTheDocument()
+  })
+
+  it('does not mark a root legacy entry as awaiting', () => {
+    renderComparison(entryOf('TRANSACTION', { amount: 25 }, { amount: 80 }))
+    expect(screen.queryByText(/aguardando a moeda/i)).not.toBeInTheDocument()
   })
 
   it('keeps an empty amount as a dash', () => {
@@ -313,6 +355,36 @@ describe('parent currency without any cache seeding', () => {
   })
 })
 
+describe('a child whose server parent cannot be read yet', () => {
+  it.each([
+    ['PURCHASE_OPTION', 'loading'],
+    ['PURCHASE_OPTION', 'failed'],
+    ['PRICE_SNAPSHOT', 'loading'],
+    ['PRICE_SNAPSHOT', 'failed'],
+  ] as const)('shows a %s as plain numbers while GET /wishlist is %s', async (resourceType, mode) => {
+    wishlistMode = mode
+    renderComparison(
+      entryOf(resourceType, { basePrice: 60, item: { serverId: 7 } }, { basePrice: 80 }),
+    )
+    // Let the wishlist request settle (or hang) before reading the screen.
+    await act(async () => {})
+    const { server, local, row } = cellsOf('Preço')
+    expect(local).toBe('60')
+    expect(server).toContain('80')
+    expect(row.textContent).not.toMatch(/R\$|BRL/)
+    expect(screen.getByText(/aguardando a moeda do item/i)).toBeVisible()
+  })
+
+  it('switches to the parent currency once the wishlist arrives', async () => {
+    wishlistBody = [{ id: 7, currency: 'USD' }]
+    renderComparison(
+      entryOf('PURCHASE_OPTION', { basePrice: 60, item: { serverId: 7 } }, { basePrice: 80 }),
+    )
+    await waitFor(() => expect(cellsOf('Preço').local).toBe(formatMoney(60, 'USD')))
+    expect(screen.queryByText(/aguardando a moeda do item/i)).not.toBeInTheDocument()
+  })
+})
+
 describe('purchase option DELETE conflict with an empty payload', () => {
   function deleteEntry(optionId: number) {
     const entry = entryOf('PURCHASE_OPTION', {}, { basePrice: 80 })
@@ -330,12 +402,13 @@ describe('purchase option DELETE conflict with an empty payload', () => {
     expect(cellsOf('Preço').server).not.toContain('R$')
   })
 
-  it('reads as reais when no cached detail owns that option id', () => {
+  it('shows plain numbers, not reais, when no cached detail owns that option id', () => {
     renderComparison(deleteEntry(99), (client) => {
       client.setQueryData(['wishlist', 6], { id: 6, currency: 'EUR', options: [{ id: 5 }] })
       client.setQueryData(['wishlist', 7], { id: 7, currency: 'USD', options: [{ id: 1 }] })
     })
-    expect(cellsOf('Preço').server).toContain(formatMoney(80, 'BRL'))
+    expect(cellsOf('Preço').server).toContain('80')
+    expect(cellsOf('Preço').server).not.toMatch(/R\$|BRL/)
   })
 })
 
