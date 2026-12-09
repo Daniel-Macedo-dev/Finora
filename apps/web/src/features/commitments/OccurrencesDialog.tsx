@@ -123,7 +123,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
               executados criam registros reais; estornos os desfazem exatamente uma vez.
             </p>
             <div className="table-wrap">
-              <table className="data reflow">
+              <table className="data reflow occurrence-table">
                 <thead>
                   <tr>
                     <th scope="col">Data</th>

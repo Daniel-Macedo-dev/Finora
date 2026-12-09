@@ -324,3 +324,11 @@
   color: var(--negative);
   font-weight: 600;
 }
+
+/* Reflowed rows grow with their content (date, status, actions); the fixed
+   row height of table.data would stack the next row over the buttons. */
+@media (max-width: 639.98px) {
+  table.data.occurrence-table tbody tr {
+    height: auto;
+  }
+}
