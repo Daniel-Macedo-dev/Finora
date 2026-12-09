@@ -1,0 +1,557 @@
+package com.finora.api.purchaseanalysis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import tools.jackson.databind.JsonNode;
+import com.finora.api.AbstractIntegrationTest;
+import com.finora.api.account.Account;
+import com.finora.api.account.AccountRepository;
+import com.finora.api.account.AccountType;
+import com.finora.api.category.CategoryType;
+import com.finora.api.common.money.CurrencyCode;
+import com.finora.api.exchangerate.ExchangeRate;
+import com.finora.api.exchangerate.ExchangeRateRepository;
+import com.finora.api.exchangerate.RateSource;
+import com.finora.api.transaction.Transaction;
+import com.finora.api.transaction.TransactionRepository;
+import com.finora.api.transaction.TransactionType;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * The purchase analysis of an item priced in another currency, converted into
+ * the owner's base currency through the owner's own quotations.
+ *
+ * <p>Every date is derived from the injected business {@link Clock}, never from
+ * the calendar: CI runs in UTC and a developer machine may not. Quotations are
+ * created relative to "today", so the age of a rate (and therefore whether it
+ * warns or withholds the verdict) does not depend on when the suite runs.
+ */
+class PurchaseAnalysisConvertedApiTest extends AbstractIntegrationTest {
+
+    private static final DateTimeFormatter BR_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    @Autowired
+    private ExchangeRateRepository rates;
+
+    @Autowired
+    private AccountRepository accounts;
+
+    @Autowired
+    private TransactionRepository transactions;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private Clock clock;
+
+    private LocalDate today;
+    private TestUser alice;
+    private TestUser bruno;
+
+    @BeforeEach
+    void twoOwners() throws Exception {
+        today = LocalDate.now(clock);
+        alice = registerUser("Alice");
+        bruno = registerUser("Bruno");
+    }
+
+    // ── Fixtures ─────────────────────────────────────────────────────────────
+
+    private void rate(TestUser owner, CurrencyCode from, CurrencyCode to, LocalDate date,
+            String value) {
+        rates.saveAndFlush(new ExchangeRate(owner.id(), from, to, date, new BigDecimal(value),
+                RateSource.MANUAL));
+    }
+
+    private void account(TestUser owner, String name, String balance, CurrencyCode currency) {
+        accounts.save(new Account(owner.id(), name, AccountType.CHECKING,
+                new BigDecimal(balance), 0, currency));
+    }
+
+    private void income(TestUser owner, String amount, LocalDate date, CurrencyCode currency) {
+        var category = categoryRepository
+                .findByUserIdAndNameIgnoreCaseAndType(owner.id(), "Salário", CategoryType.INCOME)
+                .orElseThrow();
+        Transaction transaction = new Transaction(owner.id(), TransactionType.INCOME,
+                new BigDecimal(amount), "Receita", date, category);
+        transaction.setCurrency(currency);
+        transactions.save(transaction);
+    }
+
+    private long item(TestUser owner, String name, String currency) throws Exception {
+        String response = mockMvc.perform(post("/api/wishlist")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "%s", "priority": "MEDIUM", "currency": "%s"}
+                                """.formatted(name, currency)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(response).get("id").asLong();
+    }
+
+    private void cashOption(TestUser owner, long itemId, String price) throws Exception {
+        mockMvc.perform(post("/api/wishlist/{id}/options", itemId)
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"merchant": "Store", "kind": "CASH", "basePrice": %s,
+                                 "shipping": 0, "fees": 0}
+                                """.formatted(price)))
+                .andExpect(status().isCreated());
+    }
+
+    private JsonNode analysis(TestUser owner, long itemId) throws Exception {
+        String body = mockMvc.perform(get("/api/wishlist/{id}/analysis", itemId)
+                        .cookie(owner.session()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(body);
+    }
+
+    private static BigDecimal decimal(JsonNode node, String pointer) {
+        JsonNode value = node.at(pointer);
+        assertThat(value.isMissingNode() || value.isNull())
+                .as("%s is present in %s", pointer, node)
+                .isFalse();
+        return value.decimalValue();
+    }
+
+    private LocalDate daysAgo(int days) {
+        return today.minusDays(days);
+    }
+
+    /** The one scenario most tests start from: R$ 20.000 in cash, a US$ 1.000 item. */
+    private long usdItemWithBrlCash(String price) throws Exception {
+        account(alice, "Conta", "20000.00", CurrencyCode.BRL);
+        long itemId = item(alice, "Câmera", "USD");
+        cashOption(alice, itemId, price);
+        return itemId;
+    }
+
+    // ── Converted ────────────────────────────────────────────────────────────
+
+    @Test
+    void convertsTheItemAtTodaysRateAndKeepsBothCurrenciesApart() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, today, "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.get("itemCurrency").asText()).isEqualTo("USD");
+        assertThat(body.get("baseCurrency").asText()).isEqualTo("BRL");
+        JsonNode option = body.at("/options/0");
+        assertThat(option.get("currency").asText()).isEqualTo("USD");
+        assertThat(decimal(option, "/nominalCost")).isEqualByComparingTo("1000.00");
+        assertThat(decimal(option, "/presentValue")).isEqualByComparingTo("1000.00");
+        assertThat(decimal(option, "/nominalCostBase")).isEqualByComparingTo("5432.10");
+        assertThat(decimal(option, "/upfrontCostBase")).isEqualByComparingTo("5432.10");
+        assertThat(decimal(option, "/cashAfterPurchase")).isEqualByComparingTo("14567.90");
+        assertThat(body.at("/recommendation/type").asText()).isEqualTo("BUY_CASH");
+    }
+
+    @Test
+    void listsTheAppliedRateAndCitesItWithDateAndRateInPortuguese() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, today, "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("appliedRates")).hasSize(1);
+        JsonNode applied = body.at("/appliedRates/0");
+        assertThat(applied.get("from").asText()).isEqualTo("USD");
+        assertThat(applied.get("to").asText()).isEqualTo("BRL");
+        assertThat(applied.get("rateDate").asText()).isEqualTo(today.toString());
+        assertThat(applied.get("ageDays").asInt()).isZero();
+        String explanation = body.at("/recommendation/explanation").asText();
+        assertThat(explanation).contains("5,4321").contains(today.format(BR_DATE));
+    }
+
+    @Test
+    void anInverseQuotationConvertsWithOneDivision() throws Exception {
+        long itemId = usdItemWithBrlCash("100.00");
+        // Only BRL→USD is stored: 100 USD / 0.20 = 500 BRL.
+        rate(alice, CurrencyCode.BRL, CurrencyCode.USD, today, "0.20");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(decimal(body, "/options/0/nominalCostBase")).isEqualByComparingTo("500.00");
+        assertThat(body.at("/appliedRates/0/direction").asText()).isEqualTo("INVERSE");
+    }
+
+    @Test
+    void anItemInTheBaseCurrencyNeedsNoRateAndCitesNone() throws Exception {
+        account(alice, "Conta", "20000.00", CurrencyCode.BRL);
+        long itemId = item(alice, "Notebook", "BRL");
+        cashOption(alice, itemId, "4800.00");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.get("appliedRates")).isEmpty();
+        assertThat(decimal(body, "/options/0/nominalCostBase"))
+                .isEqualByComparingTo(decimal(body, "/options/0/nominalCost"));
+        assertThat(decimal(body, "/options/0/cashAfterPurchase")).isEqualByComparingTo("15200.00");
+        assertThat(body.at("/recommendation/explanation").asText()).doesNotContain("cotação");
+    }
+
+    @Test
+    void aForeignAccountBalanceIsConvertedIntoTheAvailableCash() throws Exception {
+        account(alice, "Conta", "10000.00", CurrencyCode.BRL);
+        account(alice, "Checking USD", "1000.00", CurrencyCode.USD);
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, today, "5.00");
+        long itemId = item(alice, "Notebook", "BRL");
+        cashOption(alice, itemId, "4800.00");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(decimal(body, "/assumptions/availableCash")).isEqualByComparingTo("15000.00");
+        assertThat(body.get("appliedRates")).hasSize(1);
+    }
+
+    @Test
+    void foreignHistoryIsAveragedOverOneDivisorOfMonthsWithAnyMovement() throws Exception {
+        account(alice, "Conta", "10000.00", CurrencyCode.BRL);
+        YearMonth older = YearMonth.from(today).minusMonths(2);
+        YearMonth recent = YearMonth.from(today).minusMonths(1);
+        income(alice, "3000.00", older.atDay(5), CurrencyCode.BRL);
+        income(alice, "1000.00", recent.atDay(5), CurrencyCode.USD);
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, recent.atDay(5), "5.00");
+        long itemId = item(alice, "Notebook", "BRL");
+        cashOption(alice, itemId, "4800.00");
+
+        JsonNode body = analysis(alice, itemId);
+
+        // (3000 + 1000 × 5) / 2 months, not 3000 / 1 + 5000 / 1.
+        assertThat(body.at("/assumptions/historyMonthsUsed").asInt()).isEqualTo(2);
+        assertThat(decimal(body, "/assumptions/avgMonthlyIncome")).isEqualByComparingTo("4000.00");
+        assertThat(decimal(body, "/assumptions/avgMonthlySurplus")).isEqualByComparingTo("4000.00");
+    }
+
+    @Test
+    void foreignHistoryWithOnlyALaterRateStaysUnavailable() throws Exception {
+        account(alice, "Conta", "10000.00", CurrencyCode.BRL);
+        YearMonth recent = YearMonth.from(today).minusMonths(1);
+        income(alice, "1000.00", recent.atDay(5), CurrencyCode.USD);
+        // The only quotation is dated after the income: no quotation applies to it.
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, recent.atEndOfMonth().plusDays(1), "5.00");
+        long itemId = item(alice, "Notebook", "BRL");
+        cashOption(alice, itemId, "4800.00");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("EXCHANGE_RATE_REQUIRED");
+        assertThat(body.get("unavailableReasons").toString())
+                .contains("INCOME_HISTORY_INCOMPLETE");
+    }
+
+    // ── Age of the rate ──────────────────────────────────────────────────────
+
+    @Test
+    void aRateOlderThanThirtyDaysKeepsTheFiguresAndWithholdsTheVerdict() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, daysAgo(31), "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("RATE_STALE");
+        assertThat(body.get("recommendation").isNull()).isTrue();
+        assertThat(body.get("options")).hasSize(1);
+        assertThat(decimal(body, "/options/0/nominalCostBase")).isEqualByComparingTo("5432.10");
+        assertThat(decimal(body, "/assumptions/availableCash")).isEqualByComparingTo("20000.00");
+        assertThat(body.get("unavailableReasons")).hasSize(1);
+        assertThat(body.at("/unavailableReasons/0/code").asText()).isEqualTo("RATE_STALE");
+        assertThat(body.at("/unavailableReasons/0/message").asText())
+                .contains(daysAgo(31).format(BR_DATE))
+                .contains("31 dias");
+        assertThat(body.at("/appliedRates/0/actionableBlocked").asBoolean()).isTrue();
+    }
+
+    @Test
+    void theThirtyDayBoundaryStillGivesAVerdict() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, daysAgo(30), "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.at("/recommendation/warnings").toString()).contains("30 dias");
+    }
+
+    @Test
+    void aTwelveDayRateGivesAVerdictWithAWarningThatCitesTheAge() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, daysAgo(12), "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.at("/recommendation/warnings").toString())
+                .contains("12 dias")
+                .contains(daysAgo(12).format(BR_DATE));
+        assertThat(body.at("/appliedRates/0/stale").asBoolean()).isTrue();
+    }
+
+    @Test
+    void aSevenDayRateWarnsAboutNothing() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, daysAgo(7), "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.at("/recommendation/warnings").toString()).doesNotContain("dias antes");
+        assertThat(body.at("/appliedRates/0/stale").asBoolean()).isFalse();
+    }
+
+    // F4: RF-18 8-day case (7 fresh, 8 warns, 30 warns, 31 withheld).
+    @Test
+    void anEightDayRateIsTheFirstOneThatWarns() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, daysAgo(8), "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.at("/appliedRates/0/ageDays").asInt()).isEqualTo(8);
+        assertThat(body.at("/appliedRates/0/stale").asBoolean()).isTrue();
+        assertThat(body.at("/appliedRates/0/actionableBlocked").asBoolean()).isFalse();
+        assertThat(body.at("/recommendation/warnings").toString())
+                .contains("8 dias")
+                .contains(daysAgo(8).format(BR_DATE));
+    }
+
+    // ── F1: one quotation reused on several dates keeps its OLDEST age ───────
+
+    private void expense(TestUser owner, String amount, LocalDate date, CurrencyCode currency) {
+        var category = categoryRepository
+                .findByUserIdAndNameIgnoreCaseAndType(owner.id(), "Moradia", CategoryType.EXPENSE)
+                .orElseThrow();
+        Transaction transaction = new Transaction(owner.id(), TransactionType.EXPENSE,
+                new BigDecimal(amount), "Despesa", date, category);
+        transaction.setCurrency(currency);
+        transactions.save(transaction);
+    }
+
+    private long brlItemWithBrlCash() throws Exception {
+        account(alice, "Conta", "20000.00", CurrencyCode.BRL);
+        long itemId = item(alice, "Notebook", "BRL");
+        cashOption(alice, itemId, "4800.00");
+        return itemId;
+    }
+
+    @Test
+    void aQuoteReusedAcrossMonthsKeepsTheAgeOfItsOldestUse() throws Exception {
+        long itemId = brlItemWithBrlCash();
+        LocalDate first = YearMonth.from(today).minusMonths(3).atDay(1);
+        LocalDate last = YearMonth.from(today).minusMonths(1).atDay(1);
+        // The later income goes in first: the result must not depend on the order
+        // the groups come out of the database.
+        income(alice, "1000.00", last, CurrencyCode.USD);
+        income(alice, "1000.00", first, CurrencyCode.USD);
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, first, "5.00");
+        long age = java.time.temporal.ChronoUnit.DAYS.between(first, last);
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(age).isGreaterThan(30);
+        assertThat(body.get("availability").asText()).isEqualTo("RATE_STALE");
+        assertThat(body.get("recommendation").isNull()).isTrue();
+        assertThat(body.get("appliedRates")).hasSize(1);
+        assertThat(body.at("/appliedRates/0/rateDate").asText()).isEqualTo(first.toString());
+        assertThat(body.at("/appliedRates/0/ageDays").asLong()).isEqualTo(age);
+        assertThat(body.at("/appliedRates/0/actionableBlocked").asBoolean()).isTrue();
+    }
+
+    @Test
+    void aQuoteReusedByIncomeAndByExpenseKeepsTheAgeOfItsOldestUse() throws Exception {
+        long itemId = brlItemWithBrlCash();
+        LocalDate first = YearMonth.from(today).minusMonths(3).atDay(1);
+        LocalDate last = YearMonth.from(today).minusMonths(1).atDay(1);
+        income(alice, "1000.00", first, CurrencyCode.USD);
+        expense(alice, "100.00", last, CurrencyCode.USD);
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, first, "5.00");
+        long age = java.time.temporal.ChronoUnit.DAYS.between(first, last);
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("RATE_STALE");
+        assertThat(body.get("appliedRates")).hasSize(1);
+        assertThat(body.at("/appliedRates/0/ageDays").asLong()).isEqualTo(age);
+    }
+
+    @Test
+    void aQuoteReusedInsideTheWarnWindowStaysAvailableWithItsOldestAge() throws Exception {
+        long itemId = brlItemWithBrlCash();
+        LocalDate day = YearMonth.from(today).minusMonths(1).atDay(1);
+        income(alice, "1000.00", day, CurrencyCode.USD);
+        income(alice, "1000.00", day.plusDays(24), CurrencyCode.USD);
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, day, "5.00");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.get("appliedRates")).hasSize(1);
+        assertThat(body.at("/appliedRates/0/ageDays").asInt()).isEqualTo(24);
+        assertThat(body.at("/appliedRates/0/stale").asBoolean()).isTrue();
+        assertThat(body.at("/appliedRates/0/actionableBlocked").asBoolean()).isFalse();
+    }
+
+    @Test
+    void aSnapshotAndAHistoryUseOfTheSameQuoteKeepTheOldestAge() throws Exception {
+        // A USD balance is converted today (age 40: withheld); the USD income of the
+        // quote's own day is converted at age 0. The merged list keeps 40.
+        account(alice, "Conta", "20000.00", CurrencyCode.BRL);
+        account(alice, "Checking USD", "1000.00", CurrencyCode.USD);
+        LocalDate day = daysAgo(40);
+        income(alice, "1000.00", day, CurrencyCode.USD);
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, day, "5.00");
+        long itemId = item(alice, "Notebook", "BRL");
+        cashOption(alice, itemId, "4800.00");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("RATE_STALE");
+        assertThat(body.get("appliedRates")).hasSize(1);
+        assertThat(body.at("/appliedRates/0/ageDays").asInt()).isEqualTo(40);
+    }
+
+    // ── F3: a base currency with no cents ────────────────────────────────────
+
+    @Test
+    void aYenBaseSerializesEveryConvertedFigureWithoutCents() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/settings")
+                        .cookie(alice.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseCurrency": "JPY", "minimumCashBuffer": 0,
+                                 "maxInstallmentCommitmentRatio": 0.3,
+                                 "monthlyOpportunityRate": 0, "budgetWarningThreshold": 0.8}
+                                """))
+                .andExpect(status().isOk());
+        account(alice, "Conta", "100000", CurrencyCode.JPY);
+        long itemId = item(alice, "Câmera", "USD");
+        cashOption(alice, itemId, "20.00");
+        // 20 USD × 141.65 = 2833 JPY.
+        rate(alice, CurrencyCode.USD, CurrencyCode.JPY, today, "141.65");
+
+        String raw = mockMvc.perform(get("/api/wishlist/{id}/analysis", itemId)
+                        .cookie(alice.session()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        // The raw JSON number: 2833, never 2833.00.
+        assertThat(raw).contains("\"nominalCostBase\":2833,");
+        assertThat(raw).contains("\"upfrontCostBase\":2833,");
+        assertThat(raw).contains("\"cashAfterPurchase\":97167,");
+        assertThat(raw).contains("\"availableCash\":100000,");
+        assertThat(raw).doesNotContain("2833.0").doesNotContain("97167.0");
+    }
+
+    // ── Without a usable rate ────────────────────────────────────────────────
+
+    @Test
+    void withoutAnyRateTheAnalysisStaysExactlyAsUnavailableAsBefore() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("EXCHANGE_RATE_REQUIRED");
+        assertThat(body.get("assumptions").isNull()).isTrue();
+        assertThat(body.get("recommendation").isNull()).isTrue();
+        assertThat(body.get("options")).isEmpty();
+        assertThat(body.get("appliedRates")).isEmpty();
+        assertThat(body.get("missingCurrencies")).hasSize(1);
+        assertThat(body.at("/missingCurrencies/0").asText()).isEqualTo("USD");
+        assertThat(body.at("/unavailableReasons/0/code").asText())
+                .isEqualTo("ITEM_CURRENCY_DIFFERS_FROM_BASE");
+        assertThat(body.at("/unavailableReasons/0/message").asText())
+                .contains("está em USD e sua análise financeira é feita em BRL");
+    }
+
+    @Test
+    void aRateDatedInTheFutureIsNeverUsed() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, today.plusDays(1), "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("EXCHANGE_RATE_REQUIRED");
+    }
+
+    @Test
+    void anotherOwnersRateNeverConvertsMyItem() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(bruno, CurrencyCode.USD, CurrencyCode.BRL, today, "5.4321");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("EXCHANGE_RATE_REQUIRED");
+        assertThat(body.get("appliedRates")).isEmpty();
+    }
+
+    @Test
+    void anotherOwnersItemIsNotFoundEvenWhenTheRateExists() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, today, "5.4321");
+
+        mockMvc.perform(get("/api/wishlist/{id}/analysis", itemId).cookie(bruno.session()))
+                .andExpect(status().isNotFound());
+    }
+
+    // ── Nothing converted is stored ──────────────────────────────────────────
+
+    @Test
+    void analysingWritesNothingToAnyFinancialTable() throws Exception {
+        long itemId = usdItemWithBrlCash("1000.00");
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, today, "5.4321");
+        String before = fingerprint();
+
+        analysis(alice, itemId);
+        analysis(alice, itemId);
+
+        assertThat(fingerprint()).isEqualTo(before);
+    }
+
+    /**
+     * A hash of every column of every row of every business table: amounts,
+     * currencies, versions, dates. A row that is rewritten with other values (or a
+     * version bump) changes it, which a row count would never notice. Session
+     * tables are left out on purpose: the authenticated call itself touches them.
+     */
+    private String fingerprint() {
+        java.util.List<String> tables = jdbc.queryForList("""
+                select table_name from information_schema.tables
+                where table_schema = 'public' and table_type = 'BASE TABLE'
+                  and table_name not like '%session%'
+                  and table_name <> 'flyway_schema_history'
+                order by table_name
+                """, String.class);
+        StringBuilder state = new StringBuilder();
+        for (String table : tables) {
+            String hash = jdbc.queryForObject(
+                    "select coalesce(md5(string_agg(r::text, '|' order by r::text)), 'empty')"
+                            + " from " + table + " r", String.class);
+            state.append(table).append('=').append(hash).append(';');
+        }
+        return state.toString();
+    }
+}

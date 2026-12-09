@@ -83,7 +83,8 @@ O fator de desconto é calculado iterativamente com escala 10 e HALF_UP; o
 resultado final é normalizado para 2 casas (HALF_UP). Com `r = 0` a comparação
 degrada limpa para o custo nominal.
 
-`cashAfterPurchase = availableCash − upfrontCost`.
+`cashAfterPurchase = availableCash − upfrontCostBase`, em moeda base
+(`upfrontCostBase = upfrontCost` quando item e base têm a mesma moeda).
 
 ## Regras de segurança (bloqueantes)
 
@@ -118,10 +119,12 @@ após compra, issues) e explicação em pt-BR — a UI apenas apresenta.
 
 A resposta carrega um estado explícito:
 
-- `AVAILABLE` — todos os operandos estão na mesma moeda; premissas, opções e
-  recomendação presentes, exatamente como antes;
+- `AVAILABLE` — todos os operandos têm leitura na moeda base (nativa ou
+  convertida); premissas, opções e recomendação presentes;
 - `EXCHANGE_RATE_REQUIRED` — a análise precisaria de cotação; **sem** premissas,
-  **sem** análises de opção e **sem** recomendação.
+  **sem** análises de opção e **sem** recomendação;
+- `RATE_STALE` — convertida, mas com cotação velha demais: figuras sim, veredito
+  não (ver "Análise convertida").
 
 `EXCHANGE_RATE_REQUIRED` é **HTTP 200**, não um erro. A requisição funcionou, o
 item é perfeitamente legível e suas opções e histórico continuam acessíveis pelos
@@ -138,12 +141,13 @@ provada homogênea.
 
 Uma recomendação completa exige:
 
-1. `item.currency` = moeda base;
-2. caixa disponível completo em moeda base;
-3. compromissos completos em moeda base;
-4. parcelas de cartão do próximo mês completas em moeda base;
+1. `item.currency` = moeda base, ou uma cotação aplicável item→base;
+2. caixa disponível completo em moeda base (nativo ou convertido);
+3. compromissos completos em moeda base (nativo ou convertido);
+4. parcelas de cartão do próximo mês completas em moeda base (nativo ou convertido);
 5. nenhuma opção ligada a cartão que fature em outra moeda;
-6. histórico **ausente por completo** ou **completo em moeda base**.
+6. histórico **ausente por completo**, **completo em moeda base** ou convertido
+   por inteiro (renda e despesa, as duas).
 
 Todos os motivos de bloqueio são reportados, não só o primeiro: quem tem item
 estrangeiro *e* caixa misto merece ver os dois.
@@ -160,16 +164,17 @@ cheguem por outro caminho, não para um fluxo alcançável pela API pública.
 ### Invariantes do contrato
 
 O construtor canônico de `AnalysisResponse` recusa as combinações ilegais, não só
-as fábricas: uma resposta indisponível com premissas, opções ou recomendação, uma
-indisponível sem motivo, e uma disponível sem premissas ou sem recomendação. A
-garantia é do tipo, não da disciplina de quem chama.
+as fábricas: uma resposta indisponível com premissas, opções, recomendação ou
+cotações, uma indisponível sem motivo, uma disponível sem premissas ou sem
+recomendação, e as formas ilegais de `RATE_STALE`. A garantia é do tipo, não da
+disciplina de quem chama.
 
 ### Moeda das mensagens
 
 Toda mensagem em pt-BR da análise — explicação, avisos e issues de opção — é
-formatada **na moeda em que a análise está**, obtida do contexto já provado
-homogêneo. A moeda base é configurável, então uma análise disponível pode ser em
-dólares ou em ienes; imprimi-la com `R$` não seria um detalhe visual, seria
+formatada **na moeda do valor que cita**: a base para caixa, reserva e sobra; a
+do item para o preço da opção. A moeda base é configurável, então uma análise pode
+ser em dólares ou em ienes; imprimi-la com `R$` não seria um detalhe visual, seria
 declarar um valor errado. Iene, sem centavos, não recebe casas decimais
 inventadas.
 
@@ -189,5 +194,129 @@ As opções continuam visíveis onde sempre estiveram, no próprio item.
   rendimento de investimento por conta própria.
 - Projeção ≠ garantia: a linguagem do produto trata tudo como estimativa
   baseada nos dados atuais.
-- **Não existe conversão.** Nenhuma cotação é buscada, inventada ou assumida
-  como 1:1. Uma análise que precisaria converter é recusada, não estimada.
+- **Só a cotação do próprio usuário converte.** Nenhuma cotação é buscada,
+  inventada ou assumida como 1:1. Sem cotação aplicável a análise é recusada
+  (`EXCHANGE_RATE_REQUIRED`), não estimada; com cotação velha demais, o veredito é
+  retido (`RATE_STALE`). Ver a seção seguinte.
+- A média de meses estrangeiros só é reconstruída por dia quando o histórico não
+  está inteiro na moeda base; no caso comum (tudo em reais) o caminho é o antigo,
+  sem consulta extra.
+
+## Análise convertida (FX-S7)
+
+Com cotações cadastradas ([câmbio](exchange-rates.md)), um item em USD é analisado
+numa base BRL. Item e base **continuam separados**: nenhum valor em dólar é somado
+a um valor em real.
+
+### Quais valores estão em qual moeda
+
+| Campo | Moeda |
+| --- | --- |
+| `OptionAnalysis.currency` | a do item |
+| `nominalCost`, `presentValue`, `upfrontCost`, `monthlyBurden` | a do item (`currency`) |
+| `nominalCostBase`, `upfrontCostBase` | a base (custo do item convertido) |
+| `cashAfterPurchase` | a base |
+| `assumptions.*`, `requiredAdditionalCash` | a base |
+
+`nominalCostBase` e `upfrontCostBase` são iguais aos nativos quando item e base
+têm a mesma moeda. O valor presente e os desempates continuam na moeda do item:
+a taxa de oportunidade é adimensional, então comparar opções do mesmo item não
+precisa de câmbio. As regras de segurança, que comparam com caixa, renda e
+sobra, usam o valor convertido (`upfrontCostBase`; a parcela convertida).
+
+### Como cada valor é convertido
+
+- **Fotos do momento** (caixa, recorrentes, obrigações de cartão, parcelas do
+  próximo mês) convertem na **data de referência** (`LocalDate.now(clock)`; o
+  `Clock` vem injetado no controlador). Cotação posterior à data nunca é usada.
+- **Histórico** converte cada grupo `(dia, moeda)` no **próprio dia**, soma os
+  grupos já arredondados e divide por **um só divisor**: o número de meses em que
+  houve movimento em qualquer moeda. É o oposto do divisor por moeda descrito acima,
+  que continua valendo quando nada é convertido. A sobra média é a diferença das
+  duas médias convertidas.
+- **Cada valor** passa por uma conversão e um arredondamento (HALF_UP, nas casas da
+  moeda de destino).
+- Nada convertido é gravado em tabela financeira. Só se lê; o dono vem de
+  `CurrentUserProvider`, e a cotação de outro usuário nunca participa.
+
+### Três estados
+
+| `availability` | Quando | O que vem |
+| --- | --- | --- |
+| `AVAILABLE` | todo operando tem leitura na base e nenhuma cotação passou do limite | premissas, opções, recomendação, `appliedRates` |
+| `RATE_STALE` | tudo converte, mas a cotação mais antiga usada tem mais de 30 dias | premissas e opções **visíveis**, **sem** recomendação, um único motivo `RATE_STALE`, `appliedRates` |
+| `EXCHANGE_RATE_REQUIRED` | falta cotação para algum operando | como antes: sem premissas, opções nem recomendação; `appliedRates` vazio |
+
+`RATE_STALE` também é HTTP 200. Os números convertidos continuam visíveis para o
+usuário decidir; só o veredito (comprar ou aguardar) é retido, porque seria
+construído sobre um câmbio velho demais. O construtor canônico de
+`AnalysisResponse` recusa as três formas ilegais: um `RATE_STALE` com
+recomendação, sem premissas ou opções, sem ao menos uma cotação retida em
+`appliedRates`, ou sem exatamente um motivo `RATE_STALE`.
+
+Idade da cotação (`RatePolicy`): até 7 dias, sem aviso; de 8 a 30 dias, a
+recomendação sai com um aviso que cita data e dias ("… é de 27/11/2026, 12 dias
+antes: confira se ainda vale"); a partir de 31 dias, `RATE_STALE`.
+
+### Transparência
+
+`appliedRates` lista cada cotação realmente usada (par, taxa efetiva, data, idade,
+`stale`/`actionableBlocked`), sem duplicar e em ordem estável. A explicação da
+recomendação termina citando a conversão em pt-BR, com data `dd/MM/yyyy` e taxa
+com vírgula: "Conversão feita com a cotação USD→BRL de 09/12/2026 (5,4321).".
+
+### Cartão e mensagens
+
+A análise do cartão compara o custo nominal com o limite **na moeda do cartão**,
+que a elegibilidade já provou ser a do item; mensagens e valores dessa parte saem
+formatados nela. Mensagens de pressão sobre o caixa mostram o valor do item e,
+entre parênteses, o equivalente na base.
+
+### Sem cotação, nada muda
+
+Sem cotação aplicável o comportamento é o de antes da conversão: mesmos motivos
+(`ITEM_CURRENCY_DIFFERS_FROM_BASE`, `AVAILABLE_CASH_INCOMPLETE`,
+`INCOME_HISTORY_INCOMPLETE`, `EXPENSE_HISTORY_INCOMPLETE`, `COMMITMENTS_INCOMPLETE`,
+`CARD_INSTALLMENTS_INCOMPLETE`, `CARD_CONTEXT_INCOMPATIBLE`), mesmas mensagens e
+mesma ordem de `missingCurrencies`. Quando só parte das moedas tem cotação, a
+lista traz apenas as que ainda faltam.
+
+### Tela
+
+`AnalysisPanel` mostra, por opção, o valor na moeda do item e, embaixo, o
+equivalente na base ("R$ 5.432,10 na moeda base"); caixa após a compra e premissas
+em moeda base; a seção "Cotações aplicadas" com par, taxa, data e idade, e uma
+etiqueta "Confira" (8 a 30 dias) ou "Desatualizada" (retida). Em `RATE_STALE` o
+lugar da recomendação é ocupado por um bloco com o motivo (`role="status"`), sem
+badge de veredito, e um único link "Atualizar o câmbio" para `/exchange-rates`.
+
+### Divergências conhecidas com o desenho
+
+- O desenho prevê `appliedRates` vazio quando item e base coincidem. A lista traz
+  também as cotações usadas para converter caixa, histórico e recorrentes; só fica
+  vazia quando nada precisou de câmbio.
+- As médias convertidas ficam em `HistoricalAverage.converted` (aditivo), não em
+  um componente novo.
+
+### Casas decimais da base
+
+Todo valor em moeda base (custos, caixa após a compra, premissas, médias)
+sai arredondado às casas da própria moeda (`GroupConversion.round`, que usa
+`setScale(getFractionDigits(), HALF_UP)`, como orçamento e dashboard): em base JPY
+o JSON traz `2833`, nunca `2833.00`.
+
+### Uma cotação usada em várias datas
+
+A mesma cotação `(de, para, data)` pode servir a vários grupos (meses, renda e
+despesa, saldo de hoje). `appliedRates` guarda **uma** entrada por cotação, a de
+**maior idade**, como `TotalsConverter` e `BudgetService`. Assim, uma cotação de
+01/09 usada em 01/11 aparece com 61 dias e retém a recomendação (`RATE_STALE`),
+mesmo que outro uso dela tenha idade 0. Para cotação de histórico, `ageDays` conta
+a partir do dia do lançamento, não de hoje; por isso a tela escreve "usada N dias
+depois da cotação" e nunca "de hoje".
+
+### Histórico diário
+
+O histórico convertido lê `TransactionRepository.sumGroupedByDateTypeAndCurrency`
+(`(dia, tipo, moeda)`), o mesmo predicado do histórico mensal. Não há leitor
+próprio em `financialcontext`.

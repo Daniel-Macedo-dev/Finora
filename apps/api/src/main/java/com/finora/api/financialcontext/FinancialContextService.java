@@ -4,12 +4,16 @@ import com.finora.api.account.Account;
 import com.finora.api.account.AccountBalanceService;
 import com.finora.api.account.AccountRepository;
 import com.finora.api.commitment.CommitmentService;
+import com.finora.api.common.money.ConvertedTotal;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
+import com.finora.api.exchangerate.CurrencyConverter;
+import com.finora.api.exchangerate.RateBook;
+import com.finora.api.exchangerate.RateBookLoader;
 import com.finora.api.financialcontext.FinancialContext.CurrencyAverage;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.settings.SettingsService;
@@ -64,6 +68,8 @@ public class FinancialContextService {
     private final InvoiceAdjustmentRepository adjustments;
     private final InvoicePaymentRepository payments;
     private final SettingsService settings;
+    private final CurrencyConverter converter;
+    private final RateBookLoader rateBooks;
 
     public FinancialContextService(AccountRepository accounts,
                                            AccountBalanceService balances,
@@ -72,7 +78,9 @@ public class FinancialContextService {
                                            CardInstallmentRepository installments,
                                            InvoiceAdjustmentRepository adjustments,
                                            InvoicePaymentRepository payments,
-                                           SettingsService settings) {
+                                           SettingsService settings,
+                                           CurrencyConverter converter,
+                                           RateBookLoader rateBooks) {
         this.accounts = accounts;
         this.balances = balances;
         this.transactions = transactions;
@@ -81,6 +89,8 @@ public class FinancialContextService {
         this.adjustments = adjustments;
         this.payments = payments;
         this.settings = settings;
+        this.converter = converter;
+        this.rateBooks = rateBooks;
     }
 
     /**
@@ -119,6 +129,129 @@ public class FinancialContextService {
                         monthlyCommitments.unconvertedCurrencies(),
                         cardOutstanding.unconvertedCurrencies(),
                         nextMonthInstallments.unconvertedCurrencies())));
+    }
+
+    // ── Conversion into the base currency ────────────────────────────────────
+
+    /**
+     * The same snapshot as {@link #build}, plus the base-currency reading of
+     * every foreign figure through the owner's exchange-rate ledger.
+     *
+     * <p>Strictly additive: every component of the plain context is unchanged,
+     * and {@code converted} is filled alongside it (on each {@link CurrencyTotals}
+     * through {@code withConverted}, and on each foreign {@link HistoricalAverage}).
+     * A rate that does not exist leaves the matching {@code converted} without an
+     * amount and listing the pair, never a guessed 1:1.
+     *
+     * <ul>
+     *   <li><strong>Snapshots</strong> (cash, commitments, card obligations and
+     *       next month's installments) convert on {@code referenceDate}: there is
+     *       no quotation in the future.</li>
+     *   <li><strong>History</strong> converts each {@code (day, currency)} group on
+     *       its own day, sums the rounded groups and divides by <em>one</em>
+     *       divisor, the months in which anything moved in any currency, rounding
+     *       once at the end. {@code averageSurplus} is the difference of the two
+     *       converted averages.</li>
+     * </ul>
+     *
+     * <p>Nothing is written, and the rate book is loaded once, only when some
+     * figure is foreign.
+     */
+    @Transactional(readOnly = true)
+    public FinancialContext buildConverted(Long userId, LocalDate referenceDate) {
+        FinancialContext plain = build(userId, referenceDate);
+        CurrencyCode base = CurrencyCode.parse(plain.baseCurrency());
+        YearMonth reference = YearMonth.from(referenceDate);
+        LocalDate windowStart = reference.minusMonths(HISTORY_WINDOW_MONTHS).atDay(1);
+        LocalDate windowEnd = reference.minusMonths(1).atEndOfMonth();
+
+        RateBook book = plain.missingCurrencies().isEmpty()
+                ? RateBook.empty(base)
+                : rateBooks.loadWindow(userId, base, EnumSet.allOf(CurrencyCode.class),
+                        windowStart, referenceDate);
+
+        HistoricalAverage income = plain.averageIncome();
+        HistoricalAverage expenses = plain.averageExpenses();
+        HistoricalAverage surplus = plain.averageSurplus();
+        if (income.anyHistory() && !income.baseComplete()) {
+            HistoryConversion history = convertHistory(userId, base, book, windowStart, windowEnd);
+            if (history != null) {
+                income = income.withConverted(history.income(), history.months());
+                expenses = expenses.withConverted(history.expense(), history.months());
+                surplus = surplus.withConverted(history.surplus(), history.months());
+            }
+        }
+
+        return new FinancialContext(
+                plain.baseCurrency(),
+                snapshot(plain.availableCash(), base, book, referenceDate),
+                income,
+                expenses,
+                surplus,
+                snapshot(plain.monthlyCommitments(), base, book, referenceDate),
+                snapshot(plain.cardOutstanding(), base, book, referenceDate),
+                snapshot(plain.nextMonthCardInstallments(), base, book, referenceDate),
+                plain.missingCurrencies());
+    }
+
+    private CurrencyTotals snapshot(CurrencyTotals totals, CurrencyCode base, RateBook book,
+            LocalDate date) {
+        List<GroupConversion.Group> groups = totals.byCurrency().stream()
+                .map(amount -> new GroupConversion.Group(
+                        amount.amount(), CurrencyCode.parse(amount.currency()), date))
+                .toList();
+        return totals.withConverted(
+                GroupConversion.convert(converter, book, base, groups).total());
+    }
+
+    /** The three converted averages and the one divisor behind them. */
+    private record HistoryConversion(ConvertedTotal income, ConvertedTotal expense,
+            ConvertedTotal surplus, int months) {
+    }
+
+    private HistoryConversion convertHistory(Long userId, CurrencyCode base, RateBook book,
+            LocalDate from, LocalDate to) {
+        // Daily groups, the grain a conversion on each day's own quotation needs:
+        // the same predicate (owner, financially active) as the monthly history.
+        List<GroupConversion.Group> income = new ArrayList<>();
+        List<GroupConversion.Group> expense = new ArrayList<>();
+        for (Object[] row : transactions.sumGroupedByDateTypeAndCurrency(userId, from, to)) {
+            GroupConversion.Group group = new GroupConversion.Group(
+                    (BigDecimal) row[3], (CurrencyCode) row[2], (LocalDate) row[0]);
+            (row[1] == TransactionType.INCOME ? income : expense).add(group);
+        }
+        Set<YearMonth> activeMonths = new HashSet<>();
+        income.forEach(group -> addActive(activeMonths, group));
+        expense.forEach(group -> addActive(activeMonths, group));
+        if (activeMonths.isEmpty()) {
+            return null;
+        }
+        int months = activeMonths.size();
+        GroupConversion.Sum incomeSum = GroupConversion.convert(converter, book, base, income);
+        GroupConversion.Sum expenseSum = GroupConversion.convert(converter, book, base, expense);
+        BigDecimal incomeAverage = average(incomeSum.amount(), months, base);
+        BigDecimal expenseAverage = average(expenseSum.amount(), months, base);
+
+        ConvertedTotal surplus = ConvertedTotal.of(base,
+                GroupConversion.round(incomeAverage.subtract(expenseAverage), base),
+                GroupConversion.mergeApplied(
+                        List.of(incomeSum.appliedRates(), expenseSum.appliedRates())),
+                GroupConversion.mergeMissing(
+                        List.of(incomeSum.missing(), expenseSum.missing())));
+        return new HistoryConversion(incomeSum.totalOf(incomeAverage),
+                expenseSum.totalOf(expenseAverage), surplus, months);
+    }
+
+    private static void addActive(Set<YearMonth> target, GroupConversion.Group group) {
+        if (group.amount().signum() != 0) {
+            target.add(YearMonth.from(group.date()));
+        }
+    }
+
+    /** One division, rounded once to the base currency's own fraction digits. */
+    private static BigDecimal average(BigDecimal sum, int months, CurrencyCode base) {
+        return sum.divide(BigDecimal.valueOf(months), base.getFractionDigits(),
+                MoneyRules.ROUNDING);
     }
 
     // ── Available cash ───────────────────────────────────────────────────────

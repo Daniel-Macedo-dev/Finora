@@ -4,6 +4,13 @@
   gap: var(--space-5);
 }
 
+/* Every block may shrink to the card: the options table scrolls inside its own
+   .table-wrap and must never set the width of the page. */
+.analysis > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .analysis-recommendation {
   display: flex;
   flex-direction: column;
@@ -166,6 +173,48 @@
 }
 
 .analysis-unavailable-reasons li {
+  overflow-wrap: anywhere;
+}
+
+/* Converted analysis: the two currencies stay visibly apart. */
+.analysis-currency-note {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  max-width: 70ch;
+}
+
+.analysis-base-figure {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-stale {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.analysis-rates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-rates li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
   overflow-wrap: anywhere;
 }
 

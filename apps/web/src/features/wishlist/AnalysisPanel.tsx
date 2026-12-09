@@ -6,13 +6,15 @@ import {
   ShieldCheck,
   ShieldAlert,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
-import { formatPercent } from '../../lib/format'
-import { currencyLabel, formatMoney, type CurrencyCode } from '../../lib/money'
+import { formatDate, formatPercent } from '../../lib/format'
+import { currencyLabel, formatMoney, type AppliedRate, type CurrencyCode } from '../../lib/money'
 import type {
   AvailablePurchaseAnalysis,
   PurchaseAnalysis,
   RecommendationType,
+  StaleRatePurchaseAnalysis,
   UnavailablePurchaseAnalysis,
 } from './types'
 import './AnalysisPanel.css'
@@ -85,59 +87,113 @@ export default function AnalysisPanel({ analysis }: { analysis: PurchaseAnalysis
   if (analysis.availability === 'EXCHANGE_RATE_REQUIRED') {
     return <UnavailableAnalysis analysis={analysis} />
   }
-  return <AvailableAnalysis analysis={analysis} />
+  return <ConvertedAnalysis analysis={analysis} />
 }
 
-function AvailableAnalysis({ analysis }: { analysis: AvailablePurchaseAnalysis }) {
-  // Available implies the item and the base currency agree, so one currency
-  // labels every figure below.
-  const currency: CurrencyCode = analysis.itemCurrency
-  const meta = RECOMMENDATION_META[analysis.recommendation.type]
-  const RecommendationIcon = meta.icon
+/**
+ * "5.4321000000" from the API (ten decimals), "5,4321" on screen: trailing zeros
+ * dropped, never fewer than two decimals. The digits are shown as the server
+ * sent them, never re-rounded through a number.
+ */
+function formatRate(rate: string): string {
+  const [whole, fraction = ''] = rate.split('.')
+  const trimmed = fraction.replace(/0+$/, '').padEnd(2, '0')
+  return `${whole},${trimmed}`
+}
+
+/**
+ * How long after its date the quotation was used. `ageDays` is counted from the
+ * moment of use, which for a history figure is the transaction's own day and not
+ * today, so nothing here claims the quotation is from "today".
+ */
+function formatAge(days: number): string {
+  if (days === 0) return 'usada no próprio dia da cotação'
+  return `usada ${days} ${days === 1 ? 'dia' : 'dias'} depois da cotação`
+}
+
+/**
+ * The quotations behind every converted figure: which pair, which rate, which
+ * day and how old. A rate in the 8–30 day window is flagged; the one that
+ * withheld the verdict is flagged louder. Nothing is shown when nothing was
+ * converted.
+ */
+function AppliedRates({ rates }: { rates: AppliedRate[] }) {
+  if (rates.length === 0) return null
+  return (
+    <section aria-label="Cotações aplicadas">
+      <h3 className="analysis-section-title">Cotações aplicadas</h3>
+      <ul className="analysis-rates">
+        {rates.map((rate) => (
+          <li key={`${rate.from}-${rate.to}-${rate.rateDate}`}>
+            <span className="analysis-rate-pair">
+              {rate.from} → {rate.to}
+            </span>{' '}
+            <strong>{formatRate(rate.rate)}</strong> em {formatDate(rate.rateDate)} (
+            {formatAge(rate.ageDays)})
+            {rate.actionableBlocked ? (
+              <span className="badge badge-negative">Desatualizada</span>
+            ) : rate.stale ? (
+              <span className="badge badge-warning">Confira</span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/**
+ * The analysis with every figure converted. Two kinds of amount live here and
+ * are never added together: the option's own figures, in the item's currency,
+ * and what is compared with the owner's cash, in the base currency. When the
+ * two currencies differ, each option's nominal cost shows both, apart.
+ *
+ * `RATE_STALE` renders the same figures but, in place of the recommendation,
+ * states which rate is too old: the type of that variant has no recommendation
+ * to render.
+ */
+function ConvertedAnalysis({
+  analysis,
+}: {
+  analysis: AvailablePurchaseAnalysis | StaleRatePurchaseAnalysis
+}) {
+  const base: CurrencyCode = analysis.baseCurrency
+  const itemCurrency: CurrencyCode = analysis.itemCurrency
+  const foreign = itemCurrency !== base
   const assumptions = analysis.assumptions
+  const recommendation = analysis.availability === 'AVAILABLE' ? analysis.recommendation : null
+  const recommendedId = recommendation?.recommendedOptionId ?? null
 
   return (
     <div className="analysis">
-      <section className="analysis-recommendation" aria-label="Recomendação">
-        <span className={`badge ${meta.badge} analysis-recommendation-badge`}>
-          <RecommendationIcon size={14} aria-hidden="true" />
-          {meta.label}
-        </span>
-        <p className="analysis-explanation">{analysis.recommendation.explanation}</p>
-        {analysis.recommendation.type === 'WAIT' &&
-          analysis.recommendation.requiredAdditionalCash !== null && (
-            <p className="analysis-wait-detail">
-              Faltam aproximadamente{' '}
-              <strong>{formatMoney(analysis.recommendation.requiredAdditionalCash, currency)}</strong>
-              {analysis.recommendation.estimatedMonthsToAfford !== null && (
-                <>
-                  {' '}
-                  — cerca de{' '}
-                  <strong>
-                    {analysis.recommendation.estimatedMonthsToAfford}{' '}
-                    {analysis.recommendation.estimatedMonthsToAfford === 1 ? 'mês' : 'meses'}
-                  </strong>{' '}
-                  guardando a sobra média mensal
-                </>
-              )}
-              .
+      {recommendation ? (
+        <RecommendationBlock recommendation={recommendation} base={base} />
+      ) : analysis.availability === 'RATE_STALE' ? (
+        <section className="analysis-stale" aria-label="Recomendação indisponível">
+          <h3 className="analysis-unavailable-title">
+            <Clock size={16} aria-hidden="true" /> Recomendação indisponível: cotação desatualizada
+          </h3>
+          {analysis.unavailableReasons.map((reason) => (
+            <p key={reason.code} className="analysis-explanation" role="status">
+              {reason.message}
             </p>
-          )}
-        {analysis.recommendation.warnings.length > 0 && (
-          <ul className="analysis-warnings">
-            {analysis.recommendation.warnings.map((warning, index) => (
-              <li key={index}>
-                <AlertTriangle size={14} aria-hidden="true" />
-                {warning}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          ))}
+          <p className="analysis-unavailable-note">
+            Os valores abaixo seguem a última cotação cadastrada.{' '}
+            <Link to="/exchange-rates">Atualizar o câmbio</Link> libera a recomendação.
+          </p>
+        </section>
+      ) : null}
 
       {analysis.options.length > 0 && (
         <section aria-label="Comparação de opções">
           <h3 className="analysis-section-title">Comparação das opções</h3>
+          {foreign && (
+            <p className="analysis-currency-note">
+              Valores das opções em <strong>{currencyLabel(itemCurrency)}</strong>; caixa após a
+              compra e conversões em <strong>{currencyLabel(base)}</strong>.
+            </p>
+          )}
           <div className="table-wrap">
             <table className="data analysis-table">
               <thead>
@@ -160,8 +216,8 @@ function AvailableAnalysis({ analysis }: { analysis: AvailablePurchaseAnalysis }
               </thead>
               <tbody>
                 {analysis.options.map((option) => {
-                  const recommended =
-                    option.optionId === analysis.recommendation.recommendedOptionId
+                  const recommended = recommendedId !== null && option.optionId === recommendedId
+                  const optionCurrency: CurrencyCode = option.currency
                   return (
                     <tr
                       key={option.optionId}
@@ -178,25 +234,30 @@ function AvailableAnalysis({ analysis }: { analysis: AvailablePurchaseAnalysis }
                           <span className="stat-footnote">
                             {option.kind === 'CASH'
                               ? 'À vista'
-                              : `${option.installmentCount}× de ${formatMoney(option.monthlyBurden, currency)}`}
+                              : `${option.installmentCount}× de ${formatMoney(option.monthlyBurden, optionCurrency)}`}
                           </span>
                         </div>
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <Money currency={currency} value={option.nominalCost} />
+                        <Money currency={optionCurrency} value={option.nominalCost} />
+                        {foreign && (
+                          <span className="stat-footnote analysis-base-figure">
+                            {formatMoney(option.nominalCostBase, base)} na moeda base
+                          </span>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <Money currency={currency} value={option.presentValue} />
+                        <Money currency={optionCurrency} value={option.presentValue} />
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         {option.monthlyBurden !== null ? (
-                          <Money currency={currency} value={option.monthlyBurden} />
+                          <Money currency={optionCurrency} value={option.monthlyBurden} />
                         ) : (
                           <span className="stat-footnote">—</span>
                         )}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <Money currency={currency} value={option.cashAfterPurchase} signed />
+                        <Money currency={base} value={option.cashAfterPurchase} signed />
                       </td>
                       <td>
                         {option.safe ? (
@@ -247,11 +308,11 @@ function AvailableAnalysis({ analysis }: { analysis: AvailablePurchaseAnalysis }
         <dl className="analysis-assumptions">
           <div>
             <dt>Caixa disponível</dt>
-            <dd>{formatMoney(assumptions.availableCash, currency)}</dd>
+            <dd>{formatMoney(assumptions.availableCash, base)}</dd>
           </div>
           <div>
             <dt>Reserva mínima</dt>
-            <dd>{formatMoney(assumptions.minimumCashBuffer, currency)}</dd>
+            <dd>{formatMoney(assumptions.minimumCashBuffer, base)}</dd>
           </div>
           <div>
             <dt>Taxa de oportunidade</dt>
@@ -265,7 +326,7 @@ function AvailableAnalysis({ analysis }: { analysis: AvailablePurchaseAnalysis }
             <dt>Renda média mensal</dt>
             <dd>
               {assumptions.avgMonthlyIncome !== null
-                ? formatMoney(assumptions.avgMonthlyIncome, currency)
+                ? formatMoney(assumptions.avgMonthlyIncome, base)
                 : 'Sem histórico'}
             </dd>
           </div>
@@ -273,13 +334,13 @@ function AvailableAnalysis({ analysis }: { analysis: AvailablePurchaseAnalysis }
             <dt>Sobra média mensal</dt>
             <dd>
               {assumptions.avgMonthlySurplus !== null
-                ? formatMoney(assumptions.avgMonthlySurplus, currency)
+                ? formatMoney(assumptions.avgMonthlySurplus, base)
                 : 'Sem histórico'}
             </dd>
           </div>
           <div>
             <dt>Recorrentes do próximo mês</dt>
-            <dd>{formatMoney(assumptions.monthlyCommitments, currency)}</dd>
+            <dd>{formatMoney(assumptions.monthlyCommitments, base)}</dd>
           </div>
           <div>
             <dt>Meses de histórico usados</dt>
@@ -291,6 +352,57 @@ function AvailableAnalysis({ analysis }: { analysis: AvailablePurchaseAnalysis }
           não aconselhamento financeiro.
         </p>
       </section>
+
+      <AppliedRates rates={analysis.appliedRates} />
     </div>
+  )
+}
+
+/** The verdict: badge, explanation, the shortfall in base currency and any warnings. */
+function RecommendationBlock({
+  recommendation,
+  base,
+}: {
+  recommendation: AvailablePurchaseAnalysis['recommendation']
+  base: CurrencyCode
+}) {
+  const meta = RECOMMENDATION_META[recommendation.type]
+  const RecommendationIcon = meta.icon
+  return (
+    <section className="analysis-recommendation" aria-label="Recomendação">
+      <span className={`badge ${meta.badge} analysis-recommendation-badge`}>
+        <RecommendationIcon size={14} aria-hidden="true" />
+        {meta.label}
+      </span>
+      <p className="analysis-explanation">{recommendation.explanation}</p>
+      {recommendation.type === 'WAIT' && recommendation.requiredAdditionalCash !== null && (
+        <p className="analysis-wait-detail">
+          Faltam aproximadamente{' '}
+          <strong>{formatMoney(recommendation.requiredAdditionalCash, base)}</strong>
+          {recommendation.estimatedMonthsToAfford !== null && (
+            <>
+              {' '}
+              — cerca de{' '}
+              <strong>
+                {recommendation.estimatedMonthsToAfford}{' '}
+                {recommendation.estimatedMonthsToAfford === 1 ? 'mês' : 'meses'}
+              </strong>{' '}
+              guardando a sobra média mensal
+            </>
+          )}
+          .
+        </p>
+      )}
+      {recommendation.warnings.length > 0 && (
+        <ul className="analysis-warnings">
+          {recommendation.warnings.map((warning, index) => (
+            <li key={index}>
+              <AlertTriangle size={14} aria-hidden="true" />
+              {warning}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
