@@ -24,7 +24,7 @@ test.describe('Cenário — Acompanhamento de orçamento (autenticado)', () => {
     await page.getByRole('button', { name: 'Novo orçamento' }).first().click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Categoria').selectOption({ label: 'Alimentação' })
-    await dialog.getByLabel('Limite mensal (R$)').fill('800,00')
+    await dialog.getByLabel('Limite mensal (BRL)').fill('800,00')
     await dialog.getByRole('button', { name: 'Criar orçamento' }).click()
     await expect(dialog).toBeHidden()
 
@@ -39,7 +39,7 @@ test.describe('Cenário — Acompanhamento de orçamento (autenticado)', () => {
     await page.getByRole('button', { name: 'Novo orçamento' }).first().click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Categoria').selectOption({ label: 'Transporte' })
-    await dialog.getByLabel('Limite mensal (R$)').fill('300,00')
+    await dialog.getByLabel('Limite mensal (BRL)').fill('300,00')
     await dialog.getByRole('button', { name: 'Criar orçamento' }).click()
     await expect(dialog).toBeHidden()
 

@@ -17,8 +17,14 @@ import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { currentMonth } from '../../lib/month'
 import { formatPercent } from '../../lib/format'
-import { emptyTotals, formatMoney } from '../../lib/money'
-import { parseMoneyInput } from '../../lib/format'
+import {
+  currencyFractionDigits,
+  currencyOptions,
+  emptyTotals,
+  formatMoney,
+  parseMoneyInput,
+  type CurrencyCode,
+} from '../../lib/money'
 import { useCategories } from '../shared/api'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
@@ -40,6 +46,11 @@ const STATUS_META: Record<
 interface BudgetFormState {
   categoryId: string
   limit: string
+}
+
+/** The amount as it is typed: the currency's own fraction digits, with a comma. */
+function amountInputValue(value: number, currency: CurrencyCode): string {
+  return value.toFixed(currencyFractionDigits(currency)).replace('.', ',')
 }
 
 export default function BudgetsPage() {
@@ -86,7 +97,7 @@ export default function BudgetsPage() {
     setEditing(budget)
     setForm({
       categoryId: String(budget.category.id),
-      limit: budget.limitAmount.toFixed(2).replace('.', ','),
+      limit: amountInputValue(budget.limitAmount, budget.currency),
     })
     setFormError(null)
     createMutation.reset()
@@ -115,12 +126,21 @@ export default function BudgetsPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const limit = parseMoneyInput(form.limit)
+    const limit = parseMoneyInput(form.limit, limitCurrency)
     if (!form.categoryId) {
       setFormError('Selecione a categoria.')
       return
     }
-    if (limit === null || limit <= 0) {
+    if (limit === null) {
+      // A readable number that parseMoneyInput refused can only be centavos in yen.
+      setFormError(
+        noCents && parseMoneyInput(form.limit, currencyOptions[0].code) !== null
+          ? 'O iene não tem centavos: informe um valor inteiro.'
+          : 'Informe um limite maior que zero.',
+      )
+      return
+    }
+    if (limit <= 0) {
       setFormError('Informe um limite maior que zero.')
       return
     }
@@ -146,6 +166,12 @@ export default function BudgetsPage() {
   // The denomination comes from the server summary. Until it is known there is
   // nothing to label a queued row with, and guessing BRL would mislabel it.
   const baseCurrency = data?.baseCurrency
+  // A budget is always denominated in the base currency: the edited budget's own,
+  // else the summary's. Display-only fallback (label, placeholder, parsing) while
+  // it is still unknown; nothing about the currency is ever sent.
+  const limitCurrency: CurrencyCode =
+    editing?.currency ?? baseCurrency ?? currencyOptions[0].code
+  const noCents = currencyFractionDigits(limitCurrency) === 0
 
   /**
    * The server's budgets with the queue laid over them.
@@ -360,11 +386,11 @@ export default function BudgetsPage() {
                 </select>
               </FormField>
             )}
-            <FormField label="Limite mensal (R$)">
+            <FormField label={`Limite mensal (${limitCurrency})`}>
               <input
                 className="input"
-                inputMode="decimal"
-                placeholder="0,00"
+                inputMode={noCents ? 'numeric' : 'decimal'}
+                placeholder={noCents ? '0' : '0,00'}
                 value={form.limit}
                 onChange={(event) =>
                   setForm((state) => ({ ...state, limit: event.target.value }))
