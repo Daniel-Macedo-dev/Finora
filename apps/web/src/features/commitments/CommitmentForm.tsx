@@ -16,7 +16,6 @@ import { useAccounts, useCategories } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '../shared/types'
 import { useCreditCards } from '../credit-cards/api'
 import { useBaseCurrency } from './api'
-import CommitmentSteps from './CommitmentSteps'
 import type {
   Commitment,
   CommitmentCadence,
@@ -216,7 +215,6 @@ export default function CommitmentForm({
   return (
     <form onSubmit={handleSubmit} noValidate className="commitment-sheet">
       <div className="form-grid">
-        <CommitmentSteps current={1} />
         <FormField label="Descrição">
           <input
             className="input"

@@ -75,6 +75,12 @@ describe('LegacyCardMappingDialog currency', () => {
   const brlCard = cardOf(1, 'Cartão Real', 'BRL')
   const usdCard = cardOf(2, 'Cartão Dólar', 'USD')
 
+  it('renders no "Passo N de M" counter', async () => {
+    renderDialog(legacyCommitment('BRL'), [brlCard])
+    await screen.findByRole('option', { name: /Cartão Real/ })
+    expect(document.body.textContent).not.toMatch(/Passo \d+ de \d+/)
+  })
+
   it('keeps a BRL card visible but disabled, with the reason, for a USD commitment', async () => {
     renderDialog(legacyCommitment('USD'), [brlCard, usdCard])
 

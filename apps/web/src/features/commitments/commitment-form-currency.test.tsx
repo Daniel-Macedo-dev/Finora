@@ -145,6 +145,12 @@ afterEach(() => {
 })
 
 describe('CommitmentForm amount currency', () => {
+  it('renders no "Passo N de M" counter, the form is a single step', async () => {
+    renderForm()
+    await ready()
+    expect(document.body.textContent).not.toMatch(/Passo \d+ de \d+/)
+  })
+
   it('types the amount in the currency of the chosen account', async () => {
     const onSubmit = renderForm()
     await ready()

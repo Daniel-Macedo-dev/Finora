@@ -14,7 +14,6 @@ import {
   useOccurrencePreview,
   useRescheduleOccurrence,
 } from './api'
-import CommitmentSteps from './CommitmentSteps'
 import {
   OCCURRENCE_STATUS_LABELS,
   type Commitment,
@@ -111,7 +110,6 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
         onClose={onClose}
         wide
       >
-        <CommitmentSteps current={2} />
         {preview.isPending ? (
           <p className="panel-empty">Carregando ocorrências…</p>
         ) : preview.isError ? (
@@ -256,7 +254,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
 
       <ConfirmDialog
         open={confirming !== null}
-        title={confirmCopy?.title ?? ''}
+        title={confirmCopy ? `Ocorrências › ${confirmCopy.title}` : ''}
         message={confirmCopy?.message ?? ''}
         confirmLabel={confirmCopy?.label ?? ''}
         danger={confirmCopy?.danger ?? false}
@@ -270,7 +268,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
 
       <Dialog
         open={rescheduling !== null}
-        title="Reagendar ocorrência"
+        title={`Ocorrências › Reagendar · ${commitment.description}`}
         onClose={() => setRescheduling(null)}
       >
         <form
