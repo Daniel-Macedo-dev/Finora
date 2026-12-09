@@ -8,7 +8,8 @@ interface PasswordInputProps {
   autoComplete: 'current-password' | 'new-password'
   /**
    * What the toggle shows or hides, as the end of its accessible name
-   * ("Mostrar senha atual"). One distinct name per field on a page.
+   * ("Mostrar senha atual"). One distinct name per field on a page. The name
+   * stays constant (APG toggle button); only aria-pressed reports the state.
    */
   subject?: string
   /** Injected by FormField: id, aria-invalid and aria-describedby. */
@@ -49,7 +50,7 @@ export default function PasswordInput({
         type="button"
         className="btn btn-ghost btn-icon password-toggle"
         onClick={() => setVisible((current) => !current)}
-        aria-label={`${visible ? 'Ocultar' : 'Mostrar'} ${subject}`}
+        aria-label={`Mostrar ${subject}`}
         aria-pressed={visible}
       >
         {visible ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
