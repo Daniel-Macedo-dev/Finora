@@ -14,7 +14,29 @@ const GROUPS: Array<{ type: TransactionType; title: string; noun: string }> = [
   { type: 'EXPENSE', title: 'Despesas', noun: 'despesa' },
 ]
 
-type Feedback = { kind: 'error' | 'saved'; text: string }
+/**
+ * Where a message belongs: next to what the person just did. A create answers
+ * at the add form; a rename or a refused delete answers inside the row; a delete
+ * that worked has no row left, so it answers under the heading of its list.
+ */
+type Anchor =
+  | { at: 'form' }
+  | { at: 'row'; id: number; type: TransactionType }
+  | { at: 'group'; type: TransactionType }
+
+type Feedback = { kind: 'error' | 'saved'; text: string; anchor: Anchor }
+
+function FeedbackMessage({ feedback }: { feedback: Feedback }) {
+  return feedback.kind === 'error' ? (
+    <div role="alert" className="field-error category-feedback">
+      {feedback.text}
+    </div>
+  ) : (
+    <p role="status" className="settings-saved category-feedback">
+      {feedback.text}
+    </p>
+  )
+}
 
 /** The server's own pt-BR text, field by field when it sent them. */
 function messageOf(error: unknown): string {
@@ -42,6 +64,8 @@ interface RowProps {
   onCancelDelete: () => void
   deleting: boolean
   renaming: boolean
+  /** The message about this row, if the last action was on it. */
+  feedback: Feedback | null
 }
 
 function CategoryRow({
@@ -59,6 +83,7 @@ function CategoryRow({
   onCancelDelete,
   deleting,
   renaming,
+  feedback,
 }: RowProps) {
   const id = useId()
   const titleId = `${id}-confirm`
@@ -165,6 +190,8 @@ function CategoryRow({
           </div>
         </div>
       )}
+
+      {feedback && <FeedbackMessage feedback={feedback} />}
     </li>
   )
 }
@@ -202,8 +229,8 @@ export default function CategoryManager() {
   // Anything but a list is shown as empty: the screen must outlive an odd answer.
   const list: Category[] = Array.isArray(categories.data) ? categories.data : []
 
-  function fail(error: unknown, focus: string) {
-    setFeedback({ kind: 'error', text: messageOf(error) })
+  function fail(error: unknown, focus: string, anchor: Anchor) {
+    setFeedback({ kind: 'error', text: messageOf(error), anchor })
     setPendingFocus(focus)
     if (error instanceof ApiError && error.status === 404) {
       // Gone elsewhere: re-read so the row stops being offered.
@@ -218,7 +245,7 @@ export default function CategoryManager() {
     }
     const trimmed = name.trim()
     if (trimmed === '') {
-      setFeedback({ kind: 'error', text: 'Informe o nome da categoria.' })
+      setFeedback({ kind: 'error', text: 'Informe o nome da categoria.', anchor: { at: 'form' } })
       setPendingFocus('add-name')
       return
     }
@@ -228,10 +255,14 @@ export default function CategoryManager() {
       {
         onSuccess: () => {
           setName('')
-          setFeedback({ kind: 'saved', text: `Categoria “${trimmed}” criada.` })
+          setFeedback({
+            kind: 'saved',
+            text: `Categoria “${trimmed}” criada.`,
+            anchor: { at: 'form' },
+          })
           setPendingFocus('add-name')
         },
-        onError: (error) => fail(error, 'add-name'),
+        onError: (error) => fail(error, 'add-name', { at: 'form' }),
       },
     )
   }
@@ -253,8 +284,9 @@ export default function CategoryManager() {
       return
     }
     const trimmed = editing.draft.trim()
+    const anchor: Anchor = { at: 'row', id: category.id, type: category.type }
     if (trimmed === '') {
-      setFeedback({ kind: 'error', text: 'Informe o nome da categoria.' })
+      setFeedback({ kind: 'error', text: 'Informe o nome da categoria.', anchor })
       setPendingFocus(`edit-${category.id}`)
       return
     }
@@ -268,10 +300,14 @@ export default function CategoryManager() {
       {
         onSuccess: () => {
           setEditing(null)
-          setFeedback({ kind: 'saved', text: `Categoria renomeada para “${trimmed}”.` })
+          setFeedback({
+            kind: 'saved',
+            text: `Categoria renomeada para “${trimmed}”.`,
+            anchor,
+          })
           setPendingFocus(`rename-${category.id}`)
         },
-        onError: (error) => fail(error, `edit-${category.id}`),
+        onError: (error) => fail(error, `edit-${category.id}`, anchor),
       },
     )
   }
@@ -296,82 +332,100 @@ export default function CategoryManager() {
     remove.mutate(category.id, {
       onSuccess: () => {
         setConfirmingId(null)
-        setFeedback({ kind: 'saved', text: `Categoria “${category.name}” excluída.` })
-        // The row is gone, so focus goes to the heading of the list it was in.
+        // The row is gone, so the answer and the focus both go to the heading
+        // of the list it was in.
+        setFeedback({
+          kind: 'saved',
+          text: `Categoria “${category.name}” excluída.`,
+          anchor: { at: 'group', type: category.type },
+        })
         setPendingFocus(`group-${category.type}`)
       },
       onError: (error) => {
         // A refusal (in use, not found) keeps the row; the choice is over.
         setConfirmingId(null)
-        fail(error, `delete-${category.id}`)
+        fail(error, `delete-${category.id}`, { at: 'row', id: category.id, type: category.type })
       },
     })
   }
+
+  /** A row that vanished (gone elsewhere) leaves its message under its list. */
+  function placeOf(item: Feedback | null): Feedback | null {
+    if (item && item.anchor.at === 'row') {
+      const { id: rowId, type: rowType } = item.anchor
+      if (!list.some((category) => category.id === rowId)) {
+        return { ...item, anchor: { at: 'group', type: rowType } }
+      }
+    }
+    return item
+  }
+  const placed = placeOf(feedback)
+  const formFeedback = placed?.anchor.at === 'form' ? placed : null
 
   return (
     <div className="category-manager" ref={rootRef}>
       {categories.isError ? (
         <ErrorState error={categories.error} onRetry={() => categories.refetch()} />
       ) : categories.isPending ? (
-        <LoadingCards count={2} height={56} />
+        <LoadingCards variant="rows" count={4} />
       ) : (
         <>
-          <form className="category-form" onSubmit={handleCreate} noValidate>
-            <div className="field category-form-name">
-              <label htmlFor={`${id}-name`}>Nome da nova categoria</label>
-              <input
-                id={`${id}-name`}
-                className="input"
-                value={name}
-                maxLength={MAX_NAME_LENGTH}
-                autoComplete="off"
-                data-focus="add-name"
-                onChange={(event) => setName(event.target.value)}
-              />
-            </div>
-            <div className="field category-form-type">
-              <label htmlFor={`${id}-type`}>Tipo</label>
-              <select
-                id={`${id}-type`}
-                className="select"
-                value={type}
-                onChange={(event) => setType(event.target.value as TransactionType)}
-              >
-                <option value="EXPENSE">Despesa</option>
-                <option value="INCOME">Receita</option>
-              </select>
-            </div>
-            <button type="submit" className="btn btn-primary category-form-submit" disabled={busy}>
-              {create.isPending ? 'Adicionando…' : 'Adicionar categoria'}
-            </button>
-          </form>
-
-          {feedback?.kind === 'error' && (
-            <div role="alert" className="field-error category-feedback">
-              {feedback.text}
-            </div>
-          )}
-          {feedback?.kind === 'saved' && (
-            <p role="status" className="settings-saved category-feedback">
-              {feedback.text}
-            </p>
-          )}
+          <div className="category-add">
+            <form className="category-form" onSubmit={handleCreate} noValidate>
+              <div className="field category-form-name">
+                <label htmlFor={`${id}-name`}>Nome da nova categoria</label>
+                <input
+                  id={`${id}-name`}
+                  className="input"
+                  value={name}
+                  maxLength={MAX_NAME_LENGTH}
+                  autoComplete="off"
+                  data-focus="add-name"
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </div>
+              <div className="field category-form-type">
+                <label htmlFor={`${id}-type`}>Tipo</label>
+                <select
+                  id={`${id}-type`}
+                  className="select"
+                  value={type}
+                  onChange={(event) => setType(event.target.value as TransactionType)}
+                >
+                  <option value="EXPENSE">Despesa</option>
+                  <option value="INCOME">Receita</option>
+                </select>
+              </div>
+              <button type="submit" className="btn btn-primary category-form-submit" disabled={busy}>
+                {create.isPending ? 'Adicionando…' : 'Adicionar categoria'}
+              </button>
+            </form>
+            {formFeedback && <FeedbackMessage feedback={formFeedback} />}
+          </div>
 
           {GROUPS.map((group) => {
             const items = list.filter((category) => category.type === group.type)
             const titleId = `${id}-${group.type}`
+            const groupFeedback =
+              placed?.anchor.at === 'group' && placed.anchor.type === group.type ? placed : null
             return (
               <div key={group.type} role="group" aria-labelledby={titleId} className="category-group">
-                <h3
-                  id={titleId}
-                  className="category-group-title"
-                  tabIndex={-1}
-                  data-focus={`group-${group.type}`}
-                >
-                  {group.title}
-                </h3>
+                <div className="category-group-head">
+                  <h3
+                    id={titleId}
+                    className="category-group-title"
+                    tabIndex={-1}
+                    data-focus={`group-${group.type}`}
+                  >
+                    {group.title}
+                  </h3>
+                  <span className="category-count">
+                    {items.length === 1 ? '1 categoria' : `${items.length} categorias`}
+                  </span>
+                </div>
+                {groupFeedback && <FeedbackMessage feedback={groupFeedback} />}
                 {items.length === 0 ? (
-                  <p className="settings-note">
+                  <p className="category-empty">
                     Nenhuma categoria de {group.noun}. Use o formulário acima para criar a primeira.
                   </p>
                 ) : (
@@ -386,6 +440,11 @@ export default function CategoryManager() {
                         confirming={confirmingId === category.id}
                         deleting={remove.isPending && confirmingId === category.id}
                         renaming={rename.isPending && editing?.id === category.id}
+                        feedback={
+                          placed?.anchor.at === 'row' && placed.anchor.id === category.id
+                            ? placed
+                            : null
+                        }
                         onDraftChange={(value) =>
                           setEditing((state) => state && { ...state, draft: value })
                         }
