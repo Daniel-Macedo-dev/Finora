@@ -15,7 +15,7 @@ export default function NotificationPreferences() {
   const [form, setForm] = useState<Preferences | null>(null)
   const [permission, setPermission] = useState<BrowserPermissionState>(browserPermission())
   useEffect(() => { if (query.data && !form) setForm(query.data) }, [query.data, form])
-  if (query.isPending || !form) return query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : <LoadingCards count={2} height={60} />
+  if (query.isPending || !form) return query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : <LoadingCards variant="rows" count={4} />
 
   const toggle = (key: keyof Preferences) => setForm({ ...form, [key]: !form[key] })
   async function enableBrowser() {
@@ -38,8 +38,8 @@ export default function NotificationPreferences() {
         ] as Array<[keyof Preferences, string]>).map(([key, label]) => (
           <label key={key} className="notification-check"><input type="checkbox" checked={Boolean(form[key])} onChange={() => toggle(key)} /> {label}</label>
         ))}
-        <label>Dias de antecedência <input className="input" type="number" min={1} max={14} value={form.upcomingLeadDays} onChange={(e) => setForm({ ...form, upcomingLeadDays: Number(e.target.value) })} /></label>
-        <label>Severidade mínima no navegador <select className="input" value={form.browserMinimumSeverity} onChange={(e) => setForm({ ...form, browserMinimumSeverity: e.target.value as Preferences['browserMinimumSeverity'] })}><option value="INFO">Informativa</option><option value="WARNING">Atenção</option><option value="CRITICAL">Crítica</option></select></label>
+        <label className="notification-field">Dias de antecedência <input className="input" type="number" min={1} max={14} value={form.upcomingLeadDays} onChange={(e) => setForm({ ...form, upcomingLeadDays: Number(e.target.value) })} /></label>
+        <label className="notification-field">Severidade mínima no navegador <select className="select" value={form.browserMinimumSeverity} onChange={(e) => setForm({ ...form, browserMinimumSeverity: e.target.value as Preferences['browserMinimumSeverity'] })}><option value="INFO">Informativa</option><option value="WARNING">Atenção</option><option value="CRITICAL">Crítica</option></select></label>
       </div>
       <div className="browser-permission"><p><strong>Permissão do navegador:</strong> {permissionText[permission]}</p>
         {!form.browserEnabled && permission !== 'denied' && permission !== 'unsupported' && <button type="button" className="btn btn-secondary" onClick={enableBrowser}>Permitir alertas neste navegador</button>}

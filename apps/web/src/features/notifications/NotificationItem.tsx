@@ -1,11 +1,16 @@
 import { Link } from 'react-router-dom'
+import Money from '../../components/Money'
 import { formatDate } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
 import { useDismissNotification, useReadNotification, useRestoreNotification, useSnoozeNotification, useUnreadNotification } from './api'
 import type { FinoraNotification } from './types'
 
 const severityLabel = { INFO: 'Informativa', WARNING: 'Atenção', CRITICAL: 'Crítica' }
+const severityBadge = { INFO: 'badge-info', WARNING: 'badge-warning', CRITICAL: 'badge-negative' }
 
+/**
+ * One row of the inbox: a ruled line, not a card. The severity and the unread
+ * state are said in words; the colour of the badge only repeats them.
+ */
 export default function NotificationItem({ notification }: { notification: FinoraNotification }) {
   const read = useReadNotification()
   const unread = useUnreadNotification()
@@ -16,13 +21,19 @@ export default function NotificationItem({ notification }: { notification: Finor
   return (
     <article className={`notification-item severity-${notification.severity.toLowerCase()} ${notification.unread ? 'is-unread' : ''}`}>
       <div className="notification-copy">
-        <span className="notification-severity">{severityLabel[notification.severity]}</span>
+        <span className="notification-flags">
+          <span className={`badge ${severityBadge[notification.severity]}`}>{severityLabel[notification.severity]}</span>
+          {notification.unread && <span className="notification-flag">Não lida</span>}
+        </span>
         <h3>{notification.title}</h3>
         <p>
           {formatDate(notification.eventDate)}
-          {notification.amount != null
-            ? ` · ${formatMoney(notification.amount, notification.currency)}`
-            : ''}
+          {notification.amount != null && (
+            <>
+              {' · '}
+              <Money value={notification.amount} currency={notification.currency} />
+            </>
+          )}
         </p>
       </div>
       <div className="notification-actions">

@@ -14,8 +14,8 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
     await page.getByRole('button', { name: 'Criar conta' }).click()
     await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
 
-    await page.getByRole('button', { name: 'Abrir menu' }).click()
-    await page.getByRole('link', { name: 'Transações', exact: true }).click()
+    await page.getByRole('button', { name: 'Mais' }).click()
+    await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Transações', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Transações' })).toBeVisible()
 
     await page.getByRole('button', { name: 'Nova transação' }).first().click()
@@ -27,8 +27,8 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('cell', { name: 'Lanche mobile', exact: true })).toBeVisible()
 
-    await page.getByRole('button', { name: 'Abrir menu' }).click()
-    await expect(page.getByText(identity.displayName)).toBeVisible()
+    await page.getByRole('button', { name: 'Mais' }).click()
+    await expect(page.getByRole('dialog', { name: 'Navegação' }).getByText(identity.displayName)).toBeVisible()
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
   })
@@ -40,7 +40,7 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
 
   test('login mobile leva ao dashboard', async ({ page }) => {
     const identity = await registerViaUi(page)
-    await page.getByRole('button', { name: 'Abrir menu' }).click()
+    await page.getByRole('button', { name: 'Mais' }).click()
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
 

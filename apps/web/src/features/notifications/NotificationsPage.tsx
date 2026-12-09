@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import PageHeader from '../../components/PageHeader'
-import { ErrorState, LoadingCards } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { useNotifications, useReadAllNotifications, useUnreadCount } from './api'
 import NotificationItem from './NotificationItem'
 import type { NotificationFilter } from './types'
@@ -29,10 +29,16 @@ export default function NotificationsPage() {
         </div>
         <button className="btn btn-secondary" disabled={readAll.isPending} onClick={() => readAll.mutate()}>Marcar todas como lidas</button>
       </div>
-      {notifications.isPending ? <LoadingCards count={3} height={120} /> : notifications.isError ? (
+      {notifications.isPending ? <LoadingCards variant="rows" count={4} /> : notifications.isError ? (
         <ErrorState error={notifications.error} onRetry={() => notifications.refetch()} />
       ) : notifications.data.content.length === 0 ? (
-        <section className="card notification-empty"><h2>Nenhuma notificação</h2><p>Não há itens neste filtro.</p></section>
+        <EmptyState
+          title="Nenhuma notificação neste filtro"
+          description="Quando algo pedir a sua atenção, como uma conta recorrente vencida, aparece aqui."
+          action={filter !== 'ALL' ? (
+            <button type="button" className="btn btn-secondary" onClick={() => { setFilter('ALL'); setPage(0) }}>Ver todas</button>
+          ) : undefined}
+        />
       ) : (
         <section className="notification-list" aria-label="Histórico de notificações">
           {notifications.data.content.map((item) => <NotificationItem key={item.id} notification={item} />)}
