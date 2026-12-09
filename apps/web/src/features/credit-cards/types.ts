@@ -190,6 +190,27 @@ export interface PaymentResponse {
   invoiceOutstandingAmount: number
 }
 
+export interface AdjustmentRequest {
+  kind: AdjustmentKind
+  description: string
+  /** Positive, in the invoice's currency; a whole number for JPY. */
+  amount: number
+  categoryId?: number | null
+}
+
+export interface AdjustmentResponse {
+  id: number
+  invoiceId: number
+  kind: AdjustmentKind
+  description: string
+  categoryId: number | null
+  categoryName: string | null
+  /** In the invoice's currency; the response carries none of its own. */
+  amount: number
+  status: AdjustmentStatus
+  reversedAt: string | null
+}
+
 export const CARD_BRAND_LABELS: Record<CreditCardBrand, string> = {
   VISA: 'Visa',
   MASTERCARD: 'Mastercard',

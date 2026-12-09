@@ -1,16 +1,30 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, HandCoins, Undo2 } from 'lucide-react'
+import { ArrowLeft, HandCoins, PlusCircle, Undo2 } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
+import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
 import InvoicePaymentForm from './InvoicePaymentForm'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
-import { useCreditCard, useInvoiceDetail, usePayInvoice, useReversePayment } from './api'
-import { ADJUSTMENT_KIND_LABELS, type InvoicePaymentLine, type PaymentRequest } from './types'
+import {
+  useCreateAdjustment,
+  useCreditCard,
+  useInvoiceDetail,
+  usePayInvoice,
+  useReverseAdjustment,
+  useReversePayment,
+} from './api'
+import {
+  ADJUSTMENT_KIND_LABELS,
+  type AdjustmentRequest,
+  type InvoiceAdjustmentLine,
+  type InvoicePaymentLine,
+  type PaymentRequest,
+} from './types'
 import './credit-cards.css'
 
 export default function InvoiceDetailPage() {
@@ -22,9 +36,15 @@ export default function InvoiceDetailPage() {
   const detail = useInvoiceDetail(cardId, invoiceId)
   const payMutation = usePayInvoice(cardId, invoiceId)
   const reverseMutation = useReversePayment(cardId, invoiceId)
+  const adjustMutation = useCreateAdjustment(cardId, invoiceId)
+  const reverseAdjustment = useReverseAdjustment(cardId, invoiceId)
 
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [reversing, setReversing] = useState<InvoicePaymentLine | null>(null)
+  const [adjustmentOpen, setAdjustmentOpen] = useState(false)
+  const [reversingAdjustment, setReversingAdjustment] = useState<InvoiceAdjustmentLine | null>(
+    null,
+  )
 
   if (detail.isPending) {
     return <LoadingCards count={3} height={120} />
@@ -47,6 +67,11 @@ export default function InvoiceDetailPage() {
     payMutation.mutate(request, { onSuccess: () => setPaymentOpen(false) })
   }
 
+  function handleAdjustment(request: AdjustmentRequest) {
+    // Same contract as the payment: the dialog closes only on success.
+    adjustMutation.mutate(request, { onSuccess: () => setAdjustmentOpen(false) })
+  }
+
   const cardName = card.data?.name ?? 'Cartão'
 
   return (
@@ -60,6 +85,17 @@ export default function InvoiceDetailPage() {
               <ArrowLeft size={16} aria-hidden="true" />
               {cardName}
             </Link>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                adjustMutation.reset()
+                setAdjustmentOpen(true)
+              }}
+            >
+              <PlusCircle size={16} aria-hidden="true" />
+              Novo ajuste
+            </button>
             {invoice.outstandingAmount > 0 && (
               <button
                 type="button"
@@ -138,6 +174,9 @@ export default function InvoiceDetailPage() {
                   <th scope="col" style={{ textAlign: 'right' }}>
                     Valor
                   </th>
+                  <th scope="col">
+                    <span className="visually-hidden">Ações</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -160,6 +199,7 @@ export default function InvoiceDetailPage() {
                     <td style={{ textAlign: 'right' }}>
                       <Money value={line.amount} currency={currency} />
                     </td>
+                    <td />
                   </tr>
                 ))}
                 {data.adjustments.map((line) => (
@@ -192,6 +232,21 @@ export default function InvoiceDetailPage() {
                         currency={currency}
                         signed
                       />
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {line.status === 'ACTIVE' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => {
+                            reverseAdjustment.reset()
+                            setReversingAdjustment(line)
+                          }}
+                          aria-label={`Estornar ajuste ${line.description}`}
+                        >
+                          <Undo2 size={16} aria-hidden="true" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -285,6 +340,45 @@ export default function InvoiceDetailPage() {
         />
       </Dialog>
 
+      <Dialog
+        open={adjustmentOpen}
+        title="Novo ajuste"
+        onClose={() => setAdjustmentOpen(false)}
+        wide
+      >
+        <InvoiceAdjustmentForm
+          currency={currency}
+          busy={adjustMutation.isPending}
+          submitError={adjustMutation.error}
+          onSubmit={handleAdjustment}
+          onCancel={() => setAdjustmentOpen(false)}
+        />
+      </Dialog>
+
+      <ConfirmDialog
+        open={reversingAdjustment !== null}
+        title="Estornar ajuste"
+        message={
+          reverseAdjustment.error
+            ? errorMessage(reverseAdjustment.error)
+            : `Estornar o ajuste "${reversingAdjustment?.description}"? O total da fatura é recalculado e o registro permanece no histórico.`
+        }
+        confirmLabel="Estornar"
+        danger
+        busy={reverseAdjustment.isPending}
+        onConfirm={() => {
+          if (reversingAdjustment) {
+            reverseAdjustment.mutate(reversingAdjustment.id, {
+              onSuccess: () => setReversingAdjustment(null),
+            })
+          }
+        }}
+        onCancel={() => {
+          setReversingAdjustment(null)
+          reverseAdjustment.reset()
+        }}
+      />
+
       <ConfirmDialog
         open={reversing !== null}
         title="Estornar pagamento"
@@ -303,7 +397,10 @@ export default function InvoiceDetailPage() {
             })
           }
         }}
-        onCancel={() => setReversing(null)}
+        onCancel={() => {
+          setReversing(null)
+          reverseMutation.reset()
+        }}
       />
     </>
   )

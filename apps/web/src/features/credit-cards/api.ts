@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type PageResponse } from '../../lib/api'
 import type {
+  AdjustmentRequest,
+  AdjustmentResponse,
   CardPurchase,
   CreditCard,
   CreditCardRequest,
@@ -92,7 +94,17 @@ export function useDeleteCreditCard() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/credit-cards/${id}`),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: (_data, id) => {
+      // The card is gone: drop everything cached under it instead of
+      // invalidating, which would refetch it (and 404) while its page is
+      // still mounted. Only the list (exact) and the aggregates refresh.
+      queryClient.removeQueries({ queryKey: ['credit-cards', id] })
+      queryClient.invalidateQueries({ queryKey: ['credit-cards'], exact: true })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['insights'] })
+      queryClient.invalidateQueries({ queryKey: ['budgets'] })
+      queryClient.invalidateQueries({ queryKey: ['accounts'] })
+    },
   })
 }
 
@@ -130,6 +142,29 @@ export function usePayInvoice(cardId: number, invoiceId: number) {
       api.post<PaymentResponse>(
         `/credit-cards/${cardId}/invoices/${invoiceId}/payments`,
         request,
+      ),
+    onSuccess: () => invalidateCardData(queryClient),
+  })
+}
+
+export function useCreateAdjustment(cardId: number, invoiceId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: AdjustmentRequest) =>
+      api.post<AdjustmentResponse>(
+        `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments`,
+        request,
+      ),
+    onSuccess: () => invalidateCardData(queryClient),
+  })
+}
+
+export function useReverseAdjustment(cardId: number, invoiceId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (adjustmentId: number) =>
+      api.post<AdjustmentResponse>(
+        `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments/${adjustmentId}/reverse`,
       ),
     onSuccess: () => invalidateCardData(queryClient),
   })
