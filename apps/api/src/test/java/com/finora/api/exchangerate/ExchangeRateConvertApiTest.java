@@ -387,6 +387,21 @@ class ExchangeRateConvertApiTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aDateBelowTheStorableFloorIsRefusedNotAServerError() throws Exception {
+        for (String tooOld : new String[] {"0000-01-01", "0000-12-31", "-5000-01-01"}) {
+            assertUnprocessable(convert(alice, "USD", "BRL", "10.00", tooOld),
+                    "EXCHANGE_RATE_DATE_TOO_OLD");
+        }
+    }
+
+    @Test
+    void theOldestStorableDateStillAnswers() throws Exception {
+        convert(alice, "USD", "BRL", "10.00", ExchangeRateDates.OLDEST.toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("RATE_MISSING"));
+    }
+
+    @Test
     void missingOrMalformedParametersAreA400ProblemNotAServerError() throws Exception {
         convert(alice, null, "BRL", "10.00").andExpect(status().isBadRequest());
         convert(alice, "USD", null, "10.00").andExpect(status().isBadRequest());

@@ -119,6 +119,44 @@ class ConvertedTotalTest {
     }
 
     @Test
+    void incoherentStatesAreRefusedByTheCanonicalConstructor() {
+        // PARTIAL promises a converted subset, so it needs the rates behind it.
+        assertThatThrownBy(() -> new ConvertedTotal(CurrencyCode.BRL, null, Status.PARTIAL,
+                List.of(), List.of(missing(CurrencyCode.EUR))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ConvertedTotal(CurrencyCode.BRL, null, Status.PARTIAL,
+                null, List.of(missing(CurrencyCode.EUR))))
+                .isInstanceOf(IllegalArgumentException.class);
+        // RATE_MISSING promises nothing converted, so it cannot list applied rates.
+        assertThatThrownBy(() -> new ConvertedTotal(CurrencyCode.BRL, null, Status.RATE_MISSING,
+                List.of(applied(CurrencyCode.USD, 0)), List.of(missing(CurrencyCode.EUR))))
+                .isInstanceOf(IllegalArgumentException.class);
+        // COMPLETE with a gap, and an incomplete status with an amount or no gap.
+        assertThatThrownBy(() -> new ConvertedTotal(CurrencyCode.BRL, BigDecimal.TEN,
+                Status.COMPLETE, List.of(applied(CurrencyCode.USD, 0)),
+                List.of(missing(CurrencyCode.EUR))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ConvertedTotal(CurrencyCode.BRL, null, Status.RATE_MISSING,
+                List.of(), List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void everyStateTheFactoryBuildsStillConstructs() {
+        assertThat(ConvertedTotal.of(CurrencyCode.BRL, BigDecimal.TEN, List.of(), List.of())
+                .status()).isEqualTo(Status.COMPLETE);
+        assertThat(ConvertedTotal.of(CurrencyCode.BRL, BigDecimal.TEN,
+                List.of(applied(CurrencyCode.USD, 0)), null).status()).isEqualTo(Status.COMPLETE);
+        assertThat(ConvertedTotal.of(CurrencyCode.BRL, null,
+                List.of(applied(CurrencyCode.USD, 0)), List.of(missing(CurrencyCode.EUR)))
+                .status()).isEqualTo(Status.PARTIAL);
+        assertThat(ConvertedTotal.of(CurrencyCode.BRL, null, null,
+                List.of(missing(CurrencyCode.EUR))).status()).isEqualTo(Status.RATE_MISSING);
+        assertThat(ConvertedTotal.of(CurrencyCode.BRL, BigDecimal.TEN, List.of(),
+                List.of(missing(CurrencyCode.EUR))).status()).isEqualTo(Status.RATE_MISSING);
+    }
+
+    @Test
     void nullListsBecomeEmptyAndTheListsAreImmutable() {
         ConvertedTotal total = new ConvertedTotal(
                 CurrencyCode.BRL, BigDecimal.ONE, Status.COMPLETE, null, null);
