@@ -277,7 +277,7 @@ describe('Caderno discipline in the shared CSS', () => {
     expect(reflow).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/)
     expect(reflow).toMatch(/td\.num,\s*table\.data\.reflow tbody tr td\[data-numeric\]\s*\{[^}]*white-space:\s*nowrap/)
     expect(indexCss).toMatch(/table\.data th\s*\{[^}]*position:\s*sticky/)
-    expect(indexCss).toMatch(/table\.data td\s*\{[^}]*height:\s*var\(--row-height\)/)
+    expect(indexCss).toMatch(/table\.data tbody tr\s*\{[^}]*height:\s*var\(--row-height\)/)
   })
 
   it('lets a long sheet scroll with a cue instead of clipping its last item', () => {
