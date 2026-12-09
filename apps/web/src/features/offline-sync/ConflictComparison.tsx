@@ -422,27 +422,36 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
           aria-label="Comparação de valores"
           aria-describedby={awaitingNote ? noteId : undefined}
         >
-        <table className="data sync-comparison-table">
+        {/* Below 640px the stylesheet turns each row into a block (display: grid),
+            which several screen readers answer by dropping the table semantics.
+            The roles are written out so the table, rows and cells survive that.
+            `data-label` is the caption each value shows when the header row is
+            hidden; it repeats the column headers below, verbatim. */}
+        <table className="data sync-comparison-table" role="table">
           <caption className="visually-hidden">
             Comparação entre o valor salvo no servidor e a alteração feita offline
           </caption>
-          <thead>
-            <tr>
-              <th scope="col">Campo</th>
-              <th scope="col">Valor salvo no servidor</th>
-              <th scope="col">Alteração feita offline</th>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Campo</th>
+              <th scope="col" role="columnheader">Valor salvo no servidor</th>
+              <th scope="col" role="columnheader">Alteração feita offline</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {rows.map((row) => (
-              <tr key={row.label} className={row.changed ? 'sync-row-changed' : undefined}>
-                <th scope="row">{row.label}</th>
-                <td>
+              <tr
+                key={row.label}
+                role="row"
+                className={row.changed ? 'sync-row-changed' : undefined}
+              >
+                <th scope="row" role="rowheader">{row.label}</th>
+                <td role="cell" data-label="Valor salvo no servidor">
                   {row.serverValue}
                   {/* Difference is announced in text, never by colour alone. */}
                   {row.changed && <span className="visually-hidden"> (diferente)</span>}
                 </td>
-                <td>
+                <td role="cell" data-label="Alteração feita offline">
                   <strong>{row.localValue}</strong>
                 </td>
               </tr>
