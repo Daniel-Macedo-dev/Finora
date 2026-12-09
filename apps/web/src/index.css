@@ -840,11 +840,6 @@ table.data tbody tr {
 }
 
 table.data td {
-  /* A cell stays a table cell: a page that sets display:flex on one (an actions
-     cell that wraps its buttons) freezes the cell at one line, so the wrapped
-     buttons spill over the next row and swallow its clicks. Inline controls
-     wrap inside the cell and the row grows with them. */
-  display: table-cell;
   padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--border);
   vertical-align: middle;

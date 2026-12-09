@@ -280,6 +280,12 @@ describe('Caderno discipline in the shared CSS', () => {
     expect(indexCss).toMatch(/table\.data tbody tr\s*\{[^}]*height:\s*var\(--row-height\)/)
   })
 
+  it('leaves display off the table.data td rule so pages can hide optional columns', () => {
+    const rule = indexCss.match(/table\.data td\s*\{([^}]*)\}/)
+    expect(rule).not.toBeNull()
+    expect(rule![1]).not.toMatch(/display\s*:/)
+  })
+
   it('lets a long sheet scroll with a cue instead of clipping its last item', () => {
     const dialog = readFileSync(join(srcDir, 'components', 'Dialog.css'), 'utf8')
     expect(dialog).toMatch(/overscroll-behavior:\s*contain/)
