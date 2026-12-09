@@ -263,6 +263,10 @@
   border-bottom: 1px solid var(--border);
 }
 
+.cc-section:last-of-type {
+  border-bottom: 0;
+}
+
 .cc-section > .cc-section-title {
   margin: 0;
   font-family: var(--font-serif);
@@ -305,6 +309,22 @@
 table.data.cc-table th {
   position: static;
   background: var(--bg-page);
+}
+
+/* Wide rows: row buttons stay on one line, and the invoice total lines up with
+   its right-aligned header (it is not a `num` cell: the reflow puts every `num`
+   in the value column, and a row has one). */
+@media (min-width: 640px) {
+  table.data.cc-table td[data-actions] {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  table.data.cc-table td.cc-total-cell {
+    text-align: right;
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
+  }
 }
 
 .cc-month-link {
