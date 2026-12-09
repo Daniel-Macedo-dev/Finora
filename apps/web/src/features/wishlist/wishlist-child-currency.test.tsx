@@ -194,6 +194,49 @@ describe('item-level writes stay on the base currency', () => {
     expect(lastQueued().baseCurrency).toBe('USD')
   })
 
+  it('keeps the currency the user chose on an offline item CREATE, whatever the cached base', async () => {
+    const client = makeClient({ baseCurrency: 'BRL' })
+    const { result } = renderHook(() => useCreateWishlistItem(), { wrapper: wrapperFor(client) })
+    await act(() => result.current.mutateAsync({ ...ITEM_REQUEST, currency: 'USD' }))
+    expect(lastQueued()).toMatchObject({ resourceType: 'WISHLIST_ITEM', operation: 'CREATE' })
+    expect(lastQueued().payload).toMatchObject({ currency: 'USD' })
+    expect(lastQueued().baseCurrency).toBe('USD')
+
+    // The base changing afterwards must not re-stamp an item that named its own currency.
+    client.setQueryData(['settings'], { baseCurrency: 'EUR' })
+    await act(() => result.current.mutateAsync({ ...ITEM_REQUEST, currency: 'JPY' }))
+    expect(lastQueued().payload).toMatchObject({ currency: 'JPY' })
+    expect(lastQueued().baseCurrency).toBe('JPY')
+  })
+
+  it('sends the chosen currency in the online item CREATE body', async () => {
+    vault.current = null
+    const bodies: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') bodies.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    try {
+      const { result } = renderHook(() => useCreateWishlistItem(), {
+        wrapper: wrapperFor(makeClient()),
+      })
+      await act(() => result.current.mutateAsync({ ...ITEM_REQUEST, currency: 'JPY' }))
+      expect(bodies).toHaveLength(1)
+      expect(bodies[0]).toMatchObject({ name: 'Camera', currency: 'JPY' })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('stamps an item CREATE without a chosen currency with the cached base and no currency in the payload', async () => {
+    const { result } = renderHook(() => useCreateWishlistItem(), {
+      wrapper: wrapperFor(makeClient({ baseCurrency: 'BRL' })),
+    })
+    await act(() => result.current.mutateAsync(ITEM_REQUEST))
+    expect(lastQueued().baseCurrency).toBe('BRL')
+    expect(lastQueued().payload).not.toHaveProperty('currency')
+  })
+
   it('stamps an item UPDATE with the cached base, not the item currency', async () => {
     const client = makeClient()
     client.setQueryData(['wishlist', 7], itemDetail(7, 'EUR'))

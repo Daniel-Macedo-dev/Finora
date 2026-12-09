@@ -295,6 +295,36 @@ describe('purchase option form — JPY item from the route', () => {
   })
 })
 
+describe('purchase option form — amount parsing per currency', () => {
+  it('reads USD 1.234,56 as 1234.56', async () => {
+    stubBackend({ item: itemOf('USD') })
+    const onSubmit = vi.fn()
+    renderForm({ onSubmit })
+    await screen.findByLabelText('Preço à vista (USD)')
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (USD)', '1.234,56')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ basePrice: 1234.56 }))
+  })
+
+  it('reads JPY 1.500 as 1500 and refuses 100,50 with the no-centavos message', async () => {
+    stubBackend({ item: itemOf('JPY') })
+    const onSubmit = vi.fn()
+    renderForm({ onSubmit })
+    await screen.findByLabelText('Preço à vista (JPY)')
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (JPY)', '1.500')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ basePrice: 1500 }))
+
+    onSubmit.mockClear()
+    type('Preço à vista (JPY)', '100,50')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_CENTS)
+  })
+})
+
 describe('purchase option form — edit pre-fill', () => {
   it('shows yen amounts without centavos', async () => {
     stubBackend({ item: itemOf('JPY') })
