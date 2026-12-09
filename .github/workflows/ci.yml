@@ -17,6 +17,20 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('apps/api/.mvn/wrapper/maven-wrapper.properties') }}
+      - name: Prefetch Maven wrapper (retry on transient download failure)
+        working-directory: apps/api
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw -B -q --version && exit 0
+            echo "Maven wrapper download failed (attempt $attempt/3)"
+            sleep $((attempt * 10))
+          done
+          exit 1
       # Integration tests use Testcontainers; Docker is available on the runner.
       - name: Run backend verification
         working-directory: apps/api
@@ -81,6 +95,20 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('apps/api/.mvn/wrapper/maven-wrapper.properties') }}
+      - name: Prefetch Maven wrapper (retry on transient download failure)
+        working-directory: apps/api
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw -B -q --version && exit 0
+            echo "Maven wrapper download failed (attempt $attempt/3)"
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: Start API
         working-directory: apps/api
         env:
