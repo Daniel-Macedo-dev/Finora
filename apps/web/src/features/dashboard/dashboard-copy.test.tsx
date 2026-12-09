@@ -28,6 +28,7 @@ const DASHBOARD: DashboardData = {
     warningCount: 0,
     exceededCount: 0,
     incompleteCount: 0,
+    staleCount: 0,
   },
   topCategories: [],
   trend: [],

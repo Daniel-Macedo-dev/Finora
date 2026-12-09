@@ -22,6 +22,8 @@ export interface BudgetOverview {
   exceededCount: number
   /** Budgets whose category holds spending in another currency. */
   incompleteCount: number
+  /** Budgets whose converted consumption rests on a stale exchange rate. */
+  staleCount: number
 }
 
 export interface MonthTrendPoint {

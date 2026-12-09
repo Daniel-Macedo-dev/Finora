@@ -57,6 +57,7 @@ class DashboardApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.topCategories[0].categoryName").value("Alimentação"))
                 .andExpect(jsonPath("$.topCategories[0].percentOfTotal").value(80.0))
                 .andExpect(jsonPath("$.recentTransactions.length()").value(4))
+                .andExpect(jsonPath("$.budgets.staleCount").value(0))
                 // One homogeneous series for the only currency in play.
                 .andExpect(jsonPath("$.trend.length()").value(1))
                 .andExpect(jsonPath("$.trend[0].currency").value("BRL"))
