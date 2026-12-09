@@ -18,7 +18,14 @@ export interface EditableField {
   label: string
   kind: FieldKind
   required?: boolean
+  /** An optional amount that, once given, must be above zero. */
+  positive?: boolean
+  /** Upper bound of an integer field. */
+  max?: number
 }
+
+/** Longest instalment plan the form accepts. */
+const MAX_INSTALLMENTS = 120
 
 const FIELDS: Record<SyncResourceType, EditableField[]> = {
   TRANSACTION: [
@@ -46,8 +53,8 @@ const FIELDS: Record<SyncResourceType, EditableField[]> = {
     { key: 'basePrice', label: 'Preço', kind: 'money', required: true },
     { key: 'shipping', label: 'Frete', kind: 'money' },
     { key: 'fees', label: 'Taxas', kind: 'money' },
-    { key: 'installmentCount', label: 'Parcelas', kind: 'integer' },
-    { key: 'installmentAmount', label: 'Valor da parcela', kind: 'money' },
+    { key: 'installmentCount', label: 'Parcelas', kind: 'integer', max: MAX_INSTALLMENTS },
+    { key: 'installmentAmount', label: 'Valor da parcela', kind: 'money', positive: true },
     { key: 'notes', label: 'Observações', kind: 'longText' },
   ],
   PRICE_SNAPSHOT: [
@@ -55,8 +62,8 @@ const FIELDS: Record<SyncResourceType, EditableField[]> = {
     { key: 'basePrice', label: 'Preço', kind: 'money', required: true },
     { key: 'shipping', label: 'Frete', kind: 'money' },
     { key: 'fees', label: 'Taxas', kind: 'money' },
-    { key: 'installmentCount', label: 'Parcelas', kind: 'integer' },
-    { key: 'installmentAmount', label: 'Valor da parcela', kind: 'money' },
+    { key: 'installmentCount', label: 'Parcelas', kind: 'integer', max: MAX_INSTALLMENTS },
+    { key: 'installmentAmount', label: 'Valor da parcela', kind: 'money', positive: true },
     { key: 'observedOn', label: 'Data da observação', kind: 'date', required: true },
     { key: 'offerUrl', label: 'Endereço', kind: 'url' },
     { key: 'notes', label: 'Observações', kind: 'longText' },

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { useVault } from '../../offline/VaultProvider'
 import type { OutboxEntry, OutboxStatus, ResolutionOption } from '../../offline/outbox/types'
@@ -67,6 +67,8 @@ interface SyncEntryRowProps {
   onConfirmApplyLocal(entry: OutboxEntry): void
   /** Editing needs a form, which the page owns alongside its other dialogs. */
   onEditAndRetry(entry: OutboxEntry): void
+  /** A new attempt starts here, so whatever the page reported about the last one is stale. */
+  onAttempt(): void
 }
 
 /**
@@ -84,19 +86,35 @@ export default function SyncEntryRow({
   onConfirmDiscard,
   onConfirmApplyLocal,
   onEditAndRetry,
+  onAttempt,
 }: SyncEntryRowProps) {
   const vault = useVault()
   const [actionError, setActionError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  // The state alone is not a guard: two clicks in the same tick both read the
+  // value from before the first one re-rendered.
+  const inFlight = useRef(false)
 
-  /** Runs one vault action; a failure is shown on the row instead of being dropped. */
+  /**
+   * Runs one vault action, one at a time per row; a failure is shown on the row
+   * instead of being dropped. A second click while one is running would send
+   * the same decision twice (a retry is harmless, a resolution is not).
+   */
   async function run(action: () => Promise<void>, failure: string): Promise<boolean> {
+    if (inFlight.current) return false
+    inFlight.current = true
+    setBusy(true)
     setActionError(null)
+    onAttempt()
     try {
       await action()
       return true
     } catch {
       setActionError(failure)
       return false
+    } finally {
+      inFlight.current = false
+      setBusy(false)
     }
   }
 
@@ -151,6 +169,7 @@ export default function SyncEntryRow({
             type="button"
             className="btn btn-secondary"
             aria-expanded={expanded}
+            disabled={busy}
             onClick={onToggle}
           >
             {expanded ? 'Ocultar comparação' : `Resolver conflito: ${entry.label}`}
@@ -160,6 +179,7 @@ export default function SyncEntryRow({
           <button
             type="button"
             className="btn btn-secondary"
+            disabled={busy}
             onClick={() =>
               void run(
                 () => vault.retry(entry.clientMutationId),
@@ -174,6 +194,7 @@ export default function SyncEntryRow({
         <button
           type="button"
           className="btn btn-danger"
+          disabled={busy}
           onClick={() => onConfirmDiscard(entry)}
         >
           <Trash2 size={16} aria-hidden="true" />
@@ -195,6 +216,7 @@ export default function SyncEntryRow({
                   key={option}
                   type="button"
                   className={option === 'DISCARD_LOCAL' ? 'btn btn-danger' : 'btn btn-secondary'}
+                  disabled={busy}
                   onClick={() => {
                     if (option === 'APPLY_LOCAL') {
                       onConfirmApplyLocal(entry)

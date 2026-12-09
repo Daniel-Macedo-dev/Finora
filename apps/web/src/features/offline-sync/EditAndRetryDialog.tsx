@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
@@ -72,7 +72,9 @@ function parseMoney(raw: string, field: EditableField, currency: CurrencyCode): 
   if (digits > 0 && Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) {
     return { error: 'Use no máximo duas casas decimais.' }
   }
-  if (field.required && value <= 0) return { error: 'Informe um valor maior que zero.' }
+  if ((field.required || field.positive) && value <= 0) {
+    return { error: 'Informe um valor maior que zero.' }
+  }
   if (value < 0) return { error: 'Informe um valor igual ou maior que zero.' }
   return { value }
 }
@@ -85,9 +87,16 @@ function parseField(raw: string, field: EditableField, currency: CurrencyCode): 
 
   if (field.kind === 'integer') {
     const value = Number(trimmed)
-    return /^\d+$/.test(trimmed) && value >= 1
-      ? { value }
-      : { error: 'Informe um número inteiro maior que zero.' }
+    const max = field.max ?? Number.MAX_SAFE_INTEGER
+    if (/^\d+$/.test(trimmed) && Number.isSafeInteger(value) && value >= 1 && value <= max) {
+      return { value }
+    }
+    return {
+      error:
+        field.max === undefined
+          ? 'Informe um número inteiro maior que zero.'
+          : `Informe um número inteiro de parcelas entre 1 e ${field.max}.`,
+    }
   }
   if (field.kind === 'url' && !/^https?:\/\/\S+$/i.test(trimmed)) {
     return { error: 'Informe um endereço que comece com http:// ou https://.' }
@@ -98,9 +107,11 @@ function parseField(raw: string, field: EditableField, currency: CurrencyCode): 
 interface EditFormProps {
   entry: OutboxEntry
   onClose: () => void
+  /** Reported so the dialog can refuse to close while a save is in flight. */
+  onBusyChange: (busy: boolean) => void
 }
 
-function EditForm({ entry, onClose }: EditFormProps) {
+function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   const vault = useVault()
   const currency = useEntryCurrency(entry)
   const fields = editableFieldsOf(entry)
@@ -147,13 +158,16 @@ function EditForm({ entry, onClose }: EditFormProps) {
     if (Object.keys(nextErrors).length > 0) return
 
     setBusy(true)
+    onBusyChange(true)
     setFailed(false)
     try {
       await vault.reviseAndRetry(entry.clientMutationId, revised)
+      onBusyChange(false)
       onClose()
     } catch {
       setFailed(true)
       setBusy(false)
+      onBusyChange(false)
     }
   }
 
@@ -215,11 +229,46 @@ interface EditAndRetryDialogProps {
   onClose: () => void
 }
 
+const TITLE = 'Editar e tentar de novo'
+
 export default function EditAndRetryDialog({ entry, onClose }: EditAndRetryDialogProps) {
+  const [saving, setSaving] = useState(false)
+
+  // Closing unmounts the form, and with it the only place a failed save would
+  // be reported: the change would look abandoned while it silently was not
+  // saved. So nothing closes the dialog until the save settles. The X and the
+  // native close go through `onClose`; Escape is a cancelable `cancel` on the
+  // <dialog>, which does not bubble, hence the capture listener.
+  useEffect(() => {
+    if (!saving) return
+    const refuse = (event: Event) => {
+      if (
+        event.target instanceof HTMLDialogElement &&
+        event.target.getAttribute('aria-label') === TITLE
+      ) {
+        event.preventDefault()
+      }
+    }
+    document.addEventListener('cancel', refuse, true)
+    return () => document.removeEventListener('cancel', refuse, true)
+  }, [saving])
+
   return (
-    <Dialog open={entry !== null} title="Editar e tentar de novo" onClose={onClose} wide>
+    <Dialog
+      open={entry !== null}
+      title={TITLE}
+      onClose={saving ? () => undefined : onClose}
+      wide
+    >
       {/* Keyed by the entry so the form always starts from the queued values. */}
-      {entry && <EditForm key={entry.clientMutationId} entry={entry} onClose={onClose} />}
+      {entry && (
+        <EditForm
+          key={entry.clientMutationId}
+          entry={entry}
+          onClose={onClose}
+          onBusyChange={setSaving}
+        />
+      )}
     </Dialog>
   )
 }

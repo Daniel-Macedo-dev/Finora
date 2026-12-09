@@ -256,6 +256,106 @@ describe('action failures are shown, not swallowed', () => {
   })
 })
 
+describe('one action at a time', () => {
+  it('calls resolve once on a double click and disables the row while it runs', async () => {
+    let finish!: () => void
+    vault.resolve.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+    const keep = screen.getByRole('button', { name: 'Manter o do servidor' })
+    await user.dblClick(keep)
+
+    expect(vault.resolve).toHaveBeenCalledTimes(1)
+    expect(keep).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Descartar minha alteração' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Descartar: Mercado' })).toBeDisabled()
+
+    await act(async () => finish())
+  })
+
+  it('calls retry once on a double click', async () => {
+    vault.entries = [conflictEntry({ status: 'FAILED_RETRYABLE', conflict: null })]
+    let finish!: () => void
+    vault.retry.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const user = userEvent.setup()
+    renderPage()
+    const retry = screen.getByRole('button', { name: 'Tentar novamente: Mercado' })
+    await user.dblClick(retry)
+
+    expect(vault.retry).toHaveBeenCalledTimes(1)
+    expect(retry).toBeDisabled()
+    await act(async () => finish())
+    await waitFor(() => expect(retry).toBeEnabled())
+  })
+
+  it('enables the row again after a failure so it can be tried again', async () => {
+    vault.resolve.mockRejectedValueOnce(new Error('storage'))
+    const user = userEvent.setup()
+    renderPage()
+    await openConflict(user)
+    const keep = screen.getByRole('button', { name: 'Manter o do servidor' })
+    await user.click(keep)
+    await screen.findByRole('alert')
+
+    expect(keep).toBeEnabled()
+    await user.click(keep)
+    expect(vault.resolve).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the page-level error does not outlive the next attempt', () => {
+  async function failDiscard(user: ReturnType<typeof userEvent.setup>) {
+    vault.discard.mockRejectedValueOnce(new Error('storage'))
+    await user.click(screen.getByRole('button', { name: 'Descartar: Mercado' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar definitivamente' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível descartar')
+  }
+
+  it('clears when a later row action succeeds', async () => {
+    vault.entries = [conflictEntry({ status: 'FAILED_RETRYABLE', conflict: null })]
+    const user = userEvent.setup()
+    renderPage()
+    await failDiscard(user)
+
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente: Mercado' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('clears as soon as a new attempt starts, before it settles', async () => {
+    vault.entries = [conflictEntry({ status: 'FAILED_RETRYABLE', conflict: null })]
+    vault.retry.mockReturnValue(new Promise<void>(() => {}))
+    const user = userEvent.setup()
+    renderPage()
+    await failDiscard(user)
+
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente: Mercado' }))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('clears when the edit dialog is opened for another attempt', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await failDiscard(user)
+
+    await openConflict(user)
+    await user.click(screen.getByRole('button', { name: 'Editar e tentar de novo' }))
+
+    expect(within(screen.getByRole('dialog')).queryByText(/Não foi possível descartar/)).toBeNull()
+    expect(screen.queryByText(/Não foi possível descartar/)).not.toBeInTheDocument()
+  })
+})
+
 describe('connection wording', () => {
   it('says Conectado while online and Sem conexão while offline', async () => {
     renderPage()

@@ -213,7 +213,11 @@ export default function OfflineSyncPage() {
               }
               onConfirmDiscard={setConfirming}
               onConfirmApplyLocal={setApplying}
-              onEditAndRetry={setEditing}
+              onEditAndRetry={(target) => {
+                setActionError(null)
+                setEditing(target)
+              }}
+              onAttempt={() => setActionError(null)}
             />
           ))}
         </ul>

@@ -1,7 +1,10 @@
 import { useMemo } from 'react'
-import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { api } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { isCurrencyCode, formatMoney, type CurrencyCode } from '../../lib/money'
+import { SETTINGS_KEY } from '../../offline/queryPersistence'
+import { observedBaseCurrency } from '../../offline/outbox/queue'
 import { useAccounts, useCategories } from '../shared/api'
 import { useWishlist } from '../wishlist/api'
 import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '../shared/types'
@@ -191,32 +194,51 @@ function parentCurrency(
 
 const CHILD_RESOURCES: ReadonlySet<SyncResourceType> = new Set(['PURCHASE_OPTION', 'PRICE_SNAPSHOT'])
 
-/** Server snapshot, then the queued payload, then (children only) the parent item. */
+/**
+ * Server snapshot, then the queued payload, then the owner of the amounts: the
+ * parent item for a child, the observed base currency for a root resource.
+ *
+ * A real BASE_CURRENCY_CHANGED refusal carries no snapshot, and writes never
+ * put a currency in a root payload, so without the base this would fall to
+ * reais for an account that has just moved to yen. The base is the same one
+ * `reviseAndRetry` stamps on the revised entry.
+ */
 function resolveCurrency(
   client: QueryClient,
   entry: OutboxEntry,
   snapshot: Record<string, unknown> | null,
   wishlist: unknown,
+  base: CurrencyCode | undefined,
 ): CurrencyCode {
-  return (
-    validCurrency(snapshot) ??
-    validCurrency(entry.payload) ??
-    (CHILD_RESOURCES.has(entry.resourceType) ? parentCurrency(client, entry, wishlist) : null) ??
-    LEGACY_CURRENCY
-  )
+  const owner = CHILD_RESOURCES.has(entry.resourceType)
+    ? parentCurrency(client, entry, wishlist)
+    : (base ?? null)
+  return validCurrency(snapshot) ?? validCurrency(entry.payload) ?? owner ?? LEGACY_CURRENCY
 }
 
 /**
  * The currency an entry's amounts are denominated in.
  *
  * Subscribed, not just read: a one-off cache read never re-renders when the
- * wishlist arrives, and the entry is garbage-collected while nobody observes
- * it. Shared with the edit dialog so both speak the same currency.
+ * wishlist or the settings arrive, and the entry is garbage-collected while
+ * nobody observes it. Shared with the edit dialog so both speak the same
+ * currency.
  */
 export function useEntryCurrency(entry: OutboxEntry): CurrencyCode {
   const queryClient = useQueryClient()
   const wishlist = useWishlist()
-  return resolveCurrency(queryClient, entry, entry.conflict?.serverSnapshot ?? null, wishlist.data)
+  // Same cache entry as the settings screen; only the denomination is read.
+  const settings = useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
+  })
+  return resolveCurrency(
+    queryClient,
+    entry,
+    entry.conflict?.serverSnapshot ?? null,
+    wishlist.data,
+    observedBaseCurrency(settings.data),
+  )
 }
 
 export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
