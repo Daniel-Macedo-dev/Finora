@@ -1,46 +1,347 @@
-.settings-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-  max-width: 720px;
+/* ============================================================
+   Settings, direction A "Caderno".
+   An editorial page: a section index, then sections told apart by a hairline
+   (no card each), each with a serif title, a short lead and its controls.
+   Values come from the tokens in index.css; the only literals are 1px
+   hairlines and layout measures in rem/ch.
+   ============================================================ */
+
+/* ---------- page layout ---------- */
+
+/* The layout answers to the width of the column it sits in, not the window:
+   the sidebar takes 260px from the window, so a 1000px window leaves the page
+   only about 680px, too little for an index beside the content. */
+.settings-page {
+  container: settings / inline-size;
 }
 
-.theme-options {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
 }
+
+/* The reading column: forms and prose stay under about 70 characters a line. */
+.settings-content {
+  min-width: 0;
+  max-width: 46rem;
+}
+
+/* ---------- section index ---------- */
+
+.settings-index-label {
+  display: none;
+  margin: 0 0 var(--space-xs) var(--space-md);
+  font-family: var(--font-serif);
+  font-size: var(--fs-label);
+  font-style: italic;
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+}
+
+/* Narrow: one scrolling row of jump links. The padding leaves room for the
+   focus ring, which an overflow container would otherwise clip. */
+.settings-index-list {
+  display: flex;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-xs);
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--space-xs);
+}
+
+.settings-index-list li {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.settings-index a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  line-height: var(--lh-label);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.settings-index a:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+/* The current section says so in shape (a second ring) as well as in colour. */
+.settings-index a[aria-current='location'] {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand);
+  color: var(--brand-ink);
+}
+
+/* Narrow window: the row runs to the screen edge, so a cut-off link says
+   there is more to the side. */
+@media (max-width: 900px) {
+  @container settings (max-width: 43.99rem) {
+    .settings-index {
+      margin-inline: calc(var(--space-md) * -1);
+    }
+
+    .settings-index-list {
+      padding-inline: var(--space-md);
+      scroll-padding-inline: var(--space-md);
+    }
+  }
+}
+
+/* Wide column: the index stands to the left and follows the reader. */
+@container settings (min-width: 44rem) {
+  .settings-layout {
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+    gap: var(--space-xxl);
+    align-items: start;
+  }
+
+  .settings-index {
+    position: sticky;
+    top: var(--space-xl);
+  }
+
+  .settings-index-label {
+    display: block;
+  }
+
+  .settings-index-list {
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: 0;
+    overflow: visible;
+  }
+
+  .settings-index a {
+    display: flex;
+    width: 100%;
+    padding-block: var(--space-sm);
+    border-color: transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    white-space: normal;
+  }
+
+  .settings-index a:hover {
+    background: var(--bg-subtle);
+  }
+
+  .settings-index a[aria-current='location'] {
+    background: var(--brand-soft);
+    box-shadow: none;
+    font-weight: 600;
+  }
+}
+
+/* ---------- sections ---------- */
+
+.settings-section {
+  display: grid;
+  gap: var(--space-lg);
+  padding-block: var(--space-xl);
+  border-top: 1px solid var(--border);
+  /* Room under the mobile top bar when a jump link lands here. */
+  scroll-margin-top: var(--space-xl);
+}
+
+@media (max-width: 900px) {
+  .settings-section {
+    scroll-margin-top: var(--space-section);
+  }
+}
+
+.settings-content > .settings-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.settings-section-head {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.settings-section-title {
+  font-size: var(--fs-title);
+}
+
+.settings-lead {
+  max-width: 60ch;
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+}
+
+.settings-section-body {
+  display: grid;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+/* The danger zone is set apart by a rule in the error colour and by its own
+   words, so it does not depend on colour alone. */
+.settings-section-danger {
+  border-top-color: var(--negative);
+}
+
+.settings-danger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-md) var(--space-lg);
+  padding: var(--space-md);
+  border: 1px solid var(--negative);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.settings-danger-text {
+  max-width: 48ch;
+  color: var(--ink-secondary);
+}
+
+.settings-danger-wait {
+  grid-column: 1 / -1;
+}
+
+@container settings (max-width: 35.99rem) {
+  .settings-danger {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-danger .btn {
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+/* ---------- shared text ---------- */
 
 .settings-note {
-  font-size: var(--text-sm);
-  color: var(--ink-secondary);
   max-width: 64ch;
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
 }
 
-.settings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--space-4);
+/* A quiet block for what must be read before acting. */
+.settings-callout {
+  max-width: 64ch;
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+}
+
+.settings-callout strong {
+  color: var(--ink-primary);
 }
 
 .settings-feedback {
-  margin-top: var(--space-3);
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
 }
 
 .settings-saved {
   color: var(--positive);
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
+}
+
+/* ---------- appearance: segmented control ---------- */
+
+/* Concentric corners: the track's radius is the option's plus the track's padding. */
+.segmented {
+  display: flex;
+  width: min(100%, 26rem);
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.segmented-option {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.segmented-option:hover {
+  background: var(--bg-inset);
+  color: var(--ink-primary);
+}
+
+.segmented-option[aria-pressed='true'] {
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .segmented-option {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease),
+      transform var(--dur-press) var(--ease);
+  }
+
+  .segmented-option:active {
+    transform: scale(var(--press-scale));
+  }
+}
+
+/* ---------- assumptions form ---------- */
+
+.settings-form {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: var(--space-lg);
 }
 
 .settings-actions {
-  margin-top: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
 }
+
+/* ---------- base currency ---------- */
 
 .base-currency {
   display: grid;
-  gap: var(--space-3);
-  max-width: 480px;
+  gap: var(--space-md);
+  max-width: 30rem;
 }
 
 /* aria-disabled keeps the control in the tab order so its reason can be read;
@@ -54,13 +355,12 @@
 .base-currency-reason {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
+  gap: var(--space-sm);
+  font-size: var(--fs-label);
   color: var(--ink-secondary);
   background: var(--bg-subtle);
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: var(--space-3);
+  padding: var(--space-md);
   overflow-wrap: anywhere;
 }
 
@@ -77,39 +377,46 @@
 
 .base-currency-confirm {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-md);
   background: var(--warning-soft);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  padding: var(--space-4);
-  font-size: var(--text-sm);
+  padding: var(--space-md);
+  font-size: var(--fs-label);
   color: var(--ink-primary);
 }
 
 .base-currency-confirm-title {
-  font-size: var(--text-base);
+  font-size: var(--fs-body-md);
   font-weight: 600;
 }
 
 .base-currency-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-sm);
 }
+
+/* ---------- categories ---------- */
 
 /* minmax(0, 1fr): an unbroken long name must wrap inside the column, not widen it. */
 .category-manager {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
+  gap: var(--space-xl);
   min-width: 0;
+}
+
+.category-add {
+  display: grid;
+  gap: var(--space-sm);
 }
 
 .category-form {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-3);
+  gap: var(--space-md);
 }
 
 .category-form-name {
@@ -122,37 +429,61 @@
   min-width: 0;
 }
 
+/* A message sits next to what it is about: under the add form, inside the row
+   that was acted on, or under the heading of a list whose row is gone. */
 .category-feedback {
-  font-size: var(--text-sm);
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   overflow-wrap: anywhere;
 }
 
 .category-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
+  gap: var(--space-sm);
   min-width: 0;
 }
 
+.category-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
 .category-group-title {
-  font-size: var(--text-base);
+  font-size: var(--fs-body-md);
   color: var(--ink-primary);
+}
+
+.category-count {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
 }
 
 .category-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-strong);
 }
 
 .category-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) 0;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  padding: var(--space-xs) 0;
   border-bottom: 1px solid var(--border);
+}
+
+.category-row > .category-feedback {
+  flex: 1 1 100%;
+  padding-bottom: var(--space-sm);
 }
 
 .category-name {
@@ -163,17 +494,24 @@
 
 .category-actions {
   display: inline-flex;
-  gap: var(--space-1);
+  gap: var(--space-xs);
   margin-left: auto;
 }
 
 .category-action {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
 }
 
 .category-action-danger {
   color: var(--negative);
+}
+
+.category-empty {
+  padding: var(--space-md) 0;
+  border-block: 1px solid var(--border);
+  color: var(--ink-secondary);
+  max-width: 60ch;
 }
 
 .category-rename {
@@ -181,8 +519,8 @@
   flex: 1 1 100%;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) 0;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
 }
 
 .category-rename-input {
@@ -193,36 +531,36 @@
 .category-confirm {
   display: grid;
   flex: 1 1 100%;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
   background: var(--warning-soft);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  padding: var(--space-3);
-  font-size: var(--text-sm);
+  padding: var(--space-md);
+  font-size: var(--fs-label);
   color: var(--ink-primary);
   overflow-wrap: anywhere;
 }
 
 .category-confirm-title {
-  font-size: var(--text-base);
+  font-size: var(--fs-body-md);
   font-weight: 600;
 }
 
 .category-confirm-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-sm);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 639.98px) {
   .category-form .input,
   .category-form .select,
   .category-form .btn,
   .category-rename .input,
   .category-rename .btn,
   .category-confirm .btn {
-    min-height: 44px;
+    min-height: var(--target-min);
   }
 
   .category-form-type,
@@ -241,9 +579,189 @@
   }
 }
 
-.offline-status-list { display: grid; gap: var(--space-2); margin: 0; }
-.offline-status-list div { display: flex; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); }
-.offline-status-list dt { color: var(--ink-secondary); }
-.offline-status-list dd { margin: 0; font-weight: 600; text-align: right; }
-.offline-settings-form { display: grid; gap: var(--space-2); }
-.offline-settings-form label { font-size: var(--text-sm); font-weight: 600; }
+/* ---------- notifications (the component keeps its own markup) ---------- */
+
+.settings-notifications > form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-md);
+}
+
+.settings-notifications .notification-preference-grid {
+  width: 100%;
+  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: var(--space-xs) var(--space-lg);
+}
+
+/* The checkbox is 44px tall, so the row that carries its label is too. */
+.settings-notifications .notification-check {
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  cursor: pointer;
+}
+
+.settings-notifications .notification-preference-grid > label:not(.notification-check) {
+  display: grid;
+  gap: var(--space-xs);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: 500;
+}
+
+.settings-notifications .browser-permission {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  width: 100%;
+  margin: 0;
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+}
+
+/* ---------- app and offline access ---------- */
+
+.offline-settings {
+  display: grid;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+.offline-status-list {
+  margin: 0;
+  border-top: 1px solid var(--border-strong);
+}
+
+.offline-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  min-height: var(--row-height);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.offline-status-row dt {
+  color: var(--ink-secondary);
+}
+
+.offline-status-row dd {
+  min-width: 0;
+  margin: 0 0 0 auto;
+  color: var(--ink-primary);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* A state is a chip; a sentence is text and may need a line of its own. */
+.offline-status-row .badge {
+  padding: var(--space-xs) var(--space-md);
+  font-size: var(--fs-label);
+}
+
+@container settings (max-width: 35.99rem) {
+  .offline-status-row-text {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+  }
+
+  .offline-status-row-text dd {
+    margin: 0;
+    text-align: left;
+  }
+}
+
+/* The long explanations wait behind one line; the warning about the password
+   stays in view next to the field it is about. */
+.settings-disclosure {
+  border-block: 1px solid var(--border);
+}
+
+.settings-disclosure summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: var(--row-height);
+  color: var(--ink-primary);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.settings-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-disclosure-icon {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.settings-disclosure[open] .settings-disclosure-icon {
+  transform: rotate(180deg);
+}
+
+.settings-disclosure-body {
+  display: grid;
+  gap: var(--space-md);
+  padding-bottom: var(--space-md);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-disclosure-icon {
+    transition: transform var(--dur-hover) var(--ease);
+  }
+}
+
+.offline-form {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.offline-form-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: var(--space-lg);
+}
+
+.offline-refresh {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-md);
+}
+
+@container settings (max-width: 35.99rem) {
+  .offline-refresh {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.offline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* A long action label may take two lines instead of pushing the page sideways. */
+.offline-actions .btn,
+.offline-refresh .btn {
+  white-space: normal;
+  text-align: center;
+}
+
+/* The checkbox is a 44px target; the row that holds its label matches it. */
+.offline-autosync {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  cursor: pointer;
+}
