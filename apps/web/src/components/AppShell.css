@@ -1,37 +1,54 @@
+/* App shell, direction "Caderno" (docs/design/DESIGN.md, "Layout").
+   Mobile first. Below 900px: a top bar (wordmark, sync, bell), a bottom tab bar
+   and a "Mais" sheet. From 900px: a 260px sidebar in five labelled groups, and
+   the sync indicator and the bell float to the end of the content column, in a
+   header that sits before <main> so the page header row makes room for them.
+   Every colour, radius, shadow and font size is a token from index.css. */
+
 .app-shell {
+  --topbar-height: 3.5rem;
+  --tabbar-height: 3.5rem;
+  /* 24px: the sheet's top corners (DESIGN.md "Shapes"), one step above --radius-lg. */
+  --sheet-radius: calc(var(--radius-lg) + var(--space-xs));
   min-height: 100vh;
+  min-height: 100dvh;
 }
+
+/* ---------- connection and update banners ---------- */
 
 .connection-banner,
 .update-banner {
-  position: relative;
-  z-index: 45;
-  margin-left: var(--sidebar-width);
-  padding: var(--space-2) var(--space-4);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) var(--page-gutter);
   background: var(--warning-soft);
   color: var(--ink-primary);
   border-bottom: 1px solid var(--border);
-  font-size: var(--text-sm);
-  /* The sync indicator and notification bell are fixed to the top right of the
-     viewport and stay there when a banner pushes the rest of the shell down, so
-     they land inside this strip instead of in the bar they were positioned for.
-     Reserving their width keeps them off the banner's own "Tentar novamente". */
-  padding-right: 9.5rem;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
-.update-banner { background: var(--info-soft); }
+.connection-banner > span,
+.update-banner > span {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.update-banner {
+  background: var(--info-soft);
+}
+
+/* ---------- skip link ---------- */
 
 .skip-link {
   position: absolute;
   left: -9999px;
   top: 0;
   background: var(--brand);
-  color: var(--ink-inverse);
-  padding: var(--space-2) var(--space-4);
+  color: var(--brand-on);
+  padding: var(--space-sm) var(--space-md);
   border-radius: 0 0 var(--radius-md) 0;
   z-index: 100;
 }
@@ -40,59 +57,49 @@
   left: 0;
 }
 
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+/* ---------- wordmark: the login brand panel's serif "Finora" ---------- */
+
+.brand-wordmark {
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: 1;
+  letter-spacing: var(--ls-headline);
+  color: var(--brand-ink);
 }
 
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--brand);
-  color: #fff;
-  font-weight: 750;
-  font-size: var(--text-md);
+/* ---------- navigation groups and links (sidebar and sheet) ---------- */
+
+.nav-group-label {
+  margin: var(--space-md) var(--space-md) var(--space-xs);
+  font-family: var(--font-serif);
+  font-style: italic;
+  /* The self-hosted serif ships only the roman; the root turns synthesis off, so
+     the italic of the group labels is asked for here. */
+  font-synthesis: style;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-muted);
 }
 
-.brand-name {
-  font-weight: 700;
-  font-size: var(--text-md);
-  letter-spacing: -0.01em;
-}
-
-.sidebar {
-  position: fixed;
-  inset: 0 auto 0 0;
-  width: var(--sidebar-width);
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border);
-  padding: var(--space-4) var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  z-index: 40;
-}
-
-.sidebar-brand {
-  padding: var(--space-2) var(--space-3) var(--space-5);
+.nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 .nav-link {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: 0.5625rem var(--space-3);
-  border-radius: var(--radius-md);
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-sm);
   color: var(--ink-secondary);
   text-decoration: none;
-  font-size: var(--text-sm);
-  font-weight: 550;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  overflow-wrap: anywhere;
 }
 
 .nav-link:hover {
@@ -100,21 +107,29 @@
   color: var(--ink-primary);
 }
 
-.nav-link.active {
+/* Not colour alone: a filled row, weight 600 and a 3px marker on its leading edge. */
+.nav-link[aria-current='page'] {
   background: var(--brand-soft);
   color: var(--brand-ink);
+  font-weight: 600;
 }
 
-.sidebar-footer {
-  margin-top: auto;
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-3);
+.nav-link[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--space-sm);
+  inset-inline-start: var(--space-xs);
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--brand-ink);
 }
+
+/* ---------- identity block ---------- */
 
 .user-panel {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-xs);
 }
 
 .user-identity {
@@ -122,28 +137,34 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  text-decoration: none;
+  gap: var(--space-sm);
+  min-height: var(--row-height);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
   color: var(--ink-primary);
-  border-radius: var(--radius-md);
-  padding: var(--space-2);
+  text-decoration: none;
 }
 
-.user-identity:hover,
-.user-identity.active {
+.user-identity:hover {
   background: var(--bg-subtle);
+}
+
+.user-identity[aria-current='page'] {
+  background: var(--brand-soft);
 }
 
 .user-avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
   border-radius: var(--radius-full);
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  flex-shrink: 0;
+  background: var(--brand);
+  color: var(--brand-on);
+  font-weight: 600;
+  line-height: 1;
 }
 
 .user-meta {
@@ -153,84 +174,354 @@
 }
 
 .user-name {
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
   font-weight: 600;
+  line-height: var(--lh-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .user-email {
-  font-size: var(--text-xs);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
   color: var(--ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* ---------- shell tools: sync indicator and bell, always in the flow ---------- */
+
+.shell-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* ---------- main column ---------- */
+
 .app-main {
-  margin-left: var(--sidebar-width);
-  padding: var(--space-5) var(--space-6) var(--space-7);
-  max-width: calc(var(--page-max-width) + var(--space-6) * 2);
+  min-width: 0;
+  padding: var(--space-lg) var(--page-gutter)
+    calc(var(--tabbar-height) + var(--space-xl) + env(safe-area-inset-bottom));
 }
 
-.mobile-topbar {
+.app-main .offline-context {
+  margin-bottom: var(--space-lg);
+  padding: var(--space-md);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  align-items: center;
+}
+
+/* ---------- below 900px: top bar, tab bar, sheet ---------- */
+
+.sidebar {
   display: none;
 }
 
-.mobile-backdrop {
-  display: none;
+.shell-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: var(--topbar-height);
+  padding: var(--space-xs) var(--page-gutter);
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--border);
 }
 
-@media (max-width: 900px) {
-  .connection-banner,
-  .update-banner {
-    margin-left: 0;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    /* Further from the edge here: below this breakpoint the overlay sits beside
-       the mobile menu button rather than at the very corner. */
-    padding-right: 11.5rem;
-  }
-  .mobile-topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    position: sticky;
-    top: 0;
-    background: var(--bg-surface);
-    border-bottom: 1px solid var(--border);
-    padding: var(--space-2) var(--space-4);
-    z-index: 30;
+.tabbar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: var(--space-xs) var(--space-xs) calc(var(--space-xs) + env(safe-area-inset-bottom));
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+}
+
+.tabbar-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-height: var(--tabbar-height);
+  min-width: var(--target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: var(--fs-caption);
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tabbar-item > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.tabbar-item:hover {
+  background: var(--bg-subtle);
+}
+
+/* Current tab: fill, weight 600 and a bar on its top edge, not colour alone. */
+.tabbar-item[aria-current='page'],
+.tabbar-item[data-current='true'] {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.tabbar-item[aria-current='page']::before,
+.tabbar-item[data-current='true']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1.5rem;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 0 0 var(--radius-full) var(--radius-full);
+  background: var(--brand-ink);
+}
+
+.nav-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.nav-sheet-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--backdrop);
+}
+
+.nav-sheet {
+  position: absolute;
+  inset: auto 0 0 0;
+  max-height: calc(100dvh - var(--space-xl));
+  overflow-y: auto;
+  /* The sheet scrolls on its own; the page behind it does not follow. */
+  overscroll-behavior: contain;
+  padding: var(--space-md) var(--space-md) calc(var(--space-lg) + env(safe-area-inset-bottom));
+  border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+  box-shadow: var(--shadow-raised);
+  /* Scroll cue, as in Dialog.css: a soft edge on the side that has more to
+     scroll to; the "local" layers cover it once the end is reached. */
+  background:
+    linear-gradient(var(--bg-surface) 30%, transparent) top / 100% var(--space-lg) local no-repeat,
+    linear-gradient(transparent, var(--bg-surface) 70%) bottom / 100% var(--space-lg) local no-repeat,
+    linear-gradient(var(--scroll-cue), transparent) top / 100% var(--space-md) scroll no-repeat,
+    linear-gradient(transparent, var(--scroll-cue)) bottom / 100% var(--space-md) scroll no-repeat,
+    var(--bg-surface);
+}
+
+.nav-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: var(--target-min);
+}
+
+.nav-sheet-close {
+  display: grid;
+  place-items: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.nav-sheet-close:hover {
+  background: var(--bg-subtle);
+}
+
+.nav-sheet .nav-link {
+  min-height: var(--row-height);
+}
+
+.nav-sheet .nav-group-label {
+  margin-top: var(--space-sm);
+}
+
+.nav-sheet-user {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- 900px and up: sidebar, tools in the page row ---------- */
+
+@media (min-width: 900px) {
+  .app-shell {
+    padding-left: var(--sidebar-width);
   }
 
   .sidebar {
-    transform: translateX(-100%);
-    /* visibility keeps closed-drawer links out of the tab order */
-    visibility: hidden;
-    transition:
-      transform var(--transition-base),
-      visibility var(--transition-base);
-    box-shadow: none;
-    top: 0;
-  }
-
-  .sidebar-open {
-    transform: translateX(0);
-    visibility: visible;
-    box-shadow: var(--shadow-raised);
-  }
-
-  .mobile-backdrop {
-    display: block;
     position: fixed;
-    inset: 0;
-    background: var(--backdrop);
-    z-index: 35;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    width: var(--sidebar-width);
+    padding: var(--space-lg) var(--space-md) 0;
+    background: var(--bg-page);
+    border-right: 1px solid var(--border);
+  }
+
+  .sidebar-brand {
+    flex: none;
+    padding: var(--space-xs) var(--space-md) var(--space-sm);
+  }
+
+  /* The list scrolls when the window is short; the identity block stays put.
+     The inline padding keeps the focus ring of a full-width link inside the
+     scroller's clip. */
+  .sidebar-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--space-xs) var(--space-md);
+    /* Scroll cue, as in Dialog.css, for windows too short for all twelve links. */
+    background:
+      linear-gradient(var(--bg-page) 30%, transparent) top / 100% var(--space-lg) local no-repeat,
+      linear-gradient(transparent, var(--bg-page) 70%) bottom / 100% var(--space-lg) local no-repeat,
+      linear-gradient(var(--scroll-cue), transparent) top / 100% var(--space-md) scroll no-repeat,
+      linear-gradient(transparent, var(--scroll-cue)) bottom / 100% var(--space-md) scroll no-repeat,
+      var(--bg-page);
+  }
+
+  .sidebar-footer {
+    flex: none;
+    padding: var(--space-md) 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .tabbar,
+  .nav-sheet-layer,
+  .shell-header-brand {
+    display: none;
   }
 
   .app-main {
-    margin-left: 0;
-    padding: var(--space-4) var(--space-4) var(--space-7);
+    max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
+    margin-inline: auto;
+    padding-block: var(--space-xl) var(--space-section);
+  }
+
+  /* The header is a float that precedes <main> in the DOM (sidebar, header,
+     main). The page header is a flex container, so it takes the room beside the
+     float and nothing overlaps; what comes after it runs full width. The float's
+     top and right margins reproduce <main>'s own: its top padding is --space-xl,
+     and its content edge is the page gutter, plus half of whatever the column
+     has beyond the page's maximum width (main is centred there). */
+  .shell-header {
+    position: static;
+    float: right;
+    min-height: 0;
+    padding: 0;
+    background: none;
+    border-bottom: 0;
+    margin: var(--space-xl)
+      calc(max(0px, (100% - var(--page-max-width) - 2 * var(--page-gutter)) / 2) + var(--page-gutter))
+      var(--space-md) var(--space-md);
+  }
+}
+
+/* ---------- motion: only when the person has not asked for less ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .nav-link,
+  .user-identity,
+  .tabbar-item {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease),
+      transform var(--dur-press) var(--ease);
+  }
+
+  .nav-link:active {
+    transform: scale(0.99);
+  }
+
+  .tabbar-item:active {
+    transform: scale(var(--press-scale));
+  }
+
+  .nav-sheet-overlay {
+    animation: nav-overlay-in var(--dur-sheet) var(--ease) both;
+  }
+
+  .nav-sheet {
+    animation: nav-sheet-up var(--dur-sheet) var(--ease) both;
+  }
+
+  .nav-sheet-layer[data-state='closing'] .nav-sheet-overlay {
+    animation-name: nav-overlay-out;
+  }
+
+  .nav-sheet-layer[data-state='closing'] .nav-sheet {
+    animation-name: nav-sheet-down;
+  }
+
+  @keyframes nav-overlay-in {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes nav-overlay-out {
+    from {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes nav-sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+
+    to {
+      transform: none;
+    }
+  }
+
+  @keyframes nav-sheet-down {
+    from {
+      transform: none;
+    }
+
+    to {
+      transform: translateY(100%);
+    }
   }
 }

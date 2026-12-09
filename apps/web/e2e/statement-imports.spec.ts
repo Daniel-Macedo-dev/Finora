@@ -381,8 +381,8 @@ test('the primary CSV flow completes at 390px', async ({ browser }) => {
 
   // Navigation through the mobile drawer.
   await page.goto('/dashboard')
-  await page.getByRole('button', { name: 'Abrir menu' }).click()
-  await page.getByRole('link', { name: 'Importar extrato' }).click()
+  await page.getByRole('button', { name: 'Mais' }).click()
+  await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Importar extrato' }).click()
   await page.getByRole('button', { name: 'Importar extrato' }).first().click()
   await selectAccount(page, 'Conta Corrente')
   await page.getByLabel('Arquivo do extrato').setInputFiles({

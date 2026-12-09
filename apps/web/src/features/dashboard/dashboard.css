@@ -143,6 +143,33 @@
   overflow-wrap: anywhere;
 }
 
+/* A total that could not be converted: the explanation, then the way out. They
+   stack with a gap, and the link takes the label type instead of inheriting the
+   figure's serif (it sits inside .dash-stat-value and .dash-hero-main). */
+.currency-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.currency-missing-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  font-family: var(--font-sans);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  line-height: var(--lh-caption);
+  font-variant-numeric: normal;
+}
+
+@media (pointer: coarse) {
+  .currency-missing-link {
+    min-height: 2.75rem;
+  }
+}
+
 /* ---------- sections ---------- */
 
 /* Two independent stacks. Each column is its own flow, so sections stack one

@@ -1,35 +1,265 @@
-.notification-bell-wrap { position: relative; }
-.notification-bell { position: relative; }
-.notification-badge { position: absolute; top: -3px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--negative); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
-.notification-panel { position: absolute; z-index: 80; top: calc(100% + 8px); left: 0; width: min(430px, calc(100vw - 24px)); max-height: min(650px, calc(100vh - 90px)); overflow: auto; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-surface); box-shadow: var(--shadow-raised); }
-.notification-panel-header, .notification-toolbar, .notification-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.notification-panel-header h2 { margin: 0; font-size: 1.1rem; }
-.notification-history-link { display: block; padding-top: 14px; text-align: center; font-weight: 600; }
-.notification-list { display: grid; gap: 12px; }
-.notification-item { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border); border-left: 4px solid var(--ink-muted); border-radius: 12px; background: var(--bg-surface); }
-.notification-item.is-unread { background: color-mix(in srgb, var(--brand) 6%, var(--bg-surface)); }
-.notification-item.severity-warning { border-left-color: var(--warning); }
-.notification-item.severity-critical { border-left-color: var(--negative); }
-.notification-copy h3 { margin: 4px 0; font-size: 1rem; overflow-wrap: anywhere; }
-.notification-copy p { margin: 0; color: var(--ink-secondary); }
-.notification-severity { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-.notification-actions, .notification-filters { display: flex; flex-wrap: wrap; gap: 8px; }
-.notification-actions .btn { min-height: 34px; padding: 6px 9px; font-size: .8rem; }
-.notification-panel .notification-item { margin-top: 10px; }
-.notification-panel .notification-actions { display: grid; grid-template-columns: 1fr 1fr; }
-.notification-empty { text-align: center; padding: 28px; }
-.notification-toolbar { align-items: flex-start; margin-bottom: 16px; }
-.notification-pagination { margin-top: 18px; justify-content: center; }
-.notification-preference-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 16px 0; }
-.notification-check { display: flex; align-items: center; gap: 8px; }
-.browser-permission { padding: 12px; margin-bottom: 16px; border-radius: 10px; background: var(--bg-subtle); }
-.mobile-topbar-actions { display: flex; align-items: center; gap: 4px; }
-/* Laid out as a row on purpose. The bell's wrapper is a block, so with the sync
-   indicator beside it this container wrapped and dropped the bell onto a second
-   line, on top of the page heading. It only happened while offline work was
-   pending -- the one condition under which the indicator renders at all, and
-   the whole of the offline sync experience. */
-.shell-notification-bell { position: fixed; z-index: 70; top: 18px; right: 24px; display: flex; align-items: center; gap: 8px; }
-.shell-notification-bell .notification-panel { right: 0; left: auto; }
-@media (max-width: 768px) { .shell-notification-bell { top: 9px; right: 58px; } .shell-notification-bell .notification-panel { position: fixed; top: 62px; right: 12px; left: auto; } .notification-toolbar { flex-direction: column; } .notification-preference-grid { grid-template-columns: 1fr; } }
-@media (max-width: 420px) { .notification-panel { right: 8px; left: 8px; width: auto; } .notification-panel .notification-actions { grid-template-columns: 1fr; } .notification-actions .btn { width: 100%; } }
+/* Notifications: the bell, its panel, the history page and the preferences.
+   Direction "Caderno": rows are ruled lines (filetes), not stacked cards, and
+   severity and unread state are always said in words. Tokens only. */
+
+/* ---------- bell ---------- */
+
+.notification-bell-wrap {
+  position: relative;
+}
+
+/* 44px circle, as in the specimen; .btn.btn-icon would make it 48px. */
+.btn.notification-bell {
+  position: relative;
+  width: var(--target-min);
+  min-width: var(--target-min);
+  height: var(--target-min);
+  min-height: var(--target-min);
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.btn.notification-bell:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.notification-badge {
+  position: absolute;
+  top: calc(var(--space-xs) * -1);
+  right: calc(var(--space-xs) * -1);
+  display: grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-full);
+  background: var(--negative);
+  color: var(--ink-inverse);
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* ---------- panel (popover under the bell) ---------- */
+
+.notification-panel {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + var(--space-sm));
+  right: 0;
+  width: min(27rem, calc(100vw - var(--space-xl)));
+  max-height: min(40rem, calc(100dvh - 7rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.notification-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.notification-panel-header h2 {
+  font-size: var(--fs-title);
+}
+
+.notification-panel .notification-list {
+  margin-top: var(--space-sm);
+}
+
+.notification-history-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target-min);
+  margin-top: var(--space-sm);
+  font-weight: 600;
+}
+
+/* Below the sidebar breakpoint the bell sits in the top bar; the panel opens
+   under it across the screen, above the tab bar. */
+@media (max-width: 899.98px) {
+  .notification-panel {
+    position: fixed;
+    top: calc(var(--topbar-height) + var(--space-xs));
+    right: var(--space-sm);
+    left: var(--space-sm);
+    width: auto;
+    max-height: calc(100dvh - var(--topbar-height) - var(--tabbar-height) - var(--space-lg));
+  }
+}
+
+/* ---------- list and rows ---------- */
+
+.notification-list {
+  border-top: 1px solid var(--border);
+}
+
+.notification-item {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.notification-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.notification-copy h3 {
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.notification-item.is-unread .notification-copy h3 {
+  font-weight: 700;
+}
+
+.notification-copy p {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+/* Severity and unread are words first; the badge colour only repeats them. */
+.notification-flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.notification-flag {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  line-height: var(--lh-caption);
+  color: var(--ink-secondary);
+}
+
+.notification-flag::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: var(--space-xs);
+  border-radius: var(--radius-full);
+  background: var(--brand-ink);
+}
+
+.notification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.notification-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* ---------- history page ---------- */
+
+.notification-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+}
+
+@media (min-width: 900px) {
+  .notification-toolbar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.notification-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
+  margin-top: var(--space-lg);
+}
+
+.notification-empty-panel {
+  padding: var(--space-lg) 0 var(--space-sm);
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+/* ---------- preferences (Configurações) ---------- */
+
+.notification-preference-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0 var(--space-xl);
+  margin: var(--space-md) 0;
+  border-top: 1px solid var(--border);
+}
+
+/* The painted box is 24px and the target 44px: both come from index.css. */
+.notification-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--row-height);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.notification-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) 0 var(--space-md);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.browser-permission {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* ---------- shell ---------- */
+
+.shell-tools .notification-panel {
+  right: 0;
+  left: auto;
+}
+
+@media (max-width: 899.98px) {
+  .shell-tools .notification-panel {
+    right: var(--space-sm);
+    left: var(--space-sm);
+  }
+}

@@ -19,8 +19,8 @@ test.describe('Cenário — Cartões no celular (390px)', () => {
     ).json()
 
     // Reach the cards area through the mobile navigation drawer.
-    await page.getByRole('button', { name: 'Abrir menu' }).click()
-    await page.getByRole('link', { name: 'Cartões' }).click()
+    await page.getByRole('button', { name: 'Mais' }).click()
+    await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Cartões' }).click()
     await expect(page.getByRole('heading', { name: 'Cartões' })).toBeVisible()
 
     await page.getByRole('button', { name: 'Adicionar cartão' }).first().click()

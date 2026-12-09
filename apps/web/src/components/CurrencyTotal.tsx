@@ -1,4 +1,5 @@
 import { formatMoney, type CurrencyTotals } from '../lib/money'
+import { ConvertedRateNote, MissingRateNotice } from './CurrencyStat'
 
 interface CurrencyTotalProps {
   label: string
@@ -9,28 +10,44 @@ interface CurrencyTotalProps {
 /**
  * Renders a total that may span currencies.
  *
- * <p>Finora has no exchange rates yet, so three different situations have to be
- * told apart, and collapsing any two of them would put a number in front of the
- * user that they would act on:
+ * <p>Four different situations have to be told apart, and collapsing any two of
+ * them would put a number in front of the user that they would act on:
  *
  * <ul>
  *   <li>base-complete — one honest figure in the user's own currency;
- *   <li>homogeneous but foreign — one honest figure, explicitly labelled as
- *       being in that other currency and not a base-currency conclusion;
- *   <li>mixed — each currency on its own, consolidation reported as
- *       unavailable.
+ *   <li>converted — the figure in the base currency and the quotation used;
+ *   <li>homogeneous but foreign, not convertible — one honest figure, explicitly
+ *       labelled as being in that other currency and not a base-currency
+ *       conclusion;
+ *   <li>mixed, not convertible — each currency on its own, the missing
+ *       quotation named and linked.
  * </ul>
+ *
+ * <p>A payload with no `converted` (cached before exchange rates) keeps the
+ * native presentation and its "no quotations exist" explanation.
  */
 export default function CurrencyTotal({ label, totals, className = '' }: CurrencyTotalProps) {
   if (!totals) {
     return null
   }
+  const converted = totals.converted ?? null
 
   if (totals.baseComplete) {
     return (
       <p className={`stat-footnote ${className}`.trim()}>
         {label}: {formatMoney(totals.baseTotal, totals.baseCurrency)}
       </p>
+    )
+  }
+
+  if (converted?.status === 'COMPLETE' && converted.amount !== null) {
+    return (
+      <div className={`stat-footnote currency-total-grouped ${className}`.trim()}>
+        <p>
+          {label}: {formatMoney(converted.amount, converted.currency)}
+        </p>
+        <ConvertedRateNote converted={converted} />
+      </div>
     )
   }
 
@@ -44,10 +61,19 @@ export default function CurrencyTotal({ label, totals, className = '' }: Currenc
           {label}: <span className="currency-total-code">{native}</span>{' '}
           {formatMoney(totals.nativeTotal, native)}
         </p>
-        <p role="note" className="currency-total-unavailable">
-          Valor em {native}, não em {totals.baseCurrency}. Converter exige cotações, que ainda não
-          existem no Finora.
-        </p>
+        {converted ? (
+          <>
+            <p className="currency-total-unavailable">
+              Valor em {native}, não em {totals.baseCurrency}.
+            </p>
+            <MissingRateNotice converted={converted} />
+          </>
+        ) : (
+          <p role="note" className="currency-total-unavailable">
+            Valor em {native}, não em {totals.baseCurrency}. Converter exige cotações, que ainda não
+            existem no Finora.
+          </p>
+        )}
       </div>
     )
   }
@@ -63,10 +89,14 @@ export default function CurrencyTotal({ label, totals, className = '' }: Currenc
           </li>
         ))}
       </ul>
-      <p role="note" className="currency-total-unavailable">
-        Total consolidado indisponível. Converter {totals.unconvertedCurrencies.join(', ')} para{' '}
-        {totals.baseCurrency} exige cotações, que ainda não existem no Finora.
-      </p>
+      {converted ? (
+        <MissingRateNotice converted={converted} />
+      ) : (
+        <p role="note" className="currency-total-unavailable">
+          Total consolidado indisponível. Converter {totals.unconvertedCurrencies.join(', ')} para{' '}
+          {totals.baseCurrency} exige cotações, que ainda não existem no Finora.
+        </p>
+      )}
     </div>
   )
 }

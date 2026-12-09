@@ -1,19 +1,36 @@
+/* Accounts, direction A "Caderno".
+   A ledger, not a wall of cards: the total is the one large number, each
+   account is a ruled line (name, balance, actions), and archived accounts sit
+   in a section of their own. Every value comes from the tokens in index.css.
+   Breakpoints: 640, 900, 1280. */
+
+/* The shared page title is a body-size heading; this page sets it in the
+   headline tier of DESIGN.md. */
+.accounts-page .page-title {
+  font-size: var(--fs-headline);
+  line-height: var(--lh-headline);
+}
+
+.accounts-page .page-description {
+  font-size: var(--fs-body-md);
+  color: var(--ink-secondary);
+}
+
 .accounts-content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-xxl);
 }
 
 .accounts-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-md);
 }
 
+/* The section title is the global serif h2; it also receives programmatic
+   focus after a delete, so the ring stays tight to the text. */
 .accounts-section-title {
-  font-size: var(--text-md);
-  font-weight: 650;
-  /* Receives programmatic focus after a delete; keep the ring tight to the text. */
   align-self: flex-start;
   border-radius: var(--radius-sm);
 }
@@ -23,121 +40,226 @@
   outline-offset: 2px;
 }
 
-/* Result messages: kept in the layout only while they say something. */
-.accounts-notice {
-  font-size: var(--text-sm);
+.accounts-section-note,
+.accounts-empty-note {
+  max-width: 70ch;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-secondary);
-  margin-bottom: var(--space-3);
 }
 
-.accounts-notice:empty {
-  display: none;
+/* Result message: a live region that is always in the page, so a screen reader
+   hears it when it fills. It takes no room while it is empty. */
+.accounts-notice {
+  font-size: var(--fs-body-md);
+  color: var(--positive);
 }
+
+.accounts-notice:not(:empty) {
+  margin-bottom: var(--space-lg);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--positive-soft);
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- totals ---------- */
 
 .accounts-total {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-xs);
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--border-strong);
 }
 
 .accounts-total-label {
-  font-size: var(--text-sm);
+  font-size: var(--fs-body-md);
   color: var(--ink-secondary);
 }
 
 .accounts-total .money {
-  font-size: var(--text-lg);
-  font-weight: 700;
+  font-family: var(--font-serif);
+  font-weight: var(--fw-serif);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
-/* Wide screens: one figure per currency side by side instead of a tall,
-   mostly empty card. Phones keep them stacked. */
+/* The page's one display-size number: the active balance, when it is a single
+   figure. */
+.accounts-total.accounts-total-display .money {
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  letter-spacing: var(--ls-display);
+}
+
+/* Everything else is figure size: archived totals, and an active total that
+   has to be listed one currency at a time. */
+.accounts-total.accounts-total-figure .money {
+  font-size: var(--fs-figure);
+  line-height: var(--lh-figure);
+}
+
+.accounts-total .currency-stat-list li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+}
+
 @media (min-width: 640px) {
   .accounts-total .currency-stat-list {
     flex-direction: row;
     flex-wrap: wrap;
-    column-gap: var(--space-6);
-    row-gap: var(--space-1);
+    column-gap: var(--space-xl);
+    row-gap: var(--space-xs);
   }
 }
 
-.account-grid {
+/* A balance that could not be converted: the explanation, then the link to
+   register the quotation, stacked with a gap and in the label type. (The same
+   block lives in dashboard.css; each page loads only its own stylesheet.) */
+.accounts-total .currency-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.accounts-total .currency-missing-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  font-family: var(--font-sans);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  font-variant-numeric: normal;
+}
+
+@media (pointer: coarse) {
+  .accounts-total .currency-missing-link {
+    min-height: 2.75rem;
+  }
+}
+
+/* ---------- account rows ---------- */
+
+.account-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: var(--space-4);
 }
 
-.account-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+/* Phone: name and balance on the first line, the opening balance and the
+   actions on the second. The balance column is as wide as the number, so an
+   amount is never cut off. */
+.account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title balance'
+    'opening actions';
+  column-gap: var(--space-md);
+  align-items: center;
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--border);
   /* A grid item with a long unbroken name must be allowed to shrink. */
   min-width: 0;
 }
 
-/* Archived rows are marked by surface and badge, not by fading the text out. */
-.account-archived {
-  background: var(--bg-subtle);
-}
-
-/* The card and the badge share --bg-subtle there, so the badge needs the
-   next step down to stay visible as a badge. */
-.account-archived .badge-neutral {
-  background: var(--bg-inset);
-}
-
-.account-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
+.account-row:last-child {
+  border-bottom: none;
 }
 
 .account-title {
+  grid-area: title;
   min-width: 0;
 }
 
+.account-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
 .account-name {
-  font-size: var(--text-md);
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
 .account-meta {
-  font-size: var(--text-xs);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-muted);
 }
 
 .account-balance {
-  font-size: var(--text-lg);
-  font-weight: 700;
+  grid-area: balance;
+  justify-self: end;
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.account-opening {
+  grid-area: opening;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+}
+
+/* Archived rows are marked by the badge and by their section, not by fading
+   the text: a faded balance would fall below 4.5:1. */
+.account-archived .badge-neutral {
+  background: var(--bg-inset);
 }
 
 .account-actions {
+  grid-area: actions;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-1);
-  margin-top: auto;
+  gap: var(--space-xs);
 }
 
-/* Touch targets: 44px on phones, where these three sit side by side. */
-@media (max-width: 639px) {
-  .account-actions .btn-icon {
-    min-width: 44px;
-    min-height: 44px;
+/* 44px targets: the icons are small, the buttons are not. */
+.account-actions .btn-icon {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+}
+
+.account-error {
+  grid-column: 1 / -1;
+  margin-top: var(--space-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+/* Desktop: one line per account. */
+@media (min-width: 640px) {
+  .account-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'title balance actions'
+      'opening balance actions';
+    column-gap: var(--space-lg);
+  }
+
+  .account-opening {
+    align-self: start;
   }
 }
 
 .account-confirm-message {
   color: var(--ink-secondary);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-md);
   overflow-wrap: anywhere;
 }
 
 .account-confirm-error {
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-md);
 }

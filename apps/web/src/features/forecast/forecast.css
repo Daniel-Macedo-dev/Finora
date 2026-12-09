@@ -1,167 +1,607 @@
-/* Cash-flow forecast page. */
+/* Cash-flow forecast, direction A "Caderno".
+   Hierarchy by scale and hairlines, not by boxes: one display-size balance, a
+   short list of facts beside it, then sections separated by rules. Every value
+   comes from the tokens in index.css. Breakpoints: 640, 900, 1280. */
 
-.forecast-controls {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  flex-wrap: wrap;
+/* The shared page title is a body-size heading; this page sets it in the
+   headline tier of DESIGN.md. */
+.forecast-page .page-title {
+  font-size: var(--fs-headline);
+  line-height: var(--lh-headline);
 }
 
-.forecast-horizons {
-  display: flex;
-  gap: var(--space-1);
-  flex-wrap: wrap;
-}
-
-.forecast-kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-}
-
-.forecast-kpi {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.forecast-kpi-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
+.forecast-page .page-description {
+  font-size: var(--fs-body-md);
   color: var(--ink-secondary);
 }
 
-.forecast-kpi-value {
-  font-size: var(--text-xl);
-  font-weight: 700;
+/* ---------- toolbar: horizon and account ---------- */
+
+.forecast-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-bottom: var(--space-lg);
+  margin-bottom: var(--space-xl);
+  border-bottom: 1px solid var(--border);
 }
 
+/* A segmented control: four equal choices, the pressed one filled. Outer radius
+   12 = inner radius 8 + 4 of padding. */
+.forecast-horizons {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-xs);
+  width: 100%;
+  padding: var(--space-xs);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.forecast-horizons .forecast-horizon {
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  padding-inline: var(--space-xs);
+}
+
+.forecast-horizons .forecast-horizon[aria-pressed='true'],
+.forecast-horizons .forecast-horizon[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.forecast-toolbar .forecast-account {
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .forecast-horizons {
+    display: inline-flex;
+    width: auto;
+  }
+
+  .forecast-horizons .forecast-horizon {
+    padding-inline: var(--space-md);
+  }
+
+  .forecast-toolbar .forecast-account {
+    width: auto;
+    min-width: 16rem;
+    max-width: 100%;
+  }
+}
+
+/* ---------- one currency ---------- */
+
+.forecast-currency + .forecast-currency {
+  margin-top: var(--space-section);
+}
+
+.forecast-currency-heading {
+  padding-bottom: var(--space-sm);
+  margin-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.forecast-multi-note {
+  max-width: 70ch;
+  margin-bottom: var(--space-xl);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Hero: today's balance in the display tier, the sentence that explains where
+   it goes, and the few figures behind it. */
+.forecast-hero {
+  display: grid;
+  gap: var(--space-xl);
+  padding-bottom: var(--space-xl);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+/* Two columns only where the display-size balance has 20rem to itself: with the
+   sidebar that is from 1280px. Below it the facts sit under the balance. */
+@media (min-width: 1280px) {
+  .forecast-hero {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: var(--space-xxl);
+    align-items: start;
+  }
+}
+
+.forecast-kicker {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  font-size: var(--fs-body-md);
+  color: var(--ink-secondary);
+}
+
+.forecast-balance {
+  margin: var(--space-xs) 0 var(--space-md);
+  font-family: var(--font-serif);
+  font-size: var(--fs-display);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-display);
+  letter-spacing: var(--ls-display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Only one display-size number per screen: the other currencies use the
+   figure tier. */
+.forecast-currency-secondary .forecast-balance {
+  font-size: var(--fs-figure);
+  line-height: var(--lh-figure);
+  letter-spacing: normal;
+}
+
+.forecast-story {
+  max-width: 46ch;
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+  color: var(--ink-secondary);
+}
+
+.forecast-story strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+.forecast-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.forecast-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: var(--row-height);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.forecast-facts > div:first-child {
+  border-top: 1px solid var(--border);
+}
+
+.forecast-facts dt {
+  min-width: 0;
+  color: var(--ink-secondary);
+}
+
+.forecast-facts dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.forecast-fact-note {
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  line-height: var(--lh-caption);
+  color: var(--ink-muted);
+}
+
+/* ---------- warnings ---------- */
+
+/* A state, so it carries an icon and words, not a coloured edge. */
 .forecast-warning {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  background: color-mix(in srgb, var(--negative) 10%, transparent);
+  gap: var(--space-md);
+  margin-top: var(--space-lg);
+  padding: var(--space-md);
+  background: var(--negative-soft);
   color: var(--ink-primary);
-  border: 1px solid color-mix(in srgb, var(--negative) 35%, transparent);
+  border: 1px solid var(--negative);
   border-radius: var(--radius-md);
-  padding: var(--space-3);
-  margin-bottom: var(--space-4);
-  font-size: var(--text-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
 }
 
 .forecast-warning svg {
-  flex-shrink: 0;
+  flex: none;
+  margin-top: 1px;
   color: var(--negative);
 }
 
 .forecast-warning-neutral {
   background: var(--bg-subtle);
-  border-color: var(--border);
+  border-color: var(--border-strong);
 }
 
 .forecast-warning-neutral svg {
   color: var(--warning);
 }
 
+/* ---------- sections ---------- */
+
 .forecast-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
+  gap: var(--space-md);
+  padding-block: var(--space-xl);
+  border-bottom: 1px solid var(--border);
 }
 
-/* event timeline */
+.forecast-section-note {
+  max-width: 70ch;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+}
+
+/* The section above ends with its own rule, so no extra gap is needed. */
+.forecast-events {
+  border-bottom: none;
+}
+
+/* ---------- balance chart ---------- */
+
+.balance-chart {
+  width: 100%;
+}
+
+.balance-plot {
+  width: 100%;
+  height: 20rem;
+}
+
+@media (max-width: 639.98px) {
+  .balance-plot {
+    height: 16rem;
+  }
+}
+
+/* Marker labels sit above the plot box. */
+.balance-chart .recharts-surface {
+  overflow: visible;
+}
+
+.balance-chart .recharts-cartesian-axis-tick-value,
+.balance-tick {
+  font-size: var(--fs-caption);
+  fill: var(--chart-axis);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.balance-dot {
+  stroke: var(--bg-page);
+  stroke-width: 0.125rem;
+}
+
+.balance-dot-balance {
+  fill: var(--chart-income);
+}
+
+.balance-dot-low {
+  fill: var(--ink-primary);
+}
+
+/* The page colour as an outline keeps the value legible over the line. */
+.balance-marker-label,
+.balance-chart .balance-zero-label {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+  paint-order: stroke;
+  stroke: var(--bg-page);
+  stroke-width: 0.25rem;
+  stroke-linejoin: round;
+}
+
+.balance-marker-label {
+  fill: var(--ink-primary);
+}
+
+.balance-chart .balance-zero-label {
+  fill: var(--negative);
+}
+
+.balance-empty {
+  font-size: var(--fs-body-md);
+  color: var(--ink-secondary);
+}
+
+.balance-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 11rem;
+  max-width: 16rem;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-raised);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.balance-tooltip-date {
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+}
+
+.balance-tooltip-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.balance-tooltip-balance {
+  color: var(--ink-secondary);
+}
+
+/* The line is drawn in from left to right once, when the chart appears (and
+   again when the horizon changes). No fill-mode "forwards": afterwards nothing
+   clips the chart. With reduced motion nothing moves. */
+@media (prefers-reduced-motion: no-preference) {
+  .balance-plot {
+    animation: balance-draw calc(var(--dur-enter) * 1.5) var(--ease) backwards;
+  }
+
+  @keyframes balance-draw {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+}
+
+/* ---------- monthly summary ---------- */
+
+/* The table sits on the page, not on a white card, so its header must not
+   paint a white strip. */
+table.data.forecast-months th {
+  background: transparent;
+}
+
+@media (max-width: 639.98px) {
+  /* Each month becomes a small block: the month and where the balance ends on
+     one line, then what came in and what went out. Nothing is cut off and
+     nothing scrolls sideways. */
+  table.data.forecast-months,
+  table.data.forecast-months tbody {
+    display: block;
+  }
+
+  table.data.forecast-months thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  table.data.forecast-months tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      'month end'
+      'in out';
+    gap: var(--space-sm) var(--space-md);
+    height: auto;
+    padding: var(--space-md) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.data.forecast-months tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  table.data.forecast-months tbody td {
+    display: block;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  table.data.forecast-months td[data-col='month'] {
+    grid-area: month;
+    font-weight: 600;
+  }
+
+  table.data.forecast-months td[data-col='end'] {
+    grid-area: end;
+    text-align: right;
+    font-weight: 600;
+  }
+
+  table.data.forecast-months td[data-col='in'] {
+    grid-area: in;
+  }
+
+  table.data.forecast-months td[data-col='out'] {
+    grid-area: out;
+    text-align: right;
+  }
+
+  table.data.forecast-months td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--fs-caption);
+    font-weight: 400;
+    line-height: var(--lh-caption);
+    color: var(--ink-muted);
+  }
+}
+
+/* ---------- event timeline ---------- */
 
 .forecast-timeline {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
 }
 
-.forecast-timeline li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--border-subtle);
+.forecast-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title amount'
+    'meta balance';
+  column-gap: var(--space-md);
+  align-items: start;
+  padding: var(--space-xs) 0 var(--space-sm);
+  border-bottom: 1px solid var(--border);
 }
 
-.forecast-timeline li:last-child {
+.forecast-event:last-child {
   border-bottom: none;
 }
 
-.forecast-event-date {
-  flex-shrink: 0;
-  width: 84px;
-  font-size: var(--text-sm);
-  color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.forecast-event-main {
-  flex: 1;
-  min-width: 0;
+.forecast-event-title {
+  grid-area: title;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  min-height: var(--target-min);
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-.forecast-event-source {
-  font-size: var(--text-xs);
+/* A real 44px target: the link is the box, not a thin line of text. */
+.forecast-event-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  color: var(--brand-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+.forecast-event-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Date and source read as one sentence-like line that wraps as text does, so
+   the separator stays glued to the date and never starts a line. */
+.forecast-event-meta {
+  grid-area: meta;
+  display: block;
+  min-width: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-muted);
+}
+
+.forecast-event-date {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* The two spans are adjacent in the markup, so the separator brings its own
+   spaces: "14/12/2026 · Recorrente projetado". */
+.forecast-event-date::after {
+  content: ' · ';
 }
 
 .forecast-event-amount {
+  grid-area: amount;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: var(--target-min);
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.forecast-event-balance {
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
+.forecast-sign {
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--positive);
 }
 
-@media (max-width: 640px) {
-  /* The 84px date column cannot fit dd/mm/yyyy beside the text at 390px —
-     the date becomes its own line above the event instead. */
-  .forecast-timeline li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 2px;
+.forecast-event-balance {
+  grid-area: balance;
+  justify-self: end;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+/* Below 1280px the content area is at most ~950px wide (and ~700px beside the
+   sidebar), too narrow for five columns: the two-line row above keeps the title
+   as wide as the screen allows. The ledger line starts where the title still
+   gets at least 280px: title and source share what the fixed date, amount and
+   balance columns leave, and neither has a fixed maximum. */
+@media (min-width: 1280px) {
+  /* A ledger line: date, what, where from, amount, balance after it. */
+  .forecast-event {
+    /* The money columns start at the width of a normal amount and grow with a
+       longer one, so a long balance never runs into its neighbour. */
+    grid-template-columns:
+      6.5rem minmax(10rem, 1.5fr) minmax(8rem, 1fr) minmax(9.5rem, auto)
+      minmax(10.5rem, auto);
+    grid-template-areas: none;
+    align-items: center;
+    padding: var(--space-xs) 0;
+  }
+
+  .forecast-event-meta {
+    display: contents;
+  }
+
+  .forecast-event-date,
+  .forecast-event-title,
+  .forecast-event-source,
+  .forecast-event-amount,
+  .forecast-event-balance {
+    grid-area: auto;
+    grid-row: 1;
   }
 
   .forecast-event-date {
-    width: auto;
-    grid-column: 1 / -1;
+    grid-column: 1;
+    font-size: var(--fs-label);
+    color: var(--ink-secondary);
   }
 
-  .forecast-kpi-value {
-    font-size: var(--text-lg);
+  .forecast-event-title {
+    grid-column: 2;
   }
-}
 
-/* One heading per currency when the forecast spans more than one. Each
-   currency owns its own balances, chart and monthly table, so the heading is
-   what tells the reader which denomination they are looking at. */
-.forecast-currency-heading {
-  font-size: var(--text-md);
-  font-weight: 650;
-  margin: 20px 0 8px;
-  color: var(--ink-primary);
-}
+  .forecast-event-source {
+    grid-column: 3;
+    font-size: var(--fs-label);
+    line-height: var(--lh-label);
+    color: var(--ink-muted);
+  }
 
-.forecast-multi-note {
-  font-size: var(--text-xs);
-  line-height: 1.5;
-  color: var(--ink-muted);
-  margin: 0 0 4px;
-  overflow-wrap: anywhere;
+  .forecast-event-date::after {
+    content: none;
+  }
+
+  .forecast-event-amount {
+    grid-column: 4;
+  }
+
+  .forecast-event-balance {
+    grid-column: 5;
+  }
 }
