@@ -3,8 +3,17 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { parseMoneyInput } from '../../lib/format'
+import {
+  currencyFractionDigits,
+  currencyLabel,
+  currencyOptions,
+  isCurrencyCode,
+  parseMoneyInput,
+  type CurrencyCode,
+} from '../../lib/money'
+import { useBaseCurrency } from '../commitments/api'
 import { useAccounts } from '../shared/api'
+import { amountInputValue, refusedAmountMessage } from './money-input'
 import { CARD_BRAND_LABELS, type CreditCard, type CreditCardBrand, type CreditCardRequest } from './types'
 
 interface CreditCardFormProps {
@@ -35,8 +44,11 @@ export default function CreditCardForm({
   const [brand, setBrand] = useState<CreditCardBrand>(initial?.brand ?? 'VISA')
   const [lastFourDigits, setLastFourDigits] = useState(initial?.lastFourDigits ?? '')
   const [creditLimit, setCreditLimit] = useState(
-    initial ? initial.limit.creditLimit.toFixed(2).replace('.', ',') : '',
+    initial ? amountInputValue(initial.limit.creditLimit, initial.currency) : '',
   )
+  // null = the user has not chosen yet, so the base currency applies.
+  const [currencyChoice, setCurrencyChoice] = useState<CurrencyCode | null>(null)
+  const settings = useBaseCurrency()
   const [closingDay, setClosingDay] = useState(initial ? String(initial.closingDay) : '')
   const [dueDay, setDueDay] = useState(initial ? String(initial.dueDay) : '')
   const [accountId, setAccountId] = useState(
@@ -49,9 +61,16 @@ export default function CreditCardForm({
     (account) => !account.archived || String(account.id) === accountId,
   )
 
+  // The card's own currency on edit (immutable); on create the user's choice,
+  // else the base currency, else the first catalogue entry while /settings loads.
+  const currency: CurrencyCode = initial
+    ? initial.currency
+    : (currencyChoice ?? settings.data?.baseCurrency ?? currencyOptions[0].code)
+  const noCents = currencyFractionDigits(currency) === 0
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const parsedLimit = parseMoneyInput(creditLimit)
+    const parsedLimit = parseMoneyInput(creditLimit, currency)
     const closing = Number(closingDay)
     const due = Number(dueDay)
     const nextErrors: FieldErrors = {}
@@ -59,7 +78,11 @@ export default function CreditCardForm({
       nextErrors.name = 'Informe o nome do cartão.'
     }
     if (parsedLimit === null || parsedLimit <= 0) {
-      nextErrors.creditLimit = 'Informe um limite maior que zero.'
+      nextErrors.creditLimit = refusedAmountMessage(
+        creditLimit,
+        currency,
+        'Informe um limite maior que zero.',
+      )
     }
     if (!Number.isInteger(closing) || closing < 1 || closing > 31) {
       nextErrors.closingDay = 'Dia de fechamento entre 1 e 31.'
@@ -79,6 +102,8 @@ export default function CreditCardForm({
       issuer: issuer.trim() || null,
       brand,
       lastFourDigits: lastFourDigits || null,
+      // The currency is chosen once, on create; an update leaves it out.
+      ...(initial ? {} : { currency }),
       creditLimit: parsedLimit!,
       closingDay: closing,
       dueDay: due,
@@ -137,11 +162,39 @@ export default function CreditCardForm({
             />
           </FormField>
 
-          <FormField label="Limite (R$)" error={errors.creditLimit}>
+          {initial ? (
+            <FormField
+              label="Moeda"
+              hint="A moeda não pode ser alterada depois que o cartão é criado."
+            >
+              <input className="input" readOnly value={currencyLabel(initial.currency)} />
+            </FormField>
+          ) : (
+            <FormField label="Moeda">
+              <select
+                className="select"
+                value={currency}
+                onChange={(event) => {
+                  if (isCurrencyCode(event.target.value)) {
+                    setCurrencyChoice(event.target.value)
+                    setErrors((state) => ({ ...state, creditLimit: undefined }))
+                  }
+                }}
+              >
+                {currencyOptions.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
+
+          <FormField label={`Limite (${currency})`} error={errors.creditLimit}>
             <input
               className="input"
-              inputMode="decimal"
-              placeholder="0,00"
+              inputMode={noCents ? 'numeric' : 'decimal'}
+              placeholder={noCents ? '0' : '0,00'}
               value={creditLimit}
               onChange={(event) => setCreditLimit(event.target.value)}
             />
