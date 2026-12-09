@@ -6,11 +6,13 @@ import { pagePost, registerViaUi } from './helpers.ts'
  *
  * <p>The API has always stored a currency per goal; the page used to print every
  * amount as reais regardless. The goal form is deliberately untouched here
- * (decision FIN3-D4): its labels still say reais until a currency selector
- * arrives in a later card, and this spec pins that too.
+ * (decision FIN3-D4); the form takes amounts in the currency it names, which
+ * for a new goal defaults to the user's base currency (reais here).
  */
 
-test('a dollar goal shows dollars, and the goal form still speaks reais', async ({ page }) => {
+test('a dollar goal shows dollars, and the new-goal form names the base currency', async ({
+  page,
+}) => {
   await registerViaUi(page)
 
   const name = `Viagem aos EUA ${Date.now()}`
@@ -32,9 +34,9 @@ test('a dollar goal shows dollars, and the goal form still speaks reais', async 
   await expect(card).toContainText('US$')
   await expect(card).not.toContainText('R$')
 
-  // FIN3-D4: the form is out of this slice and keeps its reais labels.
+  // FIN3-D4, input side: a new goal follows the user's base currency (BRL).
   await page.getByRole('button', { name: 'Nova meta' }).click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByLabel('Valor alvo (R$)')).toBeVisible()
-  await expect(dialog.getByLabel('Valor atual (R$)')).toBeVisible()
+  await expect(dialog.getByLabel('Valor alvo (BRL)')).toBeVisible()
+  await expect(dialog.getByLabel('Valor atual (BRL)')).toBeVisible()
 })
