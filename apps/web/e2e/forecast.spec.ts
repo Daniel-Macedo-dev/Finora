@@ -279,7 +279,7 @@ test.describe('Cenário — Recorrentes e previsão no celular (390px)', () => {
 
     await page.getByRole('button', { name: 'Novo recorrente' }).first().click()
     await page.getByLabel('Descrição').fill('Internet fibra')
-    await page.getByLabel('Valor (R$)').fill('99,90')
+    await page.getByLabel('Valor (BRL)').fill('99,90')
     await page.getByLabel('Categoria').selectOption({ label: 'Assinaturas (despesa)' })
     await page.getByLabel('Dia de vencimento').fill('10')
     await page.getByLabel('Início').fill(isoFromToday(-30))

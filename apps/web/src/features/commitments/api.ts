@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
+import type { SettingsData } from '../settings/BaseCurrencySetting'
 import type {
   Commitment,
   CommitmentRequest,
@@ -13,6 +14,14 @@ export function useCommitments() {
   return useQuery({
     queryKey: ['commitments'],
     queryFn: () => api.get<Commitment[]>('/commitments'),
+  })
+}
+
+/** The user's base currency, from the same cached settings the settings page uses. */
+export function useBaseCurrency() {
+  return useQuery({
+    queryKey: ['settings'],
+    queryFn: () => api.get<SettingsData>('/settings'),
   })
 }
 
