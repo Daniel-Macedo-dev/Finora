@@ -909,6 +909,7 @@ table.data td .money {
     column-gap: var(--space-md);
     row-gap: 0;
     align-items: start;
+    height: auto;
     min-height: var(--row-height);
     padding: var(--space-sm) 0;
     border-bottom: 1px solid var(--border);
