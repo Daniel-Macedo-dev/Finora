@@ -553,7 +553,11 @@ table.data.forecast-months th {
 @media (min-width: 1280px) {
   /* A ledger line: date, what, where from, amount, balance after it. */
   .forecast-event {
-    grid-template-columns: 6.5rem minmax(10rem, 1.5fr) minmax(8rem, 1fr) 9.5rem 10.5rem;
+    /* The money columns start at the width of a normal amount and grow with a
+       longer one, so a long balance never runs into its neighbour. */
+    grid-template-columns:
+      6.5rem minmax(10rem, 1.5fr) minmax(8rem, 1fr) minmax(9.5rem, auto)
+      minmax(10.5rem, auto);
     grid-template-areas: none;
     align-items: center;
     padding: var(--space-xs) 0;

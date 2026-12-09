@@ -18,7 +18,12 @@ import { describe, expect, it } from 'vitest'
  *    the page's maximum width;
  *  - a content-sized track (`auto`) is budgeted at AUTO_BUDGET, a track with a
  *    fixed maximum at that maximum: the worst case for the flexible tracks;
- *  - every flexible track must keep at least a per-selector floor.
+ *  - for each selector and viewport only the rules whose @media matches count,
+ *    and the last declaration of each property wins (the cascade);
+ *  - the tracks must fit: fixed tracks + the SUM of the flexible minimums + gaps
+ *    may not exceed the content width (else the row overflows sideways);
+ *  - every flexible track must keep at least a per-selector floor, after the
+ *    tracks held at their minimum have taken their room.
  */
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -155,61 +160,123 @@ function toTrack(token: string, problems: string[], hasFlex: boolean): Track {
       }
       return { kind: 'fixed', px: cap }
     }
-    return { kind: 'fixed', px: AUTO_BUDGET }
+    // `minmax(<min>, auto)`: starts at its minimum and may grow with its content.
+    return { kind: 'fixed', px: Math.max(length(low) ?? 0, AUTO_BUDGET) }
   }
   return { kind: 'fixed', px: length(token) ?? AUTO_BUDGET }
 }
 
-/** Every grid-template-columns of a stylesheet, checked at every viewport it applies to. */
+/** The rule applies at this viewport width (min-width and max-width are inclusive). */
+function appliesAt(rule: Rule, viewport: number): boolean {
+  return viewport >= rule.min && viewport <= rule.max
+}
+
+interface Cascaded {
+  columns: string | null
+  /** Column gap in px. */
+  gap: number
+  display: string | null
+}
+
+/**
+ * What the cascade leaves for a selector at a viewport: of the rules whose @media
+ * matches, the last declaration of each property wins. Rules arrive in source
+ * order, which is the order that decides between equal selectors.
+ */
+function cascade(rules: Rule[], selector: string, viewport: number): Cascaded {
+  const result: Cascaded = { columns: null, gap: 0, display: null }
+  for (const rule of rules) {
+    if (rule.selector !== selector || !appliesAt(rule, viewport)) continue
+    const columns = rule.decls.get('grid-template-columns')
+    if (columns !== undefined) result.columns = columns
+    const display = rule.decls.get('display')
+    if (display !== undefined) result.display = display
+    // `gap: <row> <column>`: the column gap is the last value.
+    const shorthand = rule.decls.get('gap')
+    if (shorthand !== undefined) result.gap = space(shorthand.split(/\s+(?![^(]*\))/).at(-1) ?? '0')
+    const columnGap = rule.decls.get('column-gap')
+    if (columnGap !== undefined) result.gap = space(columnGap)
+  }
+  return result
+}
+
+/**
+ * Widths of the flexible tracks: the free space is shared by `fr`, and a track
+ * whose share would be under its minimum is frozen at that minimum, which takes
+ * its room out of the share of the others.
+ */
+function flexWidths(free: number, flex: Array<Extract<Track, { kind: 'flex' }>>): number[] {
+  const widths = flex.map((track) => track.min)
+  const frozen = flex.map(() => false)
+  for (let round = 0; round <= flex.length; round++) {
+    const open = flex.map((_, i) => i).filter((i) => !frozen[i])
+    const room = free - flex.reduce((sum, track, i) => sum + (frozen[i] ? track.min : 0), 0)
+    const totalFr = open.reduce((sum, i) => sum + flex[i].fr, 0)
+    let changed = false
+    for (const i of open) {
+      const share = (Math.max(room, 0) * flex[i].fr) / totalFr
+      widths[i] = share
+      if (share < flex[i].min) {
+        widths[i] = flex[i].min
+        frozen[i] = true
+        changed = true
+      }
+    }
+    if (!changed) break
+  }
+  return widths
+}
+
+/**
+ * Every grid of a stylesheet, resolved through the cascade at every viewport and
+ * checked for two things: the tracks fit the container (fixed tracks + the sum
+ * of the flexible minimums + gaps), and each flexible track keeps its floor
+ * once the minimum-clamped tracks have taken their room.
+ */
 function checkGrids(source: string): Verdict {
   const rules = parseRules(source)
   const problems: string[] = []
+  const selectors = [
+    ...new Set(rules.filter((r) => r.decls.has('grid-template-columns')).map((r) => r.selector)),
+  ]
 
-  for (const rule of rules) {
-    const columns = rule.decls.get('grid-template-columns')
-    if (!columns || columns === 'subgrid' || columns === 'none') continue
-
-    // The gap may be set by the base rule of the same selector.
-    const gapRule = [...rules, rule]
-      .filter((r) => r.selector === rule.selector && (r.decls.has('column-gap') || r.decls.has('gap')))
-      .at(-1)
-    const gapValue = gapRule?.decls.get('column-gap') ?? gapRule?.decls.get('gap')?.split(/\s+(?![^(]*\))/).at(-1) ?? '0'
-    const gap = space(gapValue)
-
-    const tokens = topLevelTokens(columns)
-    const hasFlex = tokens.some((t) => /fr\)?$/.test(t))
-    const local: string[] = []
-    const tracks = tokens.map((token) => toTrack(token, local, hasFlex))
-    for (const message of new Set(local)) {
-      problems.push(`${rule.selector} @${rule.min}-${rule.max}: ${message}`)
-    }
-
-    const floor = FLOORS[rule.selector] ?? DEFAULT_FLOOR
-    const inset = INSETS[rule.selector] ?? 0
+  for (const selector of selectors) {
+    const floor = FLOORS[selector] ?? DEFAULT_FLOOR
+    const inset = INSETS[selector] ?? 0
     for (const viewport of VIEWPORTS) {
-      if (viewport < rule.min || viewport > rule.max) continue
+      const { columns, gap, display } = cascade(rules, selector, viewport)
+      if (!columns || columns === 'subgrid' || columns === 'none') continue
+      // A template means nothing once the element is flex or block.
+      if (display !== null && !/^(inline-)?grid$/.test(display)) continue
+
+      const tokens = topLevelTokens(columns)
+      const hasFlex = tokens.some((t) => /fr\)?$/.test(t))
+      const local: string[] = []
+      const tracks = tokens.map((token) => toTrack(token, local, hasFlex))
+      for (const message of new Set(local)) {
+        problems.push(`${selector} at ${viewport}px: ${message}`)
+      }
+
       const content = Math.min(
         PAGE_MAX,
         viewport - (viewport > 900 ? SIDEBAR : 0) - 2 * (viewport > 900 ? 2 * REM : REM),
       )
-      const free =
-        content - inset - (tracks.length - 1) * gap -
-        tracks.reduce((sum, t) => sum + (t.kind === 'fixed' ? t.px : 0), 0)
+      const where = `${selector} at ${viewport}px (content ${content}px)`
       const flex = tracks.filter((t): t is Extract<Track, { kind: 'flex' }> => t.kind === 'flex')
-      const where = `${rule.selector} at ${viewport}px (content ${content}px)`
-      if (flex.length === 0) {
-        if (free < 0) problems.push(`${where}: fixed tracks need ${-free}px more than there is`)
-        continue
+      const fixed = tracks.reduce((sum, t) => sum + (t.kind === 'fixed' ? t.px : 0), 0)
+      const minimums = flex.reduce((sum, t) => sum + t.min, 0)
+      const needed = inset + (tracks.length - 1) * gap + fixed + minimums
+      if (needed > content) {
+        problems.push(`${where}: overflow, the tracks need at least ${Math.round(needed)}px`)
       }
-      const totalFr = flex.reduce((sum, t) => sum + t.fr, 0)
-      for (const track of flex) {
-        const width = Math.max(track.min, (free * track.fr) / totalFr)
+      if (flex.length === 0) continue
+
+      const free = content - inset - (tracks.length - 1) * gap - fixed
+      flexWidths(free, flex).forEach((width) => {
         if (width < floor) {
-          problems.push(
-            `${where}: flexible track gets ${Math.round(width)}px, floor is ${floor}px`,
-          )
+          problems.push(`${where}: flexible track gets ${Math.round(width)}px, floor is ${floor}px`)
         }
-      }
+      })
     }
   }
   return { problems }
@@ -240,6 +307,86 @@ describe('grid contract', () => {
     const good = `
       .row { display: grid; column-gap: var(--space-md); grid-template-columns: minmax(0, 1fr) auto; }`
     expect(checkGrids(good).problems).toEqual([])
+  })
+
+  describe('horizontal overflow (sum of minimums)', () => {
+    const FIVE_COLUMNS =
+      '6.5rem minmax(10rem, 1.5fr) minmax(8rem, 1fr) 9.5rem 10.5rem'
+
+    it('rejects five columns whose minimums do not fit the content width', () => {
+      const bad = `
+        .forecast-event { display: grid; column-gap: var(--space-md); }
+        @media (min-width: 640px) {
+          .forecast-event { grid-template-columns: ${FIVE_COLUMNS}; }
+        }`
+      const { problems } = checkGrids(bad)
+      expect(problems.some((p) => p.includes('at 768px') && p.includes('overflow'))).toBe(true)
+      expect(problems.some((p) => p.includes('at 1024px') && p.includes('overflow'))).toBe(true)
+    })
+
+    it('rejects the real ledger when its breakpoint regresses to 640px', () => {
+      const css = read('forecast.css')
+      const at = css.lastIndexOf('@media (min-width: 1280px)')
+      expect(at).toBeGreaterThan(-1)
+      const regressed = css.slice(0, at) + '@media (min-width: 640px)' + css.slice(at + '@media (min-width: 1280px)'.length)
+      const { problems } = checkGrids(regressed)
+      expect(problems.some((p) => p.includes('.forecast-event') && p.includes('at 768px'))).toBe(true)
+      expect(problems.some((p) => p.includes('.forecast-event') && p.includes('at 1024px'))).toBe(true)
+    })
+
+    it('accepts the same five columns from 1280px, with a two-line row below it', () => {
+      const good = `
+        .forecast-event { display: grid; column-gap: var(--space-md); grid-template-columns: minmax(0, 1fr) auto; }
+        @media (min-width: 1280px) {
+          .forecast-event { grid-template-columns: ${FIVE_COLUMNS}; }
+        }`
+      expect(checkGrids(good).problems).toEqual([])
+    })
+
+    it('still rejects those five columns at 1280px when the gap is wide', () => {
+      const bad = `
+        .forecast-event { display: grid; column-gap: 4rem; }
+        @media (min-width: 1280px) {
+          .forecast-event { grid-template-columns: ${FIVE_COLUMNS}; }
+        }`
+      expect(checkGrids(bad).problems.some((p) => p.includes('at 1280px'))).toBe(true)
+    })
+  })
+
+  describe('cascade by viewport', () => {
+    const FIVE_COLUMNS = '6.5rem minmax(10rem, 1fr) minmax(8rem, 1fr) 9.5rem 10.5rem'
+
+    it('takes the gap from the rules that match the viewport, not from the last @media', () => {
+      const bad = `
+        .row { display: grid; column-gap: 4rem; grid-template-columns: ${FIVE_COLUMNS}; }
+        @media (min-width: 1280px) { .row { column-gap: 0; } }`
+      const { problems } = checkGrids(bad)
+      expect(problems.some((p) => p.includes('at 768px'))).toBe(true)
+      expect(problems.some((p) => p.includes('at 1280px'))).toBe(false)
+    })
+
+    it('uses the later matching rule for the columns', () => {
+      const good = `
+        .row { display: grid; column-gap: var(--space-md); grid-template-columns: ${FIVE_COLUMNS}; }
+        @media (max-width: 1279.98px) { .row { grid-template-columns: minmax(0, 1fr) auto; } }`
+      expect(checkGrids(good).problems).toEqual([])
+    })
+
+    it('does not check a grid template where the element is no longer a grid', () => {
+      const good = `
+        .bar { display: grid; column-gap: var(--space-xs); grid-template-columns: minmax(0, 1fr) auto; }
+        @media (min-width: 640px) {
+          .bar { display: flex; grid-template-columns: 20rem 20rem minmax(0, 1fr); }
+        }`
+      expect(checkGrids(good).problems).toEqual([])
+    })
+
+    it('keeps the title floor after a wide minimum has taken its room', () => {
+      const bad = `
+        .row { display: grid; column-gap: var(--space-md); grid-template-columns: minmax(0, 1fr) minmax(40rem, 1fr); }`
+      const { problems } = checkGrids(bad)
+      expect(problems.some((p) => p.includes('at 1024px') && p.includes('floor'))).toBe(true)
+    })
   })
 
   it('keeps a readable title column in every multi-column grid of /forecast', () => {
