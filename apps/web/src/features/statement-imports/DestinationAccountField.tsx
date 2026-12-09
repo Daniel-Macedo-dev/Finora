@@ -47,6 +47,13 @@ export default function DestinationAccountField({ batch }: DestinationAccountFie
     [accounts.data],
   )
 
+  // The select shows the option text on one line and may ellipsise it, so the
+  // whole text is also on the control (the account name never goes missing).
+  const current = eligible.find((account) => account.id === batch.accountId)
+  const selectedLabel = current
+    ? `${current.name} • ${ACCOUNT_TYPE_LABELS[current.type]} • ${currencyLabel(current.currency)}`
+    : undefined
+
   if (!editable) {
     return (
       <div>
@@ -66,8 +73,9 @@ export default function DestinationAccountField({ batch }: DestinationAccountFie
       <dd>
         <select
           id="si-destination-account"
-          className="select"
+          className="select si-select"
           value={String(batch.accountId)}
+          title={selectedLabel}
           aria-describedby={changeAccount.isError ? `${hintId} ${errorId}` : hintId}
           aria-invalid={changeAccount.isError ? true : undefined}
           disabled={changeAccount.isPending || eligible.length === 0}
