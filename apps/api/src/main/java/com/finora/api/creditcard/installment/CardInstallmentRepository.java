@@ -91,6 +91,29 @@ public interface CardInstallmentRepository extends JpaRepository<CardInstallment
                                                       @Param("toMonth") LocalDate toMonth);
 
     /**
+     * Card expense recognized per invoice month, category and card currency
+     * across a window: {@code [referenceMonth, categoryId, categoryName, currency,
+     * total]}. The caller converts each group at {@code min(end of the reference
+     * month, today)}, since an installment has no date of its own.
+     */
+    @Query("""
+            select i.invoice.referenceMonth, c.id, c.name, i.invoice.card.currency,
+                   sum(i.amount)
+            from CardInstallment i
+            join i.purchase p
+            left join p.category c
+            where i.userId = :userId
+              and i.status = com.finora.api.creditcard.installment.InstallmentStatus.ACTIVE
+              and i.invoice.referenceMonth >= :fromMonth
+              and i.invoice.referenceMonth <= :toMonth
+            group by i.invoice.referenceMonth, c.id, c.name, i.invoice.card.currency
+            """)
+    List<Object[]> sumActiveGroupedByMonthCategoryAndCurrency(
+            @Param("userId") Long userId,
+            @Param("fromMonth") LocalDate fromMonth,
+            @Param("toMonth") LocalDate toMonth);
+
+    /**
      * Active installment totals of a month by category and card currency:
      * {@code [categoryId, categoryName, currency, total]}.
      */
