@@ -17,6 +17,7 @@ const LegacyConversionsPage = lazy(
 )
 const CreditCardDetailPage = lazy(() => import('./features/credit-cards/CreditCardDetailPage'))
 const InvoiceDetailPage = lazy(() => import('./features/credit-cards/InvoiceDetailPage'))
+const ExchangeRatesPage = lazy(() => import('./features/exchange-rates/ExchangeRatesPage'))
 const BudgetsPage = lazy(() => import('./features/budgets/BudgetsPage'))
 const CommitmentsPage = lazy(() => import('./features/commitments/CommitmentsPage'))
 const ForecastPage = lazy(() => import('./features/forecast/ForecastPage'))
@@ -51,6 +52,7 @@ export default function App() {
         <Route path="/credit-cards/:cardId" element={<CreditCardDetailPage />} />
         <Route path="/credit-cards/:cardId/invoices/:invoiceId" element={<InvoiceDetailPage />} />
         <Route path="/legacy-credit" element={<LegacyConversionsPage />} />
+        <Route path="/exchange-rates" element={<ExchangeRatesPage />} />
         <Route path="/budgets" element={<BudgetsPage />} />
         <Route path="/commitments" element={<CommitmentsPage />} />
         <Route path="/forecast" element={<ForecastPage />} />
