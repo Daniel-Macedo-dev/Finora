@@ -164,6 +164,46 @@ export interface CurrencyTotals {
   baseTotal: number | null
   /** Currencies a future exchange-rate stage would have to convert. */
   unconvertedCurrencies: CurrencyCode[]
+  /**
+   * The total converted into the base currency, mirroring the backend. Optional
+   * because payloads cached in the offline vault (V3) predate exchange rates.
+   */
+  converted?: ConvertedTotal | null
+}
+
+/** The quotation a conversion used, mirroring the backend AppliedRate record. */
+export interface AppliedRate {
+  from: CurrencyCode
+  to: CurrencyCode
+  direction: 'DIRECT' | 'INVERSE' | 'CROSS'
+  /** Effective rate as a plain decimal string; display only. */
+  rate: string
+  /** ISO date (yyyy-MM-dd) of the quotation; the oldest leg of a cross rate. */
+  rateDate: string
+  ageDays: number
+  stale: boolean
+  actionableBlocked: boolean
+  source: 'MANUAL' | 'CSV_IMPORT' | 'MIXED'
+}
+
+/** A currency pair without a quotation, mirroring the backend MissingRate record. */
+export interface MissingRate {
+  from: CurrencyCode
+  to: CurrencyCode
+  /** ISO date of the first date lacking a rate. */
+  fromDate: string
+  /** ISO date of the last date lacking a rate. */
+  toDate: string
+}
+
+/** A base-currency total, or why it is unavailable; mirrors the backend ConvertedTotal. */
+export interface ConvertedTotal {
+  currency: CurrencyCode
+  /** Non-null exactly when `status` is COMPLETE. */
+  amount: number | null
+  status: 'COMPLETE' | 'PARTIAL' | 'RATE_MISSING'
+  appliedRates: AppliedRate[]
+  missing: MissingRate[]
 }
 
 /**
