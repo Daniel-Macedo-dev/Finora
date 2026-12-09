@@ -105,7 +105,12 @@ número de orçamentos `RATE_STALE`.
 - **Insights:** `InsightService.budgetAlerts` trata `RATE_STALE` como
   `INCOMPLETE`: retém `BUDGET_STATUS` em `aggregateCoverage` e não emite alerta
   de orçamento estourado nem perto do limite. A retenção não aponta moeda: a
-  cotação existe, só é antiga.
+  cotação existe, só é antiga. Para um orçamento `INCOMPLETE`, as moedas citadas
+  em `aggregateCoverage.missingCurrencies` vêm de `converted.missing[].from`,
+  nunca de `unconvertedCurrencies` (que lista também as moedas já convertidas).
+- **Arredondamento e cotações listadas:** o total convertido usa as casas da
+  moeda base (JPY: 0) e não é normalizado de novo para 2 casas. Uma cotação
+  usada em vários dias aparece uma vez em `appliedRates`, com a maior idade.
 
 ### Testes
 
