@@ -1,0 +1,245 @@
+.fx-notice {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  margin-bottom: var(--space-3);
+}
+
+.fx-notice:empty {
+  display: none;
+}
+
+.fx-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  align-items: flex-end;
+}
+
+.fx-filter {
+  width: auto;
+  min-width: 180px;
+}
+
+.fx-date-filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.fx-date-filter .input {
+  width: auto;
+  min-width: 150px;
+}
+
+.fx-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.fx-list-title {
+  font-size: var(--text-md);
+  font-weight: 650;
+  align-self: flex-start;
+  border-radius: var(--radius-sm);
+}
+
+.fx-list-title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.fx-pair {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fx-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.fx-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.fx-pagination-info {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+}
+
+.fx-empty-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.fx-readonly {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.fx-readonly dt {
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.fx-readonly dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.fx-form-failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.fx-confirm-message {
+  color: var(--ink-secondary);
+  margin-bottom: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.fx-confirm-error {
+  margin-bottom: var(--space-3);
+}
+
+/* Import dialog */
+.fx-import {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.fx-import-intro,
+.fx-file-meta,
+.fx-note {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  margin: 0;
+}
+
+.fx-filename {
+  overflow-wrap: anywhere;
+}
+
+.fx-preview,
+.fx-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.fx-step-title {
+  font-size: var(--text-md);
+  font-weight: 650;
+  align-self: flex-start;
+  border-radius: var(--radius-sm);
+}
+
+.fx-step-title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.fx-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.fx-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.fx-stat dt {
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.fx-stat dd {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-preview-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fx-preview-title {
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.fx-preview-table {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.fx-choice-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  min-width: 0;
+}
+
+.fx-choice-group legend {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  padding: 0 var(--space-1);
+}
+
+.fx-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+
+@media (max-width: 639px) {
+  .fx-actions .btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .fx-filter,
+  .fx-date-filter,
+  .fx-date-filter .input {
+    width: 100%;
+  }
+
+  .fx-choice {
+    min-height: 44px;
+  }
+}
