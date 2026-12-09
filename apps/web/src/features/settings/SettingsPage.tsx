@@ -197,43 +197,46 @@ export default function SettingsPage() {
           </nav>
 
           <div className="settings-content">
-            <SettingsSection
-              id={SECTION_IDS.appearance}
-              title="Aparência"
-              lead="Como o Finora aparece neste dispositivo. “Sistema” acompanha a preferência do seu aparelho."
-            >
-              <div role="group" aria-label="Tema" className="segmented">
-                {THEME_OPTIONS.map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={theme === value}
-                    className="segmented-option"
-                    onClick={() => handleThemeChange(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </SettingsSection>
+            {/* Two short sections that read side by side when the column is wide. */}
+            <div className="settings-pair">
+              <SettingsSection
+                id={SECTION_IDS.appearance}
+                title="Aparência"
+                lead="Como o Finora aparece neste dispositivo. “Sistema” acompanha a preferência do seu aparelho."
+              >
+                <div role="group" aria-label="Tema" className="segmented">
+                  {THEME_OPTIONS.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={theme === value}
+                      className="segmented-option"
+                      onClick={() => handleThemeChange(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </SettingsSection>
 
-            <SettingsSection
-              id={SECTION_IDS.baseCurrency}
-              title="Moeda base"
-              lead="É a moeda em que os totais, orçamentos e metas do Finora são lidos. Só pode ser trocada enquanto ainda não há dados registrados nela."
-            >
-              {settings.data ? (
-                <BaseCurrencySetting settings={settings.data} onChanged={handleBaseChanged} />
-              ) : settings.isError ? (
-                <ErrorState
-                  error={settings.error}
-                  onRetry={() => settings.refetch()}
-                  hint="A moeda base não pôde ser lida agora. Confira sua conexão e tente novamente."
-                />
-              ) : (
-                <LoadingCards count={1} height={56} />
-              )}
-            </SettingsSection>
+              <SettingsSection
+                id={SECTION_IDS.baseCurrency}
+                title="Moeda base"
+                lead="É a moeda em que os totais, orçamentos e metas do Finora são lidos. Só pode ser trocada enquanto ainda não há dados registrados nela."
+              >
+                {settings.data ? (
+                  <BaseCurrencySetting settings={settings.data} onChanged={handleBaseChanged} />
+                ) : settings.isError ? (
+                  <ErrorState
+                    error={settings.error}
+                    onRetry={() => settings.refetch()}
+                    hint="A moeda base não pôde ser lida agora. Confira sua conexão e tente novamente."
+                  />
+                ) : (
+                  <LoadingCards count={1} height={56} />
+                )}
+              </SettingsSection>
+            </div>
 
             <SettingsSection
               id={SECTION_IDS.categories}

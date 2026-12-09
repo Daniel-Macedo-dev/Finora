@@ -21,10 +21,14 @@
   gap: var(--space-md);
 }
 
-/* The reading column: forms and prose stay under about 70 characters a line. */
+/* The reading column. Prose keeps its own measure (.settings-lead, .settings-note),
+   so the column itself may be wide enough for two short blocks side by side.
+   It is a container too: what sits in two columns depends on its width, not on
+   the window's. */
 .settings-content {
+  container: settings-content / inline-size;
   min-width: 0;
-  max-width: 46rem;
+  max-width: 54rem;
 }
 
 /* ---------- section index ---------- */
@@ -106,7 +110,7 @@
 @container settings (min-width: 44rem) {
   .settings-layout {
     grid-template-columns: 12.5rem minmax(0, 1fr);
-    gap: var(--space-xxl);
+    gap: var(--space-xl);
     align-items: start;
   }
 
@@ -151,11 +155,26 @@
 
 .settings-section {
   display: grid;
-  gap: var(--space-lg);
-  padding-block: var(--space-xl);
+  align-content: start;
+  gap: var(--space-md);
+  padding-block: var(--space-lg);
   border-top: 1px solid var(--border);
   /* Room under the mobile top bar when a jump link lands here. */
   scroll-margin-top: var(--space-xl);
+}
+
+/* Two short sections share a row once the column is wide enough; below that
+   they stack like any other. */
+.settings-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container settings-content (min-width: 42rem) {
+  .settings-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-xl);
+  }
 }
 
 @media (max-width: 900px) {
@@ -164,14 +183,30 @@
   }
 }
 
-.settings-content > .settings-section:first-child {
+/* Phone: one more step down. The rule above and a space below it still set
+   sections apart (32px from the last control to the next title). */
+@container settings (max-width: 35.99rem) {
+  .settings-section {
+    padding-block: var(--space-md);
+  }
+}
+
+.settings-content > .settings-section:first-child,
+.settings-content > .settings-pair:first-child > .settings-section:first-child {
   padding-top: 0;
   border-top: 0;
 }
 
+@container settings-content (min-width: 42rem) {
+  .settings-content > .settings-pair:first-child > .settings-section {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
 .settings-section-head {
   display: grid;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
 }
 
 .settings-section-title {
@@ -187,7 +222,7 @@
 
 .settings-section-body {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-md);
   min-width: 0;
 }
 
@@ -320,13 +355,20 @@
 
 .settings-form {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-md);
 }
 
+/* Four fields: one column, then two by two. Never three and one. */
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
-  gap: var(--space-lg);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md) var(--space-lg);
+}
+
+@container settings-content (min-width: 32rem) {
+  .settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .settings-actions {
@@ -403,8 +445,28 @@
 .category-manager {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-xl);
+  gap: var(--space-lg);
   min-width: 0;
+}
+
+@container settings (max-width: 35.99rem) {
+  .category-manager {
+    gap: var(--space-md);
+  }
+}
+
+/* Income and expense lists are a pair: side by side when the column allows. The
+   add form, a loading row or an error keep the full width. */
+@container settings-content (min-width: 48rem) {
+  .category-manager {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-xl);
+    align-items: start;
+  }
+
+  .category-manager > :not(.category-group) {
+    grid-column: 1 / -1;
+  }
 }
 
 .category-add {
@@ -477,7 +539,7 @@
   align-items: center;
   gap: var(--space-sm);
   min-height: var(--target-min);
-  padding: var(--space-xs) 0;
+  padding: 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -563,9 +625,13 @@
     min-height: var(--target-min);
   }
 
-  .category-form-type,
+  /* The name takes a line; the type and the button share the next one. */
+  .category-form-type {
+    flex: 1 1 7rem;
+  }
+
   .category-form-submit {
-    flex: 1 1 100%;
+    flex: 1 1 auto;
   }
 
   /* Input on its own line, the two buttons sharing the next one. */
@@ -590,8 +656,19 @@
 .settings-notifications .notification-preference-grid {
   width: 100%;
   margin: 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-xs) var(--space-lg);
+}
+
+/* Narrow: each switch has a line to itself; the two selects still share one. */
+@container settings-content (max-width: 31.99rem) {
+  .settings-notifications .notification-check {
+    grid-column: 1 / -1;
+  }
+
+  .settings-notifications .notification-preference-grid {
+    gap: var(--space-xs) var(--space-md);
+  }
 }
 
 /* The checkbox is 44px tall, so the row that carries its label is too. */
@@ -625,7 +702,7 @@
 
 .offline-settings {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-md);
   min-width: 0;
 }
 
@@ -634,16 +711,19 @@
   border-top: 1px solid var(--border-strong);
 }
 
+/* Status lines are read, not pressed, so they need no 44px height. */
 .offline-status-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-xs) var(--space-md);
-  min-height: var(--row-height);
-  padding: var(--space-sm) 0;
+  min-height: var(--target-min);
+  padding: var(--space-xs) 0;
   border-bottom: 1px solid var(--border);
 }
+
+
 
 .offline-status-row dt {
   color: var(--ink-secondary);
@@ -665,6 +745,28 @@
 }
 
 @container settings (max-width: 35.99rem) {
+  .offline-status-row-text {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+  }
+
+  .offline-status-row-text dd {
+    margin: 0;
+    text-align: left;
+  }
+}
+
+/* Wide: the status lines run in two columns (three rows instead of five). A
+   sentence has half the width then, so it takes its own line. This comes after
+   the base dd rule so that it wins at equal specificity. */
+@container settings-content (min-width: 48rem) {
+  .offline-status-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-xl);
+  }
+
   .offline-status-row-text {
     flex-direction: column;
     align-items: flex-start;
@@ -722,13 +824,13 @@
 
 .offline-form {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-md);
 }
 
 .offline-form-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
-  gap: var(--space-lg);
+  gap: var(--space-md) var(--space-lg);
 }
 
 .offline-refresh {
