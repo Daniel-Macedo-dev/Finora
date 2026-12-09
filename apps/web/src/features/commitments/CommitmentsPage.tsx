@@ -4,7 +4,6 @@ import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
 import Dialog from '../../components/Dialog'
-import ConfirmDialog from '../../components/ConfirmDialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
@@ -55,6 +54,25 @@ export default function CommitmentsPage() {
     createMutation.reset()
     updateMutation.reset()
     setFormOpen(true)
+  }
+
+  function openDelete(commitment: Commitment) {
+    deleteMutation.reset()
+    setDeleting(commitment)
+  }
+
+  function closeDelete() {
+    deleteMutation.reset()
+    setDeleting(null)
+  }
+
+  function handleDelete() {
+    if (!deleting) {
+      return
+    }
+    // Closes only on success: a refusal (history already executed) is read
+    // inside the dialog, next to the button that caused it.
+    deleteMutation.mutate(deleting.id, { onSuccess: () => setDeleting(null) })
   }
 
   function handleSubmit(request: CommitmentRequest) {
@@ -117,12 +135,6 @@ export default function CommitmentsPage() {
           {errorMessage(processDue.error)}
         </div>
       )}
-      {deleteMutation.isError && (
-        <div role="alert" className="field-error">
-          {errorMessage(deleteMutation.error)}
-        </div>
-      )}
-
       {commitments.isPending ? (
         <LoadingCards count={3} height={72} />
       ) : commitments.isError ? (
@@ -192,6 +204,12 @@ export default function CommitmentsPage() {
                           </span>
                         )}
                       </span>
+                      {activeMutation.isError &&
+                        activeMutation.variables?.id === commitment.id && (
+                          <div role="alert" className="field-error">
+                            {errorMessage(activeMutation.error)}
+                          </div>
+                        )}
                     </div>
                     <div className="commitment-side">
                       <Money
@@ -247,7 +265,7 @@ export default function CommitmentsPage() {
                       <button
                         type="button"
                         className="btn btn-ghost btn-icon"
-                        onClick={() => setDeleting(commitment)}
+                        onClick={() => openDelete(commitment)}
                         aria-label={`Excluir ${commitment.description}`}
                       >
                         <Trash2 size={16} aria-hidden="true" />
@@ -313,19 +331,36 @@ export default function CommitmentsPage() {
         <LegacyCardMappingDialog commitment={mapping} onClose={() => setMapping(null)} />
       )}
 
-      <ConfirmDialog
-        open={deleting !== null}
-        title="Excluir recorrente"
-        message={`Excluir "${deleting?.description}"? Recorrentes com histórico executado devem ser pausados ou encerrados.`}
-        confirmLabel="Excluir"
-        danger
-        busy={deleteMutation.isPending}
-        onConfirm={() =>
-          deleting &&
-          deleteMutation.mutate(deleting.id, { onSettled: () => setDeleting(null) })
-        }
-        onCancel={() => setDeleting(null)}
-      />
+      {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
+          background of a modal dialog is inert, so the reason has to live here. */}
+      <Dialog open={deleting !== null} title="Excluir recorrente" onClose={closeDelete}>
+        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+          {`Excluir "${deleting?.description}"? Recorrentes com histórico executado devem ser pausados ou encerrados.`}
+        </p>
+        {deleteMutation.isError && (
+          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+            {errorMessage(deleteMutation.error)}
+          </div>
+        )}
+        <div className="form-footer">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={closeDelete}
+            disabled={deleteMutation.isPending}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={handleDelete}
+            disabled={deleteMutation.isPending}
+          >
+            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+          </button>
+        </div>
+      </Dialog>
     </>
   )
 }
