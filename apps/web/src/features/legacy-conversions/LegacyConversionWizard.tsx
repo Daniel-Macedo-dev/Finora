@@ -215,7 +215,12 @@ export default function LegacyConversionWizard({
                   ? 'A compra entra em 1 parcela na fatura abaixo.'
                   : `A compra entra em ${result.installmentCount} parcelas, começando na fatura de ${formatMonth(result.firstInvoiceMonth)}.`}
               </p>
-              <div className="lc-table-host lc-table-host-dialog table-wrap">
+              <div
+                className="lc-table-host lc-table-host-dialog table-wrap"
+                role="region"
+                tabIndex={0}
+                aria-label="Parcelas e faturas da conversão"
+              >
                 <table className="data lc-table">
                   <caption className="visually-hidden">Parcelas e faturas da conversão</caption>
                   <thead>
@@ -299,7 +304,12 @@ export default function LegacyConversionWizard({
               </div>
 
               <h3 className="lc-subtitle">Redistribuição mensal da despesa</h3>
-              <div className="lc-table-host lc-table-host-dialog table-wrap">
+              <div
+                className="lc-table-host lc-table-host-dialog table-wrap"
+                role="region"
+                tabIndex={0}
+                aria-label="Redistribuição mensal da despesa"
+              >
                 <table className="data lc-table">
                   <thead>
                     <tr>

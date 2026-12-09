@@ -193,6 +193,13 @@ table.data.lc-table td[data-actions] .btn + .btn {
   overflow-x: auto;
 }
 
+/* The host is a tab stop (a keyboard user scrolls it with the arrow keys). It
+   keeps the global ring (index.css) but draws it inside its own box, where a
+   parent's overflow cannot clip it. */
+.lc-table-host:focus-visible {
+  outline-offset: calc(var(--space-xs) / -2);
+}
+
 .lc-table-host:not(.lc-table-host-dialog) {
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
@@ -256,7 +263,7 @@ td.lc-description {
 /* Just above the stacked layout (about 640 to 770px) one more step: the cells
    keep the smallest padding and the row buttons are as wide as their label, so
    the whole row, buttons included, still fits. */
-@container lc-host (min-width: 40.01rem) and (max-width: 48rem) {
+@container lc-host (min-width: 640px) and (max-width: 48rem) {
   table.data.lc-table th,
   table.data.lc-table td {
     padding-inline: var(--space-xs);
@@ -275,7 +282,7 @@ td.lc-description {
    container, so the sidebar's share between 901 and 1200px of viewport counts).
    Wider than that the table stays a table and scrolls inside its `.table-wrap`
    host; the page never scrolls sideways. */
-@container lc-host (max-width: 40rem) {
+@container lc-host (max-width: 639.98px) {
   table.data.lc-table,
   table.data.lc-table tbody {
     display: block;

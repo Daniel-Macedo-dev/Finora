@@ -296,7 +296,12 @@ export default function LegacyConversionsPage() {
             <>
               {/* The host is both the size container and the `.table-wrap`: the table
                   stacks below 640px and otherwise scrolls inside it, never the page. */}
-              <div className="lc-table-host table-wrap">
+              <div
+                className="lc-table-host table-wrap"
+                role="region"
+                tabIndex={0}
+                aria-label="Compras antigas no crédito"
+              >
                 <table className="data lc-table lc-selectable">
                   <caption className="visually-hidden">Compras antigas no crédito</caption>
                   <thead>

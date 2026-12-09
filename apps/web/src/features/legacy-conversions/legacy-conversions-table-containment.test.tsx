@@ -7,11 +7,11 @@ import type { ConversionInventoryItem } from './types'
 
 /**
  * The legacy inventory table never widens the page: it sits inside a local
- * `.table-wrap` (only the wrapper scrolls sideways), and the category and state
- * badges clip with an ellipsis while the full text stays in the DOM and in the
- * title. The filter bar sits in its own size container so the layout follows the
- * room the page has. jsdom has no layout; the pixels are measured in the
- * browser (`.oc/olhar/VISTO.md`).
+ * `.table-wrap` (only the wrapper scrolls sideways, so it is a keyboard-focusable
+ * named region), and the category and state badges clip with an ellipsis while
+ * the full text stays in the DOM and in the title. The filter bar sits in its
+ * own size container so the layout follows the room the page has. jsdom has no
+ * layout; the pixels are measured in the browser.
  */
 
 const LONG_CATEGORY = 'Equipamentos de informática e acessórios de escritório'
@@ -80,6 +80,16 @@ describe('LegacyConversionsPage table containment', () => {
     const table = await screen.findByRole('table')
     expect(table.parentElement).toHaveClass('table-wrap')
     expect(container.querySelectorAll('table.lc-table')).toHaveLength(1)
+  })
+
+  it('names the scroll wrapper as a focusable region', async () => {
+    stubApi()
+    renderPage()
+    const table = await screen.findByRole('table')
+    const wrapper = screen.getByRole('region', { name: 'Compras antigas no crédito' })
+    expect(wrapper).toBe(table.parentElement)
+    expect(wrapper).toHaveClass('table-wrap')
+    expect(wrapper).toHaveAttribute('tabindex', '0')
   })
 
   it('clips a long category badge but keeps its full text and title', async () => {
