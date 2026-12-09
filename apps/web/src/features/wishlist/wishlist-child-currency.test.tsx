@@ -3,7 +3,15 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { localId } from '../../offline/outbox/projection'
+import { queueMutation, type QueueRequest } from '../../offline/outbox/queue'
+import {
+  replayOnce,
+  type SendBatch,
+  type WireEnvelope,
+  type WireResult,
+} from '../../offline/outbox/replay'
 import type { OutboxEntry } from '../../offline/outbox/types'
+import { emptyPayload, type VaultPayload } from '../../offline/vaultCrypto'
 import {
   useAddOption,
   useCreatePriceSnapshot,
@@ -184,7 +192,7 @@ describe('child writes on an item cached by react-query', () => {
   })
 })
 
-describe('item-level writes stay on the base currency', () => {
+describe('item-level writes: base stamp unless a currency was chosen', () => {
   it('stamps an item CREATE with the cached base', async () => {
     const client = makeClient()
     client.setQueryData(['wishlist', 7], itemDetail(7, 'EUR'))
@@ -194,6 +202,49 @@ describe('item-level writes stay on the base currency', () => {
     expect(lastQueued().baseCurrency).toBe('USD')
   })
 
+  it('keeps the currency the user chose on an offline item CREATE, whatever the cached base', async () => {
+    const client = makeClient({ baseCurrency: 'BRL' })
+    const { result } = renderHook(() => useCreateWishlistItem(), { wrapper: wrapperFor(client) })
+    await act(() => result.current.mutateAsync({ ...ITEM_REQUEST, currency: 'USD' }))
+    expect(lastQueued()).toMatchObject({ resourceType: 'WISHLIST_ITEM', operation: 'CREATE' })
+    expect(lastQueued().payload).toMatchObject({ currency: 'USD' })
+    expect(lastQueued().baseCurrency).toBe('USD')
+
+    // The base changing afterwards must not re-stamp an item that named its own currency.
+    client.setQueryData(['settings'], { baseCurrency: 'EUR' })
+    await act(() => result.current.mutateAsync({ ...ITEM_REQUEST, currency: 'JPY' }))
+    expect(lastQueued().payload).toMatchObject({ currency: 'JPY' })
+    expect(lastQueued().baseCurrency).toBe('JPY')
+  })
+
+  it('sends the chosen currency in the online item CREATE body', async () => {
+    vault.current = null
+    const bodies: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') bodies.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    try {
+      const { result } = renderHook(() => useCreateWishlistItem(), {
+        wrapper: wrapperFor(makeClient()),
+      })
+      await act(() => result.current.mutateAsync({ ...ITEM_REQUEST, currency: 'JPY' }))
+      expect(bodies).toHaveLength(1)
+      expect(bodies[0]).toMatchObject({ name: 'Camera', currency: 'JPY' })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('stamps an item CREATE without a chosen currency with the cached base and no currency in the payload', async () => {
+    const { result } = renderHook(() => useCreateWishlistItem(), {
+      wrapper: wrapperFor(makeClient({ baseCurrency: 'BRL' })),
+    })
+    await act(() => result.current.mutateAsync(ITEM_REQUEST))
+    expect(lastQueued().baseCurrency).toBe('BRL')
+    expect(lastQueued().payload).not.toHaveProperty('currency')
+  })
+
   it('stamps an item UPDATE with the cached base, not the item currency', async () => {
     const client = makeClient()
     client.setQueryData(['wishlist', 7], itemDetail(7, 'EUR'))
@@ -201,6 +252,139 @@ describe('item-level writes stay on the base currency', () => {
     await act(() => result.current.mutateAsync({ id: 7, request: ITEM_REQUEST, version: 1 }))
     expect(lastQueued()).toMatchObject({ resourceType: 'WISHLIST_ITEM', operation: 'UPDATE' })
     expect(lastQueued().baseCurrency).toBe('USD')
+  })
+})
+
+describe('editing an item that was created offline', () => {
+  /** A vault whose queue is the REAL one, so create and update fold exactly as in production. */
+  function setRealVault() {
+    let payload: VaultPayload = emptyPayload(
+      { id: 1, displayName: 'Dona', email: 'owner@example.test' },
+      '2026-07-01T00:00:00.000Z',
+      [],
+    )
+    vault.current = {
+      state: 'UNLOCKED_OFFLINE',
+      mappings: [],
+      get entries() {
+        return payload.outbox
+      },
+      queue: async (request: QueueRequest) => {
+        const result = queueMutation(payload, request)
+        payload = result.payload
+        return result.entry
+      },
+    }
+    return { entries: () => payload.outbox, payload: () => payload }
+  }
+
+  it('replays an offline create with the chosen currency even after the base changed', async () => {
+    const vaultHandle = setRealVault()
+    const client = makeClient({ baseCurrency: 'BRL' })
+    const created = renderHook(() => useCreateWishlistItem(), { wrapper: wrapperFor(client) })
+    await act(() => created.result.current.mutateAsync({ ...ITEM_REQUEST, currency: 'USD' }))
+
+    client.setQueryData(['settings'], { baseCurrency: 'EUR' })
+
+    const sent: WireEnvelope[] = []
+    const send: SendBatch = async (envelopes) => {
+      sent.push(...envelopes)
+      return envelopes.map(
+        (envelope, index): WireResult => ({
+          clientMutationId: envelope.clientMutationId,
+          resourceType: envelope.resourceType,
+          operation: envelope.operation,
+          status: 'APPLIED',
+          clientResourceId: envelope.target.clientResourceId ?? null,
+          resourceId: 100 + index,
+          version: 1,
+          result: null,
+          conflict: null,
+          error: null,
+        }),
+      )
+    }
+    const outcome = await replayOnce(vaultHandle.payload(), send)
+
+    expect(outcome.applied).toBe(1)
+    const creates = sent.filter(
+      (envelope) => envelope.resourceType === 'WISHLIST_ITEM' && envelope.operation === 'CREATE',
+    )
+    expect(creates).toHaveLength(1)
+    expect(creates[0].baseCurrency).toBe('USD')
+    expect(creates[0].payload).toMatchObject({ currency: 'USD' })
+  })
+
+  it('keeps the chosen currency on the single folded CREATE', async () => {
+    const { entries: outboxEntries } = setRealVault()
+    const client = makeClient({ baseCurrency: 'BRL' })
+    const created = renderHook(() => useCreateWishlistItem(), { wrapper: wrapperFor(client) })
+    let queued: { clientResourceId: string } | undefined
+    await act(async () => {
+      queued = (await created.result.current.mutateAsync({
+        ...ITEM_REQUEST,
+        currency: 'USD',
+      })) as { clientResourceId: string }
+    })
+
+    client.setQueryData(['settings'], { baseCurrency: 'EUR' })
+    const updated = renderHook(() => useUpdateWishlistItem(), { wrapper: wrapperFor(client) })
+    await act(() =>
+      updated.result.current.mutateAsync({
+        id: localId(queued!.clientResourceId),
+        request: { ...ITEM_REQUEST, name: 'Camera 2' },
+      }),
+    )
+
+    expect(outboxEntries()).toHaveLength(1)
+    expect(outboxEntries()[0]).toMatchObject({
+      operation: 'CREATE',
+      baseCurrency: 'USD',
+      payload: { name: 'Camera 2', currency: 'USD' },
+    })
+  })
+
+  it('leaves a create without a chosen currency without one after the edit', async () => {
+    const { entries: outboxEntries } = setRealVault()
+    const client = makeClient({ baseCurrency: 'BRL' })
+    const created = renderHook(() => useCreateWishlistItem(), { wrapper: wrapperFor(client) })
+    let queued: { clientResourceId: string } | undefined
+    await act(async () => {
+      queued = (await created.result.current.mutateAsync(ITEM_REQUEST)) as {
+        clientResourceId: string
+      }
+    })
+
+    client.setQueryData(['settings'], { baseCurrency: 'EUR' })
+    const updated = renderHook(() => useUpdateWishlistItem(), { wrapper: wrapperFor(client) })
+    await act(() =>
+      updated.result.current.mutateAsync({
+        id: localId(queued!.clientResourceId),
+        request: { ...ITEM_REQUEST, name: 'Camera 2' },
+      }),
+    )
+
+    expect(outboxEntries()).toHaveLength(1)
+    expect(outboxEntries()[0].baseCurrency).toBe('BRL')
+    expect(outboxEntries()[0].payload).not.toHaveProperty('currency')
+  })
+
+  it('never adds a currency to the UPDATE of an item that is on the server', async () => {
+    const { entries: outboxEntries } = setRealVault()
+    const client = makeClient({ baseCurrency: 'BRL' })
+    // A different, local item queued with its own chosen currency: it must not leak into the server item's UPDATE.
+    const created = renderHook(() => useCreateWishlistItem(), { wrapper: wrapperFor(client) })
+    await act(() => created.result.current.mutateAsync({ ...ITEM_REQUEST, currency: 'USD' }))
+
+    const updated = renderHook(() => useUpdateWishlistItem(), { wrapper: wrapperFor(client) })
+    await act(() =>
+      updated.result.current.mutateAsync({ id: 7, request: ITEM_REQUEST, version: 1 }),
+    )
+    expect(outboxEntries()).toHaveLength(2)
+    const update = outboxEntries().find((entry) => entry.operation === 'UPDATE')
+    expect(update?.target).toMatchObject({ serverId: 7 })
+    expect(update?.baseCurrency).toBe('BRL')
+    expect(update?.payload).not.toHaveProperty('currency')
   })
 })
 
