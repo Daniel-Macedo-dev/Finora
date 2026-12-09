@@ -24,7 +24,7 @@ const LAST_MONTH = new Date(NOW.getFullYear(), NOW.getMonth() - 1, 1)
 
 /** The insights panel, whichever state it is in. */
 function panel(page: Page) {
-  return page.getByRole('region', { name: 'Insights' })
+  return page.getByRole('region', { name: 'Observações' })
 }
 
 function coverageNotice(page: Page) {
@@ -153,7 +153,7 @@ async function goal(page: Page, name: string, target: number, currency?: string)
 /** Opens the dashboard and waits for the insights panel to have resolved. */
 async function openDashboard(page: Page) {
   await page.goto('/dashboard')
-  await expect(page.getByRole('heading', { name: 'Insights' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Observações' })).toBeVisible()
   await expect(panel(page).getByText('Analisando dados…')).toHaveCount(0)
   await expect(panel(page).locator('.skeleton')).toHaveCount(0)
 }

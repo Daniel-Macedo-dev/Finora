@@ -6,8 +6,7 @@ import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
-import ConfirmDialog from '../../components/ConfirmDialog'
-import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { currentMonth } from '../../lib/month'
 import { formatDate } from '../../lib/format'
 import { api } from '../../lib/api'
@@ -94,10 +93,22 @@ export default function TransactionsPage() {
     }
   }
 
+  function openDelete(transaction: Transaction) {
+    deleteMutation.reset()
+    setDeleting(transaction)
+  }
+
+  function closeDelete() {
+    deleteMutation.reset()
+    setDeleting(null)
+  }
+
   function handleDelete() {
     if (!deleting) {
       return
     }
+    // The dialog stays open on a refusal so the reason is read next to the
+    // button that caused it, and the row stays where it was.
     deleteMutation.mutate(deleting, {
       onSuccess: () => setDeleting(null),
     })
@@ -342,7 +353,7 @@ export default function TransactionsPage() {
                           <button
                             type="button"
                             className="btn btn-ghost btn-icon"
-                            onClick={() => setDeleting(transaction)}
+                            onClick={() => openDelete(transaction)}
                             aria-label={`Excluir ${transaction.description}`}
                           >
                             <Trash2 size={16} aria-hidden="true" />
@@ -402,16 +413,36 @@ export default function TransactionsPage() {
         />
       </Dialog>
 
-      <ConfirmDialog
-        open={deleting !== null}
-        title="Excluir transação"
-        message={`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
-        confirmLabel="Excluir"
-        danger
-        busy={deleteMutation.isPending}
-        onConfirm={handleDelete}
-        onCancel={() => setDeleting(null)}
-      />
+      {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
+          background of a modal dialog is inert, so the reason has to live here. */}
+      <Dialog open={deleting !== null} title="Excluir transação" onClose={closeDelete}>
+        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+          {`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
+        </p>
+        {deleteMutation.isError && (
+          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+            {errorMessage(deleteMutation.error)}
+          </div>
+        )}
+        <div className="form-footer">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={closeDelete}
+            disabled={deleteMutation.isPending}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={handleDelete}
+            disabled={deleteMutation.isPending}
+          >
+            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+          </button>
+        </div>
+      </Dialog>
     </>
   )
 }

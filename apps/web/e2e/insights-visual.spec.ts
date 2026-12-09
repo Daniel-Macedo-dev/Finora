@@ -176,7 +176,7 @@ async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Pr
 
     await expect(page, where).toHaveURL(/\/dashboard$/)
     await expect(page.locator('html'), where).toHaveAttribute('data-theme', theme)
-    const panel = page.getByRole('region', { name: 'Insights' })
+    const panel = page.getByRole('region', { name: 'Observações' })
     await expect(panel, where).toBeVisible()
     await expect(scenario.marker(panel), where).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('.skeleton'), where).toHaveCount(0, { timeout: 15_000 })

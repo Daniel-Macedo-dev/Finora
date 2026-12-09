@@ -114,7 +114,7 @@ export default function InsightsPanel({ data }: { data: InsightsData }) {
       {!data.aggregateCoverage.complete && <CoverageNotice coverage={data.aggregateCoverage} />}
       {data.insights.length === 0 ? (
         <p className="panel-empty">
-          Nada digno de nota por enquanto — os insights aparecem conforme os dados evoluem.
+          Nada digno de nota por enquanto — as observações aparecem conforme os dados evoluem.
         </p>
       ) : (
         <ul className="insight-list">
