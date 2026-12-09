@@ -79,6 +79,47 @@ public interface TransactionRepository
                                                     @Param("to") LocalDate to);
 
     /**
+     * Daily totals of a window split by type and currency:
+     * {@code [date, type, currency, total]}.
+     *
+     * <p>A conversion needs the day each amount happened (the rate in force that
+     * day), so the grain is the date. The result is bounded by 2 types × 8
+     * currencies × the days of the window, never by the number of transactions.
+     */
+    @Query("""
+            select t.occurredOn, t.type, t.currency, sum(t.amount)
+            from Transaction t
+            where t.userId = :userId
+              and t.financiallyActive = true
+              and t.occurredOn >= :from
+              and t.occurredOn <= :to
+            group by t.occurredOn, t.type, t.currency
+            """)
+    List<Object[]> sumGroupedByDateTypeAndCurrency(@Param("userId") Long userId,
+                                                   @Param("from") LocalDate from,
+                                                   @Param("to") LocalDate to);
+
+    /**
+     * The same daily totals split by category too:
+     * {@code [date, type, categoryId, categoryName, currency, total]}. The
+     * category is an explicit {@code LEFT JOIN}, so a transaction without one
+     * lands in a {@code null} category instead of vanishing from the sums.
+     */
+    @Query("""
+            select t.occurredOn, t.type, c.id, c.name, t.currency, sum(t.amount)
+            from Transaction t
+            left join t.category c
+            where t.userId = :userId
+              and t.financiallyActive = true
+              and t.occurredOn >= :from
+              and t.occurredOn <= :to
+            group by t.occurredOn, t.type, c.id, c.name, t.currency
+            """)
+    List<Object[]> sumGroupedByDateTypeCategoryAndCurrency(@Param("userId") Long userId,
+                                                           @Param("from") LocalDate from,
+                                                           @Param("to") LocalDate to);
+
+    /**
      * Expense totals of one category in a period, split by currency:
      * {@code [currency, total]}. A budget consumes only what is denominated in
      * the budget's own currency; the rest has to be reported separately.

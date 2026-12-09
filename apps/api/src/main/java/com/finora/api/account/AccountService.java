@@ -8,11 +8,17 @@ import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
+import com.finora.api.dashboard.TotalsConverter;
+import com.finora.api.exchangerate.RateBook;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.settings.SettingsService;
 import com.finora.api.transaction.TransactionRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,19 +32,25 @@ public class AccountService {
     private final InvoicePaymentRepository invoicePayments;
     private final CurrentUserProvider currentUser;
     private final SettingsService settings;
+    private final TotalsConverter converter;
+    private final Clock clock;
 
     public AccountService(AccountRepository accounts,
                           TransactionRepository transactions,
                           AccountBalanceService balances,
                           InvoicePaymentRepository invoicePayments,
                           CurrentUserProvider currentUser,
-                          SettingsService settings) {
+                          SettingsService settings,
+                          TotalsConverter converter,
+                          Clock clock) {
         this.accounts = accounts;
         this.transactions = transactions;
         this.balances = balances;
         this.invoicePayments = invoicePayments;
         this.currentUser = currentUser;
         this.settings = settings;
+        this.converter = converter;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -75,7 +87,19 @@ public class AccountService {
                 entriesOf(owned, currentBalances, false), base);
         CurrencyTotals archived = CurrencyTotals.ofSnapshots(
                 entriesOf(owned, currentBalances, true), base);
-        return new AccountDtos.AccountsOverviewResponse(responses, active, archived);
+
+        // The same snapshot, converted at today's quotation (by the business
+        // clock). Computed for the response only; nothing converted is stored.
+        LocalDate today = LocalDate.now(clock);
+        Set<CurrencyCode> currencies = EnumSet.noneOf(CurrencyCode.class);
+        for (CurrencyTotals totals : List.of(active, archived)) {
+            totals.byCurrency().forEach(
+                    amount -> currencies.add(CurrencyCode.valueOf(amount.currency())));
+        }
+        RateBook book = converter.bookAsOf(userId, base, currencies, today);
+        return new AccountDtos.AccountsOverviewResponse(responses,
+                active.withConverted(converter.ofSnapshot(book, active, today)),
+                archived.withConverted(converter.ofSnapshot(book, archived, today)));
     }
 
     private static List<CurrencyTotals.Entry> entriesOf(List<Account> owned,
