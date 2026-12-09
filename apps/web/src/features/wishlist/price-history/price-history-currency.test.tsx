@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrencyCode } from '../../../lib/money'
+import { todayIso } from '../../../lib/month'
 import type { OutboxEntry } from '../../../offline/outbox/types'
 import type {
   PageResponse, PriceChartResponse, PriceHistorySummary, PriceSnapshot, PurchaseOption,
@@ -49,7 +50,7 @@ const plain = (text: string | null | undefined) => (text ?? '').replace(/\s/g, '
 function daysAgo(days: number) {
   const date = new Date()
   date.setDate(date.getDate() - days)
-  return date.toISOString().slice(0, 10)
+  return todayIso(date)
 }
 
 /** Everything a currency needs to be proven end to end. */

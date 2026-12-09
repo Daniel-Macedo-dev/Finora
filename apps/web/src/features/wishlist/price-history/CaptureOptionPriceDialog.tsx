@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
+import { todayIso } from '../../../lib/month'
 import { formatMoney, type CurrencyCode } from '../../../lib/money'
 import { useCaptureOptionPrice } from '../api'
 import type { PurchaseOption } from '../types'
@@ -17,7 +18,7 @@ interface Props {
 export default function CaptureOptionPriceDialog({ itemId, option, currency, onClose }: Props) {
   const mutation = useCaptureOptionPrice(itemId, option?.id ?? 0)
   const requestId = useRef<string | null>(null)
-  const [observedOn, setObservedOn] = useState(() => new Date().toISOString().slice(0, 10))
+  const [observedOn, setObservedOn] = useState(() => todayIso())
   const [offerUrl, setOfferUrl] = useState('')
   const [notes, setNotes] = useState('')
 
