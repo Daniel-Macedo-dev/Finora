@@ -4,7 +4,6 @@ import { Plus, Pencil, Trash2, PiggyBank, CheckCircle2 } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
-import ConfirmDialog from '../../components/ConfirmDialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
@@ -97,6 +96,26 @@ export default function GoalsPage() {
     setContribution('')
     setContributionError(null)
     contributeMutation.reset()
+  }
+
+  function openDelete(goal: GoalRow) {
+    deleteMutation.reset()
+    setDeleting(goal)
+  }
+
+  function closeDelete() {
+    deleteMutation.reset()
+    setDeleting(null)
+  }
+
+  function handleDelete() {
+    if (!deleting) {
+      return
+    }
+    // The mutation only reads id, version and name, none of which depend on the
+    // currency a queued goal is still waiting to receive. The dialog stays open
+    // on a refusal so the reason is read next to the button that caused it.
+    deleteMutation.mutate(deleting as Goal, { onSuccess: () => setDeleting(null) })
   }
 
   function handleSubmit(event: FormEvent) {
@@ -311,7 +330,7 @@ export default function GoalsPage() {
                   <button
                     type="button"
                     className="btn btn-ghost btn-icon"
-                    onClick={() => setDeleting(goal)}
+                    onClick={() => openDelete(goal)}
                     aria-label={`Excluir ${goal.name}`}
                   >
                     <Trash2 size={16} aria-hidden="true" />
@@ -428,21 +447,36 @@ export default function GoalsPage() {
         </form>
       </Dialog>
 
-      <ConfirmDialog
-        open={deleting !== null}
-        title="Excluir meta"
-        message={`Excluir a meta "${deleting?.name}"? O histórico de progresso será perdido.`}
-        confirmLabel="Excluir"
-        danger
-        busy={deleteMutation.isPending}
-        onConfirm={() =>
-          // The mutation only reads id, version and name, none of which depend
-          // on the currency a queued goal is still waiting to receive.
-          deleting &&
-          deleteMutation.mutate(deleting as Goal, { onSuccess: () => setDeleting(null) })
-        }
-        onCancel={() => setDeleting(null)}
-      />
+      {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
+          background of a modal dialog is inert, so the reason has to live here. */}
+      <Dialog open={deleting !== null} title="Excluir meta" onClose={closeDelete}>
+        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+          {`Excluir a meta "${deleting?.name}"? O histórico de progresso será perdido.`}
+        </p>
+        {deleteMutation.isError && (
+          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+            {errorMessage(deleteMutation.error)}
+          </div>
+        )}
+        <div className="form-footer">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={closeDelete}
+            disabled={deleteMutation.isPending}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={handleDelete}
+            disabled={deleteMutation.isPending}
+          >
+            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+          </button>
+        </div>
+      </Dialog>
     </>
   )
 }
