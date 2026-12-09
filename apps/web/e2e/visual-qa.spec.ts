@@ -586,7 +586,7 @@ async function seedOfflineAccount(page: Page): Promise<void> {
   await page.goto('/transactions')
   await page.getByRole('button', { name: 'Nova transação' }).first().click()
   await page.getByLabel('Descrição', { exact: true }).fill('Disputada no servidor')
-  await page.getByLabel('Valor (R$)', { exact: true }).fill('10,00')
+  await page.getByLabel(/^Valor \(/).fill('10,00')
   await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
   await page.getByRole('button', { name: /Adicionar transação|Salvar/ }).first().click()
   await expect(page.getByText('Disputada no servidor')).toBeVisible()
@@ -604,7 +604,7 @@ async function seedOfflineAccount(page: Page): Promise<void> {
 async function queueTransaction(page: Page, description: string, amount: string): Promise<void> {
   await page.getByRole('button', { name: 'Nova transação' }).first().click()
   await page.getByLabel('Descrição', { exact: true }).fill(description)
-  await page.getByLabel('Valor (R$)', { exact: true }).fill(amount)
+  await page.getByLabel(/^Valor \(/).fill(amount)
   await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
   await page.getByRole('button', { name: /Adicionar transação|Salvar/ }).first().click()
   await expect(page.getByText('Criado offline').first()).toBeVisible({ timeout: 20_000 })
@@ -813,7 +813,7 @@ for (const theme of THEMES) {
     // Edited offline, on a row the copy already contains.
     await visitUnlocked(page, '/transactions')
     await page.getByRole('button', { name: 'Editar Disputada no servidor' }).click()
-    await page.getByLabel('Valor (R$)', { exact: true }).fill('25,00')
+    await page.getByLabel(/^Valor \(/).fill('25,00')
     await page.getByRole('button', { name: /Salvar/ }).first().click()
     await expect(page.getByText('Pendente').first()).toBeVisible({ timeout: 20_000 })
     await context.setOffline(false)

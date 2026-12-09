@@ -42,6 +42,11 @@ export interface Transaction {
 export interface TransactionRequest {
   type: TransactionType
   amount: number
+  /**
+   * Only an account-less create sends it; with an account the API derives the
+   * currency from the account, and a transaction's currency never changes.
+   */
+  currency?: CurrencyCode
   description: string
   date: string
   categoryId: number

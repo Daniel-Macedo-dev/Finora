@@ -124,7 +124,7 @@ async function createTransactionOffline(
   await visit(page, '/transactions')
   await page.getByRole('button', { name: 'Nova transação' }).first().click()
   await page.getByLabel('Descrição', { exact: true }).fill(description)
-  await page.getByLabel('Valor (R$)', { exact: true }).fill(amount)
+  await page.getByLabel(/^Valor \(/).fill(amount)
   await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
   if (accountName) {
     await page.getByLabel('Conta (opcional)').selectOption({ label: accountName })
