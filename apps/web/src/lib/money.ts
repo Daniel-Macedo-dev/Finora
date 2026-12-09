@@ -111,6 +111,8 @@ export function formatMoney(
 /**
  * Parses a pt-BR money input ("1.234,56", "1.500" as 1500, or "1234.56") for a given currency.
  *
+ * <p>"0.500" is not a grouping (it reads as 0.5), while "-1.000" is -1000.
+ *
  * <p>Returns null for anything unparseable, and for a fractional amount in a
  * zero-decimal currency: silently rounding 100,50 JPY to 101 would change what
  * the user typed.
@@ -123,7 +125,8 @@ export function parseMoneyInput(
   if (!trimmed) {
     return null
   }
-  const grouped = /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(trimmed)
+  // A thousands grouping never starts with 0 ("0.500" is half, not 500) and may be negative.
+  const grouped = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(trimmed)
   const normalized =
     grouped || trimmed.includes(',')
       ? trimmed.replace(/\./g, '').replace(',', '.')
