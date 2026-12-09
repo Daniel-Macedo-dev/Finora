@@ -1,88 +1,240 @@
+/* Auth pages, direction "Caderno" (docs/design/DESIGN.md, "Login").
+   Mobile first: the brand panel stacks above the form; from 900px it is the
+   left column. Every colour, radius and type size is a token from index.css. */
+
 .auth-page {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  place-items: center;
-  padding: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   background: var(--bg-page);
 }
 
-.auth-card {
-  width: min(420px, 100%);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  padding: var(--space-6) var(--space-5);
+/* ---------- brand panel ---------- */
+
+/* Light theme: the saturated brand with its own "on" colour. */
+.auth-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-lg);
+  padding: var(--space-lg) var(--page-gutter) var(--space-xl);
+  background: var(--brand);
+  color: var(--brand-on);
 }
 
-.auth-brand {
+/* Dark theme: never the saturated brand; the soft fill with ink text and the
+   wordmark in brand-ink (DESIGN.md "Login"). */
+:root[data-theme='dark'] .auth-panel {
+  background: var(--brand-soft);
+  color: var(--ink-primary);
+}
+
+.auth-wordmark {
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: 1;
+  letter-spacing: var(--ls-headline);
+}
+
+:root[data-theme='dark'] .auth-wordmark {
+  color: var(--brand-ink);
+}
+
+.auth-statement {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  justify-content: center;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.auth-statement-text {
+  /* Smaller than the display tier on purpose: the panel is narrower than the
+     page, and "Seu dinheiro," has to stay on one line down to 900px. */
+  font-family: var(--font-serif);
+  font-size: clamp(2.5rem, 1.5rem + 2.6vw, 4.25rem);
+  font-weight: var(--fw-serif);
+  line-height: 1.05;
+  letter-spacing: var(--ls-display);
+  max-width: 12ch;
+  text-wrap: balance;
+}
+
+.auth-support {
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+  max-width: 40ch;
+}
+
+/* Quiet proof lines; hidden on narrow screens to keep the panel compact. */
+.auth-proof {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: var(--space-md) 0 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  gap: var(--space-xs);
+}
+
+/* ---------- form column ---------- */
+
+/* Stacked layout: the form shares the panel's left edge (the page gutter). */
+.auth-main {
+  display: flex;
+  justify-content: flex-start;
+  padding: var(--space-xl) var(--page-gutter) var(--space-section);
+}
+
+.auth-column {
+  width: min(25rem, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.auth-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
 }
 
 .auth-title {
-  font-size: var(--text-lg);
-  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .auth-subtitle {
   color: var(--ink-secondary);
-  font-size: var(--text-sm);
-  text-align: center;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
 }
 
 .auth-form {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-md);
+}
+
+.auth-form .field > label {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.auth-form .btn-primary {
+  width: 100%;
+  margin-top: var(--space-xs);
+}
+
+/* Error and info rows: icon + words in the state colour, never colour alone.
+   The edge is a measured mix of the state colour; no tinted fill. */
+.auth-error,
+.auth-info {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  font-weight: 500;
+}
+
+.auth-error svg,
+.auth-info svg {
+  flex: none;
+  margin-top: 0.125rem;
 }
 
 .auth-error {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  background: var(--negative-soft);
   color: var(--negative);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
-  font-size: var(--text-sm);
+  border-color: color-mix(in srgb, var(--negative) 45%, transparent);
 }
 
 .auth-info {
-  background: var(--info-soft);
   color: var(--info);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
-  font-size: var(--text-sm);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
 }
 
 .auth-switch {
-  text-align: center;
-  font-size: var(--text-sm);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-sm);
   color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
 }
 
+.auth-switch a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding-inline: var(--space-xs);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+/* Password toggle: a 46px square inside the 48px field, so the field keeps its
+   border and the target stays above 44px. No transform here: .btn:active owns
+   it. */
 .password-field {
   position: relative;
 }
 
 .password-field .input {
-  padding-right: 44px;
+  padding-right: var(--control-height);
 }
 
 .password-toggle {
   position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 1px;
+  right: 1px;
+  width: calc(var(--control-height) - 2px);
+  height: calc(var(--control-height) - 2px);
+  min-height: 0;
+  min-width: 0;
+  border-radius: calc(var(--radius-sm) - 1px);
+  color: var(--ink-secondary);
 }
 
-@media (max-width: 480px) {
-  .auth-card {
-    padding: var(--space-5) var(--space-4);
+/* ---------- 900px and up: two columns ---------- */
+
+@media (min-width: 900px) {
+  .auth-page {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .auth-panel {
+    justify-content: space-between;
+    gap: var(--space-xl);
+    padding: var(--space-xxl) var(--space-xxl) var(--space-xl);
+    /* Never a fixed height: at 200% zoom or on a short viewport the content
+       (proof lines included) grows the panel instead of spilling out of it.
+       Start-aligned and sticky, it still covers the viewport while a taller
+       form column scrolls. */
+    position: sticky;
+    top: 0;
+    align-self: start;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .auth-proof {
+    display: grid;
+  }
+
+  .auth-main {
+    align-items: center;
+    justify-content: center;
+    padding-block: var(--space-xl);
+  }
+
+  /* Taller than the viewport (register with errors): the panel stays put and
+     the form column scrolls with the page. */
+  .auth-column {
+    padding-block: var(--space-md);
   }
 }

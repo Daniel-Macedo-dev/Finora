@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { AlertCircle, Eye, EyeOff } from 'lucide-react'
+import { AlertCircle, Eye, EyeOff, Info } from 'lucide-react'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
 import AuthShell from './AuthShell'
@@ -49,11 +49,12 @@ export default function LoginPage() {
         : null
 
   return (
-    <AuthShell title="Entrar" subtitle="Acesse suas finanças pessoais.">
+    <AuthShell title="Entrar no Finora" subtitle="Acesse suas contas, cartões e metas.">
         {state.sessionExpired && (
-          <p className="auth-info" role="status">
-            Sua sessão expirou. Entre novamente para continuar.
-          </p>
+          <div className="auth-info" role="status">
+            <Info size={18} aria-hidden="true" />
+            <span>Sua sessão expirou. Entre novamente para continuar.</span>
+          </div>
         )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -86,14 +87,14 @@ export default function LoginPage() {
                 aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
                 aria-pressed={showPassword}
               >
-                {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                {showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
               </button>
             </div>
           </div>
 
           {(formError || serverError) && (
             <div className="auth-error" role="alert">
-              <AlertCircle size={16} aria-hidden="true" />
+              <AlertCircle size={18} aria-hidden="true" />
               <span>{formError ?? serverError}</span>
             </div>
           )}

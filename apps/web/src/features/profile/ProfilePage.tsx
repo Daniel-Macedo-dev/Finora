@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { AlertCircle, Check } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
@@ -72,6 +73,10 @@ export default function ProfilePage() {
       : errorMessage(changePassword.error)
     : null
 
+  const initial = Array.from(user.displayName.trim())[0]?.toLocaleUpperCase('pt-BR') ?? '?'
+  const showNameSaved = nameSaved && !updateProfile.error
+  const showPasswordSaved = passwordSaved && !passwordError && !changePassword.error
+
   return (
     <>
       <PageHeader
@@ -79,96 +84,115 @@ export default function ProfilePage() {
         description="Sua identidade no Finora e a segurança da conta."
       />
 
-      <section className="card profile-section" aria-label="Dados da conta">
-        <h2 className="panel-title">Dados da conta</h2>
-        <dl className="profile-facts">
-          <div>
-            <dt>E-mail</dt>
-            <dd>{user.email}</dd>
-          </div>
-          <div>
-            <dt>Conta criada em</dt>
-            <dd>{formatDate(user.createdAt.slice(0, 10))}</dd>
-          </div>
-        </dl>
-        <form onSubmit={handleNameSubmit} noValidate className="form-grid">
-          <FormField label="Nome de exibição">
-            <input
-              className="input"
-              maxLength={100}
-              value={nameValue}
-              onChange={(event) => setDisplayName(event.target.value)}
-            />
-          </FormField>
-          {updateProfile.error != null && (
-            <div role="alert" className="field-error">
-              {errorMessage(updateProfile.error)}
-            </div>
-          )}
-          {nameSaved && !updateProfile.error && (
-            <p role="status" className="profile-saved">
-              Nome atualizado.
+      <div className="profile-body">
+        <section className="profile-hero enter" aria-label="Identidade">
+          <span className="profile-avatar" aria-hidden="true">
+            {initial}
+          </span>
+          <div className="profile-identity">
+            <p className="t-headline profile-name">{user.displayName}</p>
+            <p className="profile-email">{user.email}</p>
+            <p className="profile-since">
+              Conta criada em {formatDate(user.createdAt.slice(0, 10))}
             </p>
-          )}
-          <div>
-            <button type="submit" className="btn btn-primary" disabled={updateProfile.isPending}>
-              {updateProfile.isPending ? 'Salvando…' : 'Salvar nome'}
-            </button>
           </div>
-        </form>
-      </section>
+        </section>
 
-      <section className="card profile-section" aria-label="Alterar senha">
-        <h2 className="panel-title">Alterar senha</h2>
-        <p className="profile-note">
-          Ao alterar a senha, suas outras sessões ativas são encerradas — apenas esta
-          permanece conectada.
-        </p>
-        <form onSubmit={handlePasswordSubmit} noValidate className="form-grid">
-          <FormField label="Senha atual">
-            <input
-              className="input"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-            />
-          </FormField>
-          <FormField label="Nova senha" hint="Entre 8 e 72 caracteres.">
-            <input
-              className="input"
-              type="password"
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-            />
-          </FormField>
-          <FormField label="Confirmar nova senha">
-            <input
-              className="input"
-              type="password"
-              autoComplete="new-password"
-              value={confirmNewPassword}
-              onChange={(event) => setConfirmNewPassword(event.target.value)}
-            />
-          </FormField>
-          {(passwordError || passwordServerError) && (
-            <div role="alert" className="field-error">
-              {passwordError ?? passwordServerError}
-            </div>
-          )}
-          {passwordSaved && !passwordError && !changePassword.error && (
-            <p role="status" className="profile-saved">
-              Senha alterada com sucesso.
-            </p>
-          )}
-          <div>
-            <button type="submit" className="btn btn-primary" disabled={changePassword.isPending}>
-              {changePassword.isPending ? 'Alterando…' : 'Alterar senha'}
-            </button>
+        <section className="profile-section">
+          <div className="profile-section-head">
+            <h2>Nome de exibição</h2>
+            <p className="profile-note">É como o Finora se dirige a você dentro do app.</p>
           </div>
-        </form>
-      </section>
+          <form onSubmit={handleNameSubmit} noValidate className="form-grid profile-form">
+            <FormField label="Nome de exibição">
+              <input
+                className="input"
+                maxLength={100}
+                autoComplete="name"
+                value={nameValue}
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+            </FormField>
+            {updateProfile.error != null && (
+              <div role="alert" className="profile-error">
+                <AlertCircle size={18} aria-hidden="true" />
+                <span>{errorMessage(updateProfile.error)}</span>
+              </div>
+            )}
+            <div className="profile-actions">
+              <button type="submit" className="btn btn-primary" disabled={updateProfile.isPending}>
+                {updateProfile.isPending ? 'Salvando…' : 'Salvar nome'}
+              </button>
+              <div role="status" className="profile-status">
+                {showNameSaved && (
+                  <span className="profile-saved">
+                    <Check size={18} aria-hidden="true" />
+                    <span>Nome atualizado.</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <section className="profile-section">
+          <div className="profile-section-head">
+            <h2>Alterar senha</h2>
+            <p className="profile-note">
+              Ao alterar a senha, suas outras sessões ativas são encerradas — apenas esta
+              permanece conectada.
+            </p>
+          </div>
+          <form onSubmit={handlePasswordSubmit} noValidate className="form-grid profile-form">
+            <FormField label="Senha atual">
+              <input
+                className="input"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+              />
+            </FormField>
+            <FormField label="Nova senha" hint="Entre 8 e 72 caracteres.">
+              <input
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+              />
+            </FormField>
+            <FormField label="Confirmar nova senha">
+              <input
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                value={confirmNewPassword}
+                onChange={(event) => setConfirmNewPassword(event.target.value)}
+              />
+            </FormField>
+            {(passwordError || passwordServerError) && (
+              <div role="alert" className="profile-error">
+                <AlertCircle size={18} aria-hidden="true" />
+                <span>{passwordError ?? passwordServerError}</span>
+              </div>
+            )}
+            <div className="profile-actions">
+              <button type="submit" className="btn btn-primary" disabled={changePassword.isPending}>
+                {changePassword.isPending ? 'Alterando…' : 'Alterar senha'}
+              </button>
+              <div role="status" className="profile-status">
+                {showPasswordSaved && (
+                  <span className="profile-saved">
+                    <Check size={18} aria-hidden="true" />
+                    <span>Senha alterada com sucesso.</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </form>
+        </section>
+      </div>
     </>
   )
 }
