@@ -1,110 +1,522 @@
-.dash-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-}
+/* Dashboard, direction A "Caderno" (docs/design/DESIGN.md).
+   The page is a sheet, not a grid of cards: one display figure, a row of three
+   figures between hairlines, then ruled sections in two independent stacks
+   (wide: chart and plans; narrow: breakdowns and what comes next), so no
+   section waits on a row shared with the other column. Only tokens from
+   index.css; the 640 and 900 breakpoints follow its convention. */
 
-.dash-stats {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--space-4);
-}
-
-.stat-card {
+.dash {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
 }
 
-.stat-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--ink-secondary);
-  font-size: var(--text-sm);
-  font-weight: 550;
+/* ---------- hero ---------- */
+
+.dash-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--space-xxl);
+  padding: var(--space-sm) 0 var(--space-xl);
+  border-bottom: 1px solid var(--border-strong);
 }
 
-.stat-value {
-  font-size: var(--text-xl);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.stat-income {
-  color: var(--positive);
-}
-
-.stat-expense {
-  color: var(--negative);
-}
-
-.dash-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+.dash-hero-main,
+.dash-hero-others {
   min-width: 0;
 }
 
-.dash-panel-wide {
-  grid-column: 1 / -1;
+.dash-hero-label {
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
 }
 
-.budget-overview {
+.dash-hero-value {
+  margin: var(--space-xs) 0 var(--space-md);
+}
+
+.dash-hero-story {
+  max-width: 46ch;
+  color: var(--ink-secondary);
+}
+
+.dash-hero-others h2 {
+  margin-bottom: var(--space-sm);
+}
+
+/* One row per currency: name on the left, value on the right, a hairline between. */
+.dash-kv {
+  margin: 0;
+}
+
+.dash-kv > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-md);
+  min-height: var(--row-height);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dash-kv > div:last-child {
+  border-bottom: 0;
+}
+
+/* The name keeps a readable minimum; a value that is too wide to sit beside it
+   (a per-currency list with its explanation) drops under it instead of
+   squeezing the name into a column of single letters. */
+.dash-kv dt {
+  flex: 1 1 9rem;
+  min-width: 0;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.dash-kv dd {
+  margin: 0 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  text-align: right;
+  font-weight: 600;
+}
+
+/* A multi-currency figure inside a row keeps the row's own type and sits on the
+   right edge with its explanation under it. */
+.dash-kv .currency-stat-native,
+.dash-kv .currency-stat-grouped {
+  align-items: flex-end;
+}
+
+.dash-kv .currency-stat-native .money,
+.dash-kv .currency-stat-grouped .money {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/* ---------- month figures ---------- */
+
+.dash-stats {
+  border-bottom: 1px solid var(--border);
+}
+
+.dash-stat-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+
+.dash-stat {
+  min-width: 0;
+  padding: var(--space-lg) 0;
+}
+
+.dash-stat + .dash-stat {
+  padding-left: var(--space-xl);
+  border-left: 1px solid var(--border);
+}
+
+.dash-stat dt {
+  color: var(--ink-secondary);
+}
+
+.dash-stat dd {
+  margin: 0;
+}
+
+.dash-stat-value {
+  margin-top: var(--space-xs);
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.dash-stat-note {
+  margin-top: var(--space-xs);
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- sections ---------- */
+
+/* Two independent stacks. Each column is its own flow, so sections stack one
+   under the other with no row shared across columns: a tall section on one side
+   leaves no void under its neighbour on the other. The wide column carries the
+   chart and the plans, the narrow one the breakdowns and what comes next. */
+.dash-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  column-gap: var(--space-xxl);
+  align-items: start;
+}
+
+.dash-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dash-section {
+  min-width: 0;
+  padding: var(--space-xl) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dash-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-md);
+  margin-bottom: var(--space-sm);
+}
+
+.dash-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  color: var(--brand-ink);
+  font-size: var(--fs-body-md);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.dash-empty {
+  color: var(--ink-muted);
+  font-size: var(--fs-body-md);
+  max-width: 60ch;
+}
+
+.dash-empty-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+.dash-note {
+  margin-top: var(--space-md);
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
+}
+
+.dash-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+/* ---------- chart ---------- */
+
+.dash-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+}
+
+.dash-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.dash-legend-line {
+  display: inline-block;
+  width: var(--space-lg);
+  height: 0;
+  border-top: 3px solid var(--chart-income);
+}
+
+.dash-legend-expense {
+  border-top-style: dashed;
+  border-top-color: var(--chart-expense);
+}
+
+.dash-chart-currency {
+  margin: var(--space-md) 0 var(--space-xs);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+
+.dash-chart {
+  --dash-yaxis: 3.5rem;
+  position: relative;
+  margin: 0;
+}
+
+.dash-chart-plot {
+  display: grid;
+  grid-template-columns: var(--dash-yaxis) minmax(0, 1fr);
+  height: 14rem;
+  padding-block: var(--space-sm);
+}
+
+.dash-chart-yaxis {
+  position: relative;
+}
+
+.dash-chart-tick {
+  position: absolute;
+  right: var(--space-sm);
+  transform: translateY(50%);
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: 1;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+.dash-chart-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dash-chart-grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+
+/* The zero line is the one reference that matters once a month goes negative. */
+.dash-chart-zero {
+  stroke: var(--border-strong);
+}
+
+.dash-chart-area {
+  fill: var(--chart-income);
+  fill-opacity: 0.12;
+}
+
+.dash-chart-line {
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.dash-chart-income {
+  stroke: var(--chart-income);
+}
+
+.dash-chart-expense {
+  stroke: var(--chart-expense);
+  stroke-dasharray: 6 4;
+}
+
+/* Month labels are HTML, one equal column per point, so they line up with the
+   points drawn in the SVG above them. */
+.dash-chart-xaxis {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin-left: var(--dash-yaxis);
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  text-align: center;
+}
+
+/* ---------- limits and progress ---------- */
+
+.dash-bar {
+  height: 0.5rem;
+  border-radius: var(--radius-full);
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+
+.dash-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+}
+
+.dash-bar-warn .dash-bar-fill {
+  background: var(--warning);
+}
+
+.dash-bar-over .dash-bar-fill {
+  background: var(--negative);
+}
+
+.dash-limit {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.dash-limit-head,
+.dash-limit-foot,
+.dash-goal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.dash-limit-head {
+  font-weight: 600;
+}
+
+.dash-of {
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.dash-limit-foot {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.dash-status-over {
+  color: var(--negative);
+  font-weight: 600;
+}
+
+.dash-status-warn {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.dash-goals {
+  display: grid;
+  gap: var(--space-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-goals li {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.dash-goal-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dash-goal-percent {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.dash-goal-foot {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+/* ---------- cards, commitments ---------- */
+
+.dash-next {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px dashed var(--border-strong);
+}
+
+.dash-next-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--space-3);
   flex-wrap: wrap;
+  gap: var(--space-sm);
 }
 
-.budget-overview-value {
-  font-size: var(--text-md);
-  font-weight: 650;
+.dash-next-meta {
+  margin-top: var(--space-xs);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
-.budget-overview-badges {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.insight-list {
-  list-style: none;
+.dash-ups {
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+.dash-ups li {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-md);
+  min-height: var(--row-height);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dash-up-date {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.dash-up-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dash-ups + .stat-footnote {
+  margin-top: var(--space-md);
+}
+
+/* ---------- observations ---------- */
+
+.insight-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .insight-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
+  gap: var(--space-xs);
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.insight-item:first-child {
+  padding-top: 0;
+}
+
+.insight-item:last-child {
+  border-bottom: 0;
 }
 
 .insight-title {
   font-weight: 600;
-  font-size: var(--text-sm);
 }
 
 .insight-message {
   color: var(--ink-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--fs-body-md);
 }
 
 .insight-amount {
-  margin-top: var(--space-1);
+  margin-top: var(--space-xs);
   font-weight: 600;
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
 }
 
 /* A standing limitation, not a failure: styled as an explanation next to the
@@ -112,10 +524,9 @@
 .insight-coverage {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin-bottom: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--border);
+  gap: var(--space-xs);
+  margin-bottom: var(--space-md);
+  padding: var(--space-md);
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
 }
@@ -123,42 +534,215 @@
 .insight-coverage-title {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-sm);
   font-weight: 600;
-  font-size: var(--text-sm);
 }
 
 .insight-coverage-message,
 .insight-coverage-currencies {
   color: var(--ink-secondary);
-  font-size: var(--text-sm);
-  /* Long currency names wrap rather than widen the panel at 390px. */
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  /* Long currency names wrap rather than widen the section at 390px. */
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 900px) {
-  .dash-grid {
-    grid-template-columns: 1fr;
+/* The observations could not be produced: what happened, what still holds, and
+   a way to try again. Negative ink plus an icon, never colour alone. */
+.dash-inline-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+.dash-inline-error-icon {
+  flex: none;
+  width: var(--space-lg);
+  height: var(--space-lg);
+  margin-top: 2px;
+  color: var(--negative);
+}
+
+.dash-inline-error-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.dash-inline-error-title {
+  color: var(--negative);
+  font-weight: 600;
+}
+
+/* ---------- recent transactions ---------- */
+
+/* Ruled on the page itself, not on a white strip. */
+table.data.dash-tx th {
+  background: transparent;
+}
+
+.dash-tx td[data-secondary] {
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.dash-tx th:first-child,
+.dash-tx td:first-child {
+  padding-left: 0;
+}
+
+.dash-tx th.num,
+.dash-tx td.num {
+  padding-right: 0;
+}
+
+.dash-tx-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dash-tx-desc {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dash-tx-cat {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.dash-tx-amount {
+  white-space: nowrap;
+}
+
+/* ---------- loading ---------- */
+
+.dash-skel-hero {
+  align-items: start;
+}
+
+.dash-skel-stack {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.dash-skel-line {
+  display: block;
+  height: 0.875rem;
+  width: 70%;
+}
+
+.dash-skel-short {
+  width: 35%;
+}
+
+.dash-skel-display {
+  display: block;
+  width: 80%;
+  height: var(--fs-display);
+}
+
+.dash-skel-chart {
+  display: block;
+  height: 14rem;
+}
+
+/* ---------- motion ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .dash-bar-fill {
+    transition: width var(--dur-sheet) var(--ease);
   }
 }
 
-/* credit-cards panel */
+/* ---------- narrow: tables become rows (640), columns stack (900) ---------- */
 
-.dash-cards-figures {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: var(--space-3);
+@media (max-width: 899.98px) {
+  .dash-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-xl);
+    padding-bottom: var(--space-lg);
+  }
+
+  /* Label on the left, value on the right; the note takes its own line. */
+  .dash-stat-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-stat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: var(--space-md);
+    padding: var(--space-md) 0;
+  }
+
+  .dash-stat + .dash-stat {
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .dash-stat-value {
+    margin-top: 0;
+    text-align: right;
+  }
+
+  .dash-stat-note {
+    grid-column: 1 / -1;
+  }
+
+  .dash-stat .currency-stat-native,
+  .dash-stat .currency-stat-grouped {
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  /* A figure that lists several currencies, or explains why it is not one
+     number, is too wide to sit beside its label: label above, value below. */
+  .dash-stat:has(.currency-stat-native, .currency-stat-grouped) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-stat:has(.currency-stat-native, .currency-stat-grouped) .dash-stat-value {
+    margin-top: var(--space-xs);
+    text-align: left;
+  }
+
+  .dash-stat:has(.currency-stat-native, .currency-stat-grouped) .currency-stat-native,
+  .dash-stat:has(.currency-stat-native, .currency-stat-grouped) .currency-stat-grouped {
+    align-items: flex-start;
+    text-align: left;
+  }
 }
 
-.dash-cards-value {
-  margin: 0;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
+@media (max-width: 639.98px) {
+  /* Outranks the shared reflow rule that turns every cell into a block. */
+  table.data.reflow.dash-tx tbody tr td.dash-hide-narrow,
+  table.data.reflow.dash-tx thead tr th.dash-hide-narrow {
+    display: none;
+  }
+
+  /* The shared stylesheet fixes every body row at the row height and the reflow
+     rule only adds a minimum, so a row of description, category and date would
+     spill over the next one. Let the row grow with its content. */
+  table.data.reflow.dash-tx tbody tr {
+    height: auto;
+  }
+
+  .dash-ups li {
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+  }
 }
 
-.dash-cards-next {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+/* Two columns need room: the shell sidebar takes ~16rem, so below 1100 px the
+   narrow column would starve its titles and links. Stack until there is space. */
+@media (max-width: 1099.98px) {
+  .dash-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

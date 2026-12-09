@@ -3,46 +3,46 @@ import { formatPercent } from '../../lib/format'
 import type { CategoryShare } from './types'
 import './CategoryBars.css'
 
+/** Swatch roles in order; anything past the fifth category shares "other". */
+const SWATCHES = ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5'] as const
+
 /**
- * Horizontal share bars for the month's top expense categories — reads better
- * than a pie for comparison and needs no color legend.
+ * The month's top expense categories as a ruled list: colour swatch, name,
+ * amount with its currency and the share, as text. No chart: a list reads
+ * faster for comparison and the colour is never the only way to tell rows apart.
  *
  * <p>A share is measured against the month's expenses <em>in that same
  * currency</em>, which is a ratio between comparable operands. The currency is
- * therefore part of every row's label rather than an unstated assumption, and a
- * row whose share cannot be measured shows no bar instead of a misleading one.
+ * therefore part of every row rather than an unstated assumption, and a row
+ * whose share cannot be measured says so instead of showing a made-up figure.
  */
 export default function CategoryBars({ categories }: { categories: CategoryShare[] }) {
   return (
-    <ul className="category-bars">
-      {categories.map((category) => {
+    <ul className="category-list">
+      {categories.map((category, index) => {
         const percent = category.percentOfTotal
-        const label =
-          percent === null
-            ? `${category.categoryName}: participação indisponível`
-            : `${category.categoryName}: ${formatPercent(percent)} das despesas em ${category.currency}`
+        const swatch = SWATCHES[index] ?? 'chart-other'
         return (
-          <li key={`${category.categoryId}-${category.currency}`} className="category-bar-row">
-            <div className="category-bar-header">
-              <span className="category-bar-name">
-                {category.categoryName}{' '}
-                <span className="currency-total-code">{category.currency}</span>
-              </span>
-              <span className="category-bar-meta">
-                <Money value={category.amount} currency={category.currency} />{' '}
-                {percent !== null && (
-                  <span className="category-bar-percent">({formatPercent(percent)})</span>
-                )}
-              </span>
-            </div>
-            <div className="category-bar-track" role="img" aria-label={label}>
-              {percent !== null && (
-                <div
-                  className="category-bar-fill"
-                  style={{ width: `${Math.min(percent, 100)}%` }}
-                />
+          <li key={`${category.categoryId}-${category.currency}`} className="category-row">
+            <span className={`category-swatch category-swatch-${swatch}`} aria-hidden="true" />
+            <span className="category-name">
+              {category.categoryName}{' '}
+              <span className="currency-total-code">{category.currency}</span>
+            </span>
+            <Money value={category.amount} currency={category.currency} />
+            <span className="category-share">
+              {percent === null ? (
+                <>
+                  <span aria-hidden="true">—</span>
+                  <span className="visually-hidden">participação indisponível</span>
+                </>
+              ) : (
+                <>
+                  {formatPercent(percent)}
+                  <span className="visually-hidden"> das despesas em {category.currency}</span>
+                </>
               )}
-            </div>
+            </span>
           </li>
         )
       })}
