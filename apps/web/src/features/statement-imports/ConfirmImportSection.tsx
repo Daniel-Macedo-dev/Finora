@@ -3,8 +3,9 @@ import { CheckCircle2, Undo2 } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
-import { currencyLabel, formatMoney } from '../../lib/money'
+import { currencyLabel } from '../../lib/money'
 import { useConfirmImport, useUndoBatch } from './api'
+import Callout from './Callout'
 import ImportCurrencyNotice from './ImportCurrencyNotice'
 import {
   ITEM_RESULT_LABELS,
@@ -85,8 +86,8 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
   const failedInRun = lastRun?.results.filter((result) => result.result === 'FAILED').length ?? 0
 
   return (
-    <section className="card si-confirm" aria-label="Confirmação da importação">
-      <h2 className="si-subtitle">Confirmar importação</h2>
+    <section className="si-confirm" aria-label="Confirmação da importação">
+      <h2>Confirmar importação</h2>
       <dl className="si-confirm-summary">
         <div>
           <dt>Conta de destino</dt>
@@ -110,11 +111,15 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
         </div>
         <div>
           <dt>Entradas</dt>
-          <dd>{formatMoney(totals.pendingIncomeTotal, currency)}</dd>
+          <dd>
+            <Money value={totals.pendingIncomeTotal} currency={currency} />
+          </dd>
         </div>
         <div>
           <dt>Saídas</dt>
-          <dd>{formatMoney(totals.pendingExpenseTotal, currency)}</dd>
+          <dd>
+            <Money value={totals.pendingExpenseTotal} currency={currency} />
+          </dd>
         </div>
         <div>
           <dt>Efeito na conta</dt>
@@ -135,26 +140,26 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
       )}
 
       {blockedByAcknowledgement && pending > 0 && (
-        <p className="si-warning" role="status">
+        <Callout tone="warning" role="status">
           Confirme acima que os valores devem ser interpretados em {currency} para liberar a
           importação.
-        </p>
+        </Callout>
       )}
 
       {unmapped > 0 && (
-        <p className="si-warning" role="status">
+        <Callout tone="warning" role="status">
           {unmapped === 1
             ? '1 lançamento incluído ainda está sem categoria.'
             : `${unmapped} lançamentos incluídos ainda estão sem categoria.`}{' '}
           Escolha as categorias (ou exclua as linhas) para liberar a confirmação.
-        </p>
+        </Callout>
       )}
       {totals.invalidCount > 0 && (
-        <p className="si-warning" role="status">
+        <Callout tone="warning" role="status">
           {totals.invalidCount === 1
             ? '1 linha inválida não será importada.'
             : `${totals.invalidCount} linhas inválidas não serão importadas.`}
-        </p>
+        </Callout>
       )}
 
       <div className="si-confirm-actions">
@@ -194,7 +199,7 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
 
       {lastRun && (
         <section className="si-results" aria-label="Resultado por lançamento">
-          <h3 className="si-subtitle">
+          <h3>
             Resultado da operação
             {failedInRun > 0 && (
               <span className="si-failed-note">

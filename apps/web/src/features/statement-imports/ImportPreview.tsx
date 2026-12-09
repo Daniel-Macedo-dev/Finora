@@ -4,7 +4,7 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
-import { currencyLabel, formatMoney } from '../../lib/money'
+import { currencyLabel } from '../../lib/money'
 import { useCategories } from '../shared/api'
 import { usePatchItem, useUndoItem } from './api'
 import CategoryRuleManager from './CategoryRuleManager'
@@ -170,17 +170,16 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
     }
     const badgeClass =
       item.duplicateStatus === 'POSSIBLE_DUPLICATE' ? 'badge-warning' : 'badge-negative'
+    // The button is the 44px target; the badge inside is only how it looks.
     return (
-      <button
-        type="button"
-        className={`badge ${badgeClass} si-badge-button`}
-        onClick={() => setReviewingItem(item)}
-      >
-        {DUPLICATE_STATUS_LABELS[item.duplicateStatus]}
-        {item.duplicateStatus === 'POSSIBLE_DUPLICATE' && !item.duplicateOverride && (
-          <span className="visually-hidden">. Requer decisão: revisar</span>
-        )}
-        {item.duplicateOverride && <span> · importar mesmo assim</span>}
+      <button type="button" className="si-badge-button" onClick={() => setReviewingItem(item)}>
+        <span className={`badge ${badgeClass}`}>
+          {DUPLICATE_STATUS_LABELS[item.duplicateStatus]}
+          {item.duplicateStatus === 'POSSIBLE_DUPLICATE' && !item.duplicateOverride && (
+            <span className="visually-hidden">. Requer decisão: revisar</span>
+          )}
+          {item.duplicateOverride && <span> · importar mesmo assim</span>}
+        </span>
       </button>
     )
   }
@@ -208,28 +207,29 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
   return (
     <>
       <h2 className="visually-hidden">Pré-visualização e revisão dos lançamentos</h2>
-      <div className="si-stats">
-        <div className="card stat-card">
+      {/* Four figures read as a ruled line of the ledger, not four cards. */}
+      <div className="si-summary">
+        <div className="stat-card">
           <span className="stat-label">Lançamentos no arquivo</span>
-          <span className="stat-value">{totals.totalRows}</span>
+          <span className="stat-value t-figure">{totals.totalRows}</span>
           <span className="stat-footnote">
             {totals.invalidCount > 0
               ? `${totals.invalidCount} inválido(s)`
               : 'Todos lidos com sucesso'}
           </span>
         </div>
-        <div className="card stat-card">
+        <div className="stat-card">
           <span className="stat-label">Prontos para importar</span>
-          <span className="stat-value">{totals.includedPendingCount}</span>
+          <span className="stat-value t-figure">{totals.includedPendingCount}</span>
           <span className="stat-footnote">
             {totals.unmappedCategoryCount > 0
               ? `${totals.unmappedCategoryCount} sem categoria`
               : 'Categorias completas'}
           </span>
         </div>
-        <div className="card stat-card">
+        <div className="stat-card">
           <span className="stat-label">Duplicatas</span>
-          <span className="stat-value">
+          <span className="stat-value t-figure">
             {totals.exactDuplicateCount +
               totals.possibleDuplicateCount +
               totals.withinFileDuplicateCount}
@@ -240,15 +240,15 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
               : 'Nenhuma decisão pendente'}
           </span>
         </div>
-        <div className="card stat-card">
+        <div className="stat-card">
           <span className="stat-label">Efeito pendente na conta</span>
           <span className="visually-hidden">{currencyLabel(totals.currency)}</span>
-          <span className="stat-value">
+          <span className="stat-value t-figure">
             <Money value={totals.pendingNetEffect} currency={totals.currency} signed />
           </span>
           <span className="stat-footnote">
-            +{formatMoney(totals.pendingIncomeTotal, totals.currency)} · −
-            {formatMoney(totals.pendingExpenseTotal, totals.currency)}
+            +<Money value={totals.pendingIncomeTotal} currency={totals.currency} /> · −
+            <Money value={totals.pendingExpenseTotal} currency={totals.currency} />
           </span>
         </div>
       </div>
@@ -304,15 +304,15 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
         </p>
       )}
 
-      <div className="card table-wrap si-items" style={{ padding: 0 }}>
-        <table className="data">
+      <div className="table-wrap sticky si-ledger si-items">
+        <table className="data reflow si-table">
           <caption className="visually-hidden">Lançamentos do extrato</caption>
           <thead>
             <tr>
               <th scope="col">Incluir</th>
               <th scope="col">Data</th>
               <th scope="col">Descrição</th>
-              <th scope="col" style={{ textAlign: 'right' }}>
+              <th scope="col" data-numeric>
                 Valor ({totals.currency})
               </th>
               <th scope="col">Categoria</th>
@@ -326,7 +326,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
           <tbody>
             {filtered.map((item) => (
               <tr key={item.id} className={item.included ? undefined : 'si-row-excluded'}>
-                <td>
+                <td className="si-c-include">
                   <input
                     type="checkbox"
                     aria-label={`Incluir ${item.description ?? `linha ${item.sourceIndex}`}`}
@@ -341,39 +341,48 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
                     }
                   />
                 </td>
-                <td>{formatDate(item.postedDate)}</td>
+                <td className="si-c-date" data-secondary>
+                  {formatDate(item.postedDate)}
+                </td>
                 <td className="si-description">
                   {item.description ?? '—'}
                   {item.memo && <span className="si-memo">{item.memo}</span>}
                 </td>
-                <td style={{ textAlign: 'right' }}>
-                  <Money value={signedAmount(item)} currency={item.currency} signed />
+                <td data-numeric>
+                  {/* Only income is tinted; the sign and currency say the rest. */}
+                  <Money
+                    value={signedAmount(item)}
+                    currency={item.currency}
+                    signed={item.type === 'INCOME'}
+                  />
                 </td>
-                <td>{renderCategoryCell(item)}</td>
-                <td>{renderDuplicateCell(item)}</td>
-                <td>{renderStatusCell(item)}</td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                  {editable(batch, item) && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon"
-                      onClick={() => setEditingItem(item)}
-                      aria-label={`Editar ${item.description ?? `linha ${item.sourceIndex}`}`}
-                    >
-                      <Pencil size={16} aria-hidden="true" />
-                    </button>
-                  )}
-                  {item.status === 'IMPORTED' && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon"
-                      onClick={() => setUndoingItem(item)}
-                      disabled={undoItem.isPending}
-                      aria-label={`Desfazer importação de ${item.description ?? `linha ${item.sourceIndex}`}`}
-                    >
-                      <Undo2 size={16} aria-hidden="true" />
-                    </button>
-                  )}
+                <td className="si-c-category">{renderCategoryCell(item)}</td>
+                <td className="si-c-duplicate">{renderDuplicateCell(item)}</td>
+                <td className="si-c-status">{renderStatusCell(item)}</td>
+                <td data-actions>
+                  <div className="si-actions">
+                    {editable(batch, item) && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        onClick={() => setEditingItem(item)}
+                        aria-label={`Editar ${item.description ?? `linha ${item.sourceIndex}`}`}
+                      >
+                        <Pencil size={16} aria-hidden="true" />
+                      </button>
+                    )}
+                    {item.status === 'IMPORTED' && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        onClick={() => setUndoingItem(item)}
+                        disabled={undoItem.isPending}
+                        aria-label={`Desfazer importação de ${item.description ?? `linha ${item.sourceIndex}`}`}
+                      >
+                        <Undo2 size={16} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

@@ -76,7 +76,7 @@ export default function StatementImportsPage() {
       </div>
 
       {history.isPending ? (
-        <LoadingCards count={3} height={90} />
+        <LoadingCards variant="table" count={4} />
       ) : history.isError ? (
         <ErrorState error={history.error} onRetry={() => history.refetch()} />
       ) : batches.length === 0 ? (
@@ -92,19 +92,15 @@ export default function StatementImportsPage() {
         />
       ) : (
         <>
-          <div className="card table-wrap" style={{ padding: 0 }}>
-            <table className="data">
+          <div className="table-wrap sticky si-ledger">
+            <table className="data reflow si-history">
               <thead>
                 <tr>
                   <th scope="col">Enviado em</th>
                   <th scope="col">Arquivo</th>
-                  <th scope="col" className="si-col-optional">
-                    Conta e moeda
-                  </th>
-                  <th scope="col" className="si-col-optional">
-                    Formato
-                  </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
+                  <th scope="col">Conta e moeda</th>
+                  <th scope="col">Formato</th>
+                  <th scope="col" data-numeric>
                     Importados
                   </th>
                   <th scope="col">Situação</th>
@@ -116,11 +112,13 @@ export default function StatementImportsPage() {
               <tbody>
                 {batches.map((batch) => (
                   <tr key={batch.id}>
-                    <td>{formatDate(batch.createdAt.slice(0, 10))}</td>
-                    <td className="si-filename" title={batch.originalFilename}>
+                    <td data-secondary data-label="Enviado em">
+                      {formatDate(batch.createdAt.slice(0, 10))}
+                    </td>
+                    <td className="si-filename si-history-file" data-label="Arquivo" title={batch.originalFilename}>
                       {batch.originalFilename}
                     </td>
-                    <td className="si-col-optional">
+                    <td data-secondary data-label="Conta e moeda">
                       {batch.accountName}
                       {/* Account currency is immutable, so this is the
                           denomination the batch always had. A legacy row never
@@ -130,19 +128,21 @@ export default function StatementImportsPage() {
                         {batch.declaredCurrency !== null && ' · declarada pelo arquivo'}
                       </span>
                     </td>
-                    <td className="si-col-optional">{batch.format}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td data-secondary data-label="Formato">
+                      {batch.format}
+                    </td>
+                    <td data-numeric data-label="Importados">
                       {batch.importedCount} de {batch.totalRows}
                       {batch.failedCount > 0 && (
                         <span className="si-failed-note"> · {batch.failedCount} com falha</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Situação">
                       <span className={`badge ${STATUS_BADGES[batch.status]}`}>
                         {BATCH_STATUS_LABELS[batch.status]}
                       </span>
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td data-actions>
                       <button
                         type="button"
                         className="btn btn-secondary"
@@ -158,7 +158,7 @@ export default function StatementImportsPage() {
           </div>
 
           {data && data.totalPages > 1 && (
-            <nav className="si-pagination" aria-label="Paginação">
+            <nav className="si-pager" aria-label="Paginação">
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -167,7 +167,7 @@ export default function StatementImportsPage() {
               >
                 Anterior
               </button>
-              <span className="si-pagination-info">
+              <span className="si-pager-info">
                 Página {data.page + 1} de {data.totalPages}
               </span>
               <button
