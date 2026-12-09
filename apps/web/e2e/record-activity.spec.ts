@@ -12,7 +12,7 @@ test.describe('Cenário — Registrar atividade financeira (autenticado)', () =>
     await page.getByRole('button', { name: 'Nova transação' }).first().click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: 'Receita' }).click()
-    await dialog.getByLabel('Valor (R$)').fill('5000,00')
+    await dialog.getByLabel(/^Valor \(/).fill('5000,00')
     await dialog.getByLabel('Descrição').fill('Salário do mês')
     await dialog.getByLabel('Categoria').selectOption({ label: 'Salário' })
     await dialog.getByRole('button', { name: 'Adicionar transação' }).click()
@@ -20,7 +20,7 @@ test.describe('Cenário — Registrar atividade financeira (autenticado)', () =>
     await expect(page.getByRole('cell', { name: 'Salário do mês', exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Nova transação' }).first().click()
-    await dialog.getByLabel('Valor (R$)').fill('320,50')
+    await dialog.getByLabel(/^Valor \(/).fill('320,50')
     await dialog.getByLabel('Descrição').fill('Supermercado semanal')
     await dialog.getByLabel('Categoria').selectOption({ label: 'Alimentação' })
     await dialog.getByRole('button', { name: 'Adicionar transação' }).click()

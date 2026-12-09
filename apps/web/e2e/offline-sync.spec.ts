@@ -92,7 +92,7 @@ async function createTransactionOffline(page: Page, description: string, amount:
   await page.getByRole('button', { name: 'Nova transação' }).first().click()
   // Exact: the filter bar's "Buscar por descrição" also matches loosely.
   await page.getByLabel('Descrição', { exact: true }).fill(description)
-  await page.getByLabel('Valor (R$)', { exact: true }).fill(amount)
+  await page.getByLabel(/^Valor \(/).fill(amount)
   // A category is required, and offline it can only come from the cached list.
   await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
   await page.getByRole('button', { name: /Adicionar transação|Salvar/ }).first().click()
@@ -528,7 +528,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     // Header and empty state both offer it; either opens the same form.
     await page.getByRole('button', { name: 'Nova transação' }).first().click()
     await page.getByLabel('Descrição', { exact: true }).fill('Disputada')
-    await page.getByLabel('Valor (R$)', { exact: true }).fill('10,00')
+    await page.getByLabel(/^Valor \(/).fill('10,00')
     await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
     await page.getByRole('button', { name: /Adicionar transação|Salvar/ }).first().click()
     await expect(page.getByText('Disputada')).toBeVisible()
@@ -539,7 +539,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await goOfflineAndUnlock(context, page)
     await visit(page, '/transactions')
     await page.getByRole('button', { name: 'Editar Disputada' }).click()
-    await page.getByLabel('Valor (R$)', { exact: true }).fill('25,00')
+    await page.getByLabel(/^Valor \(/).fill('25,00')
     await page.getByRole('button', { name: /Salvar/ }).first().click()
     await expect(page.getByText('Pendente').first()).toBeVisible()
 
@@ -556,7 +556,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await expect(otherPage.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
     await visit(otherPage, '/transactions')
     await otherPage.getByRole('button', { name: 'Editar Disputada' }).click()
-    await otherPage.getByLabel('Valor (R$)', { exact: true }).fill('80,00')
+    await otherPage.getByLabel(/^Valor \(/).fill('80,00')
     await otherPage.getByRole('button', { name: /Salvar/ }).first().click()
     await expect(otherPage.getByText('80,00')).toBeVisible()
     await other.close()
@@ -594,7 +594,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await goOfflineAndUnlock(context, page)
     await visit(page, '/transactions')
     await page.getByRole('button', { name: 'Editar Disputada' }).click()
-    await page.getByLabel('Valor (R$)', { exact: true }).fill('44,00')
+    await page.getByLabel(/^Valor \(/).fill('44,00')
     await page.getByRole('button', { name: /Salvar/ }).first().click()
     await expect(page.getByText('Pendente').first()).toBeVisible()
 
@@ -610,7 +610,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await expect(otherPage.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
     await visit(otherPage, '/transactions')
     await otherPage.getByRole('button', { name: 'Editar Disputada' }).click()
-    await otherPage.getByLabel('Valor (R$)', { exact: true }).fill('99,00')
+    await otherPage.getByLabel(/^Valor \(/).fill('99,00')
     await otherPage.getByRole('button', { name: /Salvar/ }).first().click()
     await expect(otherPage.getByText('99,00')).toBeVisible()
     await other.close()
@@ -987,7 +987,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     await visit(page, '/transactions')
     await page.getByRole('button', { name: 'Nova transação' }).first().click()
     await page.getByLabel('Descrição', { exact: true }).fill('Guardada no servidor')
-    await page.getByLabel('Valor (R$)', { exact: true }).fill('12,00')
+    await page.getByLabel(/^Valor \(/).fill('12,00')
     await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
     await page.getByRole('button', { name: /Adicionar transação|Salvar/ }).first().click()
     await expect(page.getByText('Guardada no servidor')).toBeVisible()

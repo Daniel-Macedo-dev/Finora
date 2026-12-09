@@ -10,7 +10,7 @@ test.describe('Cenário — Acompanhamento de orçamento (autenticado)', () => {
     await page.goto('/transactions')
     await page.getByRole('button', { name: 'Nova transação' }).first().click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('Valor (R$)').fill(amount)
+    await dialog.getByLabel(/^Valor \(/).fill(amount)
     await dialog.getByLabel('Descrição').fill('Mercado do mês')
     await dialog.getByLabel('Categoria').selectOption({ label: 'Alimentação' })
     await dialog.getByRole('button', { name: 'Adicionar transação' }).click()

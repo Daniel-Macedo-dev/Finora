@@ -7,7 +7,7 @@ async function addIncome(page: Page, amount: string, description: string) {
   await page.getByRole('button', { name: 'Nova transação' }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Receita' }).click()
-  await dialog.getByLabel('Valor (R$)').fill(amount)
+  await dialog.getByLabel(/^Valor \(/).fill(amount)
   await dialog.getByLabel('Descrição').fill(description)
   await dialog.getByLabel('Categoria').selectOption({ label: 'Salário' })
   await dialog.getByRole('button', { name: 'Adicionar transação' }).click()
