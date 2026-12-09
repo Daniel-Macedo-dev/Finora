@@ -68,7 +68,7 @@ describe('api.postBlob', () => {
     const result = await api.postBlob('/exports/transactions.csv')
 
     expect(result.filename).toBe('finora-transactions-2026-12-09.csv')
-    expect(result.blob).toBeInstanceOf(Blob)
+    expect(result.blob.type).toBe('text/csv')
     expect(await result.blob.text()).toBe('id,type\n1,EXPENSE\n')
   })
 
