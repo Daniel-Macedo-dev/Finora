@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -511,6 +514,72 @@ describe('deleting', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/possui transações/)
     expect(screen.getByRole('heading', { name: 'Nubank' })).toBeInTheDocument()
+  })
+})
+
+describe('reading a row', () => {
+  it('shows the opening balance in the account own currency beside the current one', async () => {
+    installApi(MIXED)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Nubank' })
+
+    expect(card('Nubank')).toHaveTextContent(/Saldo inicial: R\$\s*800,00/)
+    expect(card('Wise USD')).toHaveTextContent(/Saldo inicial: US\$\s*250,00/)
+    expect(card('Conta Tóquio')).toHaveTextContent(/Saldo inicial: JP¥\s*12\.000/)
+  })
+
+  it('keeps the minus sign on an overdrawn account and keeps its total apart from the others', async () => {
+    installApi([
+      account({ id: 1, name: 'Nubank', currentBalance: 1000 }),
+      account({ id: 2, name: 'Cheque especial', currentBalance: -250.75 }),
+    ])
+    renderPage()
+    await screen.findByRole('heading', { name: 'Cheque especial' })
+
+    expect(card('Cheque especial')).toHaveTextContent(/-R\$\s*250,75/)
+    expect(screen.getByRole('region', { name: 'Saldo das contas ativas' })).toHaveTextContent(
+      /R\$\s*749,25/,
+    )
+  })
+
+  it('names every row action after its account, so no two buttons share a name', async () => {
+    installApi(MIXED)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Nubank' })
+
+    for (const name of ['Nubank', 'Carteira', 'Wise USD', 'Conta Tóquio']) {
+      for (const verb of ['Editar', 'Arquivar', 'Excluir']) {
+        expect(screen.getAllByRole('button', { name: `${verb} ${name}` })).toHaveLength(1)
+      }
+    }
+  })
+})
+
+/* ---------- the stylesheet keeps its promises to the design tokens ---------- */
+
+describe('accounts.css', () => {
+  // Vitest hands back an empty string for `.css?raw`, so the sheet is read from disk.
+  async function loadCss(): Promise<string> {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'accounts.css'), 'utf8')
+    expect(css.length).toBeGreaterThan(1000)
+    return css
+  }
+
+  it('uses tokens only: no raw colours, no pixel font sizes or radii, no legacy scales', async () => {
+    const css = await loadCss()
+    expect(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([])
+    expect(css.match(/font-size:\s*[\d.]+px/g) ?? []).toEqual([])
+    expect(css.match(/border-radius:\s*[\d.]+px/g) ?? []).toEqual([])
+    expect(css).not.toMatch(/--text-(xs|sm|md|lg|xl)\b|--space-[1-7]\b/)
+  })
+
+  it('keeps the row actions at 44px and the balance on one line', async () => {
+    const css = await loadCss()
+    const actions = css.match(/\.account-actions \.btn-icon\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(actions).toContain('min-width: var(--target-min)')
+    expect(actions).toContain('min-height: var(--target-min)')
+    const balance = css.match(/\.account-balance\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(balance).toContain('white-space: nowrap')
   })
 })
 
