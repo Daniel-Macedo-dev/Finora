@@ -230,8 +230,9 @@ function ImportFlow({
                 </>
               }
             >
-              {read.invalid.slice(0, ROW_LIMIT).map((row) => (
-                <tr key={`${row.line}-${row.code}`}>
+              {read.invalid.slice(0, ROW_LIMIT).map((row, index) => (
+                // One source line can expand to several rows (ECB: one per currency).
+                <tr key={`${row.line}-${row.code}-${index}`}>
                   <td data-label="Linha" data-show-label>
                     {row.line}
                   </td>
@@ -258,8 +259,8 @@ function ImportFlow({
                 </>
               }
             >
-              {read.duplicates.slice(0, ROW_LIMIT).map((row) => (
-                <tr key={`${row.line}-${row.reason}`}>
+              {read.duplicates.slice(0, ROW_LIMIT).map((row, index) => (
+                <tr key={`${row.line}-${row.from}-${row.to}-${row.reason}-${index}`}>
                   <td data-label="Linha" data-show-label data-secondary>
                     {row.line}
                   </td>
@@ -298,8 +299,8 @@ function ImportFlow({
                 </>
               }
             >
-              {read.valid.slice(0, ROW_LIMIT).map((row) => (
-                <tr key={row.line}>
+              {read.valid.slice(0, ROW_LIMIT).map((row, index) => (
+                <tr key={`${row.line}-${row.from}-${row.to}-${index}`}>
                   <td data-label="Linha" data-show-label data-secondary>
                     {row.line}
                   </td>

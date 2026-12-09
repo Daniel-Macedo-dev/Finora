@@ -265,6 +265,60 @@ describe('formato do arquivo', () => {
     expect(previews.map((call) => call.query.get('format'))).toEqual(['ecb', 'ecb'])
   })
 
+  it('mostra todas as linhas de um arquivo do BCE em que uma linha vira vários pares, sem chave repetida', async () => {
+    // One ECB date row becomes one quotation per currency: every row shares the line number.
+    const pair = (to: string, rate: string) => ({
+      line: 2,
+      from: 'EUR',
+      to,
+      rateDate: '2026-12-01',
+      rate,
+    })
+    const wide: ImportPreview = {
+      format: 'ecb',
+      totalRows: 8,
+      valid: [pair('USD', '1.0900000000'), pair('JPY', '160.5000000000'), pair('GBP', '0.8600000000')],
+      invalid: [
+        { line: 3, code: 'EXCHANGE_RATE_INVALID', message: 'Taxa inválida.' },
+        { line: 3, code: 'EXCHANGE_RATE_INVALID', message: 'Taxa inválida.' },
+      ],
+      duplicates: [
+        { ...pair('USD', '1.1000000000'), line: 4, reason: 'DUPLICATE_IN_FILE', existingRate: null },
+        { ...pair('JPY', '161.0000000000'), line: 4, reason: 'DUPLICATE_IN_FILE', existingRate: null },
+        {
+          ...pair('GBP', '0.8700000000'),
+          line: 4,
+          reason: 'DUPLICATE_IN_DATABASE',
+          existingRate: '0.8600000000',
+        },
+      ],
+    }
+    setup(wide)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      renderPage()
+      const dialog = await openImport()
+      await chooseFormat(dialog, 'ecb')
+
+      await chooseAndPreview(dialog)
+
+      const valid = await within(dialog).findByRole('table', { name: 'Linhas válidas' })
+      const invalid = within(dialog).getByRole('table', { name: 'Linhas inválidas' })
+      const duplicates = within(dialog).getByRole('table', { name: 'Linhas duplicadas' })
+      expect(within(valid).getAllByRole('row').slice(1)).toHaveLength(3)
+      expect(within(invalid).getAllByRole('row').slice(1)).toHaveLength(2)
+      expect(within(duplicates).getAllByRole('row').slice(1)).toHaveLength(3)
+      expect(within(valid).getByRole('row', { name: /EUR → JPY/ })).toHaveTextContent('160,50')
+
+      const keyWarnings = errors.mock.calls.filter((call) =>
+        /same key|unique "key"/.test(String(call[0])),
+      )
+      expect(keyWarnings).toEqual([])
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
   it('volta ao formato do Finora ao reabrir o diálogo', async () => {
     setup()
     renderPage()
