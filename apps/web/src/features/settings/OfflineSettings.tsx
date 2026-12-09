@@ -1,29 +1,41 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { ChevronDown } from 'lucide-react'
 import { useCurrentUser } from '../auth/api'
 import { useVault } from '../../offline/VaultProvider'
 import VaultDeletionDialog from '../../offline/VaultDeletionDialog'
 import { useVaultRemoval } from '../../offline/useVaultRemoval'
 import { usePwa } from '../../pwa/PwaProvider'
+import { hasLocalCopy } from './hasLocalCopy'
 
-export default function OfflineSettings() {
+type Tone = 'positive' | 'warning' | 'negative' | 'info' | 'neutral'
+
+/** A short state, in words: the colour only repeats what the text already says. */
+function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return <span className={`badge badge-${tone}`}>{children}</span>
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  // A chip, a number or a date stays beside its label; a sentence takes its own line.
+  const isSentence = typeof children === 'string' && children.length > 28
+  return (
+    <div className={isSentence ? 'offline-status-row offline-status-row-text' : 'offline-status-row'}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  )
+}
+
+/** Everything about the app and the offline copy except deleting the copy. */
+function OfflineStatus() {
   const currentUser = useCurrentUser()
   const vault = useVault()
   const pwa = usePwa()
-  const navigate = useNavigate()
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // No success message on purpose: removing the vault clears the query cache,
-  // which remounts this screen and would throw the message away mid-sentence.
-  // The status list above says "Desativada" and the enable form comes back —
-  // both survive the remount, which a toast does not.
-  const removal = useVaultRemoval(
-    'A cópia offline não pôde ser excluída deste dispositivo. Ela continua bloqueada aqui. '
-    + 'Tente novamente.',
-  )
 
   async function enable(event: FormEvent) {
     event.preventDefault()
@@ -44,66 +56,164 @@ export default function OfflineSettings() {
     finally { setBusy(false) }
   }
 
-  const hasVault = vault.state !== 'ABSENT' && vault.state !== 'LOADING'
+  const hasVault = hasLocalCopy(vault.state)
+  const unlocked = vault.state === 'UNLOCKED_ONLINE' || vault.state === 'UNLOCKED_OFFLINE'
+
   return (
-    <section className="card settings-section" aria-label="Aplicativo e acesso offline">
-      <h2 className="panel-title">Aplicativo e acesso offline</h2>
+    <div className="offline-settings">
       <dl className="offline-status-list">
-        <div><dt>Instalação</dt><dd>{pwa.installState === 'installed' ? 'Instalado' : pwa.installState === 'accepted' ? 'Solicitação aceita; aguardando confirmação' : pwa.installState === 'available' ? 'Disponível' : 'Use o menu do navegador quando compatível'}</dd></div>
-        <div><dt>Serviço offline</dt><dd>{pwa.registrationError ? 'Falha no registro' : pwa.serviceWorkerReady ? 'Ativo' : 'Aguardando'}</dd></div>
-        <div><dt>Cópia offline</dt><dd>{vault.state === 'ABSENT' ? 'Desativada' : vault.state === 'LOCKED' ? 'Bloqueada' : vault.state.startsWith('UNLOCKED') ? 'Desbloqueada' : vault.state === 'CORRUPTED' ? 'Indisponível' : 'Verificando'}</dd></div>
-        {vault.updatedAt && <div><dt>Última atualização</dt><dd>{new Date(vault.updatedAt).toLocaleString('pt-BR')}</dd></div>}
-        {vault.size !== null && <div><dt>Tamanho criptografado</dt><dd>{Math.ceil(vault.size / 1024)} KB</dd></div>}
+        <Row label="Instalação">
+          {pwa.installState === 'installed' ? (
+            <Status tone="positive">Instalado</Status>
+          ) : pwa.installState === 'accepted' ? (
+            'Solicitação aceita; aguardando confirmação'
+          ) : pwa.installState === 'available' ? (
+            <Status tone="info">Disponível</Status>
+          ) : (
+            'Use o menu do navegador quando compatível'
+          )}
+        </Row>
+        <Row label="Serviço offline">
+          {pwa.registrationError ? (
+            <Status tone="negative">Falha no registro</Status>
+          ) : pwa.serviceWorkerReady ? (
+            <Status tone="positive">Ativo</Status>
+          ) : (
+            <Status tone="neutral">Aguardando</Status>
+          )}
+        </Row>
+        <Row label="Cópia offline">
+          {vault.state === 'ABSENT' ? (
+            <Status tone="neutral">Desativada</Status>
+          ) : vault.state === 'LOCKED' ? (
+            <Status tone="warning">Bloqueada</Status>
+          ) : vault.state.startsWith('UNLOCKED') ? (
+            <Status tone="positive">Desbloqueada</Status>
+          ) : vault.state === 'CORRUPTED' ? (
+            <Status tone="negative">Indisponível</Status>
+          ) : (
+            <Status tone="neutral">Verificando</Status>
+          )}
+        </Row>
+        {vault.updatedAt && <Row label="Última atualização">{new Date(vault.updatedAt).toLocaleString('pt-BR')}</Row>}
+        {vault.size !== null && <Row label="Tamanho criptografado">{Math.ceil(vault.size / 1024)} KB</Row>}
         {/* Zero would be a lie while the copy is locked: the queue lives inside
             the ciphertext, so "none" and "unreadable" are different answers. */}
-        <div><dt>Alterações offline pendentes</dt><dd>{vault.destructiveRisk === 'UNKNOWN_LOCKED' ? 'Desconhecido (cópia bloqueada)' : vault.destructiveRisk === 'UNKNOWN_CORRUPTED' ? 'Desconhecido (cópia ilegível)' : vault.counts.total}</dd></div>
-        <div><dt>Última sincronização</dt><dd>{vault.lastSyncAt ? new Date(vault.lastSyncAt).toLocaleString('pt-BR') : 'Ainda não sincronizado'}</dd></div>
+        <Row label="Alterações offline pendentes">
+          {vault.destructiveRisk === 'UNKNOWN_LOCKED' ? 'Desconhecido (cópia bloqueada)' : vault.destructiveRisk === 'UNKNOWN_CORRUPTED' ? 'Desconhecido (cópia ilegível)' : vault.counts.total}
+        </Row>
+        <Row label="Última sincronização">
+          {vault.lastSyncAt ? new Date(vault.lastSyncAt).toLocaleString('pt-BR') : 'Ainda não sincronizado'}
+        </Row>
       </dl>
+
       {/* Never claim "tudo sincronizado" while a conflict or a failure is
           waiting: that is exactly when the user most needs to look. */}
       {vault.counts.total > 0 && (
-        <p className="settings-note">
+        <p className="settings-callout">
           {vault.counts.conflicts + vault.counts.permanent > 0
             ? 'Há alterações offline que precisam da sua decisão.'
             : 'Há alterações offline aguardando envio.'}{' '}
           <Link to="/offline-sync">Abrir central de sincronização</Link>
         </p>
       )}
-      {pwa.installState === 'available' && <button type="button" className="btn btn-primary" onClick={() => void pwa.install()}>Instalar Finora</button>}
-      {pwa.installState === 'unsupported' && <p className="settings-note">No iPhone/iPad, use Compartilhar → Adicionar à Tela de Início. Alguns navegadores não oferecem instalação.</p>}
-      <p className="settings-note">O acesso offline é opcional. Dados financeiros selecionados ficam criptografados neste navegador, podem ficar desatualizados e podem ser removidos pelo navegador, sistema operacional ou por você. Transações comuns, orçamentos, metas, itens da lista de desejos, opções de compra e observações de preço podem ser registrados offline e enviados depois; extratos, cartões, faturas, recorrentes e aportes continuam exigindo conexão.</p>
-      <p className="settings-note">A sincronização acontece <strong>somente com o aplicativo aberto, com conexão e com a cópia offline desbloqueada</strong>. O Finora não sincroniza em segundo plano.</p>
-      <p className="settings-note"><strong>A senha offline é separada da senha da conta e não pode ser recuperada pelo Finora.</strong> Se perdê-la, exclua e recrie a cópia local. Sair da conta também exclui a cópia.</p>
+
+      {pwa.installState === 'available' && (
+        <div>
+          <button type="button" className="btn btn-primary" onClick={() => void pwa.install()}>Instalar Finora</button>
+        </div>
+      )}
+      {pwa.installState === 'unsupported' && (
+        <p className="settings-note">No iPhone/iPad, use Compartilhar → Adicionar à Tela de Início. Alguns navegadores não oferecem instalação.</p>
+      )}
+
+      <details className="settings-disclosure">
+        <summary>
+          <span>Como o acesso offline funciona</span>
+          <ChevronDown className="settings-disclosure-icon" size={18} aria-hidden="true" />
+        </summary>
+        <div className="settings-disclosure-body">
+          <p className="settings-note">O acesso offline é opcional. Dados financeiros selecionados ficam criptografados neste navegador, podem ficar desatualizados e podem ser removidos pelo navegador, sistema operacional ou por você. Transações comuns, orçamentos, metas, itens da lista de desejos, opções de compra e observações de preço podem ser registrados offline e enviados depois; extratos, cartões, faturas, recorrentes e aportes continuam exigindo conexão.</p>
+          <p className="settings-note">A sincronização acontece <strong>somente com o aplicativo aberto, com conexão e com a cópia offline desbloqueada</strong>. O Finora não sincroniza em segundo plano.</p>
+        </div>
+      </details>
+
+      <p className="settings-callout"><strong>A senha offline é separada da senha da conta e não pode ser recuperada pelo Finora.</strong> Se perdê-la, exclua e recrie a cópia local. Sair da conta também exclui a cópia.</p>
+
       {!hasVault ? (
-        <form onSubmit={(event) => void enable(event)} className="offline-settings-form">
-          <label htmlFor="enable-offline-password">Senha offline (mínimo de 12 caracteres)</label>
-          <input id="enable-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-          <label htmlFor="confirm-offline-password">Confirmar senha offline</label>
-          <input id="confirm-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
-          <button type="button" className="btn btn-secondary" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Ocultar senhas' : 'Mostrar senhas'}</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>Ativar acesso offline neste dispositivo</button>
+        <form onSubmit={(event) => void enable(event)} className="offline-form">
+          <div className="offline-form-fields">
+            <div className="field">
+              <label htmlFor="enable-offline-password">Senha offline (mínimo de 12 caracteres)</label>
+              <input id="enable-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="confirm-offline-password">Confirmar senha offline</label>
+              <input id="confirm-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+            </div>
+          </div>
+          <div className="offline-actions">
+            <button type="button" className="btn btn-secondary" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Ocultar senhas' : 'Mostrar senhas'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Ativar acesso offline neste dispositivo</button>
+          </div>
         </form>
       ) : (
-        <div className="offline-settings-form">
-          <label htmlFor="refresh-offline-password">Senha offline para atualizar</label>
-          <input id="refresh-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
-          <button type="button" className="btn btn-secondary" onClick={() => void refresh()} disabled={busy}>Atualizar dados offline</button>
+        <div className="offline-form">
+          <div className="offline-refresh">
+            <div className="field">
+              <label htmlFor="refresh-offline-password">Senha offline para atualizar</label>
+              <input id="refresh-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
+            </div>
+            <button type="button" className="btn btn-secondary" onClick={() => void refresh()} disabled={busy}>Atualizar dados offline</button>
+          </div>
           <label className="offline-autosync">
             <input
               type="checkbox"
               checked={vault.autoSync}
               onChange={(event) => void vault.setAutoSync(event.target.checked)}
-              disabled={vault.state !== 'UNLOCKED_ONLINE' && vault.state !== 'UNLOCKED_OFFLINE'}
+              disabled={!unlocked}
             />
             Sincronizar automaticamente ao reconectar
           </label>
-          <Link to="/offline-sync" className="btn btn-secondary">Abrir central de sincronização</Link>
-          {/* Allowed offline: locking discards a key held in memory and touches
-              nothing on the server. Left to the blanket rule this button was
-              disabled with a tooltip saying the action needs a connection —
-              which is false, and contradicted by the shell offering the very
-              same action a few pixels away. */}
-          <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
+          <div className="offline-actions">
+            <Link to="/offline-sync" className="btn btn-secondary">Abrir central de sincronização</Link>
+            {/* Allowed offline: locking discards a key held in memory and touches
+                nothing on the server. Left to the blanket rule this button was
+                disabled with a tooltip saying the action needs a connection —
+                which is false, and contradicted by the shell offering the very
+                same action a few pixels away. */}
+            <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
+          </div>
+        </div>
+      )}
+      {feedback && <p role="status" className="settings-feedback">{feedback}</p>}
+    </div>
+  )
+}
+
+/**
+ * Deleting the local copy: the one destructive action of the screen, so it sits
+ * alone at the end of the page under its own heading.
+ */
+function OfflineDanger() {
+  const vault = useVault()
+  const navigate = useNavigate()
+  // No success message on purpose: removing the vault clears the query cache,
+  // which remounts this screen and would throw the message away mid-sentence.
+  // The status list says "Desativada" and the enable form comes back — both
+  // survive the remount, which a toast does not.
+  const removal = useVaultRemoval(
+    'A cópia offline não pôde ser excluída deste dispositivo. Ela continua bloqueada aqui. '
+    + 'Tente novamente.',
+  )
+
+  return (
+    <>
+      {hasLocalCopy(vault.state) && (
+        <div className="settings-danger">
+          <p className="settings-danger-text">
+            Exclui deste dispositivo a cópia offline criptografada, com as alterações que ainda não foram enviadas.
+          </p>
           {/* Same guard as signing out, for the same reason: this button deletes
               the same record, and a locked copy is no more inspectable here. */}
           <button
@@ -116,7 +226,7 @@ export default function OfflineSettings() {
             Desativar e excluir cópia local
           </button>
           {removal.settling && (
-            <span id="disable-offline-settling" role="status" className="settings-note">
+            <span id="disable-offline-settling" role="status" className="settings-note settings-danger-wait">
               Verificando a cópia offline deste dispositivo…
             </span>
           )}
@@ -133,7 +243,23 @@ export default function OfflineSettings() {
         onReview={() => { removal.dismiss(); navigate('/offline-sync') }}
         onConfirm={() => void removal.remove()}
       />
-      {feedback && <p role="status" className="settings-feedback">{feedback}</p>}
-    </section>
+    </>
+  )
+}
+
+interface OfflineSettingsProps {
+  /**
+   * The settings page puts the status and the delete action in two sections;
+   * rendered alone, the component still shows both, in that order.
+   */
+  part?: 'all' | 'status' | 'danger'
+}
+
+export default function OfflineSettings({ part = 'all' }: OfflineSettingsProps) {
+  return (
+    <>
+      {part !== 'danger' && <OfflineStatus />}
+      {part !== 'status' && <OfflineDanger />}
+    </>
   )
 }
