@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { RotateCcw, Trash2 } from 'lucide-react'
+import { CircleAlert, RotateCcw, Trash2 } from 'lucide-react'
 import { useVault } from '../../offline/VaultProvider'
 import type { OutboxEntry, OutboxStatus, ResolutionOption } from '../../offline/outbox/types'
 import ConflictComparison from './ConflictComparison'
@@ -35,14 +35,17 @@ const STATUS_LABELS: Record<OutboxStatus, string> = {
   DISCARDED: 'Descartado',
 }
 
-/** Warning for anything needing a decision, positive for done, neutral for waiting. */
+/**
+ * Warning for anything needing a decision, negative for what the server will
+ * never accept, positive for done, neutral for waiting.
+ */
 const STATUS_TONES: Record<OutboxStatus, string> = {
   PENDING: 'badge-neutral',
   BLOCKED: 'badge-neutral',
   SYNCING: 'badge-neutral',
   CONFLICT: 'badge-warning',
   FAILED_RETRYABLE: 'badge-warning',
-  FAILED_PERMANENT: 'badge-warning',
+  FAILED_PERMANENT: 'badge-negative',
   APPLIED: 'badge-positive',
   DISCARDED: 'badge-neutral',
 }
@@ -119,7 +122,7 @@ export default function SyncEntryRow({
   }
 
   return (
-    <li className="card sync-entry">
+    <li className="sync-entry">
       <div className="sync-entry-head">
         <div>
           <p className="sync-entry-title">{entry.label}</p>
@@ -156,9 +159,15 @@ export default function SyncEntryRow({
         )}
       </dl>
 
-      {entry.lastError && <p className="sync-error">{entry.lastError.detail}</p>}
+      {entry.lastError && (
+        <p className="sync-error">
+          <CircleAlert className="sync-error-icon" size={16} aria-hidden="true" />
+          {entry.lastError.detail}
+        </p>
+      )}
       {actionError && (
         <p role="alert" className="sync-error">
+          <CircleAlert className="sync-error-icon" size={16} aria-hidden="true" />
           {actionError}
         </p>
       )}
