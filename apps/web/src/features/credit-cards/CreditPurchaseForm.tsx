@@ -4,7 +4,7 @@ import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
 import { parseMoneyInput } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
+import { currencyFractionDigits, formatMoney } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import InstallmentPreview from './InstallmentPreview'
@@ -40,7 +40,9 @@ export default function CreditPurchaseForm({
   const [categoryId, setCategoryId] = useState(initial ? String(initial.category.id) : '')
   const [purchaseDate, setPurchaseDate] = useState(initial?.purchaseDate ?? todayIso())
   const [totalAmount, setTotalAmount] = useState(
-    initial ? initial.totalAmount.toFixed(2).replace('.', ',') : '',
+    initial
+      ? initial.totalAmount.toFixed(currencyFractionDigits(card.currency)).replace('.', ',')
+      : '',
   )
   const [installmentCount, setInstallmentCount] = useState(
     initial ? String(initial.installmentCount) : '1',

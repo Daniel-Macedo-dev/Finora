@@ -4,6 +4,7 @@ import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
 import { parseMoneyInput } from '../../lib/format'
+import { currencyFractionDigits } from '../../lib/money'
 import { useAccounts } from '../shared/api'
 import { CARD_BRAND_LABELS, type CreditCard, type CreditCardBrand, type CreditCardRequest } from './types'
 
@@ -35,7 +36,12 @@ export default function CreditCardForm({
   const [brand, setBrand] = useState<CreditCardBrand>(initial?.brand ?? 'VISA')
   const [lastFourDigits, setLastFourDigits] = useState(initial?.lastFourDigits ?? '')
   const [creditLimit, setCreditLimit] = useState(
-    initial ? initial.limit.creditLimit.toFixed(2).replace('.', ',') : '',
+    // A yen limit has no centavos: "400000", not "400000,00".
+    initial
+      ? initial.limit.creditLimit
+          .toFixed(currencyFractionDigits(initial.currency))
+          .replace('.', ',')
+      : '',
   )
   const [closingDay, setClosingDay] = useState(initial ? String(initial.closingDay) : '')
   const [dueDay, setDueDay] = useState(initial ? String(initial.dueDay) : '')

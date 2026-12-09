@@ -88,7 +88,7 @@ describe('InvoiceStatusBadge', () => {
 })
 
 describe('CardUtilization', () => {
-  it('exposes utilization through the meter role', () => {
+  it('exposes utilization through the progressbar role', () => {
     render(
       <CardUtilization
         currency="BRL"
@@ -101,7 +101,7 @@ describe('CardUtilization', () => {
         }}
       />,
     )
-    const meter = screen.getByRole('meter', { name: 'Utilização do limite' })
+    const meter = screen.getByRole('progressbar', { name: 'Utilização do limite' })
     expect(meter).toHaveAttribute('aria-valuenow', '85')
     expect(screen.getByText('R$ 150,00')).toBeInTheDocument()
   })

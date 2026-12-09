@@ -1,129 +1,248 @@
-/* Credit cards feature. Mobile-first; tables scroll inside .table-wrap. */
+/* Credit cards. Caderno: the card tile is the one raised object; everything
+   else on the card and invoice pages is a flat section divided by a hairline.
+   Colours, type, radii and spacing come from the shared tokens (index.css). */
 
+/* ---------- card list ---------- */
+
+/* Tiles are at least 22rem wide, so a title column of 12rem always fits inside
+   one (22rem less the padding is 19rem); the grid drops to one column before
+   it would squeeze a name. */
 .cc-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-5);
 }
 
 .cc-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
+  padding: var(--space-5);
+  min-width: 0;
   text-decoration: none;
   color: inherit;
-  transition: border-color 120ms ease;
-}
-
-.cc-card:hover,
-.cc-card:focus-visible {
-  border-color: var(--accent);
-}
-
-.cc-card-archived {
-  opacity: 0.72;
 }
 
 .cc-card-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
   flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
 }
 
 .cc-card-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 650;
-  font-size: var(--text-md);
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
 }
 
 .cc-card-meta {
   color: var(--ink-muted);
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
   white-space: nowrap;
+}
+
+.cc-card-badge {
+  align-self: flex-start;
+}
+
+/* An archived card is a quieter surface with a badge, never a faded one: the
+   text keeps its full contrast. */
+.cc-card-archived {
+  background: var(--bg-subtle);
+  box-shadow: none;
+  color: var(--ink-secondary);
+}
+
+/* The cycle: a dashed rule, then closing and the next invoice due. */
+.cc-card-cycle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--border-strong);
 }
 
 .cc-card-facts {
   display: flex;
-  gap: var(--space-4);
   flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
   margin: 0;
 }
 
 .cc-card-facts dt {
-  font-size: var(--text-xs);
+  font-size: var(--fs-caption);
   color: var(--ink-muted);
 }
 
 .cc-card-facts dd {
   margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 550;
+  font-size: var(--fs-label);
+  font-weight: 600;
 }
 
 .cc-card-next-due {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
   flex-wrap: wrap;
-  font-size: var(--text-sm);
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--fs-label);
   color: var(--ink-secondary);
-  border-top: 1px solid var(--border-subtle);
-  padding-top: var(--space-3);
 }
 
 .cc-card-next-due-empty {
   color: var(--ink-muted);
 }
 
-/* utilization meter */
+/* The tile answers the pointer with a hairline and, when motion is welcome, a
+   small lift; pressed it sits back down. */
+@media (hover: hover) {
+  .cc-card:hover {
+    border-color: var(--border-strong);
+  }
+}
+
+.cc-card:focus-visible {
+  border-color: var(--border-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cc-card {
+    transition:
+      transform var(--dur-hover) var(--ease),
+      border-color var(--dur-hover) var(--ease);
+  }
+
+  .cc-card:hover,
+  .cc-card:focus-visible {
+    transform: translateY(calc(var(--space-xs) * -0.5));
+  }
+
+  .cc-card:active {
+    transform: scale(var(--press-scale));
+  }
+}
+
+/* ---------- limit usage (tile and card page) ---------- */
 
 .cc-utilization {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
 }
 
-.cc-meter {
-  height: 8px;
+.cc-usage-row {
+  display: flex;
+  /* "de <limit>" sits on the figure's baseline, not the label's. */
+  align-items: last baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.cc-usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--ink-muted);
+}
+
+.cc-usage .t-figure {
+  color: var(--ink-primary);
+}
+
+.cc-usage-of {
+  margin: 0;
+  font-size: var(--fs-body-md);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.cc-bar {
+  height: var(--space-sm);
   border-radius: var(--radius-full);
-  background: var(--bg-subtle);
+  background: var(--bg-inset);
   overflow: hidden;
 }
 
-.cc-meter-fill {
+.cc-bar-fill {
   display: block;
   height: 100%;
   border-radius: var(--radius-full);
-  transition: width 160ms ease;
 }
 
-.cc-meter-ok {
-  background: var(--positive);
+.cc-bar-ok .cc-bar-fill {
+  background: var(--brand);
 }
 
-.cc-meter-warning {
+.cc-bar-warning .cc-bar-fill {
   background: var(--warning);
 }
 
-.cc-meter-danger {
+.cc-bar-danger .cc-bar-fill {
   background: var(--negative);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cc-bar-fill {
+    transition: width var(--dur-sheet) var(--ease);
+  }
 }
 
 .cc-utilization-legend {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-3);
   flex-wrap: wrap;
-  font-size: var(--text-xs);
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--fs-label);
   color: var(--ink-muted);
 }
 
-/* detail sections */
+.cc-available {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+/* ---------- loading shapes ---------- */
+
+.cc-tile-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  min-height: 12rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.cc-bar-skeleton {
+  display: block;
+  height: var(--space-sm);
+  border-radius: var(--radius-full);
+}
+
+.cc-page-loading,
+.cc-page-loading-figures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.cc-page-loading {
+  gap: var(--space-5);
+}
+
+/* ---------- card and invoice pages ---------- */
 
 .cc-detail-actions {
   display: flex;
@@ -140,20 +259,37 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  margin-bottom: var(--space-4);
+  padding: var(--space-5) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-section > .cc-section-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
 }
 
 .cc-cycle-note,
-.cc-archived-note,
 .cc-form-hint,
 .cc-payment-note {
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
   color: var(--ink-secondary);
   margin: 0;
 }
 
+/* Archived: a badge and a sentence, in full-contrast text. */
 .cc-archived-note {
-  margin-bottom: var(--space-4);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
 }
 
 .cc-payment-note {
@@ -162,23 +298,50 @@
   padding: var(--space-3);
 }
 
-.cc-row-cancelled {
-  opacity: 0.6;
+/* ---------- tables (shared reflow contract, see index.css) ---------- */
+
+/* Flat sections sit on the page, not on a surface, so the header takes the
+   page colour, and it scrolls with the page instead of sticking. */
+table.data.cc-table th {
+  position: static;
+  background: var(--bg-page);
 }
 
-.cc-row-cancelled td:first-child {
+.cc-month-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--brand-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cc-month-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+.cc-desc {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A cancelled or reversed row stays at full contrast: muted ink, struck
+   through, and its badge says so. */
+.cc-row-cancelled td {
+  color: var(--ink-muted);
+}
+
+.cc-row-cancelled td:first-child .cc-desc {
   text-decoration: line-through;
 }
 
-.cc-purchase-desc {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.cc-col-optional {
-  display: table-cell;
+.cc-row-cancelled .money {
+  color: inherit;
 }
 
 .cc-pagination {
@@ -189,35 +352,86 @@
 }
 
 .cc-pagination-info {
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
   color: var(--ink-secondary);
 }
 
-/* invoice summary figures */
+@media (max-width: 639.98px) {
+  /* A row grows with its lines; the base 48px row height would let them spill
+     over the next row. */
+  table.data.reflow.cc-table tbody tr {
+    height: auto;
+  }
 
+  /* The value's label sits above it, so the value column stays as narrow as
+     the number. */
+  table.data.reflow.cc-table td.num[data-show-label]::before {
+    display: block;
+    content: attr(data-label);
+    text-align: right;
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+
+  /* A dash that stands for "nothing" is not worth a line of its own. */
+  table.data.reflow.cc-table td[data-empty],
+  table.data.reflow.cc-table td[data-actions]:empty {
+    display: none;
+  }
+}
+
+/* ---------- invoice summary ---------- */
+
+/* Under 640px: one ruled row per figure, label left and value right. From 640:
+   two columns of label-over-value; from 1180, three. */
 .cc-invoice-figures {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .cc-invoice-figures > div {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cc-invoice-figures > div:last-child {
+  border-bottom: none;
 }
 
 .cc-figure-label {
-  font-size: var(--text-xs);
+  font-size: var(--fs-label);
   color: var(--ink-muted);
 }
 
-.cc-figure-strong {
-  font-weight: 650;
-  font-size: var(--text-md);
+@media (min-width: 640px) {
+  .cc-invoice-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5) var(--space-6);
+  }
+
+  .cc-invoice-figures > div,
+  .cc-invoice-figures > div:last-child {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: var(--space-1);
+    padding: 0;
+    border-bottom: none;
+  }
 }
 
-/* installment preview */
+@media (min-width: 1180px) {
+  .cc-invoice-figures {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------- installment preview ---------- */
 
 .cc-preview {
   display: flex;
@@ -230,13 +444,13 @@
 
 .cc-preview-title,
 .cc-mode-label {
-  font-size: var(--text-sm);
-  font-weight: 550;
+  font-size: var(--fs-label);
+  font-weight: 600;
   color: var(--ink-secondary);
 }
 
 .cc-preview-line {
-  font-size: var(--text-md);
+  font-size: var(--fs-body-lg);
 }
 
 .cc-preview-list {
@@ -244,11 +458,11 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
   gap: var(--space-1) var(--space-3);
-  max-height: 180px;
+  max-height: 12rem;
   overflow-y: auto;
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
 }
 
 .cc-preview-list li {
@@ -262,27 +476,6 @@
 }
 
 .cc-preview-note {
-  font-size: var(--text-xs);
+  font-size: var(--fs-caption);
   color: var(--ink-muted);
-}
-
-/* mobile: drop optional columns, stack figures */
-
-@media (max-width: 640px) {
-  .cc-col-optional {
-    display: none;
-  }
-
-  .cc-section table.data th,
-  .cc-section table.data td {
-    padding: var(--space-2);
-  }
-
-  .cc-card-facts {
-    gap: var(--space-3);
-  }
-
-  .cc-invoice-figures {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
