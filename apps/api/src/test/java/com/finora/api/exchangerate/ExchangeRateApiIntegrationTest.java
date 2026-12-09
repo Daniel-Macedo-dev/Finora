@@ -153,6 +153,22 @@ class ExchangeRateApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aDateBelowTheStorableFloorIsRefusedNotAServerError() throws Exception {
+        for (LocalDate tooOld : new LocalDate[] {LocalDate.of(0, 1, 1), LocalDate.of(0, 12, 31),
+                LocalDate.of(-5000, 1, 1)}) {
+            assertBusinessRule(create(alice, "USD", "BRL", tooOld, "5"),
+                    "EXCHANGE_RATE_DATE_TOO_OLD");
+        }
+    }
+
+    @Test
+    void theOldestStorableDateIsStillAccepted() throws Exception {
+        create(alice, "USD", "BRL", ExchangeRateDates.OLDEST, "5")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.rateDate").value(ExchangeRateDates.OLDEST.toString()));
+    }
+
+    @Test
     void missingFieldsAreABadRequest() throws Exception {
         mockMvc.perform(post(URL)
                         .cookie(alice.session()).with(csrf())
