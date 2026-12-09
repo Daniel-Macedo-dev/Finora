@@ -342,12 +342,12 @@ describe('Upload drop zone', () => {
 /* ---------- history ---------- */
 
 describe('History states', () => {
-  it('says "Mapeamento necessário" with a primary "Mapear colunas", never "0 de 0"', async () => {
+  it('says "Aguardando mapeamento" with a primary "Mapear colunas", never "0 de 0"', async () => {
     stubApi([NEEDS_MAPPING_ROW])
     renderWithProviders(<StatementImportsPage />)
 
     expect(await screen.findByText('planilha-do-banco.csv')).toBeInTheDocument()
-    expect(screen.getByText('Mapeamento necessário')).toBeInTheDocument()
+    expect(screen.getByText('Aguardando mapeamento')).toBeInTheDocument()
     const action = screen.getByRole('button', { name: /Mapear colunas/ })
     expect(action).toHaveClass('btn-primary')
     expect(screen.queryByText(/0 de 0/)).not.toBeInTheDocument()

@@ -46,7 +46,7 @@ const STEPS = [
  */
 function historyStatus(batch: BatchSummary): { label: string; badge: string } {
   if (batch.status === 'NEEDS_MAPPING') {
-    return { label: 'Mapeamento necessário', badge: STATUS_BADGES.NEEDS_MAPPING }
+    return { label: BATCH_STATUS_LABELS.NEEDS_MAPPING, badge: STATUS_BADGES.NEEDS_MAPPING }
   }
   return { label: BATCH_STATUS_LABELS[batch.status], badge: STATUS_BADGES[batch.status] }
 }
