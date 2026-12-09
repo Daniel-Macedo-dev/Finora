@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, TrendingDown, Wallet } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
-import { currencyLabel, formatMoney } from '../../lib/money'
+import { currencyLabel } from '../../lib/money'
 import { useAccounts } from '../shared/api'
 import BalanceChart from './BalanceChart'
+import EventAmount from './EventAmount'
 import { useForecast } from './api'
 import {
   FORECAST_SOURCE_LABELS,
@@ -40,6 +41,11 @@ function eventRoute(event: ForecastEvent): string | null {
   return null
 }
 
+/** Only a balance below zero is coloured: a page of green numbers says nothing. */
+function negativeTone(value: number): string {
+  return value < 0 ? 'money-negative' : ''
+}
+
 /**
  * Everything that belongs to one denomination: its balances, its warning, its
  * chart and its monthly table.
@@ -47,70 +53,89 @@ function eventRoute(event: ForecastEvent): string | null {
  * <p>Rendering these per currency is the whole point. A single set of cards
  * would have to show one number, and the only way to produce one across
  * currencies is to invent it.
+ *
+ * <p>Exactly one currency per screen gets the display-size balance (the user's
+ * own); the others are set in the smaller figure size, so size never ranks one
+ * currency above another by accident.
  */
 function CurrencySection({
   summary,
   forecast,
   showHeading,
+  primary,
 }: {
   summary: ForecastCurrencySummary
   forecast: Forecast
   showHeading: boolean
+  primary: boolean
 }) {
   const currency = summary.currency
-  const outflows = summary.accountExpenses + summary.invoiceOutflows
+  // With a currency heading the section titles are one level deeper.
+  const SectionTitle = showHeading ? 'h3' : 'h2'
   return (
-    <section aria-label={`Previsão em ${currency}`}>
-      {showHeading && (
-        <h2 className="forecast-currency-heading">{currencyLabel(currency)}</h2>
-      )}
+    <section
+      aria-label={`Previsão em ${currency}`}
+      className={`forecast-currency${primary ? '' : ' forecast-currency-secondary'}`}
+    >
+      {showHeading && <h2 className="forecast-currency-heading t-title">{currencyLabel(currency)}</h2>}
 
-      <div className="forecast-kpis">
-        <div className="card forecast-kpi">
-          <span className="forecast-kpi-label">
-            <Wallet size={16} aria-hidden="true" /> Saldo hoje{' '}
-            <span className="currency-total-code">{currency}</span>
-          </span>
-          <Money
-            value={summary.openingBalance}
-            currency={currency}
-            className="forecast-kpi-value"
-          />
-          <span className="stat-footnote">
-            Projetado em {formatDate(forecast.to)}:{' '}
-            <strong>{formatMoney(summary.closingBalance, currency)}</strong>
-          </span>
+      <div className={`forecast-hero${primary ? ' enter' : ''}`}>
+        <div className="forecast-hero-main">
+          <p className="forecast-kicker">
+            Saldo hoje <span className="currency-total-code">{currency}</span>
+          </p>
+          <p className="forecast-balance">
+            <Money
+              value={summary.openingBalance}
+              currency={currency}
+              className={negativeTone(summary.openingBalance)}
+            />
+          </p>
+          <p className="forecast-story">
+            Em {formatDate(forecast.to)}, o saldo projetado é{' '}
+            <strong>
+              <Money value={summary.closingBalance} currency={currency} />
+            </strong>
+            .
+          </p>
         </div>
-        <div className="card forecast-kpi">
-          <span className="forecast-kpi-label">
-            <TrendingDown size={16} aria-hidden="true" /> Menor saldo projetado{' '}
-            <span className="currency-total-code">{currency}</span>
-          </span>
-          <Money
-            value={summary.lowestBalance}
-            currency={currency}
-            signed
-            className="forecast-kpi-value"
-          />
-          <span className="stat-footnote">em {formatDate(summary.lowestBalanceDate)}</span>
-        </div>
-        <div className="card forecast-kpi">
-          <span className="forecast-kpi-label">
-            Entradas × saídas projetadas{' '}
-            <span className="currency-total-code">{currency}</span>
-          </span>
-          <span className="forecast-kpi-value">
-            {formatMoney(summary.income, currency)} · {formatMoney(outflows, currency)}
-          </span>
-          <span className="stat-footnote">
-            Faturas de cartão: {formatMoney(summary.invoiceOutflows, currency)} no vencimento
-          </span>
-        </div>
+
+        <dl className="forecast-facts">
+          <div>
+            <dt>Menor saldo projetado</dt>
+            <dd>
+              <Money
+                value={summary.lowestBalance}
+                currency={currency}
+                className={negativeTone(summary.lowestBalance)}
+              />
+              <span className="forecast-fact-note">em {formatDate(summary.lowestBalanceDate)}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Entradas projetadas</dt>
+            <dd>
+              <Money value={summary.income} currency={currency} />
+            </dd>
+          </div>
+          <div>
+            <dt>Saídas em conta</dt>
+            <dd>
+              <Money value={summary.accountExpenses} currency={currency} />
+            </dd>
+          </div>
+          <div>
+            <dt>Faturas de cartão no vencimento</dt>
+            <dd>
+              <Money value={summary.invoiceOutflows} currency={currency} />
+            </dd>
+          </div>
+        </dl>
       </div>
 
       {summary.firstNegativeDate && (
         <div className="forecast-warning" role="alert">
-          <AlertTriangle size={18} aria-hidden="true" />
+          <AlertTriangle size={20} strokeWidth={1.75} aria-hidden="true" />
           <span>
             O saldo projetado em <strong>{currency}</strong> fica{' '}
             <strong>negativo em {formatDate(summary.firstNegativeDate)}</strong>. Considere
@@ -121,19 +146,19 @@ function CurrencySection({
 
       {(summary.unassignedInflows > 0 || summary.unassignedOutflows > 0) && (
         <div className="forecast-warning forecast-warning-neutral" role="status">
-          <AlertTriangle size={18} aria-hidden="true" />
+          <AlertTriangle size={20} strokeWidth={1.75} aria-hidden="true" />
           <span>
             Fluxos em {currency} sem conta definida — não afetam o saldo projetado: entradas de{' '}
-            {formatMoney(summary.unassignedInflows, currency)} e saídas de{' '}
-            {formatMoney(summary.unassignedOutflows, currency)}. Defina contas de destino nos
-            recorrentes ou uma conta padrão de pagamento nos cartões.
+            <Money value={summary.unassignedInflows} currency={currency} /> e saídas de{' '}
+            <Money value={summary.unassignedOutflows} currency={currency} />. Defina contas de
+            destino nos recorrentes ou uma conta padrão de pagamento nos cartões.
           </span>
         </div>
       )}
 
-      <section className="card forecast-section">
-        <h3 className="cc-section-title">Saldo projetado ({currency})</h3>
-        <p className="stat-footnote">
+      <section className="forecast-section">
+        <SectionTitle className="t-title">Saldo projetado ({currency})</SectionTitle>
+        <p className="forecast-section-note">
           A linha considera apenas valores em {currency} com conta definida e fontes
           determinísticas — projeções não são garantia de saldo.
         </p>
@@ -146,20 +171,21 @@ function CurrencySection({
       </section>
 
       {summary.months.length > 0 && (
-        <section className="card forecast-section">
-          <h3 className="cc-section-title">Resumo mensal ({currency})</h3>
+        <section className="forecast-section">
+          <SectionTitle className="t-title">Resumo mensal ({currency})</SectionTitle>
           <div className="table-wrap">
-            <table className="data">
+            <table className="data forecast-months">
+              <caption className="visually-hidden">Resumo mensal em {currency}</caption>
               <thead>
                 <tr>
                   <th scope="col">Mês</th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
+                  <th scope="col" className="num">
                     Entradas
                   </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
+                  <th scope="col" className="num">
                     Saídas
                   </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
+                  <th scope="col" className="num">
                     Saldo ao fim
                   </th>
                 </tr>
@@ -167,15 +193,19 @@ function CurrencySection({
               <tbody>
                 {summary.months.map((month) => (
                   <tr key={month.month}>
-                    <td>{formatMonth(month.month)}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td data-col="month">{formatMonth(month.month)}</td>
+                    <td className="num" data-col="in" data-label="Entradas">
                       <Money value={month.inflows} currency={currency} />
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="num" data-col="out" data-label="Saídas">
                       <Money value={month.outflows} currency={currency} />
                     </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <Money value={month.endBalance} currency={currency} signed />
+                    <td className="num" data-col="end" data-label="Saldo ao fim">
+                      <Money
+                        value={month.endBalance}
+                        currency={currency}
+                        className={negativeTone(month.endBalance)}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -196,92 +226,104 @@ export default function ForecastPage() {
 
   const openAccounts = (accounts.data ?? []).filter((account) => !account.archived)
 
+  const byCurrency = forecast.data?.byCurrency ?? []
+  const primaryCurrency =
+    byCurrency.find((summary) => summary.currency === forecast.data?.baseCurrency)?.currency ??
+    byCurrency[0]?.currency
+
   return (
-    <>
+    <div className="forecast-page">
       <PageHeader
         title="Previsão de caixa"
         description="Movimentação futura de dinheiro: lançamentos registrados, recorrentes projetados e faturas de cartão no vencimento."
-        actions={
-          <div className="forecast-controls">
-            <div role="group" aria-label="Horizonte da previsão" className="forecast-horizons">
-              {HORIZONS.map((horizon) => (
-                <button
-                  key={horizon.days}
-                  type="button"
-                  aria-pressed={days === horizon.days}
-                  className={`btn ${days === horizon.days ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => setDays(horizon.days)}
-                >
-                  {horizon.label}
-                </button>
-              ))}
-            </div>
-            <select
-              className="select"
-              aria-label="Filtrar por conta"
-              value={accountId !== null ? String(accountId) : ''}
-              onChange={(event) =>
-                setAccountId(event.target.value ? Number(event.target.value) : null)
-              }
-            >
-              <option value="">Todas as contas</option>
-              {openAccounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name} · {account.currency}
-                </option>
-              ))}
-            </select>
-          </div>
-        }
       />
 
+      <div className="forecast-toolbar">
+        <div role="group" aria-label="Horizonte da previsão" className="forecast-horizons">
+          {HORIZONS.map((horizon) => (
+            <button
+              key={horizon.days}
+              type="button"
+              aria-pressed={days === horizon.days}
+              className="btn btn-ghost forecast-horizon"
+              onClick={() => setDays(horizon.days)}
+            >
+              {horizon.label}
+            </button>
+          ))}
+        </div>
+        <select
+          className="select forecast-account"
+          aria-label="Filtrar por conta"
+          value={accountId !== null ? String(accountId) : ''}
+          onChange={(event) => setAccountId(event.target.value ? Number(event.target.value) : null)}
+        >
+          <option value="">Todas as contas</option>
+          {openAccounts.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.name} · {account.currency}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {forecast.isPending ? (
-        <LoadingCards count={3} height={120} />
+        <LoadingCards variant="stat" count={3} />
       ) : forecast.isError ? (
         <ErrorState error={forecast.error} onRetry={() => forecast.refetch()} />
       ) : forecast.data ? (
         <>
-          {forecast.data.byCurrency.length > 1 && (
+          {byCurrency.length > 1 && (
             <p className="forecast-multi-note" role="note">
-              Esta previsão envolve {forecast.data.byCurrency.length} moedas. Cada uma tem seu
-              próprio saldo, gráfico e resumo — os valores não são somados entre moedas, porque
-              isso exigiria cotações, que ainda não existem no Finora.
+              Esta previsão envolve {byCurrency.length} moedas. Cada uma tem seu próprio saldo,
+              gráfico e resumo — os valores não são somados entre moedas, porque isso exigiria
+              cotações, que ainda não existem no Finora.
             </p>
           )}
 
-          {forecast.data.byCurrency.map((summary) => (
+          {byCurrency.map((summary) => (
             <CurrencySection
               key={summary.currency}
               summary={summary}
               forecast={forecast.data}
-              showHeading={forecast.data.byCurrency.length > 1}
+              showHeading={byCurrency.length > 1}
+              primary={summary.currency === primaryCurrency}
             />
           ))}
 
-          <section className="card forecast-section" aria-labelledby="forecast-events-heading">
-            <h2 id="forecast-events-heading" className="cc-section-title">
+          <section className="forecast-section forecast-events" aria-labelledby="forecast-events-heading">
+            <h2 id="forecast-events-heading" className="t-title">
               Eventos projetados
             </h2>
             {forecast.data.events.length === 0 ? (
               <EmptyState
                 title="Nenhum evento no horizonte"
                 description="Cadastre recorrentes ou registre lançamentos futuros para projetar o caixa."
+                action={
+                  <Link to="/commitments" className="btn btn-primary">
+                    Cadastrar recorrente
+                  </Link>
+                }
               />
             ) : (
               <ul className="forecast-timeline">
                 {forecast.data.events.map((event, index) => {
                   const route = eventRoute(event)
                   return (
-                    <li key={`${event.date}-${event.description}-${index}`}>
-                      <span className="forecast-event-date">{formatDate(event.date)}</span>
-                      <span className="forecast-event-main">
+                    <li key={`${event.date}-${event.description}-${index}`} className="forecast-event">
+                      <span className="forecast-event-title">
                         {route ? (
-                          <Link to={route} className="cc-invoice-link">
+                          <Link to={route} className="forecast-event-link">
                             {event.description}
                           </Link>
                         ) : (
                           event.description
                         )}
+                      </span>
+                      <span className="forecast-event-meta">
+                        <time className="forecast-event-date" dateTime={event.date}>
+                          {formatDate(event.date)}
+                        </time>
                         <span className="forecast-event-source">
                           {FORECAST_SOURCE_LABELS[event.source]}
                           {event.accountName && ` · ${event.accountName}`}
@@ -289,13 +331,13 @@ export default function ForecastPage() {
                         </span>
                       </span>
                       <span className="forecast-event-amount">
-                        <Money value={event.amount} currency={event.currency} signed />
-                        {event.balanceAfter !== null && (
-                          <span className="forecast-event-balance">
-                            saldo {formatMoney(event.balanceAfter, event.currency)}
-                          </span>
-                        )}
+                        <EventAmount amount={event.amount} currency={event.currency} />
                       </span>
+                      {event.balanceAfter !== null && (
+                        <span className="forecast-event-balance">
+                          saldo <Money value={event.balanceAfter} currency={event.currency} />
+                        </span>
+                      )}
                     </li>
                   )
                 })}
@@ -304,6 +346,6 @@ export default function ForecastPage() {
           </section>
         </>
       ) : null}
-    </>
+    </div>
   )
 }
