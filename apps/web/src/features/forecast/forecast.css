@@ -104,7 +104,9 @@
   border-bottom: 1px solid var(--border-strong);
 }
 
-@media (min-width: 900px) {
+/* Two columns only where the display-size balance has 20rem to itself: with the
+   sidebar that is from 1280px. Below it the facts sit under the balance. */
+@media (min-width: 1280px) {
   .forecast-hero {
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
     gap: var(--space-xxl);
@@ -512,8 +514,10 @@ table.data.forecast-months th {
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+/* The two spans are adjacent in the markup, so the separator brings its own
+   spaces: "14/12/2026 · Recorrente projetado". */
 .forecast-event-date::after {
-  content: ' ·';
+  content: ' · ';
 }
 
 .forecast-event-amount {
@@ -541,10 +545,15 @@ table.data.forecast-months th {
   white-space: nowrap;
 }
 
-@media (min-width: 640px) {
+/* Below 1280px the content area is at most ~950px wide (and ~700px beside the
+   sidebar), too narrow for five columns: the two-line row above keeps the title
+   as wide as the screen allows. The ledger line starts where the title still
+   gets at least 280px: title and source share what the fixed date, amount and
+   balance columns leave, and neither has a fixed maximum. */
+@media (min-width: 1280px) {
   /* A ledger line: date, what, where from, amount, balance after it. */
   .forecast-event {
-    grid-template-columns: 6.5rem minmax(0, 1fr) minmax(0, 18rem) 9.5rem 10.5rem;
+    grid-template-columns: 6.5rem minmax(10rem, 1.5fr) minmax(8rem, 1fr) 9.5rem 10.5rem;
     grid-template-areas: none;
     align-items: center;
     padding: var(--space-xs) 0;
