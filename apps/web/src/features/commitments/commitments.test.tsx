@@ -308,6 +308,16 @@ describe('local "today" at 22:30 in UTC-3', () => {
     expect(url).toContain('from=2025-12-12')
     expect(url).toContain('to=2026-06-14')
   })
+
+  it('claims no step counter', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ from: '', to: '', occurrences: [] })),
+    )
+    renderWithRouter(<OccurrencesDialog commitment={COMMITMENT} onClose={() => undefined} />)
+    await screen.findByRole('dialog')
+    expect(document.body.textContent).not.toMatch(/Passo \d+ de \d+/)
+  })
 })
 
 describe('occurrence status labels', () => {

@@ -1,96 +1,269 @@
+/* Recurring commitments, direction "Caderno": a sentence-sized hero that also says
+   whether anything failed, then ruled rows, with the next two months beside them
+   on wide screens. Tokens only (index.css). */
+
+/* ---------- hero ---------- */
+
+.commitment-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding-block: var(--space-md) var(--space-xl);
+  border-bottom: 1px solid var(--border);
+}
+
+.commitment-hero-label {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  line-height: var(--lh-label);
+}
+
+.commitment-hero-lead {
+  max-width: 24ch;
+}
+
+.commitment-hero-sentence {
+  max-width: 60ch;
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+}
+
+/* Failure is a sentence with an icon, never only a colour. */
+.commitment-hero-flag {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  max-width: 60ch;
+  margin-top: var(--space-xs);
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  line-height: var(--lh-body-md);
+}
+
+.commitment-hero-flag svg {
+  flex: none;
+  margin-top: 0.125rem;
+}
+
+.commitment-hero-flag-failed {
+  color: var(--negative);
+}
+
+.commitment-hero-flag-ok {
+  color: var(--positive);
+}
+
+/* ---------- layout ---------- */
+
 .commitments-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
-}
-
-.commitment-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.commitment-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.commitment-inactive {
-  opacity: 0.65;
-}
-
-.commitment-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.commitment-description {
-  font-weight: 650;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.commitment-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  flex-wrap: wrap;
-}
-
-.commitment-side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--space-1);
-}
-
-.commitment-next {
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  white-space: nowrap;
-}
-
-.commitment-actions {
-  display: flex;
 }
 
 .commitments-upcoming {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  position: sticky;
-  top: var(--space-4);
+  gap: var(--space-md);
+  min-width: 0;
+  margin-top: var(--space-xl);
+  padding-top: var(--space-xl);
+  border-top: 1px solid var(--border);
 }
 
 .commitments-upcoming .panel-title {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-sm);
 }
+
+/* ---------- ruled rows ---------- */
+
+.commitment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Small screens: the whole definition on top, then the amount and the actions. */
+.commitment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-sm) var(--space-md);
+  align-items: center;
+  padding-block: var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+
+.commitment-row:last-child {
+  border-bottom: none;
+}
+
+.commitment-info {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.commitment-description {
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+  /* A long name wraps; it never widens the row or the page. */
+  overflow-wrap: anywhere;
+}
+
+/* Paused or ended: said in the badge and in the ink (one tier down, still above
+   4.5:1). No opacity. */
+.commitment-row-inactive .commitment-description {
+  color: var(--ink-secondary);
+}
+
+.commitment-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.commitment-side {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.commitment-side .money {
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
+}
+
+.commitment-next {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.commitment-actions {
+  grid-column: 2;
+  display: flex;
+  justify-self: end;
+}
+
+/* An icon, a sentence and the way to open the occurrences: the row does not
+   leave the person to guess what the badge meant. */
+.commitment-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+}
+
+.commitment-notice svg {
+  flex: none;
+}
+
+.commitment-notice p {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.commitment-notice-failed {
+  color: var(--negative);
+  font-weight: 600;
+}
+
+/* The legacy action is a real button now: same name, a 44px target. */
+.commitment-legacy-action {
+  white-space: normal;
+  text-align: left;
+}
+
+@media (min-width: 640px) {
+  .commitment-row {
+    grid-template-columns: minmax(12rem, 1fr) auto;
+    align-items: start;
+    row-gap: var(--space-xs);
+  }
+
+  .commitment-info {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .commitment-side {
+    grid-column: 2;
+    grid-row: 1;
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .commitment-actions {
+    grid-row: 2;
+  }
+}
+
+/* ---------- 1280px and up: the next two months beside the list ---------- */
+
+@media (min-width: 1280px) {
+  .commitments-layout {
+    grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr);
+    column-gap: var(--space-xxl);
+  }
+
+  .commitments-upcoming {
+    position: sticky;
+    top: var(--space-lg);
+    margin-top: 0;
+    padding-top: var(--space-md);
+    padding-left: var(--space-xl);
+    border-top: none;
+    border-left: 1px solid var(--border);
+  }
+}
+
+/* ---------- dialogs: form, occurrences, legacy card mapping ---------- */
 
 .commitment-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-md);
 }
 
+/* The sheet scrolls on small screens; the footer stays under the thumb. */
+.commitment-sheet .form-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: calc(-1 * var(--space-md));
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+}
+
+/* A 24px box inside a 44px target comes from index.css; the label is as tall as
+   the target so the whole line is the hit area. */
 .commitment-active-toggle {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  font-size: var(--fs-body-md);
   color: var(--ink-secondary);
+  cursor: pointer;
 }
 
 /* recurring target section of the form */
@@ -98,87 +271,64 @@
 .commitment-target {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: var(--space-3);
+  padding: var(--space-md);
   margin: 0;
+  /* A fieldset refuses to shrink below its content unless told to. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-md);
 }
 
 .commitment-target-legend {
-  font-size: var(--text-sm);
-  font-weight: 650;
-  padding: 0 var(--space-1);
-}
-
-/* The legacy badge is a real action: keep badge looks, restore affordance. */
-.commitment-legacy-action {
-  border: none;
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-xs);
-}
-
-.commitment-legacy-action:hover {
-  text-decoration: underline;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  padding: 0 var(--space-xs);
 }
 
 .commitment-form-note {
-  font-size: var(--text-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
   color: var(--ink-secondary);
   background: var(--bg-subtle);
   border-radius: var(--radius-md);
-  padding: var(--space-3);
+  padding: var(--space-md);
   margin: 0;
 }
 
 /* occurrence timeline */
 
 .btn-small {
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--text-xs);
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  font-size: var(--fs-label);
 }
 
 .occurrence-actions {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-xs);
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 
 .occurrence-moved,
-.occurrence-failure {
+.occurrence-failure,
+.occurrence-failure-hint {
   display: block;
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
 }
 
 .occurrence-failure {
   color: var(--negative);
+  font-weight: 600;
 }
 
-@media (max-width: 900px) {
-  .commitments-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .commitments-upcoming {
-    position: static;
-  }
-
-  .commitment-row {
-    flex-wrap: wrap;
-  }
-
-  .commitment-info {
-    flex-basis: 100%;
-  }
-
-  .commitment-side {
-    align-items: flex-start;
-  }
-
-  .commitment-actions {
-    margin-left: auto;
+/* Reflowed rows grow with their content (date, status, actions); the fixed
+   row height of table.data would stack the next row over the buttons. */
+@media (max-width: 639.98px) {
+  table.data.occurrence-table tbody tr {
+    height: auto;
   }
 }

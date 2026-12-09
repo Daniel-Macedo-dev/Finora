@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AlertOctagon } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import FormActions from '../../components/FormActions'
@@ -122,7 +123,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
               executados criam registros reais; estornos os desfazem exatamente uma vez.
             </p>
             <div className="table-wrap">
-              <table className="data">
+              <table className="data reflow occurrence-table">
                 <thead>
                   <tr>
                     <th scope="col">Data</th>
@@ -147,13 +148,21 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                       </td>
                       <td>
                         <span className={`badge ${STATUS_BADGE[occurrence.status]}`}>
+                          {occurrence.status === 'FAILED' && (
+                            <AlertOctagon size={13} aria-hidden="true" />
+                          )}
                           {OCCURRENCE_STATUS_LABELS[occurrence.status]}
                         </span>
                         {occurrence.status === 'FAILED' && occurrence.failureMessage && (
                           <span className="occurrence-failure"> {occurrence.failureMessage}</span>
                         )}
+                        {occurrence.status === 'FAILED' && (
+                          <span className="occurrence-failure-hint">
+                            Corrija a causa e repita a execução.
+                          </span>
+                        )}
                       </td>
-                      <td>
+                      <td data-secondary>
                         {occurrence.transactionId !== null ? (
                           <Link to="/transactions" className="cc-invoice-link">
                             Transação gerada
@@ -173,7 +182,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                           '—'
                         )}
                       </td>
-                      <td className="occurrence-actions">
+                      <td className="occurrence-actions" data-actions>
                         {(occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED') && (
                           <>
                             <button
@@ -245,7 +254,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
 
       <ConfirmDialog
         open={confirming !== null}
-        title={confirmCopy?.title ?? ''}
+        title={confirmCopy ? `Ocorrências › ${confirmCopy.title}` : ''}
         message={confirmCopy?.message ?? ''}
         confirmLabel={confirmCopy?.label ?? ''}
         danger={confirmCopy?.danger ?? false}
@@ -259,10 +268,11 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
 
       <Dialog
         open={rescheduling !== null}
-        title="Reagendar ocorrência"
+        title={`Ocorrências › Reagendar · ${commitment.description}`}
         onClose={() => setRescheduling(null)}
       >
         <form
+          className="commitment-sheet"
           onSubmit={(event) => {
             event.preventDefault()
             if (rescheduling && newDate) {

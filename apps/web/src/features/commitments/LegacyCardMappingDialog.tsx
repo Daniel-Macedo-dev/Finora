@@ -47,7 +47,7 @@ export default function LegacyCardMappingDialog({
 
   return (
     <Dialog open title={`Migrar "${commitment.description}" para cartão`} onClose={onClose}>
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} className="commitment-sheet">
         <p className="commitment-form-note" style={{ marginBottom: 'var(--space-3)' }}>
           Este recorrente foi criado antes da área de Cartões e hoje é apenas planejamento.
           Escolha o cartão real que passará a receber as compras.

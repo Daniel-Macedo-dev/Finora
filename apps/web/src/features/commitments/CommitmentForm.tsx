@@ -213,7 +213,7 @@ export default function CommitmentForm({
   const activeCards = (cards.data ?? []).filter((card) => !card.archived)
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form onSubmit={handleSubmit} noValidate className="commitment-sheet">
       <div className="form-grid">
         <FormField label="Descrição">
           <input
