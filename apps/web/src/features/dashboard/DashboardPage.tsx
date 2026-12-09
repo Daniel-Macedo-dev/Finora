@@ -5,11 +5,11 @@ import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
-import CurrencyStat from '../../components/CurrencyStat'
+import CurrencyStat, { ConvertedRateNote, MissingRateNotice } from '../../components/CurrencyStat'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
-import { currencyLabel, type CurrencyCode } from '../../lib/money'
+import { currencyLabel, type CurrencyCode, type CurrencyTotals } from '../../lib/money'
 import { useDashboard, useInsights } from './api'
 import TrendChart from './TrendChart'
 import CategoryBars from './CategoryBars'
@@ -77,9 +77,18 @@ function Hero({ data }: { data: DashboardData }) {
   const others = balances.filter((entry) => entry.currency !== base)
   const labelId = useId()
 
+  // With foreign balances, the headline is the converted total when every rate
+  // exists; otherwise it stays the base-currency balance alone, with a way to
+  // register the missing quotation.
+  const converted = data.accountBalances.converted ?? null
+  const convertedAmount =
+    others.length > 0 && converted?.status === 'COMPLETE' ? converted.amount : null
+
   let story: string
   if (others.length === 0) {
     story = `Soma das contas ativas em ${baseCurrencyName(base)}, hoje.`
+  } else if (convertedAmount !== null) {
+    story = `Soma das contas ativas convertida para ${baseCurrencyName(base)}, à cotação de hoje. Os saldos de cada moeda ficam ao lado, no valor original.`
   } else if (!baseEntry) {
     story = `Nenhuma conta ativa em ${baseCurrencyName(base)}. Os saldos em outras moedas ficam separados, cada um no seu valor.`
   } else {
@@ -93,9 +102,15 @@ function Hero({ data }: { data: DashboardData }) {
           Saldo em {baseCurrencyName(base)}
         </p>
         <p className="dash-hero-value t-display">
-          <Money value={baseEntry?.amount ?? 0} currency={base} />
+          <Money value={convertedAmount ?? baseEntry?.amount ?? 0} currency={base} />
         </p>
         <p className="dash-hero-story t-body-lg">{story}</p>
+        {convertedAmount !== null && converted && <ConvertedRateNote converted={converted} />}
+        {others.length > 0 && converted && converted.status !== 'COMPLETE' && (
+          <p className="dash-hero-story">
+            <MissingRateNotice converted={converted} />
+          </p>
+        )}
       </div>
       {others.length > 0 && (
         <div className="dash-hero-others">
@@ -118,10 +133,15 @@ function Hero({ data }: { data: DashboardData }) {
 
 /** Receitas, despesas and result of the month: three figures between hairlines. */
 function MonthStats({ data }: { data: DashboardData }) {
+  // A total is whole when it is in the base currency already or was converted
+  // with every quotation in hand. Only then is "no ratio" about the data (no
+  // income, no earlier month) and not about a missing rate.
+  const whole = (totals: CurrencyTotals) =>
+    totals.baseComplete || totals.converted?.status === 'COMPLETE'
   const savingsNote =
     data.savingsRate !== null
       ? `Taxa de poupança: ${formatPercent(data.savingsRate)}`
-      : !data.income.baseComplete || !data.expense.baseComplete
+      : !whole(data.income) || !whole(data.expense)
         ? `Taxa de poupança indisponível: há valores fora de ${data.baseCurrency} neste mês.`
         : 'Sem receitas neste mês'
   const variationNote =
@@ -129,7 +149,7 @@ function MonthStats({ data }: { data: DashboardData }) {
       ? `${data.expenseVariationPercent > 0 ? '+' : ''}${formatPercent(
           data.expenseVariationPercent,
         )} em relação ao mês anterior`
-      : !data.expense.baseComplete || !data.previousMonthExpense.baseComplete
+      : !whole(data.expense) || !whole(data.previousMonthExpense)
         ? `Comparação indisponível: há valores fora de ${data.baseCurrency} em um dos meses.`
         : 'Sem base de comparação anterior'
 
