@@ -113,7 +113,7 @@ export default function DashboardPage() {
                 {data.expenseVariationPercent !== null
                   ? `${data.expenseVariationPercent > 0 ? '+' : ''}${formatPercent(
                       data.expenseVariationPercent,
-                    )} vs mês anterior`
+                    )} em relação ao mês anterior`
                   : !data.expense.baseComplete || !data.previousMonthExpense.baseComplete
                     ? `Comparação indisponível: há valores fora de ${data.baseCurrency} em um dos meses.`
                     : 'Sem base de comparação anterior'}
@@ -362,8 +362,8 @@ export default function DashboardPage() {
             )}
           </section>
 
-          <section className="card dash-panel dash-panel-wide" aria-label="Insights">
-            <h2 className="panel-title">Insights</h2>
+          <section className="card dash-panel dash-panel-wide" aria-label="Observações">
+            <h2 className="panel-title">Observações</h2>
             {insights.isPending ? (
               <p className="panel-empty">Analisando dados…</p>
             ) : insights.isError ? (
