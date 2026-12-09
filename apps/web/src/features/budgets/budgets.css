@@ -68,6 +68,11 @@
   background: var(--negative);
 }
 
+/* No verdict: the bar shows how much was used, in a colour that judges nothing. */
+.budget-fill-rate_stale {
+  background: var(--ink-muted);
+}
+
 /* Replaces the progress track while a budget is queued: consumption depends on
    the month's transactions, which may themselves be waiting in the queue. */
 .budget-pending-note {
