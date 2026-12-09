@@ -129,4 +129,13 @@ describe('textos do painel em português', () => {
     ).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('insights')
   })
+
+  it('diz "observações" no estado vazio do painel, sem "insights"', async () => {
+    renderDashboard()
+
+    expect(
+      await screen.findByText(/Nada digno de nota por enquanto — as observações aparecem/),
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('insights')
+  })
 })
