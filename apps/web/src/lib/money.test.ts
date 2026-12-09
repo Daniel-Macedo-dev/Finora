@@ -36,6 +36,12 @@ describe('formatMoney', () => {
     expect(formatted).not.toContain('1.250,00')
   })
 
+  it('renders an API yen figure the same at scale 0 and at the old scale 2', () => {
+    // The API now sends 2833; the JSON number 2833.00 parses to the same value.
+    expect(formatMoney(JSON.parse('2833'), 'JPY')).toBe(formatMoney(JSON.parse('2833.00'), 'JPY'))
+    expect(formatMoney(JSON.parse('2833'), 'JPY')).not.toContain(',')
+  })
+
   it('keeps the dollar currencies distinguishable from each other', () => {
     const usd = formatMoney(1250, 'USD')
     const cad = formatMoney(1250, 'CAD')
