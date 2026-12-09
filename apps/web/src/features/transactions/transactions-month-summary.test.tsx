@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -96,6 +96,7 @@ function renderPage() {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -124,6 +125,60 @@ describe('resumo do mês na lista de transações', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Buscar por descrição' }), 'x')
 
     expect(screen.queryByRole('region', { name: 'Resumo do mês' })).toBeNull()
+  })
+
+  // The list is fetched with the debounced search, so for 300 ms after the box
+  // is cleared the rows are still the filtered ones: the month totals must not
+  // appear over them.
+  it('continua escondido durante a espera da busca ao limpar o campo, e volta depois dela', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mockApi()
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    renderPage()
+    await screen.findByRole('region', { name: 'Resumo do mês' })
+    const box = screen.getByRole('searchbox', { name: 'Buscar por descrição' })
+
+    await user.type(box, 'x')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(screen.queryByRole('region', { name: 'Resumo do mês' })).toBeNull()
+
+    await user.clear(box)
+    expect(box).toHaveValue('')
+    expect(screen.queryByRole('region', { name: 'Resumo do mês' })).toBeNull()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(await screen.findByRole('region', { name: 'Resumo do mês' })).toBeTruthy()
+  })
+
+  it('também espera a busca ao digitar de novo antes do fim da espera', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mockApi()
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    renderPage()
+    await screen.findByRole('region', { name: 'Resumo do mês' })
+    const box = screen.getByRole('searchbox', { name: 'Buscar por descrição' })
+
+    await user.type(box, 'ab')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(screen.queryByRole('region', { name: 'Resumo do mês' })).toBeNull()
+
+    // Cleared, retyped and cleared again inside the wait: the list still holds
+    // the first search's rows, so the totals stay out the whole time.
+    await user.clear(box)
+    await user.type(box, 'c')
+    await user.clear(box)
+    expect(screen.queryByRole('region', { name: 'Resumo do mês' })).toBeNull()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(await screen.findByRole('region', { name: 'Resumo do mês' })).toBeTruthy()
   })
 
   it('não mostra número nenhum quando o painel falha, e a lista continua', async () => {

@@ -122,8 +122,11 @@ export default function TransactionsPage() {
 
   const hasFilters = Boolean(search || type || categoryId)
   // Month totals ignore the type, category and search filters, so they are
-  // only shown while none of them narrows the list.
-  const totals = hasFilters || dashboard.isError ? [] : summaryLines(dashboard.data)
+  // only shown while none of them narrows the list. The list is fetched with the
+  // debounced search: after the box is cleared its rows are still the filtered
+  // ones until the debounce catches up, so that value counts too.
+  const narrowed = hasFilters || Boolean(debouncedSearch)
+  const totals = narrowed || dashboard.isError ? [] : summaryLines(dashboard.data)
 
   function clearFilters() {
     setType('')
@@ -322,8 +325,8 @@ export default function TransactionsPage() {
               <h2 className="tx-summary-title" id="tx-summary-title">
                 Resumo do mês
               </h2>
-              {totals.map((line, index) => (
-                <dl className="tx-summary-row" key={line.currency} data-repeat={index > 0 || undefined}>
+              {totals.map((line) => (
+                <dl className="tx-summary-row" key={line.currency}>
                   <div className="tx-stat">
                     <dt>Receitas</dt>
                     <dd>

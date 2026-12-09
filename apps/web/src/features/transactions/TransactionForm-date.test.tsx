@@ -89,6 +89,51 @@ describe('TransactionForm — campo de data', () => {
     expect(onSubmit.mock.calls[0][0].date).toBe('2026-12-09')
   })
 
+  it('aceita uma data colada com espaços em volta, sem perder o fim', async () => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+
+    const field = screen.getByLabelText('Data')
+    await user.clear(field)
+    await user.click(field)
+    await user.paste(' 09/12/2026 ')
+    expect(field).toHaveValue('09/12/2026')
+    await user.click(screen.getByRole('button', { name: 'Adicionar transação' }))
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0][0].date).toBe('2026-12-09')
+  })
+
+  it('aceita uma data colada só com dígitos e com outro separador', async () => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+
+    const field = screen.getByLabelText('Data')
+    await user.clear(field)
+    await user.click(field)
+    await user.paste('09-12-2026')
+    expect(field).toHaveValue('09/12/2026')
+    await user.click(screen.getByRole('button', { name: 'Adicionar transação' }))
+
+    expect(onSubmit.mock.calls[0][0].date).toBe('2026-12-09')
+  })
+
+  it('recusa um ano anterior a 1900, em português, sem enviar', async () => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+
+    const field = screen.getByLabelText('Data')
+    await user.clear(field)
+    await user.type(field, '01011899')
+    await user.click(screen.getByRole('button', { name: 'Adicionar transação' }))
+
+    expect(await screen.findByText('Use uma data válida, como 09/12/2026.')).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('recusa uma data que não existe, em português, sem enviar', async () => {
     mockApi()
     const { onSubmit, user } = renderForm()

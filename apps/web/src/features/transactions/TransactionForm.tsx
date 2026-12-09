@@ -212,7 +212,6 @@ export default function TransactionForm({
             inputMode="numeric"
             autoComplete="off"
             placeholder="dd/mm/aaaa"
-            maxLength={10}
             value={dateText}
             onChange={(event) => setDateText(maskDateInput(event.target.value))}
           />
