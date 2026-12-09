@@ -5,11 +5,19 @@ import { formatDate } from '../../lib/format'
 import { useImportRates, usePreviewImport } from './api'
 import {
   DUPLICATE_REASON_LABELS,
+  IMPORT_FORMATS,
   describeImportFailure,
+  importFormatLabel,
   importInvalidMessage,
 } from './messages'
 import { formatRate, pairLabel } from './rate'
-import { MAX_IMPORT_BYTES, type ImportResult, type OnDuplicate } from './types'
+import {
+  DEFAULT_IMPORT_FORMAT,
+  MAX_IMPORT_BYTES,
+  type ImportFormat,
+  type ImportResult,
+  type OnDuplicate,
+} from './types'
 
 interface ImportDialogProps {
   open: boolean
@@ -87,6 +95,7 @@ function ImportFlow({
   const [file, setFile] = useState<File | null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
   const [onDuplicate, setOnDuplicate] = useState<OnDuplicate>('SKIP')
+  const [format, setFormat] = useState<ImportFormat>(DEFAULT_IMPORT_FORMAT)
   const stepHeading = useRef<HTMLHeadingElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -124,12 +133,19 @@ function ImportFlow({
     setFile(selected)
   }
 
+  // Another format means another reading of the same bytes: whatever the previous
+  // one answered (a refusal, a preview) no longer says anything about this one.
+  function handleFormat(selected: ImportFormat) {
+    preview.reset()
+    setFormat(selected)
+  }
+
   function handlePreview(event: FormEvent) {
     event.preventDefault()
     if (!file || preview.isPending) {
       return
     }
-    preview.mutate(file)
+    preview.mutate({ file, format })
   }
 
   function handleImport() {
@@ -137,7 +153,7 @@ function ImportFlow({
       return
     }
     importRates.mutate(
-      { file, onDuplicate },
+      { file, format, onDuplicate },
       { onSuccess: (written) => onImported(written) },
     )
   }
@@ -193,8 +209,8 @@ function ImportFlow({
             O que este arquivo faria
           </h3>
           <p className="fx-file-meta">
-            Arquivo: <strong className="fx-filename">{file?.name}</strong>. Nada foi gravado
-            ainda.
+            Arquivo: <strong className="fx-filename">{file?.name}</strong>. Formato:{' '}
+            {importFormatLabel(format)}. Nada foi gravado ainda.
           </p>
           <dl className="fx-stats">
             <Stat label="Linhas lidas" value={read.totalRows} />
@@ -219,7 +235,7 @@ function ImportFlow({
                   <td data-label="Linha" data-show-label>
                     {row.line}
                   </td>
-                  <td data-label="Problema">{importInvalidMessage(row.code)}</td>
+                  <td data-label="Problema">{importInvalidMessage(row.code, format)}</td>
                 </tr>
               ))}
             </PreviewTable>
@@ -338,7 +354,7 @@ function ImportFlow({
 
         {importRates.isError && (
           <p role="alert" className="field-error">
-            {describeImportFailure(importRates.error)}
+            {describeImportFailure(importRates.error, format)}
           </p>
         )}
 
@@ -367,14 +383,30 @@ function ImportFlow({
   return (
     <form onSubmit={handlePreview} noValidate className="fx-import">
       <p className="fx-import-intro">
-        Envie um CSV no formato interno do Finora: cabeçalho date,from,to,rate, uma cotação por
-        linha, data em AAAA-MM-DD e taxa com ponto decimal. Limite de 2 MB e 20.000 linhas. O
-        arquivo é lido primeiro só para mostrar o que ele faria; nada é gravado sem a sua
-        confirmação.
+        Escolha o formato e envie o CSV. Limite de 2 MB e 20.000 linhas. O arquivo é lido
+        primeiro só para mostrar o que ele faria; nada é gravado sem a sua confirmação.
       </p>
       <FormField
+        label="Formato do arquivo"
+        hint={IMPORT_FORMATS.find((option) => option.value === format)?.hint}
+      >
+        <select
+          className="select"
+          value={format}
+          onChange={(event) => handleFormat(event.target.value as ImportFormat)}
+        >
+          {IMPORT_FORMATS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </FormField>
+      <FormField
         label="Arquivo CSV"
-        error={localError ?? (preview.isError ? describeImportFailure(preview.error) : undefined)}
+        error={
+          localError ?? (preview.isError ? describeImportFailure(preview.error, format) : undefined)
+        }
       >
         <input
           ref={fileInput}

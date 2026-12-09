@@ -49,6 +49,14 @@ export interface RateFilters {
 
 export type OnDuplicate = 'SKIP' | 'OVERWRITE'
 
+/**
+ * The `format` request parameter of the two import endpoints: the ids of the
+ * API's `ReferenceFileImporter` beans. `internal` is the API's default.
+ */
+export type ImportFormat = 'internal' | 'ptax' | 'ecb'
+
+export const DEFAULT_IMPORT_FORMAT: ImportFormat = 'internal'
+
 export type DuplicateReason = 'DUPLICATE_IN_FILE' | 'DUPLICATE_IN_DATABASE'
 
 /** A row the import would write. `line` counts the file's own lines. */

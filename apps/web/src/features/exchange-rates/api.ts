@@ -11,6 +11,7 @@ import type {
   ExchangeRateCreateRequest,
   ExchangeRateUpdateRequest,
   ImportPreview,
+  ImportFormat,
   ImportResult,
   OnDuplicate,
   RateFilters,
@@ -81,26 +82,37 @@ export function useDeleteExchangeRate() {
   })
 }
 
-/** Reads the file and reports what an import would do. Writes nothing. */
+/** Reads the file in the chosen format and reports what an import would do. Writes nothing. */
 export function usePreviewImport() {
   return useMutation({
-    mutationFn: (file: File) => {
+    mutationFn: ({ file, format }: { file: File; format: ImportFormat }) => {
       const form = new FormData()
       form.append('file', file)
-      return api.postMultipart<ImportPreview>('/exchange-rates/import/preview', form)
+      return api.postMultipart<ImportPreview>(
+        `/exchange-rates/import/preview${queryString({ format })}`,
+        form,
+      )
     },
   })
 }
 
-/** Reads the same file again and writes it, in one transaction. */
+/** Reads the same file again, in the same format, and writes it in one transaction. */
 export function useImportRates() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ file, onDuplicate }: { file: File; onDuplicate: OnDuplicate }) => {
+    mutationFn: ({
+      file,
+      format,
+      onDuplicate,
+    }: {
+      file: File
+      format: ImportFormat
+      onDuplicate: OnDuplicate
+    }) => {
       const form = new FormData()
       form.append('file', file)
       return api.postMultipart<ImportResult>(
-        `/exchange-rates/import${queryString({ onDuplicate })}`,
+        `/exchange-rates/import${queryString({ format, onDuplicate })}`,
         form,
       )
     },
