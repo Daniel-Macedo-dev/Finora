@@ -111,6 +111,10 @@ export default function CommitmentForm({
     setForm((state) => ({ ...state, [key]: value }))
   }
 
+  // The user's own choice, else the base currency; undefined while /settings is
+  // pending or failed. Only this is ever sent: the API defaults to the base itself.
+  const resolvedCurrency: CurrencyCode | undefined = currencyChoice ?? settings.data?.baseCurrency
+  // Display-only fallback (label, placeholder, parsing) while the base is unknown.
   const baseCurrency: CurrencyCode = settings.data?.baseCurrency ?? currencyOptions[0].code
   const selectedAccount = (accounts.data ?? []).find(
     (account) => String(account.id) === form.accountId,
@@ -181,7 +185,9 @@ export default function CommitmentForm({
       description: form.description.trim(),
       amount,
       // Account and card targets own the currency and an update never changes it.
-      ...(!editing && form.targetKind === 'PROJECTION_ONLY' ? { currency } : {}),
+      ...(!editing && form.targetKind === 'PROJECTION_ONLY' && resolvedCurrency
+        ? { currency: resolvedCurrency }
+        : {}),
       categoryId: Number(form.categoryId),
       cadence: form.cadence,
       dueDay: form.cadence === 'MONTHLY' ? Number(form.dueDay) : null,

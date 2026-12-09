@@ -35,7 +35,21 @@ const CARDS = [
   { id: 21, name: 'Cartão Iene', currency: 'JPY', archived: false },
 ]
 
-function mockApi(baseCurrency = 'BRL') {
+/** A /settings response the test releases (or fails) itself, so "pending" is observable. */
+function deferredSettings() {
+  let resolve!: (response: Response) => void
+  const promise = new Promise<Response>((done) => {
+    resolve = done
+  })
+  return {
+    promise,
+    resolveWith: (baseCurrency: string) =>
+      resolve(jsonResponse({ baseCurrency, baseCurrencyChangeable: true })),
+    failWith: () => resolve(new Response('{}', { status: 500 })),
+  }
+}
+
+function mockApi(baseCurrency = 'BRL', settingsResponse?: Promise<Response>) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -50,20 +64,28 @@ function mockApi(baseCurrency = 'BRL') {
         return jsonResponse(CARDS)
       }
       if (url.includes('/settings')) {
-        return jsonResponse({ baseCurrency, baseCurrencyChangeable: true })
+        return settingsResponse ?? jsonResponse({ baseCurrency, baseCurrencyChangeable: true })
       }
       return jsonResponse([])
     }),
   )
 }
 
+let lastQueryClient: QueryClient
+
 function renderForm({
   editing = null,
   baseCurrency = 'BRL',
-}: { editing?: Commitment | null; baseCurrency?: string } = {}) {
-  mockApi(baseCurrency)
+  settingsResponse,
+}: {
+  editing?: Commitment | null
+  baseCurrency?: string
+  settingsResponse?: Promise<Response>
+} = {}) {
+  mockApi(baseCurrency, settingsResponse)
   const onSubmit = vi.fn<(request: CommitmentRequest) => void>()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  lastQueryClient = queryClient
   render(
     <QueryClientProvider client={queryClient}>
       <CommitmentForm
@@ -220,12 +242,54 @@ describe('CommitmentForm amount currency', () => {
   })
 
   it('keeps the currency the user chose when the base currency arrives later', async () => {
-    renderForm({ baseCurrency: 'USD' })
+    const settings = deferredSettings()
+    renderForm({ settingsResponse: settings.promise })
     await ready()
     await userEvent.selectOptions(screen.getByLabelText('Moeda'), 'EUR')
-    await waitFor(() => expect(screen.getByLabelText('Valor (EUR)')).toBeInTheDocument())
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByLabelText('Valor (EUR)')).toBeInTheDocument()
+
+    settings.resolveWith('USD')
+    await waitFor(() =>
+      expect(lastQueryClient.getQueryData<{ baseCurrency: string }>(['settings'])?.baseCurrency).toBe(
+        'USD',
+      ),
+    )
     expect(screen.getByLabelText('Moeda')).toHaveValue('EUR')
+    expect(screen.getByLabelText('Valor (EUR)')).toBeInTheDocument()
+  })
+
+  it('does not invent a BRL currency while the base currency is still loading', async () => {
+    const settings = deferredSettings()
+    const onSubmit = renderForm({ settingsResponse: settings.promise })
+    await ready()
+    await fillCommon('10,50')
+    await userEvent.click(screen.getByRole('button', { name: 'Criar recorrente' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0].amount).toBe(10.5)
+    expect(onSubmit.mock.calls[0][0].currency).toBeUndefined()
+  })
+
+  it('does not invent a BRL currency when the settings request failed', async () => {
+    const settings = deferredSettings()
+    const onSubmit = renderForm({ settingsResponse: settings.promise })
+    await ready()
+    settings.failWith()
+    await waitFor(() => expect(lastQueryClient.getQueryState(['settings'])?.status).toBe('error'))
+    await fillCommon('10,50')
+    await userEvent.click(screen.getByRole('button', { name: 'Criar recorrente' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0].currency).toBeUndefined()
+  })
+
+  it('still sends the currency the user picked while the base currency is unknown', async () => {
+    const settings = deferredSettings()
+    const onSubmit = renderForm({ settingsResponse: settings.promise })
+    await ready()
+    await userEvent.selectOptions(screen.getByLabelText('Moeda'), 'EUR')
+    await fillCommon('10,50')
+    await userEvent.click(screen.getByRole('button', { name: 'Criar recorrente' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0].currency).toBe('EUR')
   })
 
   it('sends the base currency of a projection-only commitment when nothing was changed', async () => {
@@ -299,5 +363,11 @@ describe('CommitmentForm editing', () => {
     })
     await ready()
     expect(screen.getByLabelText('Valor (USD)')).toHaveValue('20,00')
+    // Switching the account to one in another currency must not move the commitment's own.
+    await screen.findByRole('option', { name: 'Conta Real' })
+    await userEvent.selectOptions(screen.getByLabelText('Conta'), 'Conta Real')
+    expect(screen.getByRole('option', { name: 'Conta Real' })).toHaveProperty('selected', true)
+    expect(screen.getByLabelText('Valor (USD)')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Valor (BRL)')).not.toBeInTheDocument()
   })
 })
