@@ -365,6 +365,7 @@ export function useCreateWishlistItem() {
 export function useUpdateWishlistItem() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const entries = useOptionalVault()?.entries
   return useMutation({
     mutationFn: async ({
       id,
@@ -377,13 +378,28 @@ export function useUpdateWishlistItem() {
     }): Promise<WishlistItemDetail | QueuedMutation> => {
       if (outbox.enabled) {
         const local = outbox.localResourceId(id)
+        // An edit of an item still waiting in the queue folds into its CREATE
+        // and replaces that payload. The CREATE's chosen currency would be
+        // lost, leaving a base-sensitive create the server may refuse, so the
+        // edit carries it forward. A server item's UPDATE never names one.
+        const queuedCurrency = local
+          ? (entries ?? []).find(
+              (entry) =>
+                entry.resourceType === 'WISHLIST_ITEM' &&
+                entry.operation === 'CREATE' &&
+                entry.clientResourceId === local,
+            )?.payload.currency
+          : undefined
         return outbox.enqueue({
           resourceType: 'WISHLIST_ITEM',
           operation: 'UPDATE',
           clientResourceId: local ?? String(id),
           ...(local ? {} : { serverId: id }),
           baseVersion: local ? null : (version ?? 0),
-          payload: itemPayload(request),
+          payload: {
+            ...itemPayload(request),
+            ...(isCurrencyCode(queuedCurrency) ? { currency: queuedCurrency } : {}),
+          },
           label: request.name,
         })
       }
