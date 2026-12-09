@@ -1,9 +1,14 @@
 package com.finora.api.budget;
 
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -25,6 +30,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Budgets converted into the owner's base currency (RF-10) and the
@@ -90,6 +96,58 @@ class BudgetConvertedApiTest extends AbstractIntegrationTest {
         return mockMvc.perform(get("/api/budgets")
                         .cookie(owner.session()).param("month", month.toString()))
                 .andExpect(status().isOk());
+    }
+
+    private ResultActions insights(TestUser owner) throws Exception {
+        return mockMvc.perform(get("/api/insights")
+                        .cookie(owner.session()).param("month", month.toString()))
+                .andExpect(status().isOk());
+    }
+
+    private ResultActions dashboard(TestUser owner) throws Exception {
+        return mockMvc.perform(get("/api/dashboard")
+                        .cookie(owner.session()).param("month", month.toString()))
+                .andExpect(status().isOk());
+    }
+
+    private void setBaseCurrency(TestUser owner, CurrencyCode currency) throws Exception {
+        mockMvc.perform(put("/api/settings")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseCurrency": "%s", "minimumCashBuffer": 0,
+                                 "maxInstallmentCommitmentRatio": 0.3,
+                                 "monthlyOpportunityRate": 0, "budgetWarningThreshold": 0.8}
+                                """.formatted(currency.name())))
+                .andExpect(status().isOk());
+    }
+
+    /**
+     * A one-installment card purchase in {@code currency}. Card spend is not a
+     * transaction, so it reaches the budgets without also triggering the
+     * insight rules that read the month's transactions.
+     */
+    private void cardSpend(TestUser owner, CurrencyCode currency, String amount, Long categoryId)
+            throws Exception {
+        String cardResponse = mockMvc.perform(post("/api/credit-cards")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Card %s", "brand": "VISA", "creditLimit": 5000.00,
+                                 "closingDay": 25, "dueDay": 28, "currency": "%s"}
+                                """.formatted(currency, currency)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        long cardId = objectMapper.readTree(cardResponse).get("id").asLong();
+        mockMvc.perform(post("/api/credit-cards/{id}/purchases", cardId)
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description": "Compra", "totalAmount": %s,
+                                 "purchaseDate": "%s", "installmentCount": 1,
+                                 "categoryId": %d}
+                                """.formatted(amount, day(5), categoryId)))
+                .andExpect(status().isCreated());
     }
 
     // ── RF-10 ───────────────────────────────────────────────────────────
@@ -317,6 +375,114 @@ class BudgetConvertedApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.budgets[0].percentUsed").doesNotExist())
                 .andExpect(jsonPath("$.incompleteCount").value(1))
                 .andExpect(jsonPath("$.staleCount").value(0));
+    }
+
+    // ── consumers of the converted total ────────────────────────────────
+
+    @Test
+    void aStaleBudgetOverItsLimitRaisesNoAlertAndBlamesNoCurrency() throws Exception {
+        createBudget(user, foodId, "100.00");
+        // 100 USD x 5 = 500 against a limit of 100: EXCEEDED on a fresh rate.
+        cardSpend(user, CurrencyCode.USD, "100.00", foodId);
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, month.atEndOfMonth().minusDays(31), "5.00");
+
+        summary(user).andExpect(jsonPath("$.budgets[0].status").value("RATE_STALE"));
+
+        insights(user)
+                .andExpect(jsonPath("$.insights[?(@.type == 'BUDGET_EXCEEDED')]").doesNotExist())
+                .andExpect(jsonPath("$.insights[?(@.type == 'BUDGET_NEAR_LIMIT')]").doesNotExist())
+                .andExpect(jsonPath("$.aggregateCoverage.complete").value(false))
+                .andExpect(jsonPath("$.aggregateCoverage.unavailableRules")
+                        .value(hasItem("BUDGET_STATUS")))
+                // The rate exists, it is only old: no currency is missing.
+                .andExpect(jsonPath("$.aggregateCoverage.missingCurrencies", hasSize(0)));
+    }
+
+    @Test
+    void anIncompleteBudgetNamesOnlyTheCurrencyThatLacksARate() throws Exception {
+        createBudget(user, foodId, "1000.00");
+        cardSpend(user, CurrencyCode.USD, "100.00", foodId);
+        cardSpend(user, CurrencyCode.EUR, "50.00", foodId);
+        // USD converts; EUR has no quotation at all.
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, month.atEndOfMonth(), "5.00");
+
+        summary(user).andExpect(jsonPath("$.budgets[0].status").value("INCOMPLETE"));
+
+        insights(user)
+                .andExpect(jsonPath("$.aggregateCoverage.unavailableRules")
+                        .value(hasItem("BUDGET_STATUS")))
+                .andExpect(jsonPath("$.aggregateCoverage.missingCurrencies")
+                        .value(contains("EUR")));
+    }
+
+    @Test
+    void theDashboardCountsTheStaleBudgets() throws Exception {
+        createBudget(user, foodId, "1000.00");
+        expense(user, foodId, "100.00", day(20), "USD");
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, day(20).minusDays(31), "5.00");
+
+        dashboard(user)
+                .andExpect(jsonPath("$.budgets.staleCount").value(1))
+                .andExpect(jsonPath("$.budgets.incompleteCount").value(0))
+                .andExpect(jsonPath("$.budgets.exceededCount").value(0));
+    }
+
+    // ── rounding and rate listing ───────────────────────────────────────
+
+    @Test
+    void aConvertedTotalInAZeroDecimalBaseIsNotRenormalizedToTwoPlaces() throws Exception {
+        setBaseCurrency(user, CurrencyCode.JPY);
+        createBudget(user, foodId, "100000");
+        expense(user, foodId, "20.00", day(5), "USD");
+        // 20 x 141.6666 = 2833.332: one rounding, to the yen.
+        rate(user, CurrencyCode.USD, CurrencyCode.JPY, day(5), "141.6666");
+
+        String body = summary(user)
+                .andExpect(jsonPath("$.budgets[0].consumedTotals.converted.currency").value("JPY"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        JsonNode amount = objectMapper.readTree(body)
+                .at("/budgets/0/consumedTotals/converted/amount");
+        assertEquals(0, amount.decimalValue().compareTo(new BigDecimal("2833")));
+        // A whole number on the wire: "2833", not "2833.00".
+        assertTrue(amount.isIntegralNumber(), "the yen amount has no decimal places: " + amount);
+    }
+
+    @Test
+    void oneQuotationServingSeveralSpendDaysIsListedOnceWithItsOldestAge() throws Exception {
+        createBudget(user, foodId, "1000.00");
+        expense(user, foodId, "10.00", day(20), "USD");
+        expense(user, foodId, "10.00", day(25), "USD");
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, day(5), "5.00");
+
+        // The same quotation, read 15 and 20 days after it was made.
+        summary(user)
+                .andExpect(jsonPath("$.budgets[0].consumedTotals.converted.appliedRates",
+                        hasSize(1)))
+                .andExpect(jsonPath("$.budgets[0].consumedTotals.converted.appliedRates[0].ageDays")
+                        .value(20))
+                .andExpect(jsonPath("$.consumedTotals.converted.appliedRates", hasSize(1)))
+                .andExpect(jsonPath("$.consumedTotals.converted.appliedRates[0].ageDays")
+                        .value(20));
+    }
+
+    @Test
+    void theRollUpListsAQuotationUsedByTwoCategoriesOnce() throws Exception {
+        Long transportId = categoryId(user, "Transporte", CategoryType.EXPENSE);
+        createBudget(user, foodId, "1000.00");
+        createBudget(user, transportId, "1000.00");
+        expense(user, foodId, "10.00", day(20), "USD");
+        expense(user, transportId, "10.00", day(25), "USD");
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, day(5), "5.00");
+
+        summary(user)
+                .andExpect(jsonPath("$.budgets[0].consumedTotals.converted.appliedRates",
+                        hasSize(1)))
+                .andExpect(jsonPath("$.budgets[1].consumedTotals.converted.appliedRates",
+                        hasSize(1)))
+                .andExpect(jsonPath("$.consumedTotals.converted.appliedRates", hasSize(1)))
+                .andExpect(jsonPath("$.consumedTotals.converted.appliedRates[0].ageDays")
+                        .value(20));
     }
 
     // ── ownership ───────────────────────────────────────────────────────

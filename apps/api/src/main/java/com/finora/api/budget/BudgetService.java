@@ -37,7 +37,6 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -118,8 +117,25 @@ public class BudgetService {
             if (!foreign) {
                 return null;
             }
-            return ConvertedTotal.of(base, MoneyRules.normalize(sum, base), applied, missing);
+            // The groups were already rounded to the base's own places by the
+            // converter; normalizing again would widen a yen to "2833.00".
+            return ConvertedTotal.of(base, sum.setScale(base.getFractionDigits(),
+                    MoneyRules.ROUNDING), applied, missing);
         }
+    }
+
+    /** The identity of a quotation, whatever day it was read on. */
+    private record RateKey(CurrencyCode from, CurrencyCode to, LocalDate rateDate) {
+
+        static RateKey of(AppliedRate rate) {
+            return new RateKey(rate.from(), rate.to(), rate.rateDate());
+        }
+    }
+
+    /** One entry per quotation; read on several days it keeps the oldest age. */
+    private static void keepOldest(Map<RateKey, AppliedRate> applied, AppliedRate rate) {
+        applied.merge(RateKey.of(rate), rate,
+                (kept, other) -> other.ageDays() > kept.ageDays() ? other : kept);
     }
 
     private final BudgetRepository budgets;
@@ -392,7 +408,7 @@ public class BudgetService {
         BigDecimal sum = BigDecimal.ZERO;
         BigDecimal baseOnly = BigDecimal.ZERO;
         boolean foreign = false;
-        Set<AppliedRate> applied = new LinkedHashSet<>();
+        Map<RateKey, AppliedRate> applied = new LinkedHashMap<>();
         Map<CurrencyCode, MissingRate> missing = new EnumMap<>(CurrencyCode.class);
 
         for (Map.Entry<Group, BigDecimal> group : groups.entrySet()) {
@@ -409,14 +425,14 @@ public class BudgetService {
                 case Converted converted -> {
                     sum = sum.add(converted.amount());
                     if (converted.rate() != null) {
-                        applied.add(converted.rate());
+                        keepOldest(applied, converted.rate());
                     }
                 }
                 case RateMissing gap -> missing.merge(currency,
                         MissingRate.on(currency, base, date), BudgetService::widen);
             }
         }
-        return new Conversion(sum, baseOnly, List.copyOf(applied),
+        return new Conversion(sum, baseOnly, List.copyOf(applied.values()),
                 List.copyOf(missing.values()), foreign);
     }
 
@@ -425,16 +441,16 @@ public class BudgetService {
         BigDecimal sum = BigDecimal.ZERO;
         BigDecimal baseOnly = BigDecimal.ZERO;
         boolean foreign = false;
-        Set<AppliedRate> applied = new LinkedHashSet<>();
+        Map<RateKey, AppliedRate> applied = new LinkedHashMap<>();
         Map<CurrencyCode, MissingRate> missing = new EnumMap<>(CurrencyCode.class);
         for (Conversion conversion : all) {
             sum = sum.add(conversion.sum());
             baseOnly = baseOnly.add(conversion.baseOnly());
             foreign |= conversion.foreign();
-            applied.addAll(conversion.applied());
+            conversion.applied().forEach(rate -> keepOldest(applied, rate));
             conversion.missing().forEach(gap -> missing.merge(gap.from(), gap, BudgetService::widen));
         }
-        return new Conversion(sum, baseOnly, List.copyOf(applied),
+        return new Conversion(sum, baseOnly, List.copyOf(applied.values()),
                 List.copyOf(missing.values()), foreign);
     }
 

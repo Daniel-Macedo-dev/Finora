@@ -3,6 +3,7 @@ package com.finora.api.insight;
 import com.finora.api.budget.BudgetDtos.BudgetResponse;
 import com.finora.api.budget.BudgetDtos.BudgetStatus;
 import com.finora.api.budget.BudgetService;
+import com.finora.api.common.money.ConvertedTotal;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MoneyRules;
@@ -368,8 +369,24 @@ public class InsightService {
                         || budget.status() == BudgetStatus.RATE_STALE)
                 .forEach(budget -> coverage.withhold(InsightRule.BUDGET_STATUS,
                         budget.status() == BudgetStatus.INCOMPLETE
-                                ? budget.consumedTotals().unconvertedCurrencies()
+                                ? missingCurrencies(budget)
                                 : List.of()));
+    }
+
+    /**
+     * The currencies an INCOMPLETE budget actually lacks a rate for.
+     *
+     * <p>Read from the converted total's gaps, never from the native totals:
+     * {@code unconvertedCurrencies} names every non-base currency present, so it
+     * would also blame a currency that converted fine. It is the fallback only
+     * when there is no converted total to read.
+     */
+    private static List<String> missingCurrencies(BudgetResponse budget) {
+        ConvertedTotal converted = budget.consumedTotals().converted();
+        if (converted == null) {
+            return budget.consumedTotals().unconvertedCurrencies();
+        }
+        return converted.missing().stream().map(gap -> gap.from().name()).distinct().toList();
     }
 
     /** Commitments over income: a ratio, so both sides must be base-complete. */
