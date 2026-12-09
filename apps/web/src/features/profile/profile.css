@@ -141,8 +141,18 @@
   }
 
   .profile-section {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 35rem);
-    column-gap: var(--space-xxl);
     padding-block: var(--space-xxl);
+  }
+}
+
+/* Title beside the form only when the column can hold both. The content column
+   is the viewport minus the 260px sidebar and its gutters (about 577px at 901),
+   and the form wants up to 35rem, so below this width the sections stay
+   stacked. Above it the title column never falls under 14rem: it is the one
+   track with a floor, the form takes what is left up to 35rem. */
+@media (min-width: 1180px) {
+  .profile-section {
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 35rem);
+    column-gap: var(--space-xxl);
   }
 }

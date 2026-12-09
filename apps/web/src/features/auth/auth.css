@@ -211,10 +211,15 @@
     justify-content: space-between;
     gap: var(--space-xl);
     padding: var(--space-xxl) var(--space-xxl) var(--space-xl);
+    /* Never a fixed height: at 200% zoom or on a short viewport the content
+       (proof lines included) grows the panel instead of spilling out of it.
+       Start-aligned and sticky, it still covers the viewport while a taller
+       form column scrolls. */
     position: sticky;
     top: 0;
-    height: 100vh;
-    height: 100dvh;
+    align-self: start;
+    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   .auth-proof {
