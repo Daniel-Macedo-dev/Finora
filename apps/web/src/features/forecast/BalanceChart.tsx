@@ -13,6 +13,7 @@ import {
 import Money from '../../components/Money'
 import { formatDate } from '../../lib/format'
 import { formatMoney, type CurrencyCode } from '../../lib/money'
+import { balanceAxisTicks, compactMoney, dateTickLabel, toTime } from './chartScale'
 import type { ForecastCurrencySummary, ForecastEvent } from './types'
 
 type PointKind = 'open' | 'event' | 'close'
@@ -36,78 +37,6 @@ interface BalanceChartProps {
 }
 
 const DAY_MS = 86_400_000
-
-function toTime(isoDate: string): number {
-  return Date.parse(`${isoDate}T00:00:00Z`)
-}
-
-/**
- * Round tick values for the value axis (1, 2, 5 times a power of ten). This is
- * where the axis starts and stops, not a financial figure: every plotted value
- * still comes from the API.
- */
-function niceTicks(min: number, max: number, target = 5): number[] {
-  let lo = min
-  let hi = max
-  if (!(hi > lo)) {
-    const pad = Math.abs(lo) * 0.1 || 1
-    lo -= pad
-    hi += pad
-  }
-  const rough = (hi - lo) / (target - 1)
-  const magnitude = 10 ** Math.floor(Math.log10(rough))
-  const fraction = rough / magnitude
-  const step = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * magnitude
-  const first = Math.floor(lo / step) * step
-  const last = Math.ceil(hi / step) * step
-  const ticks: number[] = []
-  for (let value = first; value <= last + step / 2; value += step) {
-    ticks.push(Math.round(value / step) * step)
-  }
-  return ticks
-}
-
-const compactFormats = new Map<CurrencyCode, Intl.NumberFormat>()
-
-/** "R$ 23 mil", "US$ 1,5 mi": short enough for an axis, still with its currency. */
-function compactMoney(value: number, currency: CurrencyCode): string {
-  let format = compactFormats.get(currency)
-  if (!format) {
-    format = new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency,
-      notation: 'compact',
-      maximumFractionDigits: 1,
-    })
-    compactFormats.set(currency, format)
-  }
-  return format.format(value)
-}
-
-const dayMonthFormat = new Intl.DateTimeFormat('pt-BR', {
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC',
-})
-const monthYearFormat = new Intl.DateTimeFormat('pt-BR', {
-  month: 'short',
-  year: '2-digit',
-  timeZone: 'UTC',
-})
-
-function joinParts(parts: Intl.DateTimeFormatPart[], keys: string[]): string {
-  return keys
-    .map((key) => parts.find((part) => part.type === key)?.value.replace('.', '') ?? '')
-    .join(' ')
-}
-
-/** "9 dez" on short horizons, "dez 26" once the axis spans most of a year. */
-function dateTickLabel(t: number, longSpan: boolean): string {
-  const date = new Date(t)
-  return longSpan
-    ? joinParts(monthYearFormat.formatToParts(date), ['month', 'year'])
-    : joinParts(dayMonthFormat.formatToParts(date), ['day', 'month'])
-}
 
 interface TickProps {
   x?: number | string
@@ -213,7 +142,8 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
       { t: toTime(from), date: from, balance: summary.openingBalance, kind: 'open' },
     ]
     for (const event of mine) {
-      if (event.balanceAfter !== null) {
+      // An event whose date cannot be placed on the time axis is left off the line.
+      if (event.balanceAfter !== null && Number.isFinite(toTime(event.date))) {
         points.push({
           t: toTime(event.date),
           date: event.date,
@@ -228,28 +158,40 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
 
     const t0 = toTime(from)
     const t1 = toTime(to)
-    const values = points.map((point) => point.balance)
-    const low = Math.min(...values)
-    const high = Math.max(...values)
-    const span = high - low || Math.abs(high) * 0.2 || 1
-    const yTicks = niceTicks(low - span * 0.18, high + span * 0.12)
-    const xTicks = [
-      ...new Set(
-        [0, 1, 2, 3, 4].map((i) => t0 + Math.round(((t1 - t0) * i) / 4 / DAY_MS) * DAY_MS),
-      ),
-    ]
+    const timeAxisOk = Number.isFinite(t0) && Number.isFinite(t1)
+    const yTicks = balanceAxisTicks(
+      points.map((point) => point.balance),
+      summary.lowestBalance,
+    )
+    const xTicks = timeAxisOk
+      ? [
+          ...new Set(
+            [0, 1, 2, 3, 4].map((i) => t0 + Math.round(((t1 - t0) * i) / 4 / DAY_MS) * DAY_MS),
+          ),
+        ]
+      : []
     return {
       mine,
       points,
       t0,
       t1,
+      timeAxisOk,
       yTicks,
       xTicks,
       longSpan: (t1 - t0) / DAY_MS > 200,
     }
-  }, [events, currency, from, to, summary.openingBalance, summary.closingBalance])
+  }, [
+    events,
+    currency,
+    from,
+    to,
+    summary.openingBalance,
+    summary.closingBalance,
+    summary.lowestBalance,
+  ])
 
-  if (model.points.length <= 2 && model.mine.length === 0) {
+  // Without a usable horizon there is no time axis to draw on: say what is known.
+  if (!model.timeAxisOk || (model.points.length <= 2 && model.mine.length === 0)) {
     return (
       <p className="balance-empty">
         Sem eventos projetados no horizonte — o saldo permanece em{' '}
@@ -264,7 +206,9 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
   const crossesZero = domain[0] < 0 && domain[1] > 0
 
   const lowestT = toTime(summary.lowestBalanceDate)
-  const lowestIsEnd = lowestT === t1 && summary.lowestBalance === summary.closingBalance
+  const lowestIsEnd =
+    !Number.isFinite(lowestT) ||
+    (lowestT === t1 && summary.lowestBalance === summary.closingBalance)
   const range = t1 - t0 || 1
 
   const markers: ReactElement[] = []
