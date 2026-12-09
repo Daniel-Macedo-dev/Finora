@@ -1,0 +1,372 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EMPTY_PREVIEW, installApi, rate, renderPage, type Call, type FakeApi } from './fakeApi'
+import type { ImportPreview, ImportResult } from './types'
+
+/**
+ * The CSV import dialog: choose a file, read what it would do without writing,
+ * choose what happens to a rate the ledger already has, import, read the counts.
+ * Internal format only; there is no format selector in this slice.
+ */
+
+const CSV = 'date,from,to,rate\n2026-12-05,USD,BRL,5.4321\n'
+
+const PREVIEW: ImportPreview = {
+  format: 'internal',
+  totalRows: 6,
+  valid: [
+    { line: 2, from: 'USD', to: 'BRL', rateDate: '2026-12-01', rate: '5.4000000000' },
+    { line: 3, from: 'EUR', to: 'BRL', rateDate: '2026-12-01', rate: '6.2000000000' },
+  ],
+  invalid: [{ line: 4, code: 'DATE_INVALID', message: 'Data inválida.' }],
+  duplicates: [
+    {
+      line: 5,
+      from: 'USD',
+      to: 'BRL',
+      rateDate: '2026-12-01',
+      rate: '5.9000000000',
+      reason: 'DUPLICATE_IN_FILE',
+      existingRate: null,
+    },
+    {
+      line: 6,
+      from: 'GBP',
+      to: 'BRL',
+      rateDate: '2026-12-02',
+      rate: '7.1000000000',
+      reason: 'DUPLICATE_IN_DATABASE',
+      existingRate: '7.0500000000',
+    },
+  ],
+}
+
+const RESULT: ImportResult = {
+  format: 'internal',
+  totalRows: 6,
+  created: 2,
+  overwritten: 1,
+  skipped: 0,
+  duplicatesInFile: 1,
+  invalid: 1,
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+function csvFile(name = 'cotacoes.csv', content = CSV): File {
+  return new File([content], name, { type: 'text/csv' })
+}
+
+async function openImport(user = userEvent.setup()) {
+  await user.click(await screen.findByRole('button', { name: 'Importar CSV' }))
+  return screen.findByRole('dialog', { name: 'Importar cotações' })
+}
+
+async function chooseAndPreview(dialog: HTMLElement, file = csvFile()) {
+  const user = userEvent.setup()
+  await user.upload(within(dialog).getByLabelText('Arquivo CSV'), file)
+  await user.click(within(dialog).getByRole('button', { name: 'Pré-visualizar' }))
+}
+
+function uploadedName(call: Call): string | undefined {
+  const part = call.form?.get('file')
+  return part instanceof File ? part.name : undefined
+}
+
+function statValue(dialog: HTMLElement, label: string): string | null | undefined {
+  return within(dialog).getByText(label).closest('div')?.querySelector('dd')?.textContent
+}
+
+function setup(preview: ImportPreview = PREVIEW, result: ImportResult = RESULT): FakeApi {
+  const api = installApi([rate({ id: 1 })])
+  api.preview = preview
+  api.importResult = result
+  return api
+}
+
+describe('escolha do arquivo', () => {
+  it('explica o formato esperado e só habilita a pré-visualização com um arquivo', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+
+    expect(within(dialog).getByText(/date,from,to,rate/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/2 MB/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Pré-visualizar' })).toBeDisabled()
+    expect(within(dialog).queryByLabelText(/formato/i)).not.toBeInTheDocument()
+  })
+
+  it('recusa um arquivo que não é CSV sem chamar o servidor', async () => {
+    const api = setup()
+    renderPage()
+    const dialog = await openImport()
+
+    await userEvent
+      .setup({ applyAccept: false })
+      .upload(within(dialog).getByLabelText('Arquivo CSV'), csvFile('cotacoes.xlsx'))
+
+    expect(within(dialog).getByLabelText('Arquivo CSV')).toHaveAccessibleDescription(/arquivo CSV/)
+    expect(within(dialog).getByRole('button', { name: 'Pré-visualizar' })).toBeDisabled()
+    expect(api.callsTo('POST', '/exchange-rates/import/preview')).toHaveLength(0)
+  })
+
+  it('recusa um arquivo acima de 2 MB sem chamar o servidor', async () => {
+    const api = setup()
+    renderPage()
+    const dialog = await openImport()
+
+    const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'grande.csv', { type: 'text/csv' })
+    await userEvent.setup().upload(within(dialog).getByLabelText('Arquivo CSV'), big)
+
+    expect(within(dialog).getByLabelText('Arquivo CSV')).toHaveAccessibleDescription(
+      /excede o limite de 2 MB/,
+    )
+    expect(within(dialog).getByRole('button', { name: 'Pré-visualizar' })).toBeDisabled()
+    expect(api.callsTo('POST', '/exchange-rates/import/preview')).toHaveLength(0)
+  })
+})
+
+describe('pré-visualização', () => {
+  it('envia o arquivo para ler, sem formato e sem gravar nada', async () => {
+    const api = setup()
+    renderPage()
+    const dialog = await openImport()
+
+    await chooseAndPreview(dialog)
+
+    expect(await within(dialog).findByRole('region', { name: 'Pré-visualização' })).toBeVisible()
+    const preview = api.callsTo('POST', '/exchange-rates/import/preview')
+    expect(preview).toHaveLength(1)
+    expect(uploadedName(preview[0])).toBe('cotacoes.csv')
+    expect(preview[0].query.has('format')).toBe(false)
+    expect(preview[0].form?.has('format')).toBe(false)
+    expect(api.callsTo('POST', '/exchange-rates/import')).toHaveLength(0)
+  })
+
+  it('conta linhas lidas, válidas, inválidas e duplicadas', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+    await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+
+    expect(statValue(dialog, 'Linhas lidas')).toBe('6')
+    expect(statValue(dialog, 'Válidas')).toBe('2')
+    expect(statValue(dialog, 'Inválidas')).toBe('1')
+    expect(statValue(dialog, 'Duplicadas')).toBe('2')
+  })
+
+  it('mostra cada linha inválida com o número e o motivo em português', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+
+    const table = await within(dialog).findByRole('table', { name: 'Linhas inválidas' })
+    const row = within(table).getByRole('row', { name: /4/ })
+    expect(row).toHaveTextContent('Data inválida. Use AAAA-MM-DD.')
+    expect(row).not.toHaveTextContent('DATE_INVALID')
+  })
+
+  it('separa a repetição dentro do arquivo da colisão com o razão e mostra a taxa guardada', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+
+    const table = await within(dialog).findByRole('table', { name: 'Linhas duplicadas' })
+    const inFile = within(table).getByRole('row', { name: /USD → BRL/ })
+    expect(inFile).toHaveTextContent(/Repetida no arquivo/)
+    expect(inFile).toHaveTextContent('5,90')
+
+    const inLedger = within(table).getByRole('row', { name: /GBP → BRL/ })
+    expect(inLedger).toHaveTextContent(/Já existe no razão/)
+    expect(inLedger).toHaveTextContent('7,10')
+    expect(inLedger).toHaveTextContent('7,05')
+  })
+
+  it('lista as linhas válidas com o par, a data e a taxa', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+
+    const table = await within(dialog).findByRole('table', { name: 'Linhas válidas' })
+    const row = within(table).getByRole('row', { name: /EUR → BRL/ })
+    expect(row).toHaveTextContent('01/12/2026')
+    expect(row).toHaveTextContent('6,20')
+  })
+
+  it('limita as tabelas a 100 linhas e avisa quantas há', async () => {
+    const valid = Array.from({ length: 120 }, (_, index) => ({
+      line: index + 2,
+      from: 'USD',
+      to: 'BRL',
+      rateDate: '2026-12-01',
+      rate: '5.4000000000',
+    }))
+    setup({ ...EMPTY_PREVIEW, totalRows: 120, valid })
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+
+    const table = await within(dialog).findByRole('table', { name: 'Linhas válidas' })
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(100)
+    expect(within(dialog).getByText(/primeiras 100 de 120 linhas/)).toBeInTheDocument()
+  })
+
+  it('não oferece escolha de duplicata quando nada colide com o razão', async () => {
+    setup({ ...PREVIEW, duplicates: [PREVIEW.duplicates[0]] })
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+    await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+
+    expect(within(dialog).queryByRole('group', { name: /já existir/ })).not.toBeInTheDocument()
+  })
+
+  it('diz que não há nada a importar quando o arquivo não tem linha utilizável', async () => {
+    setup({ ...EMPTY_PREVIEW, totalRows: 1, invalid: PREVIEW.invalid })
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+
+    expect(await within(dialog).findByText(/Nenhuma linha pode ser importada/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Importar cotações' })).toBeDisabled()
+  })
+
+  it('deixa escolher outro arquivo sem fechar o diálogo', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+    await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Escolher outro arquivo' }))
+
+    expect(within(dialog).getByLabelText('Arquivo CSV')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('region', { name: 'Pré-visualização' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [422, 'EXCHANGE_RATE_IMPORT_INVALID', /date,from,to,rate/],
+    [422, 'EXCHANGE_RATE_FILE_TOO_LARGE', /excede 2 MB/],
+    [413, undefined, /excede 2 MB/],
+  ])('traduz a recusa %i %s junto do campo do arquivo', async (status, code, text) => {
+    const api = setup()
+    api.failNext = { status, code, detail: 'Mensagem em inglês do servidor.' }
+    renderPage()
+    const dialog = await openImport()
+
+    await chooseAndPreview(dialog)
+
+    const field = await within(dialog).findByLabelText('Arquivo CSV')
+    await waitFor(() => expect(field).toHaveAccessibleDescription(text))
+    expect(within(dialog).queryByRole('region', { name: 'Pré-visualização' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('Mensagem em inglês do servidor.')).not.toBeInTheDocument()
+  })
+})
+
+describe('gravação', () => {
+  async function previewThen() {
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+    await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+    return dialog
+  }
+
+  it('mantém a taxa guardada por padrão e relê o mesmo arquivo ao gravar', async () => {
+    const api = setup()
+    const dialog = await previewThen()
+
+    expect(within(dialog).getByRole('radio', { name: 'Manter a taxa guardada' })).toBeChecked()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Importar cotações' }))
+
+    await within(dialog).findByRole('status')
+    const writes = api.callsTo('POST', '/exchange-rates/import')
+    expect(writes).toHaveLength(1)
+    expect(writes[0].query.get('onDuplicate')).toBe('SKIP')
+    expect(uploadedName(writes[0])).toBe('cotacoes.csv')
+    expect(writes[0].query.has('format')).toBe(false)
+  })
+
+  it('envia OVERWRITE quando o usuário escolhe substituir', async () => {
+    const api = setup()
+    const dialog = await previewThen()
+
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: 'Substituir pela taxa do arquivo' }),
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Importar cotações' }))
+
+    await within(dialog).findByRole('status')
+    expect(api.callsTo('POST', '/exchange-rates/import')[0].query.get('onDuplicate')).toBe(
+      'OVERWRITE',
+    )
+  })
+
+  it('mostra as contagens que o servidor devolveu e atualiza a lista', async () => {
+    const api = setup()
+    const dialog = await previewThen()
+    const before = api.callsTo('GET', '/exchange-rates').length
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Importar cotações' }))
+
+    const result = await within(dialog).findByRole('status')
+    expect(result).toHaveTextContent('Importação concluída')
+    expect(statValue(dialog, 'Criadas')).toBe('2')
+    expect(statValue(dialog, 'Substituídas')).toBe('1')
+    expect(statValue(dialog, 'Mantidas')).toBe('0')
+    expect(statValue(dialog, 'Repetidas no arquivo')).toBe('1')
+    expect(statValue(dialog, 'Inválidas')).toBe('1')
+    await waitFor(() =>
+      expect(api.callsTo('GET', '/exchange-rates').length).toBeGreaterThan(before),
+    )
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Concluir' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('envia uma vez só e trava os botões enquanto grava', async () => {
+    const api = setup()
+    const dialog = await previewThen()
+    const release = api.hold()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Importar cotações' }))
+    const busy = await within(dialog).findByRole('button', { name: 'Importando…' })
+    expect(busy).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Escolher outro arquivo' })).toBeDisabled()
+    expect(api.callsTo('POST', '/exchange-rates/import')).toHaveLength(1)
+
+    release()
+    await within(dialog).findByRole('status')
+    expect(api.callsTo('POST', '/exchange-rates/import')).toHaveLength(1)
+  })
+
+  it('mostra o motivo, em português, quando a gravação é recusada, e deixa tentar de novo', async () => {
+    const api = setup()
+    const dialog = await previewThen()
+    api.failNext = { status: 422, code: 'EXCHANGE_RATE_IMPORT_INVALID' }
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Importar cotações' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/date,from,to,rate/)
+    expect(within(dialog).getByRole('button', { name: 'Importar cotações' })).toBeEnabled()
+  })
+
+  it('começa do zero ao reabrir o diálogo', async () => {
+    setup()
+    const dialog = await previewThen()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Importar cotações' }))
+    await within(dialog).findByRole('status')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Concluir' }))
+
+    const reopened = await openImport()
+    expect(within(reopened).getByLabelText('Arquivo CSV')).toBeInTheDocument()
+    expect(within(reopened).queryByRole('status')).not.toBeInTheDocument()
+  })
+})

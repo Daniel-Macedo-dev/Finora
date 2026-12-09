@@ -1,0 +1,402 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import Dialog from '../../components/Dialog'
+import FormField from '../../components/FormField'
+import { formatDate } from '../../lib/format'
+import { useImportRates, usePreviewImport } from './api'
+import {
+  DUPLICATE_REASON_LABELS,
+  describeImportFailure,
+  importInvalidMessage,
+} from './messages'
+import { formatRate, pairLabel } from './rate'
+import { MAX_IMPORT_BYTES, type ImportResult, type OnDuplicate } from './types'
+
+interface ImportDialogProps {
+  open: boolean
+  onClose: () => void
+  /** Called once with the counts when an import has been written. */
+  onImported: (result: ImportResult) => void
+}
+
+/** Rows shown per table: a 20,000-line file must not become 20,000 DOM rows. */
+const ROW_LIMIT = 100
+
+/**
+ * The flow lives in an inner component so closing the dialog unmounts it and the
+ * next opening starts from an empty file field, with nothing left from before.
+ */
+export default function ImportDialog({ open, onClose, onImported }: ImportDialogProps) {
+  return (
+    <Dialog open={open} title="Importar cotações" onClose={onClose} wide>
+      <ImportFlow onClose={onClose} onImported={onImported} />
+    </Dialog>
+  )
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="fx-stat">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  )
+}
+
+function PreviewTable({
+  label,
+  count,
+  head,
+  children,
+}: {
+  label: string
+  count: number
+  head: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="fx-preview-section">
+      <h3 className="fx-preview-title">
+        {label} ({count})
+      </h3>
+      <div className="table-wrap fx-preview-table">
+        <table className="data reflow" aria-label={label}>
+          <thead>
+            <tr>{head}</tr>
+          </thead>
+          <tbody>{children}</tbody>
+        </table>
+      </div>
+      {count > ROW_LIMIT && (
+        <p className="field-hint">
+          Mostrando as primeiras {ROW_LIMIT} de {count} linhas.
+        </p>
+      )}
+    </section>
+  )
+}
+
+function ImportFlow({
+  onClose,
+  onImported,
+}: {
+  onClose: () => void
+  onImported: (result: ImportResult) => void
+}) {
+  const preview = usePreviewImport()
+  const importRates = useImportRates()
+  const [file, setFile] = useState<File | null>(null)
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [onDuplicate, setOnDuplicate] = useState<OnDuplicate>('SKIP')
+  const stepHeading = useRef<HTMLHeadingElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const result = importRates.data
+  const read = preview.data
+  const step = result ? 'done' : read ? 'preview' : 'choose'
+
+  // Moving to another step replaces the controls that held focus: it goes to the
+  // new step's heading, or back to the file field when starting over.
+  useEffect(() => {
+    if (step === 'choose') {
+      fileInput.current?.focus()
+    } else {
+      stepHeading.current?.focus()
+    }
+  }, [step])
+
+  function handleFile(selected: File | null) {
+    preview.reset()
+    setLocalError(null)
+    if (!selected) {
+      setFile(null)
+      return
+    }
+    if (!selected.name.toLowerCase().endsWith('.csv')) {
+      setFile(null)
+      setLocalError('Envie um arquivo CSV (extensão .csv).')
+      return
+    }
+    if (selected.size > MAX_IMPORT_BYTES) {
+      setFile(null)
+      setLocalError('O arquivo excede o limite de 2 MB.')
+      return
+    }
+    setFile(selected)
+  }
+
+  function handlePreview(event: FormEvent) {
+    event.preventDefault()
+    if (!file || preview.isPending) {
+      return
+    }
+    preview.mutate(file)
+  }
+
+  function handleImport() {
+    if (!file || importRates.isPending) {
+      return
+    }
+    importRates.mutate(
+      { file, onDuplicate },
+      { onSuccess: (written) => onImported(written) },
+    )
+  }
+
+  function startOver() {
+    preview.reset()
+    importRates.reset()
+    setFile(null)
+    setOnDuplicate('SKIP')
+  }
+
+  if (step === 'done' && result) {
+    return (
+      <div className="fx-import">
+        <section role="status" className="fx-result">
+          <h3 ref={stepHeading} tabIndex={-1} className="fx-step-title">
+            Importação concluída
+          </h3>
+          <dl className="fx-stats">
+            <Stat label="Linhas lidas" value={result.totalRows} />
+            <Stat label="Criadas" value={result.created} />
+            <Stat label="Substituídas" value={result.overwritten} />
+            <Stat label="Mantidas" value={result.skipped} />
+            <Stat label="Repetidas no arquivo" value={result.duplicatesInFile} />
+            <Stat label="Inválidas" value={result.invalid} />
+          </dl>
+          <p className="field-hint">
+            Mantidas são as cotações que já estavam no razão e ficaram como estavam. Repetidas e
+            inválidas não foram gravadas.
+          </p>
+        </section>
+        <div className="form-footer">
+          <button type="button" className="btn btn-secondary" onClick={startOver}>
+            Importar outro arquivo
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            Concluir
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (step === 'preview' && read) {
+    const databaseDuplicates = read.duplicates.some(
+      (row) => row.reason === 'DUPLICATE_IN_DATABASE',
+    )
+    const nothingToWrite = read.valid.length === 0 && !databaseDuplicates
+    return (
+      <div className="fx-import">
+        <section aria-label="Pré-visualização" className="fx-preview">
+          <h3 ref={stepHeading} tabIndex={-1} className="fx-step-title">
+            O que este arquivo faria
+          </h3>
+          <p className="fx-file-meta">
+            Arquivo: <strong className="fx-filename">{file?.name}</strong>. Nada foi gravado
+            ainda.
+          </p>
+          <dl className="fx-stats">
+            <Stat label="Linhas lidas" value={read.totalRows} />
+            <Stat label="Válidas" value={read.valid.length} />
+            <Stat label="Inválidas" value={read.invalid.length} />
+            <Stat label="Duplicadas" value={read.duplicates.length} />
+          </dl>
+
+          {read.invalid.length > 0 && (
+            <PreviewTable
+              label="Linhas inválidas"
+              count={read.invalid.length}
+              head={
+                <>
+                  <th scope="col">Linha</th>
+                  <th scope="col">Problema</th>
+                </>
+              }
+            >
+              {read.invalid.slice(0, ROW_LIMIT).map((row) => (
+                <tr key={`${row.line}-${row.code}`}>
+                  <td data-label="Linha" data-show-label>
+                    {row.line}
+                  </td>
+                  <td data-label="Problema">{importInvalidMessage(row.code)}</td>
+                </tr>
+              ))}
+            </PreviewTable>
+          )}
+
+          {read.duplicates.length > 0 && (
+            <PreviewTable
+              label="Linhas duplicadas"
+              count={read.duplicates.length}
+              head={
+                <>
+                  <th scope="col">Linha</th>
+                  <th scope="col">Par</th>
+                  <th scope="col">Data</th>
+                  <th scope="col">Motivo</th>
+                  <th scope="col">Taxa guardada</th>
+                  <th scope="col" className="num">
+                    Taxa no arquivo
+                  </th>
+                </>
+              }
+            >
+              {read.duplicates.slice(0, ROW_LIMIT).map((row) => (
+                <tr key={`${row.line}-${row.reason}`}>
+                  <td data-label="Linha" data-show-label data-secondary>
+                    {row.line}
+                  </td>
+                  <td data-label="Par" className="fx-pair">
+                    {pairLabel(row.from, row.to)}
+                  </td>
+                  <td data-label="Data" data-secondary>
+                    {formatDate(row.rateDate)}
+                  </td>
+                  <td data-label="Motivo" data-secondary>
+                    {DUPLICATE_REASON_LABELS[row.reason]}
+                  </td>
+                  <td data-label="Taxa guardada" data-show-label data-secondary>
+                    {row.existingRate ? formatRate(row.existingRate) : '—'}
+                  </td>
+                  <td className="num" data-label="Taxa no arquivo">
+                    {formatRate(row.rate)}
+                  </td>
+                </tr>
+              ))}
+            </PreviewTable>
+          )}
+
+          {read.valid.length > 0 && (
+            <PreviewTable
+              label="Linhas válidas"
+              count={read.valid.length}
+              head={
+                <>
+                  <th scope="col">Linha</th>
+                  <th scope="col">Par</th>
+                  <th scope="col">Data</th>
+                  <th scope="col" className="num">
+                    Taxa
+                  </th>
+                </>
+              }
+            >
+              {read.valid.slice(0, ROW_LIMIT).map((row) => (
+                <tr key={row.line}>
+                  <td data-label="Linha" data-show-label data-secondary>
+                    {row.line}
+                  </td>
+                  <td data-label="Par" className="fx-pair">
+                    {pairLabel(row.from, row.to)}
+                  </td>
+                  <td data-label="Data" data-secondary>
+                    {formatDate(row.rateDate)}
+                  </td>
+                  <td className="num" data-label="Taxa">
+                    {formatRate(row.rate)}
+                  </td>
+                </tr>
+              ))}
+            </PreviewTable>
+          )}
+
+          {databaseDuplicates && (
+            <fieldset className="fx-choice-group" disabled={importRates.isPending}>
+              <legend>Quando a cotação já existir no razão</legend>
+              <label className="fx-choice">
+                <input
+                  type="radio"
+                  name="on-duplicate"
+                  checked={onDuplicate === 'SKIP'}
+                  onChange={() => setOnDuplicate('SKIP')}
+                />
+                <span>Manter a taxa guardada</span>
+              </label>
+              <label className="fx-choice">
+                <input
+                  type="radio"
+                  name="on-duplicate"
+                  checked={onDuplicate === 'OVERWRITE'}
+                  onChange={() => setOnDuplicate('OVERWRITE')}
+                />
+                <span>Substituir pela taxa do arquivo</span>
+              </label>
+              <p className="field-hint">
+                Vale só para pares e datas que já estão no razão. Repetições dentro do arquivo
+                sempre mantêm a primeira linha.
+              </p>
+            </fieldset>
+          )}
+
+          {nothingToWrite && (
+            <p className="fx-note">
+              Nenhuma linha pode ser importada. Corrija o arquivo e escolha outro.
+            </p>
+          )}
+        </section>
+
+        {importRates.isError && (
+          <p role="alert" className="field-error">
+            {describeImportFailure(importRates.error)}
+          </p>
+        )}
+
+        <div className="form-footer">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={startOver}
+            disabled={importRates.isPending}
+          >
+            Escolher outro arquivo
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleImport}
+            disabled={importRates.isPending || nothingToWrite}
+          >
+            {importRates.isPending ? 'Importando…' : 'Importar cotações'}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <form onSubmit={handlePreview} noValidate className="fx-import">
+      <p className="fx-import-intro">
+        Envie um CSV no formato interno do Finora: cabeçalho date,from,to,rate, uma cotação por
+        linha, data em AAAA-MM-DD e taxa com ponto decimal. Limite de 2 MB e 20.000 linhas. O
+        arquivo é lido primeiro só para mostrar o que ele faria; nada é gravado sem a sua
+        confirmação.
+      </p>
+      <FormField
+        label="Arquivo CSV"
+        error={localError ?? (preview.isError ? describeImportFailure(preview.error) : undefined)}
+      >
+        <input
+          ref={fileInput}
+          className="input"
+          type="file"
+          accept=".csv,text/csv"
+          onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
+        />
+      </FormField>
+      {file && (
+        <p className="fx-file-meta" aria-live="polite">
+          Selecionado: <strong className="fx-filename">{file.name}</strong>
+        </p>
+      )}
+      <div className="form-footer">
+        <button type="button" className="btn btn-secondary" onClick={onClose}>
+          Cancelar
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={!file || preview.isPending}>
+          {preview.isPending ? 'Pré-visualizando…' : 'Pré-visualizar'}
+        </button>
+      </div>
+    </form>
+  )
+}

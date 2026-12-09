@@ -3,8 +3,17 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { parseMoneyInput } from '../../lib/format'
+import {
+  currencyFractionDigits,
+  currencyLabel,
+  currencyOptions,
+  isCurrencyCode,
+  parseMoneyInput,
+  type CurrencyCode,
+} from '../../lib/money'
+import { useBaseCurrency } from '../commitments/api'
 import { useAccounts } from '../shared/api'
+import { amountInputValue, refusedAmountMessage } from './money-input'
 import { CARD_BRAND_LABELS, type CreditCard, type CreditCardBrand, type CreditCardRequest } from './types'
 
 interface CreditCardFormProps {
@@ -35,8 +44,11 @@ export default function CreditCardForm({
   const [brand, setBrand] = useState<CreditCardBrand>(initial?.brand ?? 'VISA')
   const [lastFourDigits, setLastFourDigits] = useState(initial?.lastFourDigits ?? '')
   const [creditLimit, setCreditLimit] = useState(
-    initial ? initial.limit.creditLimit.toFixed(2).replace('.', ',') : '',
+    initial ? amountInputValue(initial.limit.creditLimit, initial.currency) : '',
   )
+  // null = the user has not chosen yet, so the base currency applies.
+  const [currencyChoice, setCurrencyChoice] = useState<CurrencyCode | null>(null)
+  const settings = useBaseCurrency()
   const [closingDay, setClosingDay] = useState(initial ? String(initial.closingDay) : '')
   const [dueDay, setDueDay] = useState(initial ? String(initial.dueDay) : '')
   const [accountId, setAccountId] = useState(
@@ -45,20 +57,55 @@ export default function CreditCardForm({
   const [errors, setErrors] = useState<FieldErrors>({})
 
   const accounts = useAccounts()
-  const openAccounts = (accounts.data ?? []).filter(
-    (account) => !account.archived || String(account.id) === accountId,
-  )
+
+  // What is sent on create: the user's choice, else the base currency, else
+  // nothing (undefined while /settings is pending or failed) so the API decides.
+  // An immutable card must never be created in a currency nobody picked.
+  const resolvedCurrency: CurrencyCode | undefined =
+    currencyChoice ?? settings.data?.baseCurrency
+  // The card's own currency on edit (immutable). On create, BRL (the first
+  // catalogue entry) only stands in for the label and parsing while it is unknown.
+  const currency: CurrencyCode = initial
+    ? initial.currency
+    : (resolvedCurrency ?? currencyOptions[0].code)
+  const noCents = currencyFractionDigits(currency) === 0
+
+  // The API refuses a default account in another currency than the card's. The
+  // currency that counts is the one that will really be sent, never the display
+  // fallback: while it is unknown no account is offered.
+  const accountCurrency: CurrencyCode | undefined = initial ? initial.currency : resolvedCurrency
+  const openAccounts =
+    accountCurrency === undefined
+      ? []
+      : (accounts.data ?? []).filter(
+          (account) =>
+            account.currency === accountCurrency &&
+            (!account.archived || String(account.id) === accountId),
+        )
+  // Derived, not stored: what the select shows is what is submitted. On edit
+  // the card's default is kept until /accounts has loaded.
+  const effectiveAccountId =
+    openAccounts.some((account) => String(account.id) === accountId) ||
+    (initial !== undefined && accounts.data === undefined)
+      ? accountId
+      : ''
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const parsedLimit = parseMoneyInput(creditLimit)
+    const parsedLimit = parseMoneyInput(creditLimit, currency)
     const closing = Number(closingDay)
     const due = Number(dueDay)
     const nextErrors: FieldErrors = {}
     if (!name.trim()) {
       nextErrors.name = 'Informe o nome do cartão.'
     }
-    if (parsedLimit === null || parsedLimit <= 0) {
+    if (parsedLimit === null) {
+      nextErrors.creditLimit = refusedAmountMessage(
+        creditLimit,
+        currency,
+        'Informe um limite maior que zero.',
+      )
+    } else if (parsedLimit <= 0) {
       nextErrors.creditLimit = 'Informe um limite maior que zero.'
     }
     if (!Number.isInteger(closing) || closing < 1 || closing > 31) {
@@ -79,10 +126,12 @@ export default function CreditCardForm({
       issuer: issuer.trim() || null,
       brand,
       lastFourDigits: lastFourDigits || null,
+      // The currency is chosen once, on create; an update leaves it out.
+      ...(initial || !resolvedCurrency ? {} : { currency: resolvedCurrency }),
       creditLimit: parsedLimit!,
       closingDay: closing,
       dueDay: due,
-      defaultPaymentAccountId: accountId ? Number(accountId) : null,
+      defaultPaymentAccountId: effectiveAccountId ? Number(effectiveAccountId) : null,
     })
   }
 
@@ -137,11 +186,40 @@ export default function CreditCardForm({
             />
           </FormField>
 
-          <FormField label="Limite (R$)" error={errors.creditLimit}>
+          {initial ? (
+            <FormField
+              label="Moeda"
+              hint="A moeda não pode ser alterada depois que o cartão é criado."
+            >
+              <input className="input" readOnly value={currencyLabel(initial.currency)} />
+            </FormField>
+          ) : (
+            <FormField label="Moeda">
+              <select
+                className="select"
+                value={currency}
+                onChange={(event) => {
+                  const next = event.target.value
+                  if (isCurrencyCode(next)) {
+                    setCurrencyChoice(next)
+                    setErrors((state) => ({ ...state, creditLimit: undefined }))
+                  }
+                }}
+              >
+                {currencyOptions.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
+
+          <FormField label={`Limite (${currency})`} error={errors.creditLimit}>
             <input
               className="input"
-              inputMode="decimal"
-              placeholder="0,00"
+              inputMode={noCents ? 'numeric' : 'decimal'}
+              placeholder={noCents ? '0' : '0,00'}
               value={creditLimit}
               onChange={(event) => setCreditLimit(event.target.value)}
             />
@@ -173,7 +251,7 @@ export default function CreditCardForm({
         <FormField label="Conta padrão de pagamento (opcional)">
           <select
             className="select"
-            value={accountId}
+            value={effectiveAccountId}
             onChange={(event) => setAccountId(event.target.value)}
           >
             <option value="">Sem conta padrão</option>

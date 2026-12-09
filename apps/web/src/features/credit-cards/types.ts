@@ -85,6 +85,8 @@ export interface CreditCardRequest {
   issuer?: string | null
   brand: CreditCardBrand
   lastFourDigits?: string | null
+  /** Create only: the card's currency is immutable, so an update omits it. */
+  currency?: CurrencyCode
   creditLimit: number
   closingDay: number
   dueDay: number

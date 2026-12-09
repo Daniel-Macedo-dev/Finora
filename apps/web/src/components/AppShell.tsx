@@ -70,6 +70,7 @@ const NAV_GROUPS: ReadonlyArray<{
     label: 'Conta',
     items: [
       { to: '/accounts', label: 'Contas' },
+      { to: '/exchange-rates', label: 'Câmbio' },
       { to: '/settings', label: 'Configurações' },
     ],
   },

@@ -3,11 +3,11 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { parseMoneyInput } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
+import { currencyFractionDigits, formatMoney, parseMoneyInput } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import InstallmentPreview from './InstallmentPreview'
+import { amountInputValue, refusedAmountMessage } from './money-input'
 import type { CardPurchase, CreditCard, PurchaseRequest } from './types'
 
 interface CreditPurchaseFormProps {
@@ -40,7 +40,7 @@ export default function CreditPurchaseForm({
   const [categoryId, setCategoryId] = useState(initial ? String(initial.category.id) : '')
   const [purchaseDate, setPurchaseDate] = useState(initial?.purchaseDate ?? todayIso())
   const [totalAmount, setTotalAmount] = useState(
-    initial ? initial.totalAmount.toFixed(2).replace('.', ',') : '',
+    initial ? amountInputValue(initial.totalAmount, card.currency) : '',
   )
   const [installmentCount, setInstallmentCount] = useState(
     initial ? String(initial.installmentCount) : '1',
@@ -53,7 +53,9 @@ export default function CreditPurchaseForm({
     (category) => category.active || String(category.id) === categoryId,
   )
 
-  const parsedAmount = parseMoneyInput(totalAmount)
+  // A purchase is always in its card's currency; there is nothing to choose.
+  const parsedAmount = parseMoneyInput(totalAmount, card.currency)
+  const noCents = currencyFractionDigits(card.currency) === 0
   const parsedCount = Number(installmentCount)
 
   function handleSubmit(event: FormEvent) {
@@ -62,7 +64,13 @@ export default function CreditPurchaseForm({
     if (!description.trim()) {
       nextErrors.description = 'Informe a descrição.'
     }
-    if (parsedAmount === null || parsedAmount <= 0) {
+    if (parsedAmount === null) {
+      nextErrors.totalAmount = refusedAmountMessage(
+        totalAmount,
+        card.currency,
+        'Informe um valor maior que zero.',
+      )
+    } else if (parsedAmount <= 0) {
       nextErrors.totalAmount = 'Informe um valor maior que zero.'
     }
     if (!purchaseDate) {
@@ -140,11 +148,11 @@ export default function CreditPurchaseForm({
             />
           </FormField>
 
-          <FormField label="Valor total (R$)" error={errors.totalAmount}>
+          <FormField label={`Valor total (${card.currency})`} error={errors.totalAmount}>
             <input
               className="input"
-              inputMode="decimal"
-              placeholder="0,00"
+              inputMode={noCents ? 'numeric' : 'decimal'}
+              placeholder={noCents ? '0' : '0,00'}
               value={totalAmount}
               onChange={(event) => setTotalAmount(event.target.value)}
             />
