@@ -4,7 +4,6 @@ import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
 import { INVOICE_STATUS_LABELS } from '../credit-cards/types'
 import { useCreditCards } from '../credit-cards/api'
 import CardSelect from '../credit-cards/CardSelect'
@@ -111,7 +110,7 @@ export default function LegacyConversionWizard({
             }`}
             aria-current={index === step ? 'step' : undefined}
           >
-            {label}
+            <span className="lc-step-label">{label}</span>
           </li>
         ))}
       </ol>
@@ -216,37 +215,45 @@ export default function LegacyConversionWizard({
                   ? 'A compra entra em 1 parcela na fatura abaixo.'
                   : `A compra entra em ${result.installmentCount} parcelas, começando na fatura de ${formatMonth(result.firstInvoiceMonth)}.`}
               </p>
-              <div className="table-wrap">
-                <table className="data">
+              <div
+                className="lc-table-host lc-table-host-dialog table-wrap"
+                role="region"
+                tabIndex={0}
+                aria-label="Parcelas e faturas da conversão"
+              >
+                <table className="data lc-table">
+                  <caption className="visually-hidden">Parcelas e faturas da conversão</caption>
                   <thead>
                     <tr>
                       <th scope="col">Parcela</th>
-                      <th scope="col" style={{ textAlign: 'right' }}>
+                      <th scope="col" className="num">
                         Valor
                       </th>
                       <th scope="col">Fatura</th>
-                      <th scope="col" className="lc-col-optional">
-                        Fechamento
-                      </th>
+                      <th scope="col">Fechamento</th>
                       <th scope="col">Vencimento</th>
-                      <th scope="col" className="lc-col-optional">
-                        Situação da fatura
-                      </th>
+                      <th scope="col">Situação da fatura</th>
                     </tr>
                   </thead>
                   <tbody>
                     {result.installments.map((installment) => (
                       <tr key={installment.sequenceNumber}>
-                        <td>
+                        <td data-label="Parcela">
                           {installment.sequenceNumber}/{installment.totalInstallments}
                         </td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td className="num" data-label="Valor">
                           <Money value={installment.amount} currency={result.currency} />
                         </td>
-                        <td>{formatMonth(installment.invoiceMonth)}</td>
-                        <td className="lc-col-optional">{formatDate(installment.closingDate)}</td>
-                        <td>{formatDate(installment.dueDate)}</td>
-                        <td className="lc-col-optional">
+                        <td data-secondary data-label="Fatura" data-show-label>
+                          {formatMonth(installment.invoiceMonth)}
+                        </td>
+                        <td data-secondary data-label="Fechamento" data-show-label>
+                          {formatDate(installment.closingDate)}
+                        </td>
+                        <td data-secondary data-label="Vencimento" data-show-label>
+                          {formatDate(installment.dueDate)}
+                        </td>
+                        <td data-secondary data-label="Situação da fatura" data-show-label>
                           {installment.invoiceExists && installment.invoiceStatus
                             ? INVOICE_STATUS_LABELS[installment.invoiceStatus]
                             : 'Será criada'}
@@ -272,7 +279,10 @@ export default function LegacyConversionWizard({
                 <div className="card stat-card">
                   <span className="stat-label">Limite disponível antes</span>
                   <span className="stat-value">
-                    {formatMoney(result.limit.availableBefore, result.limit.currency)}
+                    <Money
+                      value={result.limit.availableBefore}
+                      currency={result.limit.currency}
+                    />
                   </span>
                 </div>
                 <div className="card stat-card">
@@ -284,19 +294,27 @@ export default function LegacyConversionWizard({
                     </span>
                   ) : (
                     <span className="stat-value">
-                      {formatMoney(result.limit.availableAfter, result.limit.currency)}
+                      <Money
+                        value={result.limit.availableAfter}
+                        currency={result.limit.currency}
+                      />
                     </span>
                   )}
                 </div>
               </div>
 
-              <h3 style={{ marginTop: 'var(--space-4)' }}>Redistribuição mensal da despesa</h3>
-              <div className="table-wrap">
-                <table className="data">
+              <h3 className="lc-subtitle">Redistribuição mensal da despesa</h3>
+              <div
+                className="lc-table-host lc-table-host-dialog table-wrap"
+                role="region"
+                tabIndex={0}
+                aria-label="Redistribuição mensal da despesa"
+              >
+                <table className="data lc-table">
                   <thead>
                     <tr>
                       <th scope="col">Mês</th>
-                      <th scope="col" style={{ textAlign: 'right' }}>
+                      <th scope="col" className="num">
                         Variação da despesa
                       </th>
                     </tr>
@@ -304,8 +322,8 @@ export default function LegacyConversionWizard({
                   <tbody>
                     {result.monthlyExpenseShift.map((shift) => (
                       <tr key={shift.month}>
-                        <td>{formatMonth(shift.month)}</td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td data-label="Mês">{formatMonth(shift.month)}</td>
+                        <td className="num" data-label="Variação da despesa">
                           <Money value={shift.delta} currency={result.currency} signed />
                         </td>
                       </tr>
@@ -318,7 +336,7 @@ export default function LegacyConversionWizard({
                 parcelas nos meses das faturas.
               </p>
 
-              <h3 style={{ marginTop: 'var(--space-4)' }}>Caixa e previsão</h3>
+              <h3 className="lc-subtitle">Caixa e previsão</h3>
               <p>{result.cashFlow.explanation}</p>
               <p>{result.forecastExplanation}</p>
               {messages(result.warnings, 'warning')}
@@ -337,7 +355,9 @@ export default function LegacyConversionWizard({
             </div>
             <div>
               <dt>Valor total</dt>
-              <dd>{formatMoney(result.totalAmount, result.currency)}</dd>
+              <dd>
+                <Money value={result.totalAmount} currency={result.currency} />
+              </dd>
             </div>
             <div>
               <dt>Cartão</dt>
