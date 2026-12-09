@@ -83,6 +83,10 @@
 /* The description is the line the eye reads first. It wraps and, past two
    lines, is cut with the full text in the title: the cell never forces a
    fixed character width. */
+.tx-table td.tx-description {
+  min-width: 12rem;
+}
+
 .tx-description-line {
   display: flex;
   flex-wrap: wrap;
@@ -116,8 +120,15 @@
 .tx-payment-link {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   min-height: var(--target-min);
   text-decoration: none;
+}
+
+/* A badge may take two lines; it never runs out of its cell. */
+.tx-table td.tx-payment .badge {
+  max-width: 100%;
+  white-space: normal;
 }
 
 /* A row whose values differ from the server's last snapshot. The badge next to
@@ -126,50 +137,109 @@
   background: var(--bg-subtle);
 }
 
-/* ---------- phone: one entry per row, nothing hidden ----------
-   Line 1 description and amount, line 2 date, category and payment, line 3 the
-   row buttons. The base grid is the shared reflow one; this only splits its
-   single text column in three so the second line stays one line. */
-@media (max-width: 639.98px) {
+/* ---------- below 1200px: one entry per row, nothing hidden ----------
+   Six columns need about 820px of content, which a tablet or a laptop with the
+   sidebar open does not have: the description would be squeezed to a few
+   letters. So the row is a card line: description and amount, then date,
+   category and payment, then the row buttons. The shared contract only
+   reflows under 640, so its rules are restated for the wider range. */
+@media (max-width: 1199.98px) {
   /* The header is hidden here, so the wrapper stops being a scroll box. */
   .table-wrap.sticky.tx-ledger {
     max-height: none;
     overflow: hidden;
   }
 
+  .tx-ledger table.data.reflow.tx-table,
+  .tx-ledger table.data.reflow.tx-table tbody {
+    display: block;
+  }
+
+  /* Same clip technique as .visually-hidden: still read by assistive tech. */
+  .tx-ledger table.data.reflow.tx-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .tx-ledger table.data.reflow.tx-table tbody tr {
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    column-gap: var(--space-sm);
-    /* The shared row rule sets height: 48px; a grid row that holds three lines
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr td {
+    display: block;
+    height: auto;
+    padding: 2px 0;
+    border: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .tx-ledger table.data.reflow.tx-table tbody tr td[data-numeric] {
+    text-align: right;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+
+  /* The row is a wrapping flex line, not a grid: the facts of line 2 have
+     different lengths (a date, a long category, "Transferência", a badge) and
+     a fixed track would starve one of them. Each one keeps its own width and
+     wraps as a whole when the line is full. */
+  .tx-ledger table.data.reflow.tx-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-md);
+    /* The shared row rule sets height: 48px; a row that holds several lines
        has to size to its content (min-height still applies). */
     height: auto;
     padding: var(--space-md);
   }
 
+  /* Line 1: description takes what the amount leaves. */
   .tx-ledger table.data.reflow.tx-table tbody tr td.tx-description {
-    grid-column: 1 / 4;
-    grid-row: 1;
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
     font-size: var(--fs-body-md);
   }
 
   .tx-ledger table.data.reflow.tx-table tbody tr td[data-numeric] {
-    grid-column: 4;
-    grid-row: 1;
+    order: 2;
+    flex: none;
+  }
+
+  /* A zero-height full-width item: the line break between line 1 and 2. */
+  .tx-ledger table.data.reflow.tx-table tbody tr::before {
+    content: '';
+    order: 3;
+    flex: 0 0 100%;
+    height: 0;
   }
 
   .tx-ledger table.data.reflow.tx-table tbody tr td.tx-date {
-    grid-column: 1;
-    grid-row: 2;
+    order: 4;
+    flex: none;
   }
 
   .tx-ledger table.data.reflow.tx-table tbody tr td.tx-category {
-    grid-column: 2;
-    grid-row: 2;
+    order: 5;
+    flex: 0 1 auto;
   }
 
   .tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment {
-    grid-column: 3;
-    grid-row: 2;
+    order: 6;
+    flex: 0 1 auto;
   }
 
   /* No payment method: nothing to say, so no dangling dash. */
@@ -178,8 +248,8 @@
   }
 
   .tx-ledger table.data.reflow.tx-table tbody tr td[data-actions] {
-    grid-column: 1 / -1;
-    grid-row: 3;
+    order: 7;
+    flex: 1 1 100%;
   }
 
   .tx-description-text {
@@ -187,13 +257,15 @@
     line-clamp: 3;
     max-width: none;
   }
+}
 
-  /* Separator between the three facts of line 2. The empty alternative text
-     keeps a screen reader from reading it out. */
-  .tx-table td.tx-category::before,
-  .tx-table td.tx-payment::before {
-    content: '·' / '';
-    margin-inline-end: var(--space-sm);
+/* Wide enough for it: the buttons share the second line instead of taking a
+   third. */
+@media (min-width: 640px) and (max-width: 1199.98px) {
+  .tx-ledger table.data.reflow.tx-table tbody tr td[data-actions] {
+    flex: none;
+    align-self: center;
+    margin-inline-start: auto;
   }
 }
 
