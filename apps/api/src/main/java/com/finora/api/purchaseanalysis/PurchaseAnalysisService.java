@@ -1,23 +1,34 @@
 package com.finora.api.purchaseanalysis;
 
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.money.AppliedRate;
+import com.finora.api.common.money.ConvertedTotal;
+import com.finora.api.common.money.CurrencyCode;
+import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.CardLimitService;
 import com.finora.api.creditcard.CardLimitService.CardLimit;
 import com.finora.api.creditcard.CreditCard;
 import com.finora.api.creditcard.InvoiceCycleCalculator;
+import com.finora.api.exchangerate.ConversionResult.Converted;
+import com.finora.api.exchangerate.ConversionResult.RateMissing;
+import com.finora.api.exchangerate.CurrencyConverter;
+import com.finora.api.exchangerate.RateBook;
+import com.finora.api.exchangerate.RateBookLoader;
+import com.finora.api.exchangerate.RatePolicy;
 import com.finora.api.financialcontext.FinancialContext;
+import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.financialcontext.FinancialContextService;
+import com.finora.api.financialcontext.GroupConversion;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.AnalysisAssumptions;
-import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.AnalysisResponse;
-import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.UnavailableReason;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.CardAnalysis;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.OptionAnalysis;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.OptionIssue;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.Recommendation;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.RecommendationType;
+import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.UnavailableReason;
 import com.finora.api.settings.AppSettings;
 import com.finora.api.settings.SettingsService;
 import com.finora.api.wishlist.PurchaseOption;
@@ -27,9 +38,12 @@ import com.finora.api.wishlist.WishlistItemRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,31 +68,51 @@ import org.springframework.transaction.annotation.Transactional;
  *       history exists, estimates how many months of average surplus close
  *       the gap.</li>
  * </ul>
+ *
+ * <p>Money is never mixed. The item's own figures stay in the item's currency;
+ * everything that is compared with the owner's cash, history or settings is the
+ * base-currency reading of it, converted through the owner's quotations (one
+ * division, one rounding). Without a quotation the analysis is
+ * {@code EXCHANGE_RATE_REQUIRED}, exactly as before conversion existed; with a
+ * quotation older than {@link RatePolicy#STALE_WITHHOLD_DAYS} days it is
+ * {@code RATE_STALE}: the figures stay, the verdict is withheld. Nothing
+ * converted is ever stored.
  */
 @Service
 public class PurchaseAnalysisService {
+
+    private static final DateTimeFormatter BR_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final WishlistItemRepository items;
     private final SettingsService settings;
     private final FinancialContextService contextService;
     private final CardLimitService cardLimits;
     private final CurrentUserProvider currentUser;
+    private final CurrencyConverter converter;
+    private final RateBookLoader rateBooks;
 
     public PurchaseAnalysisService(WishlistItemRepository items,
                                    SettingsService settings,
                                    FinancialContextService contextService,
                                    CardLimitService cardLimits,
-                                   CurrentUserProvider currentUser) {
+                                   CurrentUserProvider currentUser,
+                                   CurrencyConverter converter,
+                                   RateBookLoader rateBooks) {
         this.items = items;
         this.settings = settings;
         this.contextService = contextService;
         this.cardLimits = cardLimits;
         this.currentUser = currentUser;
+        this.converter = converter;
+        this.rateBooks = rateBooks;
     }
 
     /**
      * Analyzes one of the authenticated user's wishlist items using only that
      * user's settings and financial context. A foreign item id resolves to 404.
+     *
+     * @param referenceDate "today" for every conversion: the caller passes the
+     *     business clock's date, and no quotation after it is ever used
      */
     @Transactional(readOnly = true)
     public AnalysisResponse analyze(Long itemId, LocalDate referenceDate) {
@@ -88,47 +122,147 @@ public class PurchaseAnalysisService {
         WishlistItem item = items.findByIdAndUserId(itemId, userId)
                 .orElseThrow(() -> new NotFoundException("Item da lista de desejos", itemId));
         AppSettings config = settings.forUser(userId);
-        FinancialContext context = contextService.build(userId, referenceDate);
+        FinancialContext context = contextService.buildConverted(userId, referenceDate);
         CurrencyCode base = CurrencyCode.parse(context.baseCurrency());
         CurrencyCode itemCurrency = item.getCurrency();
+        ItemToBase toBase = ItemToBase.of(converter, rateBooks, userId, itemCurrency, base,
+                referenceDate);
 
         // Eligibility is decided before a single subtraction, ratio or
         // present-value comparison runs. Computing mixed figures and hiding
         // them afterwards would leave the wrong numbers one refactor away from
         // being shown.
-        List<UnavailableReason> reasons = unavailableReasons(item, itemCurrency, base, context);
-        if (!reasons.isEmpty()) {
+        Eligibility eligibility = eligibility(item, itemCurrency, base, context, toBase);
+        if (!eligibility.reasons().isEmpty()) {
             return AnalysisResponse.exchangeRateRequired(
                     item.getId(), item.getName(), base.name(), itemCurrency.name(),
-                    missingCurrencies(context, itemCurrency, base), reasons);
+                    orderedNames(eligibility.missing()), eligibility.reasons());
         }
 
-        // Past this point every operand is denominated in the base currency,
-        // which is also the item's, so the arithmetic below is homogeneous and
-        // behaves exactly as it did before multi-currency.
-        BaseAmounts money = BaseAmounts.of(context);
+        // Past this point every operand has a base-currency reading, so the
+        // arithmetic below is homogeneous: it compares base with base.
+        BaseAmounts money = eligibility.amounts();
+        List<AppliedRate> applied = eligibility.appliedRates();
         List<OptionAnalysis> analyses = item.getOptions().stream()
-                .map(option -> analyzeOption(option, config, money, referenceDate))
+                .map(option -> analyzeOption(option, config, money, toBase, referenceDate))
                 .toList();
+        AnalysisAssumptions assumptions = new AnalysisAssumptions(
+                money.availableCash(),
+                config.getMinimumCashBuffer(),
+                config.getMonthlyOpportunityRate(),
+                config.getMaxInstallmentCommitmentRatio(),
+                money.avgMonthlyIncome(),
+                money.avgMonthlyExpense(),
+                money.avgMonthlySurplus(),
+                money.monthlyCommitments(),
+                money.cardOutstandingTotal(),
+                money.nextMonthCardInstallments(),
+                money.historyMonthsUsed());
 
-        return AnalysisResponse.available(
-                item.getId(),
-                item.getName(),
-                base.name(),
-                new AnalysisAssumptions(
-                        money.availableCash(),
-                        config.getMinimumCashBuffer(),
-                        config.getMonthlyOpportunityRate(),
-                        config.getMaxInstallmentCommitmentRatio(),
-                        money.avgMonthlyIncome(),
-                        money.avgMonthlyExpense(),
-                        money.avgMonthlySurplus(),
-                        money.monthlyCommitments(),
-                        money.cardOutstandingTotal(),
-                        money.nextMonthCardInstallments(),
-                        money.historyMonthsUsed()),
-                analyses,
-                recommend(analyses, config, money));
+        AppliedRate withheld = applied.stream()
+                .filter(AppliedRate::actionableBlocked)
+                .max(Comparator.comparingInt(AppliedRate::ageDays))
+                .orElse(null);
+        if (withheld != null) {
+            return AnalysisResponse.rateStale(item.getId(), item.getName(), base.name(),
+                    itemCurrency.name(), staleReason(withheld), assumptions, analyses, applied);
+        }
+        return AnalysisResponse.available(item.getId(), item.getName(), base.name(),
+                itemCurrency.name(), assumptions, analyses,
+                recommend(analyses, config, money, toBase, applied), applied);
+    }
+
+    /** The one reason a stale rate gives: which rate, how old, and what to do. */
+    private static UnavailableReason staleReason(AppliedRate rate) {
+        return new UnavailableReason(AnalysisResponse.RATE_STALE_CODE,
+                ("A cotação %s→%s de %s tem %d dias, acima do limite de %d dias. Os valores "
+                        + "convertidos continuam visíveis; atualize o câmbio para ver a recomendação.")
+                        .formatted(rate.from().name(), rate.to().name(),
+                                rate.rateDate().format(BR_DATE), rate.ageDays(),
+                                RatePolicy.STALE_WITHHOLD_DAYS));
+    }
+
+    // ── The item's own currency → the base currency ──────────────────────────
+
+    /**
+     * Converts the item's amounts into the base currency on the reference date.
+     *
+     * <p>Built once per analysis. A same-currency item needs no rate and carries
+     * none; a foreign one is probed with a single unit up front, so whether a
+     * quotation exists is known before any option is analysed. Every later
+     * conversion is one division and one rounding of the actual amount, with the
+     * very same quotation.
+     */
+    private static final class ItemToBase {
+
+        private final CurrencyConverter converter;
+        private final RateBook book;
+        private final CurrencyCode item;
+        private final CurrencyCode base;
+        private final LocalDate date;
+        private final AppliedRate rate;
+        private final boolean missing;
+
+        private ItemToBase(CurrencyConverter converter, RateBook book, CurrencyCode item,
+                CurrencyCode base, LocalDate date, AppliedRate rate, boolean missing) {
+            this.converter = converter;
+            this.book = book;
+            this.item = item;
+            this.base = base;
+            this.date = date;
+            this.rate = rate;
+            this.missing = missing;
+        }
+
+        static ItemToBase of(CurrencyConverter converter, RateBookLoader rateBooks, Long userId,
+                CurrencyCode item, CurrencyCode base, LocalDate date) {
+            if (item == base) {
+                return new ItemToBase(converter, RateBook.empty(base), item, base, date, null, false);
+            }
+            RateBook book = rateBooks.loadAsOf(userId, base, EnumSet.of(item), date);
+            return switch (converter.convert(book, BigDecimal.ONE, item, base, date)) {
+                case Converted converted ->
+                        new ItemToBase(converter, book, item, base, date, converted.rate(), false);
+                case RateMissing gap ->
+                        new ItemToBase(converter, book, item, base, date, null, true);
+            };
+        }
+
+        boolean sameCurrency() {
+            return item == base;
+        }
+
+        boolean missing() {
+            return missing;
+        }
+
+        /** The quotation this item uses; null when the currencies are the same. */
+        AppliedRate rate() {
+            return rate;
+        }
+
+        CurrencyCode item() {
+            return item;
+        }
+
+        /** One division, one rounding, to the base currency's own fraction digits. */
+        BigDecimal toBase(BigDecimal amount) {
+            if (item == base) {
+                return MoneyRules.normalize(amount, base);
+            }
+            return switch (converter.convert(book, amount, item, base, date)) {
+                case Converted converted -> MoneyRules.normalize(converted.amount(), base);
+                case RateMissing gap -> throw new IllegalStateException(
+                        "The quotation probed at the start of the analysis disappeared");
+            };
+        }
+    }
+
+    // ── Eligibility ──────────────────────────────────────────────────────────
+
+    /** What the context allows: the reasons it does not, or the base figures and rates it used. */
+    private record Eligibility(List<UnavailableReason> reasons, Set<CurrencyCode> missing,
+            BaseAmounts amounts, List<AppliedRate> appliedRates) {
     }
 
     /**
@@ -136,49 +270,82 @@ public class PurchaseAnalysisService {
      * first: a user whose item is foreign <em>and</em> whose cash is mixed
      * deserves to see both.
      *
-     * <p>Card outstanding is deliberately absent from this list. It is reported
-     * in the assumptions but no recommendation rule divides or subtracts with
-     * it, so an incomplete card-obligation total cannot distort a conclusion and
-     * must not suppress an otherwise valid analysis.
+     * <p>A foreign dimension is usable when its converted total is COMPLETE;
+     * with no quotation the reason is the one it always was. Card outstanding
+     * is deliberately never a reason. It is reported in the assumptions but no
+     * recommendation rule divides or subtracts with it, so an incomplete
+     * card-obligation total cannot distort a conclusion and must not suppress an
+     * otherwise valid analysis.
      */
-    private static List<UnavailableReason> unavailableReasons(WishlistItem item,
-            CurrencyCode itemCurrency, CurrencyCode base, FinancialContext context) {
+    private static Eligibility eligibility(WishlistItem item, CurrencyCode itemCurrency,
+            CurrencyCode base, FinancialContext context, ItemToBase toBase) {
         List<UnavailableReason> reasons = new ArrayList<>();
+        Set<CurrencyCode> missing = EnumSet.noneOf(CurrencyCode.class);
+        List<List<AppliedRate>> applied = new ArrayList<>();
+
         if (itemCurrency != base) {
-            reasons.add(new UnavailableReason("ITEM_CURRENCY_DIFFERS_FROM_BASE",
-                    ("%s está em %s e sua análise financeira é feita em %s. Sem cotação não há como "
-                            + "comparar os dois sem distorcer o resultado.")
-                            .formatted(item.getName(), itemCurrency.name(), base.name())));
+            if (toBase.missing()) {
+                reasons.add(new UnavailableReason("ITEM_CURRENCY_DIFFERS_FROM_BASE",
+                        ("%s está em %s e sua análise financeira é feita em %s. Sem cotação não há "
+                                + "como comparar os dois sem distorcer o resultado.")
+                                .formatted(item.getName(), itemCurrency.name(), base.name())));
+                missing.add(itemCurrency);
+            } else {
+                applied.add(List.of(toBase.rate()));
+            }
         }
-        if (!context.availableCash().baseComplete()) {
+
+        BigDecimal cash = usable(context.availableCash(), applied);
+        if (cash == null) {
             reasons.add(new UnavailableReason("AVAILABLE_CASH_INCOMPLETE",
                     "Parte do seu saldo disponível está em %s."
-                            .formatted(join(context.availableCash().unconvertedCurrencies()))));
+                            .formatted(join(gaps(context.availableCash(), missing)))));
         }
+
         // No history at all is fine: the engine already falls back to a
         // cash-only analysis with explicit warnings. History that exists in
         // another currency is not the same thing and must not pass as absence.
-        if (context.averageIncome().anyHistory() && !context.averageIncome().baseComplete()) {
-            reasons.add(new UnavailableReason("INCOME_HISTORY_INCOMPLETE",
-                    "Parte da sua renda dos últimos meses está em %s."
-                            .formatted(join(context.averageIncome().unconvertedCurrencies()))));
+        HistoricalAverage income = context.averageIncome();
+        HistoricalAverage expenses = context.averageExpenses();
+        HistoricalAverage surplus = context.averageSurplus();
+        boolean foreignHistory = income.anyHistory() && !income.baseComplete();
+        HistoryFigures history = null;
+        if (foreignHistory) {
+            history = historyFigures(income, expenses, surplus, applied);
+            if (history == null) {
+                List<String> currencies = historyGaps(income, expenses, missing);
+                reasons.add(new UnavailableReason("INCOME_HISTORY_INCOMPLETE",
+                        "Parte da sua renda dos últimos meses está em %s."
+                                .formatted(join(currencies))));
+                reasons.add(new UnavailableReason("EXPENSE_HISTORY_INCOMPLETE",
+                        "Parte das suas despesas dos últimos meses está em %s."
+                                .formatted(join(currencies))));
+            }
         }
-        if (context.averageExpenses().anyHistory() && !context.averageExpenses().baseComplete()) {
-            reasons.add(new UnavailableReason("EXPENSE_HISTORY_INCOMPLETE",
-                    "Parte das suas despesas dos últimos meses está em %s."
-                            .formatted(join(context.averageExpenses().unconvertedCurrencies()))));
-        }
-        if (!context.monthlyCommitments().baseComplete()) {
+
+        BigDecimal commitments = usable(context.monthlyCommitments(), applied);
+        if (commitments == null) {
             reasons.add(new UnavailableReason("COMMITMENTS_INCOMPLETE",
                     "Parte dos seus compromissos recorrentes está em %s."
-                            .formatted(join(context.monthlyCommitments().unconvertedCurrencies()))));
+                            .formatted(join(gaps(context.monthlyCommitments(), missing)))));
         }
-        if (!context.nextMonthCardInstallments().baseComplete()) {
+        BigDecimal nextInstallments = usable(context.nextMonthCardInstallments(), applied);
+        if (nextInstallments == null) {
             reasons.add(new UnavailableReason("CARD_INSTALLMENTS_INCOMPLETE",
                     "Parte das parcelas de cartão do próximo mês está em %s."
-                            .formatted(join(context.nextMonthCardInstallments()
-                                    .unconvertedCurrencies()))));
+                            .formatted(join(gaps(context.nextMonthCardInstallments(), missing)))));
         }
+        // Informational: absent when it cannot be converted, and then its
+        // missing currencies are still reported, as they always were. A reading
+        // that is shown cites its quotations like any other.
+        List<List<AppliedRate>> informational = new ArrayList<>();
+        BigDecimal cardOutstanding = usable(context.cardOutstanding(), informational);
+        if (cardOutstanding == null) {
+            gaps(context.cardOutstanding(), missing);
+        } else {
+            applied.addAll(informational);
+        }
+
         // An option billed by a card in another currency cannot be compared with
         // the item's price either.
         boolean incompatibleCard = item.getOptions().stream()
@@ -189,20 +356,115 @@ public class PurchaseAnalysisService {
             reasons.add(new UnavailableReason("CARD_CONTEXT_INCOMPATIBLE",
                     "Uma das opções está ligada a um cartão que fatura em outra moeda."));
         }
-        return List.copyOf(reasons);
+        if (!reasons.isEmpty()) {
+            return new Eligibility(List.copyOf(reasons), missing, null, List.of());
+        }
+
+        BaseAmounts amounts = foreignHistory
+                ? new BaseAmounts(base, cash, history.income(), history.expense(),
+                        history.surplus(), commitments, cardOutstanding, nextInstallments,
+                        history.months())
+                : new BaseAmounts(base, cash, income.baseAverage(), expenses.baseAverage(),
+                        surplus.baseAverage(), commitments, cardOutstanding, nextInstallments,
+                        income.baseMonthsUsed());
+        List<AppliedRate> merged = GroupConversion.mergeApplied(applied).stream()
+                .sorted(Comparator.comparing((AppliedRate rate) -> rate.from())
+                        .thenComparing(AppliedRate::rateDate)
+                        .thenComparing(rate -> rate.to()))
+                .toList();
+        return new Eligibility(List.of(), missing, amounts, merged);
     }
 
-    /** Context currencies plus the item's own, deduplicated in catalogue order. */
-    private static List<String> missingCurrencies(FinancialContext context,
-            CurrencyCode itemCurrency, CurrencyCode base) {
-        java.util.EnumSet<CurrencyCode> missing = java.util.EnumSet.noneOf(CurrencyCode.class);
-        context.missingCurrencies().forEach(code -> missing.add(CurrencyCode.parse(code)));
-        if (itemCurrency != base) {
-            missing.add(itemCurrency);
+    /**
+     * The base-currency reading of a snapshot dimension, or null when it has
+     * none: the plain total when everything was already in the base currency,
+     * the converted one when every foreign group had a quotation. The quotations
+     * a converted reading used are appended to {@code applied}.
+     */
+    private static BigDecimal usable(CurrencyTotals totals, List<List<AppliedRate>> applied) {
+        if (totals.baseComplete()) {
+            return totals.baseTotal();
         }
-        List<String> ordered = new ArrayList<>(missing.size());
-        missing.forEach(currency -> ordered.add(currency.name()));
-        return List.copyOf(ordered);
+        ConvertedTotal converted = totals.converted();
+        if (converted != null && converted.status() == ConvertedTotal.Status.COMPLETE) {
+            applied.add(converted.appliedRates());
+            return converted.amount();
+        }
+        return null;
+    }
+
+    /**
+     * The currencies that still need a quotation for this dimension, also added
+     * to {@code missing}. Falls back to the plain "not in base" list when no
+     * conversion was attempted.
+     */
+    private static List<String> gaps(CurrencyTotals totals, Set<CurrencyCode> missing) {
+        ConvertedTotal converted = totals.converted();
+        List<String> names;
+        if (converted != null && converted.status() != ConvertedTotal.Status.COMPLETE) {
+            Set<CurrencyCode> from = EnumSet.noneOf(CurrencyCode.class);
+            converted.missing().forEach(gap -> from.add(gap.from()));
+            names = orderedNames(from);
+        } else if (converted == null) {
+            names = totals.unconvertedCurrencies();
+        } else {
+            names = List.of();
+        }
+        names.forEach(name -> missing.add(CurrencyCode.parse(name)));
+        return names;
+    }
+
+    private record HistoryFigures(BigDecimal income, BigDecimal expense, BigDecimal surplus,
+            int months) {
+    }
+
+    /**
+     * The converted history when both flows are COMPLETE, with its single
+     * divisor; null otherwise.
+     */
+    private static HistoryFigures historyFigures(HistoricalAverage income,
+            HistoricalAverage expenses, HistoricalAverage surplus,
+            List<List<AppliedRate>> applied) {
+        ConvertedTotal in = income.converted();
+        ConvertedTotal out = expenses.converted();
+        ConvertedTotal net = surplus.converted();
+        if (in == null || out == null || net == null
+                || in.status() != ConvertedTotal.Status.COMPLETE
+                || out.status() != ConvertedTotal.Status.COMPLETE
+                || net.status() != ConvertedTotal.Status.COMPLETE) {
+            return null;
+        }
+        applied.add(in.appliedRates());
+        applied.add(out.appliedRates());
+        return new HistoryFigures(in.amount(), out.amount(), net.amount(),
+                income.convertedMonthsUsed());
+    }
+
+    private static List<String> historyGaps(HistoricalAverage income, HistoricalAverage expenses,
+            Set<CurrencyCode> missing) {
+        Set<CurrencyCode> from = EnumSet.noneOf(CurrencyCode.class);
+        for (HistoricalAverage average : List.of(income, expenses)) {
+            ConvertedTotal converted = average.converted();
+            if (converted != null) {
+                converted.missing().forEach(gap -> from.add(gap.from()));
+            }
+        }
+        List<String> names = from.isEmpty()
+                ? income.unconvertedCurrencies()
+                : orderedNames(from);
+        names.forEach(name -> missing.add(CurrencyCode.parse(name)));
+        return names;
+    }
+
+    /** Catalogue order, which is how an {@link EnumSet} iterates. */
+    private static List<String> orderedNames(Set<CurrencyCode> currencies) {
+        List<String> names = new ArrayList<>(currencies.size());
+        for (CurrencyCode currency : CurrencyCode.values()) {
+            if (currencies.contains(currency)) {
+                names.add(currency.name());
+            }
+        }
+        return List.copyOf(names);
     }
 
     private static String join(List<String> currencies) {
@@ -214,8 +476,8 @@ public class PurchaseAnalysisService {
      *
      * <p>It exists so the recommendation arithmetic keeps operating on plain
      * scalars exactly as it always has — but it can only be built after every
-     * dimension has been shown to be in one currency, so those scalars can no
-     * longer be a mix of two.
+     * dimension has been shown to have a base-currency reading, so those scalars
+     * can no longer be a mix of two currencies.
      */
     private record BaseAmounts(
             /** The single currency every amount below is denominated in. */
@@ -228,26 +490,15 @@ public class PurchaseAnalysisService {
             BigDecimal cardOutstandingTotal,
             BigDecimal nextMonthCardInstallments,
             int historyMonthsUsed) {
-
-        static BaseAmounts of(FinancialContext context) {
-            return new BaseAmounts(
-                    CurrencyCode.parse(context.baseCurrency()),
-                    context.availableCash().baseTotal(),
-                    context.averageIncome().baseAverage(),
-                    context.averageExpenses().baseAverage(),
-                    context.averageSurplus().baseAverage(),
-                    context.monthlyCommitments().baseTotal(),
-                    // Informational only; null when the card side is mixed,
-                    // which never blocks the analysis.
-                    context.cardOutstanding().baseTotal(),
-                    context.nextMonthCardInstallments().baseTotal(),
-                    context.averageIncome().baseMonthsUsed());
-        }
     }
 
+    // ── One option ───────────────────────────────────────────────────────────
+
     private OptionAnalysis analyzeOption(PurchaseOption option, AppSettings config,
-                                         BaseAmounts context, LocalDate referenceDate) {
-        BigDecimal nominal = MoneyRules.normalize(option.nominalCost());
+                                         BaseAmounts context, ItemToBase toBase,
+                                         LocalDate referenceDate) {
+        CurrencyCode itemCurrency = toBase.item();
+        BigDecimal nominal = MoneyRules.normalize(option.nominalCost(), itemCurrency);
         BigDecimal presentValue = presentValue(option, config.getMonthlyOpportunityRate());
         List<OptionIssue> issues = new ArrayList<>();
 
@@ -257,18 +508,22 @@ public class PurchaseAnalysisService {
         if (option.getKind() == PurchaseOptionKind.CASH) {
             upfront = nominal;
         } else {
-            upfront = MoneyRules.normalize(option.getShipping().add(option.getFees()));
+            upfront = MoneyRules.normalize(option.getShipping().add(option.getFees()),
+                    itemCurrency);
             monthlyBurden = option.getInstallmentAmount();
-            checkInstallmentPressure(option, config, context, issues);
-            card = analyzeCard(option, nominal, referenceDate, context.currency(), issues);
+            checkInstallmentPressure(option, config, context, toBase, issues);
+            card = analyzeCard(option, nominal, referenceDate, issues);
         }
 
-        BigDecimal cashAfter = MoneyRules.normalize(context.availableCash().subtract(upfront));
+        BigDecimal nominalBase = toBase.toBase(nominal);
+        BigDecimal upfrontBase = toBase.toBase(upfront);
+        BigDecimal cashAfter = MoneyRules.normalize(
+                context.availableCash().subtract(upfrontBase), context.currency());
         if (cashAfter.compareTo(config.getMinimumCashBuffer()) < 0) {
             issues.add(new OptionIssue(
                     "BUFFER_VIOLATION",
                     "Pagar %s deixaria o caixa em %s, abaixo da reserva mínima de %s."
-                            .formatted(money(upfront, context.currency()),
+                            .formatted(both(upfront, upfrontBase, toBase, context.currency()),
                                     money(cashAfter, context.currency()),
                                     money(config.getMinimumCashBuffer(), context.currency())),
                     true));
@@ -279,11 +534,14 @@ public class PurchaseAnalysisService {
                 option.getId(),
                 option.getMerchant(),
                 option.getKind(),
+                itemCurrency.name(),
                 nominal,
                 presentValue,
                 upfront,
                 monthlyBurden,
                 option.getInstallmentCount(),
+                nominalBase,
+                upfrontBase,
                 cashAfter,
                 card,
                 safe,
@@ -295,14 +553,18 @@ public class PurchaseAnalysisService {
      * value consumes limit at purchase time, so insufficient available limit
      * blocks the option. Card limit is capacity, never income or cash — it
      * cannot make an option safe, only unavailable.
+     *
+     * <p>The comparison is in the card's own currency, which eligibility already
+     * proved is the item's: the nominal cost and the limit are both amounts of
+     * that currency, and so is every message here.
      */
     private CardAnalysis analyzeCard(PurchaseOption option, BigDecimal nominal,
-                                     LocalDate referenceDate, CurrencyCode currency,
-                                     List<OptionIssue> issues) {
+                                     LocalDate referenceDate, List<OptionIssue> issues) {
         CreditCard card = option.getCreditCard();
         if (card == null) {
             return null;
         }
+        CurrencyCode currency = card.getCurrency();
         if (card.isArchived()) {
             issues.add(new OptionIssue(
                     "CARD_ARCHIVED",
@@ -328,24 +590,31 @@ public class PurchaseAnalysisService {
                 card.getId(),
                 card.getName(),
                 limit.availableLimit(),
-                MoneyRules.normalize(limit.availableLimit().subtract(nominal)),
+                MoneyRules.normalize(limit.availableLimit().subtract(nominal), currency),
                 utilizationAfter,
                 InvoiceCycleCalculator.cycleForPurchase(
                         card.getClosingDay(), card.getDueDay(), referenceDate).referenceMonth(),
                 sufficient);
     }
 
+    /**
+     * The installment is an item-currency amount, but surplus, income and
+     * commitments are base-currency ones: it is converted once and compared with
+     * them in the base currency.
+     */
     private void checkInstallmentPressure(PurchaseOption option, AppSettings config,
-                                          BaseAmounts context, List<OptionIssue> issues) {
+                                          BaseAmounts context, ItemToBase toBase,
+                                          List<OptionIssue> issues) {
         BigDecimal installment = option.getInstallmentAmount();
+        BigDecimal installmentBase = toBase.toBase(installment);
 
         if (context.avgMonthlySurplus() != null) {
-            if (installment.compareTo(context.avgMonthlySurplus()) > 0) {
+            if (installmentBase.compareTo(context.avgMonthlySurplus()) > 0) {
                 issues.add(new OptionIssue(
                         "INSTALLMENT_EXCEEDS_SURPLUS",
                         ("A parcela de %s é maior que a sobra média mensal de %s — os próximos %d meses "
                                 + "tendem a fechar no vermelho.")
-                                .formatted(money(installment, context.currency()),
+                                .formatted(both(installment, installmentBase, toBase, context.currency()),
                                         money(context.avgMonthlySurplus(), context.currency()),
                                         option.getInstallmentCount()),
                         true));
@@ -360,7 +629,7 @@ public class PurchaseAnalysisService {
         if (context.avgMonthlyIncome() != null && context.avgMonthlyIncome().signum() > 0) {
             // Existing card installments already claim part of the income; the
             // new installment competes with them, not just with commitments.
-            BigDecimal committed = installment
+            BigDecimal committed = installmentBase
                     .add(context.monthlyCommitments())
                     .add(context.nextMonthCardInstallments());
             BigDecimal ratio = committed.divide(context.avgMonthlyIncome(),
@@ -386,11 +655,13 @@ public class PurchaseAnalysisService {
     /**
      * Present value of the option at the monthly opportunity rate: upfront
      * extras stay at face value, each installment k (1-based) is divided by
-     * (1 + rate)^k. A zero rate degrades to the nominal comparison.
+     * (1 + rate)^k. A zero rate degrades to the nominal comparison. The result
+     * is in the option's own (the item's) currency, rounded to its digits.
      */
     static BigDecimal presentValue(PurchaseOption option, BigDecimal monthlyRate) {
+        CurrencyCode currency = option.getItem().getCurrency();
         if (option.getKind() == PurchaseOptionKind.CASH || monthlyRate.signum() == 0) {
-            return MoneyRules.normalize(option.nominalCost());
+            return MoneyRules.normalize(option.nominalCost(), currency);
         }
         BigDecimal factor = BigDecimal.ONE;
         BigDecimal onePlusRate = BigDecimal.ONE.add(monthlyRate);
@@ -399,17 +670,29 @@ public class PurchaseAnalysisService {
             factor = factor.divide(onePlusRate, MoneyRules.RATE_SCALE, RoundingMode.HALF_UP);
             discounted = discounted.add(option.getInstallmentAmount().multiply(factor));
         }
-        return MoneyRules.normalize(discounted.add(option.getShipping()).add(option.getFees()));
+        return MoneyRules.normalize(discounted.add(option.getShipping()).add(option.getFees()),
+                currency);
     }
 
+    // ── The verdict ──────────────────────────────────────────────────────────
+
     private Recommendation recommend(List<OptionAnalysis> analyses, AppSettings config,
-                                     BaseAmounts context) {
+                                     BaseAmounts context, ItemToBase toBase,
+                                     List<AppliedRate> applied) {
         if (analyses.isEmpty()) {
             return new Recommendation(RecommendationType.NO_OPTIONS, null, List.of(),
                     "Cadastre opções de compra para gerar a análise.", List.of(), null, null);
         }
 
         List<String> warnings = new ArrayList<>();
+        // A rate between 8 and 30 days old still gives a verdict, but says so.
+        for (AppliedRate rate : applied) {
+            if (rate.stale()) {
+                warnings.add("A cotação %s→%s é de %s, %d dias antes: confira se ainda vale."
+                        .formatted(rate.from().name(), rate.to().name(),
+                                rate.rateDate().format(BR_DATE), rate.ageDays()));
+            }
+        }
         if (context.historyMonthsUsed() == 0) {
             warnings.add("A análise usa apenas o caixa atual: ainda não há meses anteriores com "
                     + "transações para estimar renda e sobra mensal.");
@@ -423,13 +706,15 @@ public class PurchaseAnalysisService {
                             .thenComparing(a -> a.kind() == PurchaseOptionKind.CASH ? 0 : 1)
                             .thenComparing(OptionAnalysis::optionId))
                     .orElseThrow();
-            return buildBuyRecommendation(best, analyses, config, context.currency(), warnings);
+            return buildBuyRecommendation(best, analyses, config, toBase, context.currency(),
+                    applied, warnings);
         }
-        return buildWaitRecommendation(analyses, config, context, warnings);
+        return buildWaitRecommendation(analyses, config, context, applied, warnings);
     }
 
     private Recommendation buildBuyRecommendation(OptionAnalysis best, List<OptionAnalysis> all,
-                                                  AppSettings config, CurrencyCode currency,
+                                                  AppSettings config, ItemToBase toBase,
+                                                  CurrencyCode base, List<AppliedRate> applied,
                                                   List<String> warnings) {
         List<String> reasons = new ArrayList<>();
         reasons.add("LOWEST_PRESENT_VALUE");
@@ -452,33 +737,36 @@ public class PurchaseAnalysisService {
         best.issues().stream().filter(issue -> !issue.blocking())
                 .forEach(issue -> warnings.add(issue.message()));
 
+        CurrencyCode itemCurrency = toBase.item();
         String explanation = isCash
                 ? ("Comprar à vista em %s custa %s, o menor valor presente entre as opções, e mantém o caixa "
                         + "acima da reserva mínima (%s após a compra).")
-                        .formatted(best.merchant(), money(best.presentValue(), currency),
-                                money(best.cashAfterPurchase(), currency))
+                        .formatted(best.merchant(),
+                                both(best.presentValue(), best.nominalCostBase(), toBase, base),
+                                money(best.cashAfterPurchase(), base))
                 : ("Parcelar em %s (%d× de %s) tem o menor valor presente (%s) considerando a taxa de "
                         + "oportunidade configurada, e a parcela cabe nas margens definidas.")
                         .formatted(best.merchant(), best.installmentCount(),
-                                money(best.monthlyBurden(), currency),
-                                money(best.presentValue(), currency));
+                                money(best.monthlyBurden(), itemCurrency),
+                                money(best.presentValue(), itemCurrency));
 
         return new Recommendation(
                 isCash ? RecommendationType.BUY_CASH : RecommendationType.BUY_INSTALLMENT,
-                best.optionId(), reasons, explanation, warnings, null, null);
+                best.optionId(), reasons, explanation + rateNote(applied), warnings, null, null);
     }
 
     private Recommendation buildWaitRecommendation(List<OptionAnalysis> analyses, AppSettings config,
-                                                   BaseAmounts context, List<String> warnings) {
+                                                   BaseAmounts context, List<AppliedRate> applied,
+                                                   List<String> warnings) {
         // The gap to close: smallest shortfall between required cash (upfront +
-        // buffer) and available cash across the options.
+        // buffer) and available cash across the options, all in the base currency.
         BigDecimal requiredAdditionalCash = analyses.stream()
-                .map(option -> option.upfrontCost()
+                .map(option -> option.upfrontCostBase()
                         .add(config.getMinimumCashBuffer())
                         .subtract(context.availableCash()))
                 .filter(gap -> gap.signum() > 0)
                 .min(Comparator.naturalOrder())
-                .map(MoneyRules::normalize)
+                .map(gap -> MoneyRules.normalize(gap, context.currency()))
                 .orElse(null);
 
         Integer months = null;
@@ -500,20 +788,53 @@ public class PurchaseAnalysisService {
                         + "mensais configuradas.";
 
         return new Recommendation(RecommendationType.WAIT, null, List.of("NO_SAFE_OPTION"),
-                explanation, warnings, requiredAdditionalCash, months);
+                explanation + rateNote(applied), warnings, requiredAdditionalCash, months);
     }
 
     /**
-     * Formats an amount in the currency the analysis is actually denominated in.
+     * The sentence that makes a converted verdict checkable: which quotation, of
+     * which day, at which rate. Empty when nothing was converted.
+     */
+    private static String rateNote(List<AppliedRate> applied) {
+        if (applied.isEmpty()) {
+            return "";
+        }
+        List<String> cited = applied.stream()
+                .map(rate -> "%s→%s de %s (%s)".formatted(rate.from().name(), rate.to().name(),
+                        rate.rateDate().format(BR_DATE), displayRate(rate.rate())))
+                .toList();
+        return cited.size() == 1
+                ? " Conversão feita com a cotação " + cited.get(0) + "."
+                : " Conversões feitas com as cotações " + String.join("; ", cited) + ".";
+    }
+
+    /** "5,4321": trailing zeros dropped, never fewer than two decimals, pt-BR comma. */
+    private static String displayRate(BigDecimal rate) {
+        BigDecimal shown = rate.stripTrailingZeros();
+        if (shown.scale() < 2) {
+            shown = shown.setScale(2);
+        }
+        return shown.toPlainString().replace('.', ',');
+    }
+
+    /**
+     * Formats an amount in the currency it is actually denominated in.
      *
-     * <p>Every message below is produced only after eligibility proved the item,
-     * the context and the base currency agree, so that one currency labels all
-     * of them. It is not necessarily BRL: a user whose base currency is USD gets
-     * an available analysis whose figures are dollars, and printing those with a
-     * reais symbol would misstate the amount rather than merely look wrong.
+     * <p>The base currency is configurable, and an item may be in yet another
+     * one, so no figure is ever printed with an assumed symbol: printing dollars
+     * with a reais symbol would misstate the amount rather than merely look
+     * wrong. Yen, with no cents, gets no invented decimals.
      */
     private static String money(BigDecimal value, CurrencyCode currency) {
         return MoneyRules.format(value, currency);
+    }
+
+    /** An item-currency amount with its base-currency reading beside it, when they differ. */
+    private static String both(BigDecimal itemAmount, BigDecimal baseAmount, ItemToBase toBase,
+            CurrencyCode base) {
+        return toBase.sameCurrency()
+                ? money(baseAmount, base)
+                : "%s (%s)".formatted(money(itemAmount, toBase.item()), money(baseAmount, base));
     }
 
     private static String toPercent(BigDecimal ratio) {

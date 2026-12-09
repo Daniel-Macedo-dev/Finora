@@ -1,5 +1,6 @@
 package com.finora.api.financialcontext;
 
+import com.finora.api.common.money.ConvertedTotal;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
 import java.math.BigDecimal;
@@ -62,6 +63,12 @@ public record FinancialContext(
      *     having none, and must never be treated as a safe absence.
      * @param baseAverage the base-currency average, or null when the base data
      *     is incomplete or absent — never a zero standing in for either
+     * @param converted the same average expressed in the base currency through
+     *     the exchange-rate ledger, with a <em>single</em> divisor for every
+     *     currency (the months in which anything moved), or null when no
+     *     conversion was attempted or there is no history. Additive: every other
+     *     component keeps its meaning, and its amount is null unless COMPLETE.
+     * @param convertedMonthsUsed the divisor behind {@code converted}; 0 without it
      */
     public record HistoricalAverage(
             List<CurrencyAverage> byCurrency,
@@ -69,7 +76,27 @@ public record FinancialContext(
             boolean baseComplete,
             BigDecimal baseAverage,
             int baseMonthsUsed,
-            List<String> unconvertedCurrencies) {
+            List<String> unconvertedCurrencies,
+            ConvertedTotal converted,
+            int convertedMonthsUsed) {
+
+        /** The shape before conversion existed: {@code converted} absent. */
+        public HistoricalAverage(
+                List<CurrencyAverage> byCurrency,
+                boolean anyHistory,
+                boolean baseComplete,
+                BigDecimal baseAverage,
+                int baseMonthsUsed,
+                List<String> unconvertedCurrencies) {
+            this(byCurrency, anyHistory, baseComplete, baseAverage, baseMonthsUsed,
+                    unconvertedCurrencies, null, 0);
+        }
+
+        /** A copy carrying the converted average; nothing else changes. */
+        public HistoricalAverage withConverted(ConvertedTotal converted, int monthsUsed) {
+            return new HistoricalAverage(byCurrency, anyHistory, baseComplete, baseAverage,
+                    baseMonthsUsed, unconvertedCurrencies, converted, monthsUsed);
+        }
 
         /** A window with no activity at all: absent averages, not a fake zero. */
         public static HistoricalAverage noHistory() {
