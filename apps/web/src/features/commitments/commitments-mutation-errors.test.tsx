@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -132,6 +132,90 @@ describe.each([409, 422])('pausar recorrente recusado pela API (%i)', (status) =
     expect(within(row).getByText('Academia')).toBeInTheDocument()
     expect(within(row).queryByText('Pausado')).not.toBeInTheDocument()
     expect(within(row).getByRole('button', { name: 'Pausar Academia' })).toBeInTheDocument()
+  })
+})
+
+describe('pausar recorrente com resposta em andamento', () => {
+  it('desabilita o botão enquanto aguarda, não envia um segundo POST e mostra o 409 na linha', async () => {
+    const fetchMock = mockApi(409)
+    const original = fetchMock.getMockImplementation()!
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'POST' && String(input).endsWith('/commitments/5/pause')) {
+        await held
+      }
+      return original(input, init)
+    })
+    renderPage()
+    const pause = await screen.findByRole('button', { name: 'Pausar Academia' })
+    const row = pause.closest('li') as HTMLElement
+    await userEvent.click(pause)
+
+    await waitFor(() => expect(pause).toBeDisabled())
+    await userEvent.click(pause)
+    expect(
+      callsTo(fetchMock, 'POST').filter(([url]) => String(url).endsWith('/commitments/5/pause')),
+    ).toHaveLength(1)
+
+    release()
+    expect(await within(row).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
+  })
+
+  it('com duas linhas, o segundo botão também fica desabilitado e o alerta da primeira linha permanece', async () => {
+    const fetchMock = mockApi(409)
+    const original = fetchMock.getMockImplementation()!
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const other: Commitment = { ...COMMITMENT, id: 6, description: 'Streaming' }
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (!init?.method && url.endsWith('/commitments')) return json([COMMITMENT, other])
+      if (init?.method === 'POST' && url.endsWith('/commitments/5/pause')) await held
+      return original(input, init)
+    })
+    renderPage()
+    const first = await screen.findByRole('button', { name: 'Pausar Academia' })
+    const second = await screen.findByRole('button', { name: 'Pausar Streaming' })
+    const row = first.closest('li') as HTMLElement
+    await userEvent.click(first)
+
+    await waitFor(() => expect(second).toBeDisabled())
+    await userEvent.click(second)
+    expect(callsTo(fetchMock, 'POST')).toHaveLength(1)
+
+    release()
+    expect(await within(row).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
+  })
+})
+
+describe('alerta de pausa recusada some ao abrir outro fluxo', () => {
+  async function refusePause() {
+    mockApi(409)
+    renderPage()
+    const pause = await screen.findByRole('button', { name: 'Pausar Academia' })
+    const row = pause.closest('li') as HTMLElement
+    await userEvent.click(pause)
+    await within(row).findByRole('alert')
+    return row
+  }
+
+  it('ao abrir Editar', async () => {
+    const row = await refusePause()
+    await userEvent.click(within(row).getByRole('button', { name: 'Editar Academia' }))
+
+    expect(within(row).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('ao abrir Excluir', async () => {
+    const row = await refusePause()
+    await userEvent.click(within(row).getByRole('button', { name: 'Excluir Academia' }))
+
+    expect(within(row).queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 

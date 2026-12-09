@@ -51,12 +51,14 @@ export default function CommitmentsPage() {
 
   function openEdit(commitment: Commitment) {
     setEditing(commitment)
+    activeMutation.reset()
     createMutation.reset()
     updateMutation.reset()
     setFormOpen(true)
   }
 
   function openDelete(commitment: Commitment) {
+    activeMutation.reset()
     deleteMutation.reset()
     setDeleting(commitment)
   }
@@ -242,6 +244,7 @@ export default function CommitmentsPage() {
                         onClick={() =>
                           activeMutation.mutate({ id: commitment.id, active: !commitment.active })
                         }
+                        disabled={activeMutation.isPending}
                         aria-label={
                           commitment.active
                             ? `Pausar ${commitment.description}`
