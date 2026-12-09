@@ -12,6 +12,7 @@ import { watchSystemTheme } from './lib/theme'
 import { PwaProvider } from './pwa/PwaProvider'
 import { ConnectionProvider } from './offline/connection'
 import { VaultProvider } from './offline/VaultProvider'
+import { keepSettingsCached } from './offline/queryPersistence'
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -37,6 +38,10 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+// Production never builds ['settings'] with the 5 min default: the outbox reads
+// the observed base currency from it while the vault is unlocked.
+keepSettingsCached(queryClient)
 
 watchSystemTheme()
 

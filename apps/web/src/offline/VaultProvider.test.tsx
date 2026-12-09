@@ -22,7 +22,7 @@ const user = {
  * what a user would actually experience.
  */
 function harness(send: (envelopes: unknown[]) => Promise<WireResult[]>) {
-  const api = { current: null as ReturnType<typeof useVault> | null }
+  const api = { current: null as ReturnType<typeof useVault> | null, client: null as unknown as QueryClient }
   function Probe() {
     api.current = useVault()
     return null
@@ -30,6 +30,7 @@ function harness(send: (envelopes: unknown[]) => Promise<WireResult[]>) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  api.client = client
   render(
     <QueryClientProvider client={client}>
       <VaultProvider send={send as never}>
@@ -340,6 +341,121 @@ describe('vault outbox lifecycle', () => {
     expect(revised.payload).toEqual({ amount: 31 })
     expect(revised.clientMutationId).not.toBe(entry.clientMutationId)
     expect(revised.status).toBe('PENDING')
+  })
+
+  describe('editing and retrying re-stamps the base currency', () => {
+    async function queuedWithBase(baseCurrency: 'USD' | 'JPY' | 'BRL' | undefined) {
+      const api = await enabledVault()
+      await act(async () => {
+        await api.current!.queue({
+          resourceType: 'TRANSACTION',
+          operation: 'UPDATE',
+          clientResourceId: '11',
+          serverId: 11,
+          baseVersion: 0,
+          payload: { amount: 25 },
+          label: 'Mercado',
+          ...(baseCurrency ? { baseCurrency } : {}),
+        })
+      })
+      return api
+    }
+
+    /** The server reports `baseCurrency` for settings; everything else is empty. */
+    function serveBase(baseCurrency: string) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: unknown) => {
+          const body = String(input).includes('/settings') ? { baseCurrency } : []
+          return new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }),
+      )
+    }
+
+    it.each([
+      ['USD', 'JPY'],
+      ['JPY', 'USD'],
+      ['USD', undefined],
+    ] as const)('stamps the current %s base over a stale %s one', async (current, stale) => {
+      const api = await queuedWithBase(stale)
+      serveBase(current)
+      api.client.setQueryData(['settings'], { baseCurrency: current })
+      const [entry] = api.current!.entries
+
+      await act(async () => {
+        await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+      })
+
+      expect(api.current!.entries[0].baseCurrency).toBe(current)
+    })
+
+    it.each(['JPY', undefined] as const)(
+      'drops the base, with no fallback, when no settings are cached (stale %s)',
+      async (stale) => {
+        const api = await queuedWithBase(stale)
+        api.client.removeQueries({ queryKey: ['settings'] })
+        const [entry] = api.current!.entries
+
+        await act(async () => {
+          await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+        })
+
+        expect(Object.keys(api.current!.entries[0])).not.toContain('baseCurrency')
+      },
+    )
+  })
+
+  it('unlocking online keeps the fresher cached settings over the vault snapshot', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const body = String(input).includes('/settings') ? { baseCurrency: 'BRL' } : []
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+    const api = await enabledVault()
+    await act(async () => {
+      await api.current!.queue({
+        resourceType: 'TRANSACTION',
+        operation: 'UPDATE',
+        clientResourceId: '11',
+        serverId: 11,
+        baseVersion: 0,
+        payload: { amount: 25 },
+        label: 'Mercado',
+      })
+    })
+    act(() => api.current!.lock())
+
+    // The server's base changed since the snapshot was taken, and the app has
+    // already seen it online.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const body = String(input).includes('/settings') ? { baseCurrency: 'USD' } : []
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+    api.client.setQueryData(['settings'], { baseCurrency: 'USD' })
+    await act(async () => {
+      await api.current!.unlock(password, true)
+    })
+    expect(api.client.getQueryData(['settings'])).toEqual({ baseCurrency: 'USD' })
+
+    const [entry] = api.current!.entries
+    await act(async () => {
+      await api.current!.reviseAndRetry(entry.clientMutationId, { amount: 31 })
+    })
+    expect(api.current!.entries[0].baseCurrency).toBe('USD')
   })
 
   it('removing the vault deletes the encrypted record and the queue with it', async () => {

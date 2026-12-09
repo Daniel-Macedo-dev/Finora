@@ -25,6 +25,8 @@ import {
   fetchOfflineDataset,
   hydrateAllowedQueries,
   isAllowedOfflineKey,
+  readCurrentSettings,
+  refreshSettingsInBackground,
   serializeAllowedQueries,
 } from './queryPersistence'
 import { setOfflineUnlocked } from './session'
@@ -32,6 +34,7 @@ import {
   archive,
   countByStatus,
   hasUnsyncedWork,
+  observedBaseCurrency,
   pruneMappings,
   queueMutation,
   type QueueRequest,
@@ -269,7 +272,7 @@ export function VaultProvider({
         }
         const { payload: decrypted, session: opened } = await unlockVault(encrypted, password)
         session.current = opened
-        hydrateAllowedQueries(queryClient, decrypted.queries)
+        hydrateAllowedQueries(queryClient, decrypted.queries, { includeSettings: !online })
         setDecrypted(decrypted)
         setUpdatedAt(decrypted.preparedAt)
         setSize(encryptedSize(encrypted))
@@ -350,6 +353,9 @@ export function VaultProvider({
       setOfflineUnlocked(false)
       setState('UNLOCKED_ONLINE')
       queryClient.invalidateQueries({ predicate: (query) => isAllowedOfflineKey(query.queryKey) })
+      // The offline snapshot's settings stay pinned (gcTime Infinity) and an
+      // unobserved entry is not refetched by the invalidation above.
+      refreshSettingsInBackground(queryClient)
       return true
     },
     [lock, queryClient, state],
@@ -380,13 +386,23 @@ export function VaultProvider({
         // the moment a round applies nothing, and never exceeds MAX_ROUNDS — so
         // a queue that cannot progress can never spin.
         const MAX_ROUNDS = 10
-        let outcome = await replayOnce(payloadRef.current ?? current, send)
+        // Only a conflict the server reports in this replay says the cached
+        // base is stale; an old unresolved one in the outbox says nothing new.
+        let baseCurrencyChanged = false
+        const observingSend: SendBatch = async (envelopes) => {
+          const results = await send(envelopes)
+          if (results.some((result) => result.conflict?.conflictType === 'BASE_CURRENCY_CHANGED')) {
+            baseCurrencyChanged = true
+          }
+          return results
+        }
+        let outcome = await replayOnce(payloadRef.current ?? current, observingSend)
         let applied = outcome.applied
         let conflicts = outcome.conflicts
         let rejected = outcome.rejected
         for (let round = 1; round < MAX_ROUNDS; round += 1) {
           if (outcome.transportError || outcome.applied === 0) break
-          const next = await replayOnce(outcome.payload, send)
+          const next = await replayOnce(outcome.payload, observingSend)
           if (!next.sent) break
           outcome = next
           applied += next.applied
@@ -396,6 +412,8 @@ export function VaultProvider({
         const totals = { ...outcome, applied, conflicts, rejected }
         await persist(pruneMappings(totals.payload))
         broadcast({ type: 'REPLAY_FINISHED', applied, conflicts })
+        // A refused base currency proves the cached one is stale.
+        if (baseCurrencyChanged) refreshSettingsInBackground(queryClient)
         if (applied > 0) {
           queryClient.invalidateQueries({
             predicate: (query) => isAllowedOfflineKey(query.queryKey),
@@ -502,20 +520,34 @@ export function VaultProvider({
   )
 
   const reviseAndRetry = useCallback(
-    (clientMutationId: string, revised: Record<string, unknown>) =>
-      mutateEntry(clientMutationId, (entry) => ({
-        ...entry,
-        clientMutationId: newId(),
-        payload: revised,
-        baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,
-        status: 'PENDING',
-        attemptCount: 0,
-        nextAttemptAt: null,
-        lastError: null,
-        conflict: null,
-        updatedAt: new Date().toISOString(),
-      })),
-    [mutateEntry],
+    async (clientMutationId: string, revised: Record<string, unknown>) => {
+      // The revision is made against what the user sees now, so the base is
+      // re-observed (the server's when online, the cache's when offline): a
+      // stale one would conflict again. Nothing available means no base at all
+      // (never a BRL fallback, never the stale value). Read before mutateEntry
+      // because its change callback is synchronous.
+      const baseCurrency = observedBaseCurrency(
+        await readCurrentSettings(queryClient, state === 'UNLOCKED_ONLINE'),
+      )
+      return mutateEntry(clientMutationId, (entry) => {
+        const { baseCurrency: _stale, ...rest } = entry
+        void _stale
+        return {
+          ...rest,
+          ...(baseCurrency ? { baseCurrency } : {}),
+          clientMutationId: newId(),
+          payload: revised,
+          baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,
+          status: 'PENDING',
+          attemptCount: 0,
+          nextAttemptAt: null,
+          lastError: null,
+          conflict: null,
+          updatedAt: new Date().toISOString(),
+        }
+      })
+    },
+    [mutateEntry, queryClient, state],
   )
 
   const setAutoSync = useCallback(
