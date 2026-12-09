@@ -1,5 +1,17 @@
 import { useState } from 'react'
-import { CalendarClock, History, Pause, Pencil, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import {
+  AlertOctagon,
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  History,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
@@ -100,6 +112,14 @@ export default function CommitmentsPage() {
   const busy = createMutation.isPending || updateMutation.isPending
   const submitError = editing ? updateMutation.error : createMutation.error
 
+  // Counts only: which definitions are live and how many occurrences failed come
+  // from the list as the API sent it.
+  const list = commitments.data ?? []
+  const activeCount = list.filter((commitment) => statusOf(commitment) === null).length
+  const inactiveCount = list.length - activeCount
+  const failedTotal = list.reduce((sum, commitment) => sum + commitment.failedOccurrences, 0)
+  const failedCommitments = list.filter((commitment) => commitment.failedOccurrences > 0).length
+
   return (
     <>
       <PageHeader
@@ -138,7 +158,7 @@ export default function CommitmentsPage() {
         </div>
       )}
       {commitments.isPending ? (
-        <LoadingCards count={3} height={72} />
+        <LoadingCards variant="rows" count={4} />
       ) : commitments.isError ? (
         <ErrorState error={commitments.error} onRetry={() => commitments.refetch()} />
       ) : commitments.data && commitments.data.length === 0 ? (
@@ -153,6 +173,37 @@ export default function CommitmentsPage() {
           }
         />
       ) : commitments.data ? (
+        <>
+          <section className="commitment-hero enter" aria-label="Resumo dos recorrentes">
+            <p className="commitment-hero-label">Seus recorrentes</p>
+            <p className="t-headline commitment-hero-lead">
+              {activeCount === 0
+                ? 'Nenhum recorrente ativo'
+                : `${activeCount} ${activeCount === 1 ? 'recorrente ativo' : 'recorrentes ativos'}`}
+            </p>
+            {inactiveCount > 0 && (
+              <p className="commitment-hero-sentence">
+                {inactiveCount} {inactiveCount === 1 ? 'pausado ou encerrado fica' : 'pausados ou encerrados ficam'}{' '}
+                fora das projeções e do processamento.
+              </p>
+            )}
+            {failedTotal > 0 ? (
+              <p className="commitment-hero-flag commitment-hero-flag-failed">
+                <AlertOctagon size={18} aria-hidden="true" />
+                <span>
+                  {failedTotal} {failedTotal === 1 ? 'ocorrência falhou' : 'ocorrências falharam'} em{' '}
+                  {failedCommitments} {failedCommitments === 1 ? 'recorrente' : 'recorrentes'}. Abra
+                  as ocorrências do recorrente marcado abaixo, corrija a causa e repita a execução.
+                </span>
+              </p>
+            ) : (
+              <p className="commitment-hero-flag commitment-hero-flag-ok">
+                <CheckCircle2 size={18} aria-hidden="true" />
+                <span>Nenhuma ocorrência com falha.</span>
+              </p>
+            )}
+          </section>
+
         <div className="commitments-layout">
           <section aria-label="Recorrentes cadastrados" className="commitments-main">
             <ul className="commitment-list">
@@ -161,10 +212,10 @@ export default function CommitmentsPage() {
                 return (
                   <li
                     key={commitment.id}
-                    className={`card commitment-row ${commitment.active ? '' : 'commitment-inactive'}`}
+                    className={`commitment-row${commitment.active ? '' : ' commitment-row-inactive'}`}
                   >
                     <div className="commitment-info">
-                      <span className="commitment-description">{commitment.description}</span>
+                      <h3 className="commitment-description">{commitment.description}</h3>
                       <span className="commitment-meta">
                         <span className="badge badge-neutral">{commitment.category.name}</span>
                         <span>
@@ -190,22 +241,41 @@ export default function CommitmentsPage() {
                         {status && (
                           <span className={`badge ${status.className}`}>{status.label}</span>
                         )}
-                        {commitment.legacyProjectionOnly && (
+                      </span>
+                      {commitment.legacyProjectionOnly && (
+                        <div className="commitment-notice">
+                          <AlertTriangle size={16} aria-hidden="true" />
+                          <p>Só planejamento: criado antes dos cartões, nada é lançado no crédito.</p>
                           <button
                             type="button"
-                            className="badge badge-warning commitment-legacy-action"
+                            className="btn btn-secondary btn-small commitment-legacy-action"
                             title="Criado antes da automação com pagamento no crédito: continua apenas como planejamento até você escolher um cartão de destino."
                             onClick={() => setMapping(commitment)}
                           >
                             Crédito legado — migrar para cartão
                           </button>
-                        )}
-                        {commitment.failedOccurrences > 0 && (
-                          <span className="badge badge-negative">
-                            {commitment.failedOccurrences} falha(s)
-                          </span>
-                        )}
-                      </span>
+                        </div>
+                      )}
+                      {commitment.failedOccurrences > 0 && (
+                        <div className="commitment-notice commitment-notice-failed">
+                          <AlertOctagon size={16} aria-hidden="true" />
+                          <p>
+                            {commitment.failedOccurrences}{' '}
+                            {commitment.failedOccurrences === 1
+                              ? 'ocorrência falhou'
+                              : 'ocorrências falharam'}
+                            . Abra as ocorrências, corrija a causa e repita a execução.
+                          </p>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-small"
+                            aria-label={`Ver falhas de ${commitment.description}`}
+                            onClick={() => setInspecting(commitment)}
+                          >
+                            Ver falhas
+                          </button>
+                        </div>
+                      )}
                       {activeMutation.isError &&
                         activeMutation.variables?.id === commitment.id && (
                           <div role="alert" className="field-error">
@@ -221,7 +291,7 @@ export default function CommitmentsPage() {
                             : -commitment.amount
                         }
                         currency={commitment.currency}
-                        signed
+                        signed={commitment.category.type === 'INCOME'}
                       />
                       <span className="commitment-next">
                         {commitment.nextDueDate
@@ -280,7 +350,7 @@ export default function CommitmentsPage() {
             </ul>
           </section>
 
-          <aside className="card commitments-upcoming" aria-label="Próximos vencimentos">
+          <aside className="commitments-upcoming" aria-label="Próximos vencimentos">
             <h2 className="panel-title">
               <CalendarClock size={16} aria-hidden="true" /> Próximos 2 meses
             </h2>
@@ -306,6 +376,7 @@ export default function CommitmentsPage() {
             )}
           </aside>
         </div>
+        </>
       ) : null}
 
       <Dialog
@@ -337,6 +408,7 @@ export default function CommitmentsPage() {
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
       <Dialog open={deleting !== null} title="Excluir recorrente" onClose={closeDelete}>
+        <div className="commitment-sheet">
         <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
           {`Excluir "${deleting?.description}"? Recorrentes com histórico executado devem ser pausados ou encerrados.`}
         </p>
@@ -362,6 +434,7 @@ export default function CommitmentsPage() {
           >
             {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
           </button>
+        </div>
         </div>
       </Dialog>
     </>

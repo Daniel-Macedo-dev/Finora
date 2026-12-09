@@ -6,6 +6,7 @@ import { errorMessage } from '../../components/states'
 import { useCreditCards } from '../credit-cards/api'
 import CardSelect from '../credit-cards/CardSelect'
 import { useMapLegacyCredit } from './api'
+import CommitmentSteps from './CommitmentSteps'
 import type { Commitment } from './types'
 
 interface LegacyCardMappingDialogProps {
@@ -47,7 +48,8 @@ export default function LegacyCardMappingDialog({
 
   return (
     <Dialog open title={`Migrar "${commitment.description}" para cartão`} onClose={onClose}>
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} className="commitment-sheet">
+        <CommitmentSteps current={3} />
         <p className="commitment-form-note" style={{ marginBottom: 'var(--space-3)' }}>
           Este recorrente foi criado antes da área de Cartões e hoje é apenas planejamento.
           Escolha o cartão real que passará a receber as compras.

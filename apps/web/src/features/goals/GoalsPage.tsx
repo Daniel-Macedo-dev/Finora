@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, Pencil, Trash2, PiggyBank, CheckCircle2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, PiggyBank, CheckCircle2, Archive } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
@@ -11,7 +11,6 @@ import { formatDate, formatPercent } from '../../lib/format'
 import {
   currencyFractionDigits,
   currencyOptions,
-  formatMoney,
   isCurrencyCode,
   parseMoneyInput,
   type CurrencyCode,
@@ -54,9 +53,20 @@ const plainAmount = new Intl.NumberFormat('pt-BR', {
 })
 
 /** An amount in its own currency, or a bare number while the currency is unknown. */
-function formatGoalAmount(value: number, currency: CurrencyCode | null): string {
-  return currency ? formatMoney(value, currency) : plainAmount.format(value)
+function GoalAmount({ value, currency }: { value: number; currency: CurrencyCode | null }) {
+  return currency ? (
+    <Money value={value} currency={currency} />
+  ) : (
+    <span className="money">{plainAmount.format(value)}</span>
+  )
 }
+
+/** The groups the page is written in, in reading order. */
+const GOAL_GROUPS: Array<{ status: Goal['status']; title: string }> = [
+  { status: 'IN_PROGRESS', title: 'Em andamento' },
+  { status: 'COMPLETED', title: 'Concluídas' },
+  { status: 'ARCHIVED', title: 'Arquivadas' },
+]
 
 /** The amount as it is typed: the currency's own fraction digits, with a comma. */
 function amountInputValue(value: number, currency: CurrencyCode): string {
@@ -277,6 +287,14 @@ export default function GoalsPage() {
     },
   )
 
+  const inProgress = rows.filter(({ item }) => item.status === 'IN_PROGRESS')
+  const activeCount = inProgress.length
+  // The goal with the highest returned percentage; a plain pick, no arithmetic.
+  const closest = inProgress.reduce<GoalRow | null>(
+    (best, { item }) => (best === null || item.percentAchieved > best.percentAchieved ? item : best),
+    null,
+  )
+
   return (
     <>
       <PageHeader
@@ -291,7 +309,7 @@ export default function GoalsPage() {
       />
 
       {goals.isPending ? (
-        <LoadingCards count={3} height={120} />
+        <LoadingCards variant="rows" count={4} />
       ) : goals.isError ? (
         <ErrorState error={goals.error} onRetry={() => goals.refetch()} />
       ) : goals.data && rows.length === 0 ? (
@@ -311,96 +329,150 @@ export default function GoalsPage() {
               that may itself be waiting in the queue, so the percentage belongs
               to neither state until the queue drains. */}
           <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
-        <ul className="goal-grid">
-          {rows.map(({ item: goal, pending }) => (
-            <li key={goal.id} className={`card goal-card ${goal.status === 'ARCHIVED' ? 'goal-archived' : ''}`}>
-              <div className="goal-header">
-                <h2 className="goal-name">{goal.name}</h2>
-                {pending && <PendingBadge state={pending} />}
-                {!pending && goal.status === 'COMPLETED' && (
-                  <span className="badge badge-positive">
-                    <CheckCircle2 size={13} aria-hidden="true" /> Concluída
-                  </span>
-                )}
-                {!pending && goal.status === 'ARCHIVED' && (
-                  <span className="badge badge-neutral">Arquivada</span>
-                )}
-              </div>
-              <p className="goal-amounts">
-                {goal.currency ? (
-                  <Money value={goal.currentAmount} currency={goal.currency} />
-                ) : (
-                  <span className="money">{formatGoalAmount(goal.currentAmount, null)}</span>
-                )}{' '}
-                <span className="stat-footnote">
-                  de {formatGoalAmount(goal.targetAmount, goal.currency)}
-                </span>
+          <section className="goal-hero enter" aria-label="Resumo das metas">
+            <p className="goal-hero-label">Suas metas</p>
+            <p className="t-headline goal-hero-lead">
+              {activeCount === 0
+                ? 'Nenhuma meta em andamento'
+                : `${activeCount} ${activeCount === 1 ? 'meta em andamento' : 'metas em andamento'}`}
+            </p>
+            {closest && closest.percentAchieved > 0 && (
+              <p className="goal-hero-sentence">
+                Mais perto de concluir: <strong>{closest.name}</strong>, com{' '}
+                {formatPercent(closest.percentAchieved)} alcançado.
               </p>
-              <div
-                className="goal-track"
-                role="img"
-                aria-label={`${goal.name}: ${formatPercent(goal.percentAchieved)} alcançado`}
+            )}
+          </section>
+
+          {GOAL_GROUPS.map((group) => {
+            const groupRows = rows.filter(({ item }) => item.status === group.status)
+            if (groupRows.length === 0) {
+              return null
+            }
+            return (
+              <section
+                key={group.status}
+                className="goal-section"
+                aria-labelledby={`goal-group-${group.status}`}
               >
-                <div
-                  className="goal-fill"
-                  style={{ width: `${Math.min(goal.percentAchieved, 100)}%` }}
-                />
-              </div>
-              <p className="goal-details">
-                {goal.status !== 'COMPLETED' && (
-                  <>Faltam {formatGoalAmount(goal.remainingAmount, goal.currency)}</>
-                )}
-                {goal.targetDate && <> · Data alvo: {formatDate(goal.targetDate)}</>}
-                {goal.suggestedMonthlyContribution !== null && (
-                  <>
-                    {' '}
-                    · Sugestão: {formatGoalAmount(goal.suggestedMonthlyContribution, goal.currency)}
-                    /mês
-                  </>
-                )}
-              </p>
-              {goal.currency === null && (
-                <p className="stat-footnote">Moeda definida ao sincronizar.</p>
-              )}
-              <div className="goal-actions">
-                {/* A contribution is a delta against the balance at the
-                    moment it runs, so it cannot be replayed from a queue. */}
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  data-offline-blocked="true"
-                  // A goal that only exists in the queue has no server id to
-                  // contribute against, so the control stays out of reach until
-                  // the creation has actually been applied.
-                  disabled={goal.id < 0}
-                  title={goal.id < 0 ? UNSUPPORTED_OFFLINE_MESSAGE : undefined}
-                  onClick={() => openContribute(goal)}
-                >
-                  <PiggyBank size={15} aria-hidden="true" />
-                  Registrar aporte
-                </button>
-                <span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    onClick={() => openEdit(goal)}
-                    aria-label={`Editar ${goal.name}`}
-                  >
-                    <Pencil size={16} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    onClick={() => openDelete(goal)}
-                    aria-label={`Excluir ${goal.name}`}
-                  >
-                    <Trash2 size={16} aria-hidden="true" />
-                  </button>
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
+                <h2 id={`goal-group-${group.status}`} className="goal-section-title">
+                  {group.title}
+                </h2>
+                <ul className="goal-list">
+                  {groupRows.map(({ item: goal, pending }) => {
+                    // Presentation only: the bar is the returned percent, held inside the track.
+                    const barWidth = Math.min(Math.max(goal.percentAchieved, 0), 100)
+                    return (
+                      <li
+                        key={goal.id}
+                        className={`goal-row${goal.status === 'ARCHIVED' ? ' goal-row-archived' : ''}`}
+                      >
+                        <div className="goal-main">
+                          <div className="goal-head">
+                            <h3 className="goal-name">{goal.name}</h3>
+                            {pending && <PendingBadge state={pending} />}
+                            {!pending && goal.status === 'COMPLETED' && (
+                              <span className="badge badge-positive">
+                                <CheckCircle2 size={13} aria-hidden="true" /> Concluída
+                              </span>
+                            )}
+                            {!pending && goal.status === 'ARCHIVED' && (
+                              <span className="badge badge-neutral">
+                                <Archive size={13} aria-hidden="true" /> Arquivada
+                              </span>
+                            )}
+                          </div>
+                          <p className="goal-amounts">
+                            <span className="goal-current">
+                              <GoalAmount value={goal.currentAmount} currency={goal.currency} />
+                            </span>{' '}
+                            <span className="goal-target">
+                              de <GoalAmount value={goal.targetAmount} currency={goal.currency} />
+                            </span>
+                          </p>
+                          <div
+                            className="goal-track"
+                            role="progressbar"
+                            aria-label={`Progresso da meta ${goal.name}`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={barWidth}
+                            aria-valuetext={`${formatPercent(goal.percentAchieved)} alcançado`}
+                          >
+                            <div className="goal-fill" style={{ width: `${barWidth}%` }} />
+                          </div>
+                          <p className="goal-progress">
+                            <span>{formatPercent(goal.percentAchieved)} alcançado</span>
+                            {goal.status !== 'COMPLETED' && (
+                              <span>
+                                Faltam{' '}
+                                <GoalAmount value={goal.remainingAmount} currency={goal.currency} />
+                              </span>
+                            )}
+                          </p>
+                          {(goal.targetDate || goal.suggestedMonthlyContribution !== null) && (
+                            <p className="goal-details">
+                              {goal.targetDate && <>Data alvo: {formatDate(goal.targetDate)}</>}
+                              {goal.targetDate && goal.suggestedMonthlyContribution !== null && ' · '}
+                              {goal.suggestedMonthlyContribution !== null && (
+                                <>
+                                  Sugestão:{' '}
+                                  <GoalAmount
+                                    value={goal.suggestedMonthlyContribution}
+                                    currency={goal.currency}
+                                  />
+                                  /mês
+                                </>
+                              )}
+                            </p>
+                          )}
+                          {goal.currency === null && (
+                            <p className="goal-details">Moeda definida ao sincronizar.</p>
+                          )}
+                        </div>
+                        <div className="goal-actions">
+                          {/* A contribution is a delta against the balance at the
+                              moment it runs, so it cannot be replayed from a queue. */}
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            data-offline-blocked="true"
+                            // A goal that only exists in the queue has no server id to
+                            // contribute against, so the control stays out of reach until
+                            // the creation has actually been applied.
+                            disabled={goal.id < 0}
+                            title={goal.id < 0 ? UNSUPPORTED_OFFLINE_MESSAGE : undefined}
+                            onClick={() => openContribute(goal)}
+                          >
+                            <PiggyBank size={15} aria-hidden="true" />
+                            Registrar aporte
+                          </button>
+                          <span className="goal-icon-actions">
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              onClick={() => openEdit(goal)}
+                              aria-label={`Editar ${goal.name}`}
+                            >
+                              <Pencil size={16} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              onClick={() => openDelete(goal)}
+                              aria-label={`Excluir ${goal.name}`}
+                            >
+                              <Trash2 size={16} aria-hidden="true" />
+                            </button>
+                          </span>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            )
+          })}
         </>
       ) : null}
 

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AlertOctagon } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import FormActions from '../../components/FormActions'
@@ -13,6 +14,7 @@ import {
   useOccurrencePreview,
   useRescheduleOccurrence,
 } from './api'
+import CommitmentSteps from './CommitmentSteps'
 import {
   OCCURRENCE_STATUS_LABELS,
   type Commitment,
@@ -109,6 +111,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
         onClose={onClose}
         wide
       >
+        <CommitmentSteps current={2} />
         {preview.isPending ? (
           <p className="panel-empty">Carregando ocorrências…</p>
         ) : preview.isError ? (
@@ -122,7 +125,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
               executados criam registros reais; estornos os desfazem exatamente uma vez.
             </p>
             <div className="table-wrap">
-              <table className="data">
+              <table className="data reflow">
                 <thead>
                   <tr>
                     <th scope="col">Data</th>
@@ -147,13 +150,21 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                       </td>
                       <td>
                         <span className={`badge ${STATUS_BADGE[occurrence.status]}`}>
+                          {occurrence.status === 'FAILED' && (
+                            <AlertOctagon size={13} aria-hidden="true" />
+                          )}
                           {OCCURRENCE_STATUS_LABELS[occurrence.status]}
                         </span>
                         {occurrence.status === 'FAILED' && occurrence.failureMessage && (
                           <span className="occurrence-failure"> {occurrence.failureMessage}</span>
                         )}
+                        {occurrence.status === 'FAILED' && (
+                          <span className="occurrence-failure-hint">
+                            Corrija a causa e repita a execução.
+                          </span>
+                        )}
                       </td>
-                      <td>
+                      <td data-secondary>
                         {occurrence.transactionId !== null ? (
                           <Link to="/transactions" className="cc-invoice-link">
                             Transação gerada
@@ -173,7 +184,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                           '—'
                         )}
                       </td>
-                      <td className="occurrence-actions">
+                      <td className="occurrence-actions" data-actions>
                         {(occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED') && (
                           <>
                             <button
@@ -263,6 +274,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
         onClose={() => setRescheduling(null)}
       >
         <form
+          className="commitment-sheet"
           onSubmit={(event) => {
             event.preventDefault()
             if (rescheduling && newDate) {
