@@ -316,8 +316,10 @@ table.data.sync-comparison-table td {
 
 /* A changed row reads as changed without colour: the field name and the
    offline value are bold, and the server cell carries a hidden "(diferente)".
-   The tint only reinforces it. The selector outranks the table's hover rule. */
-table.data.sync-comparison-table tr.sync-row-changed > * {
+   The tint only reinforces it, and covers the whole row, field name included.
+   It matches the specificity of the row-header reset above and comes after it,
+   and it outranks the table's hover rule. */
+table.data.sync-comparison-table tbody tr.sync-row-changed > * {
   background: var(--brand-soft);
 }
 
