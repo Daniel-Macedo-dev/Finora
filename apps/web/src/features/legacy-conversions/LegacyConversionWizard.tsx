@@ -4,7 +4,6 @@ import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
 import { INVOICE_STATUS_LABELS } from '../credit-cards/types'
 import { useCreditCards } from '../credit-cards/api'
 import CardSelect from '../credit-cards/CardSelect'
@@ -275,7 +274,10 @@ export default function LegacyConversionWizard({
                 <div className="card stat-card">
                   <span className="stat-label">Limite disponível antes</span>
                   <span className="stat-value">
-                    {formatMoney(result.limit.availableBefore, result.limit.currency)}
+                    <Money
+                      value={result.limit.availableBefore}
+                      currency={result.limit.currency}
+                    />
                   </span>
                 </div>
                 <div className="card stat-card">
@@ -287,7 +289,10 @@ export default function LegacyConversionWizard({
                     </span>
                   ) : (
                     <span className="stat-value">
-                      {formatMoney(result.limit.availableAfter, result.limit.currency)}
+                      <Money
+                        value={result.limit.availableAfter}
+                        currency={result.limit.currency}
+                      />
                     </span>
                   )}
                 </div>
@@ -340,7 +345,9 @@ export default function LegacyConversionWizard({
             </div>
             <div>
               <dt>Valor total</dt>
-              <dd>{formatMoney(result.totalAmount, result.currency)}</dd>
+              <dd>
+                <Money value={result.totalAmount} currency={result.currency} />
+              </dd>
             </div>
             <div>
               <dt>Cartão</dt>

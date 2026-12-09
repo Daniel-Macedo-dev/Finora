@@ -113,7 +113,9 @@ export default function LegacyConversionsPage() {
 
       {inventory.isPending ? (
         <div className="lc-loading">
-          <LoadingCards variant="stat" count={4} />
+          <div aria-hidden="true">
+            <LoadingCards variant="stat" count={4} />
+          </div>
           <LoadingCards variant="table" count={4} />
         </div>
       ) : inventory.isError ? (
@@ -294,13 +296,18 @@ export default function LegacyConversionsPage() {
                   <thead>
                     <tr>
                       <th scope="col">
-                        <input
-                          type="checkbox"
-                          aria-label="Selecionar todas as elegíveis da página"
-                          checked={allOnPageSelected}
-                          disabled={convertibleOnPage.length === 0}
-                          onChange={toggleAllOnPage}
-                        />
+                        <label className="lc-select-all">
+                          <input
+                            type="checkbox"
+                            aria-label="Selecionar todas as elegíveis da página"
+                            checked={allOnPageSelected}
+                            disabled={convertibleOnPage.length === 0}
+                            onChange={toggleAllOnPage}
+                          />
+                          <span className="lc-select-all-text" aria-hidden="true">
+                            Selecionar todas
+                          </span>
+                        </label>
                       </th>
                       <th scope="col">Data</th>
                       <th scope="col">Descrição</th>

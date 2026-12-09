@@ -107,6 +107,26 @@
   min-width: 0;
 }
 
+/* Room for the chevron, so a long option does not run under it. */
+.lc-filters .select {
+  padding-right: var(--space-6);
+}
+
+/* An amount is never broken, whatever `overflow-wrap` its parent has. */
+.lc-stats .money,
+.lc-impact-grid .money,
+.lc-source-facts .money,
+.lc-detail-grid .money,
+.lc-batch-item .money,
+table.data.lc-table .money {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+table.data.lc-table td[data-actions] .btn + .btn {
+  margin-left: var(--space-2);
+}
+
 .lc-selection-bar {
   display: flex;
   align-items: center;
@@ -171,14 +191,21 @@ td.lc-description {
   white-space: nowrap;
 }
 
-@container lc-host (max-width: 52rem) {
+.lc-select-all-text {
+  display: none;
+}
+
+/* The sidebar takes ~260px between 901 and 1200px of viewport, and a reversed
+   row carries two buttons, so the table needs ~60rem to stay a table. */
+@container lc-host (max-width: 60rem) {
   table.data.lc-table,
   table.data.lc-table tbody {
     display: block;
   }
 
   /* Kept for assistive technology, takes no room. */
-  table.data.lc-table thead {
+  table.data.lc-table thead,
+  table.data.lc-table thead th:not(:first-child) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -188,6 +215,48 @@ td.lc-description {
     clip: rect(0 0 0 0);
     white-space: nowrap;
     border: 0;
+  }
+
+  /* With a select-all in the header it stays: a toolbar row above the list,
+     so no focusable control is ever hidden. */
+  table.data.lc-selectable thead {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+  }
+
+  table.data.lc-selectable thead tr {
+    display: flex;
+    align-items: center;
+    min-height: var(--target-min);
+  }
+
+  table.data.lc-selectable thead th:first-child {
+    display: block;
+    width: auto;
+    height: auto;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .lc-select-all {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--target-min);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    color: var(--ink-secondary);
+    cursor: pointer;
+  }
+
+  .lc-select-all-text {
+    display: inline;
   }
 
   table.data.lc-table tbody tr {
