@@ -44,7 +44,7 @@ function renderForm(options: {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <WishlistItemForm
@@ -57,6 +57,7 @@ function renderForm(options: {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return { ...view, client }
 }
 
 function itemOf(currency: CurrencyCode, overrides: Partial<WishlistItemDetail> = {}): WishlistItemDetail {
@@ -165,7 +166,9 @@ describe('wishlist item form — choosing JPY on create', () => {
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ targetPrice: 1234567 }))
 
     onSubmit.mockClear()
-    for (const fractional of ['100.5', '1.50', '1,5']) {
+    // "0.500" and "0.001" are fractions of a yen, not 500 and 1: a thousands
+    // group never starts with a zero.
+    for (const fractional of ['100.5', '1.50', '1,5', '0.500', '0.001']) {
       type('Preço alvo (JPY)', fractional)
       submit()
       expect(onSubmit).not.toHaveBeenCalled()
@@ -232,9 +235,10 @@ describe('wishlist item form — create while the base currency is unknown', () 
 
   it('does not trust a base currency that is not in the catalogue', async () => {
     stubBackend({ baseCurrency: 'XXX' })
-    renderForm({})
-    // Give the query time to settle; the choice must stay empty.
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    const { client } = renderForm({})
+    // Wait for the settings to actually land; the choice must still be empty.
+    await waitFor(() => expect(client.getQueryState(['settings'])?.status).toBe('success'))
+    expect(client.getQueryData(['settings'])).toEqual({ baseCurrency: 'XXX' })
     expect(screen.getByLabelText('Moeda')).toHaveValue('')
   })
 })

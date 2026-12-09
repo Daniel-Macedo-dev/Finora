@@ -673,7 +673,7 @@ for (const theme of THEMES) {
     await page.getByRole('link', { name: 'Notebook criado offline' }).first().click()
     await page.getByRole('button', { name: 'Nova opção' }).click()
     await page.getByLabel('Loja / vendedor').fill('Loja com nome bastante longo para o layout')
-    await page.getByLabel('Preço à vista (R$)').fill('3500,00')
+    await page.getByLabel('Preço à vista (BRL)').fill('3500,00')
     await page.getByRole('button', { name: 'Adicionar opção' }).click()
     await captureState(page, 'local-item-option', theme, page.getByText('Criado offline').first())
 

@@ -57,7 +57,8 @@ function amountInput(value: number, currency: CurrencyCode | undefined): string 
  */
 function parseAmount(raw: string, currency: CurrencyCode): number | null {
   const text = raw.trim()
-  const grouped = currencyFractionDigits(currency) === 0 && /^\d{1,3}(\.\d{3})+$/.test(text)
+  // A thousands group never starts with a zero: "0.500" is half a yen, not 500.
+  const grouped = currencyFractionDigits(currency) === 0 && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(text)
   return parseMoneyInput(grouped ? text.replace(/\./g, '') : text, currency)
 }
 
@@ -78,10 +79,12 @@ export default function PurchaseOptionForm({
   onSubmit,
   onCancel,
 }: PurchaseOptionFormProps) {
-  // The item currency, in order: the prop; the item on the route (the page has
-  // already cached it); and, for an item that only exists in the offline queue
-  // (its id is not a positive server id) or is still unknown, the user's base
-  // currency, which is what the server will give a queued item.
+  // The item currency, in order: the prop; then the item on the route. An item
+  // that is on the server owns its currency, so until it answers there is none:
+  // borrowing the user's base currency would label, pre-fill and validate in a
+  // currency the item may not have. Only an item that exists solely in the
+  // offline queue (its route id is not a positive server id) has no record to
+  // read, and takes the base currency, which is what the server will give it.
   const { id } = useParams()
   const routeItemId = Number(id)
   const hasServerItem = Number.isInteger(routeItemId) && routeItemId > 0
@@ -89,14 +92,14 @@ export default function PurchaseOptionForm({
   const settings = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
-    enabled: !currencyProp,
+    enabled: !currencyProp && !hasServerItem,
   })
   const itemCurrency = item.data?.currency
   const settingsCurrency = settings.data?.baseCurrency
+  const fallbackCurrency = isCurrencyCode(settingsCurrency) ? settingsCurrency : undefined
   const currency: CurrencyCode | undefined =
     currencyProp ??
-    (isCurrencyCode(itemCurrency) ? itemCurrency : undefined) ??
-    (isCurrencyCode(settingsCurrency) ? settingsCurrency : undefined)
+    (hasServerItem ? (isCurrencyCode(itemCurrency) ? itemCurrency : undefined) : fallbackCurrency)
   const currencySuffix = currency ? ` (${currency})` : ''
   const wholeUnits = currency !== undefined && currencyFractionDigits(currency) === 0
   const amountPlaceholder = wholeUnits ? '0' : '0,00'

@@ -49,37 +49,55 @@ interface Backend {
   item?: WishlistItemDetail | typeof PENDING
   /** The body served at /settings; PENDING never answers. */
   settings?: unknown | typeof PENDING
+  /** Holds the item's answer back until the test calls it. */
+  itemGate?: Promise<void>
 }
 
-function stubBackend({ item, settings }: Backend) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.endsWith('/settings')) {
-        if (settings === PENDING || settings === undefined) return new Promise<Response>(() => {})
-        return json(settings)
-      }
-      if (url.endsWith('/wishlist/7')) {
-        if (item === PENDING) return new Promise<Response>(() => {})
-        if (item) return json(item)
-        return new Response(JSON.stringify({ title: 'Não encontrado' }), { status: 404 })
-      }
-      return json([])
-    }),
-  )
+function stubBackend({ item, settings, itemGate }: Backend) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.endsWith('/settings')) {
+      if (settings === PENDING || settings === undefined) return new Promise<Response>(() => {})
+      return json(settings)
+    }
+    if (url.endsWith('/wishlist/7')) {
+      if (item === PENDING) return new Promise<Response>(() => {})
+      if (itemGate) await itemGate
+      if (item) return json(item)
+      return new Response(JSON.stringify({ title: 'Não encontrado' }), { status: 404 })
+    }
+    return json([])
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+/** A promise the test settles by hand, to decide when the item "arrives". */
+function gate() {
+  let open: () => void = () => {}
+  const promise = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { promise, open }
+}
+
+function requestedUrls(fetchMock: ReturnType<typeof stubBackend>): string[] {
+  return fetchMock.mock.calls.map(([input]) => String(input))
 }
 
 function renderForm(options: {
   path?: string
   currency?: CurrencyCode
   initial?: PurchaseOption
+  /** Settings already in the cache before the form mounts. */
+  cachedSettings?: unknown
   onSubmit?: (request: PurchaseOptionRequest) => void
 }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  if (options.cachedSettings !== undefined) client.setQueryData(['settings'], options.cachedSettings)
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[options.path ?? '/wishlist/7']}>
         <Routes>
@@ -100,6 +118,7 @@ function renderForm(options: {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return { ...view, client }
 }
 
 function optionOf(overrides: Partial<PurchaseOption> = {}): PurchaseOption {
@@ -232,7 +251,9 @@ describe('purchase option form — JPY item from the route', () => {
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ basePrice: 1234567 }))
 
     onSubmit.mockClear()
-    for (const fractional of ['100.5', '1.50', '1,5']) {
+    // "0.500" and "0.001" are fractions of a yen, not 500 and 1: a thousands
+    // group never starts with a zero.
+    for (const fractional of ['100.5', '1.50', '1,5', '0.500', '0.001']) {
       type('Preço à vista (JPY)', fractional)
       submit()
       expect(onSubmit).not.toHaveBeenCalled()
@@ -356,8 +377,82 @@ describe('purchase option form — where the currency comes from', () => {
 
   it('does not trust a base currency that is not in the catalogue', async () => {
     stubBackend({ settings: { baseCurrency: 'XXX' } })
-    renderForm({ path: '/wishlist/-5' })
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    await waitFor(() => expect(screen.getByLabelText('Preço à vista')).toBeInTheDocument())
+    const { client } = renderForm({ path: '/wishlist/-5' })
+    // Wait for the settings to actually land; the labels must still carry no code.
+    await waitFor(() => expect(client.getQueryState(['settings'])?.status).toBe('success'))
+    expect(client.getQueryData(['settings'])).toEqual({ baseCurrency: 'XXX' })
+    expect(screen.getByLabelText('Preço à vista')).toBeInTheDocument()
+  })
+})
+
+describe('purchase option form — a server item never borrows the base currency', () => {
+  it('waits for the item currency, then labels and validates in it (settings say BRL)', async () => {
+    const itemArrives = gate()
+    const fetchMock = stubBackend({
+      item: itemOf('JPY'),
+      settings: { baseCurrency: 'BRL' },
+      itemGate: itemArrives.promise,
+    })
+    const onSubmit = vi.fn()
+    renderForm({ onSubmit, cachedSettings: { baseCurrency: 'BRL' } })
+
+    // The item has not answered: no currency anywhere, and nothing can be sent.
+    expect(screen.getByLabelText('Preço à vista')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('(BRL)')
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista', '10,50')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_CURRENCY)
+
+    itemArrives.open()
+    const price = await screen.findByLabelText('Preço à vista (JPY)')
+    expect(screen.queryByLabelText('Preço à vista (BRL)')).not.toBeInTheDocument()
+    expect(price).toHaveAttribute('placeholder', '0')
+
+    type('Preço à vista (JPY)', '0,5')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_CENTS)
+
+    // The settings were never asked for: a server item has its own currency.
+    expect(requestedUrls(fetchMock).some((url) => url.endsWith('/settings'))).toBe(false)
+  })
+
+  it('refuses to submit when the item cannot be read, even though the base currency is known', async () => {
+    const fetchMock = stubBackend({ item: undefined, settings: { baseCurrency: 'BRL' } })
+    const onSubmit = vi.fn()
+    renderForm({ onSubmit, cachedSettings: { baseCurrency: 'BRL' } })
+    await waitFor(() =>
+      expect(requestedUrls(fetchMock).some((url) => url.endsWith('/wishlist/7'))).toBe(true),
+    )
+
+    expect(screen.getByLabelText('Preço à vista')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('(BRL)')
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista', '10,50')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_CURRENCY)
+    expect(requestedUrls(fetchMock).some((url) => url.endsWith('/settings'))).toBe(false)
+  })
+
+  it('still uses the base currency for an item that exists only in the queue', async () => {
+    const fetchMock = stubBackend({ settings: { baseCurrency: 'JPY' } })
+    const onSubmit = vi.fn()
+    renderForm({ path: '/wishlist/-5', onSubmit })
+
+    expect(await screen.findByLabelText('Preço à vista (JPY)')).toBeInTheDocument()
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (JPY)', '0,5')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_CENTS)
+
+    type('Preço à vista (JPY)', '2.500')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ basePrice: 2500 }))
+    // A queued item has no server record to read.
+    expect(requestedUrls(fetchMock).some((url) => url.includes('/wishlist/'))).toBe(false)
   })
 })

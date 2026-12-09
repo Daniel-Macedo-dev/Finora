@@ -62,7 +62,8 @@ function amountInput(value: number | null | undefined, currency: CurrencyCode): 
  */
 function parseAmount(raw: string, currency: CurrencyCode): number | null {
   const text = raw.trim()
-  const grouped = currencyFractionDigits(currency) === 0 && /^\d{1,3}(\.\d{3})+$/.test(text)
+  // A thousands group never starts with a zero: "0.500" is half a yen, not 500.
+  const grouped = currencyFractionDigits(currency) === 0 && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(text)
   return parseMoneyInput(grouped ? text.replace(/\./g, '') : text, currency)
 }
 
