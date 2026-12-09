@@ -71,19 +71,25 @@ export function MissingRateNotice({ converted }: { converted: ConvertedTotal }) 
     converted.status === 'PARTIAL'
       ? 'Total convertido incompleto'
       : 'Sem total convertido'
+  // One wrapper owns the spacing between the explanation and the way out, so the
+  // link never runs into the sentence and never inherits the figure's type.
   return (
-    <>
+    <span className="currency-missing">
       <span className="currency-stat-note" role="note">
         {lead}: falta cotação de{' '}
         {converted.missing
           .map((gap) => `${gap.from} para ${gap.to} ${missingSpan(gap.fromDate, gap.toDate)}`)
           .join('; ')}
         .
-      </span>
-      <Link to="/exchange-rates" aria-label={`Cadastrar cotações de ${unique.join(', ')}`}>
+      </span>{' '}
+      <Link
+        to="/exchange-rates"
+        className="currency-missing-link"
+        aria-label={`Cadastrar cotações de ${unique.join(', ')}`}
+      >
         Cadastrar cotações
       </Link>
-    </>
+    </span>
   )
 }
 

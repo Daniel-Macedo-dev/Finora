@@ -61,6 +61,32 @@
   }
 }
 
+/* A balance that could not be converted: the explanation, then the link to
+   register the quotation, stacked with a gap and in the label type. (The same
+   block lives in dashboard.css; each page loads only its own stylesheet.) */
+.accounts-total .currency-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.accounts-total .currency-missing-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  font-variant-numeric: normal;
+}
+
+@media (pointer: coarse) {
+  .accounts-total .currency-missing-link {
+    min-height: 2.75rem;
+  }
+}
+
 .account-grid {
   list-style: none;
   margin: 0;

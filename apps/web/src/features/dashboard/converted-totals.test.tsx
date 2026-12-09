@@ -133,6 +133,21 @@ describe('CurrencyStat converted states', () => {
     expect(screen.queryByText(/ainda não existem/)).not.toBeInTheDocument()
   })
 
+  it('keeps the note and the link as separate nodes with a separator between them', () => {
+    inRouter(<CurrencyStat totals={mixed(RATE_MISSING)} />)
+    const note = screen.getByRole('note')
+    const link = screen.getByRole('link', { name: /Cadastrar cotações/ })
+    // The link is not part of the note, and both live in one wrapper that
+    // owns the spacing (a class, so the stylesheet decides how they stack).
+    expect(note).not.toContainElement(link)
+    const wrapper = link.parentElement as HTMLElement
+    expect(wrapper).toContainElement(note)
+    expect(wrapper).toHaveClass('currency-missing')
+    expect(link).toHaveClass('currency-missing-link')
+    // Even unstyled, the text never runs together as "...09/12/2026.Cadastrar".
+    expect(wrapper.textContent).toMatch(/\.\s+Cadastrar cotações$/)
+  })
+
   it('says a partial conversion is incomplete and still links to the quotations', () => {
     inRouter(<CurrencyStat totals={mixed(PARTIAL)} />)
     expect(screen.getByRole('note')).toHaveTextContent(/parcial|incompleto/i)
