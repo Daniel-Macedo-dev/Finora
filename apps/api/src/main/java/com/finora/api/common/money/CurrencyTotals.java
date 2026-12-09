@@ -48,6 +48,12 @@ import java.util.Objects;
  *     base-complete; never a converted or assumed figure
  * @param unconvertedCurrencies the non-base currencies present, i.e. exactly
  *     what a future FX stage would have to convert
+ * @param converted the same total converted into {@code baseCurrency} through the
+ *     exchange-rate ledger, or null when no conversion was attempted for this
+ *     field. It is additive: no other component changes meaning when it is
+ *     present ({@code baseComplete} still says "everything was already in base"
+ *     and {@code baseTotal} stays null for a foreign set); consumers that need a
+ *     converted figure read {@code converted.status}. Never written to storage.
  */
 public record CurrencyTotals(
         String baseCurrency,
@@ -57,7 +63,36 @@ public record CurrencyTotals(
         BigDecimal nativeTotal,
         boolean baseComplete,
         BigDecimal baseTotal,
-        List<String> unconvertedCurrencies) {
+        List<String> unconvertedCurrencies,
+        ConvertedTotal converted) {
+
+    /**
+     * The shape before conversion existed: keeps every caller and test that used
+     * the 8-component canonical constructor compiling, with {@code converted}
+     * absent.
+     */
+    public CurrencyTotals(
+            String baseCurrency,
+            List<CurrencyAmount> byCurrency,
+            boolean homogeneous,
+            String homogeneousCurrency,
+            BigDecimal nativeTotal,
+            boolean baseComplete,
+            BigDecimal baseTotal,
+            List<String> unconvertedCurrencies) {
+        this(baseCurrency, byCurrency, homogeneous, homogeneousCurrency, nativeTotal,
+                baseComplete, baseTotal, unconvertedCurrencies, null);
+    }
+
+    /**
+     * A copy carrying the converted total; every other component is unchanged.
+     * Consumers fill {@code converted} only through this method, never by
+     * building the record by hand. Passing null clears it.
+     */
+    public CurrencyTotals withConverted(ConvertedTotal converted) {
+        return new CurrencyTotals(baseCurrency, byCurrency, homogeneous, homogeneousCurrency,
+                nativeTotal, baseComplete, baseTotal, unconvertedCurrencies, converted);
+    }
 
     /** One currency's own total. */
     public record CurrencyAmount(BigDecimal amount, String currency) {
@@ -159,6 +194,7 @@ public record CurrencyTotals(
                 nativeTotal,
                 baseComplete,
                 baseTotal,
-                unconverted);
+                unconverted,
+                null);
     }
 }
