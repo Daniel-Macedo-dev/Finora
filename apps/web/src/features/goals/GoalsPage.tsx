@@ -7,11 +7,19 @@ import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
-import { formatDate, formatPercent, parseMoneyInput } from '../../lib/format'
-import { formatMoney, isCurrencyCode, type CurrencyCode } from '../../lib/money'
+import { formatDate, formatPercent } from '../../lib/format'
+import {
+  currencyFractionDigits,
+  currencyOptions,
+  formatMoney,
+  isCurrencyCode,
+  parseMoneyInput,
+  type CurrencyCode,
+} from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import { UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
+import { useBaseCurrency } from '../commitments/api'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, useUpdateGoal } from './api'
 import type { Goal, GoalRequest } from './types'
@@ -50,6 +58,23 @@ function formatGoalAmount(value: number, currency: CurrencyCode | null): string 
   return currency ? formatMoney(value, currency) : plainAmount.format(value)
 }
 
+/** The amount as it is typed: the currency's own fraction digits, with a comma. */
+function amountInputValue(value: number, currency: CurrencyCode): string {
+  return value.toFixed(currencyFractionDigits(currency)).replace('.', ',')
+}
+
+/**
+ * Whether a refused amount was refused only because yen has no centavos: a
+ * readable number that parseMoneyInput turned down for a zero-decimal currency.
+ */
+function isYenCentavos(raw: string, currency: CurrencyCode): boolean {
+  return (
+    currencyFractionDigits(currency) === 0 && parseMoneyInput(raw, currencyOptions[0].code) !== null
+  )
+}
+
+const YEN_CENTAVOS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
+
 export default function GoalsPage() {
   const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
@@ -66,9 +91,30 @@ export default function GoalsPage() {
   const updateMutation = useUpdateGoal()
   const contributeMutation = useContributeToGoal()
   const deleteMutation = useDeleteGoal()
+  const settings = useBaseCurrency()
+  // A new goal names its own currency; null = still following the base.
+  const [currencyChoice, setCurrencyChoice] = useState<CurrencyCode | null>(null)
+
+  // The user's own choice, else the base currency; undefined while /settings is
+  // pending or failed. Only this is ever sent: the API defaults to the base itself.
+  const settingsBase = isCurrencyCode(settings.data?.baseCurrency)
+    ? settings.data.baseCurrency
+    : undefined
+  const resolvedCurrency: CurrencyCode | undefined = currencyChoice ?? settingsBase
+  // Display-only fallback (labels, placeholder, parsing) while the currency is unknown.
+  const fallbackCurrency: CurrencyCode = currencyOptions[0].code
+  // Who owns the currency of the form: the goal when editing (it never changes),
+  // otherwise the user's choice (base currency by default).
+  const formCurrency: CurrencyCode = editing
+    ? (editing.currency ?? fallbackCurrency)
+    : (resolvedCurrency ?? fallbackCurrency)
+  const formNoCents = currencyFractionDigits(formCurrency) === 0
+  const contributionCurrency: CurrencyCode = contributing?.currency ?? fallbackCurrency
+  const contributionNoCents = currencyFractionDigits(contributionCurrency) === 0
 
   function openCreate() {
     setEditing(null)
+    setCurrencyChoice(null)
     setForm(EMPTY_FORM)
     setFormError(null)
     createMutation.reset()
@@ -80,8 +126,8 @@ export default function GoalsPage() {
     setEditing(goal)
     setForm({
       name: goal.name,
-      target: goal.targetAmount.toFixed(2).replace('.', ','),
-      current: goal.currentAmount.toFixed(2).replace('.', ','),
+      target: amountInputValue(goal.targetAmount, goal.currency ?? fallbackCurrency),
+      current: amountInputValue(goal.currentAmount, goal.currency ?? fallbackCurrency),
       targetDate: goal.targetDate ?? '',
       archived: goal.status === 'ARCHIVED',
     })
@@ -120,23 +166,33 @@ export default function GoalsPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const target = parseMoneyInput(form.target)
-    const current = form.current ? parseMoneyInput(form.current) : 0
+    const target = parseMoneyInput(form.target, formCurrency)
+    const current = form.current ? parseMoneyInput(form.current, formCurrency) : 0
     if (!form.name.trim()) {
       setFormError('Informe o nome da meta.')
       return
     }
     if (target === null || target <= 0) {
-      setFormError('Informe um valor alvo maior que zero.')
+      setFormError(
+        target === null && isYenCentavos(form.target, formCurrency)
+          ? YEN_CENTAVOS_MESSAGE
+          : 'Informe um valor alvo maior que zero.',
+      )
       return
     }
     if (current === null || current < 0) {
-      setFormError('O valor atual não pode ser negativo.')
+      setFormError(
+        current === null && isYenCentavos(form.current, formCurrency)
+          ? YEN_CENTAVOS_MESSAGE
+          : 'O valor atual não pode ser negativo.',
+      )
       return
     }
     setFormError(null)
     const request: GoalRequest = {
       name: form.name.trim(),
+      // A goal keeps its currency for life: only a create names one.
+      ...(!editing && resolvedCurrency ? { currency: resolvedCurrency } : {}),
       targetAmount: target,
       currentAmount: current,
       targetDate: form.targetDate || null,
@@ -155,9 +211,13 @@ export default function GoalsPage() {
     if (!contributing) {
       return
     }
-    const amount = parseMoneyInput(contribution)
+    const amount = parseMoneyInput(contribution, contributionCurrency)
     if (amount === null || amount === 0) {
-      setContributionError('Informe um valor diferente de zero (negativo para retirar).')
+      setContributionError(
+        amount === null && isYenCentavos(contribution, contributionCurrency)
+          ? YEN_CENTAVOS_MESSAGE
+          : 'Informe um valor diferente de zero (negativo para retirar).',
+      )
       return
     }
     setContributionError(null)
@@ -203,7 +263,8 @@ export default function GoalsPage() {
       return {
         id: base?.id ?? localId(entry.clientResourceId),
         name: String(payload.name ?? base?.name ?? entry.label),
-        currency: base ? base.currency : cachedBaseCurrency,
+        // A queued create keeps the currency the user picked for it.
+        currency: base ? base.currency : isCurrencyCode(payload.currency) ? payload.currency : cachedBaseCurrency,
         targetAmount,
         currentAmount,
         remainingAmount,
@@ -358,20 +419,42 @@ export default function GoalsPage() {
                 onChange={(event) => setForm((state) => ({ ...state, name: event.target.value }))}
               />
             </FormField>
-            <FormField label="Valor alvo (R$)">
+            {!editing && (
+              <FormField label="Moeda">
+                <select
+                  className="select"
+                  value={formCurrency}
+                  onChange={(event) => {
+                    if (isCurrencyCode(event.target.value)) {
+                      setCurrencyChoice(event.target.value)
+                    }
+                  }}
+                >
+                  {currencyOptions.map((option) => (
+                    <option key={option.code} value={option.code}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            )}
+            <FormField label={`Valor alvo (${formCurrency})`}>
               <input
                 className="input"
-                inputMode="decimal"
-                placeholder="0,00"
+                inputMode={formNoCents ? 'numeric' : 'decimal'}
+                placeholder={formNoCents ? '0' : '0,00'}
                 value={form.target}
                 onChange={(event) => setForm((state) => ({ ...state, target: event.target.value }))}
               />
             </FormField>
-            <FormField label="Valor atual (R$)" hint="Quanto já foi reservado até agora.">
+            <FormField
+              label={`Valor atual (${formCurrency})`}
+              hint="Quanto já foi reservado até agora."
+            >
               <input
                 className="input"
-                inputMode="decimal"
-                placeholder="0,00"
+                inputMode={formNoCents ? 'numeric' : 'decimal'}
+                placeholder={formNoCents ? '0' : '0,00'}
                 value={form.current}
                 onChange={(event) =>
                   setForm((state) => ({ ...state, current: event.target.value }))
@@ -422,13 +505,13 @@ export default function GoalsPage() {
         <form onSubmit={handleContribute} noValidate>
           <div className="form-grid">
             <FormField
-              label="Valor do aporte (R$)"
+              label={`Valor do aporte (${contributionCurrency})`}
               hint="Use um valor negativo para registrar uma retirada."
             >
               <input
                 className="input"
-                inputMode="decimal"
-                placeholder="0,00"
+                inputMode={contributionNoCents ? 'numeric' : 'decimal'}
+                placeholder={contributionNoCents ? '0' : '0,00'}
                 value={contribution}
                 onChange={(event) => setContribution(event.target.value)}
               />

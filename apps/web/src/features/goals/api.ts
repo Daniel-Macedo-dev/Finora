@@ -19,6 +19,7 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>) {
 function toPayload(request: GoalRequest): Record<string, unknown> {
   return {
     name: request.name,
+    ...(request.currency ? { currency: request.currency } : {}),
     targetAmount: request.targetAmount,
     ...(request.currentAmount != null ? { currentAmount: request.currentAmount } : {}),
     ...(request.targetDate ? { targetDate: request.targetDate } : {}),

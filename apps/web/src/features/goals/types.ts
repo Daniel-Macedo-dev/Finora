@@ -20,6 +20,8 @@ export interface Goal {
 
 export interface GoalRequest {
   name: string
+  /** Only honoured on create: a goal keeps its currency for life. */
+  currency?: CurrencyCode
   targetAmount: number
   currentAmount?: number
   targetDate?: string | null
