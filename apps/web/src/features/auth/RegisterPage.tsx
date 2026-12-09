@@ -78,8 +78,12 @@ export default function RegisterPage() {
     return <Navigate to="/dashboard" replace />
   }
 
+  /** Editing any field clears its own error and the previous server message. */
   function clearError(field: keyof FieldErrors) {
     setErrors((current) => ({ ...current, [field]: undefined }))
+    if (register.error) {
+      register.reset()
+    }
   }
 
   function handleSubmit(event: FormEvent) {
@@ -137,9 +141,6 @@ export default function RegisterPage() {
               onChange={(value) => {
                 setEmail(value)
                 clearError('email')
-                if (duplicateEmail) {
-                  register.reset()
-                }
               }}
             />
           </FormField>

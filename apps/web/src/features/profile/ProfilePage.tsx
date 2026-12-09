@@ -47,8 +47,16 @@ export default function ProfilePage() {
 
   const nameValue = displayName ?? user.displayName
 
+  /**
+   * Editing any password field ends the previous attempt: its own field error,
+   * the server message (wherever it is shown) and the success line all go.
+   */
   function clearPasswordError(field: keyof PasswordErrors) {
     setPasswordErrors((current) => ({ ...current, [field]: undefined }))
+    setPasswordSaved(false)
+    if (changePassword.error) {
+      changePassword.reset()
+    }
   }
 
   function handleNameSubmit(event: FormEvent) {
@@ -153,6 +161,7 @@ export default function ProfilePage() {
                 onChange={(event) => {
                   setDisplayName(event.target.value)
                   setNameError(undefined)
+                  setNameSaved(false)
                   if (updateProfile.error) {
                     updateProfile.reset()
                   }
@@ -198,9 +207,6 @@ export default function ProfilePage() {
                 onChange={(value) => {
                   setCurrentPassword(value)
                   clearPasswordError('currentPassword')
-                  if (currentPasswordRejected) {
-                    changePassword.reset()
-                  }
                 }}
               />
             </FormField>

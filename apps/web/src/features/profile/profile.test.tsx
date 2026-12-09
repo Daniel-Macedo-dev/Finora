@@ -221,10 +221,93 @@ describe('ProfilePage', () => {
       await user.click(botao)
       expect(campos[i]).toHaveAttribute('type', 'text')
       expect(botao).toHaveAttribute('aria-pressed', 'true')
-      expect(botao).toHaveAccessibleName(`Ocultar ${nomes[i]}`)
+      // A toggle button keeps its name; only aria-pressed carries the state.
+      expect(botao).toHaveAccessibleName(`Mostrar ${nomes[i]}`)
     }
-    await user.click(screen.getByRole('button', { name: 'Ocultar senha atual' }))
+    await user.click(botoes[0])
     expect(campos[0]).toHaveAttribute('type', 'password')
+    expect(botoes[0]).toHaveAccessibleName('Mostrar senha atual')
+    expect(botoes[0]).toHaveAttribute('aria-pressed', 'false')
     expect(campos[1]).toHaveAttribute('type', 'text')
   })
+
+  async function failPasswordChange(
+    user: ReturnType<typeof userEvent.setup>,
+    body: { code?: string; detail: string },
+  ) {
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile/password': () => jsonResponse(body.code ? 400 : 500, body),
+    })
+    renderProfile()
+    await user.type(await screen.findByLabelText('Senha atual'), 'senha-atual-1')
+    await user.type(screen.getByLabelText('Nova senha'), 'nova-senha-123')
+    await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-123')
+    await user.click(screen.getByRole('button', { name: 'Alterar senha' }))
+    return screen.findByRole('alert')
+  }
+
+  it.each(['Senha atual', 'Nova senha', 'Confirmar nova senha'])(
+    'o alerta de falha ao alterar a senha some quando "%s" é editada',
+    async (label) => {
+      const user = userEvent.setup()
+      const stale = await failPasswordChange(user, { detail: 'Falha no servidor.' })
+
+      await user.type(screen.getByLabelText(label), 'x')
+
+      expect(stale).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
+  it('o erro de senha atual incorreta some quando qualquer campo de senha é editado', async () => {
+    const user = userEvent.setup()
+    await failPasswordChange(user, { code: 'CURRENT_PASSWORD_INVALID', detail: 'Senha atual inválida.' })
+
+    await user.type(screen.getByLabelText('Nova senha'), 'x')
+
+    expect(screen.queryByText('Senha atual incorreta.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('"Nome atualizado." some na próxima edição do nome', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile': () => jsonResponse(200, { ...USER, displayName: 'Ana E.' }),
+    })
+    renderProfile()
+
+    const field = await screen.findByLabelText('Nome de exibição')
+    await user.clear(field)
+    await user.type(field, 'Ana E.')
+    await user.click(screen.getByRole('button', { name: 'Salvar nome' }))
+    expect(await screen.findByText('Nome atualizado.')).toBeInTheDocument()
+
+    await user.type(field, 'x')
+
+    expect(screen.queryByText('Nome atualizado.')).not.toBeInTheDocument()
+  })
+
+  it.each(['Senha atual', 'Nova senha', 'Confirmar nova senha'])(
+    '"Senha alterada com sucesso." some na próxima edição de "%s"',
+    async (label) => {
+      const user = userEvent.setup()
+      mockApi({
+        '/auth/me': () => jsonResponse(200, USER),
+        '/profile/password': () => new Response(null, { status: 204 }),
+      })
+      renderProfile()
+
+      await user.type(await screen.findByLabelText('Senha atual'), 'senha-atual-1')
+      await user.type(screen.getByLabelText('Nova senha'), 'nova-senha-123')
+      await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-123')
+      await user.click(screen.getByRole('button', { name: 'Alterar senha' }))
+      expect(await screen.findByText('Senha alterada com sucesso.')).toBeInTheDocument()
+
+      await user.type(screen.getByLabelText(label), 'x')
+
+      expect(screen.queryByText('Senha alterada com sucesso.')).not.toBeInTheDocument()
+    },
+  )
 })

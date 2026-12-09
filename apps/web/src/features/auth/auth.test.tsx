@@ -48,6 +48,12 @@ function mockApi(routes: Record<string, () => Response | Promise<Response>>) {
   )
 }
 
+/** No request reached the API path (the form was stopped on the client). */
+function expectNoRequestTo(path: string) {
+  const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input))
+  expect(urls.filter((url) => url.includes(path))).toEqual([])
+}
+
 function renderWithProviders(ui: React.ReactElement, initialPath = '/') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -79,6 +85,7 @@ describe('LoginPage', () => {
     const senha = screen.getByLabelText('Senha')
     expectErrorUnderField(email, 'Informe seu e-mail.')
     expectErrorUnderField(senha, 'Informe sua senha.')
+    expectNoRequestTo('/auth/login')
   })
 
   it('marca só o campo que falta', async () => {
@@ -167,18 +174,17 @@ describe('LoginPage', () => {
 
     const senha = screen.getByLabelText('Senha')
     expect(senha).toHaveAttribute('type', 'password')
-    const mostrar = screen.getByRole('button', { name: 'Mostrar senha' })
-    expect(mostrar).toHaveAttribute('aria-pressed', 'false')
-    await user.click(mostrar)
+    // A toggle button keeps its name; only aria-pressed carries the state.
+    const toggle = screen.getByRole('button', { name: 'Mostrar senha' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await user.click(toggle)
     expect(senha).toHaveAttribute('type', 'text')
-    const ocultar = screen.getByRole('button', { name: 'Ocultar senha' })
-    expect(ocultar).toHaveAttribute('aria-pressed', 'true')
-    await user.click(ocultar)
+    expect(toggle).toHaveAccessibleName('Mostrar senha')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await user.click(toggle)
     expect(senha).toHaveAttribute('type', 'password')
-    expect(screen.getByRole('button', { name: 'Mostrar senha' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    )
+    expect(toggle).toHaveAccessibleName('Mostrar senha')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
   })
 })
 
@@ -197,7 +203,7 @@ describe('RegisterPage', () => {
     await user.click(toggleConfirmar)
     expect(confirmar).toHaveAttribute('type', 'text')
     expect(senha).toHaveAttribute('type', 'password')
-    expect(toggleConfirmar).toHaveAccessibleName('Ocultar confirmação da senha')
+    expect(toggleConfirmar).toHaveAccessibleName('Mostrar confirmação da senha')
     expect(toggleConfirmar).toHaveAttribute('aria-pressed', 'true')
     expect(toggleSenha).toHaveAttribute('aria-pressed', 'false')
   })
@@ -218,10 +224,10 @@ describe('RegisterPage', () => {
       'A senha deve ter entre 8 e 72 caracteres.',
     )
     expectErrorUnderField(screen.getByLabelText('Confirmar senha'), 'As senhas não coincidem.')
+    expectNoRequestTo('/auth/register')
   })
 
-  it('o alerta do servidor não fica ao lado de um erro de campo novo', async () => {
-    const user = userEvent.setup()
+  async function failRegister(user: ReturnType<typeof userEvent.setup>) {
     mockApi({
       '/auth/me': () => jsonResponse(401, {}),
       '/auth/register': () => jsonResponse(500, { title: 'Erro interno', detail: 'Falha no servidor.' }),
@@ -233,7 +239,25 @@ describe('RegisterPage', () => {
     await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
     await user.type(screen.getByLabelText('Confirmar senha'), 'senha-longa-1')
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
-    const stale = await screen.findByRole('alert')
+    return screen.findByRole('alert')
+  }
+
+  it.each(['Nome', 'E-mail', 'Senha', 'Confirmar senha'])(
+    'o alerta do servidor some quando o campo "%s" é editado',
+    async (label) => {
+      const user = userEvent.setup()
+      const stale = await failRegister(user)
+
+      await user.type(screen.getByLabelText(label), 'x')
+
+      expect(stale).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
+  it('o alerta do servidor não fica ao lado de um erro de campo novo', async () => {
+    const user = userEvent.setup()
+    const stale = await failRegister(user)
 
     await user.clear(screen.getByLabelText('Nome'))
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
