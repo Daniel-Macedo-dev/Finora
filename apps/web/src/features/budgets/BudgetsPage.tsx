@@ -31,6 +31,7 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { useBudgets, useCreateBudget, useDeleteBudget, useUpdateBudget } from './api'
+import BudgetGauge from './BudgetGauge'
 import type { Budget, BudgetStatus, BudgetSummary } from './types'
 import './budgets.css'
 
@@ -48,6 +49,19 @@ const STATUS_META: Record<
   EXCEEDED: { label: 'Estourado', badge: 'badge-negative', icon: AlertOctagon },
   INCOMPLETE: { label: 'Consumo incompleto', badge: 'badge-warning', icon: HelpCircle },
   RATE_STALE: { label: 'Cotação antiga', badge: 'badge-warning', icon: Clock },
+}
+
+/**
+ * Reading order of the list: what needs attention first. The rank is read from
+ * the server's `status`; nothing is derived from the amounts. Rows of the same
+ * rank keep the order the server sent (Array.prototype.sort is stable).
+ */
+const ATTENTION_RANK: Record<BudgetStatus, number> = {
+  EXCEEDED: 0,
+  WARNING: 1,
+  INCOMPLETE: 2,
+  RATE_STALE: 2,
+  HEALTHY: 2,
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -318,6 +332,16 @@ export default function BudgetsPage() {
     },
   )
 
+  // A queued row has no verdict yet, so it never jumps the queue.
+  const orderedRows = [...rows].sort(
+    (a, b) =>
+      (a.pending ? ATTENTION_RANK.HEALTHY : ATTENTION_RANK[a.item.status]) -
+      (b.pending ? ATTENTION_RANK.HEALTHY : ATTENTION_RANK[b.item.status]),
+  )
+  // The empty month offers its one create action in the body; a second, identical
+  // button in the header would only repeat it.
+  const emptyMonth = !budgets.isPending && !budgets.isError && data !== undefined && rows.length === 0
+
   return (
     <>
       <PageHeader
@@ -326,10 +350,12 @@ export default function BudgetsPage() {
         actions={
           <>
             <MonthPicker month={month} onChange={setMonth} />
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} aria-hidden="true" />
-              Novo orçamento
-            </button>
+            {!emptyMonth && (
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} aria-hidden="true" />
+                Novo orçamento
+              </button>
+            )}
           </>
         }
       />
@@ -341,7 +367,7 @@ export default function BudgetsPage() {
       ) : data && rows.length === 0 ? (
         <EmptyState
           title="Nenhum orçamento para este mês"
-          description="Crie limites por categoria para acompanhar quanto do planejado já foi consumido."
+          description="Defina um limite para cada categoria de despesa e veja quanto do mês já foi consumido."
           action={
             <button type="button" className="btn btn-primary" onClick={openCreate}>
               <Plus size={16} aria-hidden="true" />
@@ -399,6 +425,22 @@ export default function BudgetsPage() {
                 )}
               </>
             )}
+            {data.totalLimit > 0 && (
+              <BudgetGauge
+                size="total"
+                consumed={data.totalConsumed}
+                limit={data.totalLimit}
+                percent={data.percentUsed}
+                overrun={data.totalConsumed > data.totalLimit}
+                tone={data.totalConsumed > data.totalLimit ? 'exceeded' : 'healthy'}
+                alwaysMark
+                label={
+                  data.percentUsed !== null
+                    ? `Total do mês: ${formatPercent(data.percentUsed)} do limite consumido`
+                    : 'Total do mês: percentual indisponível'
+                }
+              />
+            )}
             <ul className="budget-flags" aria-label="Situação dos orçamentos">
               {data.exceededCount > 0 && (
                 <li className="budget-flag budget-flag-exceeded">
@@ -443,25 +485,16 @@ export default function BudgetsPage() {
               Por categoria
             </h2>
             <ul className="budget-list">
-              {rows.map(({ item: budget, pending }) => {
+              {orderedRows.map(({ item: budget, pending }) => {
                 const meta = STATUS_META[budget.status]
                 const StatusIcon = meta.icon
                 const percent = budget.percentUsed
-                // Presentation only: the bar is the returned percent, held inside the track.
-                const barWidth = percent === null ? 0 : Math.min(Math.max(percent, 0), 100)
                 return (
-                  <li key={budget.id} className="budget-row">
-                    <div className="budget-row-head">
-                      <h3 className="budget-category">{budget.category.name}</h3>
-                      {pending ? (
-                        <PendingBadge state={pending} />
-                      ) : (
-                        <span className={`badge ${meta.badge}`}>
-                          <StatusIcon size={13} aria-hidden="true" />
-                          {meta.label}
-                        </span>
-                      )}
-                    </div>
+                  <li
+                    key={budget.id}
+                    className={`budget-row${pending ? ' budget-row-pending' : ''}`}
+                  >
+                    <h3 className="budget-category">{budget.category.name}</h3>
                     <span className="budget-actions">
                       <button
                         type="button"
@@ -481,10 +514,17 @@ export default function BudgetsPage() {
                       </button>
                     </span>
                     {pending ? (
-                      <p className="budget-pending-note">
-                        Limite de <Money value={budget.limitAmount} currency={budget.currency} />. O
-                        consumo e o status serão calculados pelo servidor depois da sincronização.
-                      </p>
+                      <>
+                        <div className="budget-foot">
+                          <span className="budget-status">
+                            <PendingBadge state={pending} />
+                          </span>
+                        </div>
+                        <p className="budget-pending-note">
+                          Limite de <Money value={budget.limitAmount} currency={budget.currency} />. O
+                          consumo e o status serão calculados pelo servidor depois da sincronização.
+                        </p>
+                      </>
                     ) : (
                       <>
                         <span className="budget-spent">
@@ -494,32 +534,46 @@ export default function BudgetsPage() {
                           </span>
                         </span>
                         {percent !== null ? (
-                          <div
-                            className="budget-track"
-                            role="img"
-                            aria-label={`${budget.category.name}: ${formatPercent(percent)} do limite consumido`}
-                          >
-                            <div
-                              className={`budget-fill budget-fill-${budget.status.toLowerCase()}`}
-                              style={{ width: `${barWidth}%` }}
-                            />
-                          </div>
+                          <BudgetGauge
+                            size="row"
+                            consumed={budget.consumedAmount}
+                            limit={budget.limitAmount}
+                            percent={percent}
+                            tone={budget.status.toLowerCase()}
+                            overrun={budget.status === 'EXCEEDED'}
+                            label={`${budget.category.name}: ${formatPercent(percent)} do limite consumido`}
+                          />
                         ) : (
-                          <div className="budget-track budget-track-unknown" aria-hidden="true" />
+                          <div className="budget-gauge budget-gauge-row">
+                            <div className="budget-track budget-track-unknown" aria-hidden="true" />
+                          </div>
                         )}
-                        <div className="budget-row-footer">
-                          <span>
-                            {percent === null ? 'Percentual indisponível' : `${formatPercent(percent)} usado`}
+                        <div className="budget-foot">
+                          <span className="budget-status">
+                            <span className={`badge ${meta.badge}`}>
+                              <StatusIcon size={13} aria-hidden="true" />
+                              {meta.label}
+                            </span>
+                          </span>
+                          <span className="budget-percent">
+                            {percent === null ? (
+                              'Percentual indisponível'
+                            ) : (
+                              <>
+                                {formatPercent(percent)}
+                                <span className="budget-percent-word"> usado</span>
+                              </>
+                            )}
                           </span>
                           {budget.remainingAmount === null ? (
-                            <span>Restante indisponível</span>
+                            <span className="budget-remaining">Restante indisponível</span>
                           ) : budget.remainingAmount >= 0 ? (
-                            <span>
+                            <span className="budget-remaining">
                               {budget.status === 'EXCEEDED' ? 'Limite atingido · restam ' : 'Restam '}
                               <Money value={budget.remainingAmount} currency={budget.currency} />
                             </span>
                           ) : (
-                            <span className="budget-over">
+                            <span className="budget-remaining budget-over">
                               Excedeu em{' '}
                               <Money
                                 value={Math.abs(budget.remainingAmount)}

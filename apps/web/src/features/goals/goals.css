@@ -1,48 +1,45 @@
-/* Goals, direction "Caderno": a sentence-sized hero, then the goals in ruled rows
+/* Goals, direction "Caderno": a one-line summary, then the goals in ruled rows
    grouped by status. No stacked boxes. Tokens only (index.css). */
 
-/* ---------- hero ---------- */
+/* ---------- summary: one line, so the goals start high on a phone ---------- */
 
-.goal-hero {
+.goal-summary {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  padding-block: var(--space-md) var(--space-xl);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-md);
+  padding-block: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--border);
 }
 
-.goal-hero-label {
+.goal-summary-lead {
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
+}
+
+.goal-summary-sentence {
+  min-width: 0;
   color: var(--ink-secondary);
-  font-size: var(--fs-label);
-  font-weight: 500;
-  line-height: var(--lh-label);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
 }
 
-.goal-hero-lead {
-  max-width: 24ch;
-}
-
-.goal-hero-sentence {
-  max-width: 60ch;
-  color: var(--ink-secondary);
-  font-size: var(--fs-body-lg);
-  line-height: var(--lh-body-lg);
-}
-
-.goal-hero-sentence strong {
+.goal-summary-sentence strong {
   color: var(--ink-primary);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- groups and ruled rows ---------- */
 
 .goal-section {
-  padding-top: var(--space-xl);
+  padding-top: var(--space-lg);
 }
 
 .goal-section-title {
-  padding-bottom: var(--space-sm);
+  padding-bottom: var(--space-xs);
 }
 
 .goal-list {
@@ -51,11 +48,20 @@
   padding: 0;
 }
 
+/* One shape for every row:
+     1  name (and badge) ............. actions
+     2  saved of target ............... percent
+     3  bar, full width
+     4  what is left ................. target date and how far it is
+     5  how much to put aside each month
+   The actions share the line of the name; the bar always runs the full width. */
 .goal-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-sm) var(--space-lg);
-  padding-block: var(--space-lg);
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-md);
+  row-gap: var(--space-xs);
+  align-items: center;
+  padding-block: var(--space-md);
   border-bottom: 1px solid var(--border);
 }
 
@@ -63,27 +69,47 @@
   border-bottom: none;
 }
 
-.goal-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
 .goal-head {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
 }
 
 .goal-name {
   /* The title wraps before it is squeezed below a readable measure. */
-  flex: 1 1 12rem;
+  flex: 1 1 8rem;
   min-width: 0;
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   overflow-wrap: anywhere;
+  /* Balanced lines would narrow a long name to a column beside the actions. */
+  text-wrap: pretty;
+}
+
+.goal-actions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.goal-icon-actions {
+  display: flex;
+}
+
+.goal-figures {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  margin-top: var(--space-xs);
 }
 
 .goal-amounts {
@@ -102,10 +128,26 @@
   font-size: var(--fs-body-md);
 }
 
-/* 8px track. The ring makes the whole track readable at 3:1 (WCAG 1.4.11); the
-   brand fill clears 3:1 against the track in both themes. */
+.goal-percent {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: var(--lh-label);
+}
+
+.goal-percent strong {
+  color: var(--ink-primary);
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-body-lg);
+}
+
+/* 12px track, thick enough to read the length at a glance on a phone. The ring
+   makes the whole track readable at 3:1 (WCAG 1.4.11); the brand fill clears 3:1
+   against the track in both themes. */
 .goal-track {
-  height: var(--space-sm);
+  grid-column: 1 / -1;
+  height: calc(var(--space-sm) + var(--space-xs));
   border-radius: var(--radius-full);
   background: var(--bg-inset);
   box-shadow: inset 0 0 0 1px var(--control-border);
@@ -126,17 +168,40 @@
   }
 }
 
-.goal-progress {
+.goal-meta {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-xs) var(--space-md);
   color: var(--ink-secondary);
   font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
   line-height: var(--lh-label);
 }
 
+.goal-when {
+  margin-left: auto;
+}
+
+/* Nothing before it (a finished goal has nothing left to say): stay on the left. */
+.goal-when:first-child {
+  margin-left: 0;
+}
+
+/* The one number the person can act on, said in a sentence and not as a footnote. */
+.goal-suggest {
+  grid-column: 1 / -1;
+  margin-top: var(--space-xs);
+  color: var(--brand-ink);
+  font-size: var(--fs-body-md);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 600;
+  line-height: var(--lh-body-md);
+}
+
 .goal-details {
+  grid-column: 1 / -1;
   color: var(--ink-secondary);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
@@ -153,16 +218,46 @@
   background: var(--ink-muted);
 }
 
-.goal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-}
+/* On a phone the three actions share the line of the name, so each one is an icon
+   in a 44px target (the minimum) and the name keeps as much width as possible.
+   The words stay in the markup for the accessible name. The percent loses the
+   word "alcançado" for the same reason: it fits beside the amounts, and the
+   bar's own name still says what it measures. */
+@media (max-width: 639px) {
+  .goal-actions .btn {
+    min-height: var(--target-min);
+  }
 
-.goal-icon-actions {
-  display: flex;
+  .goal-actions .btn-icon,
+  .goal-contribute {
+    min-width: var(--target-min);
+  }
+
+  .goal-contribute {
+    /* Contains the visually hidden label, which would otherwise be placed
+       against a distant ancestor and can widen the page. */
+    position: relative;
+    padding: 0;
+  }
+
+  .goal-contribute-label,
+  .goal-percent-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .goal-percent {
+    position: relative;
+  }
+
+  /* A date that wraps to its own line starts at the left edge like the rest. */
+  .goal-when {
+    margin-left: 0;
+  }
 }
 
 /* A 24px box inside a 44px target comes from index.css; the label only has to be
@@ -177,16 +272,31 @@
   cursor: pointer;
 }
 
-/* ---------- 640px and up: actions in their own column ---------- */
+/* ---------- dialogs: 24px of air around the title and the form ---------- */
+
+/* The sheet itself is shared; only the ones that hold a goal form take the larger
+   padding. */
+.dialog:has(.goal-dialog) .dialog-header {
+  padding: var(--space-lg) var(--space-lg) 0;
+}
+
+.dialog:has(.goal-dialog) .dialog-body {
+  padding: var(--space-md) var(--space-lg) var(--space-lg);
+}
+
+.goal-dialog-text {
+  color: var(--ink-secondary);
+  margin-bottom: var(--space-md);
+}
+
+.field-error.goal-dialog-text {
+  color: var(--negative);
+}
+
+/* ---------- 640px and up ---------- */
 
 @media (min-width: 640px) {
   .goal-row {
-    grid-template-columns: minmax(12rem, 1fr) auto;
-    align-items: start;
-  }
-
-  .goal-actions {
-    justify-content: flex-end;
-    flex-wrap: nowrap;
+    padding-block: var(--space-lg);
   }
 }
