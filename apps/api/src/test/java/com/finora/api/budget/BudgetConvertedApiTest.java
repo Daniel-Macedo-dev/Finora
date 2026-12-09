@@ -449,6 +449,51 @@ class BudgetConvertedApiTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aYenBaseSerializesTheWholeBudgetTripletAndTheSummaryWithoutCents() throws Exception {
+        setBaseCurrency(user, CurrencyCode.JPY);
+        createBudget(user, foodId, "2833");
+        expense(user, foodId, "1000", day(3), "JPY");
+        expense(user, foodId, "20.00", day(5), "USD");
+        // 20 x 141.65 = 2833 yen on top of the 1000 spent in yen.
+        rate(user, CurrencyCode.USD, CurrencyCode.JPY, day(5), "141.65");
+
+        String raw = summary(user).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        // The response scale is the currency's fraction digits: yen has none.
+        assertRawNumber(raw, "limitAmount", "2833");
+        assertRawNumber(raw, "consumedAmount", "3833");
+        assertRawNumber(raw, "remainingAmount", "-1000");
+        assertRawNumber(raw, "totalLimit", "2833");
+        assertRawNumber(raw, "totalConsumed", "3833");
+        assertRawNumber(raw, "totalRemaining", "-1000");
+    }
+
+    @Test
+    void aBrlBaseKeepsTwoDigitsOnTheWholeBudgetTripletAndTheSummary() throws Exception {
+        createBudget(user, foodId, "1000.00");
+        expense(user, foodId, "250.00", day(3), "BRL");
+
+        String raw = summary(user).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        assertRawNumber(raw, "limitAmount", "1000.00");
+        assertRawNumber(raw, "consumedAmount", "250.00");
+        assertRawNumber(raw, "remainingAmount", "750.00");
+        assertRawNumber(raw, "totalLimit", "1000.00");
+        assertRawNumber(raw, "totalConsumed", "250.00");
+        assertRawNumber(raw, "totalRemaining", "750.00");
+    }
+
+    /** The field's raw JSON number text, so a scale that numeric equality ignores still fails. */
+    private static void assertRawNumber(String body, String field, String expected) {
+        java.util.regex.Matcher found = java.util.regex.Pattern
+                .compile("\"" + field + "\":(-?[0-9.]+)").matcher(body);
+        assertTrue(found.find(), field + " is present in " + body);
+        assertEquals(expected, found.group(1), field + " raw JSON number in " + body);
+    }
+
+    @Test
     void oneQuotationServingSeveralSpendDaysIsListedOnceWithItsOldestAge() throws Exception {
         createBudget(user, foodId, "1000.00");
         expense(user, foodId, "10.00", day(20), "USD");

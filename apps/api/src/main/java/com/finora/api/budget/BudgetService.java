@@ -212,10 +212,10 @@ public class BudgetService {
         return new BudgetSummaryResponse(
                 month,
                 base.name(),
-                MoneyRules.normalize(totalLimit, base),
-                MoneyRules.normalize(totalConsumed, base),
+                ConvertedAmounts.round(totalLimit, base),
+                ConvertedAmounts.round(totalConsumed, base),
                 consumedTotals,
-                complete ? MoneyRules.normalize(totalLimit.subtract(totalConsumed), base) : null,
+                complete ? ConvertedAmounts.round(totalLimit.subtract(totalConsumed), base) : null,
                 complete ? percent(totalConsumed, totalLimit) : null,
                 count(items, BudgetStatus.EXCEEDED),
                 count(items, BudgetStatus.WARNING),
@@ -455,8 +455,10 @@ public class BudgetService {
                 .withConverted(conversion.total(base));
         // When a rate is missing, the base-currency portion is still known, and
         // reporting it is what keeps INCOMPLETE from reading as "no data".
-        BigDecimal consumed = MoneyRules.normalize(conversion.consumed(), base);
-        BigDecimal limit = MoneyRules.normalize(budget.getLimitAmount(), base);
+        // The response scale is the currency's fraction digits (a yen is "2833"),
+        // while storage keeps its own scale: only what is returned is aligned here.
+        BigDecimal consumed = ConvertedAmounts.round(conversion.consumed(), base);
+        BigDecimal limit = ConvertedAmounts.round(budget.getLimitAmount(), base);
         boolean complete = conversion.complete();
 
         BudgetStatus status;
@@ -479,7 +481,7 @@ public class BudgetService {
                 base.name(),
                 consumed,
                 consumedTotals,
-                complete ? MoneyRules.normalize(limit.subtract(consumed), base) : null,
+                complete ? ConvertedAmounts.round(limit.subtract(consumed), base) : null,
                 complete ? percent(consumed, limit) : null,
                 status,
                 budget.getVersion());
