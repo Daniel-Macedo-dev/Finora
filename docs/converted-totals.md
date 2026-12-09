@@ -80,13 +80,36 @@ Em qualquer outro caso continuam `null`, como antes.
 4. **`appliedRates` sem repetição.** Uma cotação usada por vários dias aparece uma
    vez por `(from, to, rateDate)`. Quando duas leituras do mesmo par diferem em
    idade, vale a mais velha, para a marca de cotação defasada (`stale`) não sumir.
-5. **Resultado do mês.** `monthResult.converted` = receitas − despesas convertidas.
-   O status é o pior dos dois, e o valor só existe se ambos são `COMPLETE`.
+5. **Resultado do mês.** `monthResult.converted` = receitas − despesas convertidas,
+   e o valor só existe se ambos são `COMPLETE`. Quando falta um dos lados, o status
+   **não** é o "pior dos dois": é derivado da união do que se sabe e do que falta,
+   como em todo `ConvertedTotal` (`ConvertedTotal.of`). `PARTIAL` se alguma cotação
+   foi aplicada em qualquer dos lados, `RATE_MISSING` se nenhuma foi, e `appliedRates`
+   e `missing` são a união dos dois. "O pior dos dois" só dava o mesmo resultado
+   quando um lado não tinha cotação alguma; com receita em USD (com cotação) e
+   despesa em EUR (sem), ele escolhia `RATE_MISSING` e carregava a cotação do
+   USD, que o tipo recusa (e o dashboard respondia 500). Vale para qualquer
+   combinação (`COMPLETE` × `RATE_MISSING`, `PARTIAL` × `RATE_MISSING`, nas duas
+   ordens): `TotalsConverterTest` e `DashboardConvertedApiTest` cobrem todas.
+   Taxa de poupança e variação não combinam status: leem só `amount`, que é nulo
+   fora de `COMPLETE`.
+   **Arredondamento.** Cada grupo já sai arredondado nas casas da moeda base, então a
+   soma só ajusta a escala (`setScale(casas, HALF_UP)`), como nos orçamentos. Não se
+   aplica `MoneyRules.normalize` depois da conversão: em base JPY ele mostraria
+   `2833.00` no lugar de `2833`.
 6. **Quem só tem a moeda base** recebe `converted` `COMPLETE`, com `appliedRates`
    vazio. A tela não escreve nota de conversão nesse caso.
 7. **Fluxo de cartão.** A despesa de cartão é a das parcelas ativas mais os
    ajustes líquidos da fatura do mês. Pagamentos de fatura continuam fora (contá-los
    reconheceria o mesmo gasto duas vezes).
+8. **Janela de cotações.** O dashboard carrega as cotações de uma vez, da data mais
+   cedo que ele converte até o fim do mês. A abertura é `min(primeiro dia do mês
+   anterior, hoje)`: para um mês mais de um à frente, o cartão converte em hoje
+   (que fica antes do mês anterior), e uma cotação posterior a hoje mas anterior
+   ao mês anterior não pode esconder a que vale hoje.
+9. **Limite de 30 dias (RF-18).** Cotação com 30 dias é `stale` e **não** bloqueia a
+   ação (`actionableBlocked = false`); com 31, bloqueia. O valor convertido continua
+   visível nos dois casos.
 
 ### Peças no backend
 
@@ -120,7 +143,7 @@ pt-BR.
 | ausente ou `null` | A apresentação nativa de sempre, com "exige cotações, que ainda não existem no Finora". É o caso de um payload guardado no cofre offline antes do câmbio (RF-17). |
 | base completa (`baseComplete`) | Um número na moeda base, sem nota. |
 | `COMPLETE` | O valor convertido e, por par, "USD para BRL: convertido à taxa 5,20 de 08/12/2026". Cotação defasada acrescenta "Cotação defasada, com N dias." Sem `appliedRates`, nenhuma nota. |
-| `PARTIAL` ou `RATE_MISSING` | Os valores nativos (por moeda, ou o único valor estrangeiro com "Valor em USD, não em BRL"), a nota "falta cotação de USD para BRL de 03/11/2026 a 20/11/2026" e o link "Cadastrar cotações" para `/exchange-rates`. O nome acessível do link cita o par: "Cadastrar cotações de USD para BRL". |
+| `PARTIAL` ou `RATE_MISSING` | Os valores nativos (por moeda, ou o único valor estrangeiro com "Valor em USD, não em BRL"), a nota "falta cotação de USD para BRL de 03/11/2026 a 20/11/2026" e o link "Cadastrar cotações" para `/exchange-rates`. A nota e o link ficam num mesmo bloco (`.currency-missing`), um sob o outro, e o link usa a tipografia de rótulo, não a do número. O nome acessível do link cita o par: "Cadastrar cotações de USD para BRL". |
 
 No dashboard:
 
@@ -144,8 +167,11 @@ as lacunas que o API devolveu. `lib/money.ts` guarda os tipos
 
 ### Testes
 
-- API: `DashboardConvertedApiTest` (os nove campos, `PARTIAL`, `RATE_MISSING`,
-  data de cada lançamento, cotação defasada, posse, nada gravado),
+- API: `TotalsConverterTest` (a diferença de dois totais, as duas ordens de cada
+  par de status), `DashboardConvertedApiTest` (os nove campos, `PARTIAL`,
+  `RATE_MISSING`, resultado do mês com um lado sem cotação, base JPY sem `.00`,
+  mês futuro, compromissos, 30 dias, data de cada lançamento, cotação defasada,
+  posse, nada gravado),
   `MonthlyFlowsReaderTest` (as duas vistas fecham, o ajuste sem categoria, a data
   âncora do cartão, outro dono) e `DashboardControllerClockTest` (o "hoje" vem do
   `Clock`).
@@ -159,8 +185,15 @@ as lacunas que o API devolveu. `lib/money.ts` guarda os tipos
 
 ### Fora desta fatia
 
-Orçamentos e o status `RATE_STALE` (`BudgetOverview.staleCount`, hoje fixo em 0 no
-dashboard), insights convertidos e o relatório anual são cartões próprios.
+Orçamentos e o status `RATE_STALE` (a contagem `BudgetOverview.staleCount` do
+dashboard vem de `budgetSummary.staleCount()`, da FX-S6), insights convertidos e o
+relatório anual são cartões próprios.
+
+Acompanhamento, não feito aqui: `TransactionRepository` tem hoje duas consultas
+parecidas, a `sumGroupedByDateTypeCategoryAndCurrency` desta fatia (FX-S5, usada
+pelo `MonthlyFlowsReader`) e a `sumExpensesGroupedByDateCategoryAndCurrency` da
+FX-S6 (usada pelo orçamento). Elas leem a mesma tabela por data, categoria e moeda;
+convém unificá-las numa só quando um dos dois leitores for mexido de novo.
 
 ## Orçamentos
 
