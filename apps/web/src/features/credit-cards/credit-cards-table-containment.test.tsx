@@ -1,5 +1,10 @@
+/// <reference types="node" />
+// The app tsconfig only loads vite/client, so the Node typings are asked for here.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,11 +13,56 @@ import InvoiceDetailPage from './InvoiceDetailPage'
 
 /**
  * A table of user text never widens the page. Every `.cc-table` sits inside a
- * local `.table-wrap` (only the wrapper may scroll sideways), and a badge that
- * carries user text clips with an ellipsis while its full text stays in the
- * DOM and in the title. jsdom has no layout, so these tests hold the markup
- * contract; the pixels are measured in the browser (`.oc/olhar/VISTO.md`).
+ * local `.table-wrap` (only the wrapper may scroll sideways, so it is a
+ * keyboard-focusable named region), and a badge that carries user text clips
+ * with an ellipsis while its full text stays in the DOM and in the title. In
+ * table mode a word is never broken; only the stacked rows may break one.
+ * jsdom has no layout, so these tests hold the markup and stylesheet contract;
+ * the pixels are measured in the browser.
  */
+
+// Vitest hands back an empty string for `.css?raw`, so the source is read from disk.
+const css = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), 'credit-cards.css'),
+  'utf8',
+)
+
+/** The stylesheet without its stacked-rows `@container` blocks (under 640px). */
+function withoutStackedBlocks(source: string): string {
+  let out = ''
+  let i = 0
+  while (i < source.length) {
+    const at = source.indexOf('@container', i)
+    if (at === -1) {
+      out += source.slice(i)
+      break
+    }
+    out += source.slice(i, at)
+    const open = source.indexOf('{', at)
+    let depth = 0
+    let end = open
+    for (; end < source.length; end += 1) {
+      if (source[end] === '{') depth += 1
+      if (source[end] === '}') {
+        depth -= 1
+        if (depth === 0) break
+      }
+    }
+    const block = source.slice(at, end + 1)
+    const prelude = source.slice(at, open)
+    if (!/\(max-width:\s*(40rem|639\.98px)\)/.test(prelude)) out += block
+    i = end + 1
+  }
+  return out
+}
+
+/** Every rule outside the stacked blocks whose selector names the description text. */
+function descriptionRulesInTableMode(): string[] {
+  const rules = [...withoutStackedBlocks(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  return rules
+    .filter(([, selector]) => selector.includes('cc-desc-text'))
+    .map(([, selector, body]) => `${selector.trim()} { ${body.trim()} }`)
+}
 
 const LONG_CATEGORY = 'Equipamentos de informática e acessórios de escritório'
 
@@ -158,9 +208,27 @@ function expectEveryTableInWrapper(container: HTMLElement, count: number) {
   const tables = container.querySelectorAll('table.cc-table')
   expect(tables).toHaveLength(count)
   for (const table of tables) {
-    expect(table.parentElement).toHaveClass('table-wrap')
+    const wrapper = table.parentElement as HTMLElement
+    expect(wrapper).toHaveClass('table-wrap')
+    // It scrolls sideways, so the keyboard reaches it and a screen reader names it.
+    expect(wrapper).toHaveAttribute('role', 'region')
+    expect(wrapper).toHaveAttribute('tabindex', '0')
+    expect(wrapper.getAttribute('aria-label')?.trim()).toBeTruthy()
   }
 }
+
+describe('credit-cards.css table mode', () => {
+  it('has no unbroken-description class and never breaks a word outside the stacked rows', () => {
+    expect(css).not.toContain('cc-desc-text-unbroken')
+    const rules = descriptionRulesInTableMode()
+    expect(rules.length).toBeGreaterThan(0)
+    for (const rule of rules) {
+      expect(rule).not.toMatch(/overflow-wrap:\s*anywhere/)
+      expect(rule).not.toMatch(/word-break:\s*(break-all|break-word)/)
+    }
+    expect(rules.join('\n')).toMatch(/overflow-wrap:\s*normal/)
+  })
+})
 
 describe('CreditCardDetailPage tables', () => {
   function renderDetail() {
@@ -206,7 +274,47 @@ describe('CreditCardDetailPage tables', () => {
     const badge = await purchases.findByText('Cancelada')
     const description = screen.getByText('Notebook')
     expect(description).toHaveClass('cc-desc-text')
+    expect(description).not.toHaveClass('cc-desc-text-unbroken')
     expect(description).not.toContainElement(badge)
+  })
+
+  it('clips the Cancelada badge like the other badges, with its title', async () => {
+    renderDetail()
+    const purchases = within(await screen.findByRole('region', { name: 'Compras' }))
+    const badge = await purchases.findByText('Cancelada')
+    expect(badge).toHaveClass('cc-badge-fit')
+    expect(badge).toHaveAttribute('title', 'Cancelada')
+  })
+
+  it('names each table wrapper as a focusable region', async () => {
+    renderDetail()
+    await screen.findByText('Notebook')
+    for (const name of ['Faturas do cartão', 'Compras do cartão']) {
+      const wrapper = screen.getByRole('region', { name })
+      expect(wrapper).toHaveClass('table-wrap')
+      expect(wrapper).toHaveAttribute('tabindex', '0')
+      expect(wrapper.querySelector('table.cc-table')).not.toBeNull()
+    }
+  })
+
+  it('renders a single long word description with the plain description class', async () => {
+    stubApi({
+      '/credit-cards/1': CARD,
+      '/credit-cards/1/invoices': [INVOICE],
+      '/credit-cards/1/purchases': {
+        ...PURCHASES,
+        content: [{ ...PURCHASES.content[0], description: 'Eletrodomésticos', status: 'ACTIVE' }],
+      },
+    })
+    renderAt(
+      <Routes>
+        <Route path="/credit-cards/:cardId" element={<CreditCardDetailPage />} />
+      </Routes>,
+      '/credit-cards/1',
+    )
+    const description = await screen.findByText('Eletrodomésticos')
+    expect(description).toHaveClass('cc-desc-text')
+    expect(description).not.toHaveClass('cc-desc-text-unbroken')
   })
 })
 
@@ -247,6 +355,51 @@ describe('InvoiceDetailPage tables', () => {
     const badge = lines.getByText('Cancelada')
     const description = lines.getAllByText('Notebook')[0]
     expect(description).toHaveClass('cc-desc-text')
+    expect(description).not.toHaveClass('cc-desc-text-unbroken')
     expect(description).not.toContainElement(badge)
+  })
+
+  it('clips the Cancelada and the adjustment kind badges with a title', async () => {
+    renderInvoice()
+    const lines = within(await screen.findByRole('region', { name: 'Lançamentos' }))
+    const cancelled = lines.getByText('Cancelada')
+    expect(cancelled).toHaveClass('cc-badge-fit')
+    expect(cancelled).toHaveAttribute('title', 'Cancelada')
+    const kind = lines.getByText('Tarifa')
+    expect(kind).toHaveClass('cc-badge-fit')
+    expect(kind).toHaveAttribute('title', 'Tarifa')
+  })
+
+  it('names each table wrapper as a focusable region', async () => {
+    renderInvoice()
+    await screen.findByRole('region', { name: 'Lançamentos' })
+    for (const name of [/^Parcelas e ajustes da fatura de /, 'Pagamentos da fatura']) {
+      const wrapper = screen.getByRole('region', { name })
+      expect(wrapper).toHaveClass('table-wrap')
+      expect(wrapper).toHaveAttribute('tabindex', '0')
+      expect(wrapper.querySelector('table.cc-table')).not.toBeNull()
+    }
+  })
+
+  it('renders single long word descriptions with the plain description class', async () => {
+    stubApi({
+      '/credit-cards/1': CARD,
+      '/credit-cards/1/invoices/9': {
+        ...DETAIL,
+        installments: [{ ...DETAIL.installments[0], description: 'Eletrodomésticos' }],
+        adjustments: [{ ...DETAIL.adjustments[0], description: 'Superanuidade' }],
+      },
+    })
+    renderAt(
+      <Routes>
+        <Route path="/credit-cards/:cardId/invoices/:invoiceId" element={<InvoiceDetailPage />} />
+      </Routes>,
+      '/credit-cards/1/invoices/9',
+    )
+    for (const text of ['Eletrodomésticos', 'Superanuidade']) {
+      const description = await screen.findByText(text)
+      expect(description).toHaveClass('cc-desc-text')
+      expect(description).not.toHaveClass('cc-desc-text-unbroken')
+    }
   })
 })

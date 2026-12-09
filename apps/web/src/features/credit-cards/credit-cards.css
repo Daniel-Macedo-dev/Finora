@@ -334,7 +334,7 @@ table.data.cc-table td.cc-total-cell {
   white-space: nowrap;
 }
 
-@container cc-host (max-width: 40rem) {
+@container cc-host (max-width: 639.98px) {
   table.data.cc-table tbody tr td.cc-total-cell {
     text-align: left;
     white-space: normal;
@@ -365,17 +365,20 @@ table.data.cc-table td.cc-total-cell {
   min-width: 12rem;
 }
 
-/* A description wraps at spaces and never inside a word ("Notebo/ok"). Only a
-   string with no space at all (`.cc-desc-text-unbroken`) may break anywhere,
-   because it has nowhere else to go. */
+/* The scroll wrapper is a tab stop (a keyboard user scrolls it with the arrow
+   keys). It keeps the global ring (index.css) but draws it inside its own box,
+   where a parent's overflow cannot clip it. */
+.cc-section .table-wrap:focus-visible {
+  outline-offset: calc(var(--space-xs) / -2);
+}
+
+/* In table mode a description wraps at spaces and never inside a word
+   ("Notebo/ok"); the table scrolls inside its wrapper instead. Only the stacked
+   rows (under 640px, below) may break a word, because their column is fixed. */
 .cc-desc-text {
   min-width: 0;
   overflow-wrap: normal;
   word-break: normal;
-}
-
-.cc-desc-text-unbroken {
-  overflow-wrap: anywhere;
 }
 
 /* A badge that carries user text (a category, a status) stays on one line and
@@ -446,7 +449,7 @@ table.data.cc-table td.cc-total-cell {
    as the shared `table.data.reflow` block in index.css: text on the left, the
    one value on the right and never clipped, secondary text muted after the
    primary, row buttons on their own line. */
-@container cc-host (max-width: 40rem) {
+@container cc-host (max-width: 639.98px) {
   table.data.cc-table,
   table.data.cc-table tbody {
     display: block;

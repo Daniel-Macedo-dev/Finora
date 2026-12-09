@@ -11,7 +11,6 @@ import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
 import InvoicePaymentForm from './InvoicePaymentForm'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
-import { descTextClass } from './desc-text'
 import {
   useCreateAdjustment,
   useCreditCard,
@@ -76,6 +75,8 @@ export default function InvoiceDetailPage() {
   // Every amount on this page — summary, installment, adjustment and payment
   // lines — is denominated in the invoice's currency; the lines carry none.
   const currency = invoice.currency
+  // The name of the lines table, for its caption and for its scroll region.
+  const linesLabel = `Parcelas e ajustes da fatura de ${formatMonth(invoice.referenceMonth)}`
 
   function handlePayment(request: PaymentRequest) {
     // The dialog only closes on success; a failure keeps the form (and its
@@ -168,11 +169,9 @@ export default function InvoiceDetailPage() {
         {data.installments.length === 0 && data.adjustments.length === 0 ? (
           <EmptyState title="Fatura sem lançamentos" />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" tabIndex={0} aria-label={linesLabel}>
             <table className="data cc-table">
-              <caption className="visually-hidden">
-                Parcelas e ajustes da fatura de {formatMonth(invoice.referenceMonth)}
-              </caption>
+              <caption className="visually-hidden">{linesLabel}</caption>
               <thead>
                 <tr>
                   <th scope="col">Compra</th>
@@ -197,9 +196,11 @@ export default function InvoiceDetailPage() {
                     >
                       <td data-label="Compra">
                         <div className="cc-desc">
-                          <span className={descTextClass(text)}>{text}</span>
+                          <span className="cc-desc-text">{text}</span>
                           {line.status === 'CANCELLED' && (
-                            <span className="badge badge-neutral">Cancelada</span>
+                            <span className="badge badge-neutral cc-badge-fit" title="Cancelada">
+                              Cancelada
+                            </span>
                           )}
                         </div>
                       </td>
@@ -231,14 +232,17 @@ export default function InvoiceDetailPage() {
                   >
                     <td data-label="Compra">
                       <div className="cc-desc">
-                        <span className={descTextClass(line.description)}>
-                          {line.description}
-                        </span>
-                        <span className="badge badge-neutral">
+                        <span className="cc-desc-text">{line.description}</span>
+                        <span
+                          className="badge badge-neutral cc-badge-fit"
+                          title={ADJUSTMENT_KIND_LABELS[line.kind]}
+                        >
                           {ADJUSTMENT_KIND_LABELS[line.kind]}
                         </span>
                         {line.status === 'REVERSED' && (
-                          <span className="badge badge-neutral">Estornado</span>
+                          <span className="badge badge-neutral cc-badge-fit" title="Estornado">
+                            Estornado
+                          </span>
                         )}
                       </div>
                     </td>
@@ -308,7 +312,7 @@ export default function InvoiceDetailPage() {
             description="O pagamento reduz o saldo da conta escolhida, mas não cria uma nova despesa."
           />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" tabIndex={0} aria-label="Pagamentos da fatura">
             <table className="data cc-table">
               <caption className="visually-hidden">Pagamentos da fatura</caption>
               <thead>

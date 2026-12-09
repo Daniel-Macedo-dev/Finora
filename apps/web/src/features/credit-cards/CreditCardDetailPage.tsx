@@ -12,7 +12,6 @@ import { CardPageLoading } from './CreditCardLoading'
 import CreditCardForm from './CreditCardForm'
 import CreditPurchaseForm from './CreditPurchaseForm'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
-import { descTextClass } from './desc-text'
 import {
   useArchiveCreditCard,
   useCancelPurchase,
@@ -217,7 +216,7 @@ export default function CreditCardDetailPage() {
             description="A primeira compra cria a fatura do ciclo correspondente."
           />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" tabIndex={0} aria-label="Faturas do cartão">
             <table className="data cc-table">
               <caption className="visually-hidden">Faturas do cartão</caption>
               <thead>
@@ -296,7 +295,7 @@ export default function CreditCardDetailPage() {
           />
         ) : purchaseData ? (
           <>
-            <div className="table-wrap">
+            <div className="table-wrap" role="region" tabIndex={0} aria-label="Compras do cartão">
               <table className="data cc-table">
                 <caption className="visually-hidden">Compras do cartão</caption>
                 <thead>
@@ -324,11 +323,11 @@ export default function CreditCardDetailPage() {
                       </td>
                       <td data-label="Descrição">
                         <div className="cc-desc">
-                          <span className={descTextClass(purchase.description)}>
-                            {purchase.description}
-                          </span>
+                          <span className="cc-desc-text">{purchase.description}</span>
                           {purchase.status === 'CANCELLED' && (
-                            <span className="badge badge-neutral">Cancelada</span>
+                            <span className="badge badge-neutral cc-badge-fit" title="Cancelada">
+                              Cancelada
+                            </span>
                           )}
                         </div>
                       </td>
