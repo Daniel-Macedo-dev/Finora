@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AppliedRate } from '../../lib/money'
 import AnalysisPanel from './AnalysisPanel'
@@ -17,6 +18,15 @@ import type {
  */
 
 afterEach(cleanup)
+
+/** The stale block links to the exchange-rate screen, so it needs a router. */
+function renderPanel(analysis: StaleRatePurchaseAnalysis | AvailablePurchaseAnalysis) {
+  return render(
+    <MemoryRouter>
+      <AnalysisPanel analysis={analysis} />
+    </MemoryRouter>,
+  )
+}
 
 const RATE: AppliedRate = {
   from: 'USD',
@@ -92,7 +102,7 @@ const STALE: StaleRatePurchaseAnalysis = {
     {
       code: 'RATE_STALE',
       message:
-        'A cotação USD→BRL de 05/11/2026 tem 34 dias, acima do limite de 30 dias. Os valores convertidos continuam visíveis; atualize o câmbio para ver a recomendação.',
+        'A cotação USD→BRL de 05/11/2026 tem 34 dias, acima do limite de 30 dias. Os valores convertidos continuam visíveis, mas a recomendação fica retida.',
     },
   ],
   assumptions: ASSUMPTIONS,
@@ -132,7 +142,7 @@ describe('AnalysisPanel — converted analysis', () => {
     expect(within(rates).getByText('USD → BRL')).toBeInTheDocument()
     expect(within(rates).getByText('5,4321')).toBeInTheDocument()
     expect(rates).toHaveTextContent('em 09/12/2026')
-    expect(rates).toHaveTextContent('de hoje')
+    expect(rates).toHaveTextContent('usada no próprio dia da cotação')
     expect(within(rates).queryByText('Confira')).not.toBeInTheDocument()
     expect(within(rates).queryByText('Desatualizada')).not.toBeInTheDocument()
   })
@@ -153,6 +163,37 @@ describe('AnalysisPanel — converted analysis', () => {
     ).toBeInTheDocument()
   })
 
+  it('never says "de hoje" for a past quotation applied at its own age zero', () => {
+    // A history rate's age is counted from the day of the transaction, not from
+    // today: a rate dated long ago with age 0 must not read as a fresh quotation.
+    render(
+      <AnalysisPanel
+        analysis={{
+          ...CONVERTED,
+          appliedRates: [{ ...RATE, rateDate: '2026-09-05', ageDays: 0 }],
+        }}
+      />,
+    )
+    const rates = screen.getByRole('region', { name: 'Cotações aplicadas' })
+    expect(rates).toHaveTextContent('em 05/09/2026')
+    expect(rates).not.toHaveTextContent(/hoje/i)
+    expect(rates).toHaveTextContent('usada no próprio dia da cotação')
+  })
+
+  it('uses the singular for a one-day-old quotation', () => {
+    render(
+      <AnalysisPanel
+        analysis={{
+          ...CONVERTED,
+          appliedRates: [{ ...RATE, rateDate: '2026-12-08', ageDays: 1 }],
+        }}
+      />,
+    )
+    const rates = screen.getByRole('region', { name: 'Cotações aplicadas' })
+    expect(rates).toHaveTextContent('usada 1 dia depois da cotação')
+    expect(rates).not.toHaveTextContent('1 dias')
+  })
+
   it('flags a rate that is old enough to double check but not to withhold', () => {
     render(
       <AnalysisPanel
@@ -163,7 +204,7 @@ describe('AnalysisPanel — converted analysis', () => {
       />,
     )
     const rates = screen.getByRole('region', { name: 'Cotações aplicadas' })
-    expect(rates).toHaveTextContent('de 12 dias atrás')
+    expect(rates).toHaveTextContent('usada 12 dias depois da cotação')
     expect(within(rates).getByText('Confira')).toBeInTheDocument()
     // Still a verdict: only the withheld state takes it away.
     expect(screen.getByText('Comprar à vista')).toBeInTheDocument()
@@ -233,7 +274,7 @@ describe('AnalysisPanel — converted analysis', () => {
 
 describe('AnalysisPanel — stale rate', () => {
   it('withholds the verdict and says why, with the date and the age', () => {
-    render(<AnalysisPanel analysis={STALE} />)
+    renderPanel(STALE)
     expect(
       screen.getByRole('heading', { name: /Recomendação indisponível: cotação desatualizada/ }),
     ).toBeInTheDocument()
@@ -245,19 +286,19 @@ describe('AnalysisPanel — stale rate', () => {
   it.each([['Comprar à vista'], ['Comprar parcelado'], ['Aguardar'], ['Sem opções']])(
     'never shows the %s verdict',
     (label) => {
-      render(<AnalysisPanel analysis={STALE} />)
+      renderPanel(STALE)
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     },
   )
 
   it('shows no recommendation region and no recommended option', () => {
-    render(<AnalysisPanel analysis={STALE} />)
+    renderPanel(STALE)
     expect(screen.queryByRole('region', { name: 'Recomendação' })).not.toBeInTheDocument()
     expect(screen.queryByText('Recomendada')).not.toBeInTheDocument()
   })
 
   it('keeps the converted figures visible, in their own currencies', () => {
-    render(<AnalysisPanel analysis={STALE} />)
+    renderPanel(STALE)
     const table = screen.getByRole('table')
     expect(within(table).getAllByText('US$ 1.000,00')).toHaveLength(2)
     expect(within(table).getByText('R$ 5.432,10 na moeda base')).toBeInTheDocument()
@@ -266,15 +307,25 @@ describe('AnalysisPanel — stale rate', () => {
   })
 
   it('marks the withheld rate in the applied-rates list', () => {
-    render(<AnalysisPanel analysis={STALE} />)
+    renderPanel(STALE)
     const rates = screen.getByRole('region', { name: 'Cotações aplicadas' })
     expect(rates).toHaveTextContent('em 05/11/2026')
-    expect(rates).toHaveTextContent('de 34 dias atrás')
+    expect(rates).toHaveTextContent('usada 34 dias depois da cotação')
     expect(within(rates).getByText('Desatualizada')).toBeInTheDocument()
   })
 
+  it('asks to update the rate once, with a link to the exchange-rate screen', () => {
+    renderPanel(STALE)
+    const block = screen.getByRole('region', { name: 'Recomendação indisponível' })
+    const link = within(block).getByRole('link', { name: 'Atualizar o câmbio' })
+    expect(link).toHaveAttribute('href', '/exchange-rates')
+    // The instruction lives in the link; the reason only states the facts.
+    expect(block.textContent?.match(/atualize/gi) ?? []).toHaveLength(0)
+    expect(block.textContent?.match(/atualizar o câmbio/gi) ?? []).toHaveLength(1)
+  })
+
   it('is not an application error', () => {
-    render(<AnalysisPanel analysis={STALE} />)
+    renderPanel(STALE)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

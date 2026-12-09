@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   ShieldAlert,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
 import { formatDate, formatPercent } from '../../lib/format'
 import { currencyLabel, formatMoney, type AppliedRate, type CurrencyCode } from '../../lib/money'
@@ -100,9 +101,14 @@ function formatRate(rate: string): string {
   return `${whole},${trimmed}`
 }
 
+/**
+ * How long after its date the quotation was used. `ageDays` is counted from the
+ * moment of use, which for a history figure is the transaction's own day and not
+ * today, so nothing here claims the quotation is from "today".
+ */
 function formatAge(days: number): string {
-  if (days === 0) return 'de hoje'
-  return `de ${days} ${days === 1 ? 'dia' : 'dias'} atrás`
+  if (days === 0) return 'usada no próprio dia da cotação'
+  return `usada ${days} ${days === 1 ? 'dia' : 'dias'} depois da cotação`
 }
 
 /**
@@ -173,8 +179,8 @@ function ConvertedAnalysis({
             </p>
           ))}
           <p className="analysis-unavailable-note">
-            Os valores abaixo seguem a última cotação cadastrada; atualize o câmbio para voltar a
-            ver a recomendação.
+            Os valores abaixo seguem a última cotação cadastrada.{' '}
+            <Link to="/exchange-rates">Atualizar o câmbio</Link> libera a recomendação.
           </p>
         </section>
       ) : null}
