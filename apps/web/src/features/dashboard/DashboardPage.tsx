@@ -367,7 +367,7 @@ export default function DashboardPage() {
             {insights.isPending ? (
               <p className="panel-empty">Analisando dados…</p>
             ) : insights.isError ? (
-              <p className="panel-empty">Não foi possível gerar os insights agora.</p>
+              <p className="panel-empty">Não foi possível gerar as observações agora.</p>
             ) : (
               <InsightsPanel data={insights.data} />
             )}

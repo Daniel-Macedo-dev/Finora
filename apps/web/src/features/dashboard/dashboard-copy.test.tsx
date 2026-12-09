@@ -73,13 +73,20 @@ function json(body: unknown): Response {
   })
 }
 
-function renderDashboard() {
+function renderDashboard(insightsFail = false) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/dashboard')) return json(DASHBOARD)
-      if (url.includes('/insights')) return json(NO_INSIGHTS)
+      if (url.includes('/insights')) {
+        return insightsFail
+          ? new Response(JSON.stringify({ title: 'Erro', status: 500 }), {
+              status: 500,
+              headers: { 'Content-Type': 'application/problem+json' },
+            })
+          : json(NO_INSIGHTS)
+      }
       return json([])
     }),
   )
@@ -112,5 +119,14 @@ describe('textos do painel em português', () => {
     expect(screen.getByRole('heading', { name: 'Observações' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Insights' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Insights' })).not.toBeInTheDocument()
+  })
+
+  it('diz "observações" na mensagem de erro do painel, sem "insights"', async () => {
+    renderDashboard(true)
+
+    expect(
+      await screen.findByText('Não foi possível gerar as observações agora.'),
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('insights')
   })
 })
