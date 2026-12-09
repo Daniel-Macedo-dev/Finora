@@ -35,6 +35,7 @@ const vault = vi.hoisted(() => ({
 
 vi.mock('../../offline/VaultProvider', () => ({
   useVault: () => vault,
+  useOptionalVault: () => vault,
 }))
 
 const { default: OfflineSyncPage } = await import('./OfflineSyncPage')

@@ -1,11 +1,14 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { currencyFractionDigits, parseMoneyInput, type CurrencyCode } from '../../lib/money'
+import { observedBaseCurrency } from '../../offline/outbox/queue'
 import type { OutboxEntry } from '../../offline/outbox/types'
+import { readCurrentSettings } from '../../offline/queryPersistence'
 import { useVault } from '../../offline/VaultProvider'
-import { useEntryCurrency } from './ConflictComparison'
+import { useEntryCurrencyState } from './ConflictComparison'
 import { editableFieldsOf, type EditableField } from './editableFields'
 
 /**
@@ -113,8 +116,12 @@ interface EditFormProps {
 
 function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   const vault = useVault()
-  const currency = useEntryCurrency(entry)
+  const queryClient = useQueryClient()
+  const { currency, followsBase, checkingBase } = useEntryCurrencyState(entry)
   const fields = editableFieldsOf(entry)
+  // The state alone is not a guard: two submits in the same tick both read the
+  // value from before the first one re-rendered.
+  const submitting = useRef(false)
   // Only what the person touched is stored here. Everything else is derived
   // from the payload at render time, so a currency that resolves late (a
   // wishlist item's, say) reformats the untouched amounts instead of leaving
@@ -123,6 +130,8 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  /** The base a save found, when it is not the one the form was drawn in. */
+  const [movedTo, setMovedTo] = useState<CurrencyCode | null>(null)
 
   const original = (field: EditableField) => toText(entry.payload[field.key], field, currency)
   const current = (field: EditableField) => edits[field.key] ?? original(field)
@@ -134,7 +143,7 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (busy) return
+    if (submitting.current || busy || checkingBase) return
 
     const nextErrors: Record<string, string> = {}
     const revised: Record<string, unknown> = { ...entry.payload }
@@ -157,10 +166,26 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
+    submitting.current = true
     setBusy(true)
     onBusyChange(true)
     setFailed(false)
+    setMovedTo(null)
     try {
+      if (followsBase) {
+        // The amounts were typed in the currency on screen; a save stamps the
+        // base `reviseAndRetry` reads now. Read it the same way first, and if
+        // it moved, send nothing: the values would be in the wrong currency.
+        const fresh = observedBaseCurrency(
+          await readCurrentSettings(queryClient, vault.state === 'UNLOCKED_ONLINE'),
+        )
+        if (fresh && fresh !== currency) {
+          setMovedTo(fresh)
+          setBusy(false)
+          onBusyChange(false)
+          return
+        }
+      }
       await vault.reviseAndRetry(entry.clientMutationId, revised)
       onBusyChange(false)
       onClose()
@@ -168,6 +193,8 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
       setFailed(true)
       setBusy(false)
       onBusyChange(false)
+    } finally {
+      submitting.current = false
     }
   }
 
@@ -217,7 +244,18 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
           </p>
         )}
 
-        <FormActions busy={busy} submitLabel="Salvar e tentar de novo" onCancel={onClose} />
+        {movedTo && (
+          <p role="alert" className="field-error">
+            A moeda base agora é {movedTo}. Revise os valores e salve de novo.
+          </p>
+        )}
+
+        <FormActions
+          busy={busy || checkingBase}
+          busyLabel={busy ? 'Salvando…' : 'Verificando a moeda…'}
+          submitLabel="Salvar e tentar de novo"
+          onCancel={onClose}
+        />
       </div>
     </form>
   )
@@ -239,18 +277,28 @@ export default function EditAndRetryDialog({ entry, onClose }: EditAndRetryDialo
   // saved. So nothing closes the dialog until the save settles. The X and the
   // native close go through `onClose`; Escape is a cancelable `cancel` on the
   // <dialog>, which does not bubble, hence the capture listener.
+  //
+  // Chromium does not always let the page refuse: a second Escape with no user
+  // activation in between raises a `cancel` that is not cancelable, and the
+  // native dialog closes while React still holds it open (so the failure alert
+  // would be invisible and "Editar" on the same entry would do nothing). That
+  // close is undone here by opening the dialog again.
   useEffect(() => {
     if (!saving) return
+    const isOurs = (event: Event): event is Event & { target: HTMLDialogElement } =>
+      event.target instanceof HTMLDialogElement && event.target.getAttribute('aria-label') === TITLE
     const refuse = (event: Event) => {
-      if (
-        event.target instanceof HTMLDialogElement &&
-        event.target.getAttribute('aria-label') === TITLE
-      ) {
-        event.preventDefault()
-      }
+      if (isOurs(event)) event.preventDefault()
+    }
+    const reopen = (event: Event) => {
+      if (isOurs(event) && !event.target.open) event.target.showModal()
     }
     document.addEventListener('cancel', refuse, true)
-    return () => document.removeEventListener('cancel', refuse, true)
+    document.addEventListener('close', reopen, true)
+    return () => {
+      document.removeEventListener('cancel', refuse, true)
+      document.removeEventListener('close', reopen, true)
+    }
   }, [saving])
 
   return (

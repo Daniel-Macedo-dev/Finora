@@ -4,6 +4,7 @@ import { api } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { isCurrencyCode, formatMoney, type CurrencyCode } from '../../lib/money'
 import { SETTINGS_KEY } from '../../offline/queryPersistence'
+import { useOptionalVault } from '../../offline/VaultProvider'
 import { observedBaseCurrency } from '../../offline/outbox/queue'
 import { useAccounts, useCategories } from '../shared/api'
 import { useWishlist } from '../wishlist/api'
@@ -225,20 +226,52 @@ function resolveCurrency(
  * currency.
  */
 export function useEntryCurrency(entry: OutboxEntry): CurrencyCode {
+  return useEntryCurrencyState(entry).currency
+}
+
+export interface EntryCurrencyState {
+  currency: CurrencyCode
+  /**
+   * True when nothing on the entry names its currency and it is a root
+   * resource, so the amounts are in whatever the base is right now. Only then
+   * does the base the form shows need to match the one a save will stamp.
+   */
+  followsBase: boolean
+  /** The base is being re-read from the server right now. */
+  checkingBase: boolean
+}
+
+/** `useEntryCurrency` plus what the edit form needs to keep the base honest. */
+export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
   const queryClient = useQueryClient()
+  const vault = useOptionalVault()
   const wishlist = useWishlist()
+  const snapshot = entry.conflict?.serverSnapshot ?? null
+  const followsBase =
+    !CHILD_RESOURCES.has(entry.resourceType) &&
+    validCurrency(snapshot) === null &&
+    validCurrency(entry.payload) === null
   // Same cache entry as the settings screen; only the denomination is read.
   const settings = useQuery({
     queryKey: SETTINGS_KEY,
     queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
+    // A base this entry depends on is never trusted from a 30 s old cache: the
+    // form must show what a save will stamp. Offline there is no server to ask.
+    ...(followsBase ? { staleTime: 0 } : {}),
+    enabled: vault?.state !== 'UNLOCKED_OFFLINE',
   })
-  return resolveCurrency(
-    queryClient,
-    entry,
-    entry.conflict?.serverSnapshot ?? null,
-    wishlist.data,
-    observedBaseCurrency(settings.data),
-  )
+  return {
+    currency: resolveCurrency(
+      queryClient,
+      entry,
+      snapshot,
+      wishlist.data,
+      observedBaseCurrency(settings.data),
+    ),
+    followsBase,
+    // 'paused' (browser offline) is not a pending answer: nothing is coming.
+    checkingBase: followsBase && settings.fetchStatus === 'fetching',
+  }
 }
 
 export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {

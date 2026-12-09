@@ -1,13 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OutboxEntry, SyncResourceType } from '../../offline/outbox/types'
 
-const reviseAndRetry = vi.hoisted(() => vi.fn())
+const vault = vi.hoisted(() => ({
+  state: 'UNLOCKED_ONLINE' as string,
+  reviseAndRetry: vi.fn(),
+}))
+const { reviseAndRetry } = vault
 
 vi.mock('../../offline/VaultProvider', () => ({
-  useVault: () => ({ reviseAndRetry }),
+  useVault: () => vault,
+  useOptionalVault: () => vault,
 }))
 
 const { default: EditAndRetryDialog } = await import('./EditAndRetryDialog')
@@ -46,31 +51,39 @@ function entryOf(
   }
 }
 
-function renderDialog(entry: OutboxEntry | null, onClose = vi.fn()) {
-  const client = new QueryClient({
+function renderDialog(
+  entry: OutboxEntry | null,
+  onClose = vi.fn(),
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
+  }),
+) {
   render(
     <QueryClientProvider client={client}>
       <EditAndRetryDialog entry={entry} onClose={onClose} />
     </QueryClientProvider>,
   )
-  return { onClose }
+  return { onClose, client }
 }
 
 /** What GET /settings and GET /wishlist answer; everything else is an empty list. */
 let settingsBody: unknown = []
 let wishlistBody: unknown = []
+/** When set, GET /settings waits for it before answering. */
+let settingsGate: Promise<void> | null = null
 
 beforeEach(() => {
   reviseAndRetry.mockReset()
   reviseAndRetry.mockResolvedValue(undefined)
+  vault.state = 'UNLOCKED_ONLINE'
   settingsBody = []
   wishlistBody = []
+  settingsGate = null
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.includes('/settings') && settingsGate) await settingsGate
       const body = url.includes('/settings')
         ? settingsBody
         : url.includes('/wishlist')
@@ -133,7 +146,7 @@ describe('EditAndRetryDialog', () => {
     const field = screen.getByLabelText(/^Valor alvo/)
     await user.clear(field)
     await user.type(field, '100,50')
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
     expect(await screen.findByText('JPY não tem centavos: informe um valor inteiro.')).toBeVisible()
     expect(reviseAndRetry).not.toHaveBeenCalled()
@@ -147,7 +160,7 @@ describe('EditAndRetryDialog', () => {
     const field = screen.getByLabelText(/^Valor alvo/)
     await user.clear(field)
     await user.type(field, '200.000')
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(reviseAndRetry).toHaveBeenCalledWith(
@@ -172,7 +185,7 @@ describe('EditAndRetryDialog', () => {
     const amount = screen.getByLabelText(/^Valor/)
     await user.clear(amount)
     await user.type(amount, '31,75')
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(reviseAndRetry).toHaveBeenCalledTimes(1)
@@ -198,7 +211,7 @@ describe('EditAndRetryDialog', () => {
       }),
     )
     await user.clear(screen.getByLabelText('Observações'))
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
     await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
     expect(reviseAndRetry.mock.calls[0][1]).not.toHaveProperty('notes')
@@ -213,7 +226,7 @@ describe('EditAndRetryDialog', () => {
     await user.clear(amount)
     await user.type(amount, 'abc')
     await user.clear(screen.getByLabelText('Descrição'))
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
     expect(await screen.findByText('Informe um valor numérico válido.')).toBeVisible()
     expect(screen.getByText('Preencha o campo "Descrição".')).toBeVisible()
@@ -239,7 +252,7 @@ describe('EditAndRetryDialog', () => {
     const { onClose } = renderDialog(
       entryOf('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
     )
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Não foi possível salvar a alteração. Tente novamente.',
@@ -294,13 +307,13 @@ describe('currency of a conflict the server answered without a snapshot', () => 
 
     await user.clear(field)
     await user.type(field, '100,50')
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
     expect(await screen.findByText('JPY não tem centavos: informe um valor inteiro.')).toBeVisible()
     expect(reviseAndRetry).not.toHaveBeenCalled()
 
     await user.clear(field)
     await user.type(field, '1.500')
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(reviseAndRetry).toHaveBeenCalledWith(
       'm-1',
@@ -337,8 +350,9 @@ describe('closing while a save is in flight', () => {
     const { onClose } = renderDialog(
       entryOf('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
     )
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
     expect(await screen.findByRole('button', { name: 'Salvando…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
 
     await user.click(screen.getByRole('button', { name: 'Fechar' }))
     expect(onClose).not.toHaveBeenCalled()
@@ -371,6 +385,168 @@ describe('closing while a save is in flight', () => {
   })
 })
 
+describe('a base currency the form and the save read at different moments', () => {
+  /** A root entry the way real writes leave it: no snapshot, no currency in the payload. */
+  const rootEntry = () =>
+    entryOf(
+      'TRANSACTION',
+      { amount: 2500, description: 'Mercado', date: '2026-07-01' },
+      {
+        conflict: {
+          conflictType: 'BASE_CURRENCY_CHANGED',
+          localBaseVersion: 1,
+          serverVersion: 1,
+          serverSnapshot: null,
+          resolutionOptions: ['EDIT_AND_RETRY', 'DISCARD_LOCAL'],
+          detail: 'A moeda base mudou desde que esta alteração foi feita.',
+        },
+      },
+    )
+
+  /** The app default (main.tsx): a cached value counts as fresh for 30 s. */
+  function appClient(cachedBase?: string) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } },
+    })
+    if (cachedBase) client.setQueryData(['settings'], { baseCurrency: cachedBase })
+    return client
+  }
+
+  const save = () => screen.getByRole('button', { name: 'Salvar e tentar de novo' })
+
+  it('does not offer to save while the cached base is being re-read', async () => {
+    let release!: () => void
+    settingsGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    settingsBody = { baseCurrency: 'JPY' }
+    renderDialog(rootEntry(), vi.fn(), appClient('BRL'))
+
+    expect(screen.getByLabelText('Valor (BRL)')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Verificando a moeda…' })).toBeDisabled()
+
+    await act(async () => {
+      release()
+    })
+    expect(await screen.findByLabelText('Valor (JPY)')).toBeInTheDocument()
+    await waitFor(() => expect(save()).toBeEnabled())
+  })
+
+  it('never saves values typed in a base that changed after the form was drawn', async () => {
+    settingsBody = { baseCurrency: 'BRL' }
+    const user = userEvent.setup()
+    renderDialog(rootEntry(), vi.fn(), appClient('BRL'))
+    const field = await screen.findByLabelText('Valor (BRL)')
+    await waitFor(() => expect(save()).toBeEnabled())
+
+    // Another device moves the account to yen; this tab has not heard yet.
+    settingsBody = { baseCurrency: 'JPY' }
+    await user.clear(field)
+    await user.type(field, '25,00')
+    await user.click(save())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A moeda base agora é JPY. Revise os valores e salve de novo.',
+    )
+    expect(reviseAndRetry).not.toHaveBeenCalled()
+    expect(await screen.findByLabelText('Valor (JPY)')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Valor (BRL)')).not.toBeInTheDocument()
+
+    // Reviewed in the new base, the same form saves.
+    const yen = screen.getByLabelText('Valor (JPY)')
+    await user.clear(yen)
+    await user.type(yen, '25')
+    await user.click(save())
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalledTimes(1))
+    expect(reviseAndRetry).toHaveBeenCalledWith('m-1', expect.objectContaining({ amount: 25 }))
+  })
+
+  it('still saves when the cached base equals the fresh one', async () => {
+    settingsBody = { baseCurrency: 'BRL' }
+    const user = userEvent.setup()
+    const { onClose } = renderDialog(rootEntry(), vi.fn(), appClient('BRL'))
+    const field = await screen.findByLabelText('Valor (BRL)')
+    await waitFor(() => expect(save()).toBeEnabled())
+    await user.clear(field)
+    await user.type(field, '31,75')
+    await user.click(save())
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(reviseAndRetry).toHaveBeenCalledWith('m-1', expect.objectContaining({ amount: 31.75 }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('does not ask the server for settings while the vault is offline', async () => {
+    vault.state = 'UNLOCKED_OFFLINE'
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    client.setQueryData(['settings'], { baseCurrency: 'JPY' })
+    renderDialog(rootEntry(), vi.fn(), client)
+
+    expect(await screen.findByLabelText('Valor (JPY)')).toBeInTheDocument()
+    await act(async () => {})
+    const asked = vi
+      .mocked(fetch)
+      .mock.calls.map((call) => String(call[0]))
+      .filter((url) => url.includes('/settings'))
+    expect(asked).toEqual([])
+  })
+})
+
+describe('a second submit in the same tick', () => {
+  it('calls reviseAndRetry once', async () => {
+    reviseAndRetry.mockReturnValue(new Promise(() => undefined))
+    renderDialog(
+      entryOf('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
+    )
+    await screen.findByRole('button', { name: 'Salvar e tentar de novo' })
+    const form = screen.getByRole('dialog').querySelector('form') as HTMLFormElement
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+    await act(async () => {})
+    expect(reviseAndRetry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a native close the page cannot veto', () => {
+  it('reopens the dialog and still reports the failure', async () => {
+    let fail!: (reason: unknown) => void
+    reviseAndRetry.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject
+      }),
+    )
+    const user = userEvent.setup()
+    renderDialog(
+      entryOf('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+    expect(await screen.findByRole('button', { name: 'Salvando…' })).toBeDisabled()
+
+    // Chromium: a second Escape with no user activation is not cancelable, and
+    // the dialog closes by itself.
+    const dialog = screen.getByRole('dialog') as HTMLDialogElement
+    act(() => {
+      dialog.dispatchEvent(new Event('cancel', { cancelable: false }))
+      dialog.close()
+    })
+    expect(dialog).toHaveAttribute('open')
+
+    await act(async () => {
+      fail(new Error('disk full'))
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível salvar a alteração. Tente novamente.',
+    )
+    expect(dialog).toHaveAttribute('open')
+  })
+})
+
 describe('installments', () => {
   const option = () =>
     entryOf('PURCHASE_OPTION', {
@@ -387,7 +563,7 @@ describe('installments', () => {
     const field = screen.getByLabelText(label)
     await user.clear(field)
     await user.type(field, value)
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
   }
 
   it.each(['0', '-2', '121', '1,5', '1.5', '9007199254740993'])(
@@ -429,7 +605,7 @@ describe('installments', () => {
     await user.type(screen.getByLabelText('Parcelas'), '121')
     await user.clear(screen.getByLabelText('Valor da parcela (BRL)'))
     await user.type(screen.getByLabelText('Valor da parcela (BRL)'), '0')
-    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
     expect(
       await screen.findByText('Informe um número inteiro de parcelas entre 1 e 120.'),
