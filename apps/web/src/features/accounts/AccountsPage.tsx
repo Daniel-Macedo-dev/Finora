@@ -134,7 +134,12 @@ function TotalsPanel({
   totals: CurrencyTotals
   hero?: boolean
 }) {
-  const single = totals.baseComplete || (totals.homogeneous && totals.homogeneousCurrency !== null)
+  // One figure only when the API returned one: a single currency, or a mixed
+  // balance the API converted completely. Nothing is computed here.
+  const single =
+    totals.baseComplete ||
+    (totals.homogeneous && totals.homogeneousCurrency !== null) ||
+    (totals.converted?.status === 'COMPLETE' && totals.converted.amount !== null)
   const tier = hero && single ? 'accounts-total-display' : 'accounts-total-figure'
   return (
     <section className={`accounts-total ${tier}${hero ? ' enter' : ''}`} aria-label={label}>
