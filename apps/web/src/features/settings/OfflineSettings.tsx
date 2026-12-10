@@ -1,12 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronDown } from 'lucide-react'
+import { Info, TriangleAlert } from 'lucide-react'
 import { useCurrentUser } from '../auth/api'
 import { useVault } from '../../offline/VaultProvider'
 import VaultDeletionDialog from '../../offline/VaultDeletionDialog'
 import { useVaultRemoval } from '../../offline/useVaultRemoval'
 import { usePwa } from '../../pwa/PwaProvider'
 import { hasLocalCopy } from './hasLocalCopy'
+import SettingsDisclosure from './SettingsDisclosure'
 
 type Tone = 'positive' | 'warning' | 'negative' | 'info' | 'neutral'
 
@@ -15,14 +16,13 @@ function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`badge badge-${tone}`}>{children}</span>
 }
 
+/** One fact: the label in the left column of the grid, its value in the right. */
 function Row({ label, children }: { label: string; children: ReactNode }) {
-  // A chip, a number or a date stays beside its label; a sentence takes its own line.
-  const isSentence = typeof children === 'string' && children.length > 28
   return (
-    <div className={isSentence ? 'offline-status-row offline-status-row-text' : 'offline-status-row'}>
+    <>
       <dt>{label}</dt>
       <dd>{children}</dd>
-    </div>
+    </>
   )
 }
 
@@ -61,7 +61,7 @@ function OfflineStatus() {
 
   return (
     <div className="offline-settings">
-      <dl className="offline-status-list">
+      <dl className="offline-facts">
         <Row label="Instalação">
           {pwa.installState === 'installed' ? (
             <Status tone="positive">Instalado</Status>
@@ -110,83 +110,90 @@ function OfflineStatus() {
       {/* Never claim "tudo sincronizado" while a conflict or a failure is
           waiting: that is exactly when the user most needs to look. */}
       {vault.counts.total > 0 && (
-        <p className="settings-callout">
-          {vault.counts.conflicts + vault.counts.permanent > 0
-            ? 'Há alterações offline que precisam da sua decisão.'
-            : 'Há alterações offline aguardando envio.'}{' '}
-          <Link to="/offline-sync">Abrir central de sincronização</Link>
+        <p className="settings-notice settings-notice-info">
+          <Info className="settings-notice-icon" size={16} aria-hidden="true" />
+          <span>
+            {vault.counts.conflicts + vault.counts.permanent > 0
+              ? 'Há alterações offline que precisam da sua decisão.'
+              : 'Há alterações offline aguardando envio.'}{' '}
+            <Link to="/offline-sync">Abrir central de sincronização</Link>
+          </span>
         </p>
       )}
 
       {pwa.installState === 'available' && (
-        <div>
+        <div className="offline-install">
           <button type="button" className="btn btn-primary" onClick={() => void pwa.install()}>Instalar Finora</button>
         </div>
       )}
       {pwa.installState === 'unsupported' && (
-        <p className="settings-note">No iPhone/iPad, use Compartilhar → Adicionar à Tela de Início. Alguns navegadores não oferecem instalação.</p>
+        <p className="settings-note offline-install-note">No iPhone/iPad, use Compartilhar → Adicionar à Tela de Início. Alguns navegadores não oferecem instalação.</p>
       )}
 
-      <details className="settings-disclosure">
-        <summary>
-          <span>Como o acesso offline funciona</span>
-          <ChevronDown className="settings-disclosure-icon" size={18} aria-hidden="true" />
-        </summary>
-        <div className="settings-disclosure-body">
-          <p className="settings-note">O acesso offline é opcional. Dados financeiros selecionados ficam criptografados neste navegador, podem ficar desatualizados e podem ser removidos pelo navegador, sistema operacional ou por você. Transações comuns, orçamentos, metas, itens da lista de desejos, opções de compra e observações de preço podem ser registrados offline e enviados depois; extratos, cartões, faturas, recorrentes e aportes continuam exigindo conexão.</p>
-          <p className="settings-note">A sincronização acontece <strong>somente com o aplicativo aberto, com conexão e com a cópia offline desbloqueada</strong>. O Finora não sincroniza em segundo plano.</p>
-        </div>
-      </details>
+      {/* The controls have a block of their own: the facts above are read, these are used. */}
+      <div role="group" aria-labelledby="offline-activation-title" className="offline-activation">
+        <h3 id="offline-activation-title" className="offline-activation-title">
+          {hasVault ? 'Cópia offline neste dispositivo' : 'Ativar acesso offline'}
+        </h3>
 
-      <p className="settings-callout"><strong>A senha offline é separada da senha da conta e não pode ser recuperada pelo Finora.</strong> Se perdê-la, exclua e recrie a cópia local. Sair da conta também exclui a cópia.</p>
+        <p className="settings-notice settings-notice-warning">
+          <TriangleAlert className="settings-notice-icon" size={16} aria-hidden="true" />
+          <span><strong>A senha offline é separada da senha da conta e não pode ser recuperada pelo Finora.</strong> Se perdê-la, exclua e recrie a cópia local. Sair da conta também exclui a cópia.</span>
+        </p>
 
-      {!hasVault ? (
-        <form onSubmit={(event) => void enable(event)} className="offline-form">
-          <div className="offline-form-fields">
-            <div className="field">
-              <label htmlFor="enable-offline-password">Senha offline (mínimo de 12 caracteres)</label>
-              <input id="enable-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+        {!hasVault ? (
+          <form onSubmit={(event) => void enable(event)} className="offline-form">
+            <div className="offline-form-fields">
+              <div className="field">
+                <label htmlFor="enable-offline-password">Senha offline (mínimo de 12 caracteres)</label>
+                <input id="enable-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="confirm-offline-password">Confirmar senha offline</label>
+                <input id="confirm-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+              </div>
             </div>
-            <div className="field">
-              <label htmlFor="confirm-offline-password">Confirmar senha offline</label>
-              <input id="confirm-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+            <div className="offline-actions">
+              <button type="button" className="btn btn-secondary" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Ocultar senhas' : 'Mostrar senhas'}</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>Ativar acesso offline neste dispositivo</button>
+            </div>
+          </form>
+        ) : (
+          <div className="offline-form">
+            <div className="offline-refresh">
+              <div className="field">
+                <label htmlFor="refresh-offline-password">Senha offline para atualizar</label>
+                <input id="refresh-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
+              </div>
+              <button type="button" className="btn btn-secondary" onClick={() => void refresh()} disabled={busy}>Atualizar dados offline</button>
+            </div>
+            <label className="offline-autosync">
+              <input
+                type="checkbox"
+                checked={vault.autoSync}
+                onChange={(event) => void vault.setAutoSync(event.target.checked)}
+                disabled={!unlocked}
+              />
+              Sincronizar automaticamente ao reconectar
+            </label>
+            <div className="offline-actions">
+              <Link to="/offline-sync" className="btn btn-secondary">Abrir central de sincronização</Link>
+              {/* Allowed offline: locking discards a key held in memory and touches
+                  nothing on the server. Left to the blanket rule this button was
+                  disabled with a tooltip saying the action needs a connection —
+                  which is false, and contradicted by the shell offering the very
+                  same action a few pixels away. */}
+              <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
             </div>
           </div>
-          <div className="offline-actions">
-            <button type="button" className="btn btn-secondary" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Ocultar senhas' : 'Mostrar senhas'}</button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>Ativar acesso offline neste dispositivo</button>
-          </div>
-        </form>
-      ) : (
-        <div className="offline-form">
-          <div className="offline-refresh">
-            <div className="field">
-              <label htmlFor="refresh-offline-password">Senha offline para atualizar</label>
-              <input id="refresh-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
-            </div>
-            <button type="button" className="btn btn-secondary" onClick={() => void refresh()} disabled={busy}>Atualizar dados offline</button>
-          </div>
-          <label className="offline-autosync">
-            <input
-              type="checkbox"
-              checked={vault.autoSync}
-              onChange={(event) => void vault.setAutoSync(event.target.checked)}
-              disabled={!unlocked}
-            />
-            Sincronizar automaticamente ao reconectar
-          </label>
-          <div className="offline-actions">
-            <Link to="/offline-sync" className="btn btn-secondary">Abrir central de sincronização</Link>
-            {/* Allowed offline: locking discards a key held in memory and touches
-                nothing on the server. Left to the blanket rule this button was
-                disabled with a tooltip saying the action needs a connection —
-                which is false, and contradicted by the shell offering the very
-                same action a few pixels away. */}
-            <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
-          </div>
-        </div>
-      )}
-      {feedback && <p role="status" className="settings-feedback">{feedback}</p>}
+        )}
+        {feedback && <p role="status" className="settings-feedback">{feedback}</p>}
+      </div>
+
+      <SettingsDisclosure summary="Como o acesso offline funciona">
+        <p className="settings-note">O acesso offline é opcional. Dados financeiros selecionados ficam criptografados neste navegador, podem ficar desatualizados e podem ser removidos pelo navegador, sistema operacional ou por você. Transações comuns, orçamentos, metas, itens da lista de desejos, opções de compra e observações de preço podem ser registrados offline e enviados depois; extratos, cartões, faturas, recorrentes e aportes continuam exigindo conexão.</p>
+        <p className="settings-note">A sincronização acontece <strong>somente com o aplicativo aberto, com conexão e com a cópia offline desbloqueada</strong>. O Finora não sincroniza em segundo plano.</p>
+      </SettingsDisclosure>
     </div>
   )
 }

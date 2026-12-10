@@ -272,19 +272,105 @@
   line-height: var(--lh-body-md);
 }
 
-/* A quiet block for what must be read before acting. */
-.settings-callout {
+/* The fine print of a form: said in full, kept out of the way of the controls. */
+.settings-fineprint {
   max-width: 64ch;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+/* A short term list behind a disclosure: name above, sentence below. */
+.settings-terms {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  max-width: 64ch;
+}
+
+.settings-terms dt {
+  margin-top: var(--space-sm);
+  color: var(--ink-primary);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+
+.settings-terms dt:first-child {
+  margin-top: 0;
+}
+
+.settings-terms dd {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+/* ---------- notices ---------- */
+
+/* One language for every note on the page: a tinted box, an icon, a short text.
+   The lock note of the base currency is the model; the warning and info
+   variants only change the tint, and the words say the same thing as the colour. */
+.settings-notice,
+.base-currency-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  max-width: 64ch;
+  margin: 0;
   padding: var(--space-md);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
   color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
 }
 
-.settings-callout strong {
+.settings-notice strong,
+.settings-notice-title {
   color: var(--ink-primary);
+}
+
+.settings-notice-title {
+  font-weight: 600;
+}
+
+.settings-notice-icon,
+.base-currency-reason-icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--ink-muted);
+}
+
+.settings-notice-body {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.settings-notice-body p {
+  margin: 0;
+}
+
+.settings-notice-warning {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: var(--warning-soft);
+  color: var(--ink-primary);
+}
+
+.settings-notice-warning .settings-notice-icon {
+  color: var(--warning);
+}
+
+.settings-notice-info {
+  background: var(--info-soft);
+}
+
+.settings-notice-info .settings-notice-icon {
+  color: var(--info);
 }
 
 .settings-feedback {
@@ -394,24 +480,7 @@
   cursor: not-allowed;
 }
 
-.base-currency-reason {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  font-size: var(--fs-label);
-  color: var(--ink-secondary);
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-md);
-  overflow-wrap: anywhere;
-}
-
-.base-currency-reason-icon {
-  flex: none;
-  margin-top: 0.125rem;
-  color: var(--ink-muted);
-}
-
+/* The reason itself is styled with the shared notices above. */
 .base-currency-reason a {
   font-weight: 600;
   white-space: nowrap;
@@ -565,8 +634,29 @@
   min-height: var(--target-min);
 }
 
-.category-action-danger {
+/* Delete is quiet until it is about to happen: ink-muted at rest, the error
+   colour only on hover, on focus and while its confirmation is open. */
+.btn.category-action-danger {
+  color: var(--ink-muted);
+}
+
+.btn.category-action-danger:hover:not(:disabled):not([aria-disabled='true']),
+.btn.category-action-danger:focus-visible:not([aria-disabled='true']),
+.btn.category-action-danger.is-confirming {
+  background: var(--negative-soft);
   color: var(--negative);
+}
+
+/* Blocked: the button stays in the tab order so its reason can be read, but it
+   is plainly not an action any more. */
+.btn.category-action-danger[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn.category-action-danger[aria-disabled='true']:hover {
+  background: transparent;
+  color: var(--ink-muted);
 }
 
 .category-empty {
@@ -576,18 +666,35 @@
   max-width: 60ch;
 }
 
+/* Field, Save and Cancel stay on ONE row at every width: the field is what
+   gives way (it may shrink to a few characters), the buttons never wrap. */
 .category-rename {
   display: flex;
   flex: 1 1 100%;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-sm);
   padding: var(--space-xs) 0;
 }
 
 .category-rename-input {
-  flex: 1 1 12rem;
+  flex: 1 1 0;
   min-width: 0;
+}
+
+.category-rename .btn {
+  flex: none;
+  min-height: var(--target-min);
+}
+
+@container settings (max-width: 35.99rem) {
+  .category-rename {
+    gap: var(--space-xs);
+  }
+
+  .category-rename .btn {
+    padding-inline: var(--space-sm);
+  }
 }
 
 .category-confirm {
@@ -620,7 +727,6 @@
   .category-form .select,
   .category-form .btn,
   .category-rename .input,
-  .category-rename .btn,
   .category-confirm .btn {
     min-height: var(--target-min);
   }
@@ -632,16 +738,6 @@
 
   .category-form-submit {
     flex: 1 1 auto;
-  }
-
-  /* Input on its own line, the two buttons sharing the next one. */
-  .category-rename-input {
-    flex-basis: 100%;
-  }
-
-  .category-rename .btn {
-    flex: 1 1 0;
-    justify-content: center;
   }
 }
 
@@ -686,16 +782,59 @@
   font-weight: 500;
 }
 
+/* The permission box is a notice like the others. Its button sits inside it, so
+   the corner is the button's radius plus the padding (concentric). It sets its
+   own border on all four sides: the component's stylesheet draws only a bottom
+   rule, which on a rounded box is the faint broken edge. */
 .settings-notifications .browser-permission {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-sm) var(--space-md);
   width: 100%;
   margin: 0;
   padding: var(--space-md);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-sm) + var(--space-md));
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.settings-notifications .browser-permission > p {
+  flex: 1 1 12rem;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-notifications .browser-permission strong {
+  color: var(--ink-primary);
+}
+
+/* Denied or unsupported: nothing here can be fixed from this page, so the box
+   warns. The icon repeats what the words say; colour is never the only cue. */
+.settings-notifications[data-permission='denied'] .browser-permission,
+.settings-notifications[data-permission='unsupported'] .browser-permission {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: var(--warning-soft);
+  color: var(--ink-primary);
+}
+
+.settings-notifications[data-permission='denied'] .browser-permission::before,
+.settings-notifications[data-permission='unsupported'] .browser-permission::before {
+  content: '';
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  background: var(--warning);
+  -webkit-mask: var(--warning-icon) center / contain no-repeat;
+  mask: var(--warning-icon) center / contain no-repeat;
+}
+
+.settings-notifications {
+  --warning-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E");
 }
 
 /* ---------- app and offline access ---------- */
@@ -706,77 +845,97 @@
   min-width: 0;
 }
 
-.offline-status-list {
+/* The facts: ONE definition grid, label in the left column, value in the right,
+   every value starting on the same vertical line. They are read, not pressed,
+   so the rows are quiet: hairlines, a muted label, no boxes. */
+.offline-facts {
+  display: grid;
+  grid-template-columns: minmax(9rem, 15rem) minmax(0, 1fr);
   margin: 0;
   border-top: 1px solid var(--border-strong);
 }
 
-/* Status lines are read, not pressed, so they need no 44px height. */
-.offline-status-row {
+.offline-facts dt,
+.offline-facts dd {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-xs) var(--space-md);
-  min-height: var(--target-min);
-  padding: var(--space-xs) 0;
+  min-height: 2.75rem;
+  margin: 0;
+  padding-block: var(--space-sm);
   border-bottom: 1px solid var(--border);
 }
 
-
-
-.offline-status-row dt {
+.offline-facts dt {
+  padding-right: var(--space-md);
   color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
-.offline-status-row dd {
+.offline-facts dd {
   min-width: 0;
-  margin: 0 0 0 auto;
   color: var(--ink-primary);
   font-variant-numeric: lining-nums tabular-nums;
-  text-align: right;
   overflow-wrap: anywhere;
 }
 
-/* A state is a chip; a sentence is text and may need a line of its own. */
-.offline-status-row .badge {
+/* A state is a chip; a sentence is plain text. */
+.offline-facts .badge {
   padding: var(--space-xs) var(--space-md);
   font-size: var(--fs-label);
 }
 
+/* Narrow: the label sits over its value, with the same rhythm for every row:
+   label, value, then the hairline. */
 @container settings (max-width: 35.99rem) {
-  .offline-status-row-text {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
+  .offline-facts {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .offline-status-row-text dd {
-    margin: 0;
-    text-align: left;
+  .offline-facts dt {
+    min-height: 0;
+    padding-block: var(--space-sm) 0;
+    border-bottom: 0;
+  }
+
+  .offline-facts dd {
+    min-height: 0;
+    padding-block: var(--space-xs) var(--space-sm);
   }
 }
 
-/* Wide: the status lines run in two columns (three rows instead of five). A
-   sentence has half the width then, so it takes its own line. This comes after
-   the base dd rule so that it wins at equal specificity. */
-@container settings-content (min-width: 48rem) {
-  .offline-status-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--space-xl);
-  }
+.offline-install {
+  display: flex;
+}
 
-  .offline-status-row-text {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-  }
+.offline-install-note {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
 
-  .offline-status-row-text dd {
-    margin: 0;
-    text-align: left;
-  }
+/* The controls get a block of their own, a step above the facts: this is where
+   something is done. The corner is the controls' radius plus the padding. */
+.offline-activation {
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-sm) + var(--space-md));
+  background: var(--bg-surface);
+}
+
+.offline-activation-title {
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+}
+
+/* A notice inside the block wraps the same padding: the radius steps down. */
+.offline-activation .settings-notice {
+  max-width: none;
+  border-radius: var(--radius-sm);
 }
 
 /* The long explanations wait behind one line; the warning about the password

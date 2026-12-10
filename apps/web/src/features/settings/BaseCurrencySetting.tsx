@@ -7,6 +7,7 @@ import { ApiError, api } from '../../lib/api'
 import { currencyOptions, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { DestructiveRisk } from '../../offline/destructiveRisk'
 import { useVault } from '../../offline/VaultProvider'
+import SettingsDisclosure from './SettingsDisclosure'
 
 /** What `GET /api/settings` returns. */
 export interface SettingsData {
@@ -182,7 +183,7 @@ export default function BaseCurrencySetting({ settings, onChanged }: BaseCurrenc
           ))}
         </select>
         <span id={hintId} className="field-hint">
-          Moeda em que o Finora lê os valores da base. Trocar não converte valores.
+          Trocar não converte valores.
         </span>
       </div>
 
@@ -242,6 +243,13 @@ export default function BaseCurrencySetting({ settings, onChanged }: BaseCurrenc
           Moeda base alterada para {changedTo}.
         </p>
       )}
+
+      <SettingsDisclosure summary="Quando a moeda base pode mudar">
+        <p className="settings-note">
+          Moeda em que o Finora lê os valores da base. Só pode ser trocada enquanto ainda não há
+          dados registrados nela. Trocar não converte valores.
+        </p>
+      </SettingsDisclosure>
     </div>
   )
 }

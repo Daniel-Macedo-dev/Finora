@@ -14,9 +14,11 @@ import BaseCurrencySetting, { type SettingsData as Settings } from './BaseCurren
 import CategoryManager from './CategoryManager'
 import DataExportSettings from './DataExportSettings'
 import OfflineSettings from './OfflineSettings'
+import SettingsDisclosure from './SettingsDisclosure'
 import SettingsSection from './SettingsSection'
 import { hasLocalCopy } from './hasLocalCopy'
 import { useActiveSection } from './useActiveSection'
+import { useBrowserPermission } from './useBrowserPermission'
 
 interface FormState {
   buffer: string
@@ -86,6 +88,7 @@ export default function SettingsPage() {
     ...(showDanger ? [{ id: SECTION_IDS.danger, label: 'Zona de risco' }] : []),
   ]
   const [active, setActive] = useActiveSection(index.map((item) => item.id))
+  const browserPermission = useBrowserPermission()
 
   useEffect(() => {
     if (settings.data && form === null) {
@@ -225,7 +228,7 @@ export default function SettingsPage() {
               <SettingsSection
                 id={SECTION_IDS.baseCurrency}
                 title="Moeda base"
-                lead="É a moeda em que os totais, orçamentos e metas do Finora são lidos. Só pode ser trocada enquanto ainda não há dados registrados nela."
+                lead="A moeda em que totais, orçamentos e metas são lidos."
               >
                 {settings.data ? (
                   <BaseCurrencySetting settings={settings.data} onChanged={handleBaseChanged} />
@@ -244,15 +247,21 @@ export default function SettingsPage() {
             <SettingsSection
               id={SECTION_IDS.categories}
               title="Categorias"
-              lead="Organizam suas receitas e despesas. Uma categoria com transações não pode ser excluída, e o tipo dela não muda depois de criada."
+              lead="Organizam suas receitas e despesas."
             >
               <CategoryManager />
+              <SettingsDisclosure summary="Regras de exclusão e de tipo">
+                <p className="settings-note">
+                  Uma categoria com transações não pode ser excluída, e o tipo dela não muda depois
+                  de criada.
+                </p>
+              </SettingsDisclosure>
             </SettingsSection>
 
             <SettingsSection
               id={SECTION_IDS.assumptions}
               title="Premissas dos cálculos"
-              lead="Esses valores alimentam a análise de compras e os alertas de orçamento. As recomendações do Finora são projeções baseadas nos seus dados e nessas premissas — não são aconselhamento financeiro profissional."
+              lead="Alimentam a análise de compras e os alertas de orçamento."
             >
               {!settings.data || form === null ? (
                 settings.isError ? (
@@ -269,7 +278,7 @@ export default function SettingsPage() {
                   <div className="settings-grid">
                     <FormField
                       label={`Reserva mínima de caixa (${settings.data.baseCurrency})`}
-                      hint="Uma compra à vista nunca deve deixar o caixa abaixo desse valor."
+                      hint="Piso do caixa após uma compra à vista."
                     >
                       <input
                         className="input"
@@ -282,7 +291,7 @@ export default function SettingsPage() {
                     </FormField>
                     <FormField
                       label="Comprometimento máximo da renda (%)"
-                      hint="Parcelas + recorrentes não devem passar desse percentual da renda média."
+                      hint="Teto de parcelas e recorrentes sobre a renda."
                     >
                       <input
                         className="input"
@@ -297,7 +306,7 @@ export default function SettingsPage() {
                     </FormField>
                     <FormField
                       label="Taxa de oportunidade mensal (%)"
-                      hint="Rendimento que seu dinheiro teria se ficasse aplicado. 0 compara apenas valores nominais."
+                      hint="Rendimento se o dinheiro ficasse aplicado."
                     >
                       <input
                         className="input"
@@ -310,7 +319,7 @@ export default function SettingsPage() {
                     </FormField>
                     <FormField
                       label="Alerta de orçamento (%)"
-                      hint="Percentual de consumo em que um orçamento entra em atenção."
+                      hint="Consumo a partir do qual o orçamento entra em atenção."
                     >
                       <input
                         className="input"
@@ -343,6 +352,21 @@ export default function SettingsPage() {
                       </p>
                     )}
                   </div>
+                  <p className="settings-fineprint">
+                    As recomendações do Finora são projeções baseadas nos seus dados e nessas premissas — não são aconselhamento financeiro profissional.
+                  </p>
+                  <SettingsDisclosure summary="O que cada premissa faz">
+                    <dl className="settings-terms">
+                      <dt>Reserva mínima de caixa</dt>
+                      <dd>Uma compra à vista nunca deve deixar o caixa abaixo desse valor.</dd>
+                      <dt>Comprometimento máximo da renda</dt>
+                      <dd>Parcelas + recorrentes não devem passar desse percentual da renda média.</dd>
+                      <dt>Taxa de oportunidade mensal</dt>
+                      <dd>Rendimento que seu dinheiro teria se ficasse aplicado. 0 compara apenas valores nominais.</dd>
+                      <dt>Alerta de orçamento</dt>
+                      <dd>Percentual de consumo em que um orçamento entra em atenção.</dd>
+                    </dl>
+                  </SettingsDisclosure>
                 </form>
               )}
             </SettingsSection>
@@ -352,7 +376,7 @@ export default function SettingsPage() {
               title="Notificações"
               lead="Quais avisos o Finora mostra na caixa de entrada e no navegador."
             >
-              <div className="settings-notifications">
+              <div className="settings-notifications" data-permission={browserPermission}>
                 <NotificationPreferences />
               </div>
             </SettingsSection>
