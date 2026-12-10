@@ -5,12 +5,8 @@ import {
   CalendarClock,
   CheckCircle2,
   History,
-  Pause,
-  Pencil,
-  Play,
   Plus,
   RefreshCw,
-  Trash2,
 } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
@@ -19,8 +15,10 @@ import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
+import CommitmentActionsMenu from './CommitmentActionsMenu'
 import CommitmentForm from './CommitmentForm'
 import OccurrencesDialog from './OccurrencesDialog'
+import UpcomingList from './UpcomingList'
 import LegacyCardMappingDialog from './LegacyCardMappingDialog'
 import {
   useCommitments,
@@ -38,6 +36,20 @@ import {
   type CommitmentRequest,
 } from './types'
 import './commitments.css'
+
+/** Where each occurrence lands, as one quiet sentence: account, card or plan only. */
+function destinationLabel(commitment: Commitment): string {
+  const base = TARGET_LABELS[commitment.targetKind]
+  if (commitment.targetKind === 'ACCOUNT_TRANSACTION' && commitment.accountName) {
+    return `${base} · ${commitment.accountName}`
+  }
+  if (commitment.targetKind === 'CREDIT_CARD_PURCHASE' && commitment.creditCardName) {
+    const installments =
+      commitment.installmentCount > 1 ? ` · ${commitment.installmentCount}×` : ''
+    return `${base} · ${commitment.creditCardName}${installments}`
+  }
+  return base
+}
 
 export default function CommitmentsPage() {
   const [formOpen, setFormOpen] = useState(false)
@@ -126,7 +138,7 @@ export default function CommitmentsPage() {
         title="Recorrentes"
         description="Receitas e despesas que se repetem — projete, execute e acompanhe cada ocorrência."
         actions={
-          <div className="cc-detail-actions">
+          <div className="commitments-header-actions">
             <button
               type="button"
               className="btn btn-secondary"
@@ -214,26 +226,29 @@ export default function CommitmentsPage() {
                     key={commitment.id}
                     className={`commitment-row${commitment.active ? '' : ' commitment-row-inactive'}`}
                   >
-                    <div className="commitment-info">
-                      <h3 className="commitment-description">{commitment.description}</h3>
+                    <h3 className="commitment-description">{commitment.description}</h3>
+                    <div className="commitment-side">
+                      <Money
+                        value={
+                          commitment.category.type === 'INCOME'
+                            ? commitment.amount
+                            : -commitment.amount
+                        }
+                        currency={commitment.currency}
+                        signed={commitment.category.type === 'INCOME'}
+                      />
+                      <span className="commitment-next">
+                        {commitment.nextDueDate
+                          ? `Próximo: ${formatDate(commitment.nextDueDate)}`
+                          : 'Sem próxima ocorrência'}
+                      </span>
+                    </div>
+                    <div className="commitment-details">
                       <span className="commitment-meta">
                         <span className="badge badge-neutral">{commitment.category.name}</span>
                         <span>
                           {CADENCE_LABELS[commitment.cadence]}
                           {commitment.cadence === 'MONTHLY' && ` · dia ${commitment.dueDay}`}
-                        </span>
-                        <span className="badge badge-info">
-                          {TARGET_LABELS[commitment.targetKind]}
-                          {commitment.targetKind === 'ACCOUNT_TRANSACTION' &&
-                            commitment.accountName &&
-                            ` · ${commitment.accountName}`}
-                          {commitment.targetKind === 'CREDIT_CARD_PURCHASE' &&
-                            commitment.creditCardName &&
-                            ` · ${commitment.creditCardName}${
-                              commitment.installmentCount > 1
-                                ? ` · ${commitment.installmentCount}×`
-                                : ''
-                            }`}
                         </span>
                         {commitment.executionMode === 'AUTOMATIC' && (
                           <span className="badge badge-positive">Automático</span>
@@ -242,6 +257,7 @@ export default function CommitmentsPage() {
                           <span className={`badge ${status.className}`}>{status.label}</span>
                         )}
                       </span>
+                      <p className="commitment-destination">{destinationLabel(commitment)}</p>
                       {commitment.legacyProjectionOnly && (
                         <div className="commitment-notice">
                           <AlertTriangle size={16} aria-hidden="true" />
@@ -283,66 +299,26 @@ export default function CommitmentsPage() {
                           </div>
                         )}
                     </div>
-                    <div className="commitment-side">
-                      <Money
-                        value={
-                          commitment.category.type === 'INCOME'
-                            ? commitment.amount
-                            : -commitment.amount
-                        }
-                        currency={commitment.currency}
-                        signed={commitment.category.type === 'INCOME'}
-                      />
-                      <span className="commitment-next">
-                        {commitment.nextDueDate
-                          ? `Próximo: ${formatDate(commitment.nextDueDate)}`
-                          : 'Sem próxima ocorrência'}
-                      </span>
-                    </div>
                     <div className="commitment-actions">
                       <button
                         type="button"
-                        className="btn btn-ghost btn-icon"
+                        className="btn btn-secondary commitment-primary-action"
                         onClick={() => setInspecting(commitment)}
                         aria-label={`Ocorrências de ${commitment.description}`}
                       >
                         <History size={16} aria-hidden="true" />
+                        Ocorrências
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() =>
+                      <CommitmentActionsMenu
+                        description={commitment.description}
+                        active={commitment.active}
+                        toggleDisabled={activeMutation.isPending}
+                        onToggleActive={() =>
                           activeMutation.mutate({ id: commitment.id, active: !commitment.active })
                         }
-                        disabled={activeMutation.isPending}
-                        aria-label={
-                          commitment.active
-                            ? `Pausar ${commitment.description}`
-                            : `Retomar ${commitment.description}`
-                        }
-                      >
-                        {commitment.active ? (
-                          <Pause size={16} aria-hidden="true" />
-                        ) : (
-                          <Play size={16} aria-hidden="true" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => openEdit(commitment)}
-                        aria-label={`Editar ${commitment.description}`}
-                      >
-                        <Pencil size={16} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => openDelete(commitment)}
-                        aria-label={`Excluir ${commitment.description}`}
-                      >
-                        <Trash2 size={16} aria-hidden="true" />
-                      </button>
+                        onEdit={() => openEdit(commitment)}
+                        onDelete={() => openDelete(commitment)}
+                      />
                     </div>
                   </li>
                 )
@@ -362,15 +338,7 @@ export default function CommitmentsPage() {
               <p className="panel-empty">Nenhum vencimento na janela projetada.</p>
             ) : (
               <>
-                <ul className="mini-list">
-                  {upcoming.data.items.map((item) => (
-                    <li key={`${item.commitmentId}-${item.dueDate}`}>
-                      <span className="mini-list-main">{item.description}</span>
-                      <span className="mini-list-meta">{formatDate(item.dueDate)}</span>
-                      <Money value={item.amount} currency={item.currency} />
-                    </li>
-                  ))}
-                </ul>
+                <UpcomingList items={upcoming.data.items} />
                 <CurrencyTotal label="Total projetado" totals={upcoming.data.totals} />
               </>
             )}
@@ -409,11 +377,11 @@ export default function CommitmentsPage() {
           background of a modal dialog is inert, so the reason has to live here. */}
       <Dialog open={deleting !== null} title="Excluir recorrente" onClose={closeDelete}>
         <div className="commitment-sheet">
-        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+        <p className="commitment-delete-note">
           {`Excluir "${deleting?.description}"? Recorrentes com histórico executado devem ser pausados ou encerrados.`}
         </p>
         {deleteMutation.isError && (
-          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+          <div role="alert" className="field-error commitment-delete-error">
             {errorMessage(deleteMutation.error)}
           </div>
         )}

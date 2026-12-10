@@ -182,58 +182,63 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                           '—'
                         )}
                       </td>
-                      <td className="occurrence-actions" data-actions>
-                        {(occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED') && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-small"
-                              onClick={() =>
-                                occurrence.status === 'FAILED'
-                                  ? run(occurrence, 'retry')
-                                  : setConfirming({ occurrence, kind: 'materialize' })
-                              }
-                            >
-                              {occurrence.status === 'FAILED' ? 'Tentar de novo' : 'Executar'}
-                            </button>
+                      <td data-actions>
+                        {/* The flex box lives inside the cell: a cell turned into a
+                            flex box stops being a table cell and its row borders
+                            no longer line up with the other cells. */}
+                        <div className="occurrence-actions">
+                          {(occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED') && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-small"
+                                onClick={() =>
+                                  occurrence.status === 'FAILED'
+                                    ? run(occurrence, 'retry')
+                                    : setConfirming({ occurrence, kind: 'materialize' })
+                                }
+                              >
+                                {occurrence.status === 'FAILED' ? 'Tentar de novo' : 'Executar'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-small"
+                                onClick={() => setConfirming({ occurrence, kind: 'skip' })}
+                              >
+                                Pular
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-small"
+                                onClick={() => {
+                                  setNewDate(occurrence.effectiveDate)
+                                  reschedule.reset()
+                                  setRescheduling(occurrence)
+                                }}
+                              >
+                                Reagendar
+                              </button>
+                            </>
+                          )}
+                          {occurrence.status === 'SKIPPED' && (
                             <button
                               type="button"
                               className="btn btn-ghost btn-small"
-                              onClick={() => setConfirming({ occurrence, kind: 'skip' })}
+                              onClick={() => run(occurrence, 'unskip')}
                             >
-                              Pular
+                              Reativar
                             </button>
+                          )}
+                          {occurrence.status === 'MATERIALIZED' && (
                             <button
                               type="button"
                               className="btn btn-ghost btn-small"
-                              onClick={() => {
-                                setNewDate(occurrence.effectiveDate)
-                                reschedule.reset()
-                                setRescheduling(occurrence)
-                              }}
+                              onClick={() => setConfirming({ occurrence, kind: 'reverse' })}
                             >
-                              Reagendar
+                              Estornar
                             </button>
-                          </>
-                        )}
-                        {occurrence.status === 'SKIPPED' && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-small"
-                            onClick={() => run(occurrence, 'unskip')}
-                          >
-                            Reativar
-                          </button>
-                        )}
-                        {occurrence.status === 'MATERIALIZED' && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-small"
-                            onClick={() => setConfirming({ occurrence, kind: 'reverse' })}
-                          >
-                            Estornar
-                          </button>
-                        )}
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
