@@ -1,27 +1,397 @@
-.price-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
-.price-kpis .card { display: flex; flex-direction: column; gap: var(--space-1); }
-.price-kpis span { color: var(--ink-muted); font-size: var(--text-xs); }
-.price-kpis strong { font-size: var(--text-lg); }
-.price-trend, .price-target { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg-subtle); }
-.price-target { border-left: 4px solid var(--warning); }
-.price-target.reached { border-left-color: var(--positive); }
-.price-chart-card { margin: var(--space-4) 0; }
-.price-chart-card h3 { margin-bottom: var(--space-3); font-size: var(--text-md); }
-.price-chart { height: 280px; min-width: 0; }
-.price-history-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
-.price-history-toolbar label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); }
-.price-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.price-table { width: 100%; border-collapse: collapse; min-width: 760px; }
-.price-table th, .price-table td { padding: var(--space-3); text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.price-table th { color: var(--ink-muted); font-size: var(--text-xs); }
-.price-table td small { display: block; color: var(--ink-muted); }
-.price-table .price-notes { max-width: 32rem; margin-top: var(--space-1); overflow-wrap: anywhere; }
-.price-table a { display: inline-flex; align-items: center; gap: 4px; }
-.price-row-actions { display: flex; }
-.price-pagination { display: flex; justify-content: center; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
-.price-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
-.price-update-option { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
-.price-capture-values { background: var(--bg-subtle); border-radius: var(--radius-md); padding: var(--space-3); margin-bottom: var(--space-3); }
-@media (max-width: 768px) { .price-kpis, .price-history-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .price-chart { height: 230px; } }
-@media (max-width: 480px) { .price-kpis, .price-form-grid, .price-history-toolbar { grid-template-columns: 1fr; } .price-chart { height: 210px; } .price-pagination { justify-content: space-between; } .price-table th:last-child, .price-table td:last-child { position: sticky; right: 0; background: var(--bg-surface); } }
-@media (prefers-reduced-motion: reduce) { .price-history * { scroll-behavior: auto; } }
+/* Price history, direction "Caderno".
+   Figures on hairlines instead of boxed cards, and observations as ledger
+   lines. The section answers to the width of its own column (the item page puts
+   a summary rail beside it on a wide screen), so the layout switches with a
+   container query. Every value comes from the tokens in index.css. */
+
+.price-history {
+  container-type: inline-size;
+}
+
+.price-lede {
+  margin: var(--space-xs) 0 0;
+  max-width: 60ch;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+/* ---------- figures ---------- */
+
+.price-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-md);
+  border-top: 1px solid var(--border-strong);
+  margin-bottom: var(--space-md);
+}
+
+/* The shared .card is kept in the markup; here it is only a labelled figure. */
+.price-kpis .card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-md) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  min-width: 0;
+}
+
+.price-kpis span {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.price-kpis strong {
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.price-trend,
+.price-target {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-secondary);
+}
+
+.price-trend svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: var(--space-xs);
+}
+
+.price-target {
+  font-weight: 600;
+  color: var(--warning);
+}
+
+.price-target.reached {
+  color: var(--positive);
+}
+
+/* ---------- chart ---------- */
+
+.price-chart-card {
+  margin: var(--space-lg) 0;
+}
+
+.price-chart-card h3 {
+  margin: 0 0 var(--space-md);
+  font-family: var(--font-serif);
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-body-lg);
+}
+
+.price-chart-card .panel-empty {
+  margin: 0;
+}
+
+.price-chart {
+  height: 13rem;
+  min-width: 0;
+}
+
+/* ---------- form controls on this page ---------- */
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  font-size: var(--fs-label);
+  font-weight: 500;
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.form-error {
+  margin: 0;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--negative);
+}
+
+.price-dialog-form {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.price-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-md);
+}
+
+.price-update-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  font-size: var(--fs-body-md);
+}
+
+/* The option's current values: ruled, not boxed. */
+.price-capture-values {
+  margin: 0 0 var(--space-md);
+  padding-block: var(--space-sm);
+  border-block: 1px solid var(--border);
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+}
+
+.price-capture-values p {
+  margin: 0;
+}
+
+.price-capture-values strong {
+  color: var(--ink-primary);
+}
+
+/* ---------- filters ---------- */
+
+.price-history-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.price-filter-merchant {
+  grid-column: 1 / -1;
+}
+
+/* ---------- observations: ledger lines (narrow column) ---------- */
+
+.price-table-wrap {
+  overflow-x: auto;
+}
+
+.price-table {
+  display: block;
+  width: 100%;
+  border-top: 1px solid var(--border-strong);
+}
+
+.price-table thead {
+  display: none;
+}
+
+.price-table tbody {
+  display: block;
+}
+
+.price-table tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'merchant total'
+    'date total'
+    'payment payment'
+    'offer actions';
+  column-gap: var(--space-md);
+  row-gap: var(--space-xs);
+  align-items: start;
+  padding-block: var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+
+.price-table td {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.price-col-merchant {
+  grid-area: merchant;
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-body-lg);
+  overflow-wrap: anywhere;
+}
+
+.price-col-date {
+  grid-area: date;
+}
+
+.price-col-payment {
+  grid-area: payment;
+}
+
+.price-col-date,
+.price-col-payment {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.price-col-total {
+  grid-area: total;
+  text-align: right;
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+.price-col-offer {
+  grid-area: offer;
+  align-self: center;
+}
+
+.price-col-actions {
+  grid-area: actions;
+}
+
+.price-table td small {
+  display: block;
+  margin-top: var(--space-xs);
+  font-size: var(--fs-label);
+  font-weight: 400;
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.price-table .price-notes {
+  max-width: 32rem;
+  overflow-wrap: anywhere;
+}
+
+.price-table a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--target-min);
+  font-size: var(--fs-body-md);
+}
+
+.price-row-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.price-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+  font-size: var(--fs-body-md);
+  color: var(--ink-secondary);
+}
+
+/* ---------- wider column ---------- */
+
+@container (min-width: 30rem) {
+  .price-history-toolbar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .price-filter-merchant {
+    grid-column: auto;
+  }
+
+  .price-pagination {
+    justify-content: center;
+  }
+}
+
+@container (min-width: 42rem) {
+  .price-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .price-chart {
+    height: 17.5rem;
+  }
+
+  .price-table {
+    display: table;
+    border-collapse: collapse;
+  }
+
+  .price-table thead {
+    display: table-header-group;
+  }
+
+  .price-table tbody {
+    display: table-row-group;
+  }
+
+  .price-table tr {
+    display: table-row;
+  }
+
+  .price-table th,
+  .price-table td {
+    display: table-cell;
+    padding: var(--space-md) var(--space-sm);
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .price-table th {
+    font-size: var(--fs-label);
+    font-weight: 500;
+    line-height: var(--lh-label);
+    color: var(--ink-secondary);
+    border-bottom-color: var(--border-strong);
+  }
+
+  .price-table th:nth-child(4),
+  .price-table td.price-col-total {
+    text-align: right;
+  }
+
+  .price-table td.price-col-merchant,
+  .price-table td.price-col-date,
+  .price-table td.price-col-payment {
+    font-family: inherit;
+    font-size: var(--fs-body-md);
+    line-height: var(--lh-body-md);
+  }
+
+  .price-table td.price-col-date,
+  .price-table td.price-col-payment {
+    color: var(--ink-primary);
+  }
+
+  .price-table td.price-col-merchant {
+    font-weight: 600;
+  }
+
+  .price-table td.price-col-total {
+    font-family: var(--font-sans);
+    font-size: var(--fs-body-md);
+    font-weight: 600;
+    line-height: var(--lh-body-md);
+  }
+
+  .price-table td.price-col-actions {
+    width: 1%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .price-history * {
+    scroll-behavior: auto;
+  }
+}

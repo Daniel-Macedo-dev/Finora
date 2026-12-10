@@ -202,13 +202,11 @@ export default function WishlistItemPage() {
   const optionBusy = addOption.isPending || updateOption.isPending
 
   return (
-    <>
-      <div style={{ marginBottom: 'var(--space-3)' }}>
-        <Link to="/wishlist" className="btn btn-ghost">
-          <ArrowLeft size={16} aria-hidden="true" />
-          Lista de desejos
-        </Link>
-      </div>
+    <div className="wishlist-item-page">
+      <Link to="/wishlist" className="btn btn-ghost wishlist-back">
+        <ArrowLeft size={16} aria-hidden="true" />
+        Lista de desejos
+      </Link>
 
       <PageHeader
         title={data.name}
@@ -238,205 +236,238 @@ export default function WishlistItemPage() {
         }
       />
 
-      <div className="wishlist-detail-facts card">
-        {isLocalItem && (
-          <div>
-            <span className="stat-footnote">Sincronização</span>
-            <p>
-              <PendingBadge state="CREATED" />
-            </p>
-          </div>
-        )}
-        <div>
-          <span className="stat-footnote">Status</span>
-          <p>{STATUS_LABELS[data.status]}</p>
-        </div>
-        <div>
-          <span className="stat-footnote">Prioridade</span>
-          <p>{PRIORITY_LABELS[data.priority]}</p>
-        </div>
-        {data.category && (
-          <div>
-            <span className="stat-footnote">Categoria</span>
-            <p>{data.category.name}</p>
-          </div>
-        )}
-        {data.referencePrice !== null && (
-          <div>
-            <span className="stat-footnote">Preço de referência</span>
-            <p>{formatMoney(data.referencePrice, data.currency)}</p>
-          </div>
-        )}
-        {data.targetPrice !== null && (
-          <div>
-            <span className="stat-footnote">Preço alvo</span>
-            <p>{formatMoney(data.targetPrice, data.currency)}</p>
-          </div>
-        )}
-        {data.desiredDate && (
-          <div>
-            <span className="stat-footnote">Data desejada</span>
-            <p>{formatDate(data.desiredDate)}</p>
-          </div>
-        )}
-      </div>
+      <nav className="wishlist-sections" aria-label="Seções do item">
+        <a href="#resumo">Resumo</a>
+        <a href="#opcoes-de-compra">Opções de compra</a>
+        <a href="#historico-de-precos">Histórico de preços</a>
+        <a href="#analise-de-compra">Análise de compra</a>
+      </nav>
 
-      <section className="wishlist-detail-section" aria-label="Opções de compra">
-        <div className="wishlist-detail-section-header">
-          <h2>Opções de compra</h2>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setEditingOption(null)
-              addOption.reset()
-              updateOption.reset()
-              setOptionFormOpen(true)
-            }}
+      <div className="wishlist-detail-layout">
+        {/* The item's facts: first in the source so a phone reads them first,
+            moved to a rail beside the sections on a wide screen. */}
+        <section id="resumo" className="wishlist-detail-facts" aria-labelledby="item-summary-title">
+          <h2 id="item-summary-title" className="wishlist-detail-facts-title">
+            Resumo
+          </h2>
+          <dl>
+            {isLocalItem && (
+              <div>
+                <dt>Sincronização</dt>
+                <dd>
+                  <PendingBadge state="CREATED" />
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Status</dt>
+              <dd>{STATUS_LABELS[data.status]}</dd>
+            </div>
+            <div>
+              <dt>Prioridade</dt>
+              <dd>{PRIORITY_LABELS[data.priority]}</dd>
+            </div>
+            {data.category && (
+              <div>
+                <dt>Categoria</dt>
+                <dd>{data.category.name}</dd>
+              </div>
+            )}
+            {data.referencePrice !== null && (
+              <div>
+                <dt>Preço de referência</dt>
+                <dd>
+                  <Money value={data.referencePrice} currency={data.currency} />
+                </dd>
+              </div>
+            )}
+            {data.targetPrice !== null && (
+              <div>
+                <dt>Preço alvo</dt>
+                <dd>
+                  <Money value={data.targetPrice} currency={data.currency} />
+                </dd>
+              </div>
+            )}
+            {data.desiredDate && (
+              <div>
+                <dt>Data desejada</dt>
+                <dd>{formatDate(data.desiredDate)}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
+
+        <div className="wishlist-detail-main">
+          <section
+            id="opcoes-de-compra"
+            className="wishlist-detail-section"
+            aria-label="Opções de compra"
           >
-            <Plus size={16} aria-hidden="true" />
-            Nova opção
-          </button>
+            <div className="wishlist-detail-section-header">
+              <h2>Opções de compra</h2>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setEditingOption(null)
+                  addOption.reset()
+                  updateOption.reset()
+                  setOptionFormOpen(true)
+                }}
+              >
+                <Plus size={16} aria-hidden="true" />
+                Nova opção
+              </button>
+            </div>
+
+            {optionRows.length === 0 ? (
+              <EmptyState
+                title="Nenhuma opção de compra cadastrada"
+                description="Cadastre as ofertas que você encontrou (à vista e parcelado) para o Finora comparar custos, valor presente e impacto no seu caixa."
+              />
+            ) : (
+              <ul className="option-list">
+                {optionRows.map(({ item: option, pending }) => (
+                  <li key={option.id} className="option-row">
+                    <div className="option-info">
+                      <span className="option-merchant">
+                        {option.merchant}
+                        {pending && (
+                          <>
+                            {' '}
+                            <PendingBadge state={pending} />
+                          </>
+                        )}
+                      </span>
+                      <span className="option-terms">
+                        {option.kind === 'CASH'
+                          ? `À vista · ${formatMoney(option.basePrice, data.currency)}`
+                          : `${option.installmentCount}× de ${formatMoney(option.installmentAmount, data.currency)} · total ${formatMoney(option.basePrice, data.currency)}`}
+                        {option.shipping > 0 &&
+                          ` · frete ${formatMoney(option.shipping, data.currency)}`}
+                        {option.fees > 0 && ` · taxas ${formatMoney(option.fees, data.currency)}`}
+                        {option.creditCardName && ` · cartão ${option.creditCardName}`}
+                      </span>
+                      {option.notes && <span className="option-notes">{option.notes}</span>}
+                    </div>
+                    <div className="option-cost">
+                      <span className="option-cost-label">Custo total</span>
+                      <Money value={option.nominalCost} currency={data.currency} />
+                    </div>
+                    <div className="option-actions">
+                      <div className="option-actions-main">
+                        {/* Capturing copies whatever the option holds right now,
+                            which is not what an offline user observed. */}
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          data-offline-blocked="true"
+                          // An option that only exists in the queue has no server
+                          // values to capture, and no id to capture them against.
+                          disabled={option.id < 0}
+                          title={option.id < 0 ? UNSUPPORTED_OFFLINE_MESSAGE : undefined}
+                          onClick={() => setCapturingOption(option)}
+                        >
+                          <Tag size={15} aria-hidden="true" />
+                          Registrar preço atual
+                        </button>
+                        {/* Executing a purchase creates real financial records across
+                            several domains; it stays online-only. */}
+                        {data.status !== 'PURCHASED' && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            data-offline-blocked="true"
+                            disabled={option.id < 0 || isLocalItem}
+                            title={
+                              option.id < 0 || isLocalItem ? UNSUPPORTED_OFFLINE_MESSAGE : undefined
+                            }
+                            onClick={() => {
+                              executePurchase.reset()
+                              setExecutingOption(option)
+                            }}
+                          >
+                            <ShoppingCart size={15} aria-hidden="true" />
+                            Comprar
+                          </button>
+                        )}
+                      </div>
+                      <div className="option-actions-icons">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => {
+                            setEditingOption(option)
+                            addOption.reset()
+                            updateOption.reset()
+                            setOptionFormOpen(true)
+                          }}
+                          aria-label={`Editar opção de ${option.merchant}`}
+                        >
+                          <Pencil size={16} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => openDeleteOption(option)}
+                          aria-label={`Excluir opção de ${option.merchant}`}
+                        >
+                          <Trash2 size={16} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {localEntry ? (
+            <LocalPriceHistory
+              itemId={itemId}
+              options={data.options}
+              offline={offlineParents}
+              entries={entries}
+              itemClientResourceId={localEntry.clientResourceId}
+              currency={data.currency}
+            />
+          ) : (
+            <PriceHistorySection
+              itemId={itemId}
+              options={optionRows.map((row) => row.item)}
+              offline={offlineParents}
+              currency={data.currency}
+            />
+          )}
+
+          <section
+            id="analise-de-compra"
+            className="wishlist-detail-section"
+            aria-label="Análise de compra"
+          >
+            <div className="wishlist-detail-section-header">
+              <h2>Análise de compra</h2>
+            </div>
+            {isLocalItem ? (
+              <p className="wishlist-note">
+                A análise é calculada pelo servidor e ficará disponível assim que este item for
+                sincronizado.
+              </p>
+            ) : !hasOptions ? (
+              <p className="wishlist-note">
+                A análise aparece assim que houver pelo menos uma opção de compra cadastrada.
+              </p>
+            ) : analysis.isPending ? (
+              <LoadingCards count={2} height={120} />
+            ) : analysis.isError ? (
+              <ErrorState error={analysis.error} onRetry={() => analysis.refetch()} />
+            ) : (
+              <AnalysisPanel analysis={analysis.data} />
+            )}
+          </section>
         </div>
-
-        {optionRows.length === 0 ? (
-          <EmptyState
-            title="Nenhuma opção de compra cadastrada"
-            description="Cadastre as ofertas que você encontrou (à vista e parcelado) para o Finora comparar custos, valor presente e impacto no seu caixa."
-          />
-        ) : (
-          <ul className="option-list">
-            {optionRows.map(({ item: option, pending }) => (
-              <li key={option.id} className="card option-row">
-                <div className="option-info">
-                  <span className="option-merchant">
-                    {option.merchant}
-                    {pending && (
-                      <>
-                        {' '}
-                        <PendingBadge state={pending} />
-                      </>
-                    )}
-                  </span>
-                  <span className="stat-footnote">
-                    {option.kind === 'CASH'
-                      ? `À vista · ${formatMoney(option.basePrice, data.currency)}`
-                      : `${option.installmentCount}× de ${formatMoney(option.installmentAmount, data.currency)} · total ${formatMoney(option.basePrice, data.currency)}`}
-                    {option.shipping > 0 && ` · frete ${formatMoney(option.shipping, data.currency)}`}
-                    {option.fees > 0 && ` · taxas ${formatMoney(option.fees, data.currency)}`}
-                    {option.creditCardName && ` · cartão ${option.creditCardName}`}
-                  </span>
-                  {option.notes && <span className="option-notes">{option.notes}</span>}
-                </div>
-                <div className="option-cost">
-                  <span className="stat-footnote">Custo total</span>
-                  <Money value={option.nominalCost} currency={data.currency} />
-                </div>
-                <div className="option-actions">
-                  {/* Capturing copies whatever the option holds right now,
-                      which is not what an offline user observed. */}
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    data-offline-blocked="true"
-                    // An option that only exists in the queue has no server
-                    // values to capture, and no id to capture them against.
-                    disabled={option.id < 0}
-                    title={option.id < 0 ? UNSUPPORTED_OFFLINE_MESSAGE : undefined}
-                    onClick={() => setCapturingOption(option)}
-                  >
-                    <Tag size={15} aria-hidden="true" />
-                    Registrar preço atual
-                  </button>
-                  {/* Executing a purchase creates real financial records across
-                      several domains; it stays online-only. */}
-                  {data.status !== 'PURCHASED' && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      data-offline-blocked="true"
-                      disabled={option.id < 0 || isLocalItem}
-                      title={
-                        option.id < 0 || isLocalItem ? UNSUPPORTED_OFFLINE_MESSAGE : undefined
-                      }
-                      onClick={() => {
-                        executePurchase.reset()
-                        setExecutingOption(option)
-                      }}
-                    >
-                      <ShoppingCart size={15} aria-hidden="true" />
-                      Comprar
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    onClick={() => {
-                      setEditingOption(option)
-                      addOption.reset()
-                      updateOption.reset()
-                      setOptionFormOpen(true)
-                    }}
-                    aria-label={`Editar opção de ${option.merchant}`}
-                  >
-                    <Pencil size={16} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    onClick={() => openDeleteOption(option)}
-                    aria-label={`Excluir opção de ${option.merchant}`}
-                  >
-                    <Trash2 size={16} aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {localEntry ? (
-        <LocalPriceHistory
-          itemId={itemId}
-          options={data.options}
-          offline={offlineParents}
-          entries={entries}
-          itemClientResourceId={localEntry.clientResourceId}
-          currency={data.currency}
-        />
-      ) : (
-        <PriceHistorySection
-          itemId={itemId}
-          options={optionRows.map((row) => row.item)}
-          offline={offlineParents}
-          currency={data.currency}
-        />
-      )}
-
-      <section className="wishlist-detail-section" aria-label="Análise de compra">
-        <div className="wishlist-detail-section-header">
-          <h2>Análise de compra</h2>
-        </div>
-        {isLocalItem ? (
-          <p className="panel-empty card" style={{ padding: 'var(--space-4)' }}>
-            A análise é calculada pelo servidor e ficará disponível assim que este item for
-            sincronizado.
-          </p>
-        ) : !hasOptions ? (
-          <p className="panel-empty card" style={{ padding: 'var(--space-4)' }}>
-            A análise aparece assim que houver pelo menos uma opção de compra cadastrada.
-          </p>
-        ) : analysis.isPending ? (
-          <LoadingCards count={2} height={120} />
-        ) : analysis.isError ? (
-          <ErrorState error={analysis.error} onRetry={() => analysis.refetch()} />
-        ) : (
-          <div className="card">
-            <AnalysisPanel analysis={analysis.data} />
-          </div>
-        )}
-      </section>
+      </div>
 
       <Dialog open={editOpen} title="Editar item" onClose={() => setEditOpen(false)} wide>
         <WishlistItemForm
@@ -469,11 +500,11 @@ export default function WishlistItemPage() {
           background of a modal dialog is inert, so the reason has to live here.
           The dialog stays open on a refusal and the item stays on screen. */}
       <Dialog open={deleteOpen} title="Excluir item" onClose={closeDeleteItem}>
-        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+        <p className="wishlist-confirm-text">
           {`Excluir "${data.name}", todas as opções e todas as observações do histórico de preços?`}
         </p>
         {deleteItem.isError && (
-          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+          <div role="alert" className="field-error wishlist-confirm-error">
             {errorMessage(deleteItem.error)}
           </div>
         )}
@@ -526,11 +557,11 @@ export default function WishlistItemPage() {
       </Dialog>
 
       <Dialog open={deletingOption !== null} title="Excluir opção" onClose={closeDeleteOption}>
-        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+        <p className="wishlist-confirm-text">
           {`Excluir a opção de ${deletingOption?.merchant}?`}
         </p>
         {deleteOption.isError && (
-          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+          <div role="alert" className="field-error wishlist-confirm-error">
             {errorMessage(deleteOption.error)}
           </div>
         )}
@@ -566,6 +597,6 @@ export default function WishlistItemPage() {
         currency={data.currency}
         onClose={() => setCapturingOption(null)}
       />
-    </>
+    </div>
   )
 }

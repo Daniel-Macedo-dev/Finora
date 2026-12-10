@@ -6,6 +6,7 @@ import { formatMoney, type CurrencyCode } from '../../../lib/money'
 import { useCaptureOptionPrice } from '../api'
 import type { PurchaseOption } from '../types'
 import { createRequestId } from './requestId'
+import './priceHistory.css'
 
 interface Props {
   itemId: number
@@ -25,7 +26,7 @@ export default function CaptureOptionPriceDialog({ itemId, option, currency, onC
   return (
     <Dialog open={option !== null} title="Registrar preço atual" onClose={onClose} wide>
       {option && (
-        <form onSubmit={(event) => {
+        <form className="price-dialog-form" onSubmit={(event) => {
           event.preventDefault()
           requestId.current ??= createRequestId()
           mutation.mutate({ clientRequestId: requestId.current, observedOn,
@@ -38,13 +39,13 @@ export default function CaptureOptionPriceDialog({ itemId, option, currency, onC
             <p><strong>Total {formatMoney(option.nominalCost, currency)}</strong></p>
           </div>
           <label className="form-field">Data da observação
-            <input type="date" required value={observedOn} onChange={(e) => setObservedOn(e.target.value)} />
+            <input className="input" type="date" required value={observedOn} onChange={(e) => setObservedOn(e.target.value)} />
           </label>
           <label className="form-field">Link da oferta (opcional)
-            <input type="url" placeholder="https://" value={offerUrl} onChange={(e) => setOfferUrl(e.target.value)} />
+            <input className="input" type="url" placeholder="https://" value={offerUrl} onChange={(e) => setOfferUrl(e.target.value)} />
           </label>
           <label className="form-field">Observações (opcional)
-            <textarea maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea className="textarea" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>
           {mutation.isError && <p className="form-error" role="alert">{mutation.error.message}</p>}
           <FormActions busy={mutation.isPending} submitLabel="Salvar no histórico" onCancel={onClose} />

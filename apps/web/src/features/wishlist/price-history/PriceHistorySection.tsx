@@ -55,10 +55,10 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   const chart = usePriceHistoryChart(itemId, filters)
   const remove = useDeletePriceSnapshot(itemId)
 
-  return <section className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
+  return <section id="historico-de-precos" className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
     <div className="wishlist-detail-section-header">
       <div><h2 id="price-history-title">Histórico de preços</h2>
-        <p className="stat-footnote">Observações manuais; opções atuais continuam sendo a fonte da análise.</p></div>
+        <p className="price-lede">Observações manuais; opções atuais continuam sendo a fonte da análise.</p></div>
       <button className="btn btn-primary" type="button" onClick={() => setFormOpen(true)}>
         <Plus size={16} aria-hidden="true" /> Registrar preço
       </button>
@@ -68,7 +68,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
       <ErrorState error={summary.error} onRetry={() => summary.refetch()} /> : summary.data &&
       <PriceSummary data={summary.data} currency={currency} />}
 
-    <div className="card price-chart-card">
+    <div className="price-chart-card">
       <h3>Evolução do menor preço observado por dia</h3>
       {chart.isPending ? <LoadingCards count={1} height={220} /> : chart.isError ?
         <ErrorState error={chart.error} onRetry={() => chart.refetch()} /> : chart.data?.points.length ? <>
@@ -77,12 +77,12 @@ export default function PriceHistorySection({ itemId, options, offline, currency
     </div>
 
     <div className="price-history-toolbar">
-      <label className="form-field">Filtrar por loja<input value={merchant} onChange={(e) => { setMerchant(e.target.value); setPage(0) }} /></label>
-      <label className="form-field">De<input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0) }} /></label>
-      <label className="form-field">Até<input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(0) }} /></label>
-      <label className="form-field">Opção<select value={optionFilter} onChange={(e) => { setOptionFilter(e.target.value); setPage(0) }}><option value="">Todas</option>{options.map((option) => <option key={option.id} value={option.id}>{option.merchant}</option>)}</select></label>
-      <label className="form-field">Pagamento<select value={paymentKind} onChange={(e) => { setPaymentKind(e.target.value); setPage(0) }}><option value="">Todos</option><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
-      <label className="form-field">Ordenar<select value={sort} onChange={(e) => { setSort(e.target.value as typeof sort); setPage(0) }}><option value="NEWEST">Mais recentes</option><option value="OLDEST">Mais antigos</option><option value="LOWEST">Menor preço</option><option value="HIGHEST">Maior preço</option></select></label>
+      <label className="form-field price-filter-merchant">Filtrar por loja<input className="input" value={merchant} onChange={(e) => { setMerchant(e.target.value); setPage(0) }} /></label>
+      <label className="form-field">De<input className="input" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0) }} /></label>
+      <label className="form-field">Até<input className="input" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(0) }} /></label>
+      <label className="form-field">Opção<select className="select" value={optionFilter} onChange={(e) => { setOptionFilter(e.target.value); setPage(0) }}><option value="">Todas</option>{options.map((option) => <option key={option.id} value={option.id}>{option.merchant}</option>)}</select></label>
+      <label className="form-field">Pagamento<select className="select" value={paymentKind} onChange={(e) => { setPaymentKind(e.target.value); setPage(0) }}><option value="">Todos</option><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
+      <label className="form-field">Ordenar<select className="select" value={sort} onChange={(e) => { setSort(e.target.value as typeof sort); setPage(0) }}><option value="NEWEST">Mais recentes</option><option value="OLDEST">Mais antigos</option><option value="LOWEST">Menor preço</option><option value="HIGHEST">Maior preço</option></select></label>
     </div>
     {history.isPending ? <LoadingCards count={2} height={90} /> : history.isError ?
       <ErrorState error={history.error} onRetry={() => history.refetch()} /> : !history.data?.content.length ?
@@ -90,10 +90,10 @@ export default function PriceHistorySection({ itemId, options, offline, currency
       <div className="price-table-wrap"><table className="price-table"><thead><tr>
         <th>Data</th><th>Loja</th><th>Pagamento</th><th>Total</th><th>Oferta</th><th>Ações</th>
       </tr></thead><tbody>{history.data.content.map((row) => <tr key={row.id}>
-        <td>{formatDate(row.observedOn)}</td><td>{row.merchant}{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes">{row.notes}</small>}</td>
-        <td>{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
-        <td>{formatMoney(row.nominalCost, currency)}</td><td>{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>
-        <td><div className="price-row-actions"><button className="btn btn-ghost btn-icon" aria-label={`Editar observação de ${row.merchant}`} onClick={() => setEditing(row)}><Pencil size={15} aria-hidden="true" /></button>
+        <td className="price-col-date">{formatDate(row.observedOn)}</td><td className="price-col-merchant">{row.merchant}{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes">{row.notes}</small>}</td>
+        <td className="price-col-payment">{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
+        <td className="price-col-total">{formatMoney(row.nominalCost, currency)}</td><td className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>
+        <td className="price-col-actions"><div className="price-row-actions"><button className="btn btn-ghost btn-icon" aria-label={`Editar observação de ${row.merchant}`} onClick={() => setEditing(row)}><Pencil size={15} aria-hidden="true" /></button>
           <button className="btn btn-ghost btn-icon" aria-label={`Excluir observação de ${row.merchant}`} onClick={() => setDeleting(row)}><Trash2 size={15} aria-hidden="true" /></button></div></td>
       </tr>)}</tbody></table></div>
       <nav className="price-pagination" aria-label="Paginação do histórico"><button className="btn btn-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</button>
@@ -148,16 +148,16 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
   // Yen has no decimals, so its keypad has no decimal separator.
   const moneyInputMode = currencyFractionDigits(currency) === 0 ? 'numeric' : 'decimal'
   function choose(value: string) { setOptionId(value); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(String(option.basePrice)); setShipping(String(option.shipping)); setFees(String(option.fees)); setCount(String(option.installmentCount ?? '')); setAmount(String(option.installmentAmount ?? '')) } }
-  return <Dialog open={open} title={initial ? 'Editar observação' : 'Registrar preço'} onClose={onClose} wide><form onSubmit={(e) => { e.preventDefault(); const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant, paymentKind: kind, basePrice: Number(basePrice), shipping: Number(shipping || 0), fees: Number(fees || 0), installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? Number(amount) : null, observedOn, offerUrl: offerUrl || null, notes: notes || null }; if (initial) update.mutate({ id: initial.id, request: common, version: initial.version }, { onSuccess: onClose }); else { requestId.current ??= createRequestId(); create.mutate({ ...common, clientRequestId: requestId.current, updateLinkedOption: updateOption }, { onSuccess: onClose }) } }}>
-    <label className="form-field">Associar a uma opção atual<select value={optionId} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatMoney(o.nominalCost, currency)}</option>)}</select></label>
-    <div className="price-form-grid"><label className="form-field">Loja<input required maxLength={150} value={merchant} onChange={(e) => setMerchant(e.target.value)} /></label><label className="form-field">Pagamento<select value={kind} onChange={(e) => setKind(e.target.value as PurchaseOptionKind)}><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
-      <label className="form-field">Preço<input required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} value={basePrice} onChange={(e) => setBasePrice(e.target.value)} /></label><label className="form-field">Frete<input inputMode={moneyInputMode} type="number" min="0" step={moneyStep} value={shipping} onChange={(e) => setShipping(e.target.value)} /></label><label className="form-field">Taxas<input inputMode={moneyInputMode} type="number" min="0" step={moneyStep} value={fees} onChange={(e) => setFees(e.target.value)} /></label>
-      {kind === 'INSTALLMENT' && <><label className="form-field">Parcelas<input required type="number" min="1" max="120" value={count} onChange={(e) => setCount(e.target.value)} /></label><label className="form-field">Valor da parcela<input required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} value={amount} onChange={(e) => setAmount(e.target.value)} /></label></>}<label className="form-field">Data<input required type="date" value={observedOn} onChange={(e) => setObservedOn(e.target.value)} /></label></div>
-    <label className="form-field">Link da oferta<input type="url" placeholder="https://" value={offerUrl} onChange={(e) => setOfferUrl(e.target.value)} /></label><label className="form-field">Observações<textarea maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+  return <Dialog open={open} title={initial ? 'Editar observação' : 'Registrar preço'} onClose={onClose} wide><form className="price-dialog-form" onSubmit={(e) => { e.preventDefault(); const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant, paymentKind: kind, basePrice: Number(basePrice), shipping: Number(shipping || 0), fees: Number(fees || 0), installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? Number(amount) : null, observedOn, offerUrl: offerUrl || null, notes: notes || null }; if (initial) update.mutate({ id: initial.id, request: common, version: initial.version }, { onSuccess: onClose }); else { requestId.current ??= createRequestId(); create.mutate({ ...common, clientRequestId: requestId.current, updateLinkedOption: updateOption }, { onSuccess: onClose }) } }}>
+    <label className="form-field">Associar a uma opção atual<select className="select" value={optionId} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatMoney(o.nominalCost, currency)}</option>)}</select></label>
+    <div className="price-form-grid"><label className="form-field">Loja<input className="input" required maxLength={150} value={merchant} onChange={(e) => setMerchant(e.target.value)} /></label><label className="form-field">Pagamento<select className="select" value={kind} onChange={(e) => setKind(e.target.value as PurchaseOptionKind)}><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
+      <label className="form-field">Preço<input className="input" required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} value={basePrice} onChange={(e) => setBasePrice(e.target.value)} /></label><label className="form-field">Frete<input className="input" inputMode={moneyInputMode} type="number" min="0" step={moneyStep} value={shipping} onChange={(e) => setShipping(e.target.value)} /></label><label className="form-field">Taxas<input className="input" inputMode={moneyInputMode} type="number" min="0" step={moneyStep} value={fees} onChange={(e) => setFees(e.target.value)} /></label>
+      {kind === 'INSTALLMENT' && <><label className="form-field">Parcelas<input className="input" required type="number" min="1" max="120" value={count} onChange={(e) => setCount(e.target.value)} /></label><label className="form-field">Valor da parcela<input className="input" required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} value={amount} onChange={(e) => setAmount(e.target.value)} /></label></>}<label className="form-field">Data<input className="input" required type="date" value={observedOn} onChange={(e) => setObservedOn(e.target.value)} /></label></div>
+    <label className="form-field">Link da oferta<input className="input" type="url" placeholder="https://" value={offerUrl} onChange={(e) => setOfferUrl(e.target.value)} /></label><label className="form-field">Observações<textarea className="textarea" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
     {/* Updating the linked option copies values into a resource whose server
         state nobody can see from here, so it stays online-only. */}
     {!initial && optionId && !outbox.enabled && <label className="price-update-option"><input type="checkbox" checked={updateOption} onChange={(e) => setUpdateOption(e.target.checked)} /> Salvar no histórico e atualizar a opção atual</label>}
-    {outbox.enabled && <p className="stat-footnote">A observação ficará na fila e será enviada ao servidor quando a conexão voltar. A opção atual não será alterada.</p>}
+    {outbox.enabled && <p className="price-lede">A observação ficará na fila e será enviada ao servidor quando a conexão voltar. A opção atual não será alterada.</p>}
     {(create.isError || update.isError) && <p className="form-error" role="alert">{(create.error ?? update.error)?.message}</p>}<FormActions busy={busy} submitLabel={updateOption ? 'Salvar e atualizar opção' : 'Salvar no histórico'} onCancel={onClose} />
   </form></Dialog>
 }

@@ -194,72 +194,49 @@ function ConvertedAnalysis({
               compra e conversões em <strong>{currencyLabel(base)}</strong>.
             </p>
           )}
-          <div className="table-wrap">
-            <table className="data analysis-table">
-              <thead>
-                <tr>
-                  <th scope="col">Opção</th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
-                    Custo nominal
-                  </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
-                    Valor presente
-                  </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
-                    Peso mensal
-                  </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
-                    Caixa após compra
-                  </th>
-                  <th scope="col">Segurança</th>
-                </tr>
-              </thead>
-              <tbody>
-                {analysis.options.map((option) => {
-                  const recommended = recommendedId !== null && option.optionId === recommendedId
-                  const optionCurrency: CurrencyCode = option.currency
-                  return (
-                    <tr
-                      key={option.optionId}
-                      className={recommended ? 'analysis-row-recommended' : ''}
-                    >
-                      <td>
-                        <div className="analysis-option-cell">
-                          <span className="analysis-merchant">
-                            {option.merchant}
-                            {recommended && (
-                              <span className="badge badge-positive">Recomendada</span>
-                            )}
-                          </span>
-                          <span className="stat-footnote">
-                            {option.kind === 'CASH'
-                              ? 'À vista'
-                              : `${option.installmentCount}× de ${formatMoney(option.monthlyBurden, optionCurrency)}`}
-                          </span>
-                        </div>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <Money currency={optionCurrency} value={option.nominalCost} />
-                        {foreign && (
-                          <span className="stat-footnote analysis-base-figure">
-                            {formatMoney(option.nominalCostBase, base)} na moeda base
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <Money currency={optionCurrency} value={option.presentValue} />
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        {option.monthlyBurden !== null ? (
-                          <Money currency={optionCurrency} value={option.monthlyBurden} />
-                        ) : (
-                          <span className="stat-footnote">—</span>
-                        )}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <Money currency={base} value={option.cashAfterPurchase} signed />
-                      </td>
-                      <td>
+          {/* A real table on a wide column; below that every row is a ledger
+              entry (name and cost on top, the other figures as label and value
+              lines). The cost column is never hidden. See AnalysisPanel.css. */}
+          <table className="analysis-table">
+            <thead>
+              <tr>
+                <th scope="col">Opção</th>
+                <th scope="col" className="num">
+                  Custo nominal
+                </th>
+                <th scope="col" className="num">
+                  Valor presente
+                </th>
+                <th scope="col" className="num">
+                  Peso mensal
+                </th>
+                <th scope="col" className="num">
+                  Caixa após compra
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {analysis.options.map((option) => {
+                const recommended = recommendedId !== null && option.optionId === recommendedId
+                const optionCurrency: CurrencyCode = option.currency
+                return (
+                  <tr
+                    key={option.optionId}
+                    className={
+                      recommended ? 'analysis-row analysis-row-recommended' : 'analysis-row'
+                    }
+                  >
+                    <td className="analysis-cell-option">
+                      <span className="analysis-merchant">
+                        {option.merchant}
+                        {recommended && <span className="badge badge-positive">Recomendada</span>}
+                      </span>
+                      <span className="analysis-kind">
+                        <span className="analysis-kind-text">
+                          {option.kind === 'CASH'
+                            ? 'À vista'
+                            : `${option.installmentCount}× de ${formatMoney(option.monthlyBurden, optionCurrency)}`}
+                        </span>
                         {option.safe ? (
                           <span className="badge badge-positive">
                             <ShieldCheck size={13} aria-hidden="true" />
@@ -271,13 +248,34 @@ function ConvertedAnalysis({
                             Arriscada
                           </span>
                         )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </span>
+                    </td>
+                    <td className="num analysis-cell-nominal" data-label="Custo nominal">
+                      <Money currency={optionCurrency} value={option.nominalCost} />
+                      {foreign && (
+                        <span className="stat-footnote analysis-base-figure">
+                          {formatMoney(option.nominalCostBase, base)} na moeda base
+                        </span>
+                      )}
+                    </td>
+                    <td className="num analysis-cell-metric" data-label="Valor presente">
+                      <Money currency={optionCurrency} value={option.presentValue} />
+                    </td>
+                    <td className="num analysis-cell-metric" data-label="Peso mensal">
+                      {option.monthlyBurden !== null ? (
+                        <Money currency={optionCurrency} value={option.monthlyBurden} />
+                      ) : (
+                        <span className="stat-footnote">—</span>
+                      )}
+                    </td>
+                    <td className="num analysis-cell-metric" data-label="Caixa após compra">
+                      <Money currency={base} value={option.cashAfterPurchase} signed />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
 
           {analysis.options.some((option) => option.issues.length > 0) && (
             <ul className="analysis-issues" aria-label="Alertas por opção">

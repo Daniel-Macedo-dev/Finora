@@ -1,39 +1,60 @@
+/* Purchase analysis, direction "Caderno".
+   No boxes inside a box: the verdict is a sentence under a hairline, the options
+   are ruled ledger lines and the assumptions are a definition list on hairlines.
+   Every value comes from the tokens in index.css.
+
+   The options table answers to the width of its own column, not of the window
+   (the page puts a summary rail beside it on a wide screen), so the layout
+   switches with a container query. Narrow: each option is a ledger entry (name
+   and cost on top, the other figures as label and value lines). Wide: a table
+   with one line per option. The cost column is never hidden. */
+
 .analysis {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-xl);
+  container-type: inline-size;
 }
 
-/* Every block may shrink to the card: the options table scrolls inside its own
-   .table-wrap and must never set the width of the page. */
+/* Every block may shrink to its column: nothing here sets the width of the page. */
 .analysis > * {
   min-width: 0;
   max-width: 100%;
 }
 
-.analysis-recommendation {
+/* ---------- verdict ---------- */
+
+.analysis-recommendation,
+.analysis-stale,
+.analysis-unavailable {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--border);
 }
 
 .analysis-recommendation-badge {
-  align-self: flex-start;
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
 }
 
 .analysis-explanation {
-  font-size: var(--text-base);
-  line-height: 1.55;
+  max-width: 60ch;
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+  text-wrap: pretty;
 }
 
 .analysis-wait-detail {
-  font-size: var(--text-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
   color: var(--ink-secondary);
+}
+
+.analysis-wait-detail strong {
+  color: var(--ink-primary);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .analysis-warnings {
@@ -42,54 +63,250 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-xs);
 }
 
 .analysis-warnings li {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
+  gap: var(--space-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
   color: var(--warning);
 }
 
-.analysis-section-title {
-  font-size: var(--text-md);
-  margin-bottom: var(--space-3);
+.analysis-warnings svg,
+.analysis-issues svg {
+  flex: none;
+  margin-top: var(--space-xs);
+}
+
+/* ---------- section titles ---------- */
+
+.analysis-section-title,
+.analysis-unavailable-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-md);
+  font-family: var(--font-serif);
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-body-lg);
+  color: var(--ink-primary);
+}
+
+.analysis-unavailable-title {
+  margin-bottom: 0;
+}
+
+.analysis-currency-note {
+  margin: 0 0 var(--space-md);
+  max-width: 60ch;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-secondary);
+}
+
+/* ---------- options: ledger entries (narrow column) ---------- */
+
+.analysis-table {
+  display: block;
+  width: 100%;
+}
+
+.analysis-table thead {
+  display: none;
+}
+
+.analysis-table tbody {
+  display: block;
+}
+
+.analysis-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-md);
+  row-gap: var(--space-xs);
+  align-items: start;
+  margin-inline: calc(var(--space-sm) * -1);
+  padding: var(--space-md) var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+
+/* The rule above the first entry spans the same width as the entries. */
+.analysis-table tbody .analysis-row:first-child {
+  border-top: 1px solid var(--border-strong);
 }
 
 .analysis-row-recommended {
   background: var(--brand-soft);
 }
 
-.analysis-option-cell {
+/* :where() keeps this reset below the cell rules that follow. */
+:where(.analysis-row) td {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.analysis-cell-option {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-xs);
 }
 
 .analysis-merchant {
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-body-lg);
+  overflow-wrap: anywhere;
 }
+
+.analysis-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.analysis-cell-nominal {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+}
+
+.analysis-cell-nominal .money {
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.analysis-base-figure {
+  display: block;
+  margin-top: var(--space-xs);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+/* The remaining figures: a label on the left, the amount on the right. */
+.analysis-cell-metric {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-md);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  text-align: right;
+}
+
+.analysis-cell-metric::before {
+  content: attr(data-label);
+  text-align: left;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+}
+
+.analysis-cell-metric .money {
+  font-weight: 600;
+}
+
+/* ---------- options: a table (wide column) ---------- */
+
+@container (min-width: 42rem) {
+  .analysis-table thead {
+    display: block;
+  }
+
+  .analysis-table thead tr,
+  .analysis-row {
+    display: grid;
+    grid-template-columns: minmax(9rem, 1fr) repeat(4, 7.5rem);
+    column-gap: var(--space-sm);
+    align-items: start;
+  }
+
+  /* The header line already carries the rule. */
+  .analysis-table tbody .analysis-row:first-child {
+    border-top: 0;
+  }
+
+  .analysis-table thead tr {
+    padding: var(--space-sm) var(--space-sm);
+    margin-inline: calc(var(--space-sm) * -1);
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .analysis-table th {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    font-size: var(--fs-label);
+    font-weight: 500;
+    line-height: var(--lh-label);
+    color: var(--ink-secondary);
+  }
+
+  .analysis-table th.num {
+    text-align: right;
+  }
+
+  .analysis-cell-option,
+  .analysis-cell-nominal,
+  .analysis-cell-metric {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .analysis-cell-metric {
+    display: block;
+  }
+
+  .analysis-cell-metric::before {
+    content: none;
+  }
+
+  /* In the table the cost is a column like the others, not a figure. */
+  .analysis-cell-nominal .money {
+    font-family: var(--font-sans);
+    font-size: var(--fs-body-md);
+    font-weight: 600;
+    line-height: var(--lh-body-md);
+  }
+}
+
+/* ---------- alerts per option ---------- */
 
 .analysis-issues {
   list-style: none;
-  margin: var(--space-3) 0 0;
+  margin: var(--space-md) 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-sm);
 }
 
 .analysis-issues li {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
+  gap: var(--space-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  overflow-wrap: anywhere;
 }
 
 .issue-blocking {
@@ -100,75 +317,74 @@
   color: var(--ink-secondary);
 }
 
+/* ---------- assumptions: label left, value right, on hairlines ---------- */
+
 .analysis-assumptions {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-3);
+  max-width: 40rem;
   margin: 0;
+  border-top: 1px solid var(--border);
+}
+
+.analysis-assumptions > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-md);
+  padding-block: var(--space-sm);
+  border-bottom: 1px solid var(--border);
 }
 
 .analysis-assumptions dt {
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-secondary);
 }
 
 .analysis-assumptions dd {
   margin: 0;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .analysis-disclaimer {
-  margin-top: var(--space-3);
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  max-width: 70ch;
+  margin-top: var(--space-md);
+  max-width: 60ch;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
 }
 
-/* The analysis cannot be produced without a rate. Styled as an explanation
-   rather than an error: nothing failed, and the item around it is fine. */
-.analysis-unavailable {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.analysis-unavailable-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-md);
-  font-weight: 650;
-  color: var(--ink-primary);
-  margin: 0;
-}
+/* ---------- no verdict: stated plainly, not styled as an error ---------- */
 
 .analysis-unavailable-currencies {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: var(--space-sm) var(--space-lg);
   margin: 0;
 }
 
 .analysis-unavailable-currencies dt {
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
 }
 
 .analysis-unavailable-currencies dd {
   margin: 0;
-  font-weight: 550;
-  /* Long currency names must wrap rather than widen the card at 390px. */
+  font-weight: 600;
+  /* Long currency names wrap rather than widen the page at 390px. */
   overflow-wrap: anywhere;
 }
 
 .analysis-unavailable-reasons {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--space-lg);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: var(--text-sm);
+  gap: var(--space-xs);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
   color: var(--ink-secondary);
 }
 
@@ -176,50 +392,32 @@
   overflow-wrap: anywhere;
 }
 
-/* Converted analysis: the two currencies stay visibly apart. */
-.analysis-currency-note {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-sm);
+.analysis-unavailable-note {
+  margin: 0;
+  max-width: 60ch;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-secondary);
-  max-width: 70ch;
 }
 
-.analysis-base-figure {
-  display: block;
-  font-variant-numeric: tabular-nums;
-}
-
-.analysis-stale {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-}
+/* ---------- quotations ---------- */
 
 .analysis-rates {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .analysis-rates li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-xs) var(--space-sm);
+  padding-block: var(--space-sm);
+  border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
-}
-
-.analysis-unavailable-note {
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  margin: 0;
 }
