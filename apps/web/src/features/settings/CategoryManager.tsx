@@ -9,6 +9,20 @@ import { useCreateCategory, useDeleteCategory, useRenameCategory } from './categ
 
 const MAX_NAME_LENGTH = 60
 
+const BLOCKED_REASON = 'Não pode ser excluída: a categoria tem transações.'
+
+/** What the group caption says about the default categories (said once per list). */
+function captionOf(total: number, defaults: number): string {
+  const count = total === 1 ? '1 categoria' : `${total} categorias`
+  if (defaults === 0) {
+    return count
+  }
+  if (defaults === total) {
+    return `${count} · ${total === 1 ? 'padrão' : 'todas padrão'}`
+  }
+  return `${count} · ${defaults} padrão`
+}
+
 const GROUPS: Array<{ type: TransactionType; title: string; noun: string }> = [
   { type: 'INCOME', title: 'Receitas', noun: 'receita' },
   { type: 'EXPENSE', title: 'Despesas', noun: 'despesa' },
@@ -64,6 +78,16 @@ interface RowProps {
   onCancelDelete: () => void
   deleting: boolean
   renaming: boolean
+  /**
+   * Why this row cannot be deleted, when the server has said so. The delete
+   * button then stays in the tab order (aria-disabled) so the reason can be read.
+   */
+  deleteBlockedReason: string | null
+  /**
+   * Whether the group mixes default and own categories. Only then does a row
+   * say which it is (the group caption already says it for a uniform group).
+   */
+  markOwn: boolean
   /** The message about this row, if the last action was on it. */
   feedback: Feedback | null
 }
@@ -83,10 +107,13 @@ function CategoryRow({
   onCancelDelete,
   deleting,
   renaming,
+  deleteBlockedReason,
+  markOwn,
   feedback,
 }: RowProps) {
   const id = useId()
   const titleId = `${id}-confirm`
+  const reasonId = `${id}-blocked`
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -135,7 +162,10 @@ function CategoryRow({
       ) : (
         <>
           <span className="category-name">{category.name}</span>
-          {category.isDefault && <span className="badge badge-neutral">Padrão</span>}
+          {/* "Padrão" is said once, in the group caption; a row only repeats it
+              for screen readers, and shows a chip when it is the odd one out. */}
+          {category.isDefault && <span className="visually-hidden">Padrão</span>}
+          {markOwn && !category.isDefault && <span className="badge badge-neutral">Personalizada</span>}
           {!category.active && <span className="badge badge-warning">Inativa</span>}
           <span className="category-actions">
             <button
@@ -150,14 +180,26 @@ function CategoryRow({
             </button>
             <button
               type="button"
-              className="btn btn-ghost btn-icon category-action category-action-danger"
+              className={
+                confirming
+                  ? 'btn btn-ghost btn-icon category-action category-action-danger is-confirming'
+                  : 'btn btn-ghost btn-icon category-action category-action-danger'
+              }
               aria-label={`Excluir ${category.name}`}
+              aria-disabled={deleteBlockedReason ? true : undefined}
+              aria-describedby={deleteBlockedReason ? reasonId : undefined}
+              title={deleteBlockedReason ?? undefined}
               data-focus={`delete-${category.id}`}
               disabled={busy}
-              onClick={onStartDelete}
+              onClick={deleteBlockedReason ? undefined : onStartDelete}
             >
               <Trash2 size={16} aria-hidden="true" />
             </button>
+            {deleteBlockedReason && (
+              <span id={reasonId} className="visually-hidden">
+                {deleteBlockedReason}
+              </span>
+            )}
           </span>
         </>
       )}
@@ -211,6 +253,9 @@ export default function CategoryManager() {
   const [confirmingId, setConfirmingId] = useState<number | null>(null)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [pendingFocus, setPendingFocus] = useState<string | null>(null)
+  // Categories the server refused to delete because they hold transactions: the
+  // delete button says so instead of offering a second try that cannot work.
+  const [blocked, setBlocked] = useState<Record<number, string>>({})
 
   const busy = create.isPending || rename.isPending || remove.isPending
 
@@ -344,6 +389,9 @@ export default function CategoryManager() {
       onError: (error) => {
         // A refusal (in use, not found) keeps the row; the choice is over.
         setConfirmingId(null)
+        if (error instanceof ApiError && error.code === 'CATEGORY_HAS_TRANSACTIONS') {
+          setBlocked((state) => ({ ...state, [category.id]: BLOCKED_REASON }))
+        }
         fail(error, `delete-${category.id}`, { at: 'row', id: category.id, type: category.type })
       },
     })
@@ -406,6 +454,7 @@ export default function CategoryManager() {
           {GROUPS.map((group) => {
             const items = list.filter((category) => category.type === group.type)
             const titleId = `${id}-${group.type}`
+            const defaults = items.filter((category) => category.isDefault).length
             const groupFeedback =
               placed?.anchor.at === 'group' && placed.anchor.type === group.type ? placed : null
             return (
@@ -419,9 +468,7 @@ export default function CategoryManager() {
                   >
                     {group.title}
                   </h3>
-                  <span className="category-count">
-                    {items.length === 1 ? '1 categoria' : `${items.length} categorias`}
-                  </span>
+                  <span className="category-count">{captionOf(items.length, defaults)}</span>
                 </div>
                 {groupFeedback && <FeedbackMessage feedback={groupFeedback} />}
                 {items.length === 0 ? (
@@ -440,6 +487,8 @@ export default function CategoryManager() {
                         confirming={confirmingId === category.id}
                         deleting={remove.isPending && confirmingId === category.id}
                         renaming={rename.isPending && editing?.id === category.id}
+                        deleteBlockedReason={blocked[category.id] ?? null}
+                        markOwn={defaults > 0 && defaults < items.length}
                         feedback={
                           placed?.anchor.at === 'row' && placed.anchor.id === category.id
                             ? placed

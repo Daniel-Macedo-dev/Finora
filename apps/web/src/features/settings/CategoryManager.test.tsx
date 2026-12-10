@@ -544,6 +544,100 @@ describe('CategoryManager: renaming', () => {
   })
 })
 
+describe('CategoryManager: the default marker', () => {
+  it('says "padrão" once per list, in the caption, instead of on every row', async () => {
+    renderManager()
+    await screen.findByText('Mercado')
+
+    expect(within(group('Receitas')).getByText('2 categorias · 1 padrão')).toBeInTheDocument()
+    expect(within(group('Despesas')).getByText('3 categorias · 1 padrão')).toBeInTheDocument()
+    // No row carries a visible "Padrão" chip; the default rows are the ones
+    // without a marker, and the odd ones out say what they are.
+    for (const chip of document.querySelectorAll('.badge')) {
+      expect(chip).not.toHaveTextContent('Padrão')
+    }
+    const freelance = screen.getByText('Freelance').closest('li') as HTMLElement
+    expect(within(freelance).getByText('Personalizada')).toBeInTheDocument()
+    const salary = screen.getByText('Salário').closest('li') as HTMLElement
+    expect(within(salary).queryByText('Personalizada')).toBeNull()
+  })
+
+  it('needs no marker at all when every category of a list is a default', async () => {
+    renderManager([SALARY, RENT])
+    await screen.findByText('Aluguel')
+
+    expect(within(group('Receitas')).getByText('1 categoria · padrão')).toBeInTheDocument()
+    expect(within(group('Despesas')).getByText('1 categoria · padrão')).toBeInTheDocument()
+    expect(screen.queryByText('Personalizada')).toBeNull()
+  })
+
+  it('reads a list of only own categories as a plain count', async () => {
+    renderManager([FREELANCE, GROCERIES])
+    await screen.findByText('Mercado')
+
+    expect(within(group('Receitas')).getByText('1 categoria')).toBeInTheDocument()
+    expect(screen.queryByText('Personalizada')).toBeNull()
+  })
+})
+
+describe('CategoryManager: a delete the server refused', () => {
+  it('turns the delete button into an aria-disabled one that says why, and does not reopen the confirmation', async () => {
+    apiDelete.mockRejectedValue(
+      new ApiError(422, 'Regra de negócio', 'Esta categoria possui transações.', 'CATEGORY_HAS_TRANSACTIONS'),
+    )
+    renderManager()
+    await screen.findByText('Mercado')
+    expect(screen.getByRole('button', { name: 'Excluir Mercado' })).not.toHaveAttribute('aria-disabled')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir Mercado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }))
+    await screen.findByRole('alert')
+
+    const blocked = screen.getByRole('button', { name: 'Excluir Mercado' })
+    expect(blocked).toHaveAttribute('aria-disabled', 'true')
+    expect(blocked).toHaveAccessibleDescription('Não pode ser excluída: a categoria tem transações.')
+    expect(blocked).toHaveAttribute('title', 'Não pode ser excluída: a categoria tem transações.')
+    // Still reachable by keyboard, so the reason can be read.
+    expect(blocked).toHaveFocus()
+
+    await userEvent.click(blocked)
+    expect(screen.queryByRole('group', { name: /Excluir a categoria/ })).toBeNull()
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+    // The others are untouched.
+    expect(screen.getByRole('button', { name: 'Excluir Aluguel' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('does not block a category over some other failure', async () => {
+    apiDelete.mockRejectedValue(new NetworkError())
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir Mercado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }))
+    await screen.findByRole('alert')
+
+    expect(screen.getByRole('button', { name: 'Excluir Mercado' })).not.toHaveAttribute('aria-disabled')
+  })
+})
+
+describe('CategoryManager: the rename row', () => {
+  it('keeps the field, Save and Cancel in one form, in that order', async () => {
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Renomear Mercado' }))
+    const field = screen.getByLabelText('Novo nome de Mercado')
+    const form = field.closest('form') as HTMLElement
+    const controls = Array.from(form.querySelectorAll('input, button'))
+
+    expect(controls).toHaveLength(3)
+    expect(controls[0]).toBe(field)
+    expect(controls[1]).toHaveTextContent('Salvar nome')
+    expect(controls[2]).toHaveTextContent('Cancelar')
+    expect(controls[2]).toHaveAccessibleName('Cancelar renomeação')
+  })
+})
+
 describe('CategoryManager: deleting', () => {
   it('asks for confirmation first and does not call the API until it is given', async () => {
     renderManager()

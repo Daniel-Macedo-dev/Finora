@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VaultState } from '../../offline/VaultProvider'
 
 /**
@@ -146,6 +146,83 @@ describe('SettingsPage: appearance', () => {
 
     expect(within(group).getByRole('button', { name: 'Escuro' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(group).getByRole('button', { name: 'Claro' })).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+describe('SettingsPage: one line per control, the rest behind a disclosure', () => {
+  it('gives each assumption a short helper line and keeps the full sentences folded', async () => {
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    const section = screen.getByRole('region', { name: 'Premissas dos cálculos' })
+    expect(within(section).getByText('Piso do caixa após uma compra à vista.')).toBeInTheDocument()
+
+    const summary = within(section).getByText('O que cada premissa faz')
+    const details = summary.closest('details') as HTMLElement
+    expect(details).not.toHaveAttribute('open')
+    expect(details).toHaveTextContent(
+      'Uma compra à vista nunca deve deixar o caixa abaixo desse valor.',
+    )
+    expect(details).toHaveTextContent('0 compara apenas valores nominais.')
+  })
+
+  it('keeps the projection disclaimer word for word, outside the fold', async () => {
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    const disclaimer = screen.getByText(
+      'As recomendações do Finora são projeções baseadas nos seus dados e nessas premissas — não são aconselhamento financeiro profissional.',
+    )
+    expect(disclaimer.closest('details')).toBeNull()
+  })
+
+  it('folds the base currency rule and the category rules behind one line each', async () => {
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    const base = screen.getByText('Quando a moeda base pode mudar').closest('details') as HTMLElement
+    expect(base).toHaveTextContent('Só pode ser trocada enquanto ainda não há dados registrados nela.')
+    const categories = screen.getByText('Regras de exclusão e de tipo').closest('details') as HTMLElement
+    expect(categories).toHaveTextContent('Uma categoria com transações não pode ser excluída')
+  })
+})
+
+describe('SettingsPage: the notification permission box', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function wrapper() {
+    return document.querySelector('.settings-notifications') as HTMLElement
+  }
+
+  it('tells the stylesheet when the browser denied the permission, so the box can warn', async () => {
+    vi.stubGlobal('Notification', { permission: 'denied' })
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    expect(wrapper()).toHaveAttribute('data-permission', 'denied')
+  })
+
+  it('follows the permission when the window gets its focus back', async () => {
+    const notification = { permission: 'default' }
+    vi.stubGlobal('Notification', notification)
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+    expect(wrapper()).toHaveAttribute('data-permission', 'default')
+
+    notification.permission = 'granted'
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(wrapper()).toHaveAttribute('data-permission', 'granted')
+  })
+
+  it('calls a browser without notifications "unsupported"', async () => {
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    expect(wrapper()).toHaveAttribute('data-permission', 'unsupported')
   })
 })
 

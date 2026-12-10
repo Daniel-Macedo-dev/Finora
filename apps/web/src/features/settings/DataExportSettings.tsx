@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Download, Info } from 'lucide-react'
+import { Download, Info, TriangleAlert } from 'lucide-react'
 import { ApiError, OfflineMutationError, api } from '../../lib/api'
 import { useVault } from '../../offline/VaultProvider'
 import './settings.css'
@@ -199,17 +199,20 @@ export default function DataExportSettings() {
   // the offline-actions row for the buttons): this block adds no stylesheet.
   return (
     <div className="offline-settings" aria-busy={pendingKey !== null}>
-      <div id={noticeId} role="note" className="base-currency-confirm">
-        <p className="base-currency-confirm-title">O arquivo baixado não é criptografado.</p>
-        <p>
-          Ele traz seus dados financeiros em texto simples. Guarde-o em um lugar seguro e não
-          compartilhe.
-        </p>
+      <div id={noticeId} role="note" className="settings-notice settings-notice-warning">
+        <TriangleAlert className="settings-notice-icon" size={16} aria-hidden="true" />
+        <div className="settings-notice-body">
+          <p className="settings-notice-title">O arquivo baixado não é criptografado.</p>
+          <p>
+            Ele traz seus dados financeiros em texto simples. Guarde-o em um lugar seguro e não
+            compartilhe.
+          </p>
+        </div>
       </div>
 
       {offline && (
-        <p id={offlineId} className="base-currency-reason">
-          <Info className="base-currency-reason-icon" size={16} aria-hidden="true" />
+        <p id={offlineId} className="settings-notice">
+          <Info className="settings-notice-icon" size={16} aria-hidden="true" />
           Exportar exige conexão. Com a cópia offline aberta, os downloads ficam desligados.
         </p>
       )}
