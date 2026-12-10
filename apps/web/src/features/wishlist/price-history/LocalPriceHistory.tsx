@@ -72,11 +72,15 @@ export default function LocalPriceHistory({
     })
 
   return (
-    <section className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
+    <section
+      id="historico-de-precos"
+      className="wishlist-detail-section price-history"
+      aria-labelledby="price-history-title"
+    >
       <div className="wishlist-detail-section-header">
         <div>
           <h2 id="price-history-title">Histórico de preços</h2>
-          <p className="stat-footnote">
+          <p className="price-lede">
             Este item ainda não foi enviado ao servidor, então só aparecem aqui as observações
             registradas offline.
           </p>
@@ -106,11 +110,11 @@ export default function LocalPriceHistory({
             <tbody>
               {observations.map((observation) => (
                 <tr key={observation.key}>
-                  <td>{formatDate(observation.observedOn)}</td>
-                  <td>{observation.merchant}</td>
-                  <td>{observation.paymentKind}</td>
-                  <td>{formatMoney(observation.nominalCost, currency)}</td>
-                  <td>
+                  <td className="price-col-date">{formatDate(observation.observedOn)}</td>
+                  <td className="price-col-merchant">{observation.merchant}</td>
+                  <td className="price-col-payment">{observation.paymentKind}</td>
+                  <td className="price-col-total">{formatMoney(observation.nominalCost, currency)}</td>
+                  <td className="price-col-offer">
                     <PendingBadge state="CREATED" />
                   </td>
                 </tr>

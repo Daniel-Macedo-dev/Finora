@@ -1,182 +1,512 @@
-.wishlist-grid {
+/* Wishlist, direction "Caderno".
+   The list is a ledger: one ruled line per item, the whole line is the link.
+   The detail page is a column of sections with a summary rail beside it on a
+   wide screen. Every value comes from the tokens in index.css.
+   Breakpoints: 640 (amounts beside the name), 1200 (summary rail, third column). */
+
+/* The shared page title is a body-size heading; these pages set it in the
+   headline tier of DESIGN.md. */
+.wishlist-page .page-title,
+.wishlist-item-page .page-title {
+  font-size: var(--fs-headline);
+  line-height: var(--lh-headline);
+}
+
+.wishlist-page .page-description,
+.wishlist-item-page .page-description {
+  font-size: var(--fs-body-md);
+  color: var(--ink-secondary);
+}
+
+/* ---------- list ---------- */
+
+.wishlist-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-lg);
+  margin: 0 0 var(--space-md);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-secondary);
+}
+
+.wishlist-summary strong,
+.wishlist-summary b {
+  color: var(--ink-primary);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.wishlist-ledger {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+/* The rule above the first line spans the same width as the lines. */
+.wishlist-row:first-child {
+  border-top: 1px solid var(--border-strong);
+}
+
+/* Small screens: name block and best option on the first line, the other
+   amounts under them. Each line is its own grid, so no row sizes another. */
+.wishlist-row {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-md);
+  row-gap: var(--space-sm);
+  align-items: start;
+  margin-inline: calc(var(--space-sm) * -1);
+  padding: var(--space-md) var(--space-sm);
+  border-bottom: 1px solid var(--border);
 }
 
-.wishlist-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+.wishlist-row-main {
+  grid-column: 1;
+  min-width: 0;
 }
 
-.wishlist-card-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.wishlist-heart {
-  color: var(--brand);
-  flex-shrink: 0;
-}
-
+/* The link stretches over the whole line: one target, far larger than 44px. */
 .wishlist-name {
-  font-weight: 650;
-  font-size: var(--text-md);
+  display: block;
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-body-lg);
   color: var(--ink-primary);
   text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.wishlist-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .wishlist-name:hover {
   text-decoration: underline;
 }
 
-.wishlist-badges {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+.wishlist-name:focus-visible {
+  outline: none;
 }
 
-.wishlist-facts {
+.wishlist-name:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+
+@media (hover: hover) {
+  .wishlist-row:hover {
+    background: var(--bg-subtle);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wishlist-row {
+    transition: background-color var(--dur-hover) var(--ease);
+  }
+}
+
+.wishlist-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  margin-top: var(--space-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.wishlist-priority {
+  color: var(--ink-secondary);
+}
+
+.wishlist-reached {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-weight: 600;
+  color: var(--positive);
+}
+
+.wishlist-counts {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+/* The money column: it never leaves the line, at any width. */
+.wishlist-best {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  text-align: right;
+}
+
+.wishlist-best dt {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.wishlist-best dd {
+  margin: var(--space-xs) 0 0;
+}
+
+.wishlist-best .money {
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.wishlist-none {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.wishlist-figures {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-xs);
   margin: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
-.wishlist-facts > div {
+.wishlist-figures:not(:has(> :not(.wishlist-figure-empty))) {
+  display: none;
+}
+
+.wishlist-figures .wishlist-figure {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
+  align-items: baseline;
+  gap: var(--space-md);
 }
 
-.wishlist-facts dt {
-  color: var(--ink-muted);
+.wishlist-figures .wishlist-figure-empty {
+  display: none;
 }
 
-.wishlist-facts dd {
+.wishlist-figures dt {
+  color: var(--ink-secondary);
+}
+
+.wishlist-figures dd {
   margin: 0;
   font-weight: 600;
+  text-align: right;
 }
 
-.wishlist-card-footer {
-  margin-top: auto;
+@media (min-width: 640px) {
+  .wishlist-row {
+    grid-template-columns: minmax(12rem, 1fr) 11rem;
+  }
+
+  .wishlist-figures {
+    max-width: 24rem;
+  }
+}
+
+@media (min-width: 1200px) {
+  .wishlist-row {
+    grid-template-columns: minmax(12rem, 1fr) 11rem 17rem;
+  }
+
+  .wishlist-figures {
+    grid-column: 3;
+    grid-row: 1;
+    max-width: none;
+  }
+}
+
+/* ---------- detail ---------- */
+
+.wishlist-item-page {
   display: flex;
+  flex-direction: column;
+}
+
+.wishlist-back {
+  align-self: flex-start;
+  margin-bottom: var(--space-sm);
+  margin-inline-start: calc(var(--space-md) * -1);
+}
+
+/* In-page navigation: plain links, each a 44px target. */
+.wishlist-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  margin-block: var(--space-md) var(--space-lg);
+  padding-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+
+.wishlist-sections a {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-/* detail page */
-
-.wishlist-detail-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-5);
-}
-
-.wishlist-detail-facts p {
+  min-height: var(--target-min);
+  padding-inline: var(--space-md);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-body-md);
   font-weight: 600;
+  color: var(--ink-secondary);
+  text-decoration: none;
 }
 
+/* The first link's text lines up with the page title. */
+.wishlist-sections a:first-child {
+  margin-inline-start: calc(var(--space-md) * -1);
+}
+
+.wishlist-sections a:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wishlist-sections a {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease);
+  }
+}
+
+/* One column on a phone (the facts first), two from 1200px: the sections and,
+   beside them, the rail of facts. */
+.wishlist-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xl);
+  align-items: start;
+}
+
+.wishlist-detail-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxl);
+  min-width: 0;
+}
+
+.wishlist-detail-facts,
 .wishlist-detail-section {
-  margin-bottom: var(--space-6);
+  min-width: 0;
+  scroll-margin-top: var(--space-lg);
+}
+
+.wishlist-detail-facts-title,
+.wishlist-detail-section-header h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
+}
+
+.wishlist-detail-facts-title {
+  margin-bottom: var(--space-sm);
+}
+
+/* The facts: label on the left, value on the right, hairlines between. */
+.wishlist-detail-facts dl {
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+
+.wishlist-detail-facts dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-md);
+  padding-block: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+
+.wishlist-detail-facts dt {
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-secondary);
+}
+
+.wishlist-detail-facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .wishlist-detail-section-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
+  gap: var(--space-md);
   flex-wrap: wrap;
+  padding-bottom: var(--space-md);
 }
 
-.wishlist-detail-section-header h2 {
-  font-size: var(--text-lg);
+.wishlist-note {
+  max-width: 60ch;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-secondary);
 }
+
+@media (min-width: 1200px) {
+  .wishlist-detail-layout {
+    grid-template-columns: minmax(0, 1fr) 17rem;
+    gap: var(--space-xl);
+  }
+
+  .wishlist-detail-facts {
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: var(--space-lg);
+  }
+
+  .wishlist-detail-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+
+/* ---------- purchase options: ledger lines ---------- */
 
 .option-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+}
+
+.option-row:first-child {
+  border-top: 1px solid var(--border-strong);
 }
 
 .option-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-md);
+  row-gap: var(--space-sm);
+  align-items: start;
+  padding-block: var(--space-md);
+  border-bottom: 1px solid var(--border);
 }
 
 .option-info {
-  flex: 1;
+  grid-column: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-xs);
 }
 
 .option-merchant {
-  font-weight: 650;
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-body-lg);
+  overflow-wrap: anywhere;
+}
+
+.option-terms {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
 }
 
 .option-notes {
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
 }
 
 .option-cost {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--space-xs);
+  text-align: right;
 }
 
+.option-cost-label {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.option-cost .money {
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Under the line, wrapping inside the column instead of widening the page. */
 .option-actions {
+  grid-column: 1 / -1;
   display: flex;
-  /* Four controls do not fit one line at phone width; wrapping keeps them
-     inside the card instead of widening the page. */
   flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
   min-width: 0;
-  max-width: 100%;
 }
 
-@media (max-width: 640px) {
+.option-actions-main,
+.option-actions-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
   .option-row {
-    flex-wrap: wrap;
-  }
-
-  .option-info {
-    flex-basis: 100%;
-  }
-
-  .option-actions {
-    margin-left: auto;
-    gap: var(--space-2);
-    justify-content: flex-end;
+    grid-template-columns: minmax(12rem, 1fr) 11rem;
   }
 }
 
 .option-execute-summary {
   margin: 0;
-  font-size: var(--text-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
   color: var(--ink-secondary);
   background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  padding: var(--space-md);
+}
+
+/* ---------- dialogs and form pieces on these pages ---------- */
+
+.wishlist-confirm-text {
+  margin: 0 0 var(--space-md);
+  color: var(--ink-secondary);
+}
+
+.wishlist-confirm-error {
+  margin-bottom: var(--space-md);
+}
+
+.option-kind-label {
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.option-kind-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
 }
