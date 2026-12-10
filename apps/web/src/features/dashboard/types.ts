@@ -181,6 +181,12 @@ export interface AggregateCoverage {
   missingCurrencies: CurrencyCode[]
   /** Stable rule identifiers; the UI turns them into prose, never shows them. */
   unavailableRules: string[]
+  /**
+   * The subset of `unavailableRules` held back only because a rate is older than
+   * 30 days (no currency is missing: a fresh rate releases them). Optional: a
+   * payload kept in the offline vault before this field existed lacks it.
+   */
+  staleRules?: string[]
 }
 
 export interface InsightsData {
