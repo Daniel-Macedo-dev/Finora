@@ -200,7 +200,7 @@ public class BudgetService {
         for (List<Flow> flows : consumption.values()) {
             everything.addAll(entries(flows));
         }
-        CurrencyTotals consumedTotals = CurrencyTotals.of(everything, base)
+        CurrencyTotals consumedTotals = forResponse(CurrencyTotals.of(everything, base))
                 .withConverted(combine(conversions.values()).total(base));
 
         int incompleteCount = count(items, BudgetStatus.INCOMPLETE);
@@ -222,6 +222,30 @@ public class BudgetService {
                 incompleteCount,
                 staleCount,
                 items);
+    }
+
+    /**
+     * The totals as the response states them: {@code CurrencyTotals.of} aligns
+     * every amount to the storage scale (2), so each one is rescaled here to the
+     * fraction digits of its own currency. Nothing else changes, and the
+     * {@code converted} total is carried over untouched.
+     */
+    private static CurrencyTotals forResponse(CurrencyTotals totals) {
+        List<CurrencyTotals.CurrencyAmount> byCurrency = totals.byCurrency().stream()
+                .map(entry -> new CurrencyTotals.CurrencyAmount(
+                        ConvertedAmounts.round(entry.amount(),
+                                CurrencyCode.valueOf(entry.currency())),
+                        entry.currency()))
+                .toList();
+        BigDecimal nativeTotal = totals.nativeTotal() == null ? null
+                : ConvertedAmounts.round(totals.nativeTotal(),
+                        CurrencyCode.valueOf(totals.homogeneousCurrency()));
+        BigDecimal baseTotal = totals.baseTotal() == null ? null
+                : ConvertedAmounts.round(totals.baseTotal(),
+                        CurrencyCode.valueOf(totals.baseCurrency()));
+        return new CurrencyTotals(totals.baseCurrency(), byCurrency, totals.homogeneous(),
+                totals.homogeneousCurrency(), nativeTotal, totals.baseComplete(), baseTotal,
+                totals.unconvertedCurrencies(), totals.converted());
     }
 
     private static int count(List<BudgetResponse> items, BudgetStatus status) {
@@ -451,7 +475,7 @@ public class BudgetService {
                                       Conversion conversion,
                                       CurrencyCode base,
                                       BigDecimal warningThreshold) {
-        CurrencyTotals consumedTotals = CurrencyTotals.of(entries(flows), base)
+        CurrencyTotals consumedTotals = forResponse(CurrencyTotals.of(entries(flows), base))
                 .withConverted(conversion.total(base));
         // When a rate is missing, the base-currency portion is still known, and
         // reporting it is what keeps INCOMPLETE from reading as "no data".

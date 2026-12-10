@@ -276,11 +276,10 @@ número de orçamentos `RATE_STALE`.
 - **Arredondamento e cotações listadas:** o total convertido usa as casas da
   moeda base (JPY: 0) e não é normalizado de novo para 2 casas. Uma cotação
   usada em vários dias aparece uma vez em `appliedRates`, com a maior idade.
-- **Escala da resposta:** toda quantia de resposta sai com a escala das casas da
-  sua moeda (JPY: 0, BRL: 2), inclusive o limite, o consumido e o restante de
-  cada orçamento e os totais do resumo, e, na análise de compra, `monthlyBurden`
-  (moeda do item) e `availableLimit` (moeda do cartão). Só a resposta muda: o
-  valor armazenado e a escala de armazenamento seguem como estão.
+- **Escala da resposta:** nas respostas de orçamento (limite, consumido e restante,
+  totais do resumo e as quantias de `consumedTotals`) e de análise de compra
+  (`monthlyBurden` na moeda do item, `availableLimit` na do cartão), cada quantia
+  sai com as casas da sua moeda (JPY: 0, BRL: 2); o armazenamento não muda.
 
 ### Testes
 
