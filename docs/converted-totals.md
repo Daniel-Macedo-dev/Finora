@@ -26,7 +26,7 @@ Regras que valem para todos:
   opcional nos tipos do web, porque um cofre offline gravado antes do câmbio não
   tem a chave; nesse caso a tela mostra só o valor nativo.
 
-> A seção de insights é da FX-S8.
+> Os insights convertidos são da FX-S8, na seção "Insights" no fim deste doc.
 
 ## Painel e saldos de contas
 
@@ -285,3 +285,36 @@ número de orçamentos `RATE_STALE`.
   `features/budgets/dashboard-stale-seal.test.tsx`.
 - E2E: `apps/web/e2e/budgets-converted.spec.ts`, incluindo o painel com um
   orçamento `RATE_STALE` sem o selo verde.
+
+## Insights
+
+Fatia FX-S8 (RF-12 e RF-18). Código: `insight/InsightService.java`,
+`insight/InsightDtos.java`, `features/dashboard/InsightsPanel.tsx`. O
+comportamento regra a regra está em [insights.md](insights.md); aqui está o que
+usa do conversor.
+
+- As regras agregadas leem `FinancialContextService.buildConverted` e, para as
+  despesas do mês, `TotalsConverter.ofDated` sobre **uma** consulta agrupada por
+  `(data, tipo, categoria, moeda)`. Não há cópia privada de `keepOldest` nem de
+  arredondamento: as cotações listadas vêm de `AppliedRates` e o valor do insight
+  de `ConvertedAmounts.round` (JPY: 0 casas).
+- Um operando estrangeiro só vale por um `converted` `COMPLETE` sem
+  `actionableBlocked`. `PARTIAL` retém a regra e nomeia a moeda sem cotação
+  (`missingCurrencies`); cotação com mais de 30 dias retém a regra e a lista em
+  `staleRules`, sem moeda. Cotação só `stale` (8 a 30 dias) gera o insight e o
+  texto a cita ("taxa X de DD/MM/AAAA").
+- Meta e item de desejo em outra moeda são convertidos na data de hoje, pelo
+  `Clock` injetado em `InsightController` e `GoalService`.
+- `budgetAlerts` não mudou: `RATE_STALE` segue retido como `BUDGET_STATUS`, fora de
+  `staleRules`.
+- Contrato: `aggregateCoverage.staleRules` é aditivo. O web o trata como lista
+  vazia quando falta e mostra "Cotação com mais de 30 dias: …" com link para Câmbio.
+
+### Testes
+
+- API: `InsightConvertedApiTest` (RF-12 completo, parcial e sem cotação; limites de
+  7, 8, 30 e 31 dias; meta e item em dólar; JPY; isolamento entre usuários),
+  `InsightControllerClockTest` e `GoalServiceClockTest`. Os testes existentes
+  de `insight/` seguem verdes.
+- Web: `features/dashboard/insights-coverage.test.tsx`.
+- E2E: `apps/web/e2e/insights-converted.spec.ts`.

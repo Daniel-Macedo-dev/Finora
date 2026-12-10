@@ -2,7 +2,9 @@
 
 `GET /api/insights?month=YYYY-MM` devolve as observações determinísticas do mês.
 Toda regra só dispara quando os dados que a justificam existem — e, desde o
-multi-moeda, só quando esses dados são **comparáveis entre si**.
+multi-moeda, só quando esses dados são **comparáveis entre si**: já estão na moeda
+base ou foram convertidos por cotações do próprio usuário (RF-12), e nenhuma
+cotação usada passou do limite de 30 dias (RF-18).
 
 ## Duas famílias de regra
 
@@ -23,36 +25,88 @@ A porcentagem de utilização é adimensional: é a razão entre dois valores do
 cartão, então continua válida em qualquer moeda.
 
 **Agregadas em moeda base.** Comparam ou dividem valores vindos de todo o razão,
-então só significam alguma coisa quando esses valores já estão na moeda base.
+então só significam alguma coisa quando esses valores estão na moeda base: ou já
+estavam, ou foram convertidos (ver "Operandos" abaixo).
 
-| Regra | Exige completude em moeda base de | Valor | Moeda |
+| Regra | Operandos lidos na moeda base | Valor | Moeda |
 | --- | --- | --- | --- |
 | `EXPENSE_INCREASE` | despesas do mês **e** do mês anterior | diferença | base |
-| `CATEGORY_DOMINANT` | despesas do mês | valor da categoria | base |
-| `BUDGET_EXCEEDED` | o próprio orçamento (status ≠ `INCOMPLETE`) | excedente | base |
+| `CATEGORY_DOMINANT` | despesas do mês (e cada categoria) | valor da categoria | base |
+| `BUDGET_EXCEEDED` | o próprio orçamento (status ≠ `INCOMPLETE` e ≠ `RATE_STALE`) | excedente | base |
 | `BUDGET_NEAR_LIMIT` | o próprio orçamento | restante | base |
 | `COMMITMENT_SHARE_HIGH` | renda média **e** compromissos | compromissos | base |
 | `CARD_INSTALLMENT_BURDEN_HIGH` | renda média **e** parcelas do próximo mês | parcelas | base |
-| `GOAL_OFF_PACE` | sobra média **e** moeda da meta = base | aporte sugerido | base |
-| `WISHLIST_AFFORDABLE` | caixa disponível **e** moeda do item = base | opção à vista mais barata | base |
+| `GOAL_OFF_PACE` | sobra média **e** aporte sugerido da meta | aporte sugerido, convertido | base |
+| `WISHLIST_AFFORDABLE` | caixa disponível **e** custo do item | opção à vista mais barata, convertida | base |
 
-Uma regra agregada incompleta nunca é aproximada. Uma despesa em dólares e outra
-em reais não produzem uma porcentagem de crescimento aproximada — produzem um
-número sem significado, que apareceria como manchete.
+Uma regra agregada que não consegue ler um operando na moeda base nunca é
+aproximada. Uma despesa em dólares e outra em reais, sem cotação, não produzem
+uma porcentagem de crescimento aproximada — produzem um número sem significado,
+que apareceria como manchete.
 
-### Por que a dominância exige o mês inteiro
+## Operandos: base, convertido ou retido
 
-`CATEGORY_DOMINANT` afirma que uma categoria concentra os gastos **do mês**. Com
-gastos estrangeiros presentes, o denominador é desconhecido sem cotação; usar só
-a parte em moeda base inflaria a fatia de toda categoria base. A regra é
-suprimida, não recalculada sobre um universo menor.
+Cada valor que uma regra agregada usa é um operando (`InsightService.Operand`),
+lido assim:
 
-### Orçamentos incompletos
+1. **Já na moeda base** (`baseComplete`): usado como está.
+2. **Com moeda estrangeira**: usado só pelo `converted` do contexto, e só quando
+   ele é `COMPLETE` e nenhuma cotação aplicada tem `actionableBlocked`. Um total
+   `PARTIAL` nunca representa o todo.
+3. **Caso contrário, a regra é retida**, por um de dois motivos que a cobertura
+   separa:
 
-`BudgetStatus.INCOMPLETE` existe justamente para que um orçamento cuja categoria
-tem gastos em outra moeda nunca seja chamado de estourado, de saudável ou de
-qualquer coisa, a partir da parte que por acaso está em reais. Esses orçamentos
-não geram insight; entram na cobertura.
+| Motivo | Quando | Cobertura |
+| --- | --- | --- |
+| Cotação **faltando** | `converted` ausente ou `PARTIAL` | a regra em `unavailableRules`; só as moedas sem cotação em `missingCurrencies` |
+| Cotação **antiga demais** | todas existem, alguma com mais de 30 dias (`RatePolicy.STALE_WITHHOLD_DAYS`) | a regra em `unavailableRules` **e** em `staleRules`; nenhuma moeda em `missingCurrencies` |
+
+Cotação faltando vence cotação antiga: se uma regra tem um operando de cada tipo,
+ela entra só como "faltando", porque uma cotação nova no par antigo não a
+liberaria. Por isso `staleRules` lista apenas regras que **uma cotação atualizada
+sozinha** libera.
+
+Uma cotação só **defasada** (de 8 a 30 dias, `stale`) não retém nada: o insight
+sai e o texto assume a defasagem ("Cotação defasada usada na conversão: USD para
+BRL, taxa 5,20 de 08/12/2026"). Uma meta ou item convertido diretamente sempre
+cita "à taxa X de DD/MM/AAAA" na própria frase.
+
+### Despesas do mês
+
+Os dois meses vêm de **uma** consulta agrupada por `(data, tipo, categoria,
+moeda)`. Cada grupo `(dia, moeda)` é convertido na data do próprio lançamento,
+arredondado uma vez e só então somado (`TotalsConverter.ofDated`). O valor do
+insight usa as casas da moeda base (`ConvertedAmounts.round`): em JPY, zero.
+
+`CATEGORY_DOMINANT` afirma que uma categoria concentra os gastos **do mês**.
+O denominador é o mês inteiro na moeda base, então a fatia nunca é inflada por um
+denominador só em reais: ou o mês todo é lido, ou a regra é retida.
+
+`EXPENSE_INCREASE` sem mês anterior continua silêncio comum, não problema de
+cotação.
+
+### Metas e itens em outra moeda
+
+- **`GOAL_OFF_PACE`:** o aporte sugerido da meta é convertido na data de hoje
+  (`Clock`) e comparado com a sobra média já resolvida. Meta sem cotação fica de
+  fora e sua moeda entra em `missingCurrencies`; com cotação antiga demais, entra
+  em `staleRules`. A meta em moeda base segue sem conversão.
+- **`WISHLIST_AFFORDABLE`:** o custo da opção à vista mais barata é convertido
+  na data de hoje e comparado com o caixa menos a reserva. Sem cotação, ou com
+  uma antiga demais, não há veredito positivo: o item é retido e listado. Custo
+  acima do caixa é uma resposta ("não"), não retenção.
+
+As cotações de hoje são carregadas **uma vez** por requisição e só quando há meta
+ou item em moeda estrangeira.
+
+### Orçamentos incompletos ou com cotação antiga
+
+`BudgetStatus.INCOMPLETE` e `RATE_STALE` existem para que um orçamento cuja
+categoria tem gastos em outra moeda nunca seja chamado de estourado, de saudável
+ou de qualquer coisa a partir de uma parte do gasto, ou de uma cotação velha. Esses
+orçamentos não geram insight; entram na cobertura como `BUDGET_STATUS`. Essa regra
+**não** aparece em `staleRules`: a retenção de `budgetAlerts` não aponta moeda nem
+motivo e não foi alterada nesta fatia (ver `converted-totals.md`, "Orçamentos").
 
 ## Contrato
 
@@ -70,8 +124,10 @@ Insight:
 
 AggregateCoverage:
   complete            nenhuma regra agregada foi retida
-  missingCurrencies   moedas que efetivamente barraram alguma regra
+  missingCurrencies   moedas sem cotação que efetivamente barraram alguma regra
   unavailableRules    identificadores estáveis, nunca prosa
+  staleRules          subconjunto de unavailableRules retido só pela idade da
+                      cotação (mais de 30 dias); lista vazia quando não há
 ```
 
 O par valor/moeda é garantido pelo construtor, não por convenção: as duas metades
@@ -79,8 +135,20 @@ são produzidas em lugares diferentes — uma regra nativa pega a moeda do cart�
 uma agregada a moeda base — e um valor que perdeu a denominação no caminho não é
 uma informação menor, é **outro número**.
 
-`unavailableRules` usa os códigos do enum `InsightRule`. Eles são contrato de
-máquina: a interface os traduz em frases e nunca os mostra.
+`unavailableRules` e `staleRules` usam os códigos do enum `InsightRule`. Eles são
+contrato de máquina: a interface os traduz em frases e nunca os mostra.
+
+`staleRules` é um campo novo e aditivo. Um cofre offline gravado antes dele não
+tem a chave, e o web a trata como lista vazia. Com `staleRules` não vazio, o aviso
+da tela acrescenta "Cotação com mais de 30 dias: <regras>. Atualize o câmbio para
+ver essas análises." e oferece o link para Câmbio; cada regra é explicada uma vez,
+como faltando ou como antiga.
+
+### Data de hoje
+
+`InsightController` e `GoalService` recebem o `Clock` do negócio (`TimeConfig`):
+o mês padrão, a data das conversões de hoje e a contagem de meses até a meta
+partem dele, não do calendário da máquina.
 
 ## Ausência de dado não é ausência de cotação
 
@@ -94,9 +162,12 @@ continua silêncio comum:
 | Sem histórico de renda | nenhuma razão sobre renda | nada |
 | Sem meta em andamento | nenhum `GOAL_OFF_PACE` | nada |
 | Sem item candidato | nenhum `WISHLIST_AFFORDABLE` | nada |
-| Despesa mista no mês | nenhum crescimento nem dominância | as duas regras |
-| Caixa misto com item candidato | nenhuma viabilidade | `WISHLIST_AFFORDABLE` |
-| Meta em dólar, sobra em real | nenhum ritmo | `GOAL_OFF_PACE` |
+| Despesa em dólar sem cotação | nenhum crescimento nem dominância | as duas regras, com `USD` |
+| Despesa em dólar com cotação de mais de 30 dias | nenhum crescimento nem dominância | as duas regras, também em `staleRules`, sem moeda |
+| Caixa com moeda sem cotação e item candidato | nenhuma viabilidade | `WISHLIST_AFFORDABLE`, só com a moeda sem cotação |
+| Meta em dólar, sem cotação | nenhum ritmo para ela | `GOAL_OFF_PACE`, com `USD` |
+| Meta em dólar, com cotação, no ritmo | nenhum | nada (a resposta foi "no ritmo") |
+| Item em dólar acima do caixa | nenhum | nada (a resposta foi "não") |
 
 Uma conta vazia não pode parecer quebrada.
 
@@ -118,16 +189,28 @@ Ver [purchase-analysis.md](purchase-analysis.md) para as garantias do contexto e
 ## Custo
 
 Uma requisição de insights faz, além do contexto: **uma** consulta agrupada
-cobrindo os dois meses por tipo e moeda, e **uma** consulta de categorias por
-moeda. Nenhuma consulta por moeda, por categoria, por meta ou por item.
+por `(data, tipo, categoria, moeda)` cobrindo os dois meses, de onde saem tanto os
+totais quanto as categorias (antes eram duas consultas), **um** carregamento de
+cotações para os dois meses e, só com meta ou item em moeda estrangeira, **um**
+carregamento das cotações de hoje. Nenhuma consulta por moeda, por categoria, por
+meta ou por item. Um usuário só em moeda base não consulta o razão de câmbio.
 
 O acesso por cartão (limite e faturas) mantém o padrão que já existia antes desta
 fase e não foi alterado aqui.
 
 ## Limitações conhecidas
 
-- **Não existe cotação.** Nenhuma regra agregada é estimada, aproximada ou
-  convertida; ela simplesmente não é enunciada.
+- **Sem cotação, nada é estimado.** Nenhuma regra agregada é aproximada: sem
+  cotação, ou com uma de mais de 30 dias, ela é retida e explicada na cobertura.
+- `BUDGET_STATUS` nunca aparece em `staleRules`, porque `budgetAlerts` o retém sem
+  moeda nem motivo.
+- A média de sobra só é convertida pelo contexto quando a **renda** não está toda
+  em moeda base (`FinancialContextService.buildConverted`). Com renda só em reais
+  e despesas estrangeiras, `averageSurplus.converted` fica nulo e `GOAL_OFF_PACE`
+  é retida pelas moedas não convertidas. Ajuste fica para o contexto, que é
+  compartilhado e não foi mexido aqui.
+- Histórico estrangeiro que soma zero é `baseComplete` com média nula: `GOAL_OFF_PACE`
+  fica em silêncio (antes retinha com lista vazia).
 - A definição de despesa das regras não mudou: continuam sendo lançamentos
   financeiramente ativos, sem reconhecimento de parcela de cartão.
 - A janela de histórico é a mesma do contexto (3 meses completos anteriores).
