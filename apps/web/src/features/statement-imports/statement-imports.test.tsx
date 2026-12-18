@@ -3,6 +3,7 @@ import { render, renderHook, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
+import { amount } from '../../test/money'
 import StatementImportsPage from './StatementImportsPage'
 import ImportDetail from './ImportDetail'
 import CategoryRuleManager from './CategoryRuleManager'
@@ -561,7 +562,7 @@ describe('ImportDetail preview', () => {
 
     expect(await screen.findByText('Lançamentos no arquivo')).toBeInTheDocument()
     // Backend totals, never recomputed locally (stats and confirm summary).
-    expect(screen.getAllByText(/R\$\s*5\.174,10/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(amount(/R\$\s*5\.174,10/)).length).toBeGreaterThan(0)
 
     // The invalid reason is visible text, not a hidden tooltip.
     expect(screen.getByText('Valor inválido na linha 5.')).toBeInTheDocument()

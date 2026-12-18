@@ -364,14 +364,19 @@ describe('InvoiceDetailPage tables', () => {
     expectEveryTableInWrapper(container, 2)
   })
 
-  it('clips every category badge in the lines table with a title', async () => {
+  it('clips every category name in the lines table, and keeps the full name in a title', async () => {
     renderInvoice()
     const lines = within(await screen.findByRole('region', { name: 'Lançamentos' }))
-    const badges = lines.getAllByText(LONG_CATEGORY)
-    expect(badges).toHaveLength(2)
-    for (const badge of badges) {
-      expect(badge).toHaveAttribute('title', LONG_CATEGORY)
-      expect(badge).toHaveClass('cc-badge-fit')
+    const names = lines.getAllByText(LONG_CATEGORY)
+    expect(names).toHaveLength(2)
+    for (const name of names) {
+      // The name is the clipped text (ellipsis in the sheet); the mark around it
+      // carries the title and the category's dot.
+      expect(name).toHaveClass('cc-cat-name')
+      const mark = name.closest('.cc-cat')
+      expect(mark).not.toBeNull()
+      expect(mark).toHaveAttribute('title', LONG_CATEGORY)
+      expect(mark!.querySelector('.cc-dot')).toHaveAttribute('aria-hidden', 'true')
     }
   })
 

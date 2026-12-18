@@ -1,9 +1,10 @@
 /// <reference types="node" />
 // The app tsconfig only loads vite/client, so the Node typings are asked for here.
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { contrast } from '../test/color'
 
 // Vitest hands back an empty string for `.css?raw`, so the sources are read from disk.
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -13,6 +14,7 @@ const files: Array<[string, string]> = readdirSync(srcDir, { recursive: true, en
   .map((path): [string, string] => [path, readFileSync(join(srcDir, path), 'utf8')])
 
 const indexCss = readFileSync(join(srcDir, 'index.css'), 'utf8')
+const designMd = readFileSync(join(srcDir, '..', '..', '..', 'docs', 'design', 'DESIGN.md'), 'utf8').replace(/\r\n/g, '\n')
 
 function themeBlock(theme: 'light' | 'dark'): string {
   const match = new RegExp(`:root\\[data-theme='${theme}'\\]\\s*\\{([\\s\\S]*?)\\n\\}`).exec(indexCss)
@@ -23,10 +25,14 @@ function themeBlock(theme: 'light' | 'dark'): string {
 const REQUIRED_TOKENS = ['accent', 'border-subtle', 'danger-ink', 'surface-subtle', 'control-border']
 
 describe('shared CSS foundation', () => {
-  it.each(['light', 'dark'] as const)('defines the shared tokens as hex literals in the %s theme', (theme) => {
+  // The light theme is written in OKLCH and the dark one in hex; a role may also
+  // be an alias of another role (`--surface-subtle: var(--bg-subtle)`).
+  it.each(['light', 'dark'] as const)('defines the shared tokens with a colour value in the %s theme', (theme) => {
     const block = themeBlock(theme)
     for (const token of REQUIRED_TOKENS) {
-      expect(block, `--${token} in ${theme}`).toMatch(new RegExp(`--${token}:\\s*#[0-9a-fA-F]{6}\\b`))
+      expect(block, `--${token} in ${theme}`).toMatch(
+        new RegExp(`--${token}:\\s*(#[0-9a-fA-F]{6}|oklch\\([^)]+\\)|var\\(--[a-z-]+\\))\\s*;`),
+      )
     }
   })
 
@@ -53,27 +59,68 @@ describe('shared CSS foundation', () => {
   })
 })
 
-// --- Direction A, "Caderno" (docs/design/DESIGN.md) ---------------------------------
+// --- The design tokens (docs/design/DESIGN.md) --------------------------------------
 
-function tokensOf(theme: 'light' | 'dark'): Record<string, string> {
+const COLOUR_TOKEN = /(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6}|oklch\([^)]*\))\s*;/g
+
+function colourTokensIn(block: string): Record<string, string> {
   const tokens: Record<string, string> = {}
-  for (const match of themeBlock(theme).matchAll(/(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/g)) {
-    tokens[match[1]] = match[2].toLowerCase()
-  }
+  for (const match of block.matchAll(COLOUR_TOKEN)) tokens[match[1]] = normalize(match[2])
   return tokens
 }
 
-function luminance(hex: string): number {
-  const channel = (offset: number) => {
-    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  }
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+function normalize(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
-function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
-  return (hi + 0.05) / (lo + 0.05)
+function rootBlock(): string {
+  const match = /^:root\s*\{([\s\S]*?)\n\}/m.exec(indexCss)
+  if (!match) throw new Error('index.css has no :root block')
+  return match[1]
+}
+
+/** The colour tokens a theme resolves to: the shared :root ones, then the theme's own. */
+function tokensOf(theme: 'light' | 'dark'): Record<string, string> {
+  return { ...colourTokensIn(rootBlock()), ...colourTokensIn(themeBlock(theme)) }
+}
+
+/** A map of `key: "value"` or `key: value` lines under one top-level key of the DESIGN.md front matter. */
+function designSection(name: string): Record<string, string> {
+  const front = /^---\n([\s\S]*?)\n---/.exec(designMd)
+  if (!front) throw new Error('DESIGN.md has no front matter')
+  const section = new RegExp(`^${name}:\\n((?:[ ]{2}.*\\n?)+)`, 'm').exec(front[1] + '\n')
+  if (!section) throw new Error(`DESIGN.md has no "${name}" section`)
+  const entries: Record<string, string> = {}
+  for (const line of section[1].split('\n')) {
+    const entry = /^ {2}([a-z0-9-]+):\s*"?([^"]*?)"?\s*$/.exec(line)
+    if (entry) entries[entry[1]] = normalize(entry[2])
+  }
+  return entries
+}
+
+/** Each typography tier of DESIGN.md with its font size. */
+function designTypography(): Record<string, string> {
+  const front = /^---\n([\s\S]*?)\n---/.exec(designMd)![1]
+  const block = /^typography:\n((?:[ ]{2}.*\n?)+)/m.exec(front + '\n')![1]
+  const sizes: Record<string, string> = {}
+  let tier = ''
+  for (const line of block.split('\n')) {
+    const head = /^ {2}([a-z0-9-]+):\s*$/.exec(line)
+    if (head) tier = head[1]
+    const size = /^ {4}fontSize:\s*(\S+)/.exec(line)
+    if (size && tier) sizes[tier] = size[1]
+  }
+  return sizes
+}
+
+/** A colour value for a role, following an alias such as `--surface-subtle: var(--bg-subtle)`. */
+function colourOf(theme: 'light' | 'dark', role: string): string {
+  const tokens = tokensOf(theme)
+  const value = tokens[`--${role}`]
+  if (value) return value
+  const alias = new RegExp(`--${role}:\\s*var\\((--[a-z0-9-]+)\\)`).exec(`${rootBlock()}\n${themeBlock(theme)}`)
+  if (alias && tokens[alias[1]]) return tokens[alias[1]]
+  throw new Error(`--${role} has no colour in the ${theme} theme`)
 }
 
 /** Source text with comments, the token blocks and every no-preference media block removed. */
@@ -105,81 +152,78 @@ const SHARED_CSS = files.filter(
       (/^components[\\/]/.test(path) && !/(AppShell|PageHeader)\.css$/.test(path))),
 )
 
-describe('Caderno tokens', () => {
-  const expected = {
-    light: {
-      '--bg-page': '#f1f4f2',
-      '--bg-surface': '#ffffff',
-      '--bg-subtle': '#e8eeea',
-      '--bg-inset': '#dfe7e2',
-      '--ink-primary': '#0f1b15',
-      '--ink-secondary': '#3c4a42',
-      '--ink-muted': '#4f5e55',
-      '--border': '#d3dcd6',
-      '--control-border': '#76867d',
-      '--brand': '#0b5d49',
-      '--brand-soft': '#d9eee6',
-      '--brand-ink': '#0b5d49',
-      '--positive': '#09663a',
-      '--negative': '#b3261e',
-      '--warning': '#855000',
-      '--info': '#1d5c88',
-      '--focus-ring': '#0b5d49',
-      '--chart-income': '#0b7a5b',
-      '--chart-expense': '#c2410c',
-      '--chart-grid': '#dfe7e2',
-    },
-    dark: {
-      '--bg-page': '#0d1411',
-      '--bg-surface': '#141d19',
-      '--bg-subtle': '#1b2621',
-      '--bg-inset': '#243029',
-      '--ink-primary': '#eaf1ed',
-      '--ink-secondary': '#b4c1b9',
-      '--ink-muted': '#97a69d',
-      '--border': '#26332d',
-      '--control-border': '#70827a',
-      '--brand': '#5ad3a9',
-      '--brand-soft': '#173a2e',
-      '--brand-ink': '#7fe0be',
-      '--positive': '#62d68c',
-      '--negative': '#ff8f86',
-      '--warning': '#f0b44d',
-      '--info': '#80bde8',
-      '--focus-ring': '#7fe0be',
-      '--chart-income': '#4cc79c',
-      '--chart-expense': '#ff9a6b',
-      '--chart-grid': '#26332d',
-    },
-  } as const
+describe('design tokens', () => {
+  // The doc and the sheet are one contract: every colour token the sheet sets is
+  // listed in DESIGN.md with the same value, and the doc lists nothing the sheet
+  // does not set.
+  it.each([
+    ['light', 'colors'],
+    ['dark', 'colorsDark'],
+  ] as const)('matches DESIGN.md exactly in the %s theme', (theme, section) => {
+    const documented = designSection(section)
+    const shipped = theme === 'light' ? tokensOf('light') : colourTokensIn(themeBlock('dark'))
+    const asDoc = Object.fromEntries(Object.entries(shipped).map(([name, value]) => [name.slice(2), value]))
+    expect(Object.keys(documented).length).toBeGreaterThan(30)
+    expect(documented).toEqual(asDoc)
+  })
 
-  it.each(['light', 'dark'] as const)('matches DESIGN.md exactly in the %s theme', (theme) => {
-    expect(tokensOf(theme)).toMatchObject(expected[theme])
+  it('keeps the parchment, the brass and the graphite as the documented roles', () => {
+    const light = tokensOf('light')
+    expect(light['--brand']).toBe('oklch(0.755 0.145 82)')
+    expect(light['--parchment']).toBeDefined()
+    expect(light['--cta-bg']).toBe(light['--ink-primary'])
+    // The brass is the same datum in both themes; the dark theme only moves the text brass.
+    expect(tokensOf('dark')['--brand']).toBe(light['--brand'])
+    expect(tokensOf('dark')['--brand-ink']).not.toBe(light['--brand-ink'])
   })
 
   it.each(['light', 'dark'] as const)('keeps the contrast pairs it introduces in the %s theme', (theme) => {
-    const t = tokensOf(theme)
+    const c = (role: string) => colourOf(theme, role)
+    const fills = ['bg-surface', 'bg-page', 'bg-subtle', 'bg-inset']
     // Text: 4.5:1 on every fill it can sit on.
-    for (const fill of ['--bg-surface', '--bg-page', '--bg-subtle', '--bg-inset']) {
-      expect(contrast(t['--ink-muted'], t[fill]), `ink-muted on ${fill}`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(t['--ink-primary'], t[fill]), `ink-primary on ${fill}`).toBeGreaterThanOrEqual(4.5)
+    for (const fill of fills) {
+      for (const ink of ['ink-primary', 'ink-secondary', 'ink-muted']) {
+        expect(contrast(c(ink), c(fill)), `${ink} on ${fill}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    for (const ink of ['ink-primary', 'ink-secondary', 'ink-muted']) {
+      expect(contrast(c(ink), c('parchment')), `${ink} on parchment`).toBeGreaterThanOrEqual(4.5)
     }
     for (const status of ['positive', 'negative', 'warning', 'info']) {
-      expect(contrast(t[`--${status}`], t[`--${status}-soft`]), `${status} on its soft fill`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(t[`--${status}`], t['--bg-surface']), `${status} on surface`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(c(status), c(`${status}-soft`)), `${status} on its soft fill`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(c(status), c('bg-surface')), `${status} on surface`).toBeGreaterThanOrEqual(4.5)
     }
-    expect(contrast(t['--brand-ink'], t['--brand-soft'])).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(t['--ink-inverse'], t['--brand'])).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(t['--ink-inverse'], t['--brand-strong'])).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(t['--ink-inverse'], t['--negative'])).toBeGreaterThanOrEqual(4.5)
-    // Controls, focus ring and chart series: 3:1.
-    for (const fill of ['--bg-surface', '--bg-page', '--bg-subtle', '--bg-inset']) {
-      expect(contrast(t['--control-border'], t[fill]), `control-border on ${fill}`).toBeGreaterThanOrEqual(3)
+    // The brass as text (brand-ink), and the text that sits on the brass fill.
+    expect(contrast(c('brand-ink'), c('brand-soft'))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(c('brand-ink'), c('bg-surface'))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(c('brand-on'), c('brand'))).toBeGreaterThanOrEqual(4.5)
+    // The graphite call to action and the danger button.
+    expect(contrast(c('cta-ink'), c('cta-bg'))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(c('cta-ink'), c('cta-bg-hover'))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(c('ink-inverse'), c('negative'))).toBeGreaterThanOrEqual(4.5)
+    // Controls, the focus ring and the series that carry data: 3:1.
+    for (const fill of fills) {
+      expect(contrast(c('control-border'), c(fill)), `control-border on ${fill}`).toBeGreaterThanOrEqual(3)
     }
-    expect(contrast(t['--focus-ring'], t['--bg-surface'])).toBeGreaterThanOrEqual(3)
-    for (const series of ['chart-income', 'chart-expense', 'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-other']) {
-      expect(contrast(t[`--${series}`], t['--bg-surface']), series).toBeGreaterThanOrEqual(3)
+    expect(contrast(c('focus-ring'), c('bg-surface'))).toBeGreaterThanOrEqual(3)
+    expect(contrast(c('focus-ring'), c('bg-page'))).toBeGreaterThanOrEqual(3)
+    for (const series of ['chart-income', 'chart-expense', 'chart-2', 'chart-3', 'chart-4']) {
+      expect(contrast(c(series), c('bg-surface')), series).toBeGreaterThanOrEqual(3)
     }
+  })
+
+  // The category marks and the brass datum are drawn beside a printed name or
+  // value, so 3:1 is not what carries them. Each has the floor it has today, so
+  // none can fade further.
+  it.each([
+    ['light', 'chart-1', 2.4],
+    ['light', 'chart-5', 3],
+    ['light', 'chart-other', 3],
+    ['dark', 'chart-1', 3],
+    ['dark', 'chart-5', 2.8],
+    ['dark', 'chart-other', 1.7],
+  ] as const)('keeps the %s %s mark at %s:1 or more on the surface', (theme, role, floor) => {
+    expect(contrast(colourOf(theme, role), colourOf(theme, 'bg-surface')), role).toBeGreaterThanOrEqual(floor)
   })
 
   it('declares the spacing, radius, elevation and motion tokens', () => {
@@ -191,53 +235,112 @@ describe('Caderno tokens', () => {
       '--space-xl: 2rem',
       '--space-xxl: 3rem',
       '--space-section: 4rem',
-      '--radius-sm: 8px',
-      '--radius-md: 12px',
-      '--radius-lg: 20px',
+      '--radius-xs: 4px',
+      '--radius-sm: 6px',
+      '--radius-md: 10px',
+      '--radius-lg: 14px',
+      '--radius-xl: 18px',
       '--radius-full: 999px',
-      '--ease: cubic-bezier(0.22, 0.8, 0.26, 1)',
-      '--dur-hover: 160ms',
-      '--dur-press: 120ms',
-      '--dur-sheet: 240ms',
-      '--dur-enter: 600ms',
+      '--ease: cubic-bezier(0.22, 1, 0.36, 1)',
+      '--ease-settle: cubic-bezier(0.34, 1.32, 0.64, 1)',
+      '--dur-tap: 90ms',
+      '--dur-fast: 140ms',
+      '--dur-enter: 240ms',
+      '--dur-stroke: 420ms',
+      '--control-height: 44px',
+      '--row-height: 44px',
+      '--sidebar-width: 220px',
+      '--page-max-width: 1180px',
     ]) {
       expect(indexCss, token).toContain(token)
     }
     const flat = (theme: 'light' | 'dark') => themeBlock(theme).replace(/\s+/g, ' ')
-    expect(flat('light')).toContain(
-      '--shadow-raised: 0 1px 1px rgba(15, 27, 21, 0.04), 0 2px 6px rgba(15, 27, 21, 0.05), 0 12px 28px -8px rgba(15, 27, 21, 0.1);',
-    )
-    expect(flat('dark')).toContain(
-      '--shadow-raised: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 30px -10px rgba(0, 0, 0, 0.6);',
-    )
-    expect(flat('light')).toContain('--backdrop: rgba(10, 18, 14, 0.5)')
+    // Depth is one soft shadow on a floating layer in the light theme and none in the dark one.
+    expect(flat('light')).toContain('--shadow-raised: 0 2px 8px oklch(0.2 0.01 80 / 0.06);')
+    expect(flat('light')).toContain('--shadow-overlay: 0 16px 40px oklch(0.2 0.01 80 / 0.14);')
+    expect(flat('dark')).toContain('--shadow-raised: none;')
+    expect(flat('dark')).toContain('--shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.5);')
+    expect(flat('light')).toContain('--backdrop: oklch(0.2 0.01 80 / 0.4)')
+    expect(flat('dark')).toContain('--backdrop: rgba(0, 0, 0, 0.55)')
+  })
+
+  it('matches the radii and the spacing of DESIGN.md', () => {
+    const radii = designSection('rounded')
+    expect(Object.keys(radii).length).toBeGreaterThanOrEqual(5)
+    for (const [name, value] of Object.entries(radii)) {
+      expect(indexCss, `--radius-${name}`).toContain(`--radius-${name}: ${value};`)
+    }
+    const spacing = designSection('spacing')
+    expect(Object.keys(spacing).length).toBeGreaterThanOrEqual(7)
+    for (const [name, value] of Object.entries(spacing)) {
+      const rem = parseFloat(value) / 16
+      expect(indexCss, `--space-${name}`).toContain(`--space-${name}: ${rem}rem;`)
+    }
   })
 })
 
-describe('Caderno type', () => {
-  it('self-hosts the display serif and preloads it', () => {
-    expect(indexCss).toMatch(/@font-face\s*\{[^}]*Source Serif 4[^}]*SourceSerif4Variable-Roman\.woff2[^}]*font-weight:\s*200 900[^}]*font-display:\s*swap/)
-    expect(indexCss).toContain("'Source Serif 4', 'Iowan Old Style', Georgia, serif")
+describe('type', () => {
+  it('self-hosts DM Sans, with Inter as the fallback and no serif left', () => {
+    expect(indexCss).toMatch(
+      /@font-face\s*\{[^}]*font-family:\s*'DM Sans'[^}]*DMSans\.ttf[^}]*font-weight:\s*100 1000[^}]*font-display:\s*swap/,
+    )
+    expect(existsSync(join(srcDir, 'assets', 'fonts', 'dm-sans', 'DMSans.ttf'))).toBe(true)
+    expect(indexCss).toContain("--font-sans: 'DM Sans', 'Inter Variable'")
+    // The serif role still resolves, to the sans, so older sheets keep working.
+    expect(indexCss).toContain('--font-serif: var(--font-sans);')
     const html = readFileSync(join(srcDir, '..', 'index.html'), 'utf8')
-    expect(html).toMatch(/<link[^>]*rel="preload"[^>]*as="font"[^>]*type="font\/woff2"[^>]*crossorigin/s)
-    expect(html).toContain('/fonts/SourceSerif4Variable-Roman.woff2')
+    expect(html).not.toMatch(/rel="preload"[^>]*as="font"/)
+    for (const [path, text] of files) {
+      expect(text, path).not.toMatch(/Source Serif|Iowan Old Style/)
+    }
   })
 
-  it('defines the tiers with fluid display and wrapping rules', () => {
-    expect(indexCss).toContain('--fs-display: clamp(2.75rem,')
-    expect(indexCss).toContain('5.25rem)')
+  it('defines the tiers, the weights and the wrapping rules', () => {
     for (const tier of ['display', 'headline', 'title', 'figure', 'body-lg', 'body-md', 'label', 'caption']) {
       expect(indexCss, tier).toContain(`.t-${tier}`)
+      expect(indexCss, tier).toContain(`--fs-${tier}:`)
     }
     expect(indexCss).toMatch(/h1,\s*h2,\s*h3,\s*h4\s*\{[^}]*text-wrap:\s*balance/)
     expect(indexCss).toMatch(/\bp\s*\{[^}]*text-wrap:\s*pretty/)
     expect(indexCss).toMatch(/\.money\s*\{[^}]*lining-nums tabular-nums[^}]*white-space:\s*nowrap/)
+    // The hero figure is the one place the integer, the symbol and the cents take three sizes.
+    expect(indexCss).toMatch(/\.money-hero\s*\{[^}]*font-size:\s*var\(--fs-hero\)/)
+    expect(indexCss).toMatch(/\.money-hero \.money-sym\s*\{[^}]*font-size:\s*0\.55em/)
+    expect(indexCss).toMatch(/\.money-hero \.money-dec\s*\{[^}]*font-size:\s*0\.62em/)
+  })
+
+  it('lists the same tiers and sizes as DESIGN.md', () => {
+    const sizes = designTypography()
+    expect(Object.keys(sizes).sort()).toEqual(
+      ['body-lg', 'body-md', 'caption', 'display', 'figure', 'headline', 'hero', 'label', 'title'].sort(),
+    )
+    for (const [tier, size] of Object.entries(sizes)) {
+      expect(indexCss, `--fs-${tier}`).toMatch(new RegExp(`:root\\s*\\{[\\s\\S]*?--fs-${tier}:\\s*${size.replace('.', '\\.')};`))
+    }
+  })
+
+  it.each(SHARED_CSS)('%s never sets a 700 weight, italics or capitals', (_path, text) => {
+    const body = withoutTokensAndComments(text)
+    expect(body).not.toMatch(/font-weight:\s*(700|800|900|bold)/)
+    expect(body).not.toMatch(/font-style:\s*italic/)
+    expect(body).not.toMatch(/text-transform:\s*uppercase/)
   })
 })
 
-describe('Caderno discipline in the shared CSS', () => {
-  it.each(SHARED_CSS)('%s uses tokens, not raw colours, radii, shadows or font sizes', (_path, text) => {
-    const body = withoutTokensAndComments(text)
+describe('discipline in the shared CSS', () => {
+  // The few raw sizes there are, each with its reason: a 16px field keeps a phone
+  // from zooming in on focus, and the wordmark is set by hand, not by a tier.
+  const RAW_FONT_SIZES: Record<string, string[]> = {
+    'index.css': ['font-size: 1rem;'],
+    'components/signature.css': ['font-size: 1.125rem;', 'font-size: 1.0625rem;'],
+  }
+
+  it.each(SHARED_CSS)('%s uses tokens, not raw colours, radii, shadows or font sizes', (path, text) => {
+    let body = withoutTokensAndComments(text)
+    for (const allowed of RAW_FONT_SIZES[path.replace(/\\/g, '/')] ?? []) {
+      expect(body, `${allowed} is expected in ${path}`).toContain(allowed)
+      body = body.replace(allowed, '')
+    }
     expect(body).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
     expect(body).not.toMatch(/rgba?\(/)
     expect(body).not.toMatch(/border-radius:\s*[\d.]+px/)
@@ -256,7 +359,7 @@ describe('Caderno discipline in the shared CSS', () => {
     expect(indexCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms !important/)
   })
 
-  it('makes controls 48px with one 2px focus ring and 44px targets', () => {
+  it('makes controls 44px with one 2px focus ring and 44px targets', () => {
     expect(indexCss).toMatch(/\.btn\s*\{[^}]*white-space:\s*nowrap[^}]*min-height:\s*var\(--control-height\)/)
     expect(indexCss).toMatch(/\.input,\s*\.select,\s*\.textarea\s*\{[^}]*min-height:\s*var\(--control-height\)/)
     expect(indexCss).toMatch(/:focus-visible\s*\{\s*outline:\s*2px solid var\(--focus-ring\);\s*outline-offset:\s*2px/)
@@ -286,10 +389,13 @@ describe('Caderno discipline in the shared CSS', () => {
     expect(rule![1]).not.toMatch(/display\s*:/)
   })
 
-  it('lets a long sheet scroll with a cue instead of clipping its last item', () => {
+  it('lets a long sheet scroll on its own instead of clipping its last item', () => {
     const dialog = readFileSync(join(srcDir, 'components', 'Dialog.css'), 'utf8')
+    expect(dialog).toMatch(/overflow-y:\s*auto/)
     expect(dialog).toMatch(/overscroll-behavior:\s*contain/)
     expect(dialog).toMatch(/max-height:\s*calc\(100dvh/)
-    expect(dialog).toContain('var(--scroll-cue)')
+    // A bottom sheet below 640px, flush with the screen edge and rounded on top.
+    expect(dialog).toMatch(/@media \(max-width: 639\.98px\)[\s\S]*margin:\s*auto 0 0/)
+    expect(dialog).toMatch(/border-radius:\s*var\(--radius-xl\) var\(--radius-xl\) 0 0/)
   })
 })

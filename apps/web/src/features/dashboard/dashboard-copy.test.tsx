@@ -135,7 +135,7 @@ describe('textos do painel em português', () => {
     renderDashboard()
 
     expect(
-      await screen.findByText(/Nada digno de nota por enquanto — as observações aparecem/),
+      await screen.findByText(/Nada digno de nota por enquanto\. As observações aparecem/),
     ).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('insights')
   })

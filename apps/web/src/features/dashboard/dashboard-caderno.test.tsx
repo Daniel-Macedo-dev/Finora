@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -8,9 +8,24 @@ import ProgressBar from './ProgressBar'
 import { budgetTone } from './progress'
 import type { DashboardData, InsightsData } from './types'
 import { emptyTotals, type CurrencyTotals } from '../../lib/money'
+import { amount } from '../../test/money'
+import { screen, within } from '../../test/screen'
 import type { Transaction } from '../transactions/types'
 
-/** Behaviour of the Caderno dashboard: hero, progress bars, states, small-screen table. */
+/** Behaviour of the dashboard: the month's result, the line, progress bars, states, small-screen table. */
+
+/** The text of a `Money` element, with the no-break space read as a plain space. */
+function printed(element: Element | null | undefined): string {
+  return (element?.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/** The `x,y` pairs of a polyline's points attribute, as numbers. */
+function vertices(line: Element | null): Array<[number, number]> {
+  return (line?.getAttribute('points') ?? '')
+    .split(' ')
+    .filter(Boolean)
+    .map((pair) => pair.split(',').map(Number) as [number, number])
+}
 
 function totals(entries: Array<{ amount: number; currency: 'BRL' | 'USD' | 'JPY' }>): CurrencyTotals {
   const currencies = [...new Set(entries.map((entry) => entry.currency))]
@@ -126,27 +141,33 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('saldo em destaque', () => {
-  it('mostra o saldo em reais no herói e as outras moedas em lista, uma por moeda', async () => {
+describe('saldo e resultado do mês', () => {
+  /** The balance rows of the "Saldo das contas" panel: one `dt`/`dd` pair per currency. */
+  function balanceRows(panel: HTMLElement): HTMLElement[] {
+    return Array.from(panel.querySelectorAll<HTMLElement>('dl.dash-kv > div'))
+  }
+
+  it('lista o saldo em reais primeiro e as outras moedas depois, uma linha por moeda', async () => {
     renderDashboard(
       dashboard({
         accountBalances: totals([
-          { amount: 23620.35, currency: 'BRL' },
           { amount: 1280.4, currency: 'USD' },
+          { amount: 23620.35, currency: 'BRL' },
         ]),
       }),
     )
 
-    const hero = await screen.findByRole('region', { name: 'Saldo em reais' })
-    expect(within(hero).getByText('R$ 23.620,35')).toBeInTheDocument()
-
-    const others = within(hero).getByRole('heading', { name: 'Outras moedas' }).parentElement!
-    expect(within(others).getByText('US$ 1.280,40')).toBeInTheDocument()
-    expect(within(others).getByText(/USD — Dólar americano/)).toBeInTheDocument()
-    expect(within(others).queryByText('R$ 23.620,35')).not.toBeInTheDocument()
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas' })
+    const rows = balanceRows(panel)
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent(/Real brasileiro\s*BRL/)
+    expect(within(rows[0]).getByText('R$ 23.620,35')).toBeInTheDocument()
+    expect(rows[1]).toHaveTextContent(/Dólar americano\s*USD/)
+    expect(within(rows[1]).getByText('US$ 1.280,40')).toBeInTheDocument()
+    expect(within(rows[1]).queryByText('R$ 23.620,35')).not.toBeInTheDocument()
   })
 
-  it('nunca soma moedas diferentes em um único número', async () => {
+  it('nunca soma moedas diferentes em um único número, nem inventa um total convertido', async () => {
     renderDashboard(
       dashboard({
         accountBalances: totals([
@@ -156,23 +177,59 @@ describe('saldo em destaque', () => {
       }),
     )
 
-    const hero = await screen.findByRole('region', { name: 'Saldo em reais' })
-    // Intl puts a no-break space after the symbol; read it as a plain space.
-    const heroText = (hero.textContent ?? '').replace(/\s/g, ' ')
-    expect(heroText).toContain('R$ 1.000,00')
-    expect(heroText).toContain('US$ 250,50')
-    expect(heroText).not.toContain('1.250,50')
-    expect(heroText).toMatch(/não são somados entre moedas/)
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas' })
+    const rows = balanceRows(panel)
+    expect(rows.map((row) => printed(row.querySelector('[data-money]')))).toEqual([
+      'R$ 1.000,00',
+      'US$ 250,50',
+    ])
+    // Neither the panel nor the page holds the sum of the two.
+    expect(document.body.textContent).not.toContain('1.250,50')
+    expect(within(panel).queryByText(/Total convertido/)).not.toBeInTheDocument()
   })
 
-  it('sem outras moedas, não abre a coluna "Outras moedas"', async () => {
+  it('as moedas ficam em linhas separadas, sem prometer posição nem soma', async () => {
+    renderDashboard(
+      dashboard({
+        accountBalances: totals([
+          { amount: 1000, currency: 'BRL' },
+          { amount: 50, currency: 'USD' },
+        ]),
+      }),
+    )
+
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas' })
+    expect(panel.textContent).not.toMatch(/ao lado/)
+    expect(balanceRows(panel)).toHaveLength(2)
+    // Each currency names its own row: the label is the row's <dt>.
+    const labels = balanceRows(panel).map((row) => row.querySelector('dt')?.textContent ?? '')
+    expect(labels[0]).toMatch(/Real brasileiro/)
+    expect(labels[1]).toMatch(/Dólar americano/)
+  })
+
+  it('sem conta em reais, não inventa uma linha em reais', async () => {
+    renderDashboard(dashboard({ accountBalances: totals([{ amount: 50, currency: 'USD' }]) }))
+
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas' })
+    expect(panel.textContent).not.toMatch(/ao lado/)
+    const rows = balanceRows(panel)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent(/Dólar americano\s*USD/)
+    expect(within(panel).queryByText(/Real brasileiro/)).not.toBeInTheDocument()
+    expect(within(panel).queryByText('R$ 0,00')).not.toBeInTheDocument()
+  })
+
+  it('com uma só moeda, o painel traz uma linha e nenhum total convertido', async () => {
     renderDashboard(dashboard())
 
-    await screen.findByRole('region', { name: 'Saldo em reais' })
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas' })
+    expect(balanceRows(panel)).toHaveLength(1)
+    expect(within(panel).getByText('R$ 1.000,00')).toBeInTheDocument()
+    expect(within(panel).queryByText(/Total convertido/)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Outras moedas' })).not.toBeInTheDocument()
   })
 
-  it('resume receitas, despesas e resultado do mês em uma linha de números', async () => {
+  it('abre com o resultado do mês em destaque e receitas e despesas numa faixa abaixo', async () => {
     renderDashboard(
       dashboard({
         income: totals([{ amount: 9800, currency: 'BRL' }]),
@@ -181,11 +238,33 @@ describe('saldo em destaque', () => {
       }),
     )
 
-    const stats = await screen.findByRole('region', { name: 'Indicadores do mês' })
-    expect(within(stats).getByText('Receitas do mês')).toBeInTheDocument()
-    expect(within(stats).getByText('R$ 9.800,00')).toBeInTheDocument()
-    expect(within(stats).getByText('R$ 6.472,18')).toBeInTheDocument()
-    expect(within(stats).getByText('R$ 3.327,82')).toBeInTheDocument()
+    const tray = await screen.findByRole('region', { name: 'Resultado do mês' })
+    // The month's result is the one hero figure, positive, in reais, said as consolidated.
+    const figure = within(tray).getByText('R$ 3.327,82')
+    expect(figure).toHaveClass('money-hero')
+    expect(figure).toHaveAttribute('data-tone', 'positive')
+    expect(within(tray).getByText('Consolidado em BRL')).toBeInTheDocument()
+    expect(tray.querySelectorAll('.money-hero')).toHaveLength(1)
+
+    const strip = tray.querySelector('dl.hero-strip') as HTMLElement
+    expect(within(strip).getByText('Receitas')).toBeInTheDocument()
+    expect(within(strip).getByText('R$ 9.800,00')).toBeInTheDocument()
+    expect(within(strip).getByText('Despesas')).toBeInTheDocument()
+    expect(within(strip).getByText('R$ 6.472,18')).toBeInTheDocument()
+  })
+
+  it('o resultado em moeda estrangeira diz que não está em reais', async () => {
+    renderDashboard(
+      dashboard({
+        income: totals([{ amount: 900, currency: 'USD' }]),
+        expense: totals([{ amount: 400, currency: 'USD' }]),
+        monthResult: totals([{ amount: 500, currency: 'USD' }]),
+      }),
+    )
+
+    const tray = await screen.findByRole('region', { name: 'Resultado do mês' })
+    expect(within(tray).getByText('US$ 500,00')).toHaveClass('money-hero')
+    expect(tray.querySelector('.hero-scope')).toHaveTextContent('Valor em USD, não em BRL')
   })
 })
 
@@ -347,18 +426,23 @@ describe('gráfico de evolução', () => {
       }),
     )
 
-    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
-    expect(chart).toHaveAccessibleName(/Receitas de R\$\s8\.000,00 a R\$\s8\.500,00/)
-    expect(chart).toHaveAccessibleName(/despesas de R\$\s5\.000,00 a R\$\s5\.600,00/)
-    // Income is the solid bar and expense the hatched one, said in words as well.
-    const legend = screen.getByRole('list', { name: 'Legenda do gráfico' })
-    expect(within(legend).getByText(/Receitas \(barra cheia\)/)).toBeInTheDocument()
-    expect(within(legend).getByText(/Despesas \(barra listrada\)/)).toBeInTheDocument()
-    // The same numbers, for anyone who cannot see the bars.
-    expect(screen.getByRole('table', { name: 'Receitas e despesas por mês em BRL' })).toBeInTheDocument()
+    const chart = await screen.findByRole('img', { name: /Despesas por mês em BRL/ })
+    expect(chart).toHaveAccessibleName(/despesas por mês em BRL, de março de 2026 a agosto de 2026/i)
+    expect(chart).toHaveAccessibleName(/de R\$\s5\.000,00 a R\$\s5\.600,00/)
+    expect(chart).toHaveAccessibleName(
+      /A linha tracejada são as receitas: de R\$\s8\.000,00 a R\$\s8\.500,00/,
+    )
+    // Which line is which, and in which currency, is written above the plot.
+    expect(screen.getByText('Fluxo mensal só em BRL')).toBeInTheDocument()
+    const legend = chart.closest('figure')!.querySelector('.trend-keys') as HTMLElement
+    expect(within(legend).getByText('Receitas')).toBeInTheDocument()
+    expect(within(legend).getByText('Despesas')).toBeInTheDocument()
+    // The same numbers, for anyone who cannot see the line.
+    const table = screen.getByRole('table', { name: 'Receitas e despesas por mês em BRL' })
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 6)
   })
 
-  it('cada barra traz o seu valor, com a moeda, na mesma linha', async () => {
+  it('a legenda traz o valor do último mês de cada linha, com a moeda', async () => {
     renderDashboard(
       dashboard({
         trend: [
@@ -373,20 +457,23 @@ describe('gráfico de evolução', () => {
       }),
     )
 
-    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
-    const rows = chart.querySelectorAll('.dash-bars-month-row')
-    expect(rows).toHaveLength(2)
-    const last = rows[1]
-    expect(last.querySelector('.dash-bars-month')).toHaveTextContent('ago')
-    const values = [...last.querySelectorAll('.dash-bars-value')].map((node) => node.textContent ?? '')
-    expect(values[0]).toMatch(/^R\$\s133\.606,78$/)
-    expect(values[1]).toMatch(/^R\$\s7\.810,40$/)
-    // Income sits above expense in every month, and the two are drawn differently.
-    expect(last.querySelector('.dash-bars-line:nth-child(1) .dash-bars-income')).not.toBeNull()
-    expect(last.querySelector('.dash-bars-line:nth-child(2) .dash-bars-expense')).not.toBeNull()
+    const chart = await screen.findByRole('img', { name: /Despesas por mês em BRL/ })
+    const figure = chart.closest('figure') as HTMLElement
+    const keys = [...figure.querySelectorAll('.trend-key')]
+    expect(keys).toHaveLength(2)
+    // Income first, expense second, each with the latest month's amount and its currency.
+    expect(keys[0]).toHaveTextContent('Receitas')
+    expect(printed(keys[0].querySelector('[data-money]'))).toBe('R$ 133.606,78')
+    expect(keys[1]).toHaveTextContent('Despesas')
+    expect(printed(keys[1].querySelector('[data-money]'))).toBe('R$ 7.810,40')
+    // The newest month is the badge on the time axis.
+    expect(figure.querySelector('.trend-xbadge')).toHaveTextContent('ago')
+    // Income is the dashed line and expense the solid one: two different strokes.
+    expect(figure.querySelector('polyline.trend-line-income')).not.toBeNull()
+    expect(figure.querySelector('polyline.trend-line')).not.toBeNull()
   })
 
-  it('o maior valor ocupa a trilha inteira e os outros ficam em proporção', async () => {
+  it('o maior valor chega ao topo do desenho e os outros ficam em proporção', async () => {
     renderDashboard(
       dashboard({
         trend: [
@@ -401,14 +488,23 @@ describe('gráfico de evolução', () => {
       }),
     )
 
-    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
-    const widths = [...chart.querySelectorAll<HTMLElement>('.dash-bars-bar')].map((bar) =>
-      Number.parseFloat(bar.style.width),
-    )
-    expect(widths).toEqual([50, 25, 100, 10])
+    const chart = await screen.findByRole('img', { name: /Despesas por mês em BRL/ })
+    const income = vertices(chart.querySelector('polyline.trend-line-income'))
+    const expense = vertices(chart.querySelector('polyline.trend-line'))
+    // x runs from the first month to the last; y grows downward, 100 is zero.
+    expect(income.map(([x]) => x)).toEqual([0, 100])
+    expect(expense.map(([x]) => x)).toEqual([0, 100])
+    // The highest value (1000) sits at the top of the plot, the rest by proportion
+    // of the same scale: 500 is half way, 250 a quarter, 100 a tenth.
+    const top = income[1][1]
+    const height = (y: number) => (100 - y) / (100 - top)
+    expect(height(income[1][1])).toBeCloseTo(1, 6)
+    expect(height(income[0][1])).toBeCloseTo(0.5, 6)
+    expect(height(expense[0][1])).toBeCloseTo(0.25, 6)
+    expect(height(expense[1][1])).toBeCloseTo(0.1, 6)
   })
 
-  it('começa no primeiro mês com dados: os meses vazios do início não viram barras nem linhas da tabela', async () => {
+  it('começa no primeiro mês com dados: os meses vazios do início não viram pontos nem linhas da tabela', async () => {
     renderDashboard(
       dashboard({
         trend: [
@@ -426,10 +522,12 @@ describe('gráfico de evolução', () => {
       }),
     )
 
-    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
-    const months = [...chart.querySelectorAll('.dash-bars-month')].map((node) => node.textContent)
+    const chart = await screen.findByRole('img', { name: /Despesas por mês em BRL/ })
+    const axis = chart.closest('figure')!.querySelector('.trend-xaxis') as HTMLElement
+    const months = [...axis.querySelectorAll('.trend-xlabel')].map((node) => node.textContent)
     // A quiet month after the first one with data stays: there it is information.
     expect(months).toEqual(['jun', 'jul', 'ago'])
+    expect(vertices(chart.querySelector('polyline.trend-line'))).toHaveLength(3)
     expect(chart).toHaveAccessibleName(/de junho de 2026 a agosto de 2026/)
     const table = screen.getByRole('table', { name: 'Receitas e despesas por mês em BRL' })
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 3)
@@ -447,11 +545,19 @@ describe('gráfico de evolução', () => {
       }),
     )
 
-    expect(await screen.findAllByRole('img', { name: /Receitas e despesas em/ })).toHaveLength(2)
-    expect(screen.getByRole('img', { name: /em USD/ })).toBeInTheDocument()
-    // Each chart names its currency in a heading and every bar carries its symbol;
-    // the "not summed" caveat belongs to the hero, not to each section.
-    expect(screen.getByRole('heading', { name: /USD/ })).toBeInTheDocument()
+    // One chart at a time, in the base currency first: scales are never mixed.
+    expect(await screen.findAllByRole('img', { name: /Despesas por mês em/ })).toHaveLength(1)
+    expect(screen.getByRole('img', { name: /em BRL/ })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /em USD/ })).not.toBeInTheDocument()
+    const group = screen.getByRole('group', { name: 'Moeda do gráfico' })
+    expect(within(group).getByRole('button', { name: 'BRL' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(group).getByRole('button', { name: 'USD' })).toHaveAttribute('aria-pressed', 'false')
+
+    await userEvent.click(within(group).getByRole('button', { name: 'USD' }))
+    expect(screen.getByRole('img', { name: /Despesas por mês em USD/ })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /em BRL/ })).not.toBeInTheDocument()
+    expect(screen.getByText('Fluxo mensal só em USD')).toBeInTheDocument()
+    // The "not summed" caveat is not repeated next to the chart.
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
     expect(screen.queryByText(/Uma série por moeda/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Um saldo por moeda/)).not.toBeInTheDocument()
@@ -478,13 +584,12 @@ describe('gráfico de evolução', () => {
     expect(amounts[0]).toHaveTextContent(/US\$\s100,00/)
   })
 
-  /** Where a bar starts and ends on the shared track, in percent of the track. */
-  function extent(bar: HTMLElement): { start: number; end: number } {
-    const start = Number.parseFloat(bar.style.marginLeft || '0')
-    return { start, end: start + Number.parseFloat(bar.style.width) }
+  /** The y of the zero line, as drawn: the `trend-baseline` rule of the plot. */
+  function zeroY(chart: HTMLElement): number {
+    return Number.parseFloat(chart.querySelector('.trend-baseline')?.getAttribute('y1') ?? 'NaN')
   }
 
-  it('despesa negativa no mês: a barra sai do zero para o lado negativo e fica dentro da trilha', async () => {
+  it('despesa negativa no mês: a linha desce abaixo do zero e fica dentro do desenho', async () => {
     renderDashboard(
       dashboard({
         trend: [
@@ -500,21 +605,25 @@ describe('gráfico de evolução', () => {
       }),
     )
 
-    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
-    const expenses = [...chart.querySelectorAll<HTMLElement>('.dash-bars-expense')].map(extent)
+    const chart = await screen.findByRole('img', { name: /Despesas por mês em BRL/ })
+    const expenses = vertices(chart.querySelector('polyline.trend-line'))
     expect(expenses).toHaveLength(3)
-    // Nothing is drawn outside the track, over the month labels or the values.
-    for (const { start, end } of expenses) {
-      expect(start).toBeGreaterThanOrEqual(0)
-      expect(end).toBeLessThanOrEqual(100.0001)
+    // Nothing is drawn outside the plot, over the labels or the values.
+    for (const [x, y] of expenses) {
+      expect(x).toBeGreaterThanOrEqual(0)
+      expect(x).toBeLessThanOrEqual(100)
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(100.0001)
     }
-    // The zero line is inside the track (a fraction above 0), and the negative month
-    // ends on it while the positive ones start on it.
-    const zero = Number.parseFloat(chart.style.getPropertyValue('--dash-zero'))
-    expect(zero).toBeGreaterThan(0)
-    expect(expenses[1].end).toBeCloseTo(zero * 100, 3)
-    expect(expenses[0].start).toBeCloseTo(zero * 100, 3)
-    expect(expenses[1].start).toBeLessThan(expenses[1].end)
+    // The zero line is inside the plot, above its bottom edge: the scale reaches
+    // below zero. The negative month falls under it (y grows downward), the
+    // positive ones stay over it.
+    const zero = zeroY(chart)
+    expect(zero).toBeGreaterThan(4)
+    expect(zero).toBeLessThan(100)
+    expect(expenses[1][1]).toBeGreaterThan(zero)
+    expect(expenses[0][1]).toBeLessThan(zero)
+    expect(expenses[2][1]).toBeLessThan(zero)
   })
 
   it('série só com valores negativos ainda é desenhada, não vira "sem dados"', async () => {
@@ -532,12 +641,13 @@ describe('gráfico de evolução', () => {
       }),
     )
 
-    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
+    const chart = await screen.findByRole('img', { name: /Despesas por mês em BRL/ })
     expect(screen.queryByText('Ainda não há dados suficientes para o gráfico.')).not.toBeInTheDocument()
-    for (const bar of chart.querySelectorAll<HTMLElement>('.dash-bars-expense')) {
-      const { start, end } = extent(bar)
-      expect(start).toBeGreaterThanOrEqual(0)
-      expect(end).toBeLessThanOrEqual(100.0001)
+    const expenses = vertices(chart.querySelector('polyline.trend-line'))
+    expect(expenses).toHaveLength(2)
+    for (const [, y] of expenses) {
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(100.0001)
     }
   })
 
@@ -551,7 +661,7 @@ describe('gráfico de evolução', () => {
     expect(await screen.findByText('Ainda não há dados suficientes para o gráfico.')).toBeInTheDocument()
   })
 
-  it('valores todos positivos mantêm o zero na borda esquerda da trilha', async () => {
+  it('valores todos positivos mantêm o zero na borda de baixo do desenho', async () => {
     renderDashboard(
       dashboard({
         trend: [
@@ -566,10 +676,12 @@ describe('gráfico de evolução', () => {
       }),
     )
 
-    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
-    expect(Number.parseFloat(chart.style.getPropertyValue('--dash-zero'))).toBe(0)
-    for (const bar of chart.querySelectorAll<HTMLElement>('.dash-bars-bar')) {
-      expect(extent(bar).start).toBe(0)
+    const chart = await screen.findByRole('img', { name: /Despesas por mês em BRL/ })
+    expect(zeroY(chart)).toBe(100)
+    for (const line of ['polyline.trend-line', 'polyline.trend-line-income']) {
+      for (const [, y] of vertices(chart.querySelector(line))) {
+        expect(y).toBeLessThan(100)
+      }
     }
   })
 })
@@ -632,7 +744,7 @@ describe('colunas independentes', () => {
       }),
     )
 
-    const evolution = await screen.findByRole('region', { name: 'Evolução mensal' })
+    const evolution = await screen.findByRole('region', { name: 'Resultado do mês' })
     const budgets = screen.getByRole('region', { name: 'Orçamentos' })
     const categories = screen.getByRole('region', { name: 'Principais categorias' })
     const commitments = screen.getByRole('region', { name: 'Próximos compromissos' })
@@ -671,8 +783,8 @@ describe('transações recentes', () => {
     expect(within(table).getByRole('columnheader', { name: 'Valor' })).toBeInTheDocument()
     expect(within(table).getByText('Padaria Boa Massa')).toBeInTheDocument()
     expect(within(table).getAllByText('Mercado').length).toBeGreaterThan(0)
-    expect(within(table).getByText(/US\$\s9,99/)).toHaveTextContent(/^[-−]US\$\s9,99$/)
-    expect(within(table).getByText('R$ 9.800,00').closest('td')).toHaveTextContent('+R$ 9.800,00')
+    expect(within(table).getByText(amount(/^-US\$\s9,99$/))).toBeInTheDocument()
+    expect(within(table).getByText(amount(/^\+R\$\s9\.800,00$/)).closest('td')).toHaveClass('num')
   })
 
   it('usa o padrão reflow da tabela compartilhada para o celular', async () => {
@@ -712,7 +824,9 @@ describe('estados', () => {
       }),
     )
 
-    expect(await screen.findByText(/Sem dados por enquanto/)).toBeInTheDocument()
+    expect(
+      await screen.findByText('Registre sua primeira transação para ver a linha do mês'),
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Registrar primeira transação' })).toHaveAttribute(
       'href',
       '/transactions',
@@ -738,7 +852,8 @@ describe('estados', () => {
     renderDashboard('pending')
 
     expect(screen.getByRole('status')).toHaveTextContent('Carregando…')
-    expect(screen.queryByRole('region', { name: 'Saldo em reais' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Resultado do mês' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Saldo das contas' })).not.toBeInTheDocument()
   })
 
   it('o seletor de mês continua montado carregando e com erro, para sair de um mês com falha', async () => {
@@ -763,29 +878,6 @@ describe('estados', () => {
       expect(months.size).toBeGreaterThan(1)
     })
     expect(screen.getByRole('group', { name: 'Selecionar mês' })).toBeInTheDocument()
-  })
-
-  it('o texto do saldo não promete posição: outras moedas ficam "separadas", não "ao lado"', async () => {
-    renderDashboard(
-      dashboard({
-        accountBalances: totals([
-          { amount: 1000, currency: 'BRL' },
-          { amount: 50, currency: 'USD' },
-        ]),
-      }),
-    )
-
-    const hero = await screen.findByRole('region', { name: 'Saldo em reais' })
-    expect(hero.textContent).not.toMatch(/ao lado/)
-    expect(hero.textContent).toMatch(/ficam separadas/)
-  })
-
-  it('sem conta em reais, o texto também não promete posição', async () => {
-    renderDashboard(dashboard({ accountBalances: totals([{ amount: 50, currency: 'USD' }]) }))
-
-    const hero = await screen.findByRole('region', { name: 'Saldo em reais' })
-    expect(hero.textContent).not.toMatch(/ao lado/)
-    expect(hero.textContent).toMatch(/Nenhuma conta ativa em reais/)
   })
 
   it('sem cartões nem previsão, as colunas seguem sem lacuna', async () => {

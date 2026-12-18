@@ -72,7 +72,8 @@ function renderPage() {
 }
 
 async function askToDelete() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Mercado sintético' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Ações de Mercado sintético' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Excluir' }))
   return screen.findByRole('dialog', { name: 'Excluir transação' })
 }
 
@@ -92,7 +93,7 @@ describe.each([409, 422])('excluir transação recusada pela API (%i)', (status)
       fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE'),
     ).toHaveLength(1)
     expect(screen.getByRole('dialog', { name: 'Excluir transação' })).toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /Mercado sintético/ })).toBeInTheDocument()
+    expect(screen.getByText('Mercado sintético').closest('li')).toBeInTheDocument()
   })
 })
 

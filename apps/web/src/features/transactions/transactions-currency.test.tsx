@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import TransactionsPage from './TransactionsPage'
@@ -121,17 +121,25 @@ function renderWithProviders(page: React.ReactElement) {
   )
 }
 
+/**
+ * The row that carries the description: a table row on the dashboard, a list
+ * item in the ledger.
+ */
+async function rowOf(description: string): Promise<HTMLElement> {
+  const row = (await screen.findByText(description)).closest('tr, li')
+  expect(row).not.toBeNull()
+  return row as HTMLElement
+}
+
 /** The rendered amount of the row that carries the description. */
 async function amountOf(description: string): Promise<string> {
-  const row = await screen.findByRole('row', { name: new RegExp(description) })
-  const money = row.querySelector('.money')
+  const money = (await rowOf(description)).querySelector('.money')
   expect(money).not.toBeNull()
   return money?.textContent ?? ''
 }
 
 async function rowText(description: string): Promise<string> {
-  const row = await screen.findByRole('row', { name: new RegExp(description) })
-  return within(row).getAllByRole('cell').map((cell) => cell.textContent).join(' ')
+  return (await rowOf(description)).textContent ?? ''
 }
 
 afterEach(() => {
@@ -171,7 +179,8 @@ describe.each(LISTS)('$name — denominação do valor', ({ page }) => {
     ])
     renderWithProviders(page())
 
-    expect(await amountOf('Salário BRL')).toBe(formatMoney(3000, 'BRL'))
+    // An income carries an explicit plus, so it never rests on colour alone.
+    expect(await amountOf('Salário BRL')).toBe(`+${formatMoney(3000, 'BRL')}`)
     expect(await amountOf('Mercado BRL')).toBe(formatMoney(-80.9, 'BRL'))
     expect(await amountOf('Mercado BRL')).toContain('R$')
   })

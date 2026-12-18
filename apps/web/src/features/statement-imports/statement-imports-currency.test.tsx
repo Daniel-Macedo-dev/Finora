@@ -165,18 +165,20 @@ interface Call {
 }
 
 /**
- * Text matcher for money. Intl output carries a locale-chosen minus sign and
- * non-breaking spaces, and neither is what a test is asserting about, so both
- * are normalized away before comparing.
+ * Text matcher for money: the `Money` element (set in several spans) whose whole
+ * text is the amount, or a plain text node holding it. Intl output carries a
+ * locale-chosen minus sign and non-breaking spaces, and neither is what a test
+ * is asserting about, so both are normalized away before comparing.
  */
 function money(expected: string) {
   const normalize = (value: string) =>
-    value.replace(/[−‒-―]/g, '-').replace(/[   ]/g, ' ').trim()
-  const wanted = normalize(expected)
+    value.replace(/[−‒-―]/g, '-').replace(/[   ]/g, ' ').trim()
+  const flat = (value: string) => normalize(value).replace(/\s+/g, ' ')
+  const wanted = flat(expected)
   return (_content: string, element: Element | null) =>
     element !== null
-    && element.children.length === 0
-    && normalize(element.textContent ?? '') === wanted
+    && (element.hasAttribute('data-money') || element.children.length === 0)
+    && flat(element.textContent ?? '') === wanted
 }
 
 /**

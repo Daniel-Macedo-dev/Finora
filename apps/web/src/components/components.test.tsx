@@ -6,12 +6,29 @@ import MonthPicker from './MonthPicker'
 import FormField from './FormField'
 import { ErrorState } from './states'
 import { ApiError } from '../lib/api'
+import { money } from '../test/money'
 
 describe('Money', () => {
   it('shows formatted currency with sign coloring', () => {
     render(<Money value={-150.5} currency="BRL" signed />)
-    const element = screen.getByText('-R$ 150,50')
-    expect(element).toHaveClass('money-negative')
+    const element = screen.getByText(money('-R$ 150,50'))
+    expect(element).toHaveAttribute('data-tone', 'negative')
+    expect(element).toHaveAttribute('data-currency', 'BRL')
+  })
+
+  it('splits an amount into sign, symbol, integer and cents without changing what it prints', () => {
+    const { container } = render(<Money value={-1234.5} currency="BRL" signed />)
+    expect(container.querySelector('.money-sign')).toHaveTextContent('-')
+    expect(container.querySelector('.money-sym')).toHaveTextContent('R$')
+    expect(container.querySelector('.money-int')).toHaveTextContent('1.234')
+    expect(container.querySelector('.money-dec')).toHaveTextContent(',50')
+    expect(screen.getByText(money('-R$ 1.234,50'))).toBeInTheDocument()
+  })
+
+  it('writes an explicit plus before a positive amount and tints it as positive', () => {
+    render(<Money value={20} currency="BRL" signed plus />)
+    const element = screen.getByText(money('+R$ 20,00'))
+    expect(element).toHaveAttribute('data-tone', 'positive')
   })
 
   it('renders a dash for unavailable values', () => {

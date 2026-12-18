@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react'
 import { describe, expect, it } from 'vitest'
-import { render as renderBare, screen, within } from '@testing-library/react'
+import { render as renderBare } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { screen, within } from '../../test/screen'
 import InsightsPanel from './InsightsPanel'
 import type { AggregateCoverage, Insight, InsightsData } from './types'
 
@@ -136,9 +137,7 @@ describe('InsightsPanel — cobertura', () => {
 
   it('lista as moedas na ordem determinística que o servidor enviou', () => {
     render(<InsightsPanel data={MIXED} />)
-    expect(
-      screen.getByText(/USD — Dólar americano; EUR — Euro/),
-    ).toBeInTheDocument()
+    expect(screen.getByText('Precisaria converter: Dólar americano, Euro')).toBeInTheDocument()
   })
 
   it('mantém o insight nativo visível ao lado da limitação', () => {
@@ -264,7 +263,7 @@ describe('InsightsPanel — cotação com mais de 30 dias', () => {
     expect(
       screen.getByText(/Cotação com mais de 30 dias: o ritmo das metas\./),
     ).toBeInTheDocument()
-    expect(screen.getByText(/EUR — Euro/)).toBeInTheDocument()
+    expect(screen.getByText('Precisaria converter: Euro')).toBeInTheDocument()
   })
 
   it('aceita um payload antigo, sem staleRules', () => {

@@ -59,79 +59,63 @@ const NEGATIVE_MARGIN = /margin(-block)?(-top|-bottom|-start|-end)?\s*:[^;]*(\/\
 describe('contrato da folha de estilo de transações', () => {
   it('lê regras de verdade (a análise não está vazia)', () => {
     expect(rules.length).toBeGreaterThan(30)
-    expect(rules.some((rule) => rule.selector.includes('.tx-actions'))).toBe(true)
+    expect(rules.some((rule) => rule.selector.includes('.tx-menu-button'))).toBe(true)
+    expect(rules.some((rule) => rule.selector.includes('.tx-row'))).toBe(true)
   })
 
-  it('nenhum alvo de toque usa margem negativa fora da faixa em que ele tem a coluna só para si', () => {
+  it('nenhum alvo de toque da linha usa margem negativa, que encolhe a caixa mas não a área de toque', () => {
     const offenders = rules.filter(
       (rule) =>
-        /\.tx-actions|\.tx-payment-link|\.btn/.test(rule.selector) &&
-        NEGATIVE_MARGIN.test(rule.body) &&
-        // Allowed only when the row is guarded to hold no other target: no
-        // legacy-credit link and no text button next to the icon buttons...
-        !rule.selector.includes(':not(:has(.tx-payment-link') &&
-        // ...or for the link itself, from 640 px up (checked in its own test).
-        !(/\.tx-payment-link$/.test(rule.selector) && rule.media === TABLET_UP),
+        /\.tx-menu|\.tx-payment-link|\.tx-segment-option|\.btn/.test(rule.selector) &&
+        NEGATIVE_MARGIN.test(rule.body),
     )
     expect(offenders.map((rule) => rule.selector)).toEqual([])
   })
 
-  it('a margem negativa dos botões só vale na linha de telefone sem selo e sem botão de texto', () => {
-    const negative = rules.filter(
-      (rule) => rule.selector.includes('.tx-actions') && NEGATIVE_MARGIN.test(rule.body),
-    )
-    expect(negative.length).toBeGreaterThan(0)
-    for (const rule of negative) {
-      expect(rule.media).toMatch(/max-width/)
-      expect(rule.selector).toContain(':not(:has(.tx-payment-link, .tx-actions > a))')
-    }
-    // The rows it spares get a row gap, so a wrapped line never lands on line 2.
-    expect(
-      rules.some(
-        (rule) =>
-          rule.selector.includes(':has(.tx-payment-link, .tx-actions > a)') &&
-          !rule.selector.includes(':not(') &&
-          /row-gap\s*:/.test(rule.body),
-      ),
-    ).toBe(true)
+  it('o botão do menu da linha tem 44 px no telefone e só encolhe para 36 px com o ponteiro, a partir de 900 px', () => {
+    const button = rules.filter((rule) => /\.btn\.tx-menu-button$/.test(rule.selector))
+    const phone = button.find((rule) => rule.media === null)
+    expect(phone?.body).toMatch(/width\s*:\s*var\(--target-min\)/)
+    expect(phone?.body).toMatch(/height\s*:\s*var\(--target-min\)/)
+    const smaller = button.filter((rule) => rule.media !== null && /\b3[0-9]px/.test(rule.body))
+    expect(smaller.length).toBeGreaterThan(0)
+    for (const rule of smaller) expect(rule.media).toBe('@media (min-width: 900px)')
   })
 
-  it('o selo de crédito legado só leva margem negativa a partir de 640 px, nunca no telefone', () => {
+  it('o atalho de crédito legado é um alvo de 44 px em qualquer largura', () => {
     const link = rules.filter((rule) => /\.tx-payment-link$/.test(rule.selector))
     expect(link.length).toBeGreaterThan(0)
     expect(link.some((rule) => /min-height\s*:\s*var\(--target-min\)/.test(rule.body))).toBe(true)
-    const negative = link.filter((rule) => NEGATIVE_MARGIN.test(rule.body))
-    // Restored on tablet and up, so a legacy-credit row is as tall as the others.
-    expect(negative.length).toBeGreaterThan(0)
-    for (const rule of negative) {
-      expect(rule.media).toBe(TABLET_UP)
-      expect(rule.body).toMatch(
-        /margin-block\s*:\s*calc\(\(var\(--target-min\)\s*-\s*var\(--space-lg\)\)\s*\/\s*-2\)/,
-      )
-    }
-    // Phone (no media) and any max-width rule stay free of it.
-    expect(
-      link.filter((rule) => rule.media !== TABLET_UP && NEGATIVE_MARGIN.test(rule.body)),
-    ).toEqual([])
+    expect(link.filter((rule) => NEGATIVE_MARGIN.test(rule.body))).toEqual([])
   })
 
   it('a folha da lista não corta o anel de foco das linhas: sem overflow hidden', () => {
-    const ledger = rules.filter((rule) => /\.table-wrap\.sticky\.tx-ledger$/.test(rule.selector))
-    expect(ledger.length).toBeGreaterThan(0)
-    for (const rule of ledger) {
+    const surfaces = rules.filter((rule) => /\.tx-panel$|\.tx-list$|\.tx-row$/.test(rule.selector))
+    expect(surfaces.length).toBeGreaterThanOrEqual(3)
+    for (const rule of surfaces) {
       expect(rule.body).not.toMatch(/overflow(-x|-y)?\s*:\s*(hidden|clip|auto|scroll)/)
     }
   })
 
-  it('a última coluna da linha cabe "Ver conversão" (cerca de 139 px) em toda largura', () => {
-    const declarations = rules
-      .flatMap((rule) => [...rule.body.matchAll(/--tx-cols\s*:\s*([^;]+);/g)])
-      .map((match) => match[1].trim().split(/\s+(?![^()]*\))/))
-    expect(declarations.length).toBeGreaterThan(0)
-    for (const tracks of declarations) {
-      const last = tracks[tracks.length - 1]
-      expect(last).toMatch(/^[\d.]+rem$/)
-      expect(parseFloat(last) * 16).toBeGreaterThanOrEqual(144)
+  it('o menu da linha cabe "Ver conversão" (cerca de 139 px) em toda largura', () => {
+    const list = rules.filter((rule) => /\.tx-menu-list$/.test(rule.selector))
+    expect(list.length).toBeGreaterThan(0)
+    const widths = list.flatMap((rule) =>
+      [...rule.body.matchAll(/min-width\s*:\s*([\d.]+)rem/g)].map((match) => parseFloat(match[1]) * 16),
+    )
+    expect(widths.length).toBeGreaterThan(0)
+    for (const width of widths) expect(width).toBeGreaterThanOrEqual(144)
+  })
+
+  it('as colunas da linha reservam o valor e o botão do menu em toda largura', () => {
+    const grids = rules.filter(
+      (rule) => /\.tx-row$/.test(rule.selector) && /grid-template-columns/.test(rule.body),
+    )
+    expect(grids.length).toBeGreaterThanOrEqual(3)
+    for (const rule of grids) {
+      // The amount is never given a flexible track that can squeeze it to nothing.
+      expect(rule.body).toMatch(/\bauto\b|minmax\(7\.5rem, auto\)/)
+      expect(rule.body).toMatch(/var\(--target-min\)|36px/)
     }
   })
 

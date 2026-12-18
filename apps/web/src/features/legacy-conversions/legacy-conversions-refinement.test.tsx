@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { amount } from '../../test/money'
+import { screen, within } from '../../test/screen'
 import LegacyConversionsPage from './LegacyConversionsPage'
 import { formatDateText, parseDateText } from './date-text'
 import type { ConversionInventoryItem } from './types'
@@ -337,8 +339,8 @@ describe('legacy credit rows', () => {
     stubApi()
     renderPage()
     const table = within(await screen.findByRole('table'))
-    const amount = table.getByText(/12\.345,67/)
-    expect(amount).not.toHaveClass('money-negative')
+    const figure = table.getByText(amount(/12\.345,67/))
+    expect(figure).not.toHaveAttribute('data-tone')
   })
 })
 
