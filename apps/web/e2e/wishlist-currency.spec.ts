@@ -256,14 +256,16 @@ test.describe('Cenário — Lista de desejos e moedas', () => {
     // the lookahead in money() would reject a valid amount on the whole card text.
     await expect(usdCard.getByText(money('US$', '900,00')).first()).toBeVisible()
     await expect(usdCard.getByText(money('US$', '1.150,00')).first()).toBeVisible()
-    await expect(usdCard.getByText(money('US$', '1.000,00')).first()).toBeVisible()
-    await expect(usdCard).toContainText('Melhor opção atual')
+    await expect(usdCard).toContainText(/Observado em \d{2}\/\d{2}\/\d{4}/)
+    // The row leads with the observed price; the best option is not shown.
+    await expect(usdCard.getByText(money('US$', '1.000,00'))).toHaveCount(0)
+    await expect(usdCard).not.toContainText('Melhor opção atual')
     await expect(usdCard).not.toContainText(REAIS)
 
     const jpyCard = main.getByRole('listitem').filter({ hasText: 'Câmera importada' })
     await expect(jpyCard.getByText(money('JP¥', '100.000')).first()).toBeVisible()
     await expect(jpyCard.getByText(money('JP¥', '128.000')).first()).toBeVisible()
-    await expect(jpyCard.getByText(money('JP¥', '125.000')).first()).toBeVisible()
+    await expect(jpyCard.getByText(money('JP¥', '125.000'))).toHaveCount(0)
     await expect(jpyCard).not.toContainText(REAIS)
     await expect(jpyCard).not.toContainText(YEN_WITH_CENTAVOS)
     await expect(jpyCard).not.toContainText(/,00/)
