@@ -558,7 +558,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await otherPage.getByRole('button', { name: 'Editar Disputada' }).click()
     await otherPage.getByLabel(/^Valor \(/).fill('80,00')
     await otherPage.getByRole('button', { name: /Salvar/ }).first().click()
-    await expect(otherPage.getByText('80,00')).toBeVisible()
+    await expect(otherPage.getByRole('table').getByText('80,00')).toBeVisible()
     await other.close()
 
     await reconnect(context, page)
@@ -585,7 +585,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await syncNow(page)
 
     await visit(page, '/transactions')
-    await expect(page.getByText('25,00')).toBeVisible()
+    await expect(page.getByRole('table').getByText('25,00')).toBeVisible()
   })
 
   test('manter o valor do servidor descarta a alteração local sem enviá-la', async ({ browser }) => {
@@ -612,7 +612,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await otherPage.getByRole('button', { name: 'Editar Disputada' }).click()
     await otherPage.getByLabel(/^Valor \(/).fill('99,00')
     await otherPage.getByRole('button', { name: /Salvar/ }).first().click()
-    await expect(otherPage.getByText('99,00')).toBeVisible()
+    await expect(otherPage.getByRole('table').getByText('99,00')).toBeVisible()
     await other.close()
 
     await reconnect(context, page)
@@ -631,8 +631,8 @@ test.describe.serial('Conflitos e dependências offline', () => {
     page.removeAllListeners('request')
 
     await visit(page, '/transactions')
-    await expect(page.getByText('99,00')).toBeVisible()
-    await expect(page.getByText('44,00')).toHaveCount(0)
+    await expect(page.getByRole('table').getByText('99,00')).toBeVisible()
+    await expect(page.getByRole('table').getByText('44,00')).toHaveCount(0)
   })
 
   test('falha permanente permanece acionável em vez de repetir para sempre', async () => {

@@ -12,6 +12,8 @@ import { formatDate } from '../../lib/format'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
+import { useDashboard } from '../dashboard/api'
+import type { DashboardData } from '../dashboard/types'
 import { useAccounts, useCategories } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type TransactionType } from '../shared/types'
 import TransactionForm from './TransactionForm'
@@ -26,6 +28,57 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import './transactions.css'
+
+interface SummaryLine {
+  currency: CurrencyCode
+  income: number
+  expense: number
+  result: number
+}
+
+/**
+ * The month's totals exactly as the dashboard endpoint states them, one line
+ * per currency. Nothing is added or converted here: a currency missing from a
+ * grouping is a currency with no movement of that kind, so it reads as zero.
+ * Anything that does not have the expected shape yields no line at all, so a
+ * partial answer never shows a wrong number.
+ */
+function summaryLines(data: DashboardData | undefined): SummaryLine[] {
+  const groups = [data?.income, data?.expense, data?.monthResult]
+  if (!data || groups.some((group) => !Array.isArray(group?.byCurrency))) {
+    return []
+  }
+  const [income, expense, result] = groups.map((group) => group!.byCurrency)
+  const amountOf = (list: typeof income, currency: CurrencyCode) =>
+    list.find((entry) => entry.currency === currency)?.amount ?? 0
+  const currencies = [
+    ...new Set([...result, ...income, ...expense].map((entry) => entry.currency)),
+  ].sort((a, b) =>
+    a === data.baseCurrency ? -1 : b === data.baseCurrency ? 1 : a.localeCompare(b),
+  )
+  return currencies.map((currency) => ({
+    currency,
+    income: amountOf(income, currency),
+    expense: amountOf(expense, currency),
+    result: amountOf(result, currency),
+  }))
+}
+
+/** "Nubank · Pix": the account first, then the method; either may be missing. */
+function paymentSummary(transaction: Transaction): string {
+  return [
+    transaction.account?.name,
+    transaction.paymentMethod ? PAYMENT_METHOD_LABELS[transaction.paymentMethod] : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** "09/12/2026" -> day and month for the phone, with the year kept for assistive tech. */
+function splitDate(isoDate: string): { short: string; year: string } {
+  const full = formatDate(isoDate)
+  return full.length === 10 ? { short: full.slice(0, 5), year: full.slice(5) } : { short: full, year: '' }
+}
 
 export default function TransactionsPage() {
   const [month, setMonth] = useState(currentMonth())
@@ -56,6 +109,9 @@ export default function TransactionsPage() {
     queryKey: ['settings'],
     queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
   })
+  // The month's own totals (same cache entry as the overview). The list
+  // endpoint returns none, and the browser never adds rows up itself.
+  const dashboard = useDashboard(month)
   const createMutation = useCreateTransaction()
   const updateMutation = useUpdateTransaction()
   const deleteMutation = useDeleteTransaction()
@@ -65,6 +121,12 @@ export default function TransactionsPage() {
   }
 
   const hasFilters = Boolean(search || type || categoryId)
+  // Month totals ignore the type, category and search filters, so they are
+  // only shown while none of them narrows the list. The list is fetched with the
+  // debounced search: after the box is cleared its rows are still the filtered
+  // ones until the debounce catches up, so that value counts too.
+  const narrowed = hasFilters || Boolean(debouncedSearch)
+  const totals = narrowed || dashboard.isError ? [] : summaryLines(dashboard.data)
 
   function clearFilters() {
     setType('')
@@ -254,14 +316,46 @@ export default function TransactionsPage() {
             resetToFirstPage()
           }}
         />
-        {data && rows.length > 0 && (
+      </div>
+
+      {data && rows.length > 0 && (
+        <div className="tx-meta">
+          {totals.length > 0 && (
+            <section className="tx-summary" aria-labelledby="tx-summary-title">
+              <h2 className="tx-summary-title" id="tx-summary-title">
+                Resumo do mês
+              </h2>
+              {totals.map((line) => (
+                <dl className="tx-summary-row" key={line.currency}>
+                  <div className="tx-stat">
+                    <dt>Receitas</dt>
+                    <dd>
+                      <Money value={line.income} currency={line.currency} signed />
+                    </dd>
+                  </div>
+                  <div className="tx-stat">
+                    <dt>Despesas</dt>
+                    <dd>
+                      <Money value={line.expense} currency={line.currency} />
+                    </dd>
+                  </div>
+                  <div className="tx-stat">
+                    <dt>Resultado</dt>
+                    <dd>
+                      <Money value={line.result} currency={line.currency} signed />
+                    </dd>
+                  </div>
+                </dl>
+              ))}
+            </section>
+          )}
           <p className="tx-count">
             {data.totalPages > 1
               ? `${rows.length} de ${data.totalElements} transações`
               : `${rows.length} ${rows.length === 1 ? 'transação' : 'transações'}`}
           </p>
-        )}
-      </div>
+        </div>
+      )}
 
       {transactions.isPending ? (
         <LoadingCards variant="table" count={6} />
@@ -311,7 +405,10 @@ export default function TransactionsPage() {
                 {rows.map(({ item: transaction, pending }) => (
                   <tr key={transaction.id} className={pending ? 'tx-pending' : undefined}>
                     <td className="tx-date" data-secondary data-label="Data">
-                      {formatDate(transaction.date)}
+                      <time dateTime={transaction.date}>
+                        {splitDate(transaction.date).short}
+                        <span className="tx-date-year">{splitDate(transaction.date).year}</span>
+                      </time>
                     </td>
                     <td className="tx-description" data-label="Descrição">
                       <div className="tx-description-line">
@@ -322,14 +419,18 @@ export default function TransactionsPage() {
                       </div>
                     </td>
                     <td className="tx-category" data-secondary data-label="Categoria">
-                      {transaction.category.name}
+                      <span className="tx-tag">{transaction.category.name}</span>
                     </td>
                     <td
                       className="tx-payment"
                       data-secondary
                       data-label="Pagamento"
                       data-empty={
-                        !transaction.legacyCredit && !transaction.paymentMethod ? '' : undefined
+                        !transaction.legacyCredit &&
+                        !transaction.paymentMethod &&
+                        !transaction.account
+                          ? ''
+                          : undefined
                       }
                     >
                       {transaction.legacyCredit && !transaction.financiallyActive ? (
@@ -347,8 +448,15 @@ export default function TransactionsPage() {
                         >
                           <span className="badge badge-warning">Crédito legado</span>
                         </Link>
-                      ) : transaction.paymentMethod ? (
-                        PAYMENT_METHOD_LABELS[transaction.paymentMethod]
+                      ) : transaction.paymentMethod || transaction.account ? (
+                        // Account first, then the method: "Nubank · Pix". A quiet
+                        // second line; the phone shows only the badges above.
+                        <span
+                          className="tx-payment-text"
+                          title={paymentSummary(transaction)}
+                        >
+                          {paymentSummary(transaction)}
+                        </span>
                       ) : (
                         '—'
                       )}
