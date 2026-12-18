@@ -10,8 +10,8 @@ import { formatDate, formatMonth } from '../../lib/format'
 import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
 import InvoiceBreadcrumb from './InvoiceBreadcrumb'
+import InvoiceEquation from './InvoiceEquation'
 import InvoicePaymentForm from './InvoicePaymentForm'
-import InvoiceStatusBadge from './InvoiceStatusBadge'
 import {
   useCreateAdjustment,
   useCreditCard,
@@ -86,11 +86,10 @@ export default function InvoiceDetailPage() {
   const cardName = card.data?.name ?? 'Cartão'
 
   return (
-    <>
+    <div className="cc-invoice-page">
       <InvoiceBreadcrumb cardId={cardId} cardName={cardName} />
       <PageHeader
         title={`Fatura de ${formatMonth(invoice.referenceMonth)}`}
-        description={`Fecha em ${formatDate(invoice.closingDate)} · vence em ${formatDate(invoice.dueDate)}`}
         actions={
           <div className="cc-detail-actions">
             <button
@@ -121,46 +120,7 @@ export default function InvoiceDetailPage() {
         }
       />
 
-      <section className="cc-section cc-invoice-summary" aria-labelledby="cc-invoice-heading">
-        <h2 id="cc-invoice-heading" className="visually-hidden">
-          Resumo da fatura
-        </h2>
-        <div className="cc-hero">
-          <span className="cc-figure-label">Em aberto</span>
-          <InvoiceStatusBadge status={invoice.status} />
-          <Money
-            value={invoice.outstandingAmount}
-            currency={currency}
-            className="cc-hero-figure"
-          />
-        </div>
-        <dl className="cc-invoice-figures">
-          <div>
-            <dt className="cc-figure-label">Compras</dt>
-            <dd>
-              <Money value={invoice.purchaseTotal} currency={currency} />
-            </dd>
-          </div>
-          <div>
-            <dt className="cc-figure-label">Ajustes</dt>
-            <dd>
-              <Money value={invoice.adjustmentsNet} currency={currency} />
-            </dd>
-          </div>
-          <div>
-            <dt className="cc-figure-label">Total da fatura</dt>
-            <dd>
-              <Money value={invoice.invoiceTotal} currency={currency} />
-            </dd>
-          </div>
-          <div>
-            <dt className="cc-figure-label">Pago</dt>
-            <dd>
-              <Money value={invoice.amountPaid} currency={currency} />
-            </dd>
-          </div>
-        </dl>
-      </section>
+      <InvoiceEquation invoice={invoice} />
 
       <section className="cc-section" aria-labelledby="cc-lines-heading">
         <h2 id="cc-lines-heading" className="cc-section-title">
@@ -190,7 +150,6 @@ export default function InvoiceDetailPage() {
               </thead>
               <tbody>
                 {data.installments.map((line) => {
-                  const text = `${line.description}${line.merchant ? ` · ${line.merchant}` : ''}`
                   return (
                     <tr
                       key={`i-${line.id}`}
@@ -198,7 +157,10 @@ export default function InvoiceDetailPage() {
                     >
                       <td data-label="Compra">
                         <div className="cc-desc">
-                          <span className="cc-desc-text">{text}</span>
+                          <span className="cc-desc-text">{line.description}</span>
+                          {line.merchant && line.merchant !== line.description && (
+                            <span className="cc-merchant">{line.merchant}</span>
+                          )}
                           {line.status === 'CANCELLED' && (
                             <span className="badge badge-neutral cc-badge-fit" title="Cancelada">
                               Cancelada
@@ -295,8 +257,8 @@ export default function InvoiceDetailPage() {
                             : line.amount
                         }
                         currency={currency}
-                        className={
-                          line.kind === 'CREDIT' || line.kind === 'REFUND' ? 'cc-credit' : ''
+                        tone={
+                          line.kind === 'CREDIT' || line.kind === 'REFUND' ? 'positive' : undefined
                         }
                       />
                     </td>
@@ -457,6 +419,6 @@ export default function InvoiceDetailPage() {
           reverseMutation.reset()
         }}
       />
-    </>
+    </div>
   )
 }

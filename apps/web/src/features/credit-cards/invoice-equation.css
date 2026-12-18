@@ -1,0 +1,247 @@
+/* The invoice as an equation (direction "Traço"): purchases + adjustments =
+   total; total - paid = outstanding, with the due date and the closing-to-due
+   line in the same panel. A tape on a phone, one row from 900px. */
+
+.eq {
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.eq-terms {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Phone: operator | name | value, one line each. */
+.eq-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-sm);
+  min-height: 40px;
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.eq-item:last-child {
+  border-bottom: 0;
+}
+
+/* The sum lines are ruled off from the terms above them. */
+.eq-item[data-key='total'],
+.eq-item[data-key='outstanding'] {
+  border-top: 1px solid var(--border-strong);
+}
+
+.eq-op {
+  grid-column: 1;
+  color: var(--ink-muted);
+  font-size: var(--fs-body-lg);
+  line-height: 1.2;
+  text-align: center;
+}
+
+.eq-label {
+  grid-column: 2;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.eq-item .eq-value {
+  grid-column: 3;
+  font-size: var(--fs-body-lg);
+  line-height: 1.2;
+  text-align: right;
+}
+
+.eq-item[data-emphasis] .eq-label {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+/* ---------- due date and status ---------- */
+
+.eq-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.eq-due {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.eq-foot .eq-label {
+  grid-column: auto;
+}
+
+.eq-due time {
+  font-size: var(--fs-body-lg);
+  font-weight: 500;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* ---------- closing-to-due line ---------- */
+
+.eq-timeline {
+  margin-top: var(--space-sm);
+}
+
+.eq-labels {
+  position: relative;
+  height: 20px;
+}
+
+.eq-track {
+  position: relative;
+  height: 24px;
+}
+
+.eq-line {
+  position: absolute;
+  top: 50%;
+  height: 1px;
+  background: var(--ink-primary);
+}
+
+.eq-line-dashed {
+  height: 0;
+  background: none;
+  border-top: 1px dashed var(--ink-muted);
+}
+
+.eq-tick {
+  position: absolute;
+  top: 50%;
+  width: 1px;
+  height: 8px;
+  background: var(--ink-muted);
+  transform: translate(-0.5px, -50%);
+}
+
+.eq-tl {
+  position: absolute;
+  top: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: 20px;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+.eq-labels-top .eq-tl {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.eq-tl-center {
+  transform: translateX(-50%);
+}
+
+.eq-tl-end {
+  transform: translateX(-100%);
+}
+
+@media (min-width: 900px) {
+  .eq {
+    padding: var(--space-lg);
+  }
+
+  .eq-terms {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+
+  .eq-item,
+  .eq-item[data-key='total'],
+  .eq-item[data-key='outstanding'] {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
+    min-height: 0;
+    padding: 0 0 0 40px;
+    border: 0;
+  }
+
+  .eq-item:first-child {
+    padding-left: 0;
+  }
+
+  .eq-op {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 40px;
+    font-size: var(--fs-figure);
+    line-height: 1.2;
+  }
+
+  .eq-item .eq-value {
+    font-size: var(--fs-figure);
+    text-align: left;
+  }
+
+  .eq-item[data-emphasis] .eq-value {
+    font-weight: 500;
+  }
+}
+
+/* ---------- the rest of the invoice page: flat panels ---------- */
+
+.cc-invoice-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.cc-invoice-page > .page-header {
+  margin-bottom: 0;
+}
+
+.cc-invoice-page .cc-section {
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.cc-invoice-page .cc-section:last-of-type {
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-invoice-page table.data.cc-table th {
+  background: var(--bg-surface);
+}
+
+/* The fit badge is inline-block (it clips with an ellipsis): centre its text in
+   the 24px chip. */
+.cc-invoice-page .badge.cc-badge-fit {
+  line-height: 22px;
+}
+
+.cc-invoice-page .badge.cc-badge-fit::before {
+  display: inline-block;
+  margin-right: var(--space-xs);
+  vertical-align: middle;
+}
+
+.cc-merchant {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
