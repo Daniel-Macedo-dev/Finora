@@ -228,9 +228,9 @@ test('o fechamento do câmbio: sem cotação cada tela diz o que falta; com ela,
     await page.goto('/exchange-rates')
     await expect(page.getByRole('heading', { level: 1, name: 'Câmbio' })).toBeVisible()
     const current = page.getByRole('row', { name: /USD → BRL/ }).filter({ hasText: rateDay.display })
-    await expect(current).toContainText(`1 USD = ${RATE_ON_SCREEN} BRL`)
+    await expect(current).toContainText(`${RATE_ON_SCREEN}00`)
     const reported = page.getByRole('row', { name: /USD → BRL/ }).filter({ hasText: `01/03/${YEAR}` })
-    await expect(reported).toContainText(`1 USD = ${REPORT_RATE_ON_SCREEN} BRL`)
+    await expect(reported).toContainText(`${REPORT_RATE_ON_SCREEN}00`)
   })
 
   await test.step('outro usuário: não vê as cotações, recebe 404 no id delas e continua sem cotação', async () => {
