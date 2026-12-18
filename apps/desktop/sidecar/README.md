@@ -58,6 +58,51 @@ reaproveitado por processo vivo, e atualização v1→v2 com uma migração extr
 (`desktop-extra-migration/V999`). Usam HTTP real em portas 57000-57999. Comando
 focal: `apps/api/mvnw.cmd -f apps/api/pom.xml -B test -Dtest=Desktop*Test`.
 
+## Build and run
+
+Fase 2: app-image do `jpackage` com runtime do `jlink`, sem Java nem Docker na
+máquina. Scripts PowerShell na raiz do repositório (Windows, JDK 21 completo em
+`JAVA_HOME`, com o JDK do Adoptium como fallback):
+
+```powershell
+# Gera build\out\FinoraApi\FinoraApi.exe (launcher de console)
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/build-app-image.ps1
+
+# Idem, mais build\out\FinoraApiV2: o mesmo jar com os .sql da pasta dada em
+# BOOT-INF/classes/db/migration (só na cópia; nada vai para src/main)
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/build-app-image.ps1 -ExtraMigrationDir apps/api/src/test/resources/desktop-extra-migration/db/migration
+
+# Smoke: sobe, cria dados, para, sobe de novo e confere que os dados ficaram
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/smoke.ps1 -ImageDir apps/desktop/sidecar/build/out/FinoraApi
+
+# Atualização v1 -> v2 (migração 999 aplicada sobre o mesmo diretório de dados)
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/smoke.ps1 -Upgrade -ImageDirV1 apps/desktop/sidecar/build/out/FinoraApi -ImageDirV2 apps/desktop/sidecar/build/out/FinoraApiV2
+```
+
+- O build termina com `APP-IMAGE OK <pasta> <MB>`; o smoke, com
+  `SMOKE HEALTHY OK` (ou `UPGRADE OK`). Falha = saída diferente de zero.
+- Os módulos do runtime vêm do `jdeps` (recursivo, sobre o jar desempacotado)
+  somados a uma lista fixa; se o `jdeps` falhar, o build avisa e usa só a lista
+  fixa. Já faltou `java.compiler` (`javax.lang.model`, usado pelo AOT do Spring
+  Data) numa lista só fixa: um módulo faltando só aparece na partida.
+- Opções da JVM no launcher: `-Dspring.profiles.active=desktop` e `-Xmx384m`.
+- O smoke tira `JAVA_HOME` e todo `java.exe` do `PATH` do processo filho, grava
+  logs (`*.out.log`, `*.err.log`) ao lado do diretório de dados e guarda tudo em
+  `build\smoke-<id>\` (ignorado pelo Git; apagado quando o smoke passa, salvo
+  `-KeepData`). Só encerra processos que ele mesmo subiu: a árvore do launcher e
+  o `postgres.exe` cujo `-D` é o diretório de dados da execução.
+- Parada: Ctrl+C no console oculto do launcher (JVM hooks → Spring close →
+  `pg_ctl stop`). `taskkill` sem `/F` não parou o app nos testes (console sem janela).
+  Se o Ctrl+C não parar o app em 90 s, o smoke tenta `taskkill`, depois
+  `Stop-Process`, e **falha**: uma parada que precisou de força não prova parada
+  limpa. O smoke reabilita o Ctrl+C no próprio processo antes de subir o app,
+  porque shells destacados o herdam desabilitado.
+- Medidas nesta máquina (Windows 11, primeira execução de cada fase): image com
+  ~133 MB; saúde em ~17-22 s na primeira partida (inclui `initdb`) e ~12-15 s
+  nas seguintes; parada em ~1-2 s; working set ~750-830 MB somando o
+  `FinoraApi.exe` (~470-550 MB) e ~16 processos `postgres.exe` (~280 MB; a
+  memória compartilhada é contada em cada um, então a soma superestima).
+
 ## Pontos em aberto para as próximas fases
 
 - **Autenticação do PostgreSQL**: o `initdb` da biblioteca usa `trust`. Só
