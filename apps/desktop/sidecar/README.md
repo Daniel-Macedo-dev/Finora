@@ -1,6 +1,6 @@
 # Sidecar da API (perfil `desktop`)
 
-Notas de projeto da fase 1 (lado Java) do spike F-DESK D3: a API Spring Boot
+Notas de projeto da fase 1 (lado Java): a API Spring Boot
 como processo local autônomo no Windows, com PostgreSQL 16 embutido.
 
 ## Como o perfil sobe

@@ -3,7 +3,7 @@
   "productName": "Finora",
   "version": "0.0.1",
   "private": true,
-  "description": "Finora: casca desktop (Electron) do spike F-DESK D3",
+  "description": "Finora: casca desktop (Electron)",
   "author": "Finora",
   "license": "UNLICENSED",
   "main": "src/main.js",
