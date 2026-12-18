@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ForecastPage from './ForecastPage'
-import type { Forecast, ForecastCurrencySummary } from './types'
+import type { Forecast, ForecastCurrencySummary, ForecastEvent } from './types'
 
 const BRL_SUMMARY: ForecastCurrencySummary = {
   currency: 'BRL',
@@ -79,6 +79,18 @@ const BASE_FORECAST: Forecast = {
   ],
 }
 
+const USD_SUMMARY: ForecastCurrencySummary = {
+  ...BRL_SUMMARY,
+  currency: 'USD',
+  openingBalance: 950.25,
+  income: 0,
+  accountExpenses: 0,
+  invoiceOutflows: 0,
+  closingBalance: 950.25,
+  lowestBalance: 950.25,
+  months: [],
+}
+
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -129,33 +141,24 @@ describe('ForecastPage', () => {
     )
   })
 
-  it('keeps each currency in its own section with its own balance', async () => {
-    const usd: ForecastCurrencySummary = {
-      ...BRL_SUMMARY,
-      currency: 'USD',
-      openingBalance: 950.25,
-      income: 0,
-      accountExpenses: 0,
-      invoiceOutflows: 0,
-      closingBalance: 950.25,
-      lowestBalance: 950.25,
-      months: [],
-    }
-    renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, usd] })
+  it('keeps each currency on its own tab with its own balance', async () => {
+    renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, USD_SUMMARY] })
 
-    expect(await screen.findByRole('heading', { name: 'BRL — Real brasileiro' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'USD — Dólar americano' })).toBeInTheDocument()
-    expect(screen.getByRole('note')).toHaveTextContent(/não são somados entre moedas/)
-
-    const brl = screen.getByRole('region', { name: 'Previsão em BRL' })
-    const dollars = screen.getByRole('region', { name: 'Previsão em USD' })
+    // The base currency is on screen first; the other one waits behind its tab.
+    const brl = await screen.findByRole('tabpanel')
+    expect(screen.getByRole('tab', { name: 'BRL' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('note')).toHaveTextContent(/não converte entre moedas/)
     expect(brl).toHaveTextContent(/R\$\s*1\.500,00/)
     expect(brl).not.toHaveTextContent('US$')
+    expect(screen.queryByText(/US\$\s*950,25/)).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('tab', { name: 'USD' }))
+    const dollars = screen.getByRole('tabpanel')
     expect(dollars).toHaveTextContent(/US\$\s*950,25/)
     expect(dollars).not.toHaveTextContent(/R\$\s*1\.500/)
-    // Under a currency heading the section titles are one level deeper.
+    // The sections are titled directly under the page heading: the tab names the currency.
     expect(
-      within(dollars).getByRole('heading', { name: 'Saldo projetado (USD)', level: 3 }),
+      within(dollars).getByRole('heading', { name: 'Saldo projetado (USD)', level: 2 }),
     ).toBeInTheDocument()
   })
 
@@ -264,7 +267,8 @@ describe('ForecastPage', () => {
         months: [],
       }
       renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, usd] })
-      const dollars = await screen.findByRole('region', { name: 'Previsão em USD' })
+      await userEvent.click(await screen.findByRole('tab', { name: 'USD' }))
+      const dollars = screen.getByRole('tabpanel')
       const story = within(dollars).getByText(/o saldo projetado é/).closest('p')!
       expect(story.querySelector('.money')).toHaveTextContent(/^US\$\s*950,25$/)
       expect(within(dollars).getByRole('status').querySelector('.money')).toHaveTextContent(/^US\$/)
@@ -298,6 +302,205 @@ describe('ForecastPage', () => {
       'href',
       '/commitments',
     )
+  })
+
+  it('says once, in a line, that the projection does not convert between currencies', async () => {
+    renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, USD_SUMMARY] })
+    const note = await screen.findByRole('note')
+    expect(note).toHaveTextContent('A previsão não converte entre moedas.')
+    expect(screen.queryByText(/cotações/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/fontes determinísticas/)).not.toBeInTheDocument()
+  })
+
+  it('shows no tabs and no note for a single currency', async () => {
+    renderForecast(BASE_FORECAST)
+    await screen.findByText(/Saldo hoje/)
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Previsão em BRL' })).toBeInTheDocument()
+  })
+
+  it('writes the negative-balance warning on one line, without the advice', async () => {
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, lowestBalance: -350, firstNegativeDate: '2026-09-02' }],
+    })
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Saldo em BRL fica negativo em 02/09/2026.')
+  })
+
+  describe('events by month', () => {
+    const base = BASE_FORECAST.events[0]
+    function event(over: Partial<ForecastEvent>): ForecastEvent {
+      return { ...base, ...over }
+    }
+    const weekly = (date: string, balanceAfter: number) =>
+      event({
+        date,
+        description: 'Faxina semanal',
+        amount: -100,
+        balanceAfter,
+        commitmentId: 7,
+      })
+    const EVENTS: ForecastEvent[] = [
+      weekly('2026-08-03', 1400),
+      weekly('2026-08-10', 1300),
+      weekly('2026-08-17', 1200),
+      weekly('2026-08-24', 1100),
+      event({
+        date: '2026-08-28',
+        description: 'Fatura Cartão Roxo',
+        amount: -800,
+        source: 'CARD_INVOICE',
+        commitmentId: null,
+        invoiceId: 33,
+        creditCardId: 20,
+        balanceAfter: 300,
+      }),
+      weekly('2026-09-07', 200),
+    ]
+
+    it('puts the events under a heading for their month, with a count of rows', async () => {
+      renderForecast({ ...BASE_FORECAST, events: EVENTS })
+      const august = await screen.findByRole('heading', { name: /^Agosto de 2026/, level: 3 })
+      const september = screen.getByRole('heading', { name: /^Setembro de 2026/, level: 3 })
+      expect(august).toHaveTextContent('5 eventos')
+      expect(september).toHaveTextContent('1 evento')
+      expect(august.compareDocumentPosition(september) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      // A count of rows is all the heading says: no amount belongs to it.
+      expect(august).not.toHaveTextContent('R$')
+      // The list under a heading is named by it.
+      expect(screen.getByRole('list', { name: /Agosto de 2026/ })).toBeInTheDocument()
+    })
+
+    it('collapses a repeated recurring event into one row that opens', async () => {
+      renderForecast({ ...BASE_FORECAST, events: EVENTS })
+      const toggle = await screen.findByRole('button', { name: /^Faxina semanal, 4 ocorrências/ })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggle).toHaveTextContent('×4')
+      // The four August occurrences are one row; September's lone one stays a row.
+      expect(screen.queryByRole('list', { name: 'Faxina semanal: ocorrências' })).not.toBeInTheDocument()
+      expect(screen.getAllByText('Faxina semanal')).toHaveLength(2)
+      // The row shows the amount of one occurrence, never a sum.
+      const row = toggle.closest('.forecast-event')!
+      expect(row).toHaveTextContent(/-R\$\s*100,00\s*cada/)
+      expect(row).not.toHaveTextContent(/400,00/)
+
+      await userEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      const list = screen.getByRole('list', { name: 'Faxina semanal: ocorrências' })
+      expect(toggle).toHaveAttribute('aria-controls', list.id)
+      const rows = within(list).getAllByRole('listitem')
+      expect(rows).toHaveLength(4)
+      expect(rows[0]).toHaveTextContent('03/08')
+      expect(rows[0].querySelector('.forecast-event-balance .money')).toHaveTextContent(
+        /^R\$\s*1\.400,00$/,
+      )
+      expect(within(rows[3]).getByRole('link', { name: 'Faxina semanal' })).toHaveAttribute(
+        'href',
+        '/commitments',
+      )
+
+      await userEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('list', { name: 'Faxina semanal: ocorrências' })).not.toBeInTheDocument()
+    })
+
+    it('opens a series with the keyboard', async () => {
+      renderForecast({ ...BASE_FORECAST, events: EVENTS })
+      const toggle = await screen.findByRole('button', { name: /^Faxina semanal/ })
+      toggle.focus()
+      await userEvent.keyboard('{Enter}')
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      await userEvent.keyboard(' ')
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('keeps a single event as a plain titled row that is still a link', async () => {
+      renderForecast({ ...BASE_FORECAST, events: EVENTS })
+      const invoice = await screen.findByRole('link', { name: 'Fatura Cartão Roxo' })
+      expect(invoice).toHaveAttribute('href', '/credit-cards/20/invoices/33')
+      expect(screen.queryByRole('button', { name: /Fatura Cartão Roxo/ })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('currency tabs', () => {
+    const NEGATIVE_USD: ForecastCurrencySummary = {
+      ...USD_SUMMARY,
+      lowestBalance: -40,
+      firstNegativeDate: '2026-09-03',
+    }
+
+    it('is a tablist with the base currency selected and one panel it controls', async () => {
+      renderForecast({ ...BASE_FORECAST, byCurrency: [USD_SUMMARY, BRL_SUMMARY] })
+      const tablist = await screen.findByRole('tablist', { name: 'Moeda da previsão' })
+      const tabs = within(tablist).getAllByRole('tab')
+      expect(tabs.map((tab) => tab.textContent)).toEqual(['USD', 'BRL'])
+
+      // BRL is the base currency, so it is selected although USD came first.
+      const brl = screen.getByRole('tab', { name: 'BRL' })
+      expect(brl).toHaveAttribute('aria-selected', 'true')
+      expect(brl).toHaveAttribute('tabindex', '0')
+      expect(screen.getByRole('tab', { name: 'USD' })).toHaveAttribute('tabindex', '-1')
+
+      const panel = screen.getByRole('tabpanel')
+      expect(brl).toHaveAttribute('aria-controls', panel.id)
+      expect(panel).toHaveAttribute('aria-labelledby', brl.id)
+      expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
+    })
+
+    it('moves between tabs with the arrow keys, Home and End, and selects as it goes', async () => {
+      renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, USD_SUMMARY] })
+      const brl = await screen.findByRole('tab', { name: 'BRL' })
+      brl.focus()
+
+      await userEvent.keyboard('{ArrowRight}')
+      const usd = screen.getByRole('tab', { name: 'USD' })
+      expect(usd).toHaveFocus()
+      expect(usd).toHaveAttribute('aria-selected', 'true')
+      expect(usd).toHaveAttribute('tabindex', '0')
+      expect(brl).toHaveAttribute('aria-selected', 'false')
+      expect(brl).toHaveAttribute('tabindex', '-1')
+      expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', usd.id)
+      expect(screen.getByRole('tabpanel')).toHaveTextContent(/US\$\s*950,25/)
+
+      // Past the last tab it wraps to the first, and the other way round.
+      await userEvent.keyboard('{ArrowRight}')
+      expect(brl).toHaveFocus()
+      await userEvent.keyboard('{ArrowLeft}')
+      expect(usd).toHaveFocus()
+
+      await userEvent.keyboard('{Home}')
+      expect(brl).toHaveFocus()
+      expect(brl).toHaveAttribute('aria-selected', 'true')
+      await userEvent.keyboard('{End}')
+      expect(usd).toHaveFocus()
+      expect(usd).toHaveAttribute('aria-selected', 'true')
+    })
+
+    it('leaves the tab list for the panel with Tab, and keeps a single stop in the tablist', async () => {
+      renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, USD_SUMMARY] })
+      const brl = await screen.findByRole('tab', { name: 'BRL' })
+      await userEvent.tab()
+      // The first stops are the horizon buttons and the account filter; walk to the tab.
+      for (let step = 0; step < 8 && document.activeElement !== brl; step++) {
+        await userEvent.tab()
+      }
+      expect(brl).toHaveFocus()
+      await userEvent.tab()
+      expect(screen.getByRole('tabpanel')).toHaveFocus()
+    })
+
+    it('says in the tab itself that a currency goes negative, since its warning is out of sight', async () => {
+      renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, NEGATIVE_USD] })
+      const usd = await screen.findByRole('tab', { name: /^USD/ })
+      expect(usd).toHaveAccessibleName('USD, saldo negativo previsto')
+      expect(screen.getByRole('tab', { name: 'BRL' })).toBeInTheDocument()
+      // The warning itself shows when that tab is opened.
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await userEvent.click(usd)
+      expect(screen.getByRole('alert')).toHaveTextContent('Saldo em USD fica negativo em 03/09/2026.')
+    })
   })
 })
 
@@ -333,5 +536,62 @@ describe('forecast.css', () => {
     expect(css.indexOf('animation:')).toBeGreaterThan(gate)
     // Nothing animates before the gate.
     expect(css.slice(0, gate)).not.toMatch(/animation|transition/)
+  })
+
+  it('moves nothing by itself: every transition sits behind the reduced-motion gate', async () => {
+    const css = await loadCss()
+    const gates = [...css.matchAll(/@media \(prefers-reduced-motion: no-preference\)/g)].map(
+      (match) => match.index ?? 0,
+    )
+    for (const use of css.matchAll(/transition:|animation:/g)) {
+      expect(gates.some((gate) => gate < (use.index ?? 0))).toBe(true)
+    }
+    // And each of those sits inside such a block (the sheet closes it before the next rule).
+    const motionBlocks = [...css.matchAll(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g)]
+    const inside = motionBlocks.reduce(
+      (sum, block) => sum + (block[0].match(/transition:|animation:/g)?.length ?? 0),
+      0,
+    )
+    expect(inside).toBe((css.match(/transition:|animation:/g) ?? []).length)
+  })
+
+  it('gives the currency tabs and the series toggle a 44px target', async () => {
+    const css = await loadCss()
+    const tab = css.match(/\.forecast-tab\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(tab).toContain('min-height: var(--target-min)')
+    expect(tab).toContain('min-width: var(--target-min)')
+    const toggle = css.match(/\.forecast-series-toggle\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(toggle).toContain('min-height: var(--target-min)')
+  })
+
+  it('pins the month headings while their rows scroll, under the top bar on a phone', async () => {
+    const css = await loadCss()
+    const heading = css.match(/\.forecast-month-heading\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(heading).toContain('position: sticky')
+    expect(heading).toContain('top: var(--topbar-height)')
+    expect(css).toMatch(/@media \(min-width: 900px\)\s*\{\s*\.forecast-month-heading\s*\{\s*top: 0;/)
+  })
+
+  it('underlines an event title only on hover or keyboard focus', async () => {
+    const css = await loadCss()
+    const rest = css.match(/\.forecast-event-link\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(rest).toContain('text-decoration: none')
+    const active = css.match(/\.forecast-event-link:hover,\s*\.forecast-event-link:focus-visible\s*\{[^}]*\}/)?.[0]
+    expect(active).toContain('text-decoration: underline')
+  })
+
+  it('keeps every event row to one meta line: no wrapping, an ellipsis instead', async () => {
+    const css = await loadCss()
+    const meta = css.match(/\.forecast-event-meta\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(meta).toContain('white-space: nowrap')
+    expect(meta).toContain('text-overflow: ellipsis')
+  })
+
+  it('sets the amounts and balances of the events in tabular numerals', async () => {
+    const css = await loadCss()
+    for (const selector of ['\\.forecast-event-amount', '\\.forecast-event-balance']) {
+      const rule = css.match(new RegExp(`${selector}\\s*\\{[^}]*\\}`))?.[0] ?? ''
+      expect(rule).toContain('tabular-nums')
+    }
   })
 })

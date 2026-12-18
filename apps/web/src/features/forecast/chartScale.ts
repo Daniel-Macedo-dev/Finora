@@ -298,17 +298,132 @@ export function placeLowestLabel(input: {
   minX: number
   maxX: number
   segments: Segment[]
+  /** Rectangles the label must also keep clear of (the end label and its dot). */
+  obstacles?: LabelRect[]
 }): { side: LabelSide; anchor: LabelAnchor } {
-  const { dotX, dotY, preferred, labelWidth, minX, maxX, segments } = input
+  const { dotX, dotY, preferred, labelWidth, minX, maxX, segments, obstacles = [] } = input
   const anchors = [preferred, ...(['start', 'middle', 'end'] as const).filter((a) => a !== preferred)]
   for (const side of ['below', 'above'] as const) {
     for (const anchor of anchors) {
       const rect = labelRect({ x: dotX, y: dotY }, side, anchor, 0, labelWidth)
       if (rect.left < minX || rect.right > maxX) continue
-      if (!labelRectHitsSegments(rect, segments)) return { side, anchor }
+      if (labelRectHitsSegments(rect, segments)) continue
+      if (obstacles.some((obstacle) => labelRectsOverlap(rect, obstacle))) continue
+      return { side, anchor }
     }
   }
   return { side: 'below', anchor: preferred }
+}
+
+/**
+ * Air between the end label and the plot edge the end dot sits on: the text stops
+ * this many pixels short of the dot's centre, so it never touches the dot or the
+ * border of the plot.
+ */
+export const END_LABEL_PAD_PX = 8
+
+/** Two label rectangles are in conflict when they are closer than `gap` pixels. */
+export function labelRectsOverlap(a: LabelRect, b: LabelRect, gap = LABEL_STEP_GAP_PX): boolean {
+  return (
+    a.left < b.right + gap - OVERLAP_EPS &&
+    a.right > b.left - gap + OVERLAP_EPS &&
+    a.top < b.bottom + gap - OVERLAP_EPS &&
+    a.bottom > b.top - gap + OVERLAP_EPS
+  )
+}
+
+/** The square a marker dot of `radius` pixels occupies, to keep labels off it. */
+export function dotRect(dot: PixelPoint, radius = 5): LabelRect {
+  return { left: dot.x - radius, right: dot.x + radius, top: dot.y - radius, bottom: dot.y + radius }
+}
+
+/**
+ * The rectangle of the "Saldo zero" label Recharts draws on the zero line, from the
+ * position `zeroLabelPosition` asked for. `Bottom` names a label ABOVE the line.
+ */
+export function zeroLabelRect(
+  position: ZeroLabelPosition,
+  zeroY: number,
+  plotLeft: number,
+  plotWidth: number,
+  width: number,
+): LabelRect {
+  const atRight = position.endsWith('Right')
+  const above = position.startsWith('insideBottom')
+  const left = atRight ? plotLeft + plotWidth - 5 - width : plotLeft + 5
+  return {
+    left,
+    right: left + width,
+    top: above ? zeroY - 22 : zeroY + 2,
+    bottom: above ? zeroY - 2 : zeroY + 22,
+  }
+}
+
+/**
+ * Where the label of a small event marker goes: the first of (above, below) x
+ * (anchors, the preferred one first) whose rectangle lies inside `bounds`, touches
+ * no piece of the line and stays clear of every obstacle (other labels, other
+ * dots). `null` when nothing fits: the marker is then left out rather than
+ * overlapping. Layout only.
+ */
+export function placeEventLabel(input: {
+  dot: PixelPoint
+  labelWidth: number
+  preferred: LabelAnchor
+  bounds: LabelRect
+  segments: Segment[]
+  obstacles: LabelRect[]
+}): { side: LabelSide; anchor: LabelAnchor } | null {
+  const { dot, labelWidth, preferred, bounds, segments, obstacles } = input
+  const anchors = [preferred, ...(['middle', 'start', 'end'] as const).filter((a) => a !== preferred)]
+  for (const side of ['above', 'below'] as const) {
+    for (const anchor of anchors) {
+      const rect = labelRect(dot, side, anchor, 0, labelWidth)
+      if (
+        rect.left < bounds.left ||
+        rect.right > bounds.right ||
+        rect.top < bounds.top ||
+        rect.bottom > bounds.bottom
+      ) {
+        continue
+      }
+      if (labelRectHitsSegments(rect, segments)) continue
+      if (obstacles.some((obstacle) => labelRectsOverlap(rect, obstacle))) continue
+      return { side, anchor }
+    }
+  }
+  return null
+}
+
+/**
+ * The events worth a marker on the line: the `limit` with the largest absolute
+ * amount, one per description (a weekly charge is one marker, not thirteen), kept
+ * in the order they came. A comparison of amounts the API sent; nothing is added.
+ */
+export function pickLargestEvents<T extends { description: string; amount: number }>(
+  events: T[],
+  limit: number,
+): T[] {
+  const ranked = events
+    .map((event, index) => ({ event, index }))
+    .filter(({ event }) => Number.isFinite(event.amount))
+    .sort((a, b) => Math.abs(b.event.amount) - Math.abs(a.event.amount) || a.index - b.index)
+  const seen = new Set<string>()
+  const chosen: Array<{ event: T; index: number }> = []
+  for (const entry of ranked) {
+    if (chosen.length >= limit) break
+    if (seen.has(entry.event.description)) continue
+    seen.add(entry.event.description)
+    chosen.push(entry)
+  }
+  return chosen.sort((a, b) => a.index - b.index).map(({ event }) => event)
+}
+
+/** At most `max` characters, with an ellipsis when the text had to be cut. */
+export function shortenText(text: string, max: number): string {
+  const chars = [...text.trim()]
+  if (chars.length <= max) return chars.join('')
+  return `${chars.slice(0, Math.max(1, max - 1)).join('').trimEnd()}…`
 }
 
 const compactFormats = new Map<CurrencyCode, Intl.NumberFormat>()
@@ -326,6 +441,11 @@ export function compactMoney(value: number, currency: CurrencyCode): string {
     compactFormats.set(currency, format)
   }
   return format.format(value === 0 ? 0 : value)
+}
+
+/** "+R$ 3 mil" or "-R$ 3 mil": the direction of an event stays explicit on a label. */
+export function compactSigned(value: number, currency: CurrencyCode): string {
+  return `${value > 0 ? '+' : ''}${compactMoney(value, currency)}`
 }
 
 const dayMonthFormat = new Intl.DateTimeFormat('pt-BR', {
