@@ -17,12 +17,22 @@ Números medidos na última verificação completa, não metas:
 | --- | --- | --- |
 | API | `apps/api/mvnw -f apps/api/pom.xml -B verify` | 1354 testes, 0 falhas |
 | Web (unidade) | `npm --prefix apps/web run test` | 2033 testes em 125 arquivos |
-| E2E | `npm --prefix apps/web run e2e` | 233 aprovados, 66 pulados |
+| E2E | `npm --prefix apps/web run e2e` | 233 aprovados, **3 falhas**, 66 pulados |
 
 Os testes pulados são as suítes de QA visual, as únicas que o código pula, e só
 rodam com `VISUAL_QA=1` (ver "QA visual"). As contagens crescem a cada fatia; os
 números de suítes citados mais adiante neste documento valem para o fechamento
 da fatia em que foram escritos.
+
+**Falhas conhecidas do E2E.** As três falhas medidas são `isolation.spec.ts`
+("planejamento de compra de A é inacessível para B", linha 81) e
+`plan-purchase.spec.ts` ("compara opções e recomenda a compra à vista mais
+barata", linha 31, e "rejeita parcelas que não fecham com o total informado",
+linha 60). A causa é uma corrida no formulário de novo item da lista de desejos
+(`WishlistItemForm`): enviar o item antes de `/settings` carregar deixa o erro
+"Escolha a moeda do item." na tela e o diálogo continua aberto. É uma corrida
+conhecida, **ainda sem correção**; os testes foram deixados como estão, sem
+relaxar nenhuma asserção.
 
 ## Backend (`apps/api`)
 
@@ -672,10 +682,10 @@ Lacunas conhecidas desta tabela, registradas em vez de escondidas:
   `PurchaseAnalysisConvertedApiTest`; `BUY_INSTALLMENT` e `WAIT` com item em moeda
   estrangeira não têm caso próprio (a lógica de escolha é a de
   `PurchaseAnalysisEngineTest`, na moeda base).
-- **Conjunto desconhecido na exportação.** O design (5.4) lista
-  `EXPORT_DATASET_UNKNOWN` como 422; o código responde 404 com problema RFC 9457 e
-  não define esse código (`DataExportFormatTest.unknownDatasetIsAProblemDetailsNotFound`).
-  Vale o código.
+- **Conjunto desconhecido na exportação.** O design (5.4) e o código concordam: o
+  nome fora dos seis responde 404 com problema RFC 9457, como qualquer recurso
+  inexistente, e não há um código `EXPORT_DATASET_UNKNOWN`
+  (`DataExportFormatTest.unknownDatasetIsAProblemDetailsNotFound`).
 
 ### Jornada de fechamento do câmbio
 

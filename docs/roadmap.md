@@ -201,7 +201,9 @@ cartões, lista de desejos, previsão e isolamento), as suítes focadas
 `insights-multi-currency.spec.ts` (14 de 14) e
 `purchase-analysis-multi-currency.spec.ts` (11 de 11), e a suíte E2E completa
 (**148 aprovados, 20 pulados** — as suítes visuais, que exigem `VISUAL_QA=1` — e
-nenhuma falha).
+nenhuma falha). Esses números são os do fechamento daquela fase; as contagens
+atuais, inclusive as três falhas conhecidas do E2E, estão em
+[testing.md](testing.md).
 
 **Insights cientes de cobertura e remoção do contexto escalar — concluído.**
 Os insights eram o último consumidor do `FinancialContext` currency-blind, e

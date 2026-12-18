@@ -251,6 +251,29 @@ deixa em `ERROR` (`logging.level`), e o registro do handler é o que fica.
   volta a identificar o cliente.
 - O cadastro não tem limite de taxa.
 
+## Implantação exposta
+
+O padrão do repositório é de desenvolvimento local. Antes de expor o Finora a
+uma rede, confira:
+
+1. **Cookie e proxy.** Atrás de HTTPS, defina `FINORA_COOKIE_SECURE=true`
+   (`server.servlet.session.cookie.secure`; o padrão é `false`). Configure os
+   cabeçalhos encaminhados (`server.forward-headers-strategy`) **só** atrás de um
+   proxy confiável, que sobrescreva esses cabeçalhos: com a estratégia ligada e
+   sem proxy, o cliente escolhe o próprio endereço e o limite de tentativas de
+   acesso deixa de valer.
+2. **Banco.** Troque a URL e as credenciais padrão de desenvolvimento em toda
+   execução que não seja local: `FINORA_DB_URL` (padrão
+   `jdbc:postgresql://localhost:5433/finora`), `FINORA_DB_USER` (`finora`) e
+   `FINORA_DB_PASSWORD` (`finora_dev`).
+3. **Corpo em pedaços (chunked).** O limite de tamanho do lote de sincronização
+   offline lê o `Content-Length` declarado; um corpo enviado em pedaços não
+   declara tamanho e só é limitado depois de lido, na validação. Fora do upload
+   de extratos e cotações, que tem os limites multipart do `application.yml`, nenhum
+   endpoint tem limite de corpo antes da validação. As rotas de dados exigem
+   sessão e CSRF, mas o login e o cadastro são públicos e ficam na mesma situação;
+   limite o tamanho do corpo no proxy.
+
 ## Notificações
 
 Preferências, listagens, contagens, ações, sync e claims derivam o proprietário
