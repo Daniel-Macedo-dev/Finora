@@ -204,11 +204,12 @@ public class AnnualReportService {
                 convertedOf(months, ReportTotals::income));
         ConvertedTotal expense = ConvertedSums.sum(base,
                 convertedOf(months, ReportTotals::expense));
+        ConvertedTotal result = ConvertedSums.sum(base,
+                convertedOf(months, ReportTotals::monthResult));
         return new ReportTotals(
                 nativeYear(base, months, ReportTotals::income).withConverted(income),
                 nativeYear(base, months, ReportTotals::expense).withConverted(expense),
-                nativeYear(base, months, ReportTotals::monthResult)
-                        .withConverted(converter.difference(base, income, expense)));
+                nativeYear(base, months, ReportTotals::monthResult).withConverted(result));
     }
 
     private static List<ConvertedTotal> convertedOf(List<MonthReport> months,

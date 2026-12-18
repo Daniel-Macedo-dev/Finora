@@ -108,12 +108,13 @@ class AnnualReportApiTest extends AnnualReportSupport {
         assertThat(inEur.get("missing").get(0).get("to").asString()).isEqualTo("BRL");
         assertThat(inEur.get("missing").get(0).get("fromDate").asString())
                 .isEqualTo(on(3, 4).toString());
-        // The category never shows a partial multi-currency subtotal.
+        // The category carries the worst status of its cells (EUR is RATE_MISSING),
+        // never a partial multi-currency subtotal.
         JsonNode category = groceries.get("converted");
-        assertThat(category.get("status").asString()).isEqualTo("PARTIAL");
+        assertThat(category.get("status").asString()).isEqualTo("RATE_MISSING");
         assertThat(hasNoAmount(category)).isTrue();
         assertThat(category.get("missing")).hasSize(1);
-        assertThat(category.get("appliedRates")).hasSize(1);
+        assertThat(category.get("appliedRates")).isEmpty();
     }
 
     @Test
@@ -280,7 +281,7 @@ class AnnualReportApiTest extends AnnualReportSupport {
     }
 
     @Test
-    void theYearStatusIsPartialWhenOneMonthConvertedAndAnotherMissedItsRate() throws Exception {
+    void theYearCarriesTheWorstMonthStatusWhenOneMonthMissedItsRate() throws Exception {
         rate(alice, USD, BRL, on(3, 1), "5.00");
         // Gap in February (no quotation on or before day 10), covered in March.
         transaction(alice, "EXPENSE", "10.00", on(2, 10), food, "USD");
@@ -292,14 +293,61 @@ class AnnualReportApiTest extends AnnualReportSupport {
                 .get("status").asString()).isEqualTo("RATE_MISSING");
         assertThat(month(report, 3).get("totals").get("expense").get("converted")
                 .get("status").asString()).isEqualTo("COMPLETE");
-        // By the definition of the statuses: a foreign group converted and one did not.
+        // Design 5.5: the year has the worst status of its months, and no amount.
         JsonNode year = report.get("yearTotals").get("expense").get("converted");
+        assertThat(year.get("status").asString()).isEqualTo("RATE_MISSING");
+        assertThat(hasNoAmount(year)).isTrue();
+        assertThat(year.get("appliedRates")).isEmpty();
+        assertThat(year.get("missing")).hasSize(1);
+        assertThat(year.get("missing").get(0).get("fromDate").asString())
+                .isEqualTo(on(2, 10).toString());
+        // The result of the year is the sum of the monthly results: same status.
+        JsonNode result = report.get("yearTotals").get("monthResult").get("converted");
+        assertThat(result.get("status").asString()).isEqualTo("RATE_MISSING");
+        assertThat(hasNoAmount(result)).isTrue();
+        assertThat(result.get("missing")).hasSize(1);
+    }
+
+    @Test
+    void theYearIsPartialWhenAMonthIsPartialAndTheOthersConverted() throws Exception {
+        // The quotation is dated the 5th: March 3 has none, April 9 has it.
+        rate(alice, USD, BRL, on(3, 5), "5.00");
+        transaction(alice, "EXPENSE", "10.00", on(3, 3), food, "USD");
+        transaction(alice, "EXPENSE", "20.00", on(3, 9), food, "USD");
+        transaction(alice, "EXPENSE", "10.00", on(4, 9), food, "USD");
+
+        JsonNode year = report(alice).get("yearTotals").get("expense").get("converted");
+
         assertThat(year.get("status").asString()).isEqualTo("PARTIAL");
         assertThat(hasNoAmount(year)).isTrue();
         assertThat(year.get("appliedRates")).hasSize(1);
         assertThat(year.get("missing")).hasSize(1);
-        assertThat(year.get("missing").get(0).get("fromDate").asString())
-                .isEqualTo(on(2, 10).toString());
+    }
+
+    @Test
+    void aStaleQuotationStaysFlaggedWithItsOldestUseInTheMonthAndTheYear() throws Exception {
+        rate(alice, USD, BRL, on(1, 1), "5.00");
+        transaction(alice, "EXPENSE", "10.00", on(1, 3), food, "USD");
+        transaction(alice, "EXPENSE", "10.00", on(3, 10), food, "USD");
+
+        JsonNode report = report(alice);
+
+        JsonNode january = month(report, 1).get("totals").get("expense").get("converted")
+                .get("appliedRates").get(0);
+        JsonNode march = month(report, 3).get("totals").get("expense").get("converted")
+                .get("appliedRates").get(0);
+        JsonNode yearRate = report.get("yearTotals").get("expense").get("converted")
+                .get("appliedRates");
+        assertThat(march.get("stale").asBoolean()).isTrue();
+        assertThat(march.get("actionableBlocked").asBoolean()).isTrue();
+        assertThat(yearRate).hasSize(1);
+        assertThat(yearRate.get(0).get("stale").asBoolean()).isTrue();
+        assertThat(yearRate.get(0).get("actionableBlocked").asBoolean()).isTrue();
+        // The year keeps the oldest use (March, the greater age), not the fresh January one.
+        assertThat(january.get("stale").asBoolean()).isFalse();
+        assertThat(yearRate.get(0).get("ageDays").asInt())
+                .isEqualTo(march.get("ageDays").asInt())
+                .isGreaterThan(january.get("ageDays").asInt());
     }
 
     // ── agreement with the dashboard ────────────────────────────────────
