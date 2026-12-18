@@ -9,6 +9,9 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  usePlotArea,
+  useXAxisScale,
+  useYAxisScale,
 } from 'recharts'
 import Money from '../../components/Money'
 import { formatDate } from '../../lib/format'
@@ -16,10 +19,16 @@ import { formatMoney } from '../../lib/money'
 import {
   balanceAxisTicks,
   compactMoney,
+  crossingStepX,
   dateTickLabel,
+  endLabelAnchor,
   endLabelSide,
+  estimateLabelWidth,
+  lowestMergesWithEnd,
   toTime,
   zeroLabelPosition,
+  type EndLabelAnchor,
+  type StepEdge,
 } from './chartScale'
 import PointTooltip, { type ChartPoint } from './PointTooltip'
 import type { ForecastCurrencySummary, ForecastEvent } from './types'
@@ -58,19 +67,22 @@ interface MarkerProps {
   cy?: number
   label: string
   anchor: 'start' | 'middle' | 'end'
+  /** Horizontal shift of the label from the dot, in pixels. */
+  dx?: number
   /** Above or below the dot. */
   side: 'above' | 'below'
   tone: 'balance' | 'low'
 }
 
 /** A dot with its value written next to it: the chart names what matters. */
-function Marker({ cx = 0, cy = 0, label, anchor, side, tone }: MarkerProps) {
+function Marker({ cx = 0, cy = 0, label, anchor, dx = 0, side, tone }: MarkerProps) {
   return (
     <g>
       <circle cx={cx} cy={cy} r={5} className={`balance-dot balance-dot-${tone}`} />
       <text
         x={cx}
         y={cy}
+        dx={dx}
         dy={side === 'above' ? -14 : 24}
         textAnchor={anchor}
         className="balance-marker-label"
@@ -78,6 +90,61 @@ function Marker({ cx = 0, cy = 0, label, anchor, side, tone }: MarkerProps) {
         {label}
       </text>
     </g>
+  )
+}
+
+/** Room the chart leaves to the right of the plot (the AreaChart's right margin). */
+const CHART_MARGIN_RIGHT = 8
+
+interface EndMarkerProps {
+  cx?: number
+  cy?: number
+  label: string
+  side: 'above' | 'below'
+  /** The plotted points, in line order. */
+  points: ChartPoint[]
+}
+
+/**
+ * The end dot and its value. On a narrow plot the step before the end can fall
+ * inside the label's span; the label then moves clear of it. Pixel positions come
+ * from the chart's own scales, so this stays layout: no value is computed.
+ */
+function EndMarker({ cx = 0, cy = 0, label, side, points }: EndMarkerProps) {
+  const xScale = useXAxisScale()
+  const yScale = useYAxisScale()
+  const plot = usePlotArea()
+
+  let placement: EndLabelAnchor = { anchor: 'end', dx: 0 }
+  if (xScale && yScale && plot) {
+    const edges: StepEdge[] = []
+    for (let i = 1; i < points.length; i++) {
+      const x = xScale(points[i].t)
+      const yFrom = yScale(points[i - 1].balance)
+      const yTo = yScale(points[i].balance)
+      if (x !== undefined && yFrom !== undefined && yTo !== undefined) {
+        edges.push({ x, yFrom, yTo })
+      }
+    }
+    placement = endLabelAnchor({
+      endX: cx,
+      previousStepX: crossingStepX(edges, cx, cy, side),
+      plotWidth: plot.width,
+      labelWidth: estimateLabelWidth(label),
+      rightRoom: CHART_MARGIN_RIGHT,
+    })
+  }
+
+  return (
+    <Marker
+      cx={cx}
+      cy={cy}
+      label={label}
+      anchor={placement.anchor}
+      dx={placement.dx}
+      side={side}
+      tone="balance"
+    />
   )
 }
 
@@ -170,9 +237,13 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
   const crossesZero = domain[0] < 0 && domain[1] > 0
 
   const lowestT = toTime(summary.lowestBalanceDate)
-  const lowestIsEnd =
-    !Number.isFinite(lowestT) ||
-    (lowestT === t1 && summary.lowestBalance === summary.closingBalance)
+  const lowestIsEnd = lowestMergesWithEnd({
+    lowestT,
+    t0,
+    t1,
+    lowestBalance: summary.lowestBalance,
+    closingBalance: summary.closingBalance,
+  })
   const range = t1 - t0 || 1
 
   const endSide = endLabelSide(points.map((point) => point.balance))
@@ -186,13 +257,12 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
       r={5}
       ifOverflow="visible"
       shape={(props: { cx?: number; cy?: number }) => (
-        <Marker
+        <EndMarker
           cx={props.cx}
           cy={props.cy}
           label={formatMoney(summary.closingBalance, currency)}
-          anchor="end"
           side={endSide}
-          tone="balance"
+          points={points}
         />
       )}
     />,
