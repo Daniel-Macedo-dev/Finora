@@ -1,0 +1,13 @@
+# Desktop sidecar profile: the API as a local, single-user process on Windows.
+# Only what differs from application.yml lives here.
+server:
+  # Loopback only: the desktop shell is the sole client.
+  address: 127.0.0.1
+  # 0 = the OS picks a free port; the chosen one is announced in
+  # <data dir>/api.port and as "FINORA_API_PORT=<n>" on stdout.
+  port: ${FINORA_DESKTOP_PORT:0}
+
+finora:
+  cors:
+    # Placeholder: the origins the desktop shell's webview will use.
+    allowed-origins: ${FINORA_CORS_ALLOWED_ORIGINS:http://localhost:1420,http://tauri.localhost,https://tauri.localhost,app://finora}
