@@ -3,7 +3,7 @@ package com.finora.api.desktop;
 import com.finora.api.common.config.SecurityConfig;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -17,7 +17,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
  * need ({@code GET /api/auth/csrf}). The desktop beans are {@code @Profile}d,
  * so the same slice without the {@code desktop} profile is today's behaviour.
  */
-@Configuration
+@TestConfiguration
 @EnableWebMvc
 @Import({
     SecurityConfig.class,
