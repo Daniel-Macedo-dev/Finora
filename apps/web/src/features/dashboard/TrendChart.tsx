@@ -1,7 +1,8 @@
-import type { CSSProperties } from 'react'
+import { useState, type ReactNode } from 'react'
+import EndMarker from '../../components/EndMarker'
 import Money from '../../components/Money'
 import { formatMonth } from '../../lib/format'
-import { currencyLabel, formatMoney, type CurrencyCode } from '../../lib/money'
+import { currencyName, formatMoney, formatMoneyCompact, type CurrencyCode } from '../../lib/money'
 import type { MonthTrendPoint, MonthTrendSeries } from './types'
 
 const SHORT_MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
@@ -23,78 +24,142 @@ function fromFirstMonthWithData(points: MonthTrendPoint[]): MonthTrendPoint[] {
 }
 
 function describe(currency: CurrencyCode, points: MonthTrendPoint[]): string {
-  const incomes = points.map((point) => point.income)
   const expenses = points.map((point) => point.expense)
+  const incomes = points.map((point) => point.income)
   const range = (values: number[]) =>
     `de ${formatMoney(Math.min(...values), currency)} a ${formatMoney(Math.max(...values), currency)}`
   return (
-    `Receitas e despesas em ${currency}, de ${formatMonth(points[0].month)} a ` +
-    `${formatMonth(points[points.length - 1].month)}. ` +
-    `Receitas ${range(incomes)}; despesas ${range(expenses)}.`
+    `Despesas por mês em ${currency}, de ${formatMonth(points[0].month)} a ` +
+    `${formatMonth(points[points.length - 1].month)}: ${range(expenses)}. ` +
+    `A linha tracejada são as receitas: ${range(incomes)}.`
   )
 }
 
-interface BarProps {
-  kind: 'income' | 'expense'
-  value: number
-  currency: CurrencyCode
-  /** Where zero sits on the track, and how many percent one unit takes: display scaling only. */
-  low: number
-  span: number
+/** Where the highest value and zero sit, in percent of the plot height. */
+const PLOT_TOP = 12
+const PLOT_BOTTOM = 88
+
+/** Two labels closer than this (in percent of the plot height) would touch. */
+const MIN_LABEL_GAP = 14
+
+interface AxisLabel {
+  key: string
+  y: number
+  text: string
 }
 
 /**
- * One bar and its value, on a track shared by every bar of the chart. The bar
- * runs from the zero line to the value (leftward for a negative month), so
- * lengths stay comparable across months. The value is printed after the bar, in
- * the same row, with its currency: nothing has to be read off an axis.
+ * One series as a plotter line: the monthly expense as a thin solid line, the
+ * monthly income as a dashed reference, both straight from the API's points.
+ * Nothing is computed from money: the plot only scales the values to the box.
+ * The latest month carries the end marker (a ring and a thin drop line) and
+ * the two values are printed at the line ends; three y labels and three x
+ * labels are all the axes there are.
  */
-function Bar({ kind, value, currency, low, span }: BarProps) {
-  const left = ((Math.min(value, 0) - low) / span) * 100
-  const width = (Math.abs(value) / span) * 100
-  return (
-    <div className="dash-bars-line">
-      <span
-        className={`dash-bars-bar dash-bars-${kind}${value === 0 ? ' dash-bars-none' : ''}`}
-        style={{ marginLeft: `${left}%`, width: `${width}%` }}
-        aria-hidden="true"
-      />
-      <span className="dash-bars-value">
-        <Money value={value} currency={currency} />
-      </span>
-    </div>
-  )
-}
-
-function SeriesChart({ series }: { series: MonthTrendSeries }) {
+function SeriesChart({ series, kpis }: { series: MonthTrendSeries; kpis: ReactNode }) {
   const currency: CurrencyCode = series.currency
   const points = fromFirstMonthWithData(series.points)
+  const count = points.length
   const values = points.flatMap((point) => [point.income, point.expense])
-  // The scale always contains zero, so a bar never starts anywhere else.
+  // The scale always contains zero.
   const low = Math.min(0, ...values)
   const high = Math.max(0, ...values)
   const span = high - low || 1
-  const zero = (0 - low) / span
+  const yOf = (value: number) => PLOT_BOTTOM - ((value - low) / span) * (PLOT_BOTTOM - PLOT_TOP)
+  const xOf = (index: number) => (count > 1 ? (index / (count - 1)) * 100 : 50)
+
+  const expenseLine = points.map((point, index) => `${xOf(index)},${yOf(point.expense)}`).join(' ')
+  const incomeLine = points.map((point, index) => `${xOf(index)},${yOf(point.income)}`).join(' ')
+
+  const last = points[count - 1]
+  const lastX = xOf(count - 1)
+  const expenseY = yOf(last.expense)
+  const incomeY = yOf(last.income)
+  const zeroY = yOf(0)
+
+  // Y labels, all of them values the API sent: the highest plotted value, the
+  // lowest month of the solid line, and zero.
+  const lowestExpense = Math.min(...points.map((point) => point.expense))
+  const candidates: AxisLabel[] = [
+    { key: 'high', y: yOf(high), text: formatMoneyCompact(high, currency) },
+    { key: 'low', y: yOf(lowestExpense), text: formatMoneyCompact(lowestExpense, currency) },
+    { key: 'zero', y: zeroY, text: formatMoneyCompact(0, currency) },
+  ]
+  const axisLabels = candidates.filter(
+    (label, index) =>
+      candidates.findIndex((other) => Math.abs(other.y - label.y) < MIN_LABEL_GAP) === index,
+  )
+
+  // Which end label sits above its point: the line that is higher on the plot.
+  const expenseAbove = expenseY <= incomeY
+
+  const monthLabels = [
+    { index: 0, align: 'start' },
+    ...(count > 2 ? [{ index: Math.floor((count - 1) / 2), align: 'center' }] : []),
+    ...(count > 1 ? [{ index: count - 1, align: 'end' }] : []),
+  ]
 
   return (
-    <figure className="dash-chart">
-      <ol
-        className="dash-bars"
-        role="img"
-        aria-label={describe(currency, points)}
-        style={{ '--dash-zero': zero } as CSSProperties}
-      >
-        {points.map((point) => (
-          <li key={point.month} className="dash-bars-month-row">
-            <span className="dash-bars-month">{shortMonth(point.month)}</span>
-            <div className="dash-bars-tracks">
-              <Bar kind="income" value={point.income} currency={currency} low={low} span={span} />
-              <Bar kind="expense" value={point.expense} currency={currency} low={low} span={span} />
-            </div>
-          </li>
-        ))}
-      </ol>
-      {/* The same numbers as the bars, for anyone who cannot see them. */}
+    <figure className="trend">
+      {kpis}
+      <div className="trend-body">
+        <div className="trend-yaxis" aria-hidden="true">
+          {axisLabels.map((label) => (
+            <span
+              key={label.key}
+              className="trend-ylabel"
+              data-money-compact=""
+              style={{ top: `${label.y}%` }}
+            >
+              {label.text}
+            </span>
+          ))}
+        </div>
+        <div className="trend-plot" role="img" aria-label={describe(currency, points)}>
+          <svg className="trend-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            {axisLabels.map((label) => (
+              <line
+                key={label.key}
+                className="trend-grid"
+                x1="0"
+                x2="100"
+                y1={label.y}
+                y2={label.y}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            <polyline className="trend-line-income" points={incomeLine} fill="none" vectorEffect="non-scaling-stroke" />
+            <polyline className="trend-line" points={expenseLine} fill="none" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <EndMarker left={lastX} top={expenseY} dropTo={zeroY} />
+          <span
+            className={`trend-end trend-end-${expenseAbove ? 'above' : 'below'}`}
+            style={{ top: `${expenseY}%` }}
+          >
+            <span className="trend-end-name">Despesas</span>
+            <Money value={last.expense} currency={currency} />
+          </span>
+          <span
+            className={`trend-end trend-end-${expenseAbove ? 'below' : 'above'}`}
+            style={{ top: `${incomeY}%` }}
+          >
+            <span className="trend-end-name">Receitas</span>
+            <Money value={last.income} currency={currency} />
+          </span>
+        </div>
+        <div className="trend-xaxis" aria-hidden="true">
+          {monthLabels.map(({ index, align }) => (
+            <span
+              key={points[index].month}
+              className={`trend-xlabel trend-xlabel-${align}`}
+              style={{ left: `${xOf(index)}%` }}
+            >
+              {shortMonth(points[index].month)}
+            </span>
+          ))}
+        </div>
+      </div>
+      {/* The same numbers as the line, for anyone who cannot see them. */}
       <table className="visually-hidden">
         <caption>{`Receitas e despesas por mês em ${currency}`}</caption>
         <thead>
@@ -122,51 +187,64 @@ function SeriesChart({ series }: { series: MonthTrendSeries }) {
   )
 }
 
-/** Income is the solid bar and expense the hatched one, so the two never rest on colour alone. */
-function Legend() {
-  return (
-    <ul className="dash-legend" aria-label="Legenda do gráfico">
-      <li>
-        <span className="dash-legend-swatch dash-bars-income" aria-hidden="true" /> Receitas (barra cheia)
-      </li>
-      <li>
-        <span className="dash-legend-swatch dash-bars-expense" aria-hidden="true" /> Despesas (barra listrada)
-      </li>
-    </ul>
-  )
+interface TrendChartProps {
+  series: MonthTrendSeries[]
+  baseCurrency: CurrencyCode
+  /** The small figures that sit above the line (month result, savings rate). */
+  kpis: ReactNode
 }
 
 /**
- * One chart per currency.
+ * One chart at a time, in one currency.
  *
  * <p>A scale carries a single denomination. Putting reais and dollars on the
- * same one would make the longer bar look like the larger sum, so each currency
- * gets its own chart and, when there is more than one, its own heading. The
- * amounts printed on the bars carry their symbol, which says the currency once
- * per figure; the page does not repeat a note about it here.
+ * same one would make the higher line look like the larger sum, so the chart
+ * shows the base currency and, when the window holds more than one currency,
+ * a small switch picks the other. The amounts printed on the chart carry their
+ * symbol, which says the currency once per figure.
  */
-export default function TrendChart({ series }: { series: MonthTrendSeries[] }) {
+export default function TrendChart({ series, baseCurrency, kpis }: TrendChartProps) {
   const withData = series.filter((entry) => fromFirstMonthWithData(entry.points).length > 0)
+  const [chosen, setChosen] = useState<CurrencyCode | null>(null)
+
   if (withData.length === 0) {
-    return <p className="dash-empty">Ainda não há dados suficientes para o gráfico.</p>
-  }
-  if (withData.length === 1) {
     return (
       <>
-        <Legend />
-        <SeriesChart series={withData[0]} />
+        {kpis}
+        <div className="trend-empty">
+          <svg className="state-empty-line" viewBox="0 0 320 24" preserveAspectRatio="none" aria-hidden="true">
+            <line x1="0" y1="12" x2="320" y2="12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <p className="dash-empty">Ainda não há dados suficientes para o gráfico.</p>
+        </div>
       </>
     )
   }
+
+  const current =
+    withData.find((entry) => entry.currency === chosen) ??
+    withData.find((entry) => entry.currency === baseCurrency) ??
+    withData[0]
+
   return (
     <>
-      <Legend />
-      {withData.map((entry) => (
-        <section key={entry.currency} aria-label={`Evolução em ${entry.currency}`}>
-          <h3 className="dash-chart-currency">{currencyLabel(entry.currency)}</h3>
-          <SeriesChart series={entry} />
-        </section>
-      ))}
+      {withData.length > 1 && (
+        <div className="trend-currencies" role="group" aria-label="Moeda do gráfico">
+          {withData.map((entry) => (
+            <button
+              key={entry.currency}
+              type="button"
+              className="btn btn-secondary trend-currency"
+              aria-pressed={entry.currency === current.currency}
+              title={currencyName(entry.currency)}
+              onClick={() => setChosen(entry.currency)}
+            >
+              {entry.currency}
+            </button>
+          ))}
+        </div>
+      )}
+      <SeriesChart key={current.currency} series={current} kpis={kpis} />
     </>
   )
 }

@@ -20,6 +20,7 @@ export default function ProgressBar({ label, percent, tone = 'ok', valueText }: 
   return (
     <div
       className={`dash-bar dash-bar-${tone}`}
+      data-tone={tone === 'ok' ? undefined : tone}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}

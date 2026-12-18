@@ -9,7 +9,7 @@ import CurrencyStat, { ConvertedRateNote, MissingRateNotice } from '../../compon
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
-import { currencyLabel, type CurrencyCode, type CurrencyTotals } from '../../lib/money'
+import { currencyName, type CurrencyCode, type CurrencyTotals } from '../../lib/money'
 import { useDashboard, useInsights } from './api'
 import TrendChart from './TrendChart'
 import CategoryBars from './CategoryBars'
@@ -29,7 +29,7 @@ interface SectionProps {
   children: ReactNode
 }
 
-/** A hairline-ruled section: a serif title, an optional link, then the content. */
+/** A white panel on a hairline: a title, an optional link, then the content. */
 function Section({ title, label, link, children }: SectionProps) {
   const headingId = useId()
   return (
@@ -65,124 +65,113 @@ function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many
 }
 
+/** The month's own figures that sit above the line: result and savings rate first. */
+function Kpis({ data }: { data: DashboardData }) {
+  return (
+    <dl className="trend-kpis">
+      <div className="trend-kpi">
+        <dt>Resultado do mês</dt>
+        <dd>
+          <CurrencyStat totals={data.monthResult} signed compact />
+        </dd>
+      </div>
+      <div className="trend-kpi">
+        <dt>Taxa de poupança</dt>
+        <dd className="trend-kpi-rate">
+          {data.savingsRate !== null ? formatPercent(data.savingsRate) : 'Indisponível'}
+        </dd>
+      </div>
+      <div className="trend-kpi">
+        <dt>Receitas</dt>
+        <dd>
+          <CurrencyStat totals={data.income} compact />
+        </dd>
+      </div>
+      <div className="trend-kpi">
+        <dt>Despesas</dt>
+        <dd>
+          <CurrencyStat totals={data.expense} compact />
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+/**
+ * The top of the page: the line first. The month's result and savings rate are
+ * small figures on the panel; the chart is the API's own monthly series.
+ */
+function TrendPanel({ data }: { data: DashboardData }) {
+  const headingId = useId()
+  return (
+    <section className="dash-section dash-trend" data-moment="" aria-labelledby={headingId}>
+      <header className="dash-section-head">
+        <h2 id={headingId}>Despesas e receitas por mês</h2>
+        <Link className="dash-link" to="/forecast">
+          Ver previsão
+        </Link>
+      </header>
+      <TrendChart series={data.trend} baseCurrency={data.baseCurrency} kpis={<Kpis data={data} />} />
+    </section>
+  )
+}
+
 function baseCurrencyName(currency: CurrencyCode): string {
   return currency === 'BRL' ? 'reais' : currency
 }
 
 /**
- * The one display figure on the page: the balance in the base currency, with a
- * sentence that says what it is. Balances in other currencies sit beside it, one
- * value per currency, and are never added to it.
+ * Balances of the active accounts, one row per currency and never added to one
+ * another. When every quotation exists the API also states the converted total,
+ * and it is shown as its own row; otherwise a note says which one is missing.
  */
-function Hero({ data }: { data: DashboardData }) {
+function Balances({ data }: { data: DashboardData }) {
   const base = data.baseCurrency
-  const balances = data.accountBalances.byCurrency
-  const baseEntry = balances.find((entry) => entry.currency === base)
+  const balances = [...data.accountBalances.byCurrency].sort((a, b) =>
+    a.currency === base ? -1 : b.currency === base ? 1 : a.currency.localeCompare(b.currency),
+  )
   const others = balances.filter((entry) => entry.currency !== base)
-  const labelId = useId()
-
-  // With foreign balances, the headline is the converted total when every rate
-  // exists; otherwise it stays the base-currency balance alone, with a way to
-  // register the missing quotation.
   const converted = data.accountBalances.converted ?? null
   const convertedAmount =
     others.length > 0 && converted?.status === 'COMPLETE' ? converted.amount : null
 
-  let story: string
-  if (others.length === 0) {
-    story = `Soma das contas ativas em ${baseCurrencyName(base)}, hoje.`
-  } else if (convertedAmount !== null) {
-    story = `Soma das contas ativas convertida para ${baseCurrencyName(base)}, à cotação de hoje. Os saldos de cada moeda ficam separados, no valor original.`
-  } else if (!baseEntry) {
-    story = `Nenhuma conta ativa em ${baseCurrencyName(base)}. Os saldos em outras moedas ficam separados, cada um no seu valor.`
-  } else {
-    story = `Soma das contas ativas em ${baseCurrencyName(base)}. As outras moedas ficam separadas, cada uma no seu valor: os saldos não são somados entre moedas.`
-  }
-
   return (
-    <section className="dash-hero enter" aria-labelledby={labelId}>
-      <div className="dash-hero-main">
-        <p className="dash-hero-label" id={labelId}>
-          Saldo em {baseCurrencyName(base)}
-        </p>
-        <p className="dash-hero-value t-display">
-          <Money value={convertedAmount ?? baseEntry?.amount ?? 0} currency={base} />
-        </p>
-        <p className="dash-hero-story t-body-lg">{story}</p>
-        {convertedAmount !== null && converted && <ConvertedRateNote converted={converted} />}
-        {others.length > 0 && converted && converted.status !== 'COMPLETE' && (
-          <p className="dash-hero-story">
-            <MissingRateNotice converted={converted} />
-          </p>
+    <Section title="Saldo das contas" label="Saldo das contas">
+      <dl className="dash-kv">
+        {balances.length === 0 && (
+          <div>
+            <dt>{currencyName(base)}</dt>
+            <dd>
+              <Money value={0} currency={base} />
+            </dd>
+          </div>
         )}
-      </div>
-      {others.length > 0 && (
-        <div className="dash-hero-others">
-          <h2>Outras moedas</h2>
-          <dl className="dash-kv">
-            {others.map((entry) => (
-              <div key={entry.currency}>
-                <dt>{currencyLabel(entry.currency)}</dt>
-                <dd>
-                  <Money value={entry.amount} currency={entry.currency} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      )}
-    </section>
-  )
-}
-
-/** Receitas, despesas and result of the month: three figures between hairlines. */
-function MonthStats({ data }: { data: DashboardData }) {
-  // A total is whole when it is in the base currency already or was converted
-  // with every quotation in hand. Only then is "no ratio" about the data (no
-  // income, no earlier month) and not about a missing rate.
-  const whole = (totals: CurrencyTotals) =>
-    totals.baseComplete || totals.converted?.status === 'COMPLETE'
-  const savingsNote =
-    data.savingsRate !== null
-      ? `Taxa de poupança: ${formatPercent(data.savingsRate)}`
-      : !whole(data.income) || !whole(data.expense)
-        ? `Taxa de poupança indisponível: há valores fora de ${data.baseCurrency} neste mês.`
-        : 'Sem receitas neste mês'
-  const variationNote =
-    data.expenseVariationPercent !== null
-      ? `${data.expenseVariationPercent > 0 ? '+' : ''}${formatPercent(
-          data.expenseVariationPercent,
-        )} em relação ao mês anterior`
-      : !whole(data.expense) || !whole(data.previousMonthExpense)
-        ? `Comparação indisponível: há valores fora de ${data.baseCurrency} em um dos meses.`
-        : 'Sem base de comparação anterior'
-
-  return (
-    <section className="dash-stats" aria-label="Indicadores do mês">
-      <dl className="dash-stat-list">
-        <div className="dash-stat">
-          <dt>Receitas do mês</dt>
-          <dd className="dash-stat-value">
-            <CurrencyStat totals={data.income} />
-          </dd>
-          <dd className="dash-stat-note">{savingsNote}</dd>
-        </div>
-        <div className="dash-stat">
-          <dt>Despesas do mês</dt>
-          <dd className="dash-stat-value">
-            <CurrencyStat totals={data.expense} />
-          </dd>
-          <dd className="dash-stat-note">{variationNote}</dd>
-        </div>
-        <div className="dash-stat">
-          <dt>Resultado do mês</dt>
-          <dd className="dash-stat-value">
-            <CurrencyStat totals={data.monthResult} signed />
-          </dd>
-          <dd className="dash-stat-note">Receitas menos despesas</dd>
-        </div>
+        {balances.map((entry) => (
+          <div key={entry.currency}>
+            <dt>
+              {currencyName(entry.currency)}{' '}
+              <span className="currency-total-code">{entry.currency}</span>
+            </dt>
+            <dd>
+              <Money value={entry.amount} currency={entry.currency} />
+            </dd>
+          </div>
+        ))}
+        {convertedAmount !== null && (
+          <div>
+            <dt>Total convertido para {baseCurrencyName(base)}</dt>
+            <dd>
+              <Money value={convertedAmount} currency={base} />
+            </dd>
+          </div>
+        )}
       </dl>
-    </section>
+      {others.length > 0 && converted && converted.status !== 'COMPLETE' && (
+        <p className="dash-note">
+          <MissingRateNotice converted={converted} />
+        </p>
+      )}
+    </Section>
   )
 }
 
@@ -219,7 +208,7 @@ function BudgetsSection({ data }: { data: DashboardData }) {
     const text = `${budgets.exceededCount} ${plural(budgets.exceededCount, 'categoria estourada', 'categorias estouradas')}`
     flagText.push(text)
     flags.push(
-      <span key="exceeded" className="dash-status-over">
+      <span key="exceeded" className="dash-status-over" data-tone="negative">
         <AlertOctagon size={13} aria-hidden="true" />
         {text}
       </span>,
@@ -229,7 +218,7 @@ function BudgetsSection({ data }: { data: DashboardData }) {
     const text = `${budgets.warningCount} ${plural(budgets.warningCount, 'categoria perto do limite', 'categorias perto do limite')}`
     flagText.push(text)
     flags.push(
-      <span key="warning" className="dash-status-warn">
+      <span key="warning" className="dash-status-warn" data-tone="warning">
         <AlertTriangle size={13} aria-hidden="true" />
         {text}
       </span>,
@@ -361,7 +350,7 @@ function CardsSection({ cards }: { cards: NonNullable<DashboardData['cards']> })
             <InvoiceStatusBadge status={cards.nextDueInvoice.status} />
           </p>
           <p className="dash-next-meta">
-            Vence em {formatDate(cards.nextDueInvoice.dueDate)} ·{' '}
+            Vence em {formatDate(cards.nextDueInvoice.dueDate)}, com{' '}
             <Money
               value={cards.nextDueInvoice.outstandingAmount}
               currency={cards.nextDueInvoice.currency}
@@ -414,7 +403,8 @@ function FutureCashSection({ futureCash }: { futureCash: NonNullable<DashboardDa
       )}
       {futureCash.nextRecurringEvent && (
         <p className="dash-note">
-          Próximo recorrente: {futureCash.nextRecurringEvent.description} em{' '}
+          Próximo recorrente:{' '}
+          {futureCash.nextRecurringEvent.description.replace(/ · /g, ', ')} em{' '}
           {formatDate(futureCash.nextRecurringEvent.date)} (
           <Money
             value={Math.abs(futureCash.nextRecurringEvent.amount)}
@@ -425,7 +415,8 @@ function FutureCashSection({ futureCash }: { futureCash: NonNullable<DashboardDa
       )}
       {futureCash.nextInvoiceObligation && (
         <p className="dash-note">
-          Próxima fatura a pagar: {futureCash.nextInvoiceObligation.description} em{' '}
+          Próxima fatura a pagar:{' '}
+          {futureCash.nextInvoiceObligation.description.replace(/ · /g, ', ')} em{' '}
           {formatDate(futureCash.nextInvoiceObligation.date)} (
           <Money
             value={Math.abs(futureCash.nextInvoiceObligation.amount)}
@@ -509,13 +500,68 @@ function GoalsSection({ data }: { data: DashboardData }) {
               {goal.status === 'COMPLETED'
                 ? 'Meta concluída'
                 : goal.targetDate
-                  ? `${formatPercent(goal.percentAchieved)} alcançado · até ${formatDate(goal.targetDate)}`
+                  ? `${formatPercent(goal.percentAchieved)} alcançado, até ${formatDate(goal.targetDate)}`
                   : `${formatPercent(goal.percentAchieved)} alcançado`}
             </p>
           </li>
         ))}
       </ul>
     </Section>
+  )
+}
+
+/**
+ * What explains the figures above without competing with the line: the
+ * quotations a converted total used, and the two comparisons the API states.
+ * Collapsed, so the first screen stays the chart.
+ */
+function Notes({ data }: { data: DashboardData }) {
+  // A total is whole when it is in the base currency already or was converted
+  // with every quotation in hand. Only then is "no ratio" about the data (no
+  // income, no earlier month) and not about a missing rate.
+  const whole = (totals: CurrencyTotals) =>
+    totals.baseComplete || totals.converted?.status === 'COMPLETE'
+  const savingsNote =
+    data.savingsRate !== null
+      ? `Taxa de poupança: ${formatPercent(data.savingsRate)}`
+      : !whole(data.income) || !whole(data.expense)
+        ? `Taxa de poupança indisponível: há valores fora de ${data.baseCurrency} neste mês.`
+        : 'Sem receitas neste mês'
+  const variationNote =
+    data.expenseVariationPercent !== null
+      ? `${data.expenseVariationPercent > 0 ? '+' : ''}${formatPercent(
+          data.expenseVariationPercent,
+        )} nas despesas em relação ao mês anterior`
+      : !whole(data.expense) || !whole(data.previousMonthExpense)
+        ? `Comparação indisponível: há valores fora de ${data.baseCurrency} em um dos meses.`
+        : 'Sem base de comparação anterior'
+
+  const conversions: { label: string; totals: CurrencyTotals }[] = [
+    { label: 'Receitas do mês', totals: data.income },
+    { label: 'Despesas do mês', totals: data.expense },
+    { label: 'Resultado do mês', totals: data.monthResult },
+    { label: 'Saldo das contas', totals: data.accountBalances },
+  ].filter(
+    ({ totals }) =>
+      !totals.baseComplete &&
+      totals.converted?.status === 'COMPLETE' &&
+      totals.converted.appliedRates.length > 0,
+  )
+
+  return (
+    <details className="dash-notes">
+      <summary>Notas de conversão e comparação</summary>
+      <div className="dash-notes-body">
+        <p>{savingsNote}</p>
+        <p>{variationNote}</p>
+        {conversions.map(({ label, totals }) => (
+          <div key={label} className="dash-notes-item">
+            <p className="dash-notes-label">{label}</p>
+            {totals.converted && <ConvertedRateNote converted={totals.converted} />}
+          </div>
+        ))}
+      </div>
+    </details>
   )
 }
 
@@ -526,23 +572,10 @@ function DashboardLoading() {
         Carregando…
       </span>
       <div aria-hidden="true">
-        <div className="dash-hero dash-skel-hero">
-          <div className="dash-skel-stack">
-            <span className="skeleton dash-skel-line dash-skel-short" />
-            <span className="skeleton dash-skel-display" />
-            <span className="skeleton dash-skel-line" />
-          </div>
-          <div className="dash-skel-stack">
-            <span className="skeleton dash-skel-line dash-skel-short" />
-            <LoadingCards variant="rows" count={2} />
-          </div>
-        </div>
-        <div className="dash-stats">
-          <LoadingCards variant="stat" count={3} />
-        </div>
         <div className="dash-columns">
           <div className="dash-col">
             <div className="dash-section">
+              <span className="skeleton dash-skel-line dash-skel-short" />
               <span className="skeleton dash-skel-chart" />
             </div>
           </div>
@@ -551,9 +584,6 @@ function DashboardLoading() {
               <LoadingCards variant="rows" count={5} />
             </div>
           </div>
-        </div>
-        <div className="dash-section">
-          <LoadingCards variant="table" count={5} />
         </div>
       </div>
     </div>
@@ -568,11 +598,7 @@ export default function DashboardPage() {
   // The header, and with it the month picker, stays mounted through loading and
   // failure: someone stuck on a month that errors can move to another one.
   const header = (
-    <PageHeader
-      title="Visão geral"
-      description="Resumo do mês com base nas transações registradas."
-      actions={<MonthPicker month={month} onChange={setMonth} />}
-    />
+    <PageHeader title="Visão geral" actions={<MonthPicker month={month} onChange={setMonth} />} />
   )
 
   if (dashboard.isPending) {
@@ -613,8 +639,8 @@ export default function DashboardPage() {
 
       {!hasAnyData ? (
         <EmptyState
-          title="Sem dados por enquanto: registre sua primeira transação"
-          description="Com uma receita ou uma despesa registrada, o saldo, o resumo do mês e o gráfico de seis meses aparecem aqui."
+          title="Registre sua primeira transação para ver a linha do mês"
+          description="Com uma receita ou uma despesa registrada, o saldo, o resumo do mês e o gráfico aparecem aqui."
           action={
             <Link className="btn btn-primary" to="/transactions">
               Registrar primeira transação
@@ -623,21 +649,14 @@ export default function DashboardPage() {
         />
       ) : (
         <div className="dash">
-          <Hero data={data} />
-          <MonthStats data={data} />
-
           {/* Two independent stacks, not rows of a grid: a tall section in one column
-              never leaves a void under its neighbour in the other. On a narrow
-              screen they become one column, the plan stack first. */}
+              never leaves a void under its neighbour in the other. The wide column
+              leads with the line; the narrow one is lists. On a narrow screen they
+              become one column, the line first. */}
           <div className="dash-columns">
             <div className="dash-col">
-              <Section
-                title="Receitas e despesas por mês"
-                label="Evolução mensal"
-                link={{ to: '/forecast', text: 'Ver previsão' }}
-              >
-                <TrendChart series={data.trend} />
-              </Section>
+              <TrendPanel data={data} />
+              <Balances data={data} />
               <BudgetsSection data={data} />
               {data.cards && <CardsSection cards={data.cards} />}
               {data.futureCash && <FutureCashSection futureCash={data.futureCash} />}
@@ -653,7 +672,7 @@ export default function DashboardPage() {
                 {data.topCategories.length === 0 ? (
                   <p className="dash-empty">Nenhuma despesa registrada neste mês.</p>
                 ) : (
-                  <CategoryBars categories={data.topCategories} />
+                  <CategoryBars categories={data.topCategories} baseCurrency={data.baseCurrency} />
                 )}
               </Section>
               <CommitmentsSection data={data} />
@@ -727,7 +746,6 @@ export default function DashboardPage() {
                         )}
                         <td className="num" data-label="Valor">
                           <span className="dash-tx-amount">
-                            {transaction.type === 'INCOME' && <span>+</span>}
                             <Money
                               value={
                                 transaction.type === 'EXPENSE'
@@ -735,6 +753,8 @@ export default function DashboardPage() {
                                   : transaction.amount
                               }
                               currency={transaction.currency}
+                              signed={transaction.type === 'INCOME'}
+                              plus
                             />
                           </span>
                         </td>
@@ -745,6 +765,8 @@ export default function DashboardPage() {
               </div>
             )}
           </Section>
+
+          <Notes data={data} />
         </div>
       )}
     </>

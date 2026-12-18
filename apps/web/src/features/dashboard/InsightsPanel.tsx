@@ -2,7 +2,7 @@ import { AlertOctagon, AlertTriangle, CheckCircle2, Info } from 'lucide-react'
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
-import { currencyLabel } from '../../lib/money'
+import { currencyName } from '../../lib/money'
 import type { AggregateCoverage, Insight, InsightSeverity, InsightsData } from './types'
 
 const INSIGHT_ICONS: Record<InsightSeverity, typeof Info> = {
@@ -118,7 +118,7 @@ function CoverageNotice({ coverage }: { coverage: AggregateCoverage }) {
       )}
       {coverage.missingCurrencies.length > 0 && (
         <p className="insight-coverage-currencies">
-          Precisaria converter: {coverage.missingCurrencies.map(currencyLabel).join('; ')}
+          Precisaria converter: {coverage.missingCurrencies.map(currencyName).join(', ')}
         </p>
       )}
       {/* The way out is always offered with the notice: both a missing rate and
@@ -161,7 +161,7 @@ export default function InsightsPanel({ data }: { data: InsightsData }) {
     <>
       {ordered.length === 0 ? (
         <p className="dash-empty">
-          Nada digno de nota por enquanto — as observações aparecem conforme os dados evoluem.
+          Nada digno de nota por enquanto. As observações aparecem conforme os dados evoluem.
         </p>
       ) : (
         <ul className="insight-list">
