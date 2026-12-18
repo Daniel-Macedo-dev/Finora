@@ -127,6 +127,16 @@ export default function OfflineSyncPage() {
     )
   }
 
+  // The tone follows the status chips: conflicts and temporary failures are
+  // warnings, permanent failures are negative. A zero is always quiet.
+  const failures = vault.counts.permanent + vault.counts.retryable
+  const figures: Array<{ label: string; value: number; tone: 'neutral' | 'warning' | 'negative' }> = [
+    { label: 'Pendentes', value: vault.counts.pending, tone: 'neutral' },
+    { label: 'Aguardando outro item', value: vault.counts.blocked, tone: 'neutral' },
+    { label: 'Conflitos', value: vault.counts.conflicts, tone: 'warning' },
+    { label: 'Falhas', value: failures, tone: vault.counts.permanent > 0 ? 'negative' : 'warning' },
+  ]
+
   return (
     <>
       <PageHeader
@@ -148,54 +158,54 @@ export default function OfflineSyncPage() {
       <section className="sync-summary" aria-label="Resumo da sincronização">
         {/* The counts are the figures; connection, copy and last run are words. */}
         <dl className="sync-figures">
-          <div className="sync-figure">
-            <dt>Pendentes</dt>
-            <dd>{vault.counts.pending}</dd>
-          </div>
-          <div className="sync-figure">
-            <dt>Aguardando outro item</dt>
-            <dd>{vault.counts.blocked}</dd>
-          </div>
-          <div className="sync-figure">
-            <dt>Conflitos</dt>
-            <dd>{vault.counts.conflicts}</dd>
-          </div>
-          <div className="sync-figure">
-            <dt>Falhas</dt>
-            <dd>{vault.counts.permanent + vault.counts.retryable}</dd>
-          </div>
+          {figures.map((figure) => (
+            <div
+              key={figure.label}
+              className="sync-figure"
+              data-tone={figure.tone}
+              data-zero={figure.value === 0 ? 'true' : undefined}
+            >
+              <dt>{figure.label}</dt>
+              <dd>{figure.value}</dd>
+            </div>
+          ))}
         </dl>
-        <dl className="sync-states">
-          <div className="sync-state">
-            <dt>Conexão</dt>
-            <dd>{online ? 'Conectado' : 'Sem conexão'}</dd>
-          </div>
-          <div className="sync-state">
-            <dt>Cópia offline</dt>
-            <dd>{vault.state === 'UNLOCKED_ONLINE' ? 'Desbloqueada' : 'Desbloqueada (offline)'}</dd>
-          </div>
-          <div className="sync-state">
-            <dt>Última sincronização</dt>
-            <dd>{vault.lastSyncAt ? timestamp(vault.lastSyncAt) : 'Ainda não sincronizado'}</dd>
-          </div>
-        </dl>
-        {/* Restrained live region: one message per completed run, never a
-            countdown tick, so a screen reader is not interrupted repeatedly. */}
-        <p role="status" className="sync-feedback">
-          {vault.replaying ? 'Sincronizando alterações pendentes…' : feedback}
-        </p>
-        {actionError && (
-          <p role="alert" className="sync-error">
-            <CircleAlert className="sync-error-icon" size={16} aria-hidden="true" />
-            {actionError}
+        {/* One slim strip for everything that is a state or a message: the
+            connection, the offline copy, the last run, and what the last run
+            said. The tones come from the counts the vault reports. */}
+        <div className="sync-status">
+          <dl className="sync-states">
+            <div className="sync-state" data-online={online ? 'true' : 'false'}>
+              <dt>Conexão</dt>
+              <dd>{online ? 'Conectado' : 'Sem conexão'}</dd>
+            </div>
+            <div className="sync-state">
+              <dt>Cópia offline</dt>
+              <dd>{vault.state === 'UNLOCKED_ONLINE' ? 'Desbloqueada' : 'Desbloqueada (offline)'}</dd>
+            </div>
+            <div className="sync-state">
+              <dt>Última sincronização</dt>
+              <dd>{vault.lastSyncAt ? timestamp(vault.lastSyncAt) : 'Ainda não sincronizado'}</dd>
+            </div>
+          </dl>
+          {/* Restrained live region: one message per completed run, never a
+              countdown tick, so a screen reader is not interrupted repeatedly. */}
+          <p role="status" className="sync-feedback">
+            {vault.replaying ? 'Sincronizando alterações pendentes…' : feedback}
           </p>
-        )}
-        {!online && (
-          <p className="sync-note">
-            A sincronização acontece apenas com o aplicativo aberto, com conexão e com a cópia
-            offline desbloqueada. Não há sincronização em segundo plano.
-          </p>
-        )}
+          {actionError && (
+            <p role="alert" className="sync-error">
+              <CircleAlert className="sync-error-icon" size={16} aria-hidden="true" />
+              {actionError}
+            </p>
+          )}
+          {!online && (
+            <p className="sync-note">
+              A sincronização acontece apenas com o aplicativo aberto, com conexão e com a cópia
+              offline desbloqueada. Não há sincronização em segundo plano.
+            </p>
+          )}
+        </div>
       </section>
 
       {vault.entries.length === 0 ? (

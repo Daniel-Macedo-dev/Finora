@@ -21,22 +21,45 @@
 
 .sync-figures,
 .sync-states {
-  display: grid;
   margin: 0;
 }
 
-/* Four counts on one row. */
+/* Four counts on one row: the visual moment of the page. */
 .sync-figures {
+  display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-md) var(--space-lg);
 }
 
+/* --tone colours the number and --rule the line above it. The tones are the
+   status-chip tokens (warning for conflicts, negative for failures); a zero
+   falls back to the muted pair whatever its tone, so only what needs a
+   decision stands out. The label still names the count in words. */
 .sync-figure {
+  --tone: var(--ink-primary);
+  --rule: var(--control-border);
   min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: var(--space-xs);
+  padding-top: var(--space-sm);
+  border-top: 3px solid var(--rule);
+}
+
+.sync-figure[data-tone='warning'] {
+  --tone: var(--warning);
+  --rule: var(--warning);
+}
+
+.sync-figure[data-tone='negative'] {
+  --tone: var(--negative);
+  --rule: var(--negative);
+}
+
+.sync-figure[data-zero='true'] {
+  --tone: var(--ink-muted);
+  --rule: var(--border);
 }
 
 .sync-figure dt,
@@ -47,34 +70,68 @@
   color: var(--ink-secondary);
 }
 
-/* The number is the protagonist: the serif figure tier, lining and tabular. */
+/* The number is the protagonist: the serif figure tier scaled up, lining and
+   tabular. */
 .sync-figure dd {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: var(--fs-figure);
+  font-size: calc(var(--fs-figure) * 1.75);
   font-weight: var(--fw-serif);
   line-height: var(--lh-figure);
   font-variant-numeric: lining-nums tabular-nums;
-  color: var(--ink-primary);
+  color: var(--tone);
 }
 
-/* Connection, offline copy, last sync: words, so they stay in the sans. */
+/* One slim strip: connection, offline copy, last sync and the run message.
+   Words, so they stay in the sans. */
+.sync-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-lg);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+}
+
 .sync-states {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-md) var(--space-lg);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-lg);
+  min-width: 0;
 }
 
 .sync-state {
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
 .sync-state dd {
-  margin: var(--space-xs) 0 0;
+  margin: 0;
   font-weight: 600;
   font-variant-numeric: lining-nums tabular-nums;
   overflow-wrap: anywhere;
+}
+
+/* The connection dot echoes the word next to it, in the same tokens as the
+   status chips. */
+.sync-state[data-online] dd::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: var(--space-xs);
+  border-radius: var(--radius-full);
+  background: var(--positive);
+}
+
+.sync-state[data-online='false'] dd::before {
+  background: var(--warning);
 }
 
 .sync-feedback:empty {
@@ -82,11 +139,17 @@
 }
 
 .sync-feedback,
-.sync-note {
+.sync-note,
+.sync-status .sync-error {
+  flex: 1 1 100%;
   margin: 0;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
+}
+
+.sync-status .sync-error {
+  color: var(--negative);
 }
 
 /* ---------- the queue ---------- */
@@ -105,8 +168,8 @@
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-md);
-  padding-block: var(--space-lg);
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
   border-bottom: 1px solid var(--border);
 }
 
@@ -137,7 +200,7 @@
 }
 
 .sync-entry-meta {
-  margin: var(--space-xs) 0 0;
+  margin: 0;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
@@ -210,19 +273,20 @@
 .sync-entry-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm);
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
   min-width: 0;
 }
 
-/* Labels name the entry ("Descartar: <label>"), so they can be long. .btn is
-   nowrap with a fixed height for short labels; here it wraps and grows, and is
-   never narrower than a touch target. */
+/* The visible labels are short (the accessible names carry the item), so the
+   buttons are compact. .btn is nowrap with a fixed height; here it is never
+   shorter than a touch target. */
 .sync-entry-actions .btn {
   min-width: 0;
   max-width: 100%;
   min-height: var(--target-min);
   height: auto;
-  padding-block: var(--space-sm);
+  padding-block: var(--space-xs);
   white-space: normal;
   text-align: center;
   line-height: 1.3;
@@ -233,18 +297,17 @@
   flex: none;
 }
 
-/* Many red slabs on a calm page read as an alarm. Discarding stays clearly
-   destructive (red text, red edge, a confirmation behind it) without shouting;
-   the solid red button is kept for the confirmation dialog. */
-.sync-entry-actions .btn-danger {
-  background: transparent;
-  color: var(--negative);
-  border-color: var(--negative);
+/* Discarding is the quiet action of the row: ghost text pushed to the end.
+   Red appears only on hover and in the confirmation dialog, which keeps the
+   solid red button. */
+.sync-entry-actions .sync-discard {
+  margin-inline-start: auto;
+  color: var(--ink-secondary);
 }
 
-.sync-entry-actions .btn-danger:hover:not(:disabled) {
+.sync-entry-actions .sync-discard:hover:not(:disabled) {
   background: var(--negative-soft);
-  filter: none;
+  color: var(--negative);
 }
 
 /* ---------- conflict: the comparison sheet ---------- */
@@ -416,13 +479,15 @@ table.data.sync-comparison-table tbody tr.sync-row-changed th[scope='row'] {
 /* ---------- narrow: below 640 ---------- */
 
 @media (max-width: 639.98px) {
-  /* Two counts a row, then the state as label-left, value-right rows. */
+  /* Two counts a row, then the strip's states as label-left, value-right
+     lines. */
   .sync-figures {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .sync-states {
-    grid-template-columns: minmax(0, 1fr);
+    flex: 1 1 100%;
+    flex-direction: column;
     gap: 0;
   }
 
@@ -431,15 +496,10 @@ table.data.sync-comparison-table tbody tr.sync-row-changed th[scope='row'] {
     grid-template-columns: minmax(0, auto) minmax(0, 1fr);
     align-items: baseline;
     column-gap: var(--space-md);
-    padding-block: var(--space-sm);
-  }
-
-  .sync-state + .sync-state {
-    border-top: 1px solid var(--border);
+    padding-block: var(--space-xs);
   }
 
   .sync-state dd {
-    margin: 0;
     text-align: right;
   }
 
@@ -455,12 +515,6 @@ table.data.sync-comparison-table tbody tr.sync-row-changed th[scope='row'] {
 
   .sync-entry-head .badge {
     order: -1;
-  }
-
-  /* One action per line: each label is a full sentence and is easiest to hit
-     and to read at full width. */
-  .sync-entry-actions .btn {
-    flex: 1 1 100%;
   }
 
   .sync-conflict {
