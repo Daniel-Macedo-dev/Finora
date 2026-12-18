@@ -65,3 +65,57 @@ describe('textos do acesso offline em português', () => {
     expect(container.textContent).not.toContain('Service Worker')
   })
 })
+
+describe('layout do acesso offline', () => {
+  it('lista os fatos numa única lista de definição, cada rótulo com o seu valor', () => {
+    const { container } = renderSettings()
+
+    const lists = container.querySelectorAll('dl')
+    expect(lists).toHaveLength(1)
+    const [facts] = Array.from(lists)
+    const labels = Array.from(facts.querySelectorAll('dt')).map((term) => term.textContent)
+    expect(labels).toEqual([
+      'Instalação',
+      'Serviço offline',
+      'Cópia offline',
+      'Alterações offline pendentes',
+      'Última sincronização',
+    ])
+    expect(facts.querySelectorAll('dd')).toHaveLength(labels.length)
+    // Terms and values alternate directly: one grid, two columns.
+    for (const child of Array.from(facts.children)) {
+      expect(['DT', 'DD']).toContain(child.tagName)
+    }
+  })
+
+  it('põe os controles num bloco próprio, separado dos fatos, com o aviso da senha antes dos campos', () => {
+    const { container } = renderSettings()
+
+    const block = screen.getByRole('group', { name: 'Ativar acesso offline' })
+    const facts = container.querySelector('dl') as HTMLElement
+    expect(block).not.toContainElement(facts)
+    expect(block).toContainElement(screen.getByLabelText('Senha offline (mínimo de 12 caracteres)'))
+    expect(block).toContainElement(
+      screen.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' }),
+    )
+
+    const warning = block.querySelector('.settings-notice-warning') as HTMLElement
+    expect(warning).toHaveTextContent(
+      'A senha offline é separada da senha da conta e não pode ser recuperada pelo Finora. Se perdê-la, exclua e recrie a cópia local. Sair da conta também exclui a cópia.',
+    )
+    const field = screen.getByLabelText('Senha offline (mínimo de 12 caracteres)')
+    expect(warning.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('mantém o texto de como o acesso offline funciona, dobrado num disclosure', () => {
+    renderSettings()
+
+    const summary = screen.getByText('Como o acesso offline funciona')
+    const details = summary.closest('details') as HTMLElement
+    expect(details).not.toHaveAttribute('open')
+    expect(details).toHaveTextContent('O acesso offline é opcional.')
+    expect(details).toHaveTextContent(
+      'somente com o aplicativo aberto, com conexão e com a cópia offline desbloqueada',
+    )
+  })
+})
