@@ -612,6 +612,14 @@ class PurchaseAnalysisConvertedApiTest extends AbstractIntegrationTest {
         assertThat(decimal(body, "/assumptions/availableCash")).isEqualByComparingTo("1000.00");
         assertThat(body.at("/appliedRates/0/from").asText()).isEqualTo("USD");
 
+        // The converted base figures keep the BRL scale of two digits. The three
+        // fields of one option are contiguous in its JSON, which scopes the check
+        // to that option (the two options share some values, never all three).
+        assertThat(raw).contains("\"nominalCostBase\":2250.00,\"upfrontCostBase\":2250.00,"
+                + "\"cashAfterPurchase\":-1250.00,");
+        assertThat(raw).contains("\"nominalCostBase\":2250.00,\"upfrontCostBase\":0.00,"
+                + "\"cashAfterPurchase\":1000.00,");
+
         // The monthly burden and the card figures stay in the item's currency, at
         // two digits; only the installment option carries them.
         assertRawNumber(raw, "monthlyBurden", "150.00");
@@ -633,7 +641,8 @@ class PurchaseAnalysisConvertedApiTest extends AbstractIntegrationTest {
         // 3 × US$ 300 = R$ 1.500 a month, above the R$ 1.000 monthly surplus.
         installmentOption(alice, itemId, card(alice, CurrencyCode.USD), "900.00", "300.00");
 
-        JsonNode body = analysis(alice, itemId);
+        String raw = rawAnalysis(alice, itemId);
+        JsonNode body = objectMapper.readTree(raw);
 
         assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
         assertThat(body.at("/recommendation/type").asText()).isEqualTo("WAIT");
@@ -660,6 +669,15 @@ class PurchaseAnalysisConvertedApiTest extends AbstractIntegrationTest {
         assertThat(decimal(installment, "/cashAfterPurchase")).isEqualByComparingTo("1000.00");
         assertThat(installment.get("safe").asBoolean()).isFalse();
         assertThat(issueCodes(installment)).contains("INSTALLMENT_EXCEEDS_SURPLUS");
+
+        // The converted base figures keep the BRL scale of two digits. The three
+        // fields of one option are contiguous in its JSON, which scopes the check
+        // to that option (the two options share some values, never all three).
+        assertRawNumber(raw, "requiredAdditionalCash", "3500.00");
+        assertThat(raw).contains("\"nominalCostBase\":4500.00,\"upfrontCostBase\":4500.00,"
+                + "\"cashAfterPurchase\":-3500.00,");
+        assertThat(raw).contains("\"nominalCostBase\":4500.00,\"upfrontCostBase\":0.00,"
+                + "\"cashAfterPurchase\":1000.00,");
     }
 
     @Test
