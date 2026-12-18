@@ -274,6 +274,33 @@ uma rede, confira:
    sessão e CSRF, mas o login e o cadastro são públicos e ficam na mesma situação;
    limite o tamanho do corpo no proxy.
 
+## Aplicativo para Windows
+
+O perfil `desktop` da API, usado só pelo aplicativo para Windows
+([desktop.md](desktop.md)), tem regras próprias:
+
+- **Só loopback.** A API escuta em `127.0.0.1` e o PostgreSQL embutido também
+  (`listen_addresses`); nada fica exposto à rede.
+- **Verificação de `Host`.** Só `127.0.0.1:<porta>` e `localhost:<porta>`, com a porta
+  realmente aberta, são aceitos; qualquer outro `Host` recebe `421`. Isso fecha o
+  caminho do DNS rebinding.
+- **Parada com token.** `POST /desktop/shutdown` só existe quando a variável
+  `FINORA_DESKTOP_SHUTDOWN_TOKEN` está definida (senão responde 404). O shell gera um
+  token aleatório a cada execução e o envia no cabeçalho `X-Finora-Shell-Token`; a
+  comparação é em tempo constante e o valor nunca vai a resposta ou registro.
+- **Atualização com assinatura própria.** Sem certificado de código, o
+  `electron-updater` só confere o sha512 do `latest.yml`, que viaja pelo mesmo canal do
+  instalador: serve contra corrupção, não contra adulteração. Por isso cada versão
+  publica um `.sig` Ed25519 sobre a versão e o sha512 do instalador; a chave pública de
+  produção vai embutida no aplicativo e a privada fica com o mantenedor, fora do
+  repositório. O aplicativo confere antes de baixar, no arquivo baixado e antes de
+  `quitAndInstall()`. Qualquer falha **fecha**: nada é instalado, o arquivo baixado é
+  apagado e o motivo vai para o registro. Chaves de teste só valem com o feed de teste em
+  loopback. Limites: não protege contra quem já controla o computador (um atacante local
+  que troque o arquivo entre a verificação e o instalador), e a assinatura não tira o
+  aviso do SmartScreen. Detalhes e fluxo em
+  [`apps/desktop/README.md`](../apps/desktop/README.md).
+
 ## Notificações
 
 Preferências, listagens, contagens, ações, sync e claims derivam o proprietário
