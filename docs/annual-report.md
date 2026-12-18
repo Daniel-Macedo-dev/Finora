@@ -114,11 +114,12 @@ a API devolveu.
 - Vitest de `features/reports` (`reports.test.tsx`): dados, cotação ausente e
   parcial, `converted` ausente, estados (carregando, vazio, erro), ano e download
   do CSV. E o E2E `apps/web/e2e/annual-report.spec.ts`.
-- **Pendente (API):** `AnnualReportApiTest` (forma, 12 meses, somas nativas
-  exatas com 1 ajuste de cartão sem categoria, o caso numérico da deriva acima,
-  cotação ausente e parcial, isolamento entre usuários, ano inválido) e
-  `AnnualReportCsvTest` (o CSV contra o JSON linha a linha, as colunas e o
-  `converted_amount` vazio quando o status não é `COMPLETE`) ainda não existem:
-  o diretório `apps/api/src/test/java/com/finora/api/report/` não estava liberado
-  para escrita neste cartão. Até existirem, a regra de deriva e a igualdade
-  CSV/JSON acima estão implementadas, mas **sem teste automatizado**.
+- `AnnualReportApiTest`: forma, 12 meses, somas nativas exatas com 1 ajuste de
+  cartão sem categoria no balde "Sem categoria", o caso numérico da deriva acima
+  (2,51 + 2,51 nas células contra 5,01 no total), o ano como soma dos meses
+  arredondados, cotação ausente e parcial, concordância com o painel, isolamento
+  entre usuários e ano inválido (RFC 9457).
+- `AnnualReportCsvTest`: cabeçalhos e colunas fixas, o CSV contra o JSON linha a
+  linha, `converted_amount` vazio quando o status não é `COMPLETE`, o iene sem
+  casas decimais, texto à prova de fórmula e isolamento entre usuários.
+  Ambos usam `AnnualReportSupport` e datas relativas ao `Clock`, no ano anterior.
