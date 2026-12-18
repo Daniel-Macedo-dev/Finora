@@ -6,6 +6,8 @@ import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, errorMessage } from '../../components/states'
+import { MiniCard } from '../../components/signature'
+import { dotColorForName } from '../transactions/categoryDot'
 import { formatDate, formatMonth } from '../../lib/format'
 import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
@@ -90,6 +92,15 @@ export default function InvoiceDetailPage() {
       <InvoiceBreadcrumb cardId={cardId} cardName={cardName} />
       <PageHeader
         title={`Fatura de ${formatMonth(invoice.referenceMonth)}`}
+        description={
+          <span className="cc-identity">
+            <MiniCard />
+            <span className="cc-identity-name">{cardName}</span>
+            {card.data?.lastFourDigits && (
+              <span className="cc-identity-last">final {card.data.lastFourDigits}</span>
+            )}
+          </span>
+        }
         actions={
           <div className="cc-detail-actions">
             <button
@@ -130,7 +141,7 @@ export default function InvoiceDetailPage() {
           <EmptyState title="Fatura sem lançamentos" />
         ) : (
           <div className="table-wrap" role="region" tabIndex={0} aria-label={linesLabel}>
-            <table className="data cc-table">
+            <table className="data cc-table cc-lines">
               <caption className="visually-hidden">{linesLabel}</caption>
               <thead>
                 <tr>
@@ -172,14 +183,17 @@ export default function InvoiceDetailPage() {
                         {formatDate(line.purchaseDate)}
                       </td>
                       <td data-secondary data-label="Categoria">
-                        <span
-                          className="badge badge-neutral cc-badge-fit"
-                          title={line.categoryName}
-                        >
-                          {line.categoryName}
+                        <span className="cc-cat" title={line.categoryName}>
+                          <span
+                            className="cc-dot"
+                            data-category-mark=""
+                            style={{ backgroundColor: dotColorForName(line.categoryName) }}
+                            aria-hidden="true"
+                          />
+                          <span className="cc-cat-name">{line.categoryName}</span>
                         </span>
                       </td>
-                      <td data-secondary data-label="Parcela" data-show-label>
+                      <td data-secondary data-label="Parcela" className="cc-installment">
                         {line.sequenceNumber}/{line.totalInstallments}
                       </td>
                       <td className="num" data-label="Valor">
@@ -192,7 +206,11 @@ export default function InvoiceDetailPage() {
                 {data.adjustments.map((line) => (
                   <tr
                     key={`a-${line.id}`}
-                    className={line.status === 'REVERSED' ? 'cc-row-cancelled' : ''}
+                    className={
+                      line.status === 'REVERSED'
+                        ? 'cc-row-adjustment cc-row-cancelled'
+                        : 'cc-row-adjustment'
+                    }
                   >
                     <td data-label="Compra">
                       <div className="cc-desc cc-desc-with-action">
@@ -213,7 +231,7 @@ export default function InvoiceDetailPage() {
                         {line.status === 'ACTIVE' && (
                           <button
                             type="button"
-                            className="btn btn-ghost btn-icon cc-undo"
+                            className="btn btn-ghost btn-icon cc-undo cc-undo-quiet"
                             onClick={() => {
                               reverseAdjustment.reset()
                               setReversingAdjustment(line)
@@ -225,28 +243,21 @@ export default function InvoiceDetailPage() {
                         )}
                       </div>
                     </td>
-                    <td data-secondary data-empty data-label="Data da compra">
-                      —
-                    </td>
-                    <td
-                      data-secondary
-                      data-label="Categoria"
-                      data-empty={line.categoryName ? undefined : ''}
-                    >
-                      {line.categoryName ? (
+                    <td data-secondary data-empty data-label="Data da compra" />
+                    <td data-secondary data-label="Categoria">
+                      <span className="cc-cat" title={line.categoryName ?? 'Ajuste'}>
                         <span
-                          className="badge badge-neutral cc-badge-fit"
-                          title={line.categoryName}
-                        >
-                          {line.categoryName}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
+                          className="cc-dot"
+                          data-category-mark=""
+                          style={{
+                            backgroundColor: dotColorForName(line.categoryName ?? 'Ajuste'),
+                          }}
+                          aria-hidden="true"
+                        />
+                        <span className="cc-cat-name">{line.categoryName ?? 'Ajuste'}</span>
+                      </span>
                     </td>
-                    <td data-secondary data-empty data-label="Parcela">
-                      —
-                    </td>
+                    <td data-secondary data-empty data-label="Parcela" />
                     <td className="num" data-label="Valor">
                       {/* The tone follows the kind the API returns: a credit or a
                           store refund is green, every charge stays neutral. */}
@@ -278,7 +289,7 @@ export default function InvoiceDetailPage() {
         </h2>
         {data.payments.length === 0 ? (
           <EmptyState
-            title="Nenhum pagamento registrado"
+            title="Nenhum pagamento registrado nesta fatura ainda."
             description="O pagamento reduz o saldo da conta escolhida, mas não cria uma nova despesa."
           />
         ) : (
@@ -322,7 +333,7 @@ export default function InvoiceDetailPage() {
                       {payment.status === 'COMPLETED' && (
                         <button
                           type="button"
-                          className="btn btn-ghost btn-icon"
+                          className="btn btn-ghost btn-icon cc-undo-quiet"
                           onClick={() => {
                             reverseMutation.reset()
                             setReversing(payment)

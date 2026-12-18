@@ -1,5 +1,6 @@
 import EndMarker from '../../components/EndMarker'
 import Money from '../../components/Money'
+import { ArcoFechado } from '../../components/signature'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
@@ -43,12 +44,15 @@ function Timeline({ closingDate, dueDate, today }: TimelineProps) {
   const nowX = Math.min(Math.max(((now - closing) / span) * 100, 0), 100)
   const overdue = now > due
   const todayText = `Hoje ${shortDate(today)}`
+  // The verbs follow the calendar: a date that has passed is said in the past.
+  const closingVerb = now > closing ? 'Fechou' : 'Fecha'
+  const dueVerb = overdue ? 'Venceu' : 'Vence'
 
   return (
     <div
       className="eq-timeline"
       role="img"
-      aria-label={`Fecha em ${formatDate(closingDate)}, vence em ${formatDate(dueDate)}, hoje é ${formatDate(today)}`}
+      aria-label={`${closingVerb} em ${formatDate(closingDate)}, ${dueVerb.toLowerCase()} em ${formatDate(dueDate)}, hoje é ${formatDate(today)}`}
     >
       <div className="eq-labels eq-labels-top" aria-hidden="true">
         <span className={`eq-tl eq-tl-${alignOf(nowX)}`} style={{ left: `${nowX}%` }}>
@@ -57,17 +61,23 @@ function Timeline({ closingDate, dueDate, today }: TimelineProps) {
       </div>
       <div className="eq-track" aria-hidden="true">
         <span className="eq-line" style={{ left: 0, width: `${dueX}%` }} />
-        {overdue && <span className="eq-line eq-line-dashed" style={{ left: `${dueX}%`, right: 0 }} />}
+        {overdue && (
+          <span
+            className="eq-line eq-line-dashed"
+            data-tone="negative"
+            style={{ left: `${dueX}%`, right: 0 }}
+          />
+        )}
         <span className="eq-tick" style={{ left: '0%' }} />
         <span className="eq-tick" style={{ left: `${dueX}%` }} />
-        <EndMarker left={nowX} top={50} dropTo={100} />
+        <EndMarker left={nowX} top={50} dropTo={100} delay="320ms" stem="dashed" />
       </div>
       <div className="eq-labels eq-labels-bottom" aria-hidden="true">
         <span className="eq-tl eq-tl-start" style={{ left: '0%' }}>
-          Fecha {shortDate(closingDate)}
+          {closingVerb} {shortDate(closingDate)}
         </span>
         <span className={`eq-tl eq-tl-${alignOf(dueX)}`} style={{ left: `${dueX}%` }}>
-          Vence {shortDate(dueDate)}
+          {dueVerb} {shortDate(dueDate)}
         </span>
       </div>
     </div>
@@ -91,29 +101,45 @@ export default function InvoiceEquation({ invoice }: { invoice: InvoiceSummary }
     { key: 'outstanding', label: 'Em aberto', value: invoice.outstandingAmount, op: '=', spoken: 'igual a' },
   ] as const
 
+  // Whether anything is still owed is the API's own figure, only compared with zero.
+  const owing = invoice.outstandingAmount > 0
+
   return (
     <section className="eq" aria-labelledby="eq-heading">
       <h2 id="eq-heading" className="visually-hidden">
         Resumo da fatura
       </h2>
       <ul className="eq-terms">
-        {terms.map((term) => (
-          <li
-            key={term.key}
-            className="eq-item"
-            data-key={term.key}
-            data-emphasis={term.key === 'total' || term.key === 'outstanding' ? '' : undefined}
-          >
-            {term.op && (
-              <span className="eq-op" aria-hidden="true">
-                {term.op}
+        {terms.map((term) => {
+          const climax = term.key === 'outstanding'
+          return (
+            <li
+              key={term.key}
+              className="eq-item"
+              data-key={term.key}
+              data-emphasis={term.key === 'total' || climax ? '' : undefined}
+              data-owing={climax ? (owing ? 'true' : 'false') : undefined}
+            >
+              {climax && <span className="eq-crest" aria-hidden="true" />}
+              {term.op && (
+                <span className="eq-op" aria-hidden="true">
+                  {term.op}
+                </span>
+              )}
+              {term.spoken && <span className="visually-hidden">{term.spoken}</span>}
+              <span className="eq-label">
+                {term.label}
+                {climax && !owing && <ArcoFechado size={20} />}
               </span>
-            )}
-            {term.spoken && <span className="visually-hidden">{term.spoken}</span>}
-            <span className="eq-label">{term.label}</span>
-            <Money className="eq-value" value={term.value} currency={currency} />
-          </li>
-        ))}
+              <Money
+                className="eq-value"
+                variant={climax ? 'hero' : 'list'}
+                value={term.value}
+                currency={currency}
+              />
+            </li>
+          )
+        })}
       </ul>
       <div className="eq-foot">
         <p className="eq-due">
