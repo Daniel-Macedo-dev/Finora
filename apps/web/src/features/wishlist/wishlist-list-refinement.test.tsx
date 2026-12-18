@@ -54,6 +54,9 @@ const FONE = summary({
   status: 'READY_TO_BUY',
   priority: 'LOW',
   bestNominalCost: 450,
+  // The API only sets targetReached when there is an observation to compare.
+  latestObservedPrice: 460,
+  latestObservedOn: '2026-03-20',
   targetPrice: 480,
   targetReached: true,
 })
@@ -94,26 +97,107 @@ afterEach(() => {
 })
 
 describe('wishlist list — one current price per row', () => {
-  it('shows the best option once and the target beside it, without the repeated figures', async () => {
+  it('shows the last observed price once and the target beside it, without the repeated figures', async () => {
     renderList([NOTEBOOK])
     const view = await row('Notebook')
-    expect(view.getAllByText('R$ 4.800,00')).toHaveLength(1)
-    expect(view.getByText('Melhor opção atual')).toBeInTheDocument()
+    expect(view.getAllByText('R$ 4.900,00')).toHaveLength(1)
+    expect(view.getByText('Observado em 14/03/2026')).toBeInTheDocument()
     expect(view.getByText('Preço alvo')).toBeInTheDocument()
     expect(view.getByText('R$ 4.500,00')).toBeInTheDocument()
-    expect(view.queryByText('R$ 4.900,00')).not.toBeInTheDocument()
+    expect(view.queryByText('R$ 4.800,00')).not.toBeInTheDocument()
     expect(view.queryByText('R$ 4.700,00')).not.toBeInTheDocument()
+    expect(view.queryByText('Melhor opção atual')).not.toBeInTheDocument()
     expect(view.queryByText(/Último preço observado/)).not.toBeInTheDocument()
     expect(view.queryByText(/Menor preço registrado/)).not.toBeInTheDocument()
   })
 
-  it('falls back to the last observed price, and says so, when there is no best option', async () => {
-    renderList([summary({ ...NOTEBOOK, bestNominalCost: null })])
-    const view = await row('Notebook')
-    expect(view.getAllByText('R$ 4.900,00')).toHaveLength(1)
-    expect(view.getByText(/Observado em/)).toBeInTheDocument()
+  it('leads with the observed price, not the cheaper best option, beside "Alvo não atingido"', async () => {
+    // The flag is computed on the observed price: 1150 > 900. Showing 800 beside it
+    // would read as a target met that the flag says is not.
+    renderList([
+      summary({
+        name: 'Monitor',
+        bestNominalCost: 800,
+        latestObservedPrice: 1150,
+        latestObservedOn: '2026-04-02',
+        priceObservationCount: 2,
+        targetPrice: 900,
+        targetReached: false,
+      }),
+    ])
+    const view = await row('Monitor')
+    expect(view.getByText('R$ 1.150,00')).toBeInTheDocument()
+    expect(view.getByText('Observado em 02/04/2026')).toBeInTheDocument()
+    expect(view.getByText('Alvo não atingido')).toBeInTheDocument()
+    expect(view.queryByText('R$ 800,00')).not.toBeInTheDocument()
     expect(view.queryByText('Melhor opção atual')).not.toBeInTheDocument()
-    expect(view.queryByText('R$ 4.700,00')).not.toBeInTheDocument()
+  })
+
+  it('leads with the observed price beside "Alvo atingido" when it is at or under the target', async () => {
+    renderList([
+      summary({
+        name: 'Teclado',
+        bestNominalCost: 1200,
+        latestObservedPrice: 850,
+        latestObservedOn: '2026-04-02',
+        priceObservationCount: 1,
+        targetPrice: 900,
+        targetReached: true,
+      }),
+    ])
+    const view = await row('Teclado')
+    expect(view.getByText('R$ 850,00')).toBeInTheDocument()
+    expect(view.getByText('Alvo atingido')).toBeInTheDocument()
+    expect(view.queryByText('R$ 1.200,00')).not.toBeInTheDocument()
+    expect(view.queryByText('Melhor opção atual')).not.toBeInTheDocument()
+  })
+
+  it('without an observation, shows the best option and no target state at all', async () => {
+    renderList([
+      summary({
+        name: 'Mouse',
+        bestNominalCost: 800,
+        latestObservedPrice: null,
+        latestObservedOn: null,
+        targetPrice: 900,
+        targetReached: null,
+      }),
+    ])
+    const view = await row('Mouse')
+    expect(view.getByText('Melhor opção atual')).toBeInTheDocument()
+    expect(view.getAllByText('R$ 800,00')).toHaveLength(1)
+    expect(view.getByText('R$ 900,00')).toBeInTheDocument()
+    expect(view.queryByText(/Alvo atingido/)).not.toBeInTheDocument()
+    expect(view.queryByText(/Alvo não atingido/)).not.toBeInTheDocument()
+    expect(view.queryByText(/Observado em/)).not.toBeInTheDocument()
+  })
+
+  it('never pairs a best option with a target flag, even if the payload carries one', async () => {
+    // Not a shape the API produces; the row must not trust the flag without the
+    // observation it was computed on.
+    renderList([
+      summary({ name: 'Cabo', bestNominalCost: 800, targetPrice: 900, targetReached: false }),
+    ])
+    const view = await row('Cabo')
+    expect(view.getByText('Melhor opção atual')).toBeInTheDocument()
+    expect(view.queryByText(/Alvo (não )?atingido/)).not.toBeInTheDocument()
+  })
+
+  it('says it is an observed price without a date when the date is missing', async () => {
+    renderList([summary({ name: 'Sem data', latestObservedPrice: 700, latestObservedOn: null })])
+    const view = await row('Sem data')
+    expect(view.getByText('Preço observado')).toBeInTheDocument()
+    expect(view.getByText('R$ 700,00')).toBeInTheDocument()
+  })
+
+  it('falls back to the best option, and says so, when there is no observation', async () => {
+    renderList([
+      summary({ ...NOTEBOOK, latestObservedPrice: null, latestObservedOn: null, targetReached: null }),
+    ])
+    const view = await row('Notebook')
+    expect(view.getAllByText('R$ 4.800,00')).toHaveLength(1)
+    expect(view.getByText('Melhor opção atual')).toBeInTheDocument()
+    expect(view.queryByText(/Observado em/)).not.toBeInTheDocument()
   })
 
   it('says what is missing when there is neither a best option nor an observation', async () => {

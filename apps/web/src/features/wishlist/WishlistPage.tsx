@@ -50,21 +50,27 @@ function plural(count: number, one: string, many: string): string {
 
 /**
  * The one price a row leads with, by a fixed rule over fields the list already
- * has: the best purchase option's nominal cost; when there is no option yet, the
- * last observed price. The label says which one it is, so the two never pass for
- * each other. Nothing is computed here.
+ * has: the last observed price; when nothing was observed yet, the best purchase
+ * option's nominal cost. The label says which one it is, so the two never pass
+ * for each other. `observed` tells the row whether the API's `targetReached`
+ * flag may sit beside the figure: the API computes that flag from the last
+ * observed price, so it describes the observed figure and nothing else. Nothing
+ * is computed here.
  */
-function currentPrice(item: WishlistItemSummary): { label: string; value: number } | null {
-  if (item.bestNominalCost !== null) {
-    return { label: 'Melhor opção atual', value: item.bestNominalCost }
-  }
+function currentPrice(
+  item: WishlistItemSummary,
+): { label: string; value: number; observed: boolean } | null {
   if (item.latestObservedPrice !== null) {
     return {
       label: item.latestObservedOn
         ? `Observado em ${formatDate(item.latestObservedOn)}`
         : 'Preço observado',
       value: item.latestObservedPrice,
+      observed: true,
     }
+  }
+  if (item.bestNominalCost !== null) {
+    return { label: 'Melhor opção atual', value: item.bestNominalCost, observed: false }
   }
   return null
 }
@@ -110,6 +116,12 @@ export default function WishlistPage() {
           notes: payload.notes ?? base.notes,
           referencePrice: payload.referencePrice ?? base.referencePrice,
           targetPrice: payload.targetPrice ?? base.targetPrice,
+          // The flag was computed by the server on the old target; once a queued
+          // edit moves the target it no longer describes the one on screen.
+          targetReached:
+            payload.targetPrice != null && payload.targetPrice !== base.targetPrice
+              ? null
+              : base.targetReached,
           priority: payload.priority ?? base.priority,
           desiredDate: payload.desiredDate ?? base.desiredDate,
           status: payload.status ?? base.status,
@@ -315,13 +327,13 @@ export default function WishlistPage() {
                           ) : (
                             <span className="wishlist-none">Sem alvo</span>
                           )}
-                          {item.targetReached === true && (
+                          {current?.observed && item.targetReached === true && (
                             <span className="wishlist-reached">
                               <CheckCircle2 size={14} aria-hidden="true" />
                               Alvo atingido
                             </span>
                           )}
-                          {item.targetReached === false && (
+                          {current?.observed && item.targetReached === false && (
                             <span className="wishlist-not-reached">Alvo não atingido</span>
                           )}
                         </dd>

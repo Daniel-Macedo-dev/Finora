@@ -291,18 +291,18 @@ async function captureList(page: Page, seeded: Seeded, theme: Theme) {
     await expect(usd, where).toBeVisible()
     await expect(jpy, where).toBeVisible()
 
-    // The row shows one current price (the cheapest option's nominal cost: the
-    // installment option at 1.200,00 for the dollar item, the cash option at
-    // 129.000 for the yen item) and the target price (900,00 and 100.000).
+    // The row shows one price: the last observed one (the seeded items have
+    // observations: 1.150,00 and 128.000), plus the target price (900,00 and
+    // 100.000). The best option is not shown while there is an observation.
     await expectCurrency(
       usd,
-      [money('US$', '1.200,00'), money('US$', '900,00')],
+      [money('US$', '1.150,00'), money('US$', '900,00')],
       'US$',
       `item em dólares, ${where}`,
     )
     await expectCurrency(
       jpy,
-      [money('JP¥', '129.000'), money('JP¥', '100.000')],
+      [money('JP¥', '128.000'), money('JP¥', '100.000')],
       'JP¥',
       `item em ienes, ${where}`,
     )
