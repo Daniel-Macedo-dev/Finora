@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { CircleAlert, RefreshCw } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { EmptyState } from '../../components/states'
@@ -145,33 +145,36 @@ export default function OfflineSyncPage() {
         }
       />
 
-      <section className="card sync-summary" aria-label="Resumo da sincronização">
-        <dl className="sync-summary-list">
-          <div>
+      <section className="sync-summary" aria-label="Resumo da sincronização">
+        {/* The counts are the figures; connection, copy and last run are words. */}
+        <dl className="sync-figures">
+          <div className="sync-figure">
             <dt>Pendentes</dt>
             <dd>{vault.counts.pending}</dd>
           </div>
-          <div>
+          <div className="sync-figure">
             <dt>Aguardando outro item</dt>
             <dd>{vault.counts.blocked}</dd>
           </div>
-          <div>
+          <div className="sync-figure">
             <dt>Conflitos</dt>
             <dd>{vault.counts.conflicts}</dd>
           </div>
-          <div>
+          <div className="sync-figure">
             <dt>Falhas</dt>
             <dd>{vault.counts.permanent + vault.counts.retryable}</dd>
           </div>
-          <div>
+        </dl>
+        <dl className="sync-states">
+          <div className="sync-state">
             <dt>Conexão</dt>
             <dd>{online ? 'Conectado' : 'Sem conexão'}</dd>
           </div>
-          <div>
+          <div className="sync-state">
             <dt>Cópia offline</dt>
             <dd>{vault.state === 'UNLOCKED_ONLINE' ? 'Desbloqueada' : 'Desbloqueada (offline)'}</dd>
           </div>
-          <div>
+          <div className="sync-state">
             <dt>Última sincronização</dt>
             <dd>{vault.lastSyncAt ? timestamp(vault.lastSyncAt) : 'Ainda não sincronizado'}</dd>
           </div>
@@ -183,6 +186,7 @@ export default function OfflineSyncPage() {
         </p>
         {actionError && (
           <p role="alert" className="sync-error">
+            <CircleAlert className="sync-error-icon" size={16} aria-hidden="true" />
             {actionError}
           </p>
         )}

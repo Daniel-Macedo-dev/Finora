@@ -1,28 +1,80 @@
-/* Synchronization centre. Status is always carried by text; colour only
-   reinforces it, so the page stays readable in monochrome and for anyone who
-   cannot distinguish the hues. */
+/* Synchronization centre, in the Caderno direction (docs/design/DESIGN.md).
+   A ledger, not a dashboard: the counts are the figures, the queue is a list of
+   ruled rows, and the one object on the page is the comparison sheet.
+
+   Status is always carried by text; colour only reinforces it, so the page stays
+   readable in monochrome and for anyone who cannot distinguish the hues.
+
+   Breakpoints follow the project convention: 640 (tables become rows), 900 and
+   1280. Every grid track is minmax(0, ...) so no row can be sized by another
+   row's content: a long label wraps, it never widens the page. */
+
+/* ---------- summary: counts as figures, state as text ---------- */
 
 .sync-summary {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  padding-block: var(--space-lg);
+  border-block: 1px solid var(--border);
 }
 
-.sync-summary-list {
+.sync-figures,
+.sync-states {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: var(--space-3);
   margin: 0;
 }
 
-.sync-summary-list dt {
-  font-size: var(--text-sm);
+/* Four counts on one row. */
+.sync-figures {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-md) var(--space-lg);
+}
+
+.sync-figure {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.sync-figure dt,
+.sync-state dt {
+  font-size: var(--fs-label);
+  font-weight: 500;
+  line-height: var(--lh-label);
   color: var(--ink-secondary);
 }
 
-.sync-summary-list dd {
+/* The number is the protagonist: the serif figure tier, lining and tabular. */
+.sync-figure dd {
   margin: 0;
-  font-size: var(--text-lg);
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--ink-primary);
+}
+
+/* Connection, offline copy, last sync: words, so they stay in the sans. */
+.sync-states {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-md) var(--space-lg);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.sync-state {
+  min-width: 0;
+}
+
+.sync-state dd {
+  margin: var(--space-xs) 0 0;
   font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .sync-feedback:empty {
@@ -32,21 +84,34 @@
 .sync-feedback,
 .sync-note {
   margin: 0;
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-secondary);
 }
 
+/* ---------- the queue ---------- */
+
 .sync-list {
   list-style: none;
-  margin: var(--space-4) 0 0;
+  margin: 0;
   padding: 0;
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
 }
 
+/* A ruled row, not a card. min-width: 0 on the row and on every flex or grid
+   child below is what keeps a long button label from widening the page. */
 .sync-entry {
+  min-width: 0;
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  padding-block: var(--space-lg);
+  border-bottom: 1px solid var(--border);
+}
+
+.sync-entry:last-child {
+  border-bottom: 0;
 }
 
 .sync-entry-head {
@@ -54,28 +119,61 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-sm) var(--space-md);
+}
+
+.sync-entry-head > div {
+  flex: 1 1 14rem;
+  min-width: 0;
 }
 
 .sync-entry-title {
   margin: 0;
+  font-size: var(--fs-body-lg);
   font-weight: 600;
-  /* Long resource names wrap instead of forcing the card to scroll. */
+  line-height: var(--lh-body-lg);
+  /* Long resource names wrap instead of forcing the row to scroll. */
   overflow-wrap: anywhere;
 }
 
 .sync-entry-meta {
-  margin: 0;
-  font-size: var(--text-sm);
+  margin: var(--space-xs) 0 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The status word, with a dot that takes the badge's own colour. The word is
+   the signal; the dot only echoes it. */
+.sync-entry-head .badge {
+  flex: none;
+  font-size: var(--fs-label);
+}
+
+.sync-entry-head .badge::before {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--radius-full);
+  background: currentColor;
 }
 
 .sync-entry-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4);
+  gap: var(--space-xs) var(--space-lg);
   margin: 0;
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.sync-entry-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
 }
 
 .sync-entry-facts dt {
@@ -85,31 +183,88 @@
 .sync-entry-facts dd {
   margin: 0;
   font-weight: 600;
-}
-
-.sync-error {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--danger-ink, var(--ink-primary));
+  font-variant-numeric: lining-nums tabular-nums;
   overflow-wrap: anywhere;
 }
+
+/* --negative is 6.5:1 on the light surface and 7.8:1 on the dark one. */
+.sync-error {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--negative);
+  overflow-wrap: anywhere;
+}
+
+.sync-error-icon {
+  flex: none;
+  /* Centres the 1rem icon on the first line of text. */
+  margin-top: 0.125rem;
+}
+
+/* ---------- actions ---------- */
 
 .sync-entry-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-sm);
+  min-width: 0;
 }
+
+/* Labels name the entry ("Descartar: <label>"), so they can be long. .btn is
+   nowrap with a fixed height for short labels; here it wraps and grows, and is
+   never narrower than a touch target. */
+.sync-entry-actions .btn {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--target-min);
+  height: auto;
+  padding-block: var(--space-sm);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.sync-entry-actions .btn svg {
+  flex: none;
+}
+
+/* Many red slabs on a calm page read as an alarm. Discarding stays clearly
+   destructive (red text, red edge, a confirmation behind it) without shouting;
+   the solid red button is kept for the confirmation dialog. */
+.sync-entry-actions .btn-danger {
+  background: transparent;
+  color: var(--negative);
+  border-color: var(--negative);
+}
+
+.sync-entry-actions .btn-danger:hover:not(:disabled) {
+  background: var(--negative-soft);
+  filter: none;
+}
+
+/* ---------- conflict: the comparison sheet ---------- */
 
 .sync-conflict {
   display: grid;
-  gap: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
-  padding-top: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  min-width: 0;
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
 }
 
 .sync-comparison {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  min-width: 0;
 }
 
 .sync-conflict-detail {
@@ -118,32 +273,105 @@
 
 /* Wide comparisons scroll inside their own container; the page body never
    scrolls sideways. The scroller is a wrapper so the table keeps its row and
-   column semantics, and it is focusable so it can be reached by keyboard. */
+   column semantics, and it is focusable so it can be reached by keyboard.
+   position: relative makes it the containing block of the visually-hidden
+   caption and "(diferente)" labels, so they cannot drag the page sideways. */
 .sync-comparison-scroll {
+  position: relative;
   overflow-x: auto;
   max-width: 100%;
 }
 
-.sync-comparison-table {
+/* Every table rule is written as table.data.sync-comparison-table so it
+   outranks the shared table.data rules regardless of stylesheet order. */
+table.data.sync-comparison-table {
   width: 100%;
 }
 
-.sync-row-changed th[scope='row'] {
+table.data.sync-comparison-table thead th {
+  font-weight: 600;
+}
+
+/* Field names are labels, not headings: quiet, and they scroll with the row
+   instead of sticking like a column header does. */
+table.data.sync-comparison-table tbody th[scope='row'] {
+  position: static;
+  height: auto;
+  width: 26%;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+/* The last cell of a row has no rule under it; the row header must not either. */
+table.data.sync-comparison-table tbody tr:last-child th[scope='row'] {
+  box-shadow: none;
+}
+
+table.data.sync-comparison-table td {
+  overflow-wrap: anywhere;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* A changed row reads as changed without colour: the field name and the
+   offline value are bold, and the server cell carries a hidden "(diferente)".
+   The tint only reinforces it, and covers the whole row, field name included.
+   It matches the specificity of the row-header reset above and comes after it,
+   and it outranks the table's hover rule. */
+table.data.sync-comparison-table tbody tr.sync-row-changed > * {
+  background: var(--brand-soft);
+}
+
+table.data.sync-comparison-table tbody tr.sync-row-changed th[scope='row'] {
   font-weight: 700;
+  color: var(--ink-primary);
 }
 
 .sync-technical summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  list-style: none;
   cursor: pointer;
-  font-size: var(--text-sm);
+  font-size: var(--fs-label);
   color: var(--ink-secondary);
 }
 
-/* The shell indicator: restrained, textual, and never the only signal. */
+.sync-technical summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A chevron drawn from two borders, in the text colour. */
+.sync-technical summary::before {
+  content: '';
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+.sync-technical[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.sync-technical p {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+/* ---------- the shell indicator: restrained, textual, never the only signal ---------- */
+
 .sync-indicator {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
+  gap: var(--space-xs);
+  font-size: var(--fs-label);
 }
 
 .sync-indicator-count {
@@ -151,47 +379,29 @@
   text-align: center;
 }
 
-@media (max-width: 640px) {
-  .sync-entry-head {
-    flex-direction: column;
-  }
+/* ---------- the edit-and-retry dialog ----------
+   The dialog and its form come from shared components this page does not own,
+   so it is reached only through the classes its content carries. The
+   .sync-note paragraph exists in this dialog and nowhere else, which scopes the
+   rules without touching any other dialog. */
 
-  /* Three columns of 8rem do not fit in 390px, and the minimum pushed the
-     "alteração feita offline" column off the edge: the comparison scrolled
-     sideways inside its container, so the one column the user is deciding
-     about was the one they could not see, with its header clipped mid-word.
-     Fixed proportions instead — the values wrap onto two or three lines and
-     every column stays on screen, while the table keeps its real row and
-     column semantics. */
-  .sync-comparison-table {
-    table-layout: fixed;
-  }
-
-  .sync-comparison-table th,
-  .sync-comparison-table td {
-    padding: var(--space-2);
-    overflow-wrap: anywhere;
-  }
-
-  /* Wide enough for the longest field name to break at its space rather than
-     mid-word: "FORMA DE PAGAMENTO", not "FORMA DE PAGAMEN / TO". */
-  .sync-comparison-table th:first-child,
-  .sync-comparison-table td:first-child {
-    width: 34%;
-  }
+.dialog:has(.sync-note) .form-grid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sync-indicator svg {
-    animation: none;
-  }
+.dialog:has(.sync-note) .field-error {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
 }
+
+/* ---------- unlock form and stale-totals note ---------- */
 
 .sync-unlock {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-sm);
   max-width: 26rem;
-  margin-top: var(--space-4);
+  margin-top: var(--space-md);
 }
 
 /* Lives here rather than in a single feature's stylesheet: every screen whose
@@ -201,4 +411,146 @@
   margin: 0 0 var(--space-3);
   font-size: var(--text-sm);
   color: var(--ink-secondary);
+}
+
+/* ---------- narrow: below 640 ---------- */
+
+@media (max-width: 639.98px) {
+  /* Two counts a row, then the state as label-left, value-right rows. */
+  .sync-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sync-states {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .sync-state {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: var(--space-md);
+    padding-block: var(--space-sm);
+  }
+
+  .sync-state + .sync-state {
+    border-top: 1px solid var(--border);
+  }
+
+  .sync-state dd {
+    margin: 0;
+    text-align: right;
+  }
+
+  /* The status comes first, then the name it belongs to. */
+  .sync-entry-head {
+    flex-direction: column;
+  }
+
+  .sync-entry-head > div {
+    flex: none;
+    width: 100%;
+  }
+
+  .sync-entry-head .badge {
+    order: -1;
+  }
+
+  /* One action per line: each label is a full sentence and is easiest to hit
+     and to read at full width. */
+  .sync-entry-actions .btn {
+    flex: 1 1 100%;
+  }
+
+  .sync-conflict {
+    padding: var(--space-md) var(--space-sm);
+  }
+
+  /* The comparison becomes one block per field. The field name heads the
+     block, and the two values sit side by side under their own captions, so
+     nothing is sized by another row, nothing is cut, and the money stays on
+     screen. The table, row and cell roles are written out in the markup, so the
+     semantics survive the display change. */
+  table.data.sync-comparison-table,
+  table.data.sync-comparison-table tbody {
+    display: block;
+  }
+
+  /* Same clip technique as .visually-hidden: still read as column headers. */
+  table.data.sync-comparison-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  table.data.sync-comparison-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0;
+    height: auto;
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.data.sync-comparison-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  table.data.sync-comparison-table tbody th[scope='row'] {
+    grid-column: 1 / -1;
+    width: auto;
+    padding: var(--space-md) var(--space-sm) var(--space-xs);
+    box-shadow: none;
+  }
+
+  table.data.sync-comparison-table tbody td {
+    display: block;
+    min-width: 0;
+    padding: 0 var(--space-sm) var(--space-md);
+    border: 0;
+  }
+
+  /* Each value names its column, from the header it replaces. */
+  table.data.sync-comparison-table tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--space-xs);
+    font-size: var(--fs-caption);
+    line-height: var(--lh-caption);
+    color: var(--ink-muted);
+  }
+
+  /* The edit dialog: full-width actions, the primary one on top. */
+  .dialog:has(.sync-note) .form-footer {
+    flex-direction: column-reverse;
+  }
+
+  .dialog:has(.sync-note) .form-footer .btn {
+    width: 100%;
+  }
+}
+
+/* ---------- reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-indicator svg {
+    animation: none;
+  }
+
+  .sync-entry-actions .btn,
+  .sync-technical summary::before {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sync-technical summary::before {
+    transition: transform var(--dur-hover) var(--ease);
+  }
 }

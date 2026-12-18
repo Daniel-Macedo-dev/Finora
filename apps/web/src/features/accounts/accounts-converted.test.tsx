@@ -133,6 +133,23 @@ describe('AccountsPage converted balances', () => {
     expect(within(panel).getByText(/convertido à taxa 5,20 de 09\/12\/2026/)).toBeInTheDocument()
   })
 
+  it('gives a completely converted mixed-currency total the display tier', async () => {
+    renderOverview(mixedTotals(COMPLETE), usdOnlyTotals(MISSING))
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
+    expect(panel).toHaveClass('accounts-total-display')
+    expect(panel).not.toHaveClass('accounts-total-figure')
+  })
+
+  it.each([
+    ['PARTIAL', { ...COMPLETE, amount: 8000, status: 'PARTIAL' as const }],
+    ['RATE_MISSING', MISSING],
+  ])('keeps the figure tier when the converted total is %s', async (_status, converted) => {
+    renderOverview(mixedTotals(converted), usdOnlyTotals(MISSING))
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
+    expect(panel).toHaveClass('accounts-total-figure')
+    expect(panel).not.toHaveClass('accounts-total-display')
+  })
+
   it('keeps the archived panel on its own native amount and links to the quotations', async () => {
     renderOverview(mixedTotals(COMPLETE), usdOnlyTotals(MISSING))
     const panel = await screen.findByRole('region', { name: 'Saldo das contas arquivadas' })

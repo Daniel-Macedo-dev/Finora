@@ -466,6 +466,90 @@ class PurchaseAnalysisConvertedApiTest extends AbstractIntegrationTest {
         assertThat(raw).doesNotContain("2833.0").doesNotContain("97167.0");
     }
 
+    // ── The response scale of the item and card figures ──────────────────────
+
+    private void setBaseCurrency(TestUser owner, CurrencyCode currency) throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/settings")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseCurrency": "%s", "minimumCashBuffer": 0,
+                                 "maxInstallmentCommitmentRatio": 0.3,
+                                 "monthlyOpportunityRate": 0, "budgetWarningThreshold": 0.8}
+                                """.formatted(currency.name())))
+                .andExpect(status().isOk());
+    }
+
+    private long card(TestUser owner, CurrencyCode currency) throws Exception {
+        String response = mockMvc.perform(post("/api/credit-cards")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Card %s", "brand": "VISA", "creditLimit": 20000,
+                                 "closingDay": 10, "dueDay": 17, "currency": "%s"}
+                                """.formatted(currency, currency)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(response).get("id").asLong();
+    }
+
+    private void installmentOption(TestUser owner, long itemId, long cardId, String price,
+            String installment) throws Exception {
+        mockMvc.perform(post("/api/wishlist/{id}/options", itemId)
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"merchant": "Store", "kind": "INSTALLMENT", "basePrice": %s,
+                                 "shipping": 0, "fees": 0, "installmentCount": 3,
+                                 "installmentAmount": %s, "creditCardId": %d}
+                                """.formatted(price, installment, cardId)))
+                .andExpect(status().isCreated());
+    }
+
+    private String rawAnalysis(TestUser owner, long itemId) throws Exception {
+        return mockMvc.perform(get("/api/wishlist/{id}/analysis", itemId)
+                        .cookie(owner.session()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    /** The field's raw JSON number text, so a scale that numeric equality ignores still fails. */
+    private static void assertRawNumber(String body, String field, String expected) {
+        java.util.regex.Matcher found = java.util.regex.Pattern
+                .compile("\"" + field + "\":(-?[0-9.]+)").matcher(body);
+        assertThat(found.find()).as("%s is present in %s", field, body).isTrue();
+        assertThat(found.group(1)).as("%s raw JSON number in %s", field, body)
+                .isEqualTo(expected);
+    }
+
+    @Test
+    void aYenItemAndCardSerializeMonthlyBurdenAndAvailableLimitWithoutCents() throws Exception {
+        setBaseCurrency(alice, CurrencyCode.JPY);
+        account(alice, "Conta", "100000", CurrencyCode.JPY);
+        long itemId = item(alice, "Câmera", "JPY");
+        installmentOption(alice, itemId, card(alice, CurrencyCode.JPY), "3000", "1000");
+
+        String raw = rawAnalysis(alice, itemId);
+
+        assertRawNumber(raw, "monthlyBurden", "1000");
+        assertRawNumber(raw, "availableLimit", "20000");
+        assertRawNumber(raw, "availableLimitAfter", "17000");
+    }
+
+    @Test
+    void aRealItemAndCardKeepTwoDigitsOnMonthlyBurdenAndAvailableLimit() throws Exception {
+        account(alice, "Conta", "10000.00", CurrencyCode.BRL);
+        long itemId = item(alice, "Notebook", "BRL");
+        installmentOption(alice, itemId, card(alice, CurrencyCode.BRL), "3000.00", "1000.00");
+
+        String raw = rawAnalysis(alice, itemId);
+
+        assertRawNumber(raw, "monthlyBurden", "1000.00");
+        assertRawNumber(raw, "availableLimit", "20000.00");
+        assertRawNumber(raw, "availableLimitAfter", "17000.00");
+    }
+
     // ── Without a usable rate ────────────────────────────────────────────────
 
     @Test
