@@ -32,7 +32,9 @@ public final class AuthDtos {
     }
 
     public record LoginRequest(
+            // Bounded: the throttle derives its key from this value.
             @NotBlank(message = "Informe o e-mail.")
+            @Size(max = 255, message = "O e-mail pode ter no máximo 255 caracteres.")
             String email,
 
             @NotBlank(message = "Informe a senha.")

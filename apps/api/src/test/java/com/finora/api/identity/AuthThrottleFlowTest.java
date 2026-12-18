@@ -11,6 +11,7 @@ import com.finora.api.account.Account;
 import com.finora.api.account.AccountRepository;
 import com.finora.api.account.AccountType;
 import com.finora.api.common.MutableClock;
+import com.finora.api.common.web.LoginThrottle;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -49,6 +50,9 @@ class AuthThrottleFlowTest extends AbstractIntegrationTest {
 
     @Autowired
     private AccountRepository accounts;
+
+    @Autowired
+    private LoginThrottle loginThrottle;
 
     private static RequestPostProcessor from(String address) {
         return request -> {
@@ -166,6 +170,20 @@ class AuthThrottleFlowTest extends AbstractIntegrationTest {
         login(user.email(), "senha-errada-final", "10.1.6.1")
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH_INVALID_CREDENTIALS"));
+    }
+
+    @Test
+    void anOverlongLoginEmailAnswers400AndNeverTouchesTheThrottle() throws Exception {
+        String overlong = "a".repeat(250) + "@x.com"; // 256 chars
+        int entriesBefore = loginThrottle.size();
+
+        login(overlong, "qualquer-senha-1", "10.1.7.1")
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Content-Type",
+                        org.hamcrest.Matchers.startsWith("application/problem+json")))
+                .andExpect(jsonPath("$.status").value(400));
+
+        assertThat(loginThrottle.size()).isEqualTo(entriesBefore);
     }
 
     /* ---------- login: per address ---------- */
