@@ -49,7 +49,7 @@ acessível pelo link da tela de login). O reivindicar-legado
 }
 ```
 
-- `hasRecoveryCode` é booleano. Nenhuma resposta da API tem campo de e-mail.
+- `hasRecoveryCode` é booleano. A coluna histórica de e-mail das contas migradas não aparece em nenhuma resposta da API.
 - `recoveryCode` aparece no **nível superior** do corpo apenas em
   `POST /api/auth/register` (201) e `POST /api/auth/claim-legacy` (200), ao
   lado dos campos de `UserResponse`, no formato agrupado
@@ -119,11 +119,11 @@ Todos os erros são `application/problem+json` (RFC 9457). Colunas: código
 | `USERNAME_ALREADY_TAKEN` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | Este usuário já existe. |
 | `CURRENT_PASSWORD_INVALID` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | Senha atual incorreta. |
 | `RECOVERY_CODE_CHANGED` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | O código de recuperação mudou. Atualize a página e tente de novo. |
-| `LEGACY_CLAIM_UNAVAILABLE` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | (mensagem existente, sem mudança) |
+| `LEGACY_CLAIM_UNAVAILABLE` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | "A migração de dados anteriores não está habilitada." (reivindicação desabilitada) ou "Não há dados anteriores aguardando migração." (nenhuma conta pendente; é a resposta de quem perde a corrida de versão, pois a conta pendente já foi reivindicada) |
 | `CREDENTIALS_CHANGED` | 409 | Conflito de versão | `https://finora.app/errors/version-conflict` | Seus dados de acesso mudaram em outra sessão. Tente de novo. |
 | `AUTH_UNAUTHENTICATED` | 401 | Não autenticado | `https://finora.app/errors/unauthenticated` | Faça login para continuar. |
 | `CSRF_INVALID` | 403 | Requisição rejeitada | `https://finora.app/errors/csrf` | Token de proteção CSRF ausente ou inválido. |
-| (sem `code`) | 409 | Conflito de dados | `https://finora.app/errors/conflict` | corrida perdida no cadastro duplicado |
+| (sem `code`) | 409 | Conflito de dados | `https://finora.app/errors/conflict` | A operação conflita com dados existentes. |
 
 Notas:
 
@@ -146,7 +146,7 @@ erro no campo indicado:
 | `username` | cadastro ou reivindicação fora da regra de cadastro, inclusive em branco | O usuário deve ter de 3 a 32 caracteres: letras sem acento, números, ponto, hífen ou sublinhado. |
 | `username` | login ou recuperação em branco | Informe seu usuário. |
 | `username` | login ou recuperação com mais de 255 caracteres depois de aparar | O usuário pode ter no máximo 255 caracteres. |
-| `recoveryCode` | recuperação em branco ou ausente | Informe o código de recuperação. |
+| `recoveryCode` | recuperação sem o campo `recoveryCode` (texto vazio ou só separadores não é 400: é o 401 genérico `AUTH_RECOVERY_INVALID`, contado pelo limitador) | Informe o código de recuperação. |
 | `currentPassword` | geração do código em branco ou ausente | Informe a senha atual. |
 
 Senhas seguem a regra de sempre: de 8 a 72 caracteres em cadastro,
