@@ -4,6 +4,7 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 
 const { backupDirName, hasBackupFor, selectBackupsToPrune } = require('./guard')
+const { killPostgresFromPidFile } = require('./processes')
 
 const PARTIAL_SUFFIX = '.partial'
 
@@ -26,10 +27,24 @@ async function listNames(dir) {
  *   made: if the new version failed to start, a second attempt must not push
  *   the pre-update copy out of the rotation.
  *
+ * - "Cold" is enforced here, not assumed: a postgres.exe orphaned by a hard
+ *   kill of an old version (its postmaster.pid still names a live postgres)
+ *   is stopped first, so the copy is never taken from a running database.
+ *   `killPostgres(pgdata, log)` is injectable for tests.
+ *
  * Returns the backup path, or null when skipped. Throws when the copy fails.
  */
-async function coldBackup({ pgdata, backupsDir, oldVersion, now = new Date(), keep = 3, log }) {
+async function coldBackup({
+  pgdata,
+  backupsDir,
+  oldVersion,
+  now = new Date(),
+  keep = 3,
+  log,
+  killPostgres = killPostgresFromPidFile,
+}) {
   await fs.access(pgdata)
+  killPostgres(pgdata, log)
   await fs.mkdir(backupsDir, { recursive: true })
 
   let names = await listNames(backupsDir)

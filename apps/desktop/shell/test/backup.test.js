@@ -77,6 +77,77 @@ test('coldBackup sweeps a half-written copy left by a crash', async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test('coldBackup stops an orphaned postgres before it copies (never a hot copy)', async () => {
+  const { dir, pgdata, backupsDir } = scratch()
+  const order = []
+  const target = await coldBackup({
+    pgdata,
+    backupsDir,
+    oldVersion: '0.0.1',
+    now: at(6),
+    log: () => {},
+    killPostgres: (dataDir, log) => {
+      // At this moment the copy must not exist yet.
+      order.push(['kill', dataDir, typeof log, fs.existsSync(backupsDir) ? fs.readdirSync(backupsDir) : []])
+      return true
+    },
+  })
+  assert.equal(order.length, 1)
+  assert.equal(order[0][0], 'kill')
+  assert.equal(order[0][1], pgdata)
+  assert.equal(order[0][2], 'function')
+  assert.deepEqual(order[0][3], [], 'no backup folder content before the kill')
+  assert.ok(fs.existsSync(target))
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('coldBackup does not copy when stopping postgres throws', async () => {
+  const { dir, pgdata, backupsDir } = scratch()
+  await assert.rejects(
+    coldBackup({
+      pgdata,
+      backupsDir,
+      oldVersion: '0.0.1',
+      now: at(7),
+      log: () => {},
+      killPostgres: () => {
+        throw new Error('taskkill failed')
+      },
+    }),
+    /taskkill failed/,
+  )
+  assert.deepEqual(fs.existsSync(backupsDir) ? fs.readdirSync(backupsDir) : [], [])
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('coldBackup still stops postgres when a backup of that version exists (nothing copied)', async () => {
+  const { dir, pgdata, backupsDir } = scratch()
+  await coldBackup({ pgdata, backupsDir, oldVersion: '0.0.1', now: at(1), log: () => {}, killPostgres: () => false })
+  let kills = 0
+  const second = await coldBackup({
+    pgdata,
+    backupsDir,
+    oldVersion: '0.0.1',
+    now: at(2),
+    log: () => {},
+    killPostgres: () => {
+      kills += 1
+      return false
+    },
+  })
+  assert.equal(second, null)
+  assert.equal(kills, 1)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('coldBackup reads a postmaster.pid of a dead process and does not choke (default kill is a no-op there)', async () => {
+  const { dir, pgdata, backupsDir } = scratch()
+  fs.writeFileSync(path.join(pgdata, 'postmaster.pid'), '99999999\n')
+  const target = await coldBackup({ pgdata, backupsDir, oldVersion: '0.0.1', now: at(8), log: () => {} })
+  assert.ok(fs.existsSync(target))
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test('coldBackup fails loudly when there is no data directory', async () => {
   const { dir, backupsDir } = scratch()
   await assert.rejects(

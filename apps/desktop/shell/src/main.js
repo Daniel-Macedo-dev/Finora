@@ -186,7 +186,10 @@ async function start() {
       updater.init()
       updater.scheduleAutoCheck()
     },
-    onLoadFailed: (error) => log(`MAIN WINDOW LOAD FAILED ${error.message}`),
+    onLoadFailed: (error) => {
+      log(`MAIN WINDOW LOAD FAILED ${error.message}`)
+      windows.showError(messages.loadFailed(paths.logsDir))
+    },
   })
 }
 
