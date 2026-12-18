@@ -1,0 +1,63 @@
+name: Desktop spike
+
+on:
+  push:
+    branches: ['wt/t_7bc501eb']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Windows installer (unsigned, 0.0.1 only)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            apps/desktop/shell/package-lock.json
+      - name: Install web dependencies
+        run: npm --prefix apps/web ci
+      - name: Build the web
+        run: npm --prefix apps/web run build
+      - name: Build the API app-image (with the web inside)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/build-app-image.ps1 -WithWeb
+      - name: Install shell dependencies
+        run: npm --prefix apps/desktop/shell ci
+      - name: Shell unit tests
+        run: npm --prefix apps/desktop/shell test
+      - name: Build the installer (CI builds 0.0.1 only)
+        run: npm --prefix apps/desktop/shell run dist
+      - name: Record sizes
+        shell: powershell
+        run: |
+          $lines = @()
+          Get-ChildItem apps/desktop/shell/dist -Recurse -Filter 'Finora-Setup-*.exe' |
+            ForEach-Object { $lines += ('{0}  {1:N1} MB' -f $_.Name, ($_.Length / 1MB)) }
+          $image = Get-ChildItem apps/desktop/sidecar/build/out/FinoraApi -Recurse -File | Measure-Object Length -Sum
+          $lines += ('FinoraApi app-image  {0:N1} MB' -f ($image.Sum / 1MB))
+          New-Item -ItemType Directory -Force apps/desktop/shell/build | Out-Null
+          $lines | Set-Content apps/desktop/shell/build/sizes.txt
+          $lines
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finora-desktop-installer
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            apps/desktop/shell/dist/**/Finora-Setup-*.exe
+            apps/desktop/shell/dist/**/Finora-Setup-*.exe.blockmap
+            apps/desktop/shell/dist/**/latest.yml
+            apps/desktop/shell/build/sizes.txt
