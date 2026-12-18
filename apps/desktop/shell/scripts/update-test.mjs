@@ -1,24 +1,37 @@
-// The whole local update test: install 0.0.1, use it, update to 0.0.2 through electron-updater,
-// refuse a downgrade, reinstall 0.0.2, uninstall (data kept).
-// Usage: node scripts/update-test.mjs --v1 <Finora-Setup-0.0.1.exe> --v2dir <dist/v0.0.2> [--force]
+// The whole local update test: install 0.0.1, use it, then
+//   - refuse five bad updates (no .sig, tampered installer with a recomputed latest.yml hash,
+//     wrong key, replay of an old signed build as a newer version, a K1-signed update against the
+//     packaged default key list) and stay on 0.0.1 with the data intact;
+//   - update to 0.0.2 through electron-updater with an installer signed by test key K1;
+//   - refuse a downgrade, reinstall 0.0.2, uninstall (data kept).
+// Usage: node scripts/update-test.mjs [--v1 <Finora-Setup-0.0.1.exe>] [--v2dir <dist/v0.0.2>] [--force]
+//        (defaults: dist/v0.0.1/Finora-Setup-0.0.1.exe and dist/v0.0.2, relative to apps/desktop/shell)
+// Test keys exist in memory only: nothing private is written to disk or printed.
 // Destructive for the per-user install and the Finora data dir: it refuses to run over existing ones.
+import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
 import {
-  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, killStarted, killTree, launchApp,
+  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, isMainProcess, killStarted, killTree, launchApp,
   listProcesses, log, portListening, processesUnder, runMain, shot, sleep, waitForPage, waitUntil,
 } from './lib.mjs'
+import { signUpdate } from './sign-update.mjs'
 
 delete process.env.FINORA_DESKTOP_DATA_DIR // the installed app always uses the default data dir
+delete process.env.FINORA_DEV_UPDATE_PUBLIC_KEYS // only the scenarios below may inject test keys
 const FEED_PORT = 57801
+const FEED_URL = `http://127.0.0.1:${FEED_PORT}`
 const args = process.argv.slice(2)
 const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
-const v1 = arg('--v1') && path.resolve(arg('--v1'))
-const v2dir = arg('--v2dir') && path.resolve(arg('--v2dir'))
-if (!v1 || !v2dir || !fs.existsSync(v1) || !fs.existsSync(v2dir)) {
-  console.error('usage: node scripts/update-test.mjs --v1 <Finora-Setup-0.0.1.exe> --v2dir <dist/v0.0.2> [--force]')
+// Given paths are relative to the current directory (as before); the defaults sit in the shell folder.
+const v1 = arg('--v1') ? path.resolve(arg('--v1')) : path.join(ROOT, 'dist', 'v0.0.1', 'Finora-Setup-0.0.1.exe')
+const v2dir = arg('--v2dir') ? path.resolve(arg('--v2dir')) : path.join(ROOT, 'dist', 'v0.0.2')
+if (!fs.existsSync(v1) || !fs.existsSync(v2dir)) {
+  console.error('usage: node scripts/update-test.mjs [--v1 <Finora-Setup-0.0.1.exe>] [--v2dir <dist/v0.0.2>] [--force]')
+  console.error(`  not found: ${[v1, v2dir].filter((p) => !fs.existsSync(p)).join(', ')}  (build them first: npm --prefix apps/desktop/shell run dist)`)
   process.exit(2)
 }
 const v2 = path.join(v2dir, fs.readdirSync(v2dir).find((n) => /^Finora-Setup-.*\.exe$/.test(n)) ?? 'missing')
@@ -35,10 +48,17 @@ const here = import.meta.dirname
 
 /* ---------- feed server (latest.yml, installer, blockmaps; Range incl. multipart) ---------- */
 
-function startFeed(dirs) {
+// What the feed serves now; each scenario sets it. `dirs`: searched in order. `aliases`: a served
+// name that is really another file. `blocked`: names that answer 404 whatever is on disk.
+const feedState = { dirs: [], aliases: {}, blocked: new Set() }
+
+function startFeed() {
   const server = http.createServer(async (req, res) => {
     const name = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1))
-    const file = /^[\w.-]+$/.test(name) ? dirs.map((d) => path.join(d, name)).find((f) => fs.existsSync(f)) : null
+    const { dirs, aliases, blocked } = feedState
+    const file = !/^[\w.-]+$/.test(name) || blocked.has(name)
+      ? null
+      : aliases[name] ?? dirs.map((d) => path.join(d, name)).find((f) => fs.existsSync(f))
     log(`FEED ${req.method} ${req.url} range=${req.headers.range ?? '-'} -> ${file ? 'found' : '404'}`)
     if (!file) return res.writeHead(404).end()
     const size = fs.statSync(file).size
@@ -113,10 +133,144 @@ async function step(what, fn) {
 /* ---------- the test ---------- */
 
 let feed = null
+let work = null // temp folder with the signatures and the doctored feed files (no private key in it)
 function cleanup() {
   killStarted()
   for (const p of processesUnder(installDir)) killTree(p.pid) // by our own install path, not by image name
   feed?.close()
+  if (work) fs.rmSync(work, { recursive: true, force: true })
+}
+
+/* ---------- update signing material (test keys K1 and K2, in memory only) ---------- */
+
+function makeKey() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
+  return {
+    publicPem: publicKey.export({ type: 'spki', format: 'pem' }),
+    privatePem: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  }
+}
+
+/** FINORA_DEV_UPDATE_PUBLIC_KEYS for the app under test (PEMs on one line, literal \n). */
+const injectKeys = (...keys) => ({
+  FINORA_DEV_UPDATE_PUBLIC_KEYS: keys.map((key) => key.publicPem.trim().replace(/\r?\n/g, '\\n')).join('\\n'),
+})
+
+function sha512File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha512')
+    fs.createReadStream(file).on('error', reject).on('data', (chunk) => hash.update(chunk)).on('end', () => resolve(hash.digest('base64')))
+  })
+}
+
+/** Folders the updater caches downloads in (%LOCALAPPDATA%\<name>-updater\pending): installers still there. */
+function leftoverInstallers() {
+  const found = []
+  for (const name of fs.readdirSync(local)) {
+    if (name.toLowerCase() !== 'finora-desktop-updater') continue // only this app's cache (updaterCacheDirName)
+    const pending = path.join(local, name, 'pending')
+    if (fs.existsSync(pending)) for (const file of fs.readdirSync(pending)) if (/\.exe$/i.test(file)) found.push(path.join(pending, file))
+  }
+  return found
+}
+
+const SIG_NAME = `${path.basename(v2)}.sig`
+let scenarios = null // built after the 0.0.1 install: { K1, K2, happy, nosig, tampered, wrongKey, replay, defaultKeys }
+
+async function buildScenarios() {
+  work = fs.mkdtempSync(path.join(os.tmpdir(), 'finora-update-test-'))
+  const K1 = makeKey()
+  const K2 = makeKey()
+  const baseDirs = [v2dir, path.dirname(v1)]
+  const dirFor = (name) => {
+    const dir = path.join(work, name)
+    fs.mkdirSync(dir, { recursive: true })
+    return dir
+  }
+  const sigDir = (name, key) => {
+    const dir = dirFor(name)
+    signUpdate({ installerPath: v2, version: '0.0.2', privateKeyPem: key.privatePem, sigPath: path.join(dir, SIG_NAME) })
+    return dir
+  }
+
+  // Happy path and "packaged default": 0.0.2 signed by K1 (valid), the original latest.yml and blockmaps.
+  const k1Dir = sigDir('signed-k1', K1)
+  const k2Dir = sigDir('signed-k2', K2)
+
+  // Tampered: one flipped byte in a copy of the installer, latest.yml's sha512 recomputed so that
+  // electron-updater's own check passes, the signature still the one over the original file.
+  const tamperDir = sigDir('tampered', K1)
+  const tamperedExe = path.join(tamperDir, path.basename(v2))
+  fs.copyFileSync(v2, tamperedExe)
+  const fd = fs.openSync(tamperedExe, 'r+')
+  const at = Math.floor(fs.fstatSync(fd).size / 2)
+  const one = Buffer.alloc(1)
+  fs.readSync(fd, one, 0, 1, at)
+  one[0] ^= 0xff
+  fs.writeSync(fd, one, 0, 1, at)
+  fs.closeSync(fd)
+  const tamperedHash = await sha512File(tamperedExe)
+  if (tamperedHash === (await sha512File(v2))) throw new Error('the tampered copy has the same hash as the original')
+  const originalYml = fs.readFileSync(path.join(v2dir, 'latest.yml'), 'utf8')
+  fs.writeFileSync(path.join(tamperDir, 'latest.yml'), originalYml.replace(/sha512: \S+/g, `sha512: ${tamperedHash}`))
+  // no blockmap beside it: the differential download fails and electron-updater falls back to the full file
+
+  // Replay: the old 0.0.1 installer, validly signed by K1 for 0.0.1, offered as 0.0.3.
+  const replayDir = dirFor('replay')
+  const oldName = path.basename(v1)
+  const replayName = path.basename(v2).replace('0.0.2', '0.0.3')
+  signUpdate({ installerPath: v1, version: '0.0.1', privateKeyPem: K1.privatePem, sigPath: path.join(replayDir, `${replayName}.sig`) })
+  const replayYml = originalYml
+    .replace(/^version: .*$/m, 'version: 0.0.3')
+    .split(path.basename(v2)).join(replayName)
+    .replace(/sha512: \S+/g, `sha512: ${await sha512File(v1)}`)
+    .replace(/size: \d+/g, `size: ${fs.statSync(v1).size}`)
+  fs.writeFileSync(path.join(replayDir, 'latest.yml'), replayYml)
+  log(`SCENARIOS built in ${work} (${oldName} replayed as ${replayName}; keys K1 and K2 live in memory only)`)
+
+  scenarios = {
+    K1,
+    K2,
+    happy: { dirs: [k1Dir, ...baseDirs], env: injectKeys(K1) },
+    nosig: { dirs: baseDirs, blocked: [SIG_NAME], env: injectKeys(K1), reason: /signature download failed: HTTP 404/, noDownload: true },
+    tampered: { dirs: [tamperDir], env: injectKeys(K1), reason: /signature does not match/ },
+    wrongKey: { dirs: [k2Dir, ...baseDirs], env: injectKeys(K1), reason: /signature does not match/ },
+    replay: { dirs: [replayDir], aliases: { [replayName]: v1 }, env: injectKeys(K1), reason: /signature does not match/ },
+    // The installed app's own key list: a K1-signed update, K1 not injected.
+    defaultKeys: { dirs: [k1Dir, ...baseDirs], env: {}, reason: /signature does not match/ },
+  }
+}
+
+/**
+ * Launches the installed 0.0.1 against a bad update and checks the fail-closed outcome: an
+ * `update refused:` line (once), no install, the app still up, version still 0.0.1, nothing left in
+ * the updater cache. The feed is checked once per launch (8 s after the window), so a second
+ * refusal line would mean a retry loop.
+ */
+async function expectRefused(title, scenario) {
+  await step(`update refused: ${title}`, async () => {
+    Object.assign(feedState, { dirs: scenario.dirs, aliases: scenario.aliases ?? {}, blocked: new Set(scenario.blocked ?? []) })
+    const shellOffset = sizeOf(shellLog)
+    launchApp(exe, {
+      port: null,
+      env: { FINORA_DEV_UPDATE_FEED: FEED_URL, FINORA_DEV_UPDATE_AUTOACCEPT: '1', ...scenario.env },
+    })
+    await waitUntil('an `update refused:` line', () => /update refused: /.test(tailFrom(shellLog, shellOffset)), { timeout: 300000, interval: 1000 })
+    await sleep(10000) // a retry loop, a late install or a crash would show up here
+    const text = tailFrom(shellLog, shellOffset)
+    const refusals = text.split(/\r?\n/).filter((line) => /update refused: /.test(line))
+    if (refusals.length !== 1) throw new Error(`expected exactly one refusal line, got ${refusals.length}:\n${refusals.join('\n')}`)
+    const reason = /update refused: (.*)$/.exec(refusals[0])[1]
+    if (scenario.reason && !scenario.reason.test(reason)) throw new Error(`refused for the wrong reason: ${reason}`)
+    if (/UPDATE installing/.test(text)) throw new Error('the app handed a refused update to the installer')
+    if (scenario.noDownload && /UPDATE downloaded|UPDATE progress/.test(text)) throw new Error('the update was downloaded although it had no signature')
+    if (!listProcesses().some((p) => isMainProcess(p, exe))) throw new Error('the app is gone after the refusal: it must keep running')
+    await closeByExe(exe)
+    if (installedVersion() !== '0.0.1') throw new Error(`installed version is ${installedVersion()}, expected 0.0.1`)
+    const left = leftoverInstallers()
+    if (left.length > 0) throw new Error(`the refused download is still in the updater cache: ${left.join(', ')}`)
+    log(`REFUSED ${title}: ${refusals[0].trim()}`)
+  })
 }
 
 await runMain('update-test', async () => {
@@ -127,7 +281,7 @@ await runMain('update-test', async () => {
   if (await portListening(PORT) || await portListening(FEED_PORT)) throw new Error(`port ${PORT} or ${FEED_PORT} is already in use`)
 
   await step('feed server up', async () => {
-    feed = await startFeed([v2dir, path.dirname(v1)])
+    feed = await startFeed()
   })
 
   await step('silent install 0.0.1', async () => {
@@ -135,24 +289,43 @@ await runMain('update-test', async () => {
     if (!fs.existsSync(exe)) throw new Error(`${exe} missing after install`)
     log(`installed version: ${installedVersion()}`)
     await stopStrayApp()
+    // The second gate (verifyUpdateCodeSignature) only runs when app-update.yml names a publisher.
+    const appUpdate = path.join(installDir, 'resources', 'app-update.yml')
+    const yml = fs.existsSync(appUpdate) ? fs.readFileSync(appUpdate, 'utf8') : ''
+    log(`APP-UPDATE.YML publisherName ${/^publisherName:/m.test(yml) ? 'PRESENT' : 'ABSENT'}: ${yml.split(/\r?\n/).filter((l) => /^(publisherName|url|provider)/.test(l)).join(' | ')}`)
   })
 
   await step('flow-pwa on 0.0.1', async () => {
     if (!runNode('flow-pwa.mjs', exe)) throw new Error('flow-pwa failed')
   })
 
-  await step('update 0.0.1 -> 0.0.2 through electron-updater', async () => {
+  await step('update signing material (K1, K2 in memory; tampered, replayed and signed feeds)', buildScenarios)
+
+  // Bad updates first, from the fresh 0.0.1 install: every one must leave 0.0.1 and its data alone.
+  await expectRefused('no .sig (404): refused before any download', scenarios.nosig)
+  await expectRefused('tampered installer, latest.yml sha512 recomputed', scenarios.tampered)
+  await expectRefused('signed by another key (K2)', scenarios.wrongKey)
+  await expectRefused('replay: old signed 0.0.1 installer offered as 0.0.3', scenarios.replay)
+  await expectRefused('K1-signed, no key injection (packaged default key list)', scenarios.defaultKeys)
+
+  await step('flow-relaunch on 0.0.1 after the refusals (data, vault, service worker)', async () => {
+    if (!runNode('flow-relaunch.mjs', exe)) throw new Error('flow-relaunch failed: data not intact after the refused updates')
+  })
+
+  await step('update 0.0.1 -> 0.0.2 through electron-updater (signed with K1)', async () => {
+    Object.assign(feedState, { dirs: scenarios.happy.dirs, aliases: {}, blocked: new Set() })
     const shellOffset = sizeOf(shellLog)
     const apiOffset = sizeOf(apiLog)
     if (/to version "?999/.test(tailFrom(apiLog, 0))) throw new Error('migration 999 applied before the update')
     const t0 = Date.now()
-    launchApp(exe, { port: null, env: { FINORA_DEV_UPDATE_FEED: `http://127.0.0.1:${FEED_PORT}`, FINORA_DEV_UPDATE_AUTOACCEPT: '1' } })
+    launchApp(exe, { port: null, env: { FINORA_DEV_UPDATE_FEED: FEED_URL, FINORA_DEV_UPDATE_AUTOACCEPT: '1', ...scenarios.happy.env } })
     await waitUntil('UPDATE installing 0.0.2', () => /UPDATE installing 0\.0\.2/.test(tailFrom(shellLog, shellOffset)), { timeout: 240000, interval: 1000 })
     const tInstalling = Date.now()
-    log(`update found, downloaded and handed to the installer after ${((tInstalling - t0) / 1000).toFixed(1)} s`)
+    log(`update found, downloaded, verified and handed to the installer after ${((tInstalling - t0) / 1000).toFixed(1)} s`)
     await waitUntil('the new app healthy', () => /API HEALTHY version=0\.0\.2/.test(tailFrom(shellLog, shellOffset)), { timeout: 420000, interval: 1000 })
     log(`update total ${((Date.now() - t0) / 1000).toFixed(1)} s (installer + backup + migration after handoff: ${((Date.now() - tInstalling) / 1000).toFixed(1)} s)`)
     const text = tailFrom(shellLog, shellOffset)
+    if (/update refused: /.test(text)) throw new Error('the signed update was refused')
     const backup = /BACKUP OK (.+)/.exec(text)
     if (!backup || !/pgdata-0\.0\.1-/.test(backup[1])) throw new Error('no BACKUP OK pgdata-0.0.1-* line in shell.log')
     if (!fs.readdirSync(path.join(data, 'backups')).some((n) => /^pgdata-0\.0\.1-/.test(n))) throw new Error('backup folder missing')
