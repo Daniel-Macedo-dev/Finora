@@ -118,7 +118,9 @@
     column-gap: var(--space-md);
   }
 
-  .lc-filters > * {
+  /* Same weight as the span rules above (a bare `> *` would lose to them and the
+     seven columns would wrap into three rows). */
+  .lc-filters > :nth-child(n) {
     grid-column: auto;
   }
 }
@@ -240,6 +242,17 @@ table.data.lc-table th {
   background: var(--bg-surface);
 }
 
+/* In a dialog the first and last column line up with the text around the table. */
+.lc-table-host-dialog table.data.lc-table th:first-child,
+.lc-table-host-dialog table.data.lc-table td:first-child {
+  padding-left: 0;
+}
+
+.lc-table-host-dialog table.data.lc-table th:last-child,
+.lc-table-host-dialog table.data.lc-table td:last-child {
+  padding-right: 0;
+}
+
 /* The description leads the row; the date and the category are quieter. */
 td.lc-description {
   min-width: 12rem;
@@ -319,12 +332,13 @@ table.data.lc-table td[data-actions] .btn + .btn {
   margin-left: var(--space-sm);
 }
 
-/* Between a stacked list (under 40rem) and a roomy table (64rem and up) the
-   seven columns do not fit, and the amount must stay on screen: the three
-   user-text columns give up room (description 6rem, badge 7rem, cell padding
-   one step tighter) so the Valor column is visible without scrolling; only the
-   state and the row buttons, at the end, may scroll inside the wrapper. */
-@container lc-host (max-width: 64rem) {
+/* Between a stacked list (under 40rem) and a roomy table (72rem and up) the
+   seven columns do not fit (a reversed row carries two buttons), and the amount
+   and the row buttons must stay on screen: the three user-text columns give up
+   room (description 6rem, badge 7rem, cell padding one step tighter) so the
+   whole row is visible without scrolling. At a 1440px viewport the table has
+   about 67rem. */
+@container lc-host (max-width: 72rem) {
   table.data.lc-table th,
   table.data.lc-table td {
     padding-inline: var(--space-sm);
