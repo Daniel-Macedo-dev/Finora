@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Lock } from 'lucide-react'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import {
@@ -117,7 +118,12 @@ export default function AccountForm({
             label="Moeda"
             hint="A moeda não pode ser alterada depois que a conta é criada."
           >
-            <input className="input" readOnly value={currencyLabel(editing.currency)} />
+            {/* A value, not a field: an <output> is labelled by the Moeda label
+                like a control, but nothing about it invites typing. */}
+            <output className="account-locked-value">
+              <Lock size={16} strokeWidth={1.75} aria-hidden="true" />
+              {currencyLabel(editing.currency)}
+            </output>
           </FormField>
         ) : (
           <>

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { registerViaUi } from './helpers.ts'
+import { pagePost, registerViaUi } from './helpers.ts'
 
 /**
  * The accounts screen against the real stack: a dollar account is created
@@ -32,4 +32,34 @@ test('creates a dollar account and lists it in dollars', async ({ page }) => {
   const totals = page.getByRole('region', { name: 'Saldo das contas ativas' })
   await expect(totals).toContainText('US$')
   await expect(totals).toContainText('1.250,50')
+})
+
+test('archives an account from its menu and finds it behind the archived disclosure', async ({
+  page,
+}) => {
+  await registerViaUi(page)
+  const name = `Conta arquivável ${Date.now()}`
+  const created = await pagePost(page, '/accounts', { name, type: 'CHECKING', openingBalance: 100 })
+  expect(created.ok(), await created.text()).toBeTruthy()
+
+  await page.goto('/accounts')
+  // One visible "Editar"; archive and delete sit in the labelled menu.
+  await expect(page.getByRole('button', { name: `Editar ${name}` })).toBeVisible()
+  await page.getByRole('button', { name: `Mais ações de ${name}` }).click()
+  await page.getByRole('menuitem', { name: 'Arquivar' }).click()
+
+  // The archived section stays closed until asked for.
+  const disclosure = page.getByRole('button', { name: 'Contas arquivadas (1)' })
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('heading', { name })).toBeHidden()
+
+  await disclosure.click()
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+
+  await page.getByRole('button', { name: `Mais ações de ${name}` }).click()
+  await expect(page.getByRole('menuitem', { name: 'Desarquivar' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Excluir' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toBeHidden()
 })

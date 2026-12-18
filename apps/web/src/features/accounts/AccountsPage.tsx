@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  Banknote,
+  ChevronDown,
+  CircleDollarSign,
+  Landmark,
+  Pencil,
+  PiggyBank,
+  Plus,
+  type LucideIcon,
+} from 'lucide-react'
 import CurrencyStat from '../../components/CurrencyStat'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import type { CurrencyTotals } from '../../lib/money'
-import { ACCOUNT_TYPE_LABELS } from '../shared/types'
+import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
+import AccountActionsMenu from './AccountActionsMenu'
 import AccountDeleteDialog from './AccountDeleteDialog'
 import AccountForm from './AccountForm'
 import {
@@ -27,6 +37,75 @@ type FocusRequest =
   | { kind: 'toggle'; id: number; archived: boolean }
   | { kind: 'list'; removedId: number }
 
+const ARCHIVED_PANEL_ID = 'accounts-archived-panel'
+
+/** The type of an account as a picture; the word for it is already on the row. */
+const TYPE_ICONS: Record<AccountType, LucideIcon> = {
+  CHECKING: Landmark,
+  SAVINGS: PiggyBank,
+  CASH: Banknote,
+  OTHER: CircleDollarSign,
+}
+
+/**
+ * What the API returned for a total, in the order the figure is chosen:
+ *
+ * <ul>
+ *   <li>base: everything is already in the base currency;
+ *   <li>estimate: a mixed balance the API converted completely, an estimate;
+ *   <li>native: a single foreign currency, with no complete conversion;
+ *   <li>mixed: several currencies and no complete conversion.
+ * </ul>
+ *
+ * Mirrors the branches of {@link CurrencyStat}; it classifies the payload and
+ * computes nothing from it.
+ */
+type TotalKind = 'base' | 'estimate' | 'native' | 'mixed'
+
+function totalKind(totals: CurrencyTotals): TotalKind {
+  if (totals.baseComplete) return 'base'
+  if (totals.converted?.status === 'COMPLETE' && totals.converted.amount !== null) {
+    return 'estimate'
+  }
+  if (totals.homogeneous && totals.homogeneousCurrency !== null) return 'native'
+  return 'mixed'
+}
+
+/**
+ * The visible label of a total: only a completely converted one is called an
+ * estimate, and one that could not be converted says so.
+ */
+function totalLabel(
+  kind: TotalKind,
+  totals: CurrencyTotals,
+  scope: 'ativas' | 'arquivadas',
+): string {
+  switch (kind) {
+    case 'estimate':
+      return scope === 'ativas'
+        ? `Total estimado em ${totals.baseCurrency}`
+        : `Total estimado em ${totals.baseCurrency}, contas arquivadas`
+    case 'native':
+      return `Saldo das contas ${scope} em ${totals.homogeneousCurrency}`
+    case 'mixed':
+      return 'Saldo por moeda, sem total convertido completo'
+    default:
+      return `Saldo das contas ${scope}`
+  }
+}
+
+/** The sentence under the title: true for whichever total the page shows. */
+function pageDescription(kind: TotalKind | null, totals: CurrencyTotals | null): string {
+  const own = 'Saldo de cada conta na sua própria moeda'
+  if (kind === 'estimate' && totals) {
+    return `${own}; o total é uma estimativa convertida em ${totals.baseCurrency}.`
+  }
+  if (kind === 'mixed') {
+    return `${own}; ainda não há total convertido completo.`
+  }
+  return `${own}.`
+}
+
 interface AccountRowProps {
   account: Account
   archiving: boolean
@@ -37,9 +116,9 @@ interface AccountRowProps {
 }
 
 /**
- * One line of the ledger: what the account is, what it holds, what can be done
- * to it. Rows are ruled lines, not cards: they are entries in a list, not
- * objects.
+ * One entry of the ledger: what the account is, what it holds, what can be done
+ * to it. A light row of its own, because each account is an object you act on;
+ * "Editar" is the one visible action and the rest sits in a labelled menu.
  */
 function AccountRow({
   account,
@@ -49,8 +128,13 @@ function AccountRow({
   onToggleArchive,
   onDelete,
 }: AccountRowProps) {
+  const TypeIcon = TYPE_ICONS[account.type]
   return (
     <li className={`account-row${account.archived ? ' account-archived' : ''}`}>
+      <span className="account-type-tile" aria-hidden="true">
+        <TypeIcon size={20} strokeWidth={1.75} aria-hidden="true" />
+      </span>
+
       <div className="account-title">
         <div className="account-heading">
           <h3 className="account-name">{account.name}</h3>
@@ -79,34 +163,21 @@ function AccountRow({
       <div className="account-actions">
         <button
           type="button"
-          className="btn btn-ghost btn-icon"
+          className="btn btn-secondary account-edit"
           onClick={() => onEdit(account)}
           aria-label={`Editar ${account.name}`}
         >
-          <Pencil size={18} strokeWidth={1.75} aria-hidden="true" />
+          <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
+          Editar
         </button>
-        <button
-          type="button"
-          id={`account-toggle-${account.id}`}
-          className="btn btn-ghost btn-icon"
-          onClick={() => onToggleArchive(account)}
-          disabled={archiving}
-          aria-label={`${account.archived ? 'Desarquivar' : 'Arquivar'} ${account.name}`}
-        >
-          {account.archived ? (
-            <ArchiveRestore size={18} strokeWidth={1.75} aria-hidden="true" />
-          ) : (
-            <Archive size={18} strokeWidth={1.75} aria-hidden="true" />
-          )}
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon"
-          onClick={() => onDelete(account)}
-          aria-label={`Excluir ${account.name}`}
-        >
-          <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        <AccountActionsMenu
+          accountName={account.name}
+          triggerId={`account-toggle-${account.id}`}
+          archived={account.archived}
+          archiveDisabled={archiving}
+          onToggleArchive={() => onToggleArchive(account)}
+          onDelete={() => onDelete(account)}
+        />
       </div>
 
       {error != null && (
@@ -119,32 +190,52 @@ function AccountRow({
 }
 
 /**
- * One figure per currency, exactly as the API grouped them.
+ * The balance of a group of accounts, exactly as the API grouped it.
  *
  * <p>The active total is the page's one large number when it is a single
  * figure; when the currencies cannot be consolidated they are listed one per
- * currency at figure size, so none is made to look like "the" balance.
+ * currency at figure size, so none is made to look like "the" balance. A
+ * converted total is labelled as the estimate it is, and the currencies it was
+ * made from stay beside it as a strip, one chip per entry the API returned.
  */
 function TotalsPanel({
-  label,
+  scope,
   totals,
   hero = false,
 }: {
-  label: string
+  scope: 'ativas' | 'arquivadas'
   totals: CurrencyTotals
   hero?: boolean
 }) {
-  // One figure only when the API returned one: a single currency, or a mixed
-  // balance the API converted completely. Nothing is computed here.
-  const single =
-    totals.baseComplete ||
-    (totals.homogeneous && totals.homogeneousCurrency !== null) ||
-    (totals.converted?.status === 'COMPLETE' && totals.converted.amount !== null)
+  // One figure only when the API returned one. Nothing is computed here.
+  const kind = totalKind(totals)
+  const single = kind !== 'mixed'
+  // The region keeps one stable name whatever the visible label says.
+  const regionLabel = `Saldo das contas ${scope}`
+  const label = totalLabel(kind, totals, scope)
   const tier = hero && single ? 'accounts-total-display' : 'accounts-total-figure'
+  // When the currencies are already listed by CurrencyStat there is nothing to
+  // repeat; the strip is for a single figure that sums several currencies.
+  const strip = hero && single && totals.byCurrency.length > 1
   return (
-    <section className={`accounts-total ${tier}${hero ? ' enter' : ''}`} aria-label={label}>
-      <p className="accounts-total-label">{label}</p>
-      <CurrencyStat totals={totals} />
+    <section
+      className={`accounts-total ${tier}${hero ? ' enter' : ''}`}
+      aria-label={regionLabel}
+    >
+      <div className="accounts-total-main">
+        <p className="accounts-total-label">{label}</p>
+        <CurrencyStat totals={totals} />
+      </div>
+      {strip && (
+        <ul className="accounts-currency-strip" aria-label="Saldo por moeda">
+          {totals.byCurrency.map((entry) => (
+            <li key={entry.currency} className="accounts-chip">
+              <span className="currency-total-code">{entry.currency}</span>{' '}
+              <Money value={entry.amount} currency={entry.currency} />
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }
@@ -162,21 +253,29 @@ export default function AccountsPage() {
   const [editing, setEditing] = useState<Account | null>(null)
   const [deleting, setDeleting] = useState<Account | null>(null)
   const [notice, setNotice] = useState('')
+  const [archivedOpen, setArchivedOpen] = useState(false)
 
   const listHeadingRef = useRef<HTMLHeadingElement>(null)
   const emptyActionRef = useRef<HTMLSpanElement>(null)
+  const archivedToggleRef = useRef<HTMLButtonElement>(null)
   const focusRequest = useRef<FocusRequest | null>(null)
 
-  // A removed or moved row takes its button with it, which would drop keyboard
+  // A removed or moved row takes its menu with it, which would drop keyboard
   // focus on <body>. The request is only honoured once the list on screen shows
-  // the outcome, so it is checked after every render until it can be.
+  // the outcome, so it is checked after every render until it can be. A row
+  // that went into the collapsed archived section has no visible control, so
+  // focus goes to the disclosure that holds it.
   useEffect(() => {
     const request = focusRequest.current
     if (!request || !overview.data) return
     const rows = overview.data.accounts
     if (request.kind === 'toggle') {
       if (rows.find((row) => row.id === request.id)?.archived !== request.archived) return
-      document.getElementById(`account-toggle-${request.id}`)?.focus()
+      const target =
+        request.archived && !archivedOpen
+          ? archivedToggleRef.current
+          : document.getElementById(`account-toggle-${request.id}`)
+      target?.focus()
     } else {
       if (rows.some((row) => row.id === request.removedId)) return
       const emptyAction = emptyActionRef.current?.querySelector('button')
@@ -278,12 +377,16 @@ export default function AccountsPage() {
   }
 
   const hasAccounts = overview.data !== undefined && accounts.length > 0
+  // The sentence under the title follows the total below it. Without accounts
+  // there is no total to describe, so it says only what is always true.
+  const activeTotals = overview.data?.totals ?? null
+  const kind = hasAccounts && active.length > 0 && activeTotals ? totalKind(activeTotals) : null
 
   return (
     <div className="accounts-page">
       <PageHeader
         title="Contas"
-        description="Saldos na moeda de cada conta, sem somar moedas diferentes."
+        description={pageDescription(kind, activeTotals)}
         actions={
           hasAccounts ? (
             <button type="button" className="btn btn-primary" onClick={openCreate}>
@@ -326,13 +429,9 @@ export default function AccountsPage() {
             >
               Contas ativas
             </h2>
-            {active.length > 0 ? (
+            {active.length > 0 && activeTotals && kind ? (
               <>
-                <TotalsPanel
-                  hero
-                  label="Saldo das contas ativas"
-                  totals={overview.data.totals}
-                />
+                <TotalsPanel hero scope="ativas" totals={activeTotals} />
                 <ul className="account-list">{active.map(renderRow)}</ul>
               </>
             ) : (
@@ -343,18 +442,38 @@ export default function AccountsPage() {
           </section>
 
           {archived.length > 0 && (
-            <section className="accounts-section" aria-labelledby="accounts-archived-heading">
-              <h2 id="accounts-archived-heading" className="accounts-section-title">
-                Contas arquivadas
+            <section className="accounts-section" aria-label="Contas arquivadas">
+              {/* Closed until asked for: archived accounts are history, not
+                  what the page is for. */}
+              <h2 className="accounts-section-title accounts-archived-heading">
+                <button
+                  ref={archivedToggleRef}
+                  type="button"
+                  className="accounts-archived-toggle"
+                  aria-expanded={archivedOpen}
+                  aria-controls={ARCHIVED_PANEL_ID}
+                  onClick={() => setArchivedOpen((open) => !open)}
+                >
+                  <ChevronDown
+                    size={18}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className="accounts-archived-chevron"
+                  />
+                  {`Contas arquivadas (${archived.length})`}
+                </button>
               </h2>
-              <p className="accounts-section-note">
-                Arquivadas ficam fora do saldo disponível, mas preservam o histórico.
-              </p>
-              <TotalsPanel
-                label="Saldo das contas arquivadas"
-                totals={overview.data.archivedTotals}
-              />
-              <ul className="account-list">{archived.map(renderRow)}</ul>
+              <div
+                id={ARCHIVED_PANEL_ID}
+                className="accounts-archived-panel"
+                hidden={!archivedOpen}
+              >
+                <p className="accounts-section-note">
+                  Arquivadas ficam fora do saldo disponível, mas preservam o histórico.
+                </p>
+                <TotalsPanel scope="arquivadas" totals={overview.data.archivedTotals} />
+                <ul className="account-list">{archived.map(renderRow)}</ul>
+              </div>
             </section>
           )}
         </div>
