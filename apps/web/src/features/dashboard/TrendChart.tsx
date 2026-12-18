@@ -2,7 +2,6 @@ import { useId } from 'react'
 import EndMarker from '../../components/EndMarker'
 import Money from '../../components/Money'
 import { formatMonth } from '../../lib/format'
-import { SIG } from '../../lib/signature'
 import { currencyName, formatMoney, formatMoneyCompact, type CurrencyCode } from '../../lib/money'
 import { fromFirstMonthWithData, roundAxisTop } from './trendSeries'
 import type { MonthTrendPoint, MonthTrendSeries } from './types'
@@ -127,14 +126,10 @@ export function SeriesPlot({ series }: { series: MonthTrendSeries }) {
     ...(count > 1 ? [{ index: count - 1, align: 'end' }] : []),
   ]
 
-  const solid = SIG === 'B'
-
   return (
-    <figure className="trend" data-sig={SIG}>
+    <figure className="trend">
       <div className="trend-legend">
-        <span className="trend-scope">
-          {solid ? `Fluxo mensal só em ${currency}` : `Série só em ${currency}`}
-        </span>
+        <span className="trend-scope">Fluxo mensal só em {currency}</span>
         <ul className="trend-keys">
           <li className="trend-key">
             <svg className="trend-swatch" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true">
@@ -242,33 +237,24 @@ export function SeriesPlot({ series }: { series: MonthTrendSeries }) {
               vectorEffect="non-scaling-stroke"
             />
           </svg>
-          {solid && (
-            <svg
-              className="trend-glow"
-              width="96"
-              height="96"
-              viewBox="0 0 96 96"
-              aria-hidden="true"
-              focusable="false"
-              style={{ left: `${lastX}%`, top: `${expenseY}%` }}
-            >
-              <defs>
-                <radialGradient id={`${gradientId}-glow`}>
-                  <stop offset="0" stopColor="var(--brand)" stopOpacity="0.12" />
-                  <stop offset="1" stopColor="var(--brand)" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-              <circle cx="48" cy="48" r="48" fill={`url(#${gradientId}-glow)`} />
-            </svg>
-          )}
-          <EndMarker
-            left={lastX}
-            top={expenseY}
-            dropTo={baselineY}
-            delay={solid ? '360ms' : '340ms'}
-            stem={solid ? 'dashed' : 'solid'}
-            kind={solid ? 'core' : 'ring'}
-          />
+          <svg
+            className="trend-glow"
+            width="96"
+            height="96"
+            viewBox="0 0 96 96"
+            aria-hidden="true"
+            focusable="false"
+            style={{ left: `${lastX}%`, top: `${expenseY}%` }}
+          >
+            <defs>
+              <radialGradient id={`${gradientId}-glow`}>
+                <stop offset="0" stopColor="var(--brand)" stopOpacity="0.12" />
+                <stop offset="1" stopColor="var(--brand)" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="48" cy="48" r="48" fill={`url(#${gradientId}-glow)`} />
+          </svg>
+          <EndMarker left={lastX} top={expenseY} dropTo={baselineY} delay="360ms" stem="dashed" />
         </div>
         <div className="trend-xaxis" aria-hidden="true">
           {monthLabels.map(({ index, align }) => (
@@ -276,7 +262,7 @@ export function SeriesPlot({ series }: { series: MonthTrendSeries }) {
               <span className="trend-xtick" style={{ left: `${xOf(index)}%` }} />
               <span
                 className={`trend-xlabel trend-xlabel-${align}${
-                  solid && index === count - 1 ? ' trend-xbadge' : ''
+                  index === count - 1 ? ' trend-xbadge' : ''
                 }`}
                 style={{ left: `${xOf(index)}%` }}
               >

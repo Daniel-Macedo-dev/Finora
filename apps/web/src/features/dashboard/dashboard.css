@@ -55,10 +55,13 @@
   .dash-section {
     padding: var(--space-20);
   }
+}
 
-  .dash-trend {
-    padding: var(--space-lg);
-  }
+/* The month card is two material planes edge to edge (the tray and the canvas
+   carry their own padding). */
+.dash-trend {
+  padding: 0;
+  overflow: hidden;
 }
 
 .dash-section-head {
@@ -250,27 +253,6 @@
   line-height: var(--lh-caption);
 }
 
-/* Result and savings rate on one row, the pill on the figure's baseline side. */
-.hero-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-sm) var(--space-md);
-  margin-top: var(--space-md);
-}
-
-.hero-result {
-  min-width: 0;
-}
-
-.hero-label {
-  margin-bottom: var(--space-xs);
-  color: var(--ink-secondary);
-  font-size: var(--fs-label);
-  font-weight: var(--fw-label);
-  line-height: var(--lh-label);
-}
-
 .hero-figure {
   margin: 0;
 }
@@ -297,10 +279,6 @@
   color: var(--ink-secondary);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
-}
-
-.hero-rule {
-  margin: var(--space-md) 0;
 }
 
 /* Income and expense, quieter than the result. */
@@ -331,16 +309,6 @@
 @media (min-width: 640px) {
   .hero-strip-item dd {
     font-size: var(--fs-figure);
-  }
-}
-
-@media (min-width: 900px) {
-  .hero-row {
-    margin-top: var(--space-20);
-  }
-
-  .hero-rule {
-    margin: var(--space-20) 0;
   }
 }
 
@@ -423,13 +391,7 @@
 /* ---------- the line ---------- */
 
 .trend {
-  margin: var(--space-md) 0 0;
-}
-
-@media (min-width: 900px) {
-  .trend {
-    margin-top: var(--space-20);
-  }
+  margin: 0;
 }
 
 /* The legend sits above the plot, never over it: the scope on the left, the two
@@ -483,17 +445,17 @@
 }
 
 .trend-body {
-  --trend-height: 148px;
+  --trend-height: 136px;
   --trend-gutter: 56px;
   display: grid;
   grid-template-columns: var(--trend-gutter) minmax(0, 1fr);
-  grid-template-rows: var(--trend-height) 28px;
+  grid-template-rows: var(--trend-height) 32px;
   column-gap: var(--space-sm);
 }
 
 @media (min-width: 900px) {
   .trend-body {
-    --trend-height: 200px;
+    --trend-height: 192px;
     --trend-gutter: 64px;
   }
 }
@@ -509,14 +471,14 @@
   grid-column: 2;
   grid-row: 1;
   /* Room for the halo of the datum at the right end. */
-  margin-right: var(--space-3);
+  margin-right: var(--space-md);
 }
 
 .trend-xaxis {
   position: relative;
   grid-column: 2;
   grid-row: 2;
-  margin-right: var(--space-3);
+  margin-right: var(--space-md);
 }
 
 .trend-svg {
@@ -541,7 +503,7 @@
 
 .trend-line {
   stroke: var(--chart-expense);
-  stroke-width: 2.5;
+  stroke-width: 3;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
@@ -564,7 +526,7 @@
 }
 
 .trend-wash-expense-top {
-  stop-opacity: 0.08;
+  stop-opacity: 0.09;
 }
 
 .trend-wash-income-top {
@@ -1077,10 +1039,11 @@ table.data.dash-tx th {
   }
 }
 
-/* ---------- motion: "O Traço do Mês", 560ms, only when motion is allowed ----------
-   0 to 400ms the graphite line is drawn left to right; 120 to 360ms the washes
-   fade in; at 340ms the brass datum lands (scale 0.6 to 1) while its stem drops
-   (see EndMarker, delay 340ms). Under reduced motion the chart simply is. */
+/* ---------- motion: "Selo e Cadência", 560ms, only when motion is allowed ----------
+   0 to 240ms the brass crest sweeps across the tray; 80 to 440ms the graphite
+   line is drawn left to right (the washes fade in 120 to 360); 360 to 560ms the
+   solid-core datum lands as the "dez" badge lights up. Under reduced motion
+   the card simply is: crest, line, datum and badge in their final state. */
 
 @media (prefers-reduced-motion: no-preference) {
   .dash-bar-fill {
@@ -1095,11 +1058,39 @@ table.data.dash-tx th {
   }
 
   .trend-lines {
-    animation: trend-draw 400ms var(--ease-out) both;
+    animation: trend-draw 360ms var(--ease-out) 80ms both;
   }
 
   .trend-washes {
     animation: trend-wash-in var(--dur-enter) var(--ease-out) 120ms both;
+  }
+
+  .hero-crest {
+    animation: crest-sweep 240ms var(--ease-out) both;
+  }
+
+  .trend-xbadge {
+    animation: badge-lit 200ms var(--ease-out) 360ms both;
+  }
+
+  @keyframes crest-sweep {
+    from {
+      transform: scaleX(0);
+    }
+
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes badge-lit {
+    from {
+      opacity: 0.4;
+    }
+
+    to {
+      opacity: 1;
+    }
   }
 
   @keyframes trend-draw {
@@ -1123,16 +1114,9 @@ table.data.dash-tx th {
   }
 }
 
-/* ---------- variant B, "Selo e Cadência": a parchment tray and an alabaster canvas ----------
+/* ---------- "Selo e Cadência": a parchment tray and an alabaster canvas ----------
    The card has two material planes. The tray ([data-moment], parchment, under a
-   3px brass crest) holds the figures; the canvas holds the line. 560ms in all:
-   the crest sweeps (0 to 240), the line draws (80 to 440), the solid-core datum
-   lands (360 to 560) as the dez badge lights up. */
-
-.dash-trend[data-sig='B'] {
-  padding: 0;
-  overflow: hidden;
-}
+   3px brass crest) holds the figures; the canvas holds the line. */
 
 .hero-tray {
   --fs-hero: 2rem;
@@ -1193,28 +1177,6 @@ table.data.dash-tx th {
   margin-bottom: var(--space-md);
 }
 
-.trend-canvas .trend {
-  margin-top: 0;
-}
-
-.trend[data-sig='B'] .trend-body {
-  --trend-height: 136px;
-  grid-template-rows: var(--trend-height) 32px;
-}
-
-.trend[data-sig='B'] .trend-plot,
-.trend[data-sig='B'] .trend-xaxis {
-  margin-right: var(--space-md);
-}
-
-.trend[data-sig='B'] .trend-line {
-  stroke-width: 3;
-}
-
-.trend[data-sig='B'] .trend-wash-expense-top {
-  stop-opacity: 0.09;
-}
-
 /* A soft brass glow behind the datum, an SVG radial so it stays a mark and not a surface. */
 .trend-glow {
   position: absolute;
@@ -1223,11 +1185,11 @@ table.data.dash-tx th {
 }
 
 /* The latest month is a pill under the stem, and replaces its tick. */
-.trend[data-sig='B'] .trend-xaxis > span:last-child > .trend-xtick {
+.trend-xaxis > span:last-child > .trend-xtick {
   display: none;
 }
 
-.trend[data-sig='B'] .trend-xlabel-end.trend-xbadge {
+.trend-xlabel-end.trend-xbadge {
   top: 6px;
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-full);
@@ -1266,43 +1228,5 @@ table.data.dash-tx th {
 
   .trend-canvas {
     padding: var(--space-md) var(--space-lg) var(--space-20);
-  }
-
-  .trend[data-sig='B'] .trend-body {
-    --trend-height: 192px;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .hero-crest {
-    animation: crest-sweep 240ms var(--ease-out) both;
-  }
-
-  .trend[data-sig='B'] .trend-lines {
-    animation: trend-draw 360ms var(--ease-out) 80ms both;
-  }
-
-  .trend[data-sig='B'] .trend-xbadge {
-    animation: badge-lit 200ms var(--ease-out) 360ms both;
-  }
-
-  @keyframes crest-sweep {
-    from {
-      transform: scaleX(0);
-    }
-
-    to {
-      transform: scaleX(1);
-    }
-  }
-
-  @keyframes badge-lit {
-    from {
-      opacity: 0.4;
-    }
-
-    to {
-      opacity: 1;
-    }
   }
 }

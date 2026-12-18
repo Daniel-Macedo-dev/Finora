@@ -1,13 +1,13 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertOctagon, AlertTriangle, CheckCircle2, CircleAlert, Clock } from 'lucide-react'
+import { AlertOctagon, AlertTriangle, CircleAlert, Clock } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
 import CurrencyStat, { ConvertedRateNote } from '../../components/CurrencyStat'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
-import { BussolaDePartida } from '../../components/signature'
+import { ArcoFechado, BussolaDePartida } from '../../components/signature'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
 import {
@@ -290,7 +290,7 @@ function BudgetsSection({ data }: { data: DashboardData }) {
           budgets.incompleteCount === 0 &&
           budgets.staleCount === 0 && (
             <span className="badge badge-positive">
-              <CheckCircle2 size={13} aria-hidden="true" />
+              <ArcoFechado size={16} />
               Tudo sob controle
             </span>
           )}

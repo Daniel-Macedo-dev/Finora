@@ -2,9 +2,8 @@ import { useId, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import CurrencyStat from '../../components/CurrencyStat'
 import Money from '../../components/Money'
-import { ArcoFechado, HorizonteEmBranco, Regua } from '../../components/signature'
+import { ArcoFechado, HorizonteEmBranco } from '../../components/signature'
 import { formatPercent } from '../../lib/format'
-import { SIG } from '../../lib/signature'
 import type { CurrencyCode, CurrencyTotals } from '../../lib/money'
 import { CurrencySwitcher, SeriesPlot } from './TrendChart'
 import { pickSeries } from './trendSeries'
@@ -85,8 +84,8 @@ function useMinWidth(px: number): boolean {
  * the line. The figures are the API's own totals; the chart is its monthly
  * series, one currency at a time.
  *
- * Variant B draws the same content on two material planes: a parchment tray
- * under a brass crest with the figures, and an alabaster canvas with the line.
+ * Two material planes: a parchment tray under a brass crest with the figures,
+ * and an alabaster canvas with the line.
  */
 export default function TrendPanel({ data }: { data: DashboardData }) {
   const headingId = useId()
@@ -98,147 +97,69 @@ export default function TrendPanel({ data }: { data: DashboardData }) {
   const tone =
     result === null ? undefined : result.value > 0 ? 'positive' : result.value < 0 ? 'negative' : undefined
 
-  if (SIG === 'B') {
-    const switcher =
-      withData.length > 1 && current ? (
-        <CurrencySwitcher
-          currencies={withData.map((entry) => entry.currency)}
-          current={current.currency}
-          onChange={setChosen}
-        />
-      ) : null
-    return (
-      <section
-        className="dash-section dash-trend"
-        data-sig="B"
-        aria-labelledby={headingId}
-      >
-        <div className="hero-tray" data-moment="">
-          <span className="hero-crest" aria-hidden="true" />
-          <header className="hero-head">
-            <div className="hero-title">
-              <h2 id={headingId}>Resultado do mês</h2>
-              <p className="hero-scope">{scopeText(result, data.baseCurrency)}</p>
-            </div>
-            {wide && switcher}
-          </header>
-          <div className="tray-body">
-            <div className="tray-result">
-              <p className="hero-figure">
-                {result ? (
-                  <Money variant="hero" value={result.value} currency={result.currency} tone={tone} />
-                ) : (
-                  <CurrencyStat totals={data.monthResult} signed compact />
-                )}
-              </p>
-              <SavingsRate rate={data.savingsRate} />
-            </div>
-            <dl className="hero-strip tray-strip">
-              <div className="hero-strip-item">
-                <dt>Receitas</dt>
-                <dd>
-                  <CurrencyStat totals={data.income} compact />
-                </dd>
-              </div>
-              <div className="hero-strip-item">
-                <dt>Despesas</dt>
-                <dd>
-                  <CurrencyStat totals={data.expense} compact />
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </div>
-
-        <div className="trend-canvas">
-          {!wide && switcher}
-          {current ? (
-            <SeriesPlot key={current.currency} series={current} />
-          ) : (
-            <div className="trend-empty">
-              <HorizonteEmBranco />
-              <p className="dash-empty">Ainda não há dados suficientes para o gráfico.</p>
-            </div>
-          )}
-          <div className="trend-foot">
-            <Link className="dash-link" to="/forecast">
-              Ver previsão
-            </Link>
-          </div>
-        </div>
-      </section>
-    )
-  }
+  const switcher =
+    withData.length > 1 && current ? (
+      <CurrencySwitcher
+        currencies={withData.map((entry) => entry.currency)}
+        current={current.currency}
+        onChange={setChosen}
+      />
+    ) : null
 
   return (
-    <section
-      className="dash-section dash-trend"
-      data-sig={SIG}
-      aria-labelledby={headingId}
-    >
-      <header className="hero-head">
-        <div className="hero-title">
-          <h2 id={headingId}>Visão geral do mês</h2>
-          <p className="hero-scope">{scopeText(result, data.baseCurrency)}</p>
+    <section className="dash-section dash-trend" aria-labelledby={headingId}>
+      <div className="hero-tray" data-moment="">
+        <span className="hero-crest" aria-hidden="true" />
+        <header className="hero-head">
+          <div className="hero-title">
+            <h2 id={headingId}>Resultado do mês</h2>
+            <p className="hero-scope">{scopeText(result, data.baseCurrency)}</p>
+          </div>
+          {wide && switcher}
+        </header>
+        <div className="tray-body">
+          <div className="tray-result">
+            <p className="hero-figure">
+              {result ? (
+                <Money variant="hero" value={result.value} currency={result.currency} tone={tone} />
+              ) : (
+                <CurrencyStat totals={data.monthResult} signed compact />
+              )}
+            </p>
+            <SavingsRate rate={data.savingsRate} />
+          </div>
+          <dl className="hero-strip tray-strip">
+            <div className="hero-strip-item">
+              <dt>Receitas</dt>
+              <dd>
+                <CurrencyStat totals={data.income} compact />
+              </dd>
+            </div>
+            <div className="hero-strip-item">
+              <dt>Despesas</dt>
+              <dd>
+                <CurrencyStat totals={data.expense} compact />
+              </dd>
+            </div>
+          </dl>
         </div>
-        {withData.length > 1 && current && (
-          <CurrencySwitcher
-            currencies={withData.map((entry) => entry.currency)}
-            current={current.currency}
-            onChange={setChosen}
-          />
-        )}
-      </header>
-
-      <div className="hero-row">
-        <div className="hero-result">
-          <p className="hero-label">Resultado do mês</p>
-          <p className="hero-figure">
-            {result ? (
-              <Money
-                variant="hero"
-                value={result.value}
-                currency={result.currency}
-                tone={tone}
-              />
-            ) : (
-              <CurrencyStat totals={data.monthResult} signed compact />
-            )}
-          </p>
-        </div>
-        <SavingsRate rate={data.savingsRate} />
       </div>
 
-      <Regua className="hero-rule" />
-
-      <dl className="hero-strip">
-        <div className="hero-strip-item">
-          <dt>Receitas</dt>
-          <dd>
-            <CurrencyStat totals={data.income} compact />
-          </dd>
+      <div className="trend-canvas">
+        {!wide && switcher}
+        {current ? (
+          <SeriesPlot key={current.currency} series={current} />
+        ) : (
+          <div className="trend-empty">
+            <HorizonteEmBranco />
+            <p className="dash-empty">Ainda não há dados suficientes para o gráfico.</p>
+          </div>
+        )}
+        <div className="trend-foot">
+          <Link className="dash-link" to="/forecast">
+            Ver previsão
+          </Link>
         </div>
-        <div className="hero-strip-item">
-          <dt>Despesas</dt>
-          <dd>
-            <CurrencyStat totals={data.expense} compact />
-          </dd>
-        </div>
-      </dl>
-
-      {current ? (
-        <SeriesPlot key={current.currency} series={current} />
-      ) : (
-        <div className="trend-empty">
-          <HorizonteEmBranco />
-          <p className="dash-empty">Ainda não há dados suficientes para o gráfico.</p>
-        </div>
-      )}
-
-      <div className="trend-foot">
-        <Link className="dash-link" to="/forecast">
-          Ver previsão
-        </Link>
       </div>
     </section>
   )

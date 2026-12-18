@@ -1,6 +1,5 @@
 import Money from '../../components/Money'
 import { formatPercent } from '../../lib/format'
-import { SIG } from '../../lib/signature'
 import type { CurrencyCode } from '../../lib/money'
 import type { CategoryShare } from './types'
 import './CategoryBars.css'
@@ -101,18 +100,12 @@ export default function CategoryBars({
       )}
       {currencies.map((currency) => {
         const group = others.filter((category) => category.currency === currency)
-        // One category that is the whole of its currency says so in the label,
-        // with the API's own percentage; a longer list keeps a share per row.
+        // One category that is the whole of its currency has no share to show
+        // beside it: the API's percentage is of that currency, not of the reais.
         const only = group.length === 1 ? group[0] : null
-        const label =
-          SIG === 'B'
-            ? `Outras moedas neste mês (${currency})`
-            : only && only.percentOfTotal !== null
-              ? `Em outra moeda (${formatPercent(only.percentOfTotal)} em ${currency})`
-              : `Em outra moeda (${currency})`
         return (
           <div key={currency} className="category-other">
-            <p className="category-other-label">{label}</p>
+            <p className="category-other-label">Outras moedas neste mês ({currency})</p>
             <ul className="category-list">
               {group.map((category) => (
                 <CategoryRow
