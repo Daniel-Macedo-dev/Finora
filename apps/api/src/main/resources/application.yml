@@ -40,6 +40,13 @@ finora:
   security:
     # Adaptive one-way hashing: BCrypt. Tests lower the cost for speed.
     bcrypt-strength: ${FINORA_BCRYPT_STRENGTH:10}
+    # In-memory throttle of FAILED login / claim-legacy attempts (per instance).
+    login-throttle:
+      max-failures-per-email: 10
+      max-failures-per-address: 50
+      claim-max-failures: 10
+      window: PT15M
+      max-entries: 10000
   legacy-claim:
     # One-time secret that enables claiming pre-multiuser data. Empty = disabled.
     token: ${FINORA_LEGACY_CLAIM_TOKEN:}

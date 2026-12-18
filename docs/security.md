@@ -179,14 +179,60 @@ saída não dispara replay nem decifra o cofre; e a limpeza local confirmada
 acontece mesmo quando o logout no servidor falha, sem que a interface relate uma
 exclusão que não aconteceu.
 
+## Limite de tentativas de acesso
+
+`POST /api/auth/login` e `POST /api/auth/claim-legacy` limitam **tentativas que
+falharam**, em memória e por instância (`LoginThrottle`, em `common/web`). O tempo
+vem do `Clock` injetado.
+
+| Rota | Chave | Limite padrão | Conta como falha |
+|---|---|---|---|
+| login | e-mail normalizado (`User.normalizeEmail`) | 10 por janela | qualquer `AuthenticationException` (menos falha interna do servidor) |
+| login | endereço remoto (`request.getRemoteAddr()`) | 50 por janela | idem; contado à parte do e-mail |
+| claim-legacy | chave global única (a rota é pública e só há uma conta legada pendente, então não existe id de usuário) | 10 por janela | recusa `LEGACY_CLAIM_INVALID` (token errado) |
+| claim-legacy | endereço remoto | 10 por janela | idem |
+
+- A janela padrão é de 15 minutos, aberta na primeira falha da chave. Passando o
+  limite, a rota responde **429** (`AUTH_TOO_MANY_ATTEMPTS`, ProblemDetail em pt-BR)
+  com `Retry-After` em segundos inteiros até a janela fechar. A checagem acontece
+  **antes** de verificar a senha ou rodar o serviço de claim: a 11ª tentativa recebe
+  429 mesmo com a senha certa. Tentativa barrada não conta e não estende a janela.
+- Login bem-sucedido zera a chave do e-mail; a do endereço não é zerada.
+- Um e-mail desconhecido é limitado do mesmo jeito que um conhecido, então o 429
+  não revela se a conta existe.
+- Os limites são constantes nomeadas, ajustáveis por
+  `finora.security.login-throttle.max-failures-per-email`, `max-failures-per-address`,
+  `claim-max-failures`, `window` (`PT15M`) e `max-entries` (10000; ao estourar,
+  saem primeiro as janelas vencidas e depois as mais antigas).
+- **Cadastro (`/api/auth/register`) não é limitado**: não adivinha credencial
+  nenhuma, e o e2e cadastra muitos usuários a partir de um só endereço.
+- O custo é que, enquanto a janela de um e-mail está cheia, o dono da conta também
+  fica sem conseguir entrar por até 15 minutos. É o preço de não ter CAPTCHA nem
+  bloqueio por dispositivo.
+
+## Logs de violação de integridade
+
+`DataIntegrityViolationException` responde 409 sem detalhe e registra apenas o nome
+da constraint e o SQLState (`constraint=uq_users_email, sqlState=23505`). A mensagem
+do driver carrega os valores da linha (e-mails, valores), por isso nem ela nem a
+exceção vão para o log do handler. O logger `org.hibernate.orm.jdbc.error` do
+Hibernate ainda imprime a mensagem do driver num WARN próprio; silenciá-lo é uma
+configuração de log (`logging.level`), não do handler, e está em aberto.
+
 ## Limitações conhecidas
 
 - Sem verificação de e-mail.
 - Sem fluxo de recuperação/redefinição de senha por e-mail.
 - Sem MFA/TOTP/passkeys.
 - Sem OAuth/login social.
-- Sem rate limiting distribuído de login (adequado a um app pessoal same-origin;
-  seria o próximo passo de endurecimento numa implantação exposta).
+- O limite de tentativas de acesso não é distribuído: cada instância conta
+  sozinha, e reiniciar zera os contadores. Várias instâncias multiplicam o limite
+  efetivo; compartilhar o estado (Redis ou banco) fica como próximo passo.
+- Atrás de um proxy reverso, `getRemoteAddr()` é o endereço do proxy, e o limite
+  por endereço passa a valer para todos os clientes juntos. Só depois de configurar
+  cabeçalhos encaminhados (`server.forward-headers-strategy`) a chave por endereço
+  volta a identificar o cliente.
+- O cadastro não tem limite de taxa.
 
 ## Notificações
 
