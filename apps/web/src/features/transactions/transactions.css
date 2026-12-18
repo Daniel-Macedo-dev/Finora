@@ -134,14 +134,15 @@
     margin-bottom: var(--space-md);
   }
 
-  /* Same three columns on every currency line, so the labels line up. */
+  /* Still a wrapping row, never fixed tracks: a track narrower than an 8-digit
+     or negative total made it spill into the next column. A stat keeps its
+     whole width (label, then value beside it) and the row wraps between stats. */
   .tx-summary-row {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 14rem));
+    column-gap: var(--space-lg);
   }
 
   .tx-stat {
-    min-width: 0;
+    min-width: max-content;
     display: flex;
     align-items: baseline;
     gap: var(--space-sm);
@@ -411,13 +412,23 @@
   }
 }
 
-/* The badge is the look; the link around it is the 44px target. */
+/* The badge is the look; the link around it is the 44px target. On the phone it
+   keeps its real line box (the row gap above keeps it clear of the buttons). */
 .tx-payment-link {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
   min-height: var(--target-min);
   text-decoration: none;
+}
+
+/* Tablet and up: the link has a cell of its own on line 2, so the extra height
+   of the 44px target is given back and a legacy-credit row is as tall as the
+   others. Never on the phone, where it would overlap the row buttons. */
+@media (min-width: 640px) {
+  .tx-payment-link {
+    margin-block: calc((var(--target-min) - var(--space-lg)) / -2);
+  }
 }
 
 /* A badge may take two lines; it never runs out of its cell. */

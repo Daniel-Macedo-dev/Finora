@@ -53,6 +53,7 @@ function parse(source: string): Rule[] {
 }
 
 const rules = parse(css)
+const TABLET_UP = '@media (min-width: 640px)'
 const NEGATIVE_MARGIN = /margin(-block)?(-top|-bottom|-start|-end)?\s*:[^;]*(\/\s*-|:\s*-|\(\s*-)/
 
 describe('contrato da folha de estilo de transações', () => {
@@ -67,8 +68,10 @@ describe('contrato da folha de estilo de transações', () => {
         /\.tx-actions|\.tx-payment-link|\.btn/.test(rule.selector) &&
         NEGATIVE_MARGIN.test(rule.body) &&
         // Allowed only when the row is guarded to hold no other target: no
-        // legacy-credit link and no text button next to the icon buttons.
-        !rule.selector.includes(':not(:has(.tx-payment-link'),
+        // legacy-credit link and no text button next to the icon buttons...
+        !rule.selector.includes(':not(:has(.tx-payment-link') &&
+        // ...or for the link itself, from 640 px up (checked in its own test).
+        !(/\.tx-payment-link$/.test(rule.selector) && rule.media === TABLET_UP),
     )
     expect(offenders.map((rule) => rule.selector)).toEqual([])
   })
@@ -93,11 +96,23 @@ describe('contrato da folha de estilo de transações', () => {
     ).toBe(true)
   })
 
-  it('o selo de crédito legado não leva margem negativa em nenhuma largura', () => {
+  it('o selo de crédito legado só leva margem negativa a partir de 640 px, nunca no telefone', () => {
     const link = rules.filter((rule) => /\.tx-payment-link$/.test(rule.selector))
     expect(link.length).toBeGreaterThan(0)
-    expect(link.filter((rule) => NEGATIVE_MARGIN.test(rule.body))).toEqual([])
     expect(link.some((rule) => /min-height\s*:\s*var\(--target-min\)/.test(rule.body))).toBe(true)
+    const negative = link.filter((rule) => NEGATIVE_MARGIN.test(rule.body))
+    // Restored on tablet and up, so a legacy-credit row is as tall as the others.
+    expect(negative.length).toBeGreaterThan(0)
+    for (const rule of negative) {
+      expect(rule.media).toBe(TABLET_UP)
+      expect(rule.body).toMatch(
+        /margin-block\s*:\s*calc\(\(var\(--target-min\)\s*-\s*var\(--space-lg\)\)\s*\/\s*-2\)/,
+      )
+    }
+    // Phone (no media) and any max-width rule stay free of it.
+    expect(
+      link.filter((rule) => rule.media !== TABLET_UP && NEGATIVE_MARGIN.test(rule.body)),
+    ).toEqual([])
   })
 
   it('a folha da lista não corta o anel de foco das linhas: sem overflow hidden', () => {
@@ -132,6 +147,29 @@ describe('contrato da folha de estilo de transações', () => {
     }
     const stat = rules.find((rule) => rule.media === null && /\.tx-stat$/.test(rule.selector))
     expect(stat?.body).toMatch(/min-width\s*:\s*max-content/)
+    const value = rules.find((rule) => rule.media === null && /\.tx-stat dd$/.test(rule.selector))
+    expect(value?.body).toMatch(/white-space\s*:\s*nowrap/)
     expect(rules.some((rule) => rule.selector.includes('[data-repeat]'))).toBe(false)
+  })
+
+  it('de 640 px para cima o resumo continua quebrando: sem trilhos fixos e com a estatística inteira', () => {
+    // Fixed tracks (3 x 14rem) were narrower than "Resultado R$ 12.345.678,90"
+    // at ~901 and ~1024 px and let the total spill into the next column.
+    const wide = rules.filter((rule) => rule.media === TABLET_UP && /\.tx-summary-row|\.tx-stat/.test(rule.selector))
+    expect(wide.length).toBeGreaterThan(0)
+    for (const rule of wide) {
+      expect(rule.body).not.toMatch(/repeat\(\s*3/)
+      expect(rule.body).not.toMatch(/grid-template-columns/)
+      expect(rule.body).not.toMatch(/display\s*:\s*grid/)
+      expect(rule.body).not.toMatch(/min-width\s*:\s*0\b/)
+    }
+    const row = rules.filter((rule) => rule.media === TABLET_UP && /\.tx-summary-row$/.test(rule.selector))
+    for (const rule of row) expect(rule.body).not.toMatch(/flex-wrap\s*:\s*nowrap/)
+    const stat = wide.find((rule) => /\.tx-stat$/.test(rule.selector))
+    expect(stat?.body).toMatch(/min-width\s*:\s*max-content/)
+    // The base rule (flex, wrap, column-gap) still applies on top of it.
+    const base = rules.find((rule) => rule.media === null && /\.tx-summary-row$/.test(rule.selector))
+    expect(base?.body).toMatch(/display\s*:\s*flex/)
+    expect(base?.body).toMatch(/flex-wrap\s*:\s*wrap/)
   })
 })
