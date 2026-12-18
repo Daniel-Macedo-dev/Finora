@@ -71,6 +71,8 @@ if ($WithWeb) {
     }
     Write-Host "web build: $webIndex"
     $mavenArgs += '-Pdesktop-web'
+    # The enforcer rule rejects the unnormalized default (api/../web/dist) on Windows.
+    $mavenArgs += ('-Ddesktop.web.dist=' + (Split-Path $webIndex -Parent).Replace('\', '/'))
 }
 
 # --- 1. fat jar ------------------------------------------------------------------
