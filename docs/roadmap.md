@@ -337,6 +337,16 @@ Cada um tem um único lugar no código, e qualquer um pode mudar depois:
 
 Ver [data-export.md](data-export.md) e [multi-currency-core.md](multi-currency-core.md).
 
+## Aplicativo para Windows
+
+O Finora ganhou um aplicativo para Windows (Electron, API com PostgreSQL embutido,
+instalador por usuário). Estão feitos: casca, API empacotada, instalador sem assinatura
+de código, parada limpa, cópia fria antes de atualizar, recusa de versão mais antiga e
+atualização com assinatura própria Ed25519 (que falha fechando). Ainda não é uma versão
+publicada de ponta a ponta: a publicação das versões e o ajuste fino do consumo de
+memória e do tempo de abertura ficam como trabalho próprio. Fica de fora, por decisão:
+assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
+
 ## Próxima grande etapa
 
 A versão estável está entregue; não há etapa grande em andamento. A **exportação do

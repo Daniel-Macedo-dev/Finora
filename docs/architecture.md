@@ -189,6 +189,18 @@ Detalhes em [offline-sync.md](offline-sync.md).
   tema, largura, marcador de estado, ausência de esqueleto e ausência de rolagem
   horizontal antes de disparar. Ver [testing.md](testing.md).
 
+## Aplicativo para Windows
+
+`apps/desktop` empacota o Finora como aplicativo para Windows, sem mudar a web nem a
+regra de negócio. Três peças: a casca Electron (`apps/desktop/shell`: janela,
+supervisor da API e atualizador), a API como app-image do `jpackage`
+(`apps/desktop/sidecar`, sem Java instalado) e um PostgreSQL 16 embutido na API
+(perfil Spring `desktop`, pacote `com.finora.api.desktop`), com os dados em
+`%LOCALAPPDATA%\Finora\pgdata`. O build da web vai dentro do jar da API (perfil Maven
+`desktop-web`), então a janela abre `http://127.0.0.1:57431` e API e interface ficam
+na mesma origem, como no navegador. A porta é fixa porque a origem é a chave do cofre
+offline e do service worker. Uso, dados e atualizações: [desktop.md](desktop.md).
+
 ## CORS e configuração
 
 Origens permitidas vêm de `FINORA_CORS_ALLOWED_ORIGINS` (default: dev do Vite),

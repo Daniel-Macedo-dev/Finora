@@ -138,6 +138,13 @@ Finora/
 └── docker-compose.yml
 ```
 
+## Aplicativo para Windows
+
+Para usar o Finora sem Docker, Java ou banco instalados, há um aplicativo para Windows
+10/11 (64 bits) com instalador por usuário. O instalador ainda não tem assinatura de
+código paga, então o Windows pode avisar "Editor desconhecido". Instalação, onde ficam os
+dados, desinstalação e atualizações: [`docs/desktop.md`](docs/desktop.md).
+
 ## Como rodar
 
 Requisitos: **Java 21**, **Node 20+**, **Docker** (Compose v2). Maven e browsers do
