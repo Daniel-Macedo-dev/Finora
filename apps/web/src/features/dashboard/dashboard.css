@@ -1279,6 +1279,13 @@ table.data.dash-tx th {
   font-size: var(--fs-body-lg);
 }
 
+/* The one note a foreign-only month owes: what is missing, then the way out. */
+.tray-missing {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--parchment-edge);
+}
+
 .trend-canvas {
   padding: var(--space-md);
   background: var(--bg-surface);

@@ -282,7 +282,7 @@ Uma família: **DM Sans** variável (eixos de peso 100 a 1000 e de tamanho ópti
 
 ### Valor monetário
 
-Todo valor é tabular e lining (`lining-nums tabular-nums`), nunca quebra linha e leva espaço sem quebra entre o símbolo e o número. O valor é composto de partes: sinal, símbolo, inteiro e centavos. O símbolo (0,85 em) e os centavos (0,86 em) ficam menores e em `ink-muted`; o inteiro e o sinal levam a tinta cheia. O sinal vem antes do símbolo (`-R$ 14,90`); a receita leva `+`. Um valor com tom (`positive` ou `negative`) pinta o sinal e o inteiro, mantendo símbolo e centavos recuados.
+Todo valor é tabular e lining (`lining-nums tabular-nums`), nunca quebra linha e leva espaço sem quebra entre o símbolo e o número. O valor é composto de partes: sinal, símbolo, inteiro e centavos. O símbolo (0,85 em) e os centavos (0,86 em) ficam menores e em `ink-muted`; o inteiro e o sinal levam a tinta cheia, ou a cor do próprio valor. O sinal vem antes do símbolo (`-R$ 14,90`); a receita leva `+`. Um valor com tom (`positive` ou `negative`), com uma classe de cor própria (conta no vermelho, fatura vencida) ou dentro de uma linha colorida (orçamento estourado) pinta o sinal e o inteiro com essa cor, mantendo símbolo e centavos recuados.
 
 No herói (`money-hero`, 28 px ou mais), o inteiro é 600 e a linha de base é comum aos três: símbolo a 0,55 em e centavos a 0,62 em. Moedas cujo símbolo é só `$` levam o código ISO na frente (`CAD $ 10,00`); o iene não tem centavos.
 

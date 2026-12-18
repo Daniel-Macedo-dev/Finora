@@ -16,7 +16,7 @@ Números medidos na última verificação completa, não metas:
 | Camada | Comando | Resultado medido |
 | --- | --- | --- |
 | API | `apps/api/mvnw -f apps/api/pom.xml -B verify` | 1354 testes, 0 falhas |
-| Web (unidade) | `npm --prefix apps/web run test` | 2061 testes em 126 arquivos |
+| Web (unidade) | `npm --prefix apps/web run test` | 2074 testes em 130 arquivos |
 | E2E | `npm --prefix apps/web run e2e` | 233 aprovados, **3 falhas**, 66 pulados |
 
 Os testes pulados são as suítes de QA visual, as únicas que o código pula, e só

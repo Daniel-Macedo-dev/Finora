@@ -1,7 +1,8 @@
 import { useId, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import CurrencyStat from '../../components/CurrencyStat'
+import CurrencyStat, { MissingRateNotice } from '../../components/CurrencyStat'
 import Money from '../../components/Money'
+import { sharedMissingRate } from '../../components/missingRates'
 import { ArcoFechado, HorizonteEmBranco } from '../../components/signature'
 import { formatPercent } from '../../lib/format'
 import type { CurrencyCode, CurrencyTotals } from '../../lib/money'
@@ -94,6 +95,9 @@ export default function TrendPanel({ data }: { data: DashboardData }) {
   const { withData, current } = pickSeries(data.trend, data.baseCurrency, chosen)
 
   const result = heroFigure(data.monthResult)
+  // The compact figures say which currency they are in but not what is missing:
+  // a foreign-only month owes the way out to the quotations once, for the block.
+  const missingRate = sharedMissingRate(data.monthResult, data.income, data.expense)
   const tone =
     result === null ? undefined : result.value > 0 ? 'positive' : result.value < 0 ? 'negative' : undefined
 
@@ -143,6 +147,11 @@ export default function TrendPanel({ data }: { data: DashboardData }) {
             </div>
           </dl>
         </div>
+        {missingRate && (
+          <p className="tray-missing">
+            <MissingRateNotice converted={missingRate} />
+          </p>
+        )}
       </div>
 
       <div className="trend-canvas">

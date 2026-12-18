@@ -353,6 +353,33 @@ describe('DashboardPage with converted totals', () => {
     expect(within(notes()).getByText(/Taxa de poupança indisponível: há valores fora de BRL/)).toBeInTheDocument()
   })
 
+  it('says once, in the month block, that a foreign-only month has no quotation', async () => {
+    const stats = await renderDashboard(
+      dashboard({
+        income: foreignOnly(RATE_MISSING),
+        expense: foreignOnly(RATE_MISSING),
+        monthResult: foreignOnly(RATE_MISSING),
+      }),
+    )
+    // Each figure keeps saying which currency it is in, without repeating the way out.
+    expect(within(stats).getAllByText(/Valor em USD, não em BRL/).length).toBeGreaterThanOrEqual(2)
+    const notices = within(stats)
+      .getAllByRole('note')
+      .filter((note) => /Sem total convertido: falta cotação de USD para BRL/.test(note.textContent ?? ''))
+    expect(notices).toHaveLength(1)
+    const links = within(stats).getAllByRole('link', { name: /Cadastrar cotações/ })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/exchange-rates')
+    expect(links[0]).toHaveAccessibleName(/Cadastrar cotações de USD para BRL/)
+  })
+
+  it('does not offer the quotations link on a foreign-only month that has converted nothing to say', async () => {
+    const stats = await renderDashboard(
+      dashboard({ income: foreignOnly(), expense: foreignOnly(), monthResult: foreignOnly() }),
+    )
+    expect(within(stats).queryByRole('link', { name: /cotaç/i })).not.toBeInTheDocument()
+  })
+
   it('keeps the native presentation when the payload has no converted block', async () => {
     const stats = await renderDashboard(
       dashboard({ income: mixed(), expense: mixed(), monthResult: mixed() }),
