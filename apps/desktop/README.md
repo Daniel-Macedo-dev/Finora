@@ -59,7 +59,7 @@ npm --prefix apps/desktop/shell run dist
 `dist` gera `apps/desktop/shell/dist/v0.0.1/Finora-Setup-0.0.1.exe` (+ `.blockmap`, `latest.yml`) e
 `dist/v0.0.2/...` (0.0.2 usa `FinoraApiV2`). Em `CI` só a 0.0.1, salvo `FINORA_BOTH=1`. Uma versão:
 `npm --prefix apps/desktop/shell run pack:version -- 0.0.2`. Falta de app-image = erro claro antes de qualquer build.
-`FINORA_FEED_URL` define o feed gravado no `app-update.yml` (padrão `http://127.0.0.1:57801/`).
+O feed gravado no `app-update.yml` é o das releases do repositório no GitHub (`FINORA_FEED_URL` não é mais usado); o teste de atualização local o substitui por `FINORA_DEV_UPDATE_FEED` (`http://127.0.0.1:57801/`).
 Rodar em desenvolvimento: `npm --prefix apps/desktop/shell run setup:electron` (uma vez; o Electron 45 não baixa o
 binário no `npm install`) e `npm --prefix apps/desktop/shell start` (usa `FINORA_API_IMAGE_DIR` ou a app-image do sidecar).
 
@@ -98,6 +98,60 @@ primeiro título (Visão geral ou Entrar), e o tempo até o painel após o login
 
 Silenciosa (`Uninstall Finora.exe /S`) e durante atualização: **os dados ficam**. Interativa fora de atualização:
 pergunta "Remover também os seus dados do Finora…?" (padrão **Não**); Sim apaga `%LOCALAPPDATA%\Finora` e `%APPDATA%\Finora`.
+
+## Release (draft)
+
+The workflow `.github/workflows/desktop-release.yml` builds the Windows installer and, for a tag, creates a **draft**
+GitHub release. It never publishes anything.
+
+**What triggers what**
+
+- A pull request that touches `apps/desktop/**`, `apps/api/**` or the workflow is a **dry run**: it builds the web app,
+  the API app-image and the unsigned installer, and uploads the workflow artifact `finora-desktop-unsigned`. It uses no
+  secret and creates no release.
+- A pushed tag `v<version>` is a **release run**: the same build, then a separate job signs the update and creates the
+  draft release. There is no manual trigger.
+
+**Who and how.** The maintainer (or the coordinator) pushes the tag, never CI or a worker:
+
+1. Bump `version` in `apps/desktop/shell/package.json` through a normal pull request and merge it.
+2. Tag the merge commit of that pull request on `main` and push the tag:
+
+   ```powershell
+   git fetch origin
+   git tag v<version> <merge commit sha of that pull request on main>
+   git push origin v<version>
+   ```
+
+   The tag name must equal `v` + the `version` in `package.json`; the run fails otherwise.
+3. The release job waits for approval of the Environment `release`. It needs the repository or environment secret
+   `FINORA_UPDATE_SIGNING_KEY` (the PKCS8 PEM of the Ed25519 update key). If the secret is empty, the job fails before it
+   signs or creates anything.
+4. The result is a **draft** release `Finora <version>` with `Finora-Setup-<version>.exe`, `Finora-Setup-<version>.exe.sig`,
+   `Finora-Setup-<version>.exe.blockmap` and `latest.yml`. It is never marked as the latest release, and nothing is
+   published.
+
+The build fails if the built app does not embed the production update public key (fingerprint
+`lIKJ7WLfdPgDSrjV4mfK5BPdVNouYxYAcucOhZtgKtg=`).
+
+**How to test the draft.** Only logged-in maintainers can see a draft release. Download the `.exe` from it and install it
+(Windows SmartScreen warns because the installer has no Authenticode certificate: choose "More info", then "Run
+anyway"). Use the app; its data lives in `%LOCALAPPDATA%\Finora` and `%APPDATA%\Finora`. For the data, update and
+uninstall check, run the existing update test:
+
+```powershell
+npm --prefix apps/desktop/shell run update-test -- --v1 <installer v1 .exe> --v2dir <directory with the v2 build>
+```
+
+`scripts/update-test.mjs` installs v1, creates data, updates to v2 through the signed update path, checks that the data and
+the offline vault are kept, uninstalls while keeping the data, and prints `UPDATE TEST OK`. It refuses to run over an
+existing install or existing data. The test feed is local and the test uses throwaway keys, so it does not touch the
+production feed or the production key.
+
+**Publishing the draft.** Making the release non-draft turns on the update feed for every installed app. That is the
+maintainer's decision only, and it must never happen before the installer was tested.
+
+**Key rotation or loss:** see "Update integrity" below.
 
 ## Update integrity
 

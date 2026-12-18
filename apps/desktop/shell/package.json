@@ -14,6 +14,7 @@
     "stage:image": "node scripts/stage-image.mjs",
     "pack:version": "node scripts/dist.mjs --only",
     "dist": "node scripts/dist.mjs",
+    "release:build": "node scripts/stage-image.mjs && electron-builder --win nsis --x64 --publish never --config.directories.output=dist/release",
     "sign-update": "node scripts/sign-update.mjs",
     "update-test": "node scripts/update-test.mjs"
   },

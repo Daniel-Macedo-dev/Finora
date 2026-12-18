@@ -142,3 +142,23 @@ jobs:
           name: playwright-results
           path: apps/web/test-results
           retention-days: 7
+
+  # Not a required check. Runs on Windows, the only platform the desktop shell ships on.
+  desktop-shell:
+    name: Desktop shell (unit tests)
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/desktop/shell/package-lock.json
+      - name: Install dependencies
+        run: npm --prefix apps/desktop/shell ci
+      - name: Unit tests
+        run: npm --prefix apps/desktop/shell test

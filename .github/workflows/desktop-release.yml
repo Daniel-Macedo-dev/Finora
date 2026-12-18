@@ -1,0 +1,199 @@
+name: Desktop release
+
+# Two modes, one build job:
+# - pull request touching the desktop, the API or this file: dry run (build + workflow artifact).
+#   No secret is referenced anywhere on this path and nothing is released.
+# - pushed tag v*: the same build, then a separate job signs the update and creates a DRAFT release.
+#
+# There is deliberately no workflow_dispatch: a release can only start from a pushed tag, and
+# the tag is pushed by the maintainer, never by CI.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/api/**'
+      - '.github/workflows/desktop-release.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  # Windows only: the installer bundles a jpackage app-image and an NSIS installer, and both
+  # are built for Windows by tools that run on Windows.
+  build:
+    name: Windows installer (unsigned)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            apps/desktop/shell/package-lock.json
+
+      # GITHUB_REF_TYPE and GITHUB_REF_NAME are runner variables: they are read by the shell,
+      # never interpolated into the script text.
+      - name: Resolve version
+        id: version
+        run: |
+          VERSION="$(node -p "require('./apps/desktop/shell/package.json').version")"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::apps/desktop/shell/package.json version must be MAJOR.MINOR.PATCH (no suffix)"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::The pushed tag must equal v$VERSION, the version in apps/desktop/shell/package.json"
+            exit 1
+          fi
+          echo "Building version $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Install web dependencies
+        run: npm --prefix apps/web ci
+      - name: Build web
+        run: npm --prefix apps/web run build
+      - name: Build the API app-image
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/build-app-image.ps1 -WithWeb
+      - name: Install desktop shell dependencies
+        run: npm --prefix apps/desktop/shell ci
+      - name: Desktop shell unit tests
+        run: npm --prefix apps/desktop/shell test
+      - name: Build the unsigned installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm --prefix apps/desktop/shell run release:build
+
+      - name: Verify installer files
+        working-directory: apps/desktop/shell/dist/release
+        run: |
+          for file in "Finora-Setup-$VERSION.exe" "Finora-Setup-$VERSION.exe.blockmap" latest.yml; do
+            if [ ! -s "$file" ]; then
+              echo "::error::Missing or empty build output: $file"
+              exit 1
+            fi
+          done
+          if ! grep -Eq "^version: ${VERSION//./[.]}[[:space:]]*$" latest.yml; then
+            echo "::error::latest.yml does not contain 'version: $VERSION'"
+            exit 1
+          fi
+          ls -l .
+
+      # The updater only trusts the public key embedded in the app. A build that embeds another
+      # key (or none) would ship an installer that can never update, or that trusts the wrong key.
+      - name: Check the production update key is embedded
+        working-directory: apps/desktop/shell
+        env:
+          EXPECTED_KEY_FINGERPRINT: lIKJ7WLfdPgDSrjV4mfK5BPdVNouYxYAcucOhZtgKtg=
+        run: |
+          node -e "
+          const asar = require('@electron/asar')
+          const crypto = require('node:crypto')
+          const source = asar.extractFile('dist/release/win-unpacked/resources/app.asar', 'src/updateSignature.js').toString('utf8')
+          const blocks = source.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g) || []
+          const fingerprints = blocks.map((pem) =>
+            crypto.createHash('sha256').update(crypto.createPublicKey(pem).export({ type: 'spki', format: 'der' })).digest('base64'))
+          console.log('Embedded update public key fingerprints: ' + (fingerprints.join(', ') || '(none)'))
+          if (!fingerprints.includes(process.env.EXPECTED_KEY_FINGERPRINT)) {
+            console.error('::error::The built app does not embed the production update public key')
+            process.exit(1)
+          }
+          "
+
+      - name: Upload unsigned installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: finora-desktop-unsigned
+          path: |
+            apps/desktop/shell/dist/release/Finora-Setup-${{ steps.version.outputs.version }}.exe
+            apps/desktop/shell/dist/release/Finora-Setup-${{ steps.version.outputs.version }}.exe.blockmap
+            apps/desktop/shell/dist/release/latest.yml
+          if-no-files-found: error
+          retention-days: 7
+
+  # Separate job: the signing key exists only here. The job needs the Environment `release`
+  # (required reviewer), runs only for a pushed tag, and never runs for pull requests.
+  # Ubuntu is enough: signing is a Node script over the finished installer.
+  release:
+    name: Sign and draft release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Download the unsigned installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: finora-desktop-unsigned
+          path: release-assets
+
+      # Fails before anything is signed or created when the secret is missing.
+      # The message never contains the secret value.
+      - name: Require the signing key
+        env:
+          FINORA_UPDATE_SIGNING_KEY: ${{ secrets.FINORA_UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$FINORA_UPDATE_SIGNING_KEY" ]; then
+            echo "::error::The secret FINORA_UPDATE_SIGNING_KEY is empty or not set for the release environment"
+            exit 1
+          fi
+
+      - name: Sign the update
+        env:
+          FINORA_UPDATE_SIGNING_KEY: ${{ secrets.FINORA_UPDATE_SIGNING_KEY }}
+        run: node apps/desktop/shell/scripts/sign-update.mjs "release-assets/Finora-Setup-$VERSION.exe" --version "$VERSION"
+
+      - name: Verify the signature file
+        run: |
+          if [ ! -s "release-assets/Finora-Setup-$VERSION.exe.sig" ]; then
+            echo "::error::The signature file is missing or empty"
+            exit 1
+          fi
+
+      # Draft only, never marked latest: publishing is a manual decision after testing.
+      # The command fails when a release for this tag already exists (nothing is overwritten).
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --draft \
+            --verify-tag \
+            --latest=false \
+            --title "Finora $VERSION" \
+            --notes "Unsigned Windows installer. Windows SmartScreen shows a warning on first run; this is expected. Draft until tested: do not publish before testing." \
+            "release-assets/Finora-Setup-$VERSION.exe" \
+            "release-assets/Finora-Setup-$VERSION.exe.sig" \
+            "release-assets/Finora-Setup-$VERSION.exe.blockmap" \
+            "release-assets/latest.yml"
