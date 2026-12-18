@@ -14,6 +14,11 @@ import './signature.css'
 interface MarcoProps {
   /** md: a 22px halo and a 10px ring (charts, timelines). sm: 16px and 8px, at text scale. */
   size?: 'md' | 'sm'
+  /**
+   * ring: the open centre of variant A. core: variant B's solid core, a 26px
+   * halo, a 16px ring with a graphite rim and an 8px solid brass centre.
+   */
+  kind?: 'ring' | 'core'
   /** Delay of the settle animation, as a CSS time ("340ms"). */
   delay?: string
   /** Plays the settle animation once on mount (not under reduced motion). */
@@ -27,10 +32,17 @@ interface MarcoProps {
  * translucent brass halo. It marks now, the active month or the live entry, and
  * is never a bullet, a badge or a decoration of every figure.
  */
-export function Marco({ size = 'md', delay, settle = false, className = '', style }: MarcoProps) {
+export function Marco({
+  size = 'md',
+  kind = 'ring',
+  delay,
+  settle = false,
+  className = '',
+  style,
+}: MarcoProps) {
   return (
     <span
-      className={`marco marco-${size} ${className}`.trim()}
+      className={`marco marco-${size}${kind === 'core' ? ' marco-core' : ''} ${className}`.trim()}
       data-marco=""
       data-settle={settle ? '' : undefined}
       style={delay ? ({ '--marco-delay': delay, ...style } as CSSProperties) : style}
@@ -158,6 +170,71 @@ export function HorizonteEmBranco({ className = '' }: { className?: string }) {
           strokeWidth="1"
         />
         <circle cx="196" cy="32" r="4.75" fill="var(--bg-surface)" stroke="var(--brand)" strokeWidth="2.5" />
+      </g>
+    </svg>
+  )
+}
+
+/* -------------------------------------------------- Bilhete de livro-caixa */
+
+/**
+ * Empty-state vignette of variant B, 220x92: two ledger tickets, the back one
+ * fanned -4 degrees behind an upright front one that carries a 3px brass crest
+ * and two placeholder rule bars, and a solid-core brass badge with a plus on its
+ * top-right corner. An entry that has not been written yet, and the first one
+ * already asked for.
+ */
+export function BilheteDeLivroCaixa({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      className={`bilhete ${className}`.trim()}
+      width="220"
+      height="92"
+      viewBox="0 0 220 92"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <clipPath id="bilhete-front-clip">
+          <rect x="36" y="24" width="148" height="60" rx="8" />
+        </clipPath>
+      </defs>
+      <rect
+        className="bl-back"
+        x="40"
+        y="14"
+        width="140"
+        height="56"
+        rx="8"
+        fill="var(--bg-subtle)"
+        stroke="var(--border-rule)"
+        strokeWidth="1"
+      />
+      <g className="bl-front">
+        <rect
+          x="36"
+          y="24"
+          width="148"
+          height="60"
+          rx="8"
+          fill="var(--bg-surface)"
+          stroke="var(--ink-primary)"
+          strokeWidth="1.25"
+        />
+        <rect x="36" y="24" width="148" height="3" fill="var(--brand)" clipPath="url(#bilhete-front-clip)" />
+        <rect x="52" y="44" width="44" height="4" rx="2" fill="var(--border)" />
+        <rect x="52" y="56" width="28" height="4" rx="2" fill="var(--border)" />
+      </g>
+      <g className="bl-badge">
+        <circle cx="178" cy="24" r="13" fill="var(--brand)" fillOpacity="0.2" />
+        <circle cx="178" cy="24" r="9" fill="var(--brand)" stroke="var(--bg-surface)" strokeWidth="1.5" />
+        <path
+          d="M178 20 V28 M174 24 H182"
+          stroke="var(--ink-primary)"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+        />
       </g>
     </svg>
   )

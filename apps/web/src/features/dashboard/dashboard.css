@@ -122,6 +122,24 @@
   margin-top: var(--space-md);
 }
 
+/* A badge that already has an icon does not also carry the tone dot: one cue,
+   and the icon takes the tone. */
+.dash-badges .badge:has(> svg)::before {
+  display: none;
+}
+
+.dash-badges .badge-negative > svg {
+  color: var(--negative);
+}
+
+.dash-badges .badge-warning > svg {
+  color: var(--warning);
+}
+
+.dash-badges .badge-positive > svg {
+  color: var(--positive);
+}
+
 /* One row per currency or figure: name on the left, value on the right, a
    hairline between. */
 .dash-kv {
@@ -1097,6 +1115,190 @@ table.data.dash-tx th {
   @keyframes trend-wash-in {
     from {
       opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+/* ---------- variant B, "Selo e Cadência": a parchment tray and an alabaster canvas ----------
+   The card has two material planes. The tray ([data-moment], parchment, under a
+   3px brass crest) holds the figures; the canvas holds the line. 560ms in all:
+   the crest sweeps (0 to 240), the line draws (80 to 440), the solid-core datum
+   lands (360 to 560) as the dez badge lights up. */
+
+.dash-trend[data-sig='B'] {
+  padding: 0;
+  overflow: hidden;
+}
+
+.hero-tray {
+  --fs-hero: 2rem;
+  position: relative;
+  padding: var(--space-20) var(--space-md) var(--space-md);
+  background: var(--parchment);
+}
+
+.hero-crest {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: var(--brand);
+  transform-origin: left center;
+}
+
+.hero-tray .trend-currencies {
+  background: var(--parchment-track);
+}
+
+.tray-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.tray-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-sm) var(--space-md);
+  min-width: 0;
+}
+
+/* Income and expense: a hairline above them on a phone, beside them on a desktop. */
+.tray-strip {
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--parchment-edge);
+}
+
+.tray-strip .hero-strip-item dt {
+  color: var(--ink-secondary);
+}
+
+.tray-strip .hero-strip-item dd {
+  font-size: var(--fs-body-lg);
+}
+
+.trend-canvas {
+  padding: var(--space-md);
+  background: var(--bg-surface);
+}
+
+.trend-canvas > .trend-currencies {
+  margin-bottom: var(--space-md);
+}
+
+.trend-canvas .trend {
+  margin-top: 0;
+}
+
+.trend[data-sig='B'] .trend-body {
+  --trend-height: 136px;
+  grid-template-rows: var(--trend-height) 32px;
+}
+
+.trend[data-sig='B'] .trend-plot,
+.trend[data-sig='B'] .trend-xaxis {
+  margin-right: var(--space-md);
+}
+
+.trend[data-sig='B'] .trend-line {
+  stroke-width: 3;
+}
+
+.trend[data-sig='B'] .trend-wash-expense-top {
+  stop-opacity: 0.09;
+}
+
+/* A soft brass glow behind the datum, an SVG radial so it stays a mark and not a surface. */
+.trend-glow {
+  position: absolute;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+/* The latest month is a pill under the stem, and replaces its tick. */
+.trend[data-sig='B'] .trend-xaxis > span:last-child > .trend-xtick {
+  display: none;
+}
+
+.trend[data-sig='B'] .trend-xlabel-end.trend-xbadge {
+  top: 6px;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-weight: var(--fw-label);
+  transform: translateX(-50%);
+}
+
+@media (min-width: 900px) {
+  .hero-tray {
+    --fs-hero: 2.375rem;
+    padding: var(--space-20) var(--space-lg);
+  }
+
+  .tray-body {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-lg);
+    margin-top: var(--space-20);
+  }
+
+  .tray-strip {
+    flex: none;
+    grid-template-columns: repeat(2, auto);
+    gap: 0 var(--space-lg);
+    padding: 0 0 0 var(--space-lg);
+    border-top: 0;
+    border-left: 1px solid var(--parchment-edge);
+  }
+
+  .tray-strip .hero-strip-item dd {
+    font-size: 1.0625rem;
+  }
+
+  .trend-canvas {
+    padding: var(--space-md) var(--space-lg) var(--space-20);
+  }
+
+  .trend[data-sig='B'] .trend-body {
+    --trend-height: 192px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-crest {
+    animation: crest-sweep 240ms var(--ease-out) both;
+  }
+
+  .trend[data-sig='B'] .trend-lines {
+    animation: trend-draw 360ms var(--ease-out) 80ms both;
+  }
+
+  .trend[data-sig='B'] .trend-xbadge {
+    animation: badge-lit 200ms var(--ease-out) 360ms both;
+  }
+
+  @keyframes crest-sweep {
+    from {
+      transform: scaleX(0);
+    }
+
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes badge-lit {
+    from {
+      opacity: 0.4;
     }
 
     to {

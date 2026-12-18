@@ -43,6 +43,30 @@
   border: 2px solid var(--brand);
 }
 
+/* Variant B, the solid core: a 26px halo at 20%, a 16px alabaster ring with a
+   1.5px graphite rim and an 8px solid brass centre. */
+.marco.marco-core {
+  width: 26px;
+  height: 26px;
+  background: oklch(0.755 0.145 82 / 0.2);
+}
+
+.marco.marco-core .marco-ring {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--ink-primary);
+}
+
+.marco.marco-core .marco-ring::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--brand);
+}
+
 /* Placed by the parent (position: relative) with left and top in percent. The
    individual `translate` property keeps `scale` free for the settle. */
 .marco-at {
@@ -140,6 +164,19 @@
   display: block;
 }
 
+.bilhete {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* The back ticket rests fanned; the motion below fans it from straight. */
+.bl-back {
+  transform: rotate(-4deg);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 /* ---------- motion ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
@@ -203,6 +240,68 @@
     transform-box: fill-box;
     transform-origin: center;
     animation: hz-settle 180ms var(--ease-settle) 280ms both;
+  }
+
+  /* Variant B's solid core lands from 0.55 instead of 0.6. */
+  .marco.marco-core[data-settle] {
+    animation-name: marco-settle-core;
+    animation-duration: 200ms;
+  }
+
+  @keyframes marco-settle-core {
+    from {
+      scale: 0.55;
+    }
+
+    to {
+      scale: 1;
+    }
+  }
+
+  /* Bilhete de livro-caixa, 480ms: the front ticket settles and the back one
+     fans (0 to 280), the corner badge lands (220 to 480). */
+  .bl-front {
+    animation: bl-settle 280ms var(--ease-out) both;
+  }
+
+  .bl-back {
+    animation: bl-fan 280ms var(--ease-out) both;
+  }
+
+  .bl-badge {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bl-pop 260ms var(--ease-settle) 220ms both;
+  }
+
+  @keyframes bl-settle {
+    from {
+      transform: translateY(6px);
+    }
+
+    to {
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes bl-fan {
+    from {
+      transform: rotate(0deg);
+    }
+
+    to {
+      transform: rotate(-4deg);
+    }
+  }
+
+  @keyframes bl-pop {
+    from {
+      transform: scale(0.6);
+    }
+
+    to {
+      transform: scale(1);
+    }
   }
 
   @keyframes hz-sweep {

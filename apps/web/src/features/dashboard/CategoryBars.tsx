@@ -1,5 +1,6 @@
 import Money from '../../components/Money'
 import { formatPercent } from '../../lib/format'
+import { SIG } from '../../lib/signature'
 import type { CurrencyCode } from '../../lib/money'
 import type { CategoryShare } from './types'
 import './CategoryBars.css'
@@ -104,9 +105,11 @@ export default function CategoryBars({
         // with the API's own percentage; a longer list keeps a share per row.
         const only = group.length === 1 ? group[0] : null
         const label =
-          only && only.percentOfTotal !== null
-            ? `Em outra moeda (${formatPercent(only.percentOfTotal)} em ${currency})`
-            : `Em outra moeda (${currency})`
+          SIG === 'B'
+            ? `Outras moedas neste mês (${currency})`
+            : only && only.percentOfTotal !== null
+              ? `Em outra moeda (${formatPercent(only.percentOfTotal)} em ${currency})`
+              : `Em outra moeda (${currency})`
         return (
           <div key={currency} className="category-other">
             <p className="category-other-label">{label}</p>

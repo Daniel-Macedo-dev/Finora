@@ -209,6 +209,14 @@
   --info: oklch(0.47 0.105 242);
   --info-soft: oklch(0.955 0.02 242);
 
+  /* Variant B, the parchment moment: the hero tray and the empty invitation. It is
+     the one place a warm tint may exceed the neutral chroma, and it is marked
+     [data-moment]. */
+  --parchment: oklch(0.955 0.022 84);
+  --parchment-track: oklch(0.925 0.026 84);
+  --parchment-edge: oklch(0.86 0.04 84);
+  --parchment-dash: oklch(0.74 0.018 82);
+
   /* The primary call to action is graphite; the brass is kept for the datum. */
   --cta-bg: oklch(0.205 0.008 75);
   --cta-bg-hover: oklch(0.28 0.01 78);
@@ -288,6 +296,11 @@
   --warning-soft: #3a3318;
   --info: #80bde8;
   --info-soft: #172c3d;
+
+  --parchment: #25221a;
+  --parchment-track: #1b1913;
+  --parchment-edge: #4a4228;
+  --parchment-dash: #5c5845;
 
   --chart-income: #7d838b;
   --chart-expense: #eceef0;

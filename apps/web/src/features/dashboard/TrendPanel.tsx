@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import CurrencyStat from '../../components/CurrencyStat'
 import Money from '../../components/Money'
@@ -64,20 +64,111 @@ function SavingsRate({ rate }: { rate: number | null }) {
   return <span className="hero-rate-plain">Taxa de poupança: {formatPercent(rate)}</span>
 }
 
+/** Tracks a min-width media query, so a control can live in one place or another. */
+function useMinWidth(px: number): boolean {
+  const query = `(min-width: ${px}px)`
+  return useSyncExternalStore(
+    (notify) => {
+      if (typeof window.matchMedia !== 'function') return () => {}
+      const list = window.matchMedia(query)
+      list.addEventListener('change', notify)
+      return () => list.removeEventListener('change', notify)
+    },
+    () => (typeof window.matchMedia === 'function' ? window.matchMedia(query).matches : true),
+    () => true,
+  )
+}
+
 /**
  * The top of the page: the month's result as a sculpted figure, the savings rate
  * beside it, a calibrated rule, the quieter income and expense, and under them
  * the line. The figures are the API's own totals; the chart is its monthly
  * series, one currency at a time.
+ *
+ * Variant B draws the same content on two material planes: a parchment tray
+ * under a brass crest with the figures, and an alabaster canvas with the line.
  */
 export default function TrendPanel({ data }: { data: DashboardData }) {
   const headingId = useId()
   const [chosen, setChosen] = useState<CurrencyCode | null>(null)
+  const wide = useMinWidth(640)
   const { withData, current } = pickSeries(data.trend, data.baseCurrency, chosen)
 
   const result = heroFigure(data.monthResult)
   const tone =
     result === null ? undefined : result.value > 0 ? 'positive' : result.value < 0 ? 'negative' : undefined
+
+  if (SIG === 'B') {
+    const switcher =
+      withData.length > 1 && current ? (
+        <CurrencySwitcher
+          currencies={withData.map((entry) => entry.currency)}
+          current={current.currency}
+          onChange={setChosen}
+        />
+      ) : null
+    return (
+      <section
+        className="dash-section dash-trend"
+        data-sig="B"
+        aria-labelledby={headingId}
+      >
+        <div className="hero-tray" data-moment="">
+          <span className="hero-crest" aria-hidden="true" />
+          <header className="hero-head">
+            <div className="hero-title">
+              <h2 id={headingId}>Resultado do mês</h2>
+              <p className="hero-scope">{scopeText(result, data.baseCurrency)}</p>
+            </div>
+            {wide && switcher}
+          </header>
+          <div className="tray-body">
+            <div className="tray-result">
+              <p className="hero-figure">
+                {result ? (
+                  <Money variant="hero" value={result.value} currency={result.currency} tone={tone} />
+                ) : (
+                  <CurrencyStat totals={data.monthResult} signed compact />
+                )}
+              </p>
+              <SavingsRate rate={data.savingsRate} />
+            </div>
+            <dl className="hero-strip tray-strip">
+              <div className="hero-strip-item">
+                <dt>Receitas</dt>
+                <dd>
+                  <CurrencyStat totals={data.income} compact />
+                </dd>
+              </div>
+              <div className="hero-strip-item">
+                <dt>Despesas</dt>
+                <dd>
+                  <CurrencyStat totals={data.expense} compact />
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <div className="trend-canvas">
+          {!wide && switcher}
+          {current ? (
+            <SeriesPlot key={current.currency} series={current} />
+          ) : (
+            <div className="trend-empty">
+              <HorizonteEmBranco />
+              <p className="dash-empty">Ainda não há dados suficientes para o gráfico.</p>
+            </div>
+          )}
+          <div className="trend-foot">
+            <Link className="dash-link" to="/forecast">
+              Ver previsão
+            </Link>
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section
