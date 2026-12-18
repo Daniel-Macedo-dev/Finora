@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -166,15 +167,21 @@ public class StatementConfirmationService {
                     "O lançamento conflita com dados existentes.");
         } catch (RuntimeException e) {
             // The item's own transaction already rolled back — no orphan
-            // transaction exists. Record the failure without internals.
-            log.error("Falha ao importar item {}", itemId, e);
+            // transaction exists. Record the failure without internals. No
+            // throwable is handed to the logger: a nested driver message would
+            // quote the row values. The error id, exception class, constraint
+            // name and SQLState are enough to correlate and diagnose.
+            ConstraintDiagnostics diagnostics = diagnose(e);
+            log.error("Falha ao importar item {} (erro={}, tipo={}, restrição={}, sqlState={})",
+                    itemId, UUID.randomUUID().toString(), e.getClass().getName(),
+                    diagnostics.constraint(), diagnostics.sqlState());
             return materialization.markFailed(userId, itemId, "STATEMENT_ITEM_FAILED",
                     "Não foi possível importar este lançamento.");
         }
     }
 
     /** The only two fields of a constraint violation that are safe to log. */
-    private record ConstraintDiagnostics(String constraint, String sqlState) {
+    record ConstraintDiagnostics(String constraint, String sqlState) {
     }
 
     private static final int MAX_CAUSE_DEPTH = 20;
@@ -185,7 +192,7 @@ public class StatementConfirmationService {
      * error message) and the SQLState. Reads no exception message, and is
      * null-safe: a field the chain does not expose stays {@code null}.
      */
-    private static ConstraintDiagnostics diagnose(Throwable error) {
+    static ConstraintDiagnostics diagnose(Throwable error) {
         String constraint = null;
         String sqlState = null;
         Throwable cause = error;
