@@ -1,17 +1,20 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
+import { Marco, Regua } from '../../components/signature'
 import { errorMessage } from '../../components/states'
 import { api, ApiError } from '../../lib/api'
 import {
   currencyFractionDigits,
   currencyOptions,
+  formatMoneyParts,
   isCurrencyCode,
   parseMoneyInput,
   type CurrencyCode,
 } from '../../lib/money'
+import { dotColor } from './categoryDot'
 import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import { useAccounts } from '../shared/api'
@@ -106,6 +109,9 @@ export default function TransactionForm({
     initial?.currency ?? selectedAccount?.currency ?? chosenCurrency ?? baseCurrency
   const chooseCurrency = !initial && !selectedAccount
   const wholeUnits = currencyFractionDigits(currency) === 0
+  const amountId = useId()
+  // The symbol is formatting only: what Intl prints in front of an amount.
+  const currencySymbol = formatMoneyParts(0, currency)?.symbol ?? currency
 
   // New credit purchases belong to the card flow (invoices, installments,
   // limit); the generic CREDIT method survives only on legacy entries.
@@ -116,6 +122,7 @@ export default function TransactionForm({
   const activeCategories = (categories.data ?? []).filter(
     (category) => category.active || String(category.id) === categoryId,
   )
+  const chosenCategory = activeCategories.find((category) => String(category.id) === categoryId)
   const openAccounts = (accounts.data ?? []).filter(
     (account) => !account.archived || String(account.id) === accountId,
   )
@@ -138,7 +145,7 @@ export default function TransactionForm({
         : 'Informe um valor maior que zero.'
     }
     if (!description.trim()) {
-      nextErrors.description = 'Informe a descrição.'
+      nextErrors.description = 'Conte brevemente o que foi essa transação.'
     }
     const isoDate = displayToIso(dateText)
     if (!dateText.trim()) {
@@ -147,7 +154,10 @@ export default function TransactionForm({
       nextErrors.date = 'Use uma data válida, como 09/12/2026.'
     }
     if (!categoryId) {
-      nextErrors.categoryId = 'Selecione a categoria.'
+      nextErrors.categoryId =
+        type === 'INCOME'
+          ? 'Escolha uma categoria para organizar o ganho.'
+          : 'Escolha uma categoria para organizar o gasto.'
     }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) {
@@ -175,156 +185,209 @@ export default function TransactionForm({
     submitError instanceof ApiError ? submitError.fieldErrors : []
 
   return (
-    <form ref={formRef} className="tx-form" onSubmit={handleSubmit} noValidate>
+    <form
+      ref={formRef}
+      className="tx-form"
+      onSubmit={handleSubmit}
+      noValidate
+      data-type={type === 'INCOME' ? 'income' : 'expense'}
+    >
       {/* Only this block scrolls: the dialog header above and the actions below
           stay pinned, so the buttons are never cut by the sheet edge. */}
       <div className="tx-form-body">
         <div className="tx-form-grid">
-        <div className="field">
-          <span className="tx-type-label" id="tx-type-label">
-            Tipo
-          </span>
-          <div role="group" aria-labelledby="tx-type-label" className="tx-segment">
-            <button
-              type="button"
-              aria-pressed={type === 'EXPENSE'}
-              className="btn btn-secondary"
-              onClick={() => handleTypeChange('EXPENSE')}
-            >
-              Despesa
-            </button>
-            <button
-              type="button"
-              aria-pressed={type === 'INCOME'}
-              className="btn btn-secondary"
-              onClick={() => handleTypeChange('INCOME')}
-            >
-              Receita
-            </button>
+          <div className="field tx-col-mode">
+            <span className="tx-type-label" id="tx-type-label">
+              Tipo
+            </span>
+            <div role="group" aria-labelledby="tx-type-label" className="tx-segment">
+              <button
+                type="button"
+                aria-pressed={type === 'EXPENSE'}
+                className="tx-segment-option"
+                onClick={() => handleTypeChange('EXPENSE')}
+              >
+                <span className="tx-segment-dot" data-tone="negative" aria-hidden="true" />
+                Despesa
+              </button>
+              <button
+                type="button"
+                aria-pressed={type === 'INCOME'}
+                className="tx-segment-option"
+                onClick={() => handleTypeChange('INCOME')}
+              >
+                <span className="tx-segment-dot" data-tone="positive" aria-hidden="true" />
+                Receita
+              </button>
+            </div>
+            {/* The live entry: a Marco on a calibrated rule, under the side that is chosen. */}
+            <div className="tx-mode-rule" aria-hidden="true">
+              <Regua />
+              <Marco size="sm" className="tx-mode-marco" />
+            </div>
           </div>
-        </div>
 
-        {/* The date: dd/mm/aaaa typed as text, because the native control
-            follows the browser's locale and can show mm/dd/yyyy on a pt-BR page. */}
-        <FormField label="Data" error={errors.date}>
-          <input
-            className="input"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="dd/mm/aaaa"
-            value={dateText}
-            onChange={(event) => setDateText(maskDateInput(event.target.value))}
-          />
-        </FormField>
+          {/* The date: dd/mm/aaaa typed as text, because the native control
+              follows the browser's locale and can show mm/dd/yyyy on a pt-BR page. */}
+          <div className="tx-col-date">
+            <FormField label="Data" error={errors.date}>
+              <input
+                className="input"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="dd/mm/aaaa"
+                value={dateText}
+                onChange={(event) => setDateText(maskDateInput(event.target.value))}
+              />
+            </FormField>
+          </div>
 
-        <div className={chooseCurrency ? undefined : 'tx-span'}>
-          <FormField label={`Valor (${currency})`} error={errors.amount}>
-            <input
-              className="input"
-              inputMode={wholeUnits ? 'numeric' : 'decimal'}
-              placeholder={wholeUnits ? '0' : '0,00'}
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-            />
-          </FormField>
-        </div>
+          {/* The amount is the form's hero: a 56px row with the sign and the
+              symbol on its left, in the figure's own type. */}
+          <div className={chooseCurrency ? 'tx-col-amount' : 'tx-col-amount tx-col-wide'}>
+            <div className="field">
+              <label htmlFor={amountId}>{`Valor (${currency})`}</label>
+              <div className="tx-amount-field" data-invalid={errors.amount ? '' : undefined}>
+                <span className="tx-amount-prefix" aria-hidden="true">
+                  <span className="tx-amount-sign">{type === 'INCOME' ? '+' : '−'}</span>
+                  <span className="tx-amount-symbol">{currencySymbol}</span>
+                </span>
+                <input
+                  id={amountId}
+                  className="tx-amount-input"
+                  inputMode={wholeUnits ? 'numeric' : 'decimal'}
+                  autoComplete="off"
+                  placeholder={wholeUnits ? '0' : '0,00'}
+                  value={amount}
+                  aria-invalid={errors.amount ? true : undefined}
+                  aria-describedby={errors.amount ? `${amountId}-error` : undefined}
+                  onChange={(event) => setAmount(event.target.value)}
+                />
+              </div>
+              {errors.amount && (
+                <span id={`${amountId}-error`} className="field-error" role="alert">
+                  {errors.amount}
+                </span>
+              )}
+            </div>
+          </div>
 
-        {chooseCurrency && (
-          <FormField label="Moeda">
-            <select
-              className="select"
-              value={currency}
-              onChange={(event) => {
-                if (isCurrencyCode(event.target.value)) {
-                  setChosenCurrency(event.target.value)
-                  setErrors((current) => ({ ...current, amount: undefined }))
+          {chooseCurrency && (
+            <div className="tx-col-currency">
+              <FormField label="Moeda">
+                <select
+                  className="select tx-select-tall"
+                  value={currency}
+                  onChange={(event) => {
+                    if (isCurrencyCode(event.target.value)) {
+                      setChosenCurrency(event.target.value)
+                      setErrors((current) => ({ ...current, amount: undefined }))
+                    }
+                  }}
+                >
+                  {currencyOptions.map((option) => (
+                    <option key={option.code} value={option.code}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            </div>
+          )}
+
+          <div className="tx-span">
+            <FormField label="Descrição" error={errors.description}>
+              <input
+                className="input"
+                maxLength={200}
+                autoComplete="off"
+                placeholder="Ex.: Mercado, salário, café"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </FormField>
+          </div>
+
+          <div className="tx-span">
+            <FormField label="Categoria" error={errors.categoryId}>
+              <select
+                className="select"
+                value={categoryId}
+                data-dot={chosenCategory ? '' : undefined}
+                style={
+                  chosenCategory
+                    ? ({ '--select-dot': dotColor(chosenCategory.id) } as CSSProperties)
+                    : undefined
                 }
-              }}
-            >
-              {currencyOptions.map((option) => (
-                <option key={option.code} value={option.code}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </FormField>
-        )}
+                onChange={(event) => setCategoryId(event.target.value)}
+              >
+                <option value="">Escolher categoria</option>
+                {activeCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </div>
 
-        <div className="tx-span">
-          <FormField label="Descrição" error={errors.description}>
-            <input
-              className="input"
-              maxLength={200}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </FormField>
-        </div>
+          {/* Everything below can be left alone: a calibrated rule says so, and
+              the fields sit recessed in a linen tray. */}
+          <div className="tx-span tx-optional">
+            <div className="tx-optional-head">
+              <span className="tx-optional-label">Detalhes opcionais</span>
+              <Regua />
+            </div>
+            <div className="tx-optional-tray">
+              <FormField label="Conta (opcional)">
+                <select
+                  className="select"
+                  value={accountId}
+                  onChange={(event) => setAccountId(event.target.value)}
+                >
+                  <option value="">Sem conta vinculada</option>
+                  {openAccounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
 
-        <div className="tx-span">
-          <FormField label="Categoria" error={errors.categoryId}>
-            <select
-              className="select"
-              value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              <option value="">Selecione…</option>
-              {activeCategories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </FormField>
-        </div>
+              <FormField label="Forma de pagamento (opcional)">
+                <select
+                  className="select"
+                  value={paymentMethod}
+                  onChange={(event) => setPaymentMethod(event.target.value)}
+                >
+                  <option value="">Não informada</option>
+                  {paymentMethodOptions.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
 
-        <FormField label="Conta (opcional)">
-          <select
-            className="select"
-            value={accountId}
-            onChange={(event) => setAccountId(event.target.value)}
-          >
-            <option value="">Sem conta</option>
-            {openAccounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name}
-              </option>
-            ))}
-          </select>
-        </FormField>
+              {type === 'EXPENSE' && !initial?.legacyCredit && (
+                <p className="tx-credit-hint tx-span">
+                  Foi no cartão de crédito? <Link to="/credit-cards">Registre na área de Cartões</Link>
+                </p>
+              )}
 
-        <FormField label="Forma de pagamento (opcional)">
-          <select
-            className="select"
-            value={paymentMethod}
-            onChange={(event) => setPaymentMethod(event.target.value)}
-          >
-            <option value="">Não informar</option>
-            {paymentMethodOptions.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </FormField>
-
-        {type === 'EXPENSE' && !initial?.legacyCredit && (
-          <p className="tx-credit-hint tx-span">
-            Compra no crédito? <Link to="/credit-cards">Registre na área de Cartões</Link> para
-            acompanhar fatura, parcelas e limite.
-          </p>
-        )}
-
-        <div className="tx-span">
-          <FormField label="Observações (opcional)">
-            <textarea
-              className="textarea"
-              maxLength={2000}
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-            />
-          </FormField>
-        </div>
+              <div className="tx-span">
+                <FormField label="Observações (opcional)">
+                  <textarea
+                    className="textarea"
+                    maxLength={2000}
+                    placeholder="Algum detalhe que queira lembrar"
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                  />
+                </FormField>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
