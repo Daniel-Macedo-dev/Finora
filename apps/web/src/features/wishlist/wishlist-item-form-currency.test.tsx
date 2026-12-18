@@ -234,7 +234,7 @@ describe('wishlist item form — amount parsing per currency', () => {
 })
 
 describe('wishlist item form — create while the base currency is unknown', () => {
-  it('offers an empty choice, labels carry no currency and submit is refused', async () => {
+  it('offers an empty choice, labels carry no currency and submit waits for the settings', async () => {
     stubBackend(PENDING)
     const onSubmit = vi.fn()
     renderForm({ onSubmit })
@@ -244,6 +244,57 @@ describe('wishlist item form — create while the base currency is unknown', () 
     expect(screen.getByRole('option', { name: 'Selecione a moeda' })).toBeInTheDocument()
     expect(screen.getByLabelText('Preço alvo')).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('R$')
+
+    type('Nome do item', 'Camera')
+    // Pending, not failed: the button is held, so no message is stored and
+    // nothing is submitted with an unknown currency.
+    expect(screen.getByRole('button', { name: 'Adicionar item' })).toBeDisabled()
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('submits in the base currency once the settings arrive, with no stale error', async () => {
+    let release: (response: Response) => void = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/settings')) {
+          return new Promise<Response>((resolve) => {
+            release = resolve
+          })
+        }
+        return json([])
+      }),
+    )
+    const onSubmit = vi.fn()
+    renderForm({ onSubmit })
+
+    type('Nome do item', 'Camera')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    release(json({ baseCurrency: 'USD' }))
+    await waitFor(() => expect(screen.getByLabelText('Moeda')).toHaveValue('USD'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Adicionar item' })).toBeEnabled()
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Camera', currency: 'USD' }),
+    )
+  })
+
+  it('still refuses with a message when the settings failed and no currency was chosen', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/settings')) throw new Error('offline')
+        return json([])
+      }),
+    )
+    const onSubmit = vi.fn()
+    const { client } = renderForm({ onSubmit })
+    await waitFor(() => expect(client.getQueryState(['settings'])?.status).toBe('error'))
 
     type('Nome do item', 'Camera')
     submit()

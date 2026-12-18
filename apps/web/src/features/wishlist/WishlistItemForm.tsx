@@ -89,6 +89,10 @@ export default function WishlistItemForm({
   const currency: CurrencyCode | undefined = initial
     ? initial.currency
     : (chosenCurrency ?? baseCurrency)
+  // A new item cannot be submitted while its currency is still unknown because
+  // the settings are loading: holding the button stores no message that would
+  // outlive the answer. A failed read is not pending, so the message stays.
+  const awaitingCurrency = !initial && !currency && settings.isPending
   const currencySuffix = currency ? ` (${currency})` : ''
   const wholeUnits = currency !== undefined && currencyFractionDigits(currency) === 0
   const amountPlaceholder = wholeUnits ? '0' : '0,00'
@@ -315,7 +319,8 @@ export default function WishlistItemForm({
             </div>
           )}
           <FormActions
-            busy={busy}
+            busy={busy || awaitingCurrency}
+            busyLabel={busy ? 'Salvando…' : 'Adicionar item'}
             submitLabel={initial ? 'Salvar' : 'Adicionar item'}
             onCancel={onCancel}
           />
