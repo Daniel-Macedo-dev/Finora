@@ -115,8 +115,7 @@ $modules = ($modules -split ',' | Where-Object { $_ } | Sort-Object -Unique) -jo
 $runtime = Join-Path $build 'runtime'
 if (Test-Path $runtime) { Remove-Item $runtime -Recurse -Force }
 Invoke-Tool (Join-Path $jdk 'bin/jlink.exe') @('--strip-debug', '--no-header-files', '--no-man-pages',
-    '--compress', 'zip-6', '--include-locales=en,pt', '--generate-cds-archive',
-    '--add-modules', $modules, '--output', $runtime)
+    '--compress', 'zip-6', '--include-locales=en,pt', '--add-modules', $modules, '--output', $runtime)
 
 # --- 3. jpackage ------------------------------------------------------------------
 function New-AppImage([string]$Name, [string]$InputDir) {
