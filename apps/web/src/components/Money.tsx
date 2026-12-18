@@ -1,6 +1,12 @@
-import { formatMoney, type CurrencyCode } from '../lib/money'
+import { formatMoneyParts, type CurrencyCode } from '../lib/money'
 
 interface MoneyProps {
+  /**
+   * `list` (default) is for rows, figures and running text: the symbol and the
+   * cents recede, the integer carries the amount. `hero` is for a headline
+   * figure (28px and up): a heavier integer, a smaller symbol and cents.
+   */
+  variant?: 'list' | 'hero'
   value: number | null | undefined
   /**
    * Currency the value is denominated in.
@@ -19,9 +25,10 @@ interface MoneyProps {
 }
 
 /**
- * One amount: symbol, integer and cents are a single run of one size and one
- * weight. `data-money` and `data-currency` let tests and tools find every
- * displayed amount; the tone is `data-tone`, a semantic mark and not a surface.
+ * One amount, typeset in parts: the sign, the currency symbol, the integer and
+ * the cents. The text content is exactly what `formatMoney` prints. `data-money`
+ * and `data-currency` let tests and tools find every displayed amount; the tone
+ * is `data-tone`, a semantic mark and not a surface.
  */
 export default function Money({
   value,
@@ -29,22 +36,28 @@ export default function Money({
   signed = false,
   plus = false,
   tone: forcedTone,
+  variant = 'list',
   className = '',
 }: MoneyProps) {
   const known = value !== null && value !== undefined && !Number.isNaN(value)
   const tone =
     forcedTone ??
     (signed && known ? (value > 0 ? 'positive' : value < 0 ? 'negative' : undefined) : undefined)
-  const sign = plus && known && value > 0 ? '+' : ''
+  const plusSign = plus && known && value > 0 ? '+' : ''
+  const parts = formatMoneyParts(value, currency)
+  const classes = ['money', variant === 'hero' ? 'money-hero' : '', className].filter(Boolean).join(' ')
   return (
-    <span
-      className={`money ${className}`.trim()}
-      data-money=""
-      data-currency={currency}
-      data-tone={tone}
-    >
-      {sign}
-      {formatMoney(value, currency)}
+    <span className={classes} data-money="" data-currency={currency} data-tone={tone}>
+      {parts === null ? (
+        '—'
+      ) : (
+        <>
+          {(plusSign || parts.sign) && <span className="money-sign">{plusSign || parts.sign}</span>}
+          <span className="money-sym">{`${parts.symbol}\u00a0`}</span>
+          <span className="money-int">{parts.integer}</span>
+          {parts.decimals && <span className="money-dec">{parts.decimals}</span>}
+        </>
+      )}
     </span>
   )
 }

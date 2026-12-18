@@ -127,6 +127,51 @@ export function formatMoney(
   return /(?:^|[\s ])\$/.test(formatted) ? `${currency} ${formatted}` : formatted
 }
 
+/** The pieces of a formatted amount, for typography that recesses symbol and cents. */
+export interface MoneyParts {
+  /** "-" for a negative amount, otherwise "". Always printed before the symbol. */
+  sign: string
+  /** "R$", or "CAD $" where the locale would print a bare "$". */
+  symbol: string
+  /** The grouped integer digits ("6.264"). */
+  integer: string
+  /** The decimal separator and the cents (",19"); "" for a zero-decimal currency. */
+  decimals: string
+}
+
+/**
+ * `formatMoney` split into sign, symbol, integer and cents. Display only: the
+ * pieces concatenate (with the no-break space after the symbol) to exactly what
+ * `formatMoney` prints. Null for an amount that has no value.
+ */
+export function formatMoneyParts(
+  value: number | null | undefined,
+  currency: CurrencyCode,
+): MoneyParts | null {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return null
+  }
+  const digits = currencyFractionDigits(currency)
+  const shown = digits === 0 && !Number.isInteger(value) ? 2 : digits
+  const formatter = formatterFor(currency, shown)
+  const parts = formatter.formatToParts(value)
+  let sign = ''
+  let symbol = ''
+  let integer = ''
+  let decimals = ''
+  for (const part of parts) {
+    if (part.type === 'minusSign') sign = '-'
+    else if (part.type === 'currency') symbol = part.value
+    else if (part.type === 'integer' || part.type === 'group') integer += part.value
+    else if (part.type === 'decimal' || part.type === 'fraction') decimals += part.value
+  }
+  // The same rule formatMoney applies: a bare "$" is prefixed with the ISO code.
+  if (/(?:^|[\s ])\$/.test(formatter.format(value))) {
+    symbol = `${currency} ${symbol}`
+  }
+  return { sign, symbol, integer, decimals }
+}
+
 /**
  * Parses a pt-BR money input ("1.234,56", "1.500" as 1500, or "1234.56") for a given currency.
  *

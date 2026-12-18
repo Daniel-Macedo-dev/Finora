@@ -1,10 +1,20 @@
 /* ============================================================
-   Finora design foundation: direction C, "Traço"
-   Experiment branch: the pencil line on graph paper. Neutral cool-grey
-   surfaces, ink text, one ochre accent used as a fill. Inter only.
+   Finora design foundation: "Traço Vivo" (direction C with a soul)
+   A warm drafting desk: stone paper, graphite ink, one burnished-brass datum.
+   DM Sans, with Inter Variable as the fallback. Colours are OKLCH.
    Semantic tokens first; components consume roles, not raw values.
    Raw colours, radii and font sizes live only in the token blocks below.
    ============================================================ */
+
+/* DM Sans, variable (opsz 9..40, wght 100..1000), bundled by Vite from
+   src/assets/fonts/dm-sans. No runtime font loading. */
+@font-face {
+  font-family: 'DM Sans';
+  src: url('./assets/fonts/dm-sans/DMSans.ttf') format('truetype');
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
 
 /* ------------------------------------------------------------
    Breakpoint convention
@@ -21,29 +31,38 @@
 :root {
   /* Families. There is no serif in this direction: --font-serif is kept as an
      alias so older sheets keep resolving, and it resolves to the sans. */
-  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'DM Sans', 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-serif: var(--font-sans);
 
-  /* Type tiers. Weights 400 and 500 only (600 is rare). */
+  /* Type tiers. Weights: 400 body, 500 labels and list amounts, 600 hero
+     figures, page titles and the wordmark. Never 700, never italic, never
+     uppercase. */
+  --fs-hero: 2rem;
+  --lh-hero: 1.08;
+  --ls-hero: -0.028em;
   --fs-display: 1.75rem;
   --lh-display: 1.15;
   --ls-display: -0.01em;
-  --fs-headline: 1.25rem;
+  --fs-headline: 1.375rem;
   --lh-headline: 1.2;
-  --ls-headline: -0.01em;
+  --ls-headline: -0.02em;
   --fs-title: 1rem;
-  --lh-title: 1.25;
-  --fs-figure: 1.25rem;
+  --lh-title: 1.3;
+  --fs-figure: 1.125rem;
   --lh-figure: 1.2;
   --fs-body-lg: 1rem;
   --lh-body-lg: 1.5;
   --fs-body-md: 0.875rem;
-  --lh-body-md: 1.5;
+  --lh-body-md: 1.45;
   --fs-label: 0.8125rem;
-  --lh-label: 1.4;
-  --fs-caption: 0.75rem;
-  --lh-caption: 1.4;
+  --lh-label: 1.35;
+  --fs-caption: 0.78125rem;
+  --lh-caption: 1.35;
+  --fs-tick: 0.75rem;
   --fw-serif: 500;
+  --fw-body: 400;
+  --fw-label: 500;
+  --fw-strong: 600;
 
   /* Legacy size scale, kept so feature sheets keep resolving. */
   --text-xs: var(--fs-caption);
@@ -72,11 +91,15 @@
   --space-6: 2rem;
   --space-7: 3rem;
 
-  /* Radii by element: 4 controls and chips, 8 panels, 12 sheets and dialogs */
+  --space-20: 1.25rem;
+
+  /* Radii by element: 4 inline tags and bars, 6 nav items and segment options,
+     10 inputs and buttons, 14 cards and panels, 18 dialogs and the bottom sheet. */
   --radius-xs: 4px;
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --radius-full: 999px;
 
   /* Sizes */
@@ -88,41 +111,55 @@
   /* Motion. Every transition and animation sits inside a
      prefers-reduced-motion: no-preference block. Properties are always named. */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-fast: 100ms;
-  --dur-enter: 220ms;
+  --ease-out: var(--ease);
+  /* A small overshoot, only for the brass datum settling into place. */
+  --ease-settle: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --dur-tap: 90ms;
+  --dur-fast: 140ms;
+  --dur-enter: 240ms;
+  --dur-stroke: 420ms;
   --dur-hover: var(--dur-fast);
-  --dur-press: var(--dur-fast);
+  --dur-press: var(--dur-tap);
   --dur-sheet: var(--dur-enter);
   --enter-rise: 4px;
-  --press-scale: 0.98;
+  --press-scale: 0.985;
   --transition-fast: var(--dur-fast) var(--ease);
   --transition-base: var(--dur-enter) var(--ease);
 
   /* Layout */
-  --sidebar-width: 80px;
-  --page-max-width: 1280px;
+  --sidebar-width: 220px;
+  --page-max-width: 1180px;
   --page-gutter: 1rem;
 
-  /* The accent is the pencil: a fill, never body text. Where it is text it is
+  /* The accent is the brass datum: used for the Marco, the active tab cap and
+     the chart accent, never spread over every button. Where it is text it is
      --brand-ink. The probe suite reads --brand from :root. */
-  --brand: #dcbc33;
-  --brand-on: #15171a;
-  --brand-strong: #c9a82b;
-  --brand-ink: #7d6700;
+  --brand: oklch(0.755 0.145 82);
+  --brand-on: oklch(0.205 0.008 75);
+  --brand-strong: oklch(0.7 0.145 82);
+  --brand-ink: oklch(0.47 0.112 80);
+  --brand-border: oklch(0.52 0.115 80);
+  --brand-halo: oklch(0.755 0.145 82 / 0.18);
 
   font-family: var(--font-sans);
+  font-optical-sizing: auto;
   font-size: 16px;
   line-height: 1.5;
   font-synthesis: none;
-  font-feature-settings: 'cv11' 1;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 
 @media (min-width: 640px) {
   :root {
-    --fs-headline: 1.5rem;
     --page-gutter: 1.5rem;
+  }
+}
+
+@media (min-width: 900px) {
+  :root {
+    --fs-hero: 2.25rem;
+    --fs-headline: 1.5rem;
   }
 }
 
@@ -135,61 +172,76 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg-page: #f5f6f7;
-  --bg-surface: #ffffff;
-  --bg-subtle: #eef0f2;
-  --bg-inset: #e4e7ea;
+  /* Warm stone paper, alabaster cards, graphite ink. Every neutral stays at
+     chroma <= 0.014 (hue 75-82). */
+  --bg-page: oklch(0.968 0.006 82);
+  --bg-surface: oklch(0.996 0.002 82);
+  --bg-subtle: oklch(0.946 0.008 82);
+  --bg-inset: oklch(0.916 0.01 82);
 
-  --ink-primary: #15171a;
-  --ink-secondary: #3f444b;
-  --ink-muted: #5b6169;
-  --ink-inverse: #ffffff;
+  --ink-primary: oklch(0.205 0.008 75);
+  --ink-secondary: oklch(0.375 0.01 78);
+  --ink-muted: oklch(0.495 0.011 80);
+  --ink-inverse: oklch(0.996 0.002 82);
 
-  --border: #dfe2e6;
+  --border: oklch(0.878 0.01 82);
+  /* The calibrated rule (Régua) and the quiet baseline of every chart. */
+  --border-rule: oklch(0.835 0.011 82);
   /* Border of form controls: 3:1 against surface and page (WCAG 1.4.11). */
-  --control-border: #80868e;
-  --border-strong: #80868e;
-  --border-subtle: #e9ebee;
-  --surface-subtle: #eef0f2;
+  --control-border: oklch(0.555 0.014 82);
+  --border-strong: oklch(0.555 0.014 82);
+  --border-subtle: oklch(0.915 0.009 82);
+  --surface-subtle: var(--bg-subtle);
 
-  --accent: #7d6700;
-  --danger-ink: #b3261e;
+  --accent: oklch(0.47 0.112 80);
+  --danger-ink: oklch(0.495 0.175 26);
 
-  --brand-soft: #f6efcf;
+  --brand-soft: oklch(0.952 0.032 84);
+  --brand-soft-edge: oklch(0.84 0.065 82);
 
-  --positive: #176b3a;
-  --positive-soft: #e3f0e8;
-  --negative: #b3261e;
-  --negative-soft: #f8e6e4;
-  --warning: #7d6700;
-  --warning-soft: #f6efcf;
-  --info: #1d5c88;
-  --info-soft: #e3edf5;
+  --positive: oklch(0.455 0.118 154);
+  --positive-soft: oklch(0.955 0.024 154);
+  --negative: oklch(0.495 0.175 26);
+  --negative-soft: oklch(0.955 0.024 26);
+  /* Burnt sienna: a warning is not the brand. */
+  --warning: oklch(0.5 0.125 62);
+  --warning-soft: oklch(0.955 0.026 65);
+  --info: oklch(0.47 0.105 242);
+  --info-soft: oklch(0.955 0.02 242);
 
-  /* Charts: ink line, neutral steps, one ochre accent for the current period. */
-  --chart-income: #80868e;
-  --chart-expense: #15171a;
-  --chart-1: #dcbc33;
-  --chart-2: #3f444b;
-  --chart-3: #80868e;
-  --chart-4: #a7acb2;
-  --chart-5: #c4c8cd;
-  --chart-other: #d4d7db;
-  --chart-grid: #e4e7ea;
-  --chart-axis: #5b6169;
+  /* The primary call to action is graphite; the brass is kept for the datum. */
+  --cta-bg: oklch(0.205 0.008 75);
+  --cta-bg-hover: oklch(0.28 0.01 78);
+  --cta-ink: oklch(0.996 0.002 82);
 
-  --focus-ring: #15171a;
+  /* Charts: a thick graphite line, a dashed stone line, one brass datum. */
+  --chart-income: oklch(0.555 0.014 82);
+  --chart-expense: oklch(0.205 0.008 75);
+  --chart-1: oklch(0.72 0.135 82);
+  --chart-2: oklch(0.55 0.095 235);
+  --chart-3: oklch(0.58 0.11 52);
+  --chart-4: oklch(0.53 0.1 302);
+  --chart-5: oklch(0.56 0.09 182);
+  --chart-other: oklch(0.55 0.015 80);
+  --chart-grid: oklch(0.916 0.01 82);
+  --chart-axis: oklch(0.495 0.011 80);
 
-  /* No shadows at rest. */
+  --focus-ring: oklch(0.205 0.008 75);
+
+  /* Shadow only on a floating layer; a card at rest has a hairline and a tone. */
   --shadow-card: none;
-  --shadow-raised: none;
-  --backdrop: rgba(21, 23, 26, 0.4);
+  --shadow-raised: 0 2px 8px oklch(0.2 0.01 80 / 0.06);
+  --shadow-overlay: 0 16px 40px oklch(0.2 0.01 80 / 0.14);
+  --elev-raised: var(--shadow-raised);
+  --elev-raised-up: 0 -2px 8px oklch(0.2 0.01 80 / 0.06);
+  --elev-overlay: var(--shadow-overlay);
+  --backdrop: oklch(0.2 0.01 80 / 0.4);
   --scroll-cue: transparent;
 
   --skeleton-shine: transparent;
-  /* Check and dash marks of the checkbox, drawn in ink on the ochre fill. */
-  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* Check and dash marks of the checkbox, drawn in ink on the brass fill. */
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%231a1815' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%231a1815' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 :root[data-theme='dark'] {
@@ -216,6 +268,17 @@
 
   --brand-ink: #e6c94d;
   --brand-soft: #3a3318;
+  --brand-soft-edge: #5c4f1c;
+  --brand-border: #e6c94d;
+  --border-rule: #3a3e44;
+
+  --cta-bg: #eceef0;
+  --cta-bg-hover: #ffffff;
+  --cta-ink: #15171a;
+  --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --elev-raised: none;
+  --elev-raised-up: none;
+  --elev-overlay: var(--shadow-overlay);
 
   --positive: #62d68c;
   --positive-soft: #153424;
@@ -285,14 +348,14 @@ h4 {
 
 h1 {
   font-size: var(--fs-headline);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
   line-height: var(--lh-headline);
   letter-spacing: var(--ls-headline);
 }
 
 h2 {
   font-size: var(--fs-title);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
   line-height: var(--lh-title);
 }
 
@@ -344,7 +407,7 @@ button {
 
 .t-display {
   font-size: var(--fs-display);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
   line-height: var(--lh-display);
   letter-spacing: var(--ls-display);
   font-variant-numeric: lining-nums tabular-nums;
@@ -353,7 +416,7 @@ button {
 
 .t-headline {
   font-size: var(--fs-headline);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
   line-height: var(--lh-headline);
   letter-spacing: var(--ls-headline);
   text-wrap: balance;
@@ -361,7 +424,7 @@ button {
 
 .t-title {
   font-size: var(--fs-title);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
   line-height: var(--lh-title);
   text-wrap: balance;
 }
@@ -432,7 +495,7 @@ button {
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   padding: var(--space-md);
 }
@@ -448,7 +511,7 @@ button {
   justify-content: center;
   gap: var(--space-sm);
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   padding: 0 var(--space-md);
   font-family: inherit;
   font-size: var(--fs-body-md);
@@ -467,16 +530,17 @@ button {
   cursor: not-allowed;
 }
 
-/* The ochre is a fill; the ink text sits on it and the olive hairline gives the
-   control its 3:1 edge. */
+/* The primary action is graphite: the brass stays on the datum, so it can be
+   the one thing that shines. */
 .btn-primary {
-  background: var(--brand);
-  color: var(--brand-on);
-  border-color: var(--brand-ink);
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  border-color: var(--cta-bg);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--brand-strong);
+  background: var(--cta-bg-hover);
+  border-color: var(--cta-bg-hover);
 }
 
 .btn-secondary {
@@ -572,7 +636,7 @@ button {
   color: var(--ink-primary);
   background: var(--bg-surface);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   padding: 0 var(--space-3);
   min-height: var(--control-height);
   width: 100%;
@@ -760,8 +824,7 @@ input[type='radio']:disabled {
 }
 
 .badge-warning::before {
-  background: var(--brand);
-  box-shadow: 0 0 0 1px var(--brand-ink);
+  background: var(--warning);
 }
 
 .badge-info::before {
@@ -772,12 +835,30 @@ input[type='radio']:disabled {
   background: var(--ink-muted);
 }
 
-/* money emphasis: symbol, integer and cents are one size and one weight. */
+/* Money: sculpted numerals. The currency symbol and the cents are recessed
+   (smaller, in the muted ink) so the integer carries the figure. Every amount is
+   tabular and lining. The sign always comes before the symbol (-R$ 14,90). */
 
 .money {
   font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.money-sign,
+.money-int {
+  color: var(--ink-primary);
+}
+
+.money-sym {
+  color: var(--ink-muted);
+  font-size: 0.85em;
+}
+
+.money-dec {
+  color: var(--ink-muted);
+  font-size: 0.86em;
 }
 
 .money-positive,
@@ -788,6 +869,39 @@ input[type='radio']:disabled {
 .money-negative,
 .money[data-tone='negative'] {
   color: var(--negative);
+}
+
+/* A toned amount keeps the tone on the sign and the integer; the symbol and the
+   cents stay recessed. */
+.money[data-tone='positive'] .money-sign,
+.money[data-tone='positive'] .money-int {
+  color: var(--positive);
+}
+
+.money[data-tone='negative'] .money-sign,
+.money[data-tone='negative'] .money-int {
+  color: var(--negative);
+}
+
+/* Hero figures (28px and up): a 600 integer, the symbol at 0.55em and the cents
+   at 0.62em, all on one baseline. */
+.money-hero {
+  font-size: var(--fs-hero);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-hero);
+  letter-spacing: var(--ls-hero);
+}
+
+.money-hero .money-sym {
+  font-size: 0.55em;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.money-hero .money-dec {
+  font-size: 0.62em;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 /* tables */
@@ -1058,27 +1172,8 @@ table.data td .money {
   text-decoration: underline;
 }
 
-/* The end marker, the signature of this direction: a small ring with a thin
-   vertical drop line at the latest point of a series. It is placed by the
-   parent (position: relative) with left and top in percent. */
-.end-marker-drop {
-  position: absolute;
-  width: 0;
-  border-left: 1px solid var(--ink-muted);
-  pointer-events: none;
-}
-
-.end-marker-ring {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  box-sizing: border-box;
-  border: 2px solid var(--ink-primary);
-  border-radius: var(--radius-full);
-  background: var(--brand);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
+/* The end marker (the Marco and its drop stem) lives in
+   components/signature.css. */
 
 /* Multi-currency presentation: a total that cannot be consolidated has to read
    as an explanation, not as a smaller number. */
