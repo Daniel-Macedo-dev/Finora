@@ -39,6 +39,13 @@ apps/desktop/shell/build/test-logs/
 apps/desktop/shell/build/screenshots/
 apps/desktop/shell/build/state.json
 apps/desktop/shell/build/sizes.txt
+apps/desktop/sidecar/build/out/
+# Update signing: installers, signatures and private keys are never committed.
+apps/desktop/**/*.exe
+apps/desktop/**/*.sig
+apps/desktop/**/*.pem
+apps/desktop/**/*.key
+finora-update-private*
 
 # --- Logs ---
 *.log

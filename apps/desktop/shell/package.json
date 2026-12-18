@@ -13,7 +13,9 @@
     "start": "electron .",
     "stage:image": "node scripts/stage-image.mjs",
     "pack:version": "node scripts/dist.mjs --only",
-    "dist": "node scripts/dist.mjs"
+    "dist": "node scripts/dist.mjs",
+    "sign-update": "node scripts/sign-update.mjs",
+    "update-test": "node scripts/update-test.mjs"
   },
   "dependencies": {
     "electron-updater": "6.8.11"

@@ -19,6 +19,18 @@ const STOP_TIMEOUT_MS = 20_000
 const LOG_MAX_BYTES = 5 * 1024 * 1024
 const BACKUPS_KEPT = 3
 
+// Update integrity (see updateSignature.js and updateGate.js).
+const SIG_MAX_BYTES = 1024 // an Ed25519 signature is 88 base64 characters; anything near 1 KB is not one
+const SIG_TIMEOUT_MS = 15_000
+const DEV_UPDATE_FEED_ENV = 'FINORA_DEV_UPDATE_FEED'
+// Test-only: extra trusted public keys (PEM), honoured only when the loopback dev feed is active.
+const DEV_UPDATE_KEYS_ENV = 'FINORA_DEV_UPDATE_PUBLIC_KEYS'
+
+/** Name of the detached signature published beside the installer. */
+function sigFileName(version) {
+  return `Finora-Setup-${version}.exe.sig`
+}
+
 function localAppData() {
   return process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
 }
@@ -55,6 +67,11 @@ module.exports = {
   STOP_TIMEOUT_MS,
   LOG_MAX_BYTES,
   BACKUPS_KEPT,
+  SIG_MAX_BYTES,
+  SIG_TIMEOUT_MS,
+  DEV_UPDATE_FEED_ENV,
+  DEV_UPDATE_KEYS_ENV,
+  sigFileName,
   localAppData,
   dataDir,
   paths,

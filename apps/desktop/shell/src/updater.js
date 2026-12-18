@@ -2,7 +2,17 @@
 
 const { app, dialog } = require('electron')
 
+const config = require('./config')
 const messages = require('./messages')
+const { PUBLIC_KEYS } = require('./updateSignature')
+const {
+  createUpdateGate,
+  fetchSignature,
+  hashFileBase64,
+  removeUpdateFiles,
+  resolvePublicKeys,
+  signatureUrlFor,
+} = require('./updateGate')
 
 const AUTO_CHECK_DELAY_MS = 8000
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost'])
@@ -15,18 +25,29 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost'])
  * also runs once 8 s after the main window opens; FINORA_DEV_UPDATE_AUTOACCEPT=1
  * skips the question (test automation, ignored without the feed variable).
  *
+ * Integrity: nothing installs unless the installer carries a valid Ed25519
+ * signature (src/updateSignature.js, decided in src/updateGate.js):
+ *   update-available  -> fetch <installer>.sig, capture version + signature
+ *   (download)        -> verifyUpdateCodeSignature runs the same check on a fresh download
+ *   update-downloaded -> recompute sha512 of the file, verify, and only then quitAndInstall
+ * Any failure deletes the download, logs `update refused: <reason>` and installs nothing.
+ * The key list is the production key only; FINORA_DEV_UPDATE_PUBLIC_KEYS adds test keys
+ * and is honoured only while the loopback dev feed is active.
+ *
  * `beforeInstall` must stop the API; it runs just before quitAndInstall.
  */
 function createUpdater({ log, getWindow, beforeInstall }) {
   let autoUpdater = null
+  let gate = null
   let busy = false
   let manual = false
+  let offeredVersion = null
 
   const feed = devFeed()
   const autoAccept = feed !== null && process.env.FINORA_DEV_UPDATE_AUTOACCEPT === '1'
 
   function devFeed() {
-    const raw = process.env.FINORA_DEV_UPDATE_FEED
+    const raw = process.env[config.DEV_UPDATE_FEED_ENV]
     if (!raw) return null
     try {
       const url = new URL(raw)
@@ -44,6 +65,30 @@ function createUpdater({ log, getWindow, beforeInstall }) {
   }
 
   const inform = (text) => message({ type: 'info', message: text })
+
+  /** Where the .sig lives: beside the installer the provider resolved from latest.yml. */
+  function signatureUrlOf(info) {
+    const { provider } = autoUpdater.updateInfoAndProvider
+    const installer = provider.resolveFiles(info).find((file) => /\.exe$/i.test(file.url.pathname))
+    if (!installer) throw new Error('the update has no .exe installer')
+    return signatureUrlFor(installer.url).href
+  }
+
+  async function install() {
+    log(`UPDATE installing ${offeredVersion}`)
+    await beforeInstall()
+    autoUpdater.quitAndInstall(true, true) // silent, run the app again after it finishes
+  }
+
+  async function removeUpdate(file) {
+    await removeUpdateFiles(file)
+    const helper = autoUpdater && autoUpdater.downloadedUpdateHelper
+    if (helper && typeof helper.clear === 'function') await helper.clear().catch(() => {})
+  }
+
+  async function tellRefused() {
+    if (manual) await message({ type: 'error', message: messages.update.refused })
+  }
 
   function init() {
     if (!app.isPackaged) {
@@ -65,24 +110,70 @@ function createUpdater({ log, getWindow, beforeInstall }) {
       log(`UPDATE dev feed ${feed} autoAccept=${autoAccept}`)
     }
 
-    autoUpdater.on('update-available', onAvailable)
+    const publicKeys = resolvePublicKeys({ env: process.env, devFeedActive: feed !== null })
+    log(`UPDATE keys in use: ${publicKeys.length} (production ${PUBLIC_KEYS.length}, dev ${publicKeys.length - PUBLIC_KEYS.length})`)
+    gate = createUpdateGate({
+      publicKeys,
+      currentVersion: app.getVersion(),
+      fetchSignature: (url) => fetchSignature(url, { allowLoopbackHttp: feed !== null }),
+      hashFile: hashFileBase64,
+      removeUpdate,
+      install,
+      log,
+    })
+    // Second gate, on a fresh download (electron-updater skips it for a cached file, which the
+    // update-downloaded check below covers). It only runs when app-update.yml names a publisher;
+    // see "Update integrity" in apps/desktop/README.md.
+    autoUpdater.verifyUpdateCodeSignature = (_publisherNames, installerPath) => gate.checkInstaller(installerPath)
+
+    autoUpdater.on('update-available', (info) => {
+      onAvailable(info).catch((error) => {
+        log(`UPDATE available handler failed ${error && error.message}`)
+        busy = false
+      })
+    })
     autoUpdater.on('update-not-available', (info) => log(`UPDATE none (latest ${info.version})`))
     autoUpdater.on('download-progress', onProgress())
     autoUpdater.on('update-downloaded', (info) => {
       log(`UPDATE downloaded ${info.version}`)
-      install(info.version).catch((error) => {
-        log(`UPDATE install failed ${error.message}`)
-        busy = false
-      })
+      gate
+        .onDownloaded(info)
+        .then(async (installed) => {
+          if (installed) return
+          busy = false
+          await tellRefused()
+        })
+        .catch((error) => {
+          log(`UPDATE install failed ${error.message}`)
+          busy = false
+        })
     })
     autoUpdater.on('error', (error) => {
       log(`UPDATE error ${error && error.message}`)
+      gate.reset()
       busy = false
     })
   }
 
   async function onAvailable(info) {
     log(`UPDATE available ${info.version}`)
+    offeredVersion = info.version
+    let signatureUrl
+    try {
+      signatureUrl = signatureUrlOf(info)
+    } catch (error) {
+      log(`update refused: cannot locate the signature (${error.message})`)
+      busy = false
+      await tellRefused()
+      return
+    }
+    // The signature is fetched first: no signature, no download.
+    if (!(await gate.prepare({ version: info.version, sigUrl: signatureUrl }))) {
+      busy = false
+      await tellRefused()
+      return
+    }
+
     let accepted = autoAccept
     if (!accepted) {
       const { response } = await message({
@@ -96,11 +187,13 @@ function createUpdater({ log, getWindow, beforeInstall }) {
       accepted = response === 0
     }
     if (!accepted) {
+      gate.reset()
       busy = false
       return
     }
     autoUpdater.downloadUpdate().catch((error) => {
       log(`UPDATE download failed ${error.message}`)
+      gate.reset()
       busy = false
     })
   }
@@ -113,12 +206,6 @@ function createUpdater({ log, getWindow, beforeInstall }) {
       lastStep = step
       log(`UPDATE progress ${step}% (${progress.transferred}/${progress.total} bytes)`)
     }
-  }
-
-  async function install(version) {
-    log(`UPDATE installing ${version}`)
-    await beforeInstall()
-    autoUpdater.quitAndInstall(true, true) // silent, run the app again after it finishes
   }
 
   /** `isManual`: the user asked from the menu, so every outcome gets a message. */

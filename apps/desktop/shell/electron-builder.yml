@@ -35,3 +35,9 @@ nsis:
 publish:
   - provider: generic
     url: ${env.FINORA_FEED_URL}
+    # A dummy publisher name, on purpose. electron-updater only calls verifyUpdateCodeSignature
+    # when app-update.yml names a publisher, and src/updater.js replaces that check with the
+    # Ed25519 signature check (second gate; the first is on update-downloaded). There is no
+    # Authenticode certificate: this name is never compared with one. In electron-builder 26 the
+    # option lives here (and in win.signtoolOptions), not in win.publisherName.
+    publisherName: [FinoraUpdateSignature]
