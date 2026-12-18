@@ -43,6 +43,11 @@
   border: 2px solid var(--brand);
 }
 
+/* The louder datum: the open centre is filled with brass (a critical alert). */
+.marco-solid .marco-ring {
+  background: var(--brand);
+}
+
 /* Variant B, the solid core: a 26px halo at 20%, a 16px alabaster ring with a
    1.5px graphite rim and an 8px solid brass centre. */
 .marco.marco-core {
@@ -192,7 +197,7 @@
 
   .regua[data-sweep] {
     transform-origin: left center;
-    animation: rule-sweep 280ms var(--ease-out) both;
+    animation: rule-sweep 280ms var(--ease-out) var(--regua-delay, 0ms) both;
   }
 
   @keyframes marco-settle {

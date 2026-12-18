@@ -19,6 +19,8 @@ interface MarcoProps {
    * halo, a 16px ring with a graphite rim and an 8px solid brass centre.
    */
   kind?: 'ring' | 'core'
+  /** A filled centre instead of an open one: the louder datum (a critical alert). */
+  solid?: boolean
   /** Delay of the settle animation, as a CSS time ("340ms"). */
   delay?: string
   /** Plays the settle animation once on mount (not under reduced motion). */
@@ -35,6 +37,7 @@ interface MarcoProps {
 export function Marco({
   size = 'md',
   kind = 'ring',
+  solid = false,
   delay,
   settle = false,
   className = '',
@@ -42,7 +45,7 @@ export function Marco({
 }: MarcoProps) {
   return (
     <span
-      className={`marco marco-${size}${kind === 'core' ? ' marco-core' : ''} ${className}`.trim()}
+      className={`marco marco-${size}${kind === 'core' ? ' marco-core' : ''}${solid ? ' marco-solid' : ''} ${className}`.trim()}
       data-marco=""
       data-settle={settle ? '' : undefined}
       style={delay ? ({ '--marco-delay': delay, ...style } as CSSProperties) : style}
@@ -60,6 +63,8 @@ interface ReguaProps {
   variant?: 'solid' | 'dashed'
   /** The rule sweeps in from the left once on mount (not under reduced motion). */
   sweep?: boolean
+  /** Delay of the sweep, as a CSS time ("60ms"), to draw several rules in turn. */
+  delay?: string
   className?: string
 }
 
@@ -68,12 +73,13 @@ interface ReguaProps {
  * It frames a timeline, a day header or a divider that deserves to look drawn;
  * it is never put between every row of a list.
  */
-export function Regua({ variant = 'solid', sweep = false, className = '' }: ReguaProps) {
+export function Regua({ variant = 'solid', sweep = false, delay, className = '' }: ReguaProps) {
   return (
     <span
       className={`regua ${className}`.trim()}
       data-variant={variant}
       data-sweep={sweep ? '' : undefined}
+      style={delay ? ({ '--regua-delay': delay } as CSSProperties) : undefined}
       aria-hidden="true"
     />
   )

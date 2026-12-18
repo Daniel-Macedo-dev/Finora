@@ -7,7 +7,7 @@ import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
 import CurrencyStat, { ConvertedRateNote } from '../../components/CurrencyStat'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
-import { ArcoFechado, BussolaDePartida } from '../../components/signature'
+import { ArcoFechado, BussolaDePartida, MiniCard, Regua } from '../../components/signature'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
 import {
@@ -52,6 +52,9 @@ function Section({ title, label, link, children }: SectionProps) {
           </Link>
         )}
       </header>
+      {/* The same hand on every panel: a brass cap hangs from the top edge (CSS) and
+          a calibrated rule closes the header. */}
+      <Regua className="dash-section-rule" />
       {children}
     </section>
   )
@@ -246,7 +249,7 @@ function BudgetsSection({ data }: { data: DashboardData }) {
     >
       <div className="dash-limit">
         <div className="dash-limit-head">
-          <span>Consumido</span>
+          <span>Gasto até agora</span>
           <span>
             <Money value={budgets.totalConsumed} currency={data.baseCurrency} />{' '}
             <span className="dash-of">
@@ -345,20 +348,26 @@ function CardsSection({ cards }: { cards: NonNullable<DashboardData['cards']> })
         <div className="dash-badges">
           <span className="badge badge-negative">
             <AlertOctagon size={13} aria-hidden="true" />
-            {cards.overdueCount} fatura(s) vencida(s)
+            {cards.overdueCount}{' '}
+            {plural(cards.overdueCount, 'fatura vencida', 'faturas vencidas')}
           </span>
         </div>
       )}
       {cards.nextDueInvoice ? (
         <div className="dash-next">
           <p className="dash-next-head">
-            <span>
-              Próxima fatura: <strong>{cards.nextDueInvoice.cardName}</strong>
+            <span className="dash-next-card">
+              <MiniCard />
+              <span className="dash-next-name">
+                <span className="dash-next-kicker">Próxima fatura</span>
+                <strong>{cards.nextDueInvoice.cardName}</strong>
+              </span>
             </span>
             <InvoiceStatusBadge status={cards.nextDueInvoice.status} />
           </p>
           <p className="dash-next-meta">
-            Vence em {formatDate(cards.nextDueInvoice.dueDate)}, com{' '}
+            {cards.nextDueInvoice.status === 'OVERDUE' ? 'Venceu em' : 'Vence em'}{' '}
+            {formatDate(cards.nextDueInvoice.dueDate)}, com{' '}
             <Money
               value={cards.nextDueInvoice.outstandingAmount}
               currency={cards.nextDueInvoice.currency}

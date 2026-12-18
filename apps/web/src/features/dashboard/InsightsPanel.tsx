@@ -2,17 +2,19 @@ import { Info } from 'lucide-react'
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
+import { Marco } from '../../components/signature'
 import { currencyName } from '../../lib/money'
 import type { AggregateCoverage, Insight, InsightSeverity, InsightsData } from './types'
 
 /** The alerts shown on the overview; the rest are one link away. */
 const VISIBLE_INSIGHTS = 3
 
+/** One calm word per severity: it says how much it needs you, not how loud it is. */
 const SEVERITY_LABELS: Record<InsightSeverity, string> = {
   POSITIVE: 'Oportunidade',
   INFO: 'Informação',
   WARNING: 'Atenção',
-  CRITICAL: 'Crítico',
+  CRITICAL: 'Precisa de ação',
 }
 
 /** The semantic tone of the 2px rule and the status word; calm severities stay neutral. */
@@ -25,13 +27,17 @@ const SEVERITY_TONES: Record<InsightSeverity, 'negative' | 'warning' | 'positive
 
 /**
  * What the figure under an alert is, named in words so a bare amount never
- * stands alone. Only for the alert types whose amount has one clear meaning;
- * any other alert says "Valor".
+ * stands alone, in static words around the API's own figure. Only for the alert
+ * types whose amount has one clear meaning; any other alert says "Valor".
  */
-function amountLabel(insight: Insight): string {
-  if (insight.type === 'BUDGET_STATUS' && insight.severity === 'CRITICAL') return 'Acima do limite'
-  if (insight.type === 'INVOICE_OVERDUE' || insight.type === 'INVOICE_DUE_SOON') return 'Em aberto'
-  return 'Valor'
+function amountFrame(insight: Insight): { before: string; after: string } {
+  // BUDGET_EXCEEDED carries the overshoot and BUDGET_NEAR_LIMIT what is left, both
+  // as the API states them: the sentence only frames the figure.
+  if (insight.type === 'BUDGET_EXCEEDED') return { before: 'Passou ', after: ' do limite' }
+  if (insight.type === 'BUDGET_NEAR_LIMIT') return { before: 'Ainda restam ', after: ' no limite' }
+  if (insight.type === 'INVOICE_OVERDUE') return { before: 'Fatura vencida, ', after: ' em aberto' }
+  if (insight.type === 'INVOICE_DUE_SOON') return { before: 'Fatura a vencer, ', after: ' em aberto' }
+  return { before: 'Valor: ', after: '' }
 }
 
 /**
@@ -64,8 +70,12 @@ function coverageGroups(rules: string[]): string[] {
 
 function InsightCard({ insight }: { insight: Insight }) {
   const tone = SEVERITY_TONES[insight.severity]
+  const frame = amountFrame(insight)
   return (
     <li className="insight-item" data-tone={tone}>
+      {/* The Marco sits on the rule: a filled datum for what needs action, an open
+          one for the rest. The word beside it carries the meaning, not the shape. */}
+      <Marco size="sm" solid={insight.severity === 'CRITICAL'} className="insight-marco" />
       <p className="insight-status" data-tone={tone}>
         {SEVERITY_LABELS[insight.severity]}
       </p>
@@ -76,7 +86,9 @@ function InsightCard({ insight }: { insight: Insight }) {
           figure. An absent amount renders nothing at all, never a zero. */}
       {insight.amount !== null && insight.currency !== null && (
         <p className="insight-amount">
-          {amountLabel(insight)}: <Money value={insight.amount} currency={insight.currency} />
+          {frame.before}
+          <Money value={insight.amount} currency={insight.currency} />
+          {frame.after}
         </p>
       )}
     </li>
