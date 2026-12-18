@@ -34,15 +34,17 @@ Pacote `com.finora.api.report`. Só o dono autenticado lê; o dono vem de
   lançamento também). Eles caem no balde fixo `categoryId = null`,
   `categoryName = "Sem categoria"`, para que a soma nativa das categorias feche
   com o total. O CSV usa a mesma linha, com `category` vazio.
-- **Resultado do mês.** `monthResult.converted` é `income.converted −
+- **Resultado do mês.** `monthResult.converted` do mês é `income.converted −
   expense.converted`, a diferença de dois totais já arredondados; nunca a
-  conversão do líquido.
-- **Ano.** `yearTotals` é a soma dos 12 totais mensais já arredondados (nada é
-  reconvertido). O `status` do ano sai da união do que converteu e do que faltou,
-  a mesma regra de `ConvertedTotal.of`: um ano com um mês sem cotação e outro com
-  cotação aplicada é `PARTIAL`, e só é `RATE_MISSING` quando nenhum mês converteu
-  nada estrangeiro. Pelo tipo, `RATE_MISSING` não pode carregar cotação aplicada,
-  então "o pior status" é este.
+  conversão do líquido. O do ano é a soma dos 12 resultados mensais.
+- **Ano e categoria: pior status.** `yearTotals` é a soma dos 12 totais mensais
+  já arredondados (nada é reconvertido), e o `converted` da categoria é a soma
+  dos seus itens. Toda soma convertida do relatório (`ConvertedSums`) tem o
+  **pior status** das partes (`RATE_MISSING` > `PARTIAL` > `COMPLETE`) e só tem
+  valor quando todas as partes são `COMPLETE`. Um ano com um mês sem cotação e
+  onze meses convertidos é `RATE_MISSING`, sem valor e com `appliedRates` vazio
+  (invariante do tipo), listando os pares sem cotação; nunca esconde a falha.
+  `PARTIAL` lista as cotações aplicadas das partes que converteram.
 - **Cotação antiga.** As constantes de P-05 já existem em
   `exchangerate/RatePolicy` (`STALE_WARN_DAYS = 7`, `STALE_WITHHOLD_DAYS = 30`) e
   chegam à resposta em cada `AppliedRate` (`stale`, `actionableBlocked`). O
