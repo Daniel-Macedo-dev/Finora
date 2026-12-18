@@ -39,7 +39,7 @@ export default function NotificationBell() {
         aria-label={count ? `Notificações: ${count} não lidas` : 'Notificações: nenhuma não lida'}
         aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <Bell size={20} aria-hidden="true" />
-        {count > 0 && <span className="notification-badge" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+        {count > 0 && <span className="notification-badge" data-tone="negative" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
       </button>
       {open && <NotificationPanel onClose={closePanel} />}
     </div>

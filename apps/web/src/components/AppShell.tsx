@@ -10,14 +10,25 @@ import { matchPath, NavLink, Outlet, useLocation, useNavigate } from 'react-rout
 import { LoadingCards } from './states'
 import {
   ArrowLeftRight,
+  Coins,
   CreditCard,
   Ellipsis,
+  FileText,
+  FileUp,
+  Gift,
+  History,
   House,
+  Landmark,
   LogOut,
   RefreshCw,
+  Repeat,
+  Settings,
   Target,
+  TrendingUp,
+  Wallet,
   WifiOff,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 import { useCurrentUser, useLogout } from '../features/auth/api'
 import NotificationBell from '../features/notifications/NotificationBell'
@@ -32,46 +43,56 @@ import { UNSUPPORTED_OFFLINE_MESSAGE } from '../offline/outbox/useOutbox'
 import SyncIndicator from '../features/offline-sync/SyncIndicator'
 import { useReplayTriggers } from '../features/offline-sync/useReplayTriggers'
 
+interface NavItem {
+  to: string
+  /** The full name: the accessible name and the label in the "Mais" sheet. */
+  label: string
+  /** The word under the glyph in the icon rail; always the start of `label`. */
+  short: string
+  icon: LucideIcon
+}
+
 /**
- * The five groups of the Caderno navigation (docs/design/DESIGN.md, "Layout").
- * The first has no label. Every route of the app is listed exactly once.
+ * The five groups of the navigation. In the icon rail a hairline separates the
+ * groups; in the "Mais" sheet each group has a small plain heading. Every route
+ * of the app is listed exactly once.
  */
-const NAV_GROUPS: ReadonlyArray<{
-  label: string | null
-  items: ReadonlyArray<{ to: string; label: string }>
-}> = [
-  { label: null, items: [{ to: '/dashboard', label: 'Visão geral' }] },
+const NAV_GROUPS: ReadonlyArray<{ label: string | null; items: ReadonlyArray<NavItem> }> = [
+  {
+    label: null,
+    items: [{ to: '/dashboard', label: 'Visão geral', short: 'Visão', icon: House }],
+  },
   {
     label: 'Movimento',
     items: [
-      { to: '/transactions', label: 'Transações' },
-      { to: '/statement-imports', label: 'Importar extrato' },
-      { to: '/commitments', label: 'Recorrentes' },
+      { to: '/transactions', label: 'Transações', short: 'Transações', icon: ArrowLeftRight },
+      { to: '/statement-imports', label: 'Importar extrato', short: 'Importar', icon: FileUp },
+      { to: '/commitments', label: 'Recorrentes', short: 'Recorrentes', icon: Repeat },
     ],
   },
   {
     label: 'Crédito',
     items: [
-      { to: '/credit-cards', label: 'Cartões' },
-      { to: '/legacy-credit', label: 'Crédito legado' },
+      { to: '/credit-cards', label: 'Cartões', short: 'Cartões', icon: CreditCard },
+      { to: '/legacy-credit', label: 'Crédito legado', short: 'Crédito', icon: History },
     ],
   },
   {
     label: 'Planejamento',
     items: [
-      { to: '/budgets', label: 'Orçamentos' },
-      { to: '/goals', label: 'Metas' },
-      { to: '/forecast', label: 'Previsão' },
-      { to: '/reports', label: 'Relatório anual' },
-      { to: '/wishlist', label: 'Lista de desejos' },
+      { to: '/budgets', label: 'Orçamentos', short: 'Orçamentos', icon: Wallet },
+      { to: '/goals', label: 'Metas', short: 'Metas', icon: Target },
+      { to: '/forecast', label: 'Previsão', short: 'Previsão', icon: TrendingUp },
+      { to: '/reports', label: 'Relatório anual', short: 'Relatório', icon: FileText },
+      { to: '/wishlist', label: 'Lista de desejos', short: 'Lista', icon: Gift },
     ],
   },
   {
     label: 'Conta',
     items: [
-      { to: '/accounts', label: 'Contas' },
-      { to: '/exchange-rates', label: 'Câmbio' },
-      { to: '/settings', label: 'Configurações' },
+      { to: '/accounts', label: 'Contas', short: 'Contas', icon: Landmark },
+      { to: '/exchange-rates', label: 'Câmbio', short: 'Câmbio', icon: Coins },
+      { to: '/settings', label: 'Configurações', short: 'Config.', icon: Settings },
     ],
   },
 ]
@@ -113,28 +134,36 @@ function sheetExitDuration(): number {
   return Number.isFinite(parsed) ? parsed : 240
 }
 
-/** The serif wordmark, set the way the login brand panel sets it. */
+/** The wordmark: "Finora" in Inter, weight 500. */
 function BrandMark() {
   return <span className="brand-wordmark">Finora</span>
 }
 
 /**
- * One list per group; the group's heading is serif italic, in sentence case.
- * The lists are deliberately not named after their heading: a list called
- * "Conta" or "Cartões" would answer to the same label as the form fields of
- * the pages (getByLabel), and the heading is already read right before it.
+ * One list per group. In the rail (`rail`) each item is a glyph over a short
+ * word and the group heading is left out (a hairline separates the groups); in
+ * the sheet each item is a full-width row under a small plain heading. The
+ * lists are deliberately not named after their heading: a list called "Conta"
+ * or "Cartões" would answer to the same label as the form fields of the pages.
  */
-function NavGroups({ onNavigate }: { onNavigate?: () => void }) {
+function NavGroups({ onNavigate, rail = false }: { onNavigate?: () => void; rail?: boolean }) {
   return (
     <>
       {NAV_GROUPS.map((group) => (
         <div key={group.label ?? 'overview'} className="nav-group">
-          {group.label && <p className="nav-group-label">{group.label}</p>}
+          {group.label && !rail && <p className="nav-group-label">{group.label}</p>}
           <ul className="nav-list">
-            {group.items.map(({ to, label }) => (
+            {group.items.map(({ to, label, short, icon: Icon }) => (
               <li key={to}>
-                <NavLink to={to} className="nav-link" onClick={onNavigate}>
-                  {label}
+                <NavLink
+                  to={to}
+                  className="nav-link"
+                  onClick={onNavigate}
+                  aria-label={rail ? label : undefined}
+                  title={rail ? label : undefined}
+                >
+                  <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+                  <span className="nav-link-label">{rail ? short : label}</span>
                 </NavLink>
               </li>
             ))}
@@ -200,7 +229,12 @@ export function UserPanel() {
 
   return (
     <div className="user-panel">
-      <NavLink to="/profile" className="user-identity" title="Abrir perfil">
+      <NavLink
+        to="/profile"
+        className="user-identity"
+        title="Abrir perfil"
+        aria-label={`Perfil de ${user.displayName}`}
+      >
         <span className="user-avatar" aria-hidden="true">
           {initial}
         </span>
@@ -431,7 +465,7 @@ export default function AppShell() {
           <BrandMark />
         </div>
         <div className="sidebar-nav">
-          <NavGroups />
+          <NavGroups rail />
         </div>
         <div className="sidebar-footer">
           <UserPanel />

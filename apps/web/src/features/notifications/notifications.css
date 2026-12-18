@@ -8,7 +8,7 @@
   position: relative;
 }
 
-/* 44px circle, as in the specimen; .btn.btn-icon would make it 48px. */
+/* 44px square with the control radius. */
 .btn.notification-bell {
   position: relative;
   width: var(--target-min);
@@ -17,7 +17,7 @@
   min-height: var(--target-min);
   padding: 0;
   border: 1px solid var(--control-border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--ink-primary);
 }
@@ -39,7 +39,7 @@
   background: var(--negative);
   color: var(--ink-inverse);
   font-size: var(--fs-caption);
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1;
   font-variant-numeric: lining-nums tabular-nums;
 }
