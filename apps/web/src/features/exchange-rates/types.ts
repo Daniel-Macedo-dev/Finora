@@ -21,6 +21,10 @@ export interface ExchangeRate {
   source: RateSource
   /** Optimistic version: an update has to send the one it saw. */
   version: number
+  /** Days from `rateDate` to today by the API clock; 0 for a future date. */
+  ageDays: number
+  /** `FRESH` up to 7 days, `STALE` from 8 to 30, `WITHHELD` above 30 (API `RatePolicy`). */
+  freshness: 'FRESH' | 'STALE' | 'WITHHELD'
   createdAt: string
   updatedAt: string
 }
