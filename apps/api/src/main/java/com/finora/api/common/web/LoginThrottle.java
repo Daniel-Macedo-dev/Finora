@@ -3,10 +3,14 @@ package com.finora.api.common.web;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -26,12 +30,21 @@ import org.springframework.stereotype.Component;
  *       no authenticated user) and the remote address.</li>
  * </ul>
  *
+ * <p><b>A blocked key stays blocked for its whole window, whatever the traffic
+ * on other keys.</b> Nothing releases a live block early: expiry is the only
+ * way out, eviction never touches a blocked entry, a success only resets an
+ * e-mail that is not blocked, and the claim global key lives in its own field
+ * outside the evictable map.
+ *
  * <p>State is per instance and lost on restart. Memory is bounded: the map
- * never holds more than {@code maxEntries} keys; when it overflows, expired
- * windows go first and then the oldest ones. Time comes from the injected
- * {@link Clock}. Checking and recording are separate steps, so requests that
- * are already past the check when the limit is reached can overshoot it by at
- * most the number of in-flight requests.
+ * never holds more than {@code maxEntries} keys (the claim global key is one
+ * extra fixed slot). A new key that finds the map full first evicts expired
+ * windows, then non-blocked ones, oldest first, in a batch down to about 90%
+ * of the cap. If only blocked entries remain, the new key is refused: its
+ * failure is not recorded. Time comes from the injected {@link Clock}.
+ * Checking and recording are separate steps, so requests that are already past
+ * the check when the limit is reached can overshoot it by at most the number
+ * of in-flight requests.
  */
 @Component
 public class LoginThrottle {
@@ -42,10 +55,10 @@ public class LoginThrottle {
     public static final String DEFAULT_WINDOW = "PT15M";
     public static final int DEFAULT_MAX_ENTRIES = 10_000;
 
-    private static final String CLAIM_GLOBAL_KEY = "claim:global";
     private static final String UNKNOWN_ADDRESS = "unknown";
 
-    private record Window(int failures, Instant start, long sequence) {
+    /** A key's counter; {@code limit} is the one of its key kind. */
+    private record Window(int failures, int limit, Instant start, long sequence) {
     }
 
     private final Clock clock;
@@ -56,6 +69,8 @@ public class LoginThrottle {
     private final int maxEntries;
 
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
+    /** Outside {@link #windows}: no flood of other keys can evict it. */
+    private final AtomicReference<Window> claimGlobal = new AtomicReference<>();
     private final AtomicLong sequence = new AtomicLong();
 
     public LoginThrottle(
@@ -80,32 +95,39 @@ public class LoginThrottle {
     /** Time left until the login attempt may be tried again; empty when allowed. */
     public Optional<Duration> loginBlockedFor(String normalizedEmail, String remoteAddress) {
         return longest(
-                blockedFor(emailKey(normalizedEmail), maxFailuresPerEmail),
-                blockedFor(loginAddressKey(remoteAddress), maxFailuresPerAddress));
+                blockedFor(emailKey(normalizedEmail)),
+                blockedFor(loginAddressKey(remoteAddress)));
     }
 
     public void recordLoginFailure(String normalizedEmail, String remoteAddress) {
-        recordFailure(emailKey(normalizedEmail));
-        recordFailure(loginAddressKey(remoteAddress));
+        recordFailure(emailKey(normalizedEmail), maxFailuresPerEmail);
+        recordFailure(loginAddressKey(remoteAddress), maxFailuresPerAddress);
     }
 
-    /** Resets the e-mail counter only: the address counter keeps its failures. */
+    /**
+     * Resets the e-mail counter only: the address counter keeps its failures.
+     * A blocked e-mail is left alone: a success that got past the check before
+     * the limit was reached must not release a live block.
+     */
     public void recordLoginSuccess(String normalizedEmail) {
-        windows.remove(emailKey(normalizedEmail));
+        Instant now = clock.instant();
+        windows.computeIfPresent(emailKey(normalizedEmail),
+                (key, current) -> blocked(current, now) ? current : null);
     }
 
     public Optional<Duration> claimBlockedFor(String remoteAddress) {
         return longest(
-                blockedFor(CLAIM_GLOBAL_KEY, claimMaxFailures),
-                blockedFor(claimAddressKey(remoteAddress), claimMaxFailures));
+                remaining(claimGlobal.get()),
+                blockedFor(claimAddressKey(remoteAddress)));
     }
 
     public void recordClaimFailure(String remoteAddress) {
-        recordFailure(CLAIM_GLOBAL_KEY);
-        recordFailure(claimAddressKey(remoteAddress));
+        Instant now = clock.instant();
+        claimGlobal.updateAndGet(current -> bumped(current, claimMaxFailures, now));
+        recordFailure(claimAddressKey(remoteAddress), claimMaxFailures);
     }
 
-    /** Number of live keys (expired ones not yet evicted included). */
+    /** Number of keys in the evictable map (expired ones not yet evicted included). */
     public int size() {
         return windows.size();
     }
@@ -140,17 +162,18 @@ public class LoginThrottle {
         return !now.isBefore(entry.start().plus(window));
     }
 
-    private Optional<Duration> blockedFor(String key, int limit) {
-        Window entry = windows.get(key);
+    /** A live window that holds its limit of failures. */
+    private boolean blocked(Window entry, Instant now) {
+        return !expired(entry, now) && entry.failures() >= entry.limit();
+    }
+
+    /** Whole seconds (at least one) until the window of a blocked key closes. */
+    private Optional<Duration> remaining(Window entry) {
         if (entry == null) {
             return Optional.empty();
         }
         Instant now = clock.instant();
-        if (expired(entry, now)) {
-            windows.remove(key, entry);
-            return Optional.empty();
-        }
-        if (entry.failures() < limit) {
+        if (!blocked(entry, now)) {
             return Optional.empty();
         }
         Duration left = Duration.between(now, entry.start().plus(window));
@@ -158,33 +181,67 @@ public class LoginThrottle {
         return Optional.of(Duration.ofSeconds(Math.max(1, seconds)));
     }
 
-    private void recordFailure(String key) {
-        Instant now = clock.instant();
-        windows.compute(key, (k, current) -> current == null || expired(current, now)
-                ? new Window(1, now, sequence.incrementAndGet())
-                : new Window(current.failures() + 1, current.start(), current.sequence()));
-        if (windows.size() > maxEntries) {
-            trim(now);
+    private Optional<Duration> blockedFor(String key) {
+        Window entry = windows.get(key);
+        if (entry == null) {
+            return Optional.empty();
+        }
+        if (expired(entry, clock.instant())) {
+            windows.remove(key, entry);
+            return Optional.empty();
+        }
+        return remaining(entry);
+    }
+
+    private Window bumped(Window current, int limit, Instant now) {
+        return current == null || expired(current, now)
+                ? new Window(1, limit, now, sequence.incrementAndGet())
+                : new Window(current.failures() + 1, limit, current.start(), current.sequence());
+    }
+
+    private void recordFailure(String key, int limit) {
+        if (windows.containsKey(key)) {
+            Instant now = clock.instant();
+            windows.compute(key, (k, current) -> bumped(current, limit, now));
+            return;
+        }
+        // A new key takes a slot: make the room and take it under one lock, so
+        // the map never goes past its cap.
+        synchronized (this) {
+            if (!windows.containsKey(key) && windows.size() >= maxEntries && !makeRoom()) {
+                return;
+            }
+            Instant now = clock.instant();
+            windows.compute(key, (k, current) -> bumped(current, limit, now));
         }
     }
 
-    /** Back under the cap: expired windows first, then the oldest ones. */
-    private synchronized void trim(Instant now) {
-        if (windows.size() <= maxEntries) {
-            return;
-        }
+    /**
+     * Frees slots for a new key: expired windows first, then non-blocked ones,
+     * oldest first, down to about 90% of the cap so the next failures do not
+     * rescan a full map. Blocked entries are never evicted. Returns false when
+     * only blocked entries remain and there is no room.
+     */
+    private boolean makeRoom() {
+        Instant now = clock.instant();
         windows.entrySet().removeIf(entry -> expired(entry.getValue(), now));
-        while (windows.size() > maxEntries) {
-            Map.Entry<String, Window> oldest = null;
-            for (Map.Entry<String, Window> entry : windows.entrySet()) {
-                if (oldest == null || entry.getValue().sequence() < oldest.getValue().sequence()) {
-                    oldest = entry;
-                }
-            }
-            if (oldest == null) {
-                return;
-            }
-            windows.remove(oldest.getKey(), oldest.getValue());
+        if (windows.size() < maxEntries) {
+            return true;
         }
+        int target = maxEntries - Math.max(1, maxEntries / 10);
+        List<Map.Entry<String, Window>> evictable = new ArrayList<>();
+        for (Map.Entry<String, Window> entry : windows.entrySet()) {
+            if (!blocked(entry.getValue(), now)) {
+                evictable.add(Map.entry(entry.getKey(), entry.getValue()));
+            }
+        }
+        evictable.sort(Comparator.comparingLong(entry -> entry.getValue().sequence()));
+        for (Map.Entry<String, Window> entry : evictable) {
+            if (windows.size() <= target) {
+                break;
+            }
+            windows.remove(entry.getKey(), entry.getValue());
+        }
+        return windows.size() < maxEntries;
     }
 }

@@ -202,8 +202,18 @@ vem do `Clock` injetado.
   não revela se a conta existe.
 - Os limites são constantes nomeadas, ajustáveis por
   `finora.security.login-throttle.max-failures-per-email`, `max-failures-per-address`,
-  `claim-max-failures`, `window` (`PT15M`) e `max-entries` (10000; ao estourar,
-  saem primeiro as janelas vencidas e depois as mais antigas).
+  `claim-max-failures`, `window` (`PT15M`) e `max-entries` (10000).
+- **Uma chave bloqueada fica bloqueada durante toda a sua janela, seja qual for o
+  tráfego nas outras chaves.** A memória é limitada, e quando o mapa enche uma chave
+  nova abre espaço assim: saem primeiro as janelas vencidas e depois as não
+  bloqueadas, da mais antiga para a mais nova, em lote até cerca de 90% do limite.
+  **Chave bloqueada nunca é removida**; se só restarem bloqueadas, a chave nova é
+  recusada e a falha dela não é registrada (o mapa nunca passa de `max-entries`).
+  A chave global do claim fica fora desse mapa e só sai quando a janela vence. Um
+  login bem-sucedido não libera um e-mail que já está bloqueado.
+- **Checar e registrar não é atômico.** Com requisições concorrentes o limite pode
+  ser ultrapassado por uma pequena folga (no máximo as requisições já em andamento
+  quando o limite é atingido). Aceito.
 - **Cadastro (`/api/auth/register`) não é limitado**: não adivinha credencial
   nenhuma, e o e2e cadastra muitos usuários a partir de um só endereço.
 - O custo é que, enquanto a janela de um e-mail está cheia, o dono da conta também
@@ -216,8 +226,8 @@ vem do `Clock` injetado.
 da constraint e o SQLState (`constraint=uq_users_email, sqlState=23505`). A mensagem
 do driver carrega os valores da linha (e-mails, valores), por isso nem ela nem a
 exceção vão para o log do handler. O logger `org.hibernate.orm.jdbc.error` do
-Hibernate ainda imprime a mensagem do driver num WARN próprio; silenciá-lo é uma
-configuração de log (`logging.level`), não do handler, e está em aberto.
+Hibernate imprimia a mensagem do driver num WARN próprio; o `application.yml` o
+deixa em `ERROR` (`logging.level`), e o registro do handler é o que fica.
 
 ## Limitações conhecidas
 

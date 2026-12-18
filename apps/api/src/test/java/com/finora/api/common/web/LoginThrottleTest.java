@@ -150,15 +150,84 @@ class LoginThrottleTest {
     }
 
     @Test
-    void claimIsBlockedByTheAddressKeyAfterTenFailures() {
+    void claimIsBlockedByTheAddressKeyAloneOnceTheGlobalWindowHasClosed() {
+        // The global window opens at the first claim failure from anywhere...
+        throttle.recordClaimFailure("10.0.1.200");
+        clock.advance(Duration.ofMinutes(14));
+        // ...and the address window of 10.0.1.1 opens 14 minutes later.
         for (int i = 0; i < 9; i++) {
             throttle.recordClaimFailure("10.0.1.1");
         }
-        assertThat(throttle.claimBlockedFor("10.0.1.1")).isEmpty();
+        assertThat(throttle.claimBlockedFor("10.0.1.1")).isPresent(); // global: 10 failures
+        throttle.recordClaimFailure("10.0.1.1"); // the address key reaches its own 10
 
-        throttle.recordClaimFailure("10.0.1.1");
+        // Global window closed; the address window (opened at +14 min) is still open.
+        clock.advance(Duration.ofMinutes(1).plusSeconds(1));
 
         assertThat(throttle.claimBlockedFor("10.0.1.1")).isPresent();
+        assertThat(throttle.claimBlockedFor("10.0.1.77")).isEmpty();
+    }
+
+    @Test
+    void theGlobalClaimKeyExpiresWithItsWindow() {
+        for (int i = 0; i < 10; i++) {
+            throttle.recordClaimFailure("10.0.1." + i);
+        }
+        assertThat(throttle.claimBlockedFor("10.0.1.200")).isPresent();
+
+        clock.advance(WINDOW);
+
+        assertThat(throttle.claimBlockedFor("10.0.1.200")).isEmpty();
+    }
+
+    @Test
+    void aFloodOfOneFailureKeysNeverReleasesABlockedKey() {
+        LoginThrottle small = new LoginThrottle(clock, 10, 50, 10, WINDOW, 20);
+        for (int i = 0; i < 10; i++) {
+            small.recordClaimFailure("10.0.1." + i);
+            small.recordLoginFailure("victim@x.com", "10.9.9.9");
+        }
+        assertThat(small.claimBlockedFor("10.0.1.200")).isPresent();
+        assertThat(small.loginBlockedFor("victim@x.com", "10.8.8.8")).isPresent();
+
+        // 200 addresses x 50 e-mails: far more keys than the map can hold.
+        for (int i = 0; i < 500; i++) {
+            small.recordLoginFailure("flood" + i + "@x.com", "10.1." + (i / 250) + "." + (i % 250));
+        }
+
+        assertThat(small.claimBlockedFor("10.0.1.200")).isPresent();
+        assertThat(small.loginBlockedFor("victim@x.com", "10.8.8.8")).isPresent();
+        assertThat(small.size()).isLessThanOrEqualTo(20);
+    }
+
+    @Test
+    void blockedKeysKeepTheirWholeWindowUnderAFloodAndThenRelease() {
+        LoginThrottle small = new LoginThrottle(clock, 10, 50, 10, WINDOW, 20);
+        failLoginsOn(small, "victim@x.com", "10.9.9.9", 10);
+        clock.advance(WINDOW.minusSeconds(1));
+        for (int i = 0; i < 500; i++) {
+            small.recordLoginFailure("flood" + i + "@x.com", "10.1." + (i / 250) + "." + (i % 250));
+        }
+        assertThat(small.loginBlockedFor("victim@x.com", "10.8.8.8")).isPresent();
+
+        clock.advance(Duration.ofSeconds(1));
+
+        assertThat(small.loginBlockedFor("victim@x.com", "10.8.8.8")).isEmpty();
+    }
+
+    @Test
+    void aSuccessThatRacedPastTheCheckDoesNotReleaseABlockedEmail() {
+        failLogins("a@x.com", "10.0.0.1", 10);
+
+        throttle.recordLoginSuccess("a@x.com");
+
+        assertThat(throttle.loginBlockedFor("a@x.com", "10.0.0.2")).isPresent();
+    }
+
+    private void failLoginsOn(LoginThrottle target, String email, String address, int times) {
+        for (int i = 0; i < times; i++) {
+            target.recordLoginFailure(email, address);
+        }
     }
 
     @Test
@@ -212,20 +281,59 @@ class LoginThrottleTest {
     }
 
     @Test
-    void whenFullAndNothingExpiredTheOldestEntryGoesFirst() {
-        LoginThrottle small = new LoginThrottle(clock, 1, 50, 10, WINDOW, 4);
-        small.recordLoginFailure("first@x.com", "10.0.0.1"); // 2 entries
+    void whenFullAndNothingExpiredTheOldestNonBlockedEntryGoesFirstAndBlockedNever() {
+        LoginThrottle small = new LoginThrottle(clock, 2, 50, 10, WINDOW, 4);
+        // The oldest entries of all are a blocked e-mail and its address.
+        failLoginsOn(small, "blocked@x.com", "10.0.0.1", 2); // 2 entries, e-mail blocked
         clock.advance(Duration.ofSeconds(1));
-        small.recordLoginFailure("second@x.com", "10.0.0.2"); // 4 entries, full
+        small.recordLoginFailure("young@x.com", "10.0.0.2"); // 4 entries, full
         clock.advance(Duration.ofSeconds(1));
 
-        small.recordLoginFailure("third@x.com", "10.0.0.3"); // needs room
+        small.recordLoginFailure("newest@x.com", "10.0.0.3"); // needs room
 
         assertThat(small.size()).isLessThanOrEqualTo(4);
-        // The newest entries survive; the oldest ones were dropped.
-        assertThat(small.loginBlockedFor("third@x.com", "10.0.0.9")).isPresent();
-        assertThat(small.loginBlockedFor("second@x.com", "10.0.0.9")).isPresent();
-        assertThat(small.loginBlockedFor("first@x.com", "10.0.0.9")).isEmpty();
+        // The oldest entry overall is blocked, so it stays...
+        assertThat(small.loginBlockedFor("blocked@x.com", "10.0.0.9")).isPresent();
+        // ...the newest non-blocked ones survived (a second failure blocks them)...
+        small.recordLoginFailure("newest@x.com", "10.0.0.3");
+        assertThat(small.loginBlockedFor("newest@x.com", "10.0.0.9")).isPresent();
+        // ...and the oldest non-blocked one was dropped: its count restarted.
+        small.recordLoginFailure("young@x.com", "10.0.0.2");
+        assertThat(small.loginBlockedFor("young@x.com", "10.0.0.9")).isEmpty();
+    }
+
+    @Test
+    void whenOnlyBlockedEntriesRemainNewKeysAreRefusedAndTheMapStaysInsideItsCap() {
+        LoginThrottle small = new LoginThrottle(clock, 2, 2, 10, WINDOW, 4);
+        failLoginsOn(small, "a@x.com", "10.0.0.1", 2); // e-mail + address, both blocked
+        failLoginsOn(small, "b@x.com", "10.0.0.2", 2); // 4 entries, all blocked
+
+        failLoginsOn(small, "c@x.com", "10.0.0.3", 5);
+
+        assertThat(small.size()).isEqualTo(4);
+        // The refused key was not recorded: it never reached its limit.
+        assertThat(small.loginBlockedFor("c@x.com", "10.0.0.3")).isEmpty();
+        assertThat(small.loginBlockedFor("a@x.com", "10.0.0.9")).isPresent();
+        assertThat(small.loginBlockedFor("b@x.com", "10.0.0.9")).isPresent();
+    }
+
+    @Test
+    void anOverflowFreesRoomInABatchInsteadOfOneEntryPerFailure() {
+        LoginThrottle small = new LoginThrottle(clock, 10, 50, 10, WINDOW, 100);
+        for (int i = 0; i < 50; i++) {
+            small.recordLoginFailure("u" + i + "@x.com", "10.0.0." + i); // 100 entries
+        }
+        assertThat(small.size()).isEqualTo(100);
+
+        small.recordLoginFailure("overflow@x.com", "10.0.1.1");
+        int afterOverflow = small.size();
+        assertThat(afterOverflow).isLessThanOrEqualTo(95);
+
+        // Room is left for the next failures: no eviction on each one.
+        for (int i = 0; i < 3; i++) {
+            small.recordLoginFailure("next" + i + "@x.com", "10.0.2." + i);
+        }
+        assertThat(small.size()).isEqualTo(afterOverflow + 6);
     }
 
     @Test
