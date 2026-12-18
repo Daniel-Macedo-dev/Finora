@@ -92,6 +92,61 @@
   }
 }
 
+/* ---------- the empty month: the horizon, one invitation, one action ---------- */
+
+.ledger-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-20);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+
+.ledger-empty .horizonte {
+  margin-bottom: var(--space-xs);
+}
+
+.ledger-empty-title {
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.ledger-empty-body {
+  max-width: 32ch;
+  color: var(--ink-muted);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+}
+
+.ledger-empty-cta {
+  width: 100%;
+  max-width: 280px;
+  margin-top: var(--space-sm);
+}
+
+/* A quiet text link, still a 44px target. */
+.ledger-empty-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--brand-ink);
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  text-decoration: underline;
+  text-decoration-color: var(--brand-soft-edge);
+  text-underline-offset: 4px;
+}
+
+.ledger-empty-link:hover {
+  text-decoration-color: currentColor;
+}
+
 /* ---------- panel and its head: the month's totals and the count ---------- */
 
 .tx-panel {

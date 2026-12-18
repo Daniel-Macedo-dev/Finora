@@ -16,6 +16,7 @@ import type { DashboardData } from '../dashboard/types'
 import { useAccounts, useCategories } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type TransactionType } from '../shared/types'
 import TransactionForm from './TransactionForm'
+import EmptyLedger from './EmptyLedger'
 import {
   useCreateTransaction,
   useDeleteTransaction,
@@ -92,14 +93,12 @@ function formatDayHeading(isoDate: string): string {
  * the name is always printed.
  */
 const DOT_PALETTE = [
-  '#c9a82b',
-  '#4f7cac',
-  '#5f9a68',
-  '#b5651d',
-  '#8a6bb1',
-  '#c4566a',
-  '#3f9aa0',
-  '#7d8b99',
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-other)',
 ] as const
 
 function dotColor(categoryId: number): string {
@@ -330,6 +329,9 @@ export default function TransactionsPage() {
     },
   )
   const days = groupByDay(rows)
+  // A month with nothing in it and no filter narrowing it: the invitation below
+  // carries the one primary action, so the header does not repeat it.
+  const emptyLedger = Boolean(data) && rows.length === 0 && !hasFilters
 
   const countText = data
     ? data.totalPages > 1
@@ -352,10 +354,12 @@ export default function TransactionsPage() {
               <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
               <span className="tx-import-label">Importar extrato</span>
             </Link>
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              Nova transação
-            </button>
+            {!emptyLedger && (
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+                Nova transação
+              </button>
+            )}
           </>
         }
       />
@@ -426,24 +430,15 @@ export default function TransactionsPage() {
         <LoadingCards variant="table" count={6} />
       ) : transactions.isError ? (
         <ErrorState error={transactions.error} onRetry={() => transactions.refetch()} />
+      ) : emptyLedger ? (
+        <EmptyLedger month={month} onCreate={openCreate} />
       ) : data && rows.length === 0 ? (
         <EmptyState
-          title={
-            hasFilters
-              ? 'Nenhuma transação corresponde aos filtros selecionados.'
-              : 'Registre sua primeira receita ou despesa deste mês.'
-          }
+          title="Nenhuma transação corresponde aos filtros selecionados."
           action={
-            hasFilters ? (
-              <button type="button" className="btn btn-secondary" onClick={clearFilters}>
-                Limpar filtros
-              </button>
-            ) : (
-              <button type="button" className="btn btn-primary" onClick={openCreate}>
-                <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-                Nova transação
-              </button>
-            )
+            <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+              Limpar filtros
+            </button>
           }
         />
       ) : data ? (
