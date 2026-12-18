@@ -57,6 +57,8 @@ const JUMP_IDLE_MS = 1000
  * idle wait, but never push the end of the pin beyond this.
  */
 const JUMP_MAX_MS = 1500
+/** Px the page may drift from where a jump landed and still count as there. */
+const LANDING_SLACK = 2
 
 /**
  * Which section the reader is in, for the page index to mark. It follows the
@@ -66,10 +68,13 @@ const JUMP_MAX_MS = 1500
  * starts: while the page scrolls there, the pin keeps the sections it passes
  * (and the "bottom of the page" rule) from overruling the choice. The pin ends
  * on `scrollend`, or when no scroll event has come for a second (and in any
- * case a second and a half after the choice), or as soon as the reader takes
- * over with the wheel, a touch or a key. Scrolling that sends
- * none of those (dragging the scrollbar) is therefore followed once the jump is
- * over; the pin never outlives the jump.
+ * case a second and a half after the choice). The choice then stays marked while
+ * the page stays where the jump landed (within 2 px): the landing may leave a
+ * neighbour above the reading line, and the end of the jump must not undo the
+ * click. Once the page moves from there (a scrollbar drag, anything that sends
+ * no wheel, touch or key), the scroll position decides again. The reader taking
+ * over with the wheel, a touch or a key gives the decision back at once, with no
+ * hold. The pin never outlives the jump.
  */
 export function useActiveSection(ids: readonly string[]): [string | null, (id: string) => void] {
   const [active, setActive] = useState<string | null>(null)
@@ -78,11 +83,16 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
   const pinnedAt = useRef(0)
   // Set by the effect that owns the listeners and the timers; a link click calls it.
   const startJump = useRef<(() => void) | null>(null)
+  // The choice of a jump that has ended, kept while the page stays where the jump
+  // left it: where it landed may put an earlier-starting neighbour above the
+  // reading line, and the end of the jump must not undo the click.
+  const landed = useRef<{ id: string; scrollTop: number } | null>(null)
   const key = ids.join('|')
 
   const choose = useCallback((id: string) => {
     pinned.current = id
     pinnedAt.current = Date.now()
+    landed.current = null
     setActive(id)
     startJump.current?.()
   }, [])
@@ -113,6 +123,15 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       if (pinned.current !== null) {
         return
       }
+      const root = document.scrollingElement ?? document.documentElement
+      if (landed.current !== null) {
+        if (Math.abs(root.scrollTop - landed.current.scrollTop) <= LANDING_SLACK) {
+          // Still where the jump left the page (a resize or a late layout
+          // included): the choice stands.
+          return
+        }
+        landed.current = null
+      }
       const sections: SectionTop[] = []
       for (const id of order) {
         const element = document.getElementById(id)
@@ -120,7 +139,6 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
           sections.push({ id, top: element.getBoundingClientRect().top })
         }
       }
-      const root = document.scrollingElement ?? document.documentElement
       const atBottom = root.scrollTop + window.innerHeight >= root.scrollHeight - BOTTOM_SLACK
       const next = pickActiveSection(sections, window.innerHeight * READING_LINE, atBottom)
       setActive((current) => (current === next ? current : next))
@@ -132,18 +150,33 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       }
     }
 
-    // The jump is over (or the reader took over): the scroll position decides again.
-    function release() {
+    // The jump is over (scrollend, idle wait, cap): the choice stays as the marked
+    // one while the page stays where the jump left it; any later movement hands
+    // the decision back to the scroll position.
+    function endJump() {
       clearTimers()
       if (pinned.current !== null) {
+        const root = document.scrollingElement ?? document.documentElement
+        landed.current = { id: pinned.current, scrollTop: root.scrollTop }
         pinned.current = null
+        setActive(landed.current.id)
+        schedule()
+      }
+    }
+
+    // The reader took over (wheel, touch, key): the scroll position decides at once.
+    function takeOver() {
+      clearTimers()
+      if (pinned.current !== null || landed.current !== null) {
+        pinned.current = null
+        landed.current = null
         schedule()
       }
     }
 
     function armIdle() {
       clearIdle()
-      idleTimer = setTimeout(release, JUMP_IDLE_MS)
+      idleTimer = setTimeout(endJump, JUMP_IDLE_MS)
     }
 
     // Both timers start with the choice; only the idle one is restarted by scrolling.
@@ -153,7 +186,7 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
         clearTimeout(capTimer)
       }
       const left = Math.max(0, JUMP_MAX_MS - (Date.now() - pinnedAt.current))
-      capTimer = setTimeout(release, left)
+      capTimer = setTimeout(endJump, left)
     }
 
     function onScroll() {
@@ -174,11 +207,11 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
     }
 
     window.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('scrollend', release)
+    window.addEventListener('scrollend', endJump)
     window.addEventListener('resize', schedule)
-    window.addEventListener('wheel', release, { passive: true })
-    window.addEventListener('touchmove', release, { passive: true })
-    window.addEventListener('keydown', release)
+    window.addEventListener('wheel', takeOver, { passive: true })
+    window.addEventListener('touchmove', takeOver, { passive: true })
+    window.addEventListener('keydown', takeOver)
 
     // Content above a section (lists, forms) loads late and moves it.
     const observer =
@@ -190,11 +223,11 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       startJump.current = null
       clearTimers()
       window.removeEventListener('scroll', onScroll)
-      window.removeEventListener('scrollend', release)
+      window.removeEventListener('scrollend', endJump)
       window.removeEventListener('resize', schedule)
-      window.removeEventListener('wheel', release)
-      window.removeEventListener('touchmove', release)
-      window.removeEventListener('keydown', release)
+      window.removeEventListener('wheel', takeOver)
+      window.removeEventListener('touchmove', takeOver)
+      window.removeEventListener('keydown', takeOver)
       observer?.disconnect()
       if (frame !== 0) {
         window.cancelAnimationFrame(frame)

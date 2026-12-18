@@ -96,6 +96,9 @@ describe('useActiveSection', () => {
     return (
       <div>
         <output aria-label="ativa">{active ?? 'nenhuma'}</output>
+        <button type="button" onClick={() => choose('a')}>
+          Ir para a
+        </button>
         <button type="button" onClick={() => choose('c')}>
           Ir para c
         </button>
@@ -214,21 +217,26 @@ describe('useActiveSection', () => {
       // The jump keeps scrolling: each event restarts the wait.
       await scrollTo({ a: -1900, b: -900, c: 100 }, 1900)
       await act(async () => {
-        vi.advanceTimersByTime(800)
+        vi.advanceTimersByTime(200)
       })
+      // The last scroll event of the jump (the wait restarts from here), 200 ms in.
       await scrollTo({ a: -1950, b: -950, c: 50 }, 1950)
       await act(async () => {
-        vi.advanceTimersByTime(800)
+        vi.advanceTimersByTime(900)
       })
       expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
 
-      // The reader moves on without a scrollend ever arriving.
-      await scrollTo({ a: -50, b: 950, c: 1950 }, 50)
+      // No scrollend ever arrives: a second after that event the wait ends, and the
+      // choice stays while the page stays where the jump left it.
       await act(async () => {
-        vi.advanceTimersByTime(1100)
+        vi.advanceTimersByTime(200)
         await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
         await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
       })
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+
+      // The reader moves on from there (scrollbar drag, no wheel): it is followed.
+      await scrollTo({ a: -50, b: 950, c: 1950 }, 50)
       expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
     } finally {
       vi.useRealTimers()
@@ -245,7 +253,102 @@ describe('useActiveSection', () => {
     expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
 
     await fire('scrollend')
+    // The jump landed here: the choice stays while the page stays put.
+    expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+
+    // Any later movement hands the decision back to the scroll position (the
+    // bottom-of-page rule included).
+    await scrollTo({ a: -1950, b: 40, c: 450 }, 2250)
     expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+  })
+
+  describe('after the jump a link started has landed', () => {
+    // "b" is already above the reading line (0.3 * 800 = 240) where the jump
+    // to "a" lands, as when two sections share a screen on a phone.
+    const landing = { a: -100, b: 100, c: 900 }
+
+    async function chooseAAndLand() {
+      render(<Harness ids={['a', 'b', 'c']} />)
+      await waitFor(() => expect(screen.getByLabelText('ativa')).toHaveTextContent('a'))
+      await scrollTo(landing, 100)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+      await userEvent.click(screen.getByRole('button', { name: 'Ir para a' }))
+      await scrollTo(landing, 100)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
+    }
+
+    it('keeps the choice when the jump ends with scrollend, a resize, or a measure', async () => {
+      await chooseAAndLand()
+
+      await fire('scrollend')
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
+      await fire('resize')
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
+      // A jitter of 2 px or less is still the landing position.
+      await scrollTo(landing, 102)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
+    })
+
+    it('follows the scroll position as soon as the page moves more than 2 px from the landing', async () => {
+      await chooseAAndLand()
+      await fire('scrollend')
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
+
+      await scrollTo(landing, 103)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+    })
+
+    it('keeps the choice when the jump ends by the idle wait or by the cap', async () => {
+      render(<Harness ids={['a', 'b', 'c']} />)
+      await waitFor(() => expect(screen.getByLabelText('ativa')).toHaveTextContent('a'))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        await scrollTo(landing, 100)
+        fireEvent.click(screen.getByRole('button', { name: 'Ir para a' }))
+        await scrollTo(landing, 100)
+        await act(async () => {
+          vi.advanceTimersByTime(1100)
+          await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+          await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+        })
+        expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
+
+        // Same through the cap: events every 300 ms never let the idle wait finish.
+        fireEvent.click(screen.getByRole('button', { name: 'Ir para a' }))
+        for (let elapsed = 0; elapsed < 1500; elapsed += 300) {
+          await scrollTo(landing, 100)
+          await act(async () => {
+            vi.advanceTimersByTime(300)
+          })
+        }
+        await act(async () => {
+          await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+          await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+        })
+        expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
+
+        await scrollTo(landing, 300)
+        expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('lets the reader take over at once with the wheel, with no hold', async () => {
+      await chooseAAndLand()
+
+      await fire('wheel')
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+    })
+
+    it('does not hold anything after a takeover followed by a scrollend', async () => {
+      await chooseAAndLand()
+
+      await fire('keydown')
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+      await fire('scrollend')
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+    })
   })
 
   it('keeps a chosen section of an equal-top pair once the jump ends (no snap to the second)', async () => {
@@ -286,7 +389,10 @@ describe('useActiveSection', () => {
         await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
         await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
       })
-      // 1500 ms have passed since the choice: the cap has let go of it.
+      // 1500 ms have passed since the choice: the cap has ended the pin. The page
+      // has not moved since, so the choice is held; the next movement is followed.
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+      await scrollTo({ a: -50, b: 950, c: 1950 }, 400)
       expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
     } finally {
       vi.useRealTimers()
