@@ -1,6 +1,6 @@
 import EndMarker from '../../components/EndMarker'
 import Money from '../../components/Money'
-import { ArcoFechado } from '../../components/signature'
+import { ArcoFechado, Regua } from '../../components/signature'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
@@ -60,6 +60,9 @@ function Timeline({ closingDate, dueDate, today }: TimelineProps) {
         </span>
       </div>
       <div className="eq-track" aria-hidden="true">
+        {/* The calibrated rule under the whole span, closing to today, drawn first and
+            painted under the graphite and crimson runs. */}
+        <Regua className="eq-regua" sweep />
         <span className="eq-line" style={{ left: 0, width: `${dueX}%` }} />
         {overdue && (
           <span
@@ -68,7 +71,6 @@ function Timeline({ closingDate, dueDate, today }: TimelineProps) {
             style={{ left: `${dueX}%`, right: 0 }}
           />
         )}
-        <span className="eq-tick" style={{ left: '0%' }} />
         <span className="eq-tick" style={{ left: `${dueX}%` }} />
         <EndMarker left={nowX} top={50} dropTo={100} delay="320ms" stem="dashed" />
       </div>
@@ -120,23 +122,27 @@ export default function InvoiceEquation({ invoice }: { invoice: InvoiceSummary }
               data-emphasis={term.key === 'total' || climax ? '' : undefined}
               data-owing={climax ? (owing ? 'true' : 'false') : undefined}
             >
-              {climax && <span className="eq-crest" aria-hidden="true" />}
+              {/* The operator is a sibling of the term in the row, so every operator
+                  (the climax's too) sits on the same line as the others. */}
               {term.op && (
                 <span className="eq-op" aria-hidden="true">
                   {term.op}
                 </span>
               )}
               {term.spoken && <span className="visually-hidden">{term.spoken}</span>}
-              <span className="eq-label">
-                {term.label}
-                {climax && !owing && <ArcoFechado size={20} />}
-              </span>
-              <Money
-                className="eq-value"
-                variant={climax ? 'hero' : 'list'}
-                value={term.value}
-                currency={currency}
-              />
+              <div className="eq-term">
+                {climax && <span className="eq-crest" aria-hidden="true" />}
+                <span className="eq-label">
+                  {term.label}
+                  {climax && !owing && <ArcoFechado size={20} />}
+                </span>
+                <Money
+                  className="eq-value"
+                  variant={climax ? 'hero' : 'list'}
+                  value={term.value}
+                  currency={currency}
+                />
+              </div>
             </li>
           )
         })}

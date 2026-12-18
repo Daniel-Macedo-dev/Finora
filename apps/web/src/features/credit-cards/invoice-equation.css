@@ -40,6 +40,13 @@
   border-top: 1px solid var(--border-strong);
 }
 
+/* On a phone the term has no box of its own: its label and figure are cells of
+   the item's grid, beside the operator. From 900px it becomes the column that
+   holds the label over the figure (and, for what is owed, the linen block). */
+.eq-term {
+  display: contents;
+}
+
 .eq-op {
   grid-column: 1;
   color: var(--ink-muted);
@@ -199,6 +206,16 @@
   height: 28px;
 }
 
+/* The Régua under the whole span, closing to today: a 1px stone rule capped by two
+   ticks. The graphite and crimson runs are drawn over it. */
+.eq-track .eq-regua {
+  position: absolute;
+  top: calc(50% - 3px);
+  right: 0;
+  left: 0;
+  width: auto;
+}
+
 /* Closing to due is a solid graphite run; past the due date it continues as a
    dashed crimson one, up to today. */
 .eq-line {
@@ -252,30 +269,37 @@
     padding: var(--space-lg);
   }
 
+  /* One row, every figure on one baseline: the operators are items of the row
+     (the climax's too) and sit on that same line, aligned with each other. The
+     plain flex-end is the fallback where `last baseline` is not understood. */
   .eq-terms {
     flex-direction: row;
     align-items: flex-end;
+    align-items: last baseline;
+    justify-content: space-between;
   }
 
   .eq-item,
   .eq-item[data-key='total'] {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-xs);
+    flex-direction: row;
+    align-items: flex-end;
+    align-items: last baseline;
     min-height: 0;
-    padding: 0 0 0 40px;
+    padding: 0;
     border: 0;
   }
 
-  .eq-item:first-child {
-    padding-left: 0;
+  .eq-term {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
   }
 
   .eq-op {
-    position: absolute;
-    left: 0;
-    bottom: 0;
+    flex: none;
     width: 40px;
     font-size: var(--fs-figure);
     line-height: 1.2;
@@ -286,19 +310,26 @@
     text-align: left;
   }
 
-  /* The terminus sits at the right end of the row, its operator inside the block. */
+  /* The terminus closes the row, its operator beside it in the same spread; the
+     operator stays outside the block, on the row's own line, and the block is the
+     term alone. */
   .eq-item[data-key='outstanding'] {
     --fs-hero: 2rem;
     flex: none;
-    align-items: flex-start;
-    margin: 0 0 0 auto;
-    padding: var(--space-3) var(--space-md) var(--space-3) 48px;
+    align-items: flex-end;
+    align-items: last baseline;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border-radius: 0;
+    overflow: visible;
   }
 
-  .eq-item[data-key='outstanding'] .eq-op {
-    left: var(--space-3);
-    bottom: var(--space-3);
-    width: 24px;
+  .eq-item[data-key='outstanding'] .eq-term {
+    padding: var(--space-3) var(--space-md);
+    background: var(--bg-subtle);
+    border-radius: var(--radius-md);
+    overflow: hidden;
   }
 
   .eq-item[data-key='outstanding'] .eq-value {
@@ -458,7 +489,8 @@ table.data.cc-table.cc-lines td:first-child {
 
 /* The undo has no box at rest: an ink-muted arrow that gets a tint on hover. */
 .btn.cc-undo-quiet {
-  border-color: transparent;
+  /* No border at all: a transparent one would still be judged as the control's edge. */
+  border: 0;
   background: transparent;
   color: var(--ink-muted);
 }
