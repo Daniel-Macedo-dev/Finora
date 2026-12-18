@@ -170,6 +170,13 @@ function card(name: string): HTMLElement {
   return screen.getByRole('heading', { name }).closest('li')!
 }
 
+/** Archive, restore and delete live in the row's "Mais ações" menu. */
+async function chooseFromMenu(accountName: string, item: string) {
+  await user.click(screen.getByRole('button', { name: `Mais ações de ${accountName}` }))
+  const menu = screen.getByRole('menu', { name: `Ações de ${accountName}` })
+  await user.click(within(menu).getByRole('menuitem', { name: item }))
+}
+
 describe('accounts list', () => {
   it('announces loading while the overview is on its way', async () => {
     installApi(MIXED)
@@ -212,6 +219,8 @@ describe('accounts list', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Nubank' })
 
+    // The archived section is closed until asked for.
+    await user.click(screen.getByRole('button', { name: 'Contas arquivadas (1)' }))
     const archivedSection = screen.getByRole('region', { name: 'Contas arquivadas' })
     expect(within(archivedSection).getByRole('heading', { name: 'Poupança antiga' })).toBeInTheDocument()
     expect(within(archivedSection).queryByRole('heading', { name: 'Nubank' })).not.toBeInTheDocument()
@@ -379,7 +388,7 @@ describe('creating an account', () => {
 })
 
 describe('editing an account', () => {
-  it('changes name and type, and shows the currency as read-only', async () => {
+  it('changes name and type, and shows the currency as a value that cannot be typed into', async () => {
     const api = installApi(MIXED)
     renderPage()
     await screen.findByRole('heading', { name: 'Wise USD' })
@@ -387,9 +396,10 @@ describe('editing an account', () => {
     await user.click(screen.getByRole('button', { name: 'Editar Wise USD' }))
     const dialog = screen.getByRole('dialog', { name: 'Editar conta' })
 
+    // Not a read-only input any more: static text that the label still names.
     const currency = within(dialog).getByLabelText('Moeda')
-    expect(currency).toHaveValue('USD — Dólar americano')
-    expect(currency).toHaveAttribute('readonly')
+    expect(currency).toHaveTextContent('USD — Dólar americano')
+    expect(within(dialog).queryByRole('textbox', { name: 'Moeda' })).not.toBeInTheDocument()
     expect(within(dialog).getByText(/não pode ser alterada/i)).toBeInTheDocument()
 
     const name = within(dialog).getByLabelText('Nome da conta')
@@ -419,9 +429,11 @@ describe('archiving', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Carteira' })
 
-    await user.click(screen.getByRole('button', { name: 'Arquivar Carteira' }))
+    await chooseFromMenu('Carteira', 'Arquivar')
 
-    const archived = await screen.findByRole('region', { name: 'Contas arquivadas' })
+    // It lands in the archived section, which stays closed until opened.
+    await user.click(await screen.findByRole('button', { name: 'Contas arquivadas (1)' }))
+    const archived = screen.getByRole('region', { name: 'Contas arquivadas' })
     expect(within(archived).getByRole('heading', { name: 'Carteira' })).toBeInTheDocument()
     expect(api.calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ archived: true })
     expect(await screen.findByText('Conta "Carteira" arquivada.')).toBeInTheDocument()
@@ -433,9 +445,10 @@ describe('archiving', () => {
       account({ id: 5, name: 'Poupança antiga', archived: true, currentBalance: 90 }),
     ])
     renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Contas arquivadas (1)' }))
     await screen.findByRole('heading', { name: 'Poupança antiga' })
 
-    await user.click(screen.getByRole('button', { name: 'Desarquivar Poupança antiga' }))
+    await chooseFromMenu('Poupança antiga', 'Desarquivar')
 
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Contas arquivadas' })).not.toBeInTheDocument(),
@@ -450,7 +463,7 @@ describe('archiving', () => {
     await screen.findByRole('heading', { name: 'Carteira' })
     api.failNext = { status: 500, detail: 'Não foi possível arquivar agora.' }
 
-    await user.click(screen.getByRole('button', { name: 'Arquivar Carteira' }))
+    await chooseFromMenu('Carteira', 'Arquivar')
 
     expect(await within(card('Carteira')).findByRole('alert')).toHaveTextContent(
       'Não foi possível arquivar agora.',
@@ -465,7 +478,7 @@ describe('deleting', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Carteira' })
 
-    await user.click(screen.getByRole('button', { name: 'Excluir Carteira' }))
+    await chooseFromMenu('Carteira', 'Excluir')
     const dialog = screen.getByRole('dialog', { name: 'Excluir conta' })
     expect(dialog).toHaveTextContent('Carteira')
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
@@ -480,7 +493,7 @@ describe('deleting', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Carteira' })
 
-    await user.click(screen.getByRole('button', { name: 'Excluir Carteira' }))
+    await chooseFromMenu('Carteira', 'Excluir')
     await user.click(
       within(screen.getByRole('dialog', { name: 'Excluir conta' })).getByRole('button', {
         name: 'Excluir',
@@ -508,7 +521,7 @@ describe('deleting', () => {
       code: 'ACCOUNT_HAS_TRANSACTIONS',
     }
 
-    await user.click(screen.getByRole('button', { name: 'Excluir Nubank' }))
+    await chooseFromMenu('Nubank', 'Excluir')
     const dialog = screen.getByRole('dialog', { name: 'Excluir conta' })
     await user.click(within(dialog).getByRole('button', { name: 'Excluir' }))
 
@@ -559,9 +572,8 @@ describe('reading a row', () => {
     await screen.findByRole('heading', { name: 'Nubank' })
 
     for (const name of ['Nubank', 'Carteira', 'Wise USD', 'Conta Tóquio']) {
-      for (const verb of ['Editar', 'Arquivar', 'Excluir']) {
-        expect(screen.getAllByRole('button', { name: `${verb} ${name}` })).toHaveLength(1)
-      }
+      expect(screen.getAllByRole('button', { name: `Editar ${name}` })).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: `Mais ações de ${name}` })).toHaveLength(1)
     }
   })
 })
@@ -584,13 +596,26 @@ describe('accounts.css', () => {
     expect(css).not.toMatch(/--text-(xs|sm|md|lg|xl)\b|--space-[1-7]\b/)
   })
 
-  it('keeps the row actions at 44px and the balance on one line', async () => {
+  it('keeps the row actions and the menu items at 44px and the balance on one line', async () => {
     const css = await loadCss()
-    const actions = css.match(/\.account-actions \.btn-icon\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(actions).toContain('min-width: var(--target-min)')
+    const actions = css.match(/\.account-actions \.btn\s*\{[^}]*\}/)?.[0] ?? ''
     expect(actions).toContain('min-height: var(--target-min)')
+    const trigger = css.match(/\.account-actions \.account-menu-trigger\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(trigger).toContain('min-width: var(--target-min)')
+    const item = css.match(/\.account-menu-item\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(item).toContain('min-height: var(--target-min)')
     const balance = css.match(/\.account-balance\s*\{[^}]*\}/)?.[0] ?? ''
     expect(balance).toContain('white-space: nowrap')
+  })
+
+  it('aligns the balance with the first line of the name, and never animates "all"', async () => {
+    const css = await loadCss()
+    expect(css.match(/\.account-balance\s*\{[^}]*\}/)?.[0]).toContain('align-self: baseline')
+    expect(css.match(/\.account-title\s*\{[^}]*\}/)?.[0]).toContain('align-self: baseline')
+    expect(css).not.toMatch(/transition:\s*all\b/)
+    // Motion only where the user has not asked for less.
+    const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*$/, '')
+    expect(outside).not.toMatch(/transition/)
   })
 })
 

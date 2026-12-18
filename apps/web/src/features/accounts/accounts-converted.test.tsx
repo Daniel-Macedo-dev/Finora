@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConvertedTotal, CurrencyTotals } from '../../lib/money'
@@ -152,6 +153,8 @@ describe('AccountsPage converted balances', () => {
 
   it('keeps the archived panel on its own native amount and links to the quotations', async () => {
     renderOverview(mixedTotals(COMPLETE), usdOnlyTotals(MISSING))
+    // The archived section is closed until asked for.
+    await userEvent.click(await screen.findByRole('button', { name: 'Contas arquivadas (1)' }))
     const panel = await screen.findByRole('region', { name: 'Saldo das contas arquivadas' })
     expect(within(panel).getByText('US$ 300,00')).toBeInTheDocument()
     expect(within(panel).getByText(/Valor em USD, não em BRL/)).toBeInTheDocument()

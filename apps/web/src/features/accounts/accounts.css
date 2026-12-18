@@ -1,8 +1,10 @@
 /* Accounts, direction A "Caderno".
-   A ledger, not a wall of cards: the total is the one large number, each
-   account is a ruled line (name, balance, actions), and archived accounts sit
-   in a section of their own. Every value comes from the tokens in index.css.
-   Breakpoints: 640, 900, 1280. */
+   The total is the one large number, with the currencies it is made of beside
+   it (under it on a phone); each account is a light row of its own (type tile,
+   name, balance, one labelled action and a menu); archived accounts sit behind
+   a disclosure. Every value comes from the tokens in index.css.
+   Breakpoints: 640, 900, 1280; the row switches layout by the width of its own
+   list, not of the window, because the sidebar takes 260px of it. */
 
 /* The shared page title is a body-size heading; this page sets it in the
    headline tier of DESIGN.md. */
@@ -16,10 +18,12 @@
   color: var(--ink-secondary);
 }
 
+/* One gap between sections, everywhere: the active ledger and the archived
+   disclosure are separated by exactly this much. */
 .accounts-content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xxl);
+  gap: var(--space-xl);
 }
 
 .accounts-section {
@@ -64,12 +68,23 @@
 
 /* ---------- totals ---------- */
 
+/* The figure and, when the API returned several currencies for one total, the
+   strip of them. They sit side by side while there is room and stack when not. */
 .accounts-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-md) var(--space-xl);
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.accounts-total-main {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
-  padding-bottom: var(--space-lg);
-  border-bottom: 1px solid var(--border-strong);
+  min-width: 0;
 }
 
 .accounts-total-label {
@@ -77,7 +92,7 @@
   color: var(--ink-secondary);
 }
 
-.accounts-total .money {
+.accounts-total-main .money {
   font-family: var(--font-serif);
   font-weight: var(--fw-serif);
   font-variant-numeric: lining-nums tabular-nums;
@@ -85,7 +100,7 @@
 
 /* The page's one display-size number: the active balance, when it is a single
    figure. */
-.accounts-total.accounts-total-display .money {
+.accounts-total.accounts-total-display .accounts-total-main .money {
   font-size: var(--fs-display);
   line-height: var(--lh-display);
   letter-spacing: var(--ls-display);
@@ -93,19 +108,19 @@
 
 /* Everything else is figure size: archived totals, and an active total that
    has to be listed one currency at a time. */
-.accounts-total.accounts-total-figure .money {
+.accounts-total.accounts-total-figure .accounts-total-main .money {
   font-size: var(--fs-figure);
   line-height: var(--lh-figure);
 }
 
-.accounts-total .currency-stat-list li {
+.accounts-total-main .currency-stat-list li {
   display: flex;
   align-items: baseline;
   gap: var(--space-sm);
 }
 
 @media (min-width: 640px) {
-  .accounts-total .currency-stat-list {
+  .accounts-total-main .currency-stat-list {
     flex-direction: row;
     flex-wrap: wrap;
     column-gap: var(--space-xl);
@@ -116,14 +131,14 @@
 /* A balance that could not be converted: the explanation, then the link to
    register the quotation, stacked with a gap and in the label type. (The same
    block lives in dashboard.css; each page loads only its own stylesheet.) */
-.accounts-total .currency-missing {
+.accounts-total-main .currency-missing {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-xs);
 }
 
-.accounts-total .currency-missing-link {
+.accounts-total-main .currency-missing-link {
   display: inline-flex;
   align-items: center;
   min-height: 1.5rem;
@@ -134,8 +149,47 @@
 }
 
 @media (pointer: coarse) {
-  .accounts-total .currency-missing-link {
+  .accounts-total-main .currency-missing-link {
     min-height: 2.75rem;
+  }
+}
+
+/* The currencies a converted total is made of, as the API listed them: a row of
+   chips under the figure on a phone, a short ledger beside it on a wide page. */
+.accounts-currency-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.accounts-chip {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
+.accounts-chip .money {
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  line-height: var(--lh-body-md);
+  color: var(--ink-primary);
+}
+
+@media (min-width: 900px) {
+  .accounts-currency-strip {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    min-width: 15rem;
   }
 }
 
@@ -145,31 +199,53 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  /* The row lays itself out by the room its list has. */
+  container: account-list / inline-size;
 }
 
-/* Phone: name and balance on the first line, the opening balance and the
-   actions on the second. The balance column is as wide as the number, so an
-   amount is never cut off. */
+/* Phone: the type tile, then the name and the balance on one baseline, the
+   opening balance under them and the actions on a row of their own. The balance
+   column is as wide as the number, so an amount is never cut off, and it is
+   aligned to the FIRST line of the name, whatever the name does after it. */
 .account-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* The tile column is a literal length (2.25rem): the tile fills it. */
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
   grid-template-areas:
-    'title balance'
-    'opening actions';
-  column-gap: var(--space-md);
-  align-items: center;
-  padding: var(--space-md) 0;
-  border-bottom: 1px solid var(--border);
+    'tile title balance'
+    'tile opening opening'
+    '. actions actions';
+  column-gap: var(--space-sm);
+  row-gap: var(--space-xs);
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   /* A grid item with a long unbroken name must be allowed to shrink. */
   min-width: 0;
 }
 
-.account-row:last-child {
-  border-bottom: none;
+/* The type of the account as a picture. The words are on the row already, so
+   the icon is decoration. */
+.account-type-tile {
+  grid-area: tile;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  border-radius: var(--radius-sm);
 }
 
 .account-title {
   grid-area: title;
+  align-self: baseline;
   min-width: 0;
 }
 
@@ -181,8 +257,9 @@
 }
 
 .account-name {
-  font-size: var(--fs-body-lg);
-  line-height: var(--lh-body-lg);
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  line-height: var(--lh-body-md);
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
@@ -195,11 +272,13 @@
 
 .account-balance {
   grid-area: balance;
+  align-self: baseline;
   justify-self: end;
+  padding-inline-start: var(--space-sm);
   font-family: var(--font-serif);
-  font-size: var(--fs-figure);
+  font-size: var(--fs-body-lg);
   font-weight: var(--fw-serif);
-  line-height: var(--lh-figure);
+  line-height: var(--lh-body-lg);
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
   text-align: right;
@@ -207,13 +286,29 @@
 
 .account-opening {
   grid-area: opening;
+  align-self: start;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-muted);
 }
 
-/* Archived rows are marked by the badge and by their section, not by fading
-   the text: a faded balance would fall below 4.5:1. */
+/* Archived rows are marked by the badge, by a flatter surface and by their
+   section, not by fading the text: a faded balance would fall below 4.5:1. */
+.account-archived {
+  background: var(--bg-subtle);
+}
+
+.account-archived .account-type-tile {
+  background: var(--bg-inset);
+  color: var(--ink-secondary);
+}
+
+.account-archived .account-name,
+.account-archived .account-balance {
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
 .account-archived .badge-neutral {
   background: var(--bg-inset);
 }
@@ -222,14 +317,18 @@
   grid-area: actions;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
 }
 
-/* 44px targets: the icons are small, the buttons are not. */
-.account-actions .btn-icon {
-  min-width: var(--target-min);
+/* 44px targets: "Editar" has its words, the menu trigger is an icon, and both
+   are as tall as a finger. */
+.account-actions .btn {
   min-height: var(--target-min);
+}
+
+.account-actions .account-menu-trigger {
+  min-width: var(--target-min);
 }
 
 .account-error {
@@ -239,19 +338,191 @@
   line-height: var(--lh-label);
 }
 
-/* Desktop: one line per account. */
-@media (min-width: 640px) {
+/* Wide list: one line per account, the balance and the actions in columns of
+   their own, so every row lines up with the next. */
+@container account-list (min-width: 46rem) {
   .account-row {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: 2.5rem minmax(0, 1fr) minmax(11rem, auto) auto;
+    grid-template-rows: auto 1fr;
     grid-template-areas:
-      'title balance actions'
-      'opening balance actions';
-    column-gap: var(--space-lg);
+      'tile title balance actions'
+      'tile title opening actions';
+    column-gap: var(--space-md);
+    padding: var(--space-md) var(--space-lg);
+  }
+
+  .account-name {
+    font-size: var(--fs-body-lg);
+    line-height: var(--lh-body-lg);
+  }
+
+  .account-balance {
+    font-size: var(--fs-title);
+    line-height: var(--lh-title);
   }
 
   .account-opening {
-    align-self: start;
+    justify-self: end;
+    text-align: right;
   }
+
+  .account-actions {
+    align-self: center;
+    margin-top: 0;
+  }
+}
+
+/* ---------- row menu: archive or restore, and delete ---------- */
+
+.account-menu {
+  position: relative;
+}
+
+.account-menu-trigger[aria-expanded='true'] {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+/* Raised object: a hairline, three soft layers of shadow, concentric corners
+   (12px menu around 8px items with 4px between). It hangs from the right edge
+   of its trigger, so on a phone it opens inward and never past the screen, and
+   it flips above the trigger when the window has no room underneath. */
+.account-menu-list {
+  position: absolute;
+  /* Above the phone tab bar (40), under the sticky page header (50). */
+  z-index: 45;
+  top: calc(100% + var(--space-xs));
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 12.5rem;
+  max-width: calc(100vw - 2 * var(--space-md));
+  padding: var(--space-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+}
+
+.account-menu-list[data-placement='above'] {
+  top: auto;
+  bottom: calc(100% + var(--space-xs));
+}
+
+.account-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+  line-height: var(--lh-body-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-menu-item svg {
+  flex: none;
+}
+
+.account-menu-item:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+/* The ring goes inside the item so the menu border never clips it. */
+.account-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Waiting for the answer of an archive: still readable (no opacity), not
+   clickable. */
+.account-menu-item:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* The destructive item sits apart under a hairline and in the error colour
+   (6.5:1 on the menu surface in light, 7.8:1 in dark). */
+.account-menu-item-danger {
+  margin-top: var(--space-sm);
+  color: var(--negative);
+}
+
+.account-menu-item-danger::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-xs) - 1px);
+  inset-inline: var(--space-sm);
+  height: 1px;
+  background: var(--border);
+}
+
+/* ---------- archived accounts: a disclosure, closed until asked for ---------- */
+
+.accounts-archived-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  margin-inline-start: calc(-1 * var(--space-sm));
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  line-height: var(--lh-body-md);
+  cursor: pointer;
+}
+
+.accounts-archived-toggle:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.accounts-archived-chevron {
+  flex: none;
+  transform: rotate(-90deg);
+}
+
+.accounts-archived-toggle[aria-expanded='true'] .accounts-archived-chevron {
+  transform: none;
+}
+
+/* A flex column only while open: the author rule would otherwise beat the
+   `hidden` attribute and leave the panel on screen. */
+.accounts-archived-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* ---------- the currency of an account being edited: a value, not a field ---------- */
+
+.account-locked-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+  line-height: var(--lh-body-md);
+}
+
+.account-locked-value svg {
+  flex: none;
+  color: var(--ink-muted);
 }
 
 .account-confirm-message {
@@ -262,4 +533,18 @@
 
 .account-confirm-error {
   margin-bottom: var(--space-md);
+}
+
+/* Motion is feedback, never decoration, and none of it under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .account-menu-item,
+  .accounts-archived-toggle {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease);
+  }
+
+  .accounts-archived-chevron {
+    transition: transform var(--dur-hover) var(--ease);
+  }
 }
