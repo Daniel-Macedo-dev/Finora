@@ -782,10 +782,11 @@
   font-weight: 500;
 }
 
-/* The permission box is a notice like the others. Its button sits inside it, so
-   the corner is the button's radius plus the padding (concentric). It sets its
-   own border on all four sides: the component's stylesheet draws only a bottom
-   rule, which on a rounded box is the faint broken edge. */
+/* The permission box is a notice like the others, so it takes their corner
+   (--radius-md, the same as the currency-lock note): a larger radius turns a
+   one-line box into a pill. It sets its own border on all four sides: the
+   component's stylesheet draws only a bottom rule, which on a rounded box is
+   the faint broken edge. */
 .settings-notifications .browser-permission {
   display: flex;
   flex-wrap: wrap;
@@ -795,7 +796,7 @@
   margin: 0;
   padding: var(--space-md);
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius-sm) + var(--space-md));
+  border-radius: var(--radius-md);
   background: var(--bg-subtle);
   color: var(--ink-secondary);
   font-size: var(--fs-label);

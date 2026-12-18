@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Info, TriangleAlert } from 'lucide-react'
 import { useCurrentUser } from '../auth/api'
@@ -36,6 +36,7 @@ function OfflineStatus() {
   const [showPassword, setShowPassword] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const activationTitleId = useId()
 
   async function enable(event: FormEvent) {
     event.preventDefault()
@@ -131,8 +132,8 @@ function OfflineStatus() {
       )}
 
       {/* The controls have a block of their own: the facts above are read, these are used. */}
-      <div role="group" aria-labelledby="offline-activation-title" className="offline-activation">
-        <h3 id="offline-activation-title" className="offline-activation-title">
+      <div role="group" aria-labelledby={activationTitleId} className="offline-activation">
+        <h3 id={activationTitleId} className="offline-activation-title">
           {hasVault ? 'Cópia offline neste dispositivo' : 'Ativar acesso offline'}
         </h3>
 
