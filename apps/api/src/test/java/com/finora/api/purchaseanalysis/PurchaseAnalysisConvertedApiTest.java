@@ -550,6 +550,151 @@ class PurchaseAnalysisConvertedApiTest extends AbstractIntegrationTest {
         assertRawNumber(raw, "availableLimitAfter", "17000.00");
     }
 
+    // ── A foreign item with an installment option ────────────────────────────
+
+    private static JsonNode optionOfKind(JsonNode body, String kind) {
+        for (JsonNode option : body.get("options")) {
+            if (kind.equals(option.get("kind").asText())) {
+                return option;
+            }
+        }
+        throw new AssertionError("no " + kind + " option in " + body);
+    }
+
+    private static java.util.List<String> issueCodes(JsonNode option) {
+        java.util.List<String> codes = new java.util.ArrayList<>();
+        option.get("issues").forEach(issue -> codes.add(issue.get("code").asText()));
+        return codes;
+    }
+
+    @Test
+    void aUsdItemIsBoughtInInstallmentsWhenItsConvertedCashPriceBreaksTheBuffer() throws Exception {
+        setBaseCurrency(alice, CurrencyCode.BRL);
+        account(alice, "Conta", "1000.00", CurrencyCode.BRL);
+        income(alice, "3000.00", YearMonth.from(today).minusMonths(1).atDay(5), CurrencyCode.BRL);
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, today, "5.00");
+        long itemId = item(alice, "Câmera", "USD");
+        // US$ 450 in cash = R$ 2.250 > the R$ 1.000 in the account.
+        cashOption(alice, itemId, "450.00");
+        // 3 × US$ 150 = R$ 750 a month, against an R$ 3.000 surplus and income.
+        installmentOption(alice, itemId, card(alice, CurrencyCode.USD), "450.00", "150.00");
+
+        String raw = rawAnalysis(alice, itemId);
+        JsonNode body = objectMapper.readTree(raw);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.at("/recommendation/type").asText()).isEqualTo("BUY_INSTALLMENT");
+        JsonNode cash = optionOfKind(body, "CASH");
+        JsonNode installment = optionOfKind(body, "INSTALLMENT");
+        assertThat(body.at("/recommendation/recommendedOptionId").asLong())
+                .isEqualTo(installment.get("optionId").asLong());
+        assertThat(body.at("/recommendation/reasonCodes").toString())
+                .contains("PRESERVES_LIQUIDITY");
+
+        // The cash price converts to R$ 2.250 and leaves the account R$ 1.250 short.
+        assertThat(decimal(cash, "/nominalCost")).isEqualByComparingTo("450.00");
+        assertThat(decimal(cash, "/nominalCostBase")).isEqualByComparingTo("2250.00");
+        assertThat(decimal(cash, "/upfrontCostBase")).isEqualByComparingTo("2250.00");
+        assertThat(decimal(cash, "/cashAfterPurchase")).isEqualByComparingTo("-1250.00");
+        assertThat(cash.get("safe").asBoolean()).isFalse();
+        assertThat(issueCodes(cash)).contains("BUFFER_VIOLATION");
+
+        // The installment option pays nothing upfront: the account is untouched.
+        assertThat(installment.get("currency").asText()).isEqualTo("USD");
+        assertThat(decimal(installment, "/nominalCost")).isEqualByComparingTo("450.00");
+        assertThat(decimal(installment, "/nominalCostBase")).isEqualByComparingTo("2250.00");
+        assertThat(decimal(installment, "/upfrontCost")).isEqualByComparingTo("0.00");
+        assertThat(decimal(installment, "/upfrontCostBase")).isEqualByComparingTo("0.00");
+        assertThat(decimal(installment, "/cashAfterPurchase")).isEqualByComparingTo("1000.00");
+        assertThat(installment.get("safe").asBoolean()).isTrue();
+        assertThat(issueCodes(installment)).doesNotContain("INSTALLMENT_EXCEEDS_SURPLUS",
+                "INSTALLMENT_PRESSURE_HIGH", "BUFFER_VIOLATION");
+        assertThat(decimal(body, "/assumptions/availableCash")).isEqualByComparingTo("1000.00");
+        assertThat(body.at("/appliedRates/0/from").asText()).isEqualTo("USD");
+
+        // The converted base figures keep the BRL scale of two digits. The three
+        // fields of one option are contiguous in its JSON, which scopes the check
+        // to that option (the two options share some values, never all three).
+        assertThat(raw).contains("\"nominalCostBase\":2250.00,\"upfrontCostBase\":2250.00,"
+                + "\"cashAfterPurchase\":-1250.00,");
+        assertThat(raw).contains("\"nominalCostBase\":2250.00,\"upfrontCostBase\":0.00,"
+                + "\"cashAfterPurchase\":1000.00,");
+
+        // The monthly burden and the card figures stay in the item's currency, at
+        // two digits; only the installment option carries them.
+        assertRawNumber(raw, "monthlyBurden", "150.00");
+        assertRawNumber(raw, "availableLimit", "20000.00");
+        assertRawNumber(raw, "availableLimitAfter", "19550.00");
+    }
+
+    @Test
+    void aUsdItemWithNoSafeOptionWaitsWithTheShortfallInReais() throws Exception {
+        setBaseCurrency(alice, CurrencyCode.BRL);
+        account(alice, "Conta", "1000.00", CurrencyCode.BRL);
+        YearMonth lastMonth = YearMonth.from(today).minusMonths(1);
+        income(alice, "3000.00", lastMonth.atDay(5), CurrencyCode.BRL);
+        expense(alice, "2000.00", lastMonth.atDay(10), CurrencyCode.BRL);
+        rate(alice, CurrencyCode.USD, CurrencyCode.BRL, today, "5.00");
+        long itemId = item(alice, "Câmera", "USD");
+        // US$ 900 in cash = R$ 4.500, R$ 3.500 more than the account holds.
+        cashOption(alice, itemId, "900.00");
+        // 3 × US$ 300 = R$ 1.500 a month, above the R$ 1.000 monthly surplus.
+        installmentOption(alice, itemId, card(alice, CurrencyCode.USD), "900.00", "300.00");
+
+        String raw = rawAnalysis(alice, itemId);
+        JsonNode body = objectMapper.readTree(raw);
+
+        assertThat(body.get("availability").asText()).isEqualTo("AVAILABLE");
+        assertThat(body.at("/recommendation/type").asText()).isEqualTo("WAIT");
+        assertThat(body.at("/recommendation/recommendedOptionId").isNull()).isTrue();
+        assertThat(body.at("/recommendation/reasonCodes").toString()).contains("NO_SAFE_OPTION");
+        // The gap is the converted cash price less the cash: R$ 4.500 − R$ 1.000.
+        assertThat(decimal(body, "/recommendation/requiredAdditionalCash"))
+                .isEqualByComparingTo("3500.00");
+        // 3.500 / 1.000 of monthly surplus = 3,5, rounded up.
+        assertThat(body.at("/recommendation/estimatedMonthsToAfford").asInt()).isEqualTo(4);
+        assertThat(decimal(body, "/assumptions/availableCash")).isEqualByComparingTo("1000.00");
+        assertThat(decimal(body, "/assumptions/avgMonthlySurplus")).isEqualByComparingTo("1000.00");
+
+        JsonNode cash = optionOfKind(body, "CASH");
+        assertThat(decimal(cash, "/nominalCostBase")).isEqualByComparingTo("4500.00");
+        assertThat(decimal(cash, "/upfrontCostBase")).isEqualByComparingTo("4500.00");
+        assertThat(decimal(cash, "/cashAfterPurchase")).isEqualByComparingTo("-3500.00");
+        assertThat(cash.get("safe").asBoolean()).isFalse();
+        assertThat(issueCodes(cash)).contains("BUFFER_VIOLATION");
+
+        JsonNode installment = optionOfKind(body, "INSTALLMENT");
+        assertThat(decimal(installment, "/nominalCostBase")).isEqualByComparingTo("4500.00");
+        assertThat(decimal(installment, "/upfrontCostBase")).isEqualByComparingTo("0.00");
+        assertThat(decimal(installment, "/cashAfterPurchase")).isEqualByComparingTo("1000.00");
+        assertThat(installment.get("safe").asBoolean()).isFalse();
+        assertThat(issueCodes(installment)).contains("INSTALLMENT_EXCEEDS_SURPLUS");
+
+        // The converted base figures keep the BRL scale of two digits. The three
+        // fields of one option are contiguous in its JSON, which scopes the check
+        // to that option (the two options share some values, never all three).
+        assertRawNumber(raw, "requiredAdditionalCash", "3500.00");
+        assertThat(raw).contains("\"nominalCostBase\":4500.00,\"upfrontCostBase\":4500.00,"
+                + "\"cashAfterPurchase\":-3500.00,");
+        assertThat(raw).contains("\"nominalCostBase\":4500.00,\"upfrontCostBase\":0.00,"
+                + "\"cashAfterPurchase\":1000.00,");
+    }
+
+    @Test
+    void anInstallmentUsdItemWithoutAnyRateStaysUnavailableWithNoVerdict() throws Exception {
+        account(alice, "Conta", "20000.00", CurrencyCode.BRL);
+        long itemId = item(alice, "Câmera", "USD");
+        installmentOption(alice, itemId, card(alice, CurrencyCode.USD), "450.00", "150.00");
+
+        JsonNode body = analysis(alice, itemId);
+
+        assertThat(body.get("availability").asText()).isEqualTo("EXCHANGE_RATE_REQUIRED");
+        assertThat(body.get("recommendation").isNull()).isTrue();
+        assertThat(body.get("options")).isEmpty();
+        assertThat(body.get("appliedRates")).isEmpty();
+        assertThat(body.at("/missingCurrencies/0").asText()).isEqualTo("USD");
+    }
+
     // ── Without a usable rate ────────────────────────────────────────────────
 
     @Test

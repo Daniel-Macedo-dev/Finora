@@ -82,6 +82,29 @@ const INVOICE = {
   installmentCount: 1,
 }
 
+/** A paid one (lands in the history table) and an overdue one (its own table). */
+const PAID_INVOICE = {
+  ...INVOICE,
+  id: 8,
+  referenceMonth: '2031-02',
+  closingDate: '2031-02-10',
+  dueDate: '2031-02-17',
+  status: 'PAID',
+  amountPaid: 310,
+  outstandingAmount: 0,
+}
+
+const OVERDUE_INVOICE = {
+  ...INVOICE,
+  id: 7,
+  referenceMonth: '2031-01',
+  closingDate: '2031-01-10',
+  dueDate: '2031-01-17',
+  status: 'OVERDUE',
+  amountPaid: 0,
+  outstandingAmount: 310,
+}
+
 const CARD = {
   id: 1,
   name: 'Cartão Viagem',
@@ -234,7 +257,9 @@ describe('CreditCardDetailPage tables', () => {
   function renderDetail() {
     stubApi({
       '/credit-cards/1': CARD,
-      '/credit-cards/1/invoices': [INVOICE],
+      // The partly paid one is the featured invoice (no table); the overdue and
+      // the paid ones each fill a table; no future invoice, so no disclosure.
+      '/credit-cards/1/invoices': [OVERDUE_INVOICE, PAID_INVOICE, INVOICE],
       '/credit-cards/1/purchases': PURCHASES,
     })
     return renderAt(
@@ -248,7 +273,8 @@ describe('CreditCardDetailPage tables', () => {
   it('puts the invoices and purchases tables inside a scroll wrapper', async () => {
     const { container } = renderDetail()
     await screen.findByText('Notebook')
-    expectEveryTableInWrapper(container, 2)
+    // Overdue and history invoice tables, then the purchases table.
+    expectEveryTableInWrapper(container, 3)
   })
 
   it('clips a long category badge but keeps its full text and title', async () => {
@@ -289,7 +315,7 @@ describe('CreditCardDetailPage tables', () => {
   it('names each table wrapper as a focusable region', async () => {
     renderDetail()
     await screen.findByText('Notebook')
-    for (const name of ['Faturas do cartão', 'Compras do cartão']) {
+    for (const name of ['Faturas vencidas do cartão', 'Faturas do cartão', 'Compras do cartão']) {
       const wrapper = screen.getByRole('region', { name })
       expect(wrapper).toHaveClass('table-wrap')
       expect(wrapper).toHaveAttribute('tabindex', '0')

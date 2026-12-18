@@ -92,7 +92,7 @@ async function openEdit() {
 }
 
 async function openContribute() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Registrar aporte' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Registrar aporte em Viagem' }))
   return screen.findByRole('dialog', { name: /Registrar aporte/ })
 }
 

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Plus,
   Pencil,
@@ -25,12 +26,14 @@ import {
   parseMoneyInput,
   type AppliedRate,
   type CurrencyCode,
+  type MissingRate,
 } from '../../lib/money'
 import { useCategories } from '../shared/api'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { useBudgets, useCreateBudget, useDeleteBudget, useUpdateBudget } from './api'
+import BudgetGauge, { BudgetGaugeUnknown } from './BudgetGauge'
 import type { Budget, BudgetStatus, BudgetSummary } from './types'
 import './budgets.css'
 
@@ -48,6 +51,19 @@ const STATUS_META: Record<
   EXCEEDED: { label: 'Estourado', badge: 'badge-negative', icon: AlertOctagon },
   INCOMPLETE: { label: 'Consumo incompleto', badge: 'badge-warning', icon: HelpCircle },
   RATE_STALE: { label: 'Cotação antiga', badge: 'badge-warning', icon: Clock },
+}
+
+/**
+ * Reading order of the list: what needs attention first. The rank is read from
+ * the server's `status`; nothing is derived from the amounts. Rows of the same
+ * rank keep the order the server sent (Array.prototype.sort is stable).
+ */
+const ATTENTION_RANK: Record<BudgetStatus, number> = {
+  EXCEEDED: 0,
+  WARNING: 1,
+  INCOMPLETE: 2,
+  RATE_STALE: 2,
+  HEALTHY: 2,
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -95,16 +111,82 @@ function missingCurrencies(budget: Budget): CurrencyCode[] {
   return [...new Set(gaps.map((gap) => gap.from))]
 }
 
+/** "1 orçamento tem" / "2 orçamentos têm": the noun and the verb agree with the count. */
+function budgetsWith(count: number, one: string, many: string): string {
+  return count === 1 ? `1 orçamento ${one}` : `${count} orçamentos ${many}`
+}
+
+/** The pairs the server reports as lacking a quotation; none in an offline cache from before exchange rates. */
+function missingGaps(budget: Budget): MissingRate[] {
+  return budget.consumedTotals.converted?.missing ?? []
+}
+
 /** Why the month's remaining total is not shown; never a bare "Indisponível:". */
 function unavailableReason(data: BudgetSummary): string {
   const reasons: string[] = []
   if (data.incompleteCount > 0) {
-    reasons.push(`${data.incompleteCount} orçamento(s) têm gastos em outra moeda.`)
+    reasons.push(`${budgetsWith(data.incompleteCount, 'tem', 'têm')} gastos em outra moeda.`)
   }
-  if ((data.staleCount ?? 0) > 0) {
-    reasons.push(`${data.staleCount} orçamento(s) usam cotação antiga.`)
+  const stale = data.staleCount ?? 0
+  if (stale > 0) {
+    reasons.push(`${budgetsWith(stale, 'usa', 'usam')} cotação antiga.`)
   }
   return reasons.length > 0 ? `Indisponível: ${reasons.join(' ')}` : 'Indisponível.'
+}
+
+/** "2026-12-18" as "18/12/2026", read from the string: no Date, no time zone shift. */
+function formatIsoDate(iso: string): string {
+  const [year, month, day] = iso.split('-')
+  return year && month && day ? `${day}/${month}/${year}` : iso
+}
+
+/**
+ * When the quotation is missing: "em 18/12/2026" for one day, otherwise a range
+ * that drops the year of its first date when both fall in the same one.
+ */
+function missingSpan(gap: MissingRate): string {
+  if (gap.fromDate === gap.toDate) {
+    return `em ${formatIsoDate(gap.fromDate)}`
+  }
+  const [fromYear, fromMonth, fromDay] = gap.fromDate.split('-')
+  const [toYear] = gap.toDate.split('-')
+  return fromYear && fromMonth && fromDay && fromYear === toYear
+    ? `de ${fromDay}/${fromMonth} a ${formatIsoDate(gap.toDate)}`
+    : `de ${formatIsoDate(gap.fromDate)} a ${formatIsoDate(gap.toDate)}`
+}
+
+/** "JPY → BRL em 18/12/2026": the pair and the date a quotation is missing for. */
+function missingLabel(gap: MissingRate): string {
+  return `${gap.from} → ${gap.to} ${missingSpan(gap)}`
+}
+
+/** The pairs missing a quotation, as the server reported them, each said once. */
+function distinctMissing(gaps: MissingRate[]): MissingRate[] {
+  const distinct = new Map<string, MissingRate>()
+  for (const gap of gaps) {
+    distinct.set(missingLabel(gap), gap)
+  }
+  return [...distinct.values()]
+}
+
+/** The sentence naming what is missing; empty when the server named nothing. */
+function missingSentence(gaps: MissingRate[]): string {
+  const distinct = distinctMissing(gaps)
+  return distinct.length > 0 ? `Falta cotação de ${distinct.map(missingLabel).join('; ')}.` : ''
+}
+
+/** The way out of an incomplete budget: the page where the quotation is registered. */
+function RegisterRateLink({ gaps }: { gaps: MissingRate[] }) {
+  const pairs = [...new Set(gaps.map((gap) => `${gap.from} para ${gap.to}`))]
+  return (
+    <Link
+      to="/exchange-rates"
+      className="budget-rate-link"
+      aria-label={pairs.length > 0 ? `Cadastrar cotação de ${pairs.join(', ')}` : undefined}
+    >
+      Cadastrar cotação
+    </Link>
+  )
 }
 
 /** "5.4321000000" as "5,4321": the stored ten decimals are for the machine. */
@@ -318,6 +400,22 @@ export default function BudgetsPage() {
     },
   )
 
+  // A queued row has no verdict yet, so it never jumps the queue.
+  const orderedRows = [...rows].sort(
+    (a, b) =>
+      (a.pending ? ATTENTION_RANK.HEALTHY : ATTENTION_RANK[a.item.status]) -
+      (b.pending ? ATTENTION_RANK.HEALTHY : ATTENTION_RANK[b.item.status]),
+  )
+  // The empty month offers its one create action in the body; a second, identical
+  // button in the header would only repeat it.
+  const emptyMonth = !budgets.isPending && !budgets.isError && data !== undefined && rows.length === 0
+  // What the month note names: the pairs the server said are missing, collected
+  // from the budgets it marked INCOMPLETE. Nothing is worked out from the amounts.
+  const incompleteGaps = (data?.budgets ?? [])
+    .filter((budget) => budget.status === 'INCOMPLETE')
+    .flatMap((budget) => budget.consumedTotals.converted?.missing ?? [])
+  const totalOver = data?.totalRemaining != null && data.totalRemaining < 0
+
   return (
     <>
       <PageHeader
@@ -326,10 +424,12 @@ export default function BudgetsPage() {
         actions={
           <>
             <MonthPicker month={month} onChange={setMonth} />
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} aria-hidden="true" />
-              Novo orçamento
-            </button>
+            {!emptyMonth && (
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} aria-hidden="true" />
+                Novo orçamento
+              </button>
+            )}
           </>
         }
       />
@@ -341,7 +441,7 @@ export default function BudgetsPage() {
       ) : data && rows.length === 0 ? (
         <EmptyState
           title="Nenhum orçamento para este mês"
-          description="Crie limites por categoria para acompanhar quanto do planejado já foi consumido."
+          description="Defina um limite para cada categoria de despesa e veja quanto do mês já foi consumido."
           action={
             <button type="button" className="btn btn-primary" onClick={openCreate}>
               <Plus size={16} aria-hidden="true" />
@@ -386,19 +486,45 @@ export default function BudgetsPage() {
                   {unavailableReason(data)}
                 </p>
                 {data.incompleteCount > 0 && (
-                  <p className="budget-hero-note">
-                    Sem cotações para somar esses gastos, o total fica indisponível em vez de
-                    mostrar um valor que pode estar errado.
-                  </p>
+                  <>
+                    <p className="budget-hero-note">
+                      Sem cotações para somar esses gastos, o total fica indisponível em vez de
+                      mostrar um valor que pode estar errado.
+                      {incompleteGaps.length > 0 && ` ${missingSentence(incompleteGaps)}`}
+                    </p>
+                    <RegisterRateLink gaps={incompleteGaps} />
+                  </>
                 )}
                 {(data.staleCount ?? 0) > 0 && (
                   <p className="budget-hero-note">
-                    Atualize o câmbio para voltar a ver o restante e o status de{' '}
-                    {plural(data.staleCount ?? 0, 'este orçamento', 'estes orçamentos')}.
+                    Atualize o câmbio para voltar a ver o restante e o status{' '}
+                    {plural(data.staleCount ?? 0, 'deste orçamento', 'destes orçamentos')}.
                   </p>
                 )}
               </>
             )}
+            {data.totalLimit > 0 &&
+              (data.percentUsed !== null ? (
+                <BudgetGauge
+                  size="total"
+                  consumed={data.totalConsumed}
+                  limit={data.totalLimit}
+                  percent={data.percentUsed}
+                  // The month has no status of its own: it is over exactly when the
+                  // API's own remaining figure is negative, as the label above says.
+                  overrun={totalOver}
+                  tone={totalOver ? 'exceeded' : 'healthy'}
+                  alwaysMark
+                  label={`Total do mês: ${formatPercent(data.percentUsed)} do limite consumido`}
+                />
+              ) : (
+                // The API withheld the percentage: no fill, no tone, no verdict.
+                <BudgetGaugeUnknown
+                  size="total"
+                  alwaysMark
+                  label="Total do mês: percentual indisponível"
+                />
+              ))}
             <ul className="budget-flags" aria-label="Situação dos orçamentos">
               {data.exceededCount > 0 && (
                 <li className="budget-flag budget-flag-exceeded">
@@ -443,25 +569,16 @@ export default function BudgetsPage() {
               Por categoria
             </h2>
             <ul className="budget-list">
-              {rows.map(({ item: budget, pending }) => {
+              {orderedRows.map(({ item: budget, pending }) => {
                 const meta = STATUS_META[budget.status]
                 const StatusIcon = meta.icon
                 const percent = budget.percentUsed
-                // Presentation only: the bar is the returned percent, held inside the track.
-                const barWidth = percent === null ? 0 : Math.min(Math.max(percent, 0), 100)
                 return (
-                  <li key={budget.id} className="budget-row">
-                    <div className="budget-row-head">
-                      <h3 className="budget-category">{budget.category.name}</h3>
-                      {pending ? (
-                        <PendingBadge state={pending} />
-                      ) : (
-                        <span className={`badge ${meta.badge}`}>
-                          <StatusIcon size={13} aria-hidden="true" />
-                          {meta.label}
-                        </span>
-                      )}
-                    </div>
+                  <li
+                    key={budget.id}
+                    className={`budget-row${pending ? ' budget-row-pending' : ''}`}
+                  >
+                    <h3 className="budget-category">{budget.category.name}</h3>
                     <span className="budget-actions">
                       <button
                         type="button"
@@ -481,10 +598,17 @@ export default function BudgetsPage() {
                       </button>
                     </span>
                     {pending ? (
-                      <p className="budget-pending-note">
-                        Limite de <Money value={budget.limitAmount} currency={budget.currency} />. O
-                        consumo e o status serão calculados pelo servidor depois da sincronização.
-                      </p>
+                      <>
+                        <div className="budget-foot">
+                          <span className="budget-status">
+                            <PendingBadge state={pending} />
+                          </span>
+                        </div>
+                        <p className="budget-pending-note">
+                          Limite de <Money value={budget.limitAmount} currency={budget.currency} />. O
+                          consumo e o status serão calculados pelo servidor depois da sincronização.
+                        </p>
+                      </>
                     ) : (
                       <>
                         <span className="budget-spent">
@@ -494,32 +618,44 @@ export default function BudgetsPage() {
                           </span>
                         </span>
                         {percent !== null ? (
-                          <div
-                            className="budget-track"
-                            role="img"
-                            aria-label={`${budget.category.name}: ${formatPercent(percent)} do limite consumido`}
-                          >
-                            <div
-                              className={`budget-fill budget-fill-${budget.status.toLowerCase()}`}
-                              style={{ width: `${barWidth}%` }}
-                            />
-                          </div>
+                          <BudgetGauge
+                            size="row"
+                            consumed={budget.consumedAmount}
+                            limit={budget.limitAmount}
+                            percent={percent}
+                            tone={budget.status.toLowerCase()}
+                            overrun={budget.status === 'EXCEEDED'}
+                            label={`${budget.category.name}: ${formatPercent(percent)} do limite consumido`}
+                          />
                         ) : (
-                          <div className="budget-track budget-track-unknown" aria-hidden="true" />
+                          <BudgetGaugeUnknown size="row" />
                         )}
-                        <div className="budget-row-footer">
-                          <span>
-                            {percent === null ? 'Percentual indisponível' : `${formatPercent(percent)} usado`}
+                        <div className="budget-foot">
+                          <span className="budget-status">
+                            <span className={`badge ${meta.badge}`}>
+                              <StatusIcon size={13} aria-hidden="true" />
+                              {meta.label}
+                            </span>
+                          </span>
+                          <span className="budget-percent">
+                            {percent === null ? (
+                              'Percentual indisponível'
+                            ) : (
+                              <>
+                                {formatPercent(percent)}
+                                <span className="budget-percent-word"> usado</span>
+                              </>
+                            )}
                           </span>
                           {budget.remainingAmount === null ? (
-                            <span>Restante indisponível</span>
+                            <span className="budget-remaining">Restante indisponível</span>
                           ) : budget.remainingAmount >= 0 ? (
-                            <span>
+                            <span className="budget-remaining">
                               {budget.status === 'EXCEEDED' ? 'Limite atingido · restam ' : 'Restam '}
                               <Money value={budget.remainingAmount} currency={budget.currency} />
                             </span>
                           ) : (
-                            <span className="budget-over">
+                            <span className="budget-remaining budget-over">
                               Excedeu em{' '}
                               <Money
                                 value={Math.abs(budget.remainingAmount)}
@@ -531,20 +667,25 @@ export default function BudgetsPage() {
                         {budget.status === 'RATE_STALE' && <StaleRateNote budget={budget} />}
                         {budget.status !== 'INCOMPLETE' && <ConvertedNote budget={budget} />}
                         {budget.status === 'INCOMPLETE' && (
-                          <p className="budget-incomplete-note" role="note">
-                            Há gastos nesta categoria em {missingCurrencies(budget).join(', ')}:{' '}
-                            {budget.consumedTotals.byCurrency
-                              .filter((entry) => missingCurrencies(budget).includes(entry.currency))
-                              .map((entry, index) => (
-                                <span key={entry.currency}>
-                                  {index > 0 && ', '}
-                                  <Money value={entry.amount} currency={entry.currency} />
-                                </span>
-                              ))}
-                            . Sem cotações, o consumo total e a porcentagem não podem ser calculados —
-                            tratá-los como zero poderia mostrar como saudável um orçamento já
-                            estourado.
-                          </p>
+                          <>
+                            <p className="budget-incomplete-note" role="note">
+                              Há gastos nesta categoria em {missingCurrencies(budget).join(', ')}:{' '}
+                              {budget.consumedTotals.byCurrency
+                                .filter((entry) => missingCurrencies(budget).includes(entry.currency))
+                                .map((entry, index) => (
+                                  <span key={entry.currency}>
+                                    {index > 0 && ', '}
+                                    <Money value={entry.amount} currency={entry.currency} />
+                                  </span>
+                                ))}
+                              . Sem cotações, o consumo total e a porcentagem não podem ser
+                              calculados — tratá-los como zero poderia mostrar como saudável um
+                              orçamento já estourado.
+                              {missingGaps(budget).length > 0 &&
+                                ` ${missingSentence(missingGaps(budget))}`}
+                            </p>
+                            <RegisterRateLink gaps={missingGaps(budget)} />
+                          </>
                         )}
                       </>
                     )}

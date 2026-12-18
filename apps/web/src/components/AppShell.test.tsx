@@ -142,8 +142,10 @@ describe('AppShell navigation', () => {
 
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(more).toHaveFocus()
-    expect(document.body.style.overflow).toBe('')
+    // The scroll lock and focus return are released by passive-effect cleanup,
+    // which can land after the dialog has left the DOM under load.
+    await waitFor(() => expect(more).toHaveFocus())
+    await waitFor(() => expect(document.body.style.overflow).toBe(''))
   })
 
   it('closes the sheet when a link inside it is followed', async () => {

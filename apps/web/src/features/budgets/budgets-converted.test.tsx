@@ -235,7 +235,7 @@ describe('RATE_STALE', () => {
 
     await screen.findByText('Alimentação')
     expect(
-      screen.getByText('Indisponível: 1 orçamento(s) usam cotação antiga.'),
+      screen.getByText('Indisponível: 1 orçamento usa cotação antiga.'),
     ).toBeInTheDocument()
   })
 
@@ -264,7 +264,7 @@ describe('RATE_STALE', () => {
     const row = (await screen.findByText('Alimentação')).closest('li')!
     expect(within(row).getByText('Consumo incompleto')).toBeInTheDocument()
     expect(
-      screen.getByText('Indisponível: 1 orçamento(s) têm gastos em outra moeda.'),
+      screen.getByText('Indisponível: 1 orçamento tem gastos em outra moeda.'),
     ).toBeInTheDocument()
     expect(within(row).queryByText(/Convertido a/)).not.toBeInTheDocument()
   })
@@ -304,6 +304,80 @@ describe('RATE_STALE', () => {
     expect(note).toContain('em EUR: € 50,00. Sem cotações')
     expect(note).not.toContain('USD')
     expect(note).not.toContain('US$')
+  })
+
+  describe('cotação que falta: nomeia o par e a data e leva a cadastrar', () => {
+    const jpyBudget = (name: string, gap: { fromDate: string; toDate: string }) =>
+      budget({
+        id: name.charCodeAt(0),
+        category: { id: name.charCodeAt(0), name, type: 'EXPENSE' },
+        status: 'INCOMPLETE',
+        remainingAmount: null,
+        percentUsed: null,
+        consumedAmount: 0,
+        consumedTotals: {
+          ...totals({
+            currency: 'BRL',
+            amount: null,
+            status: 'RATE_MISSING',
+            appliedRates: [],
+            missing: [{ from: 'JPY', to: 'BRL', ...gap }],
+          }),
+          byCurrency: [{ amount: 3000, currency: 'JPY' }],
+          unconvertedCurrencies: ['JPY'],
+        },
+      })
+    const day = { fromDate: '2026-12-18', toDate: '2026-12-18' }
+    const unavailable = { incompleteCount: 1, totalRemaining: null, percentUsed: null }
+
+    it('a linha cita "JPY → BRL em 18/12/2026" e oferece o link para as cotações', async () => {
+      renderPage(summary([jpyBudget('Viagens', day)], unavailable))
+
+      const row = (await screen.findByText('Viagens')).closest('li')!
+      expect(plain(within(row).getByRole('note'))).toContain('JPY → BRL em 18/12/2026')
+      expect(within(row).getByRole('link', { name: /Cadastrar cotação/ })).toHaveAttribute(
+        'href',
+        '/exchange-rates',
+      )
+    })
+
+    it('um intervalo vira "de dd/mm a dd/mm/aaaa", sem deslocar o dia pelo fuso', async () => {
+      renderPage(
+        summary(
+          [jpyBudget('Viagens', { fromDate: '2026-12-01', toDate: '2026-12-18' })],
+          unavailable,
+        ),
+      )
+
+      const row = (await screen.findByText('Viagens')).closest('li')!
+      expect(plain(within(row).getByRole('note'))).toContain('JPY → BRL de 01/12 a 18/12/2026')
+    })
+
+    it('o resumo do mês junta os pares das linhas sem repetir e leva ao mesmo cadastro', async () => {
+      renderPage(
+        summary([jpyBudget('Viagens', day), jpyBudget('Compras', day)], {
+          ...unavailable,
+          incompleteCount: 2,
+        }),
+      )
+
+      await screen.findByText('Viagens')
+      const hero = screen.getByRole('region', { name: 'Resumo do mês' })
+      const text = plain(hero)
+      expect(text).toContain('JPY → BRL em 18/12/2026')
+      expect(text.split('JPY → BRL em 18/12/2026')).toHaveLength(2)
+      expect(within(hero).getByRole('link', { name: /Cadastrar cotação/ })).toHaveAttribute(
+        'href',
+        '/exchange-rates',
+      )
+    })
+
+    it('sem orçamento incompleto, não oferece o link', async () => {
+      renderPage(summary([budget()]))
+
+      await screen.findByText('Alimentação')
+      expect(screen.queryByRole('link', { name: /Cadastrar cotação/ })).not.toBeInTheDocument()
+    })
   })
 
   it('sem motivo conhecido, o resumo não deixa um "Indisponível:" solto', async () => {

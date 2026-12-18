@@ -34,6 +34,20 @@ async function createPurchaseViaUi(
   await expect(page.getByRole('dialog')).toBeHidden()
 }
 
+/**
+ * Future invoices sit behind the "Faturas futuras" disclosure. It opens by
+ * itself only while they are all the card has; once a paid invoice makes a
+ * history, it stays closed until the reader opens it. Opens it if it is closed.
+ */
+async function openFutureInvoices(page: Page) {
+  const toggle = page.getByRole('button', { name: /^Faturas futuras/ })
+  await expect(toggle).toBeVisible()
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+    await toggle.click()
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+}
+
 test.describe('Cenário — Cartões de crédito', () => {
   test('cria cartão, registra compras e mantém o limite exato', async ({ page }) => {
     await registerViaUi(page)
@@ -116,6 +130,7 @@ test.describe('Cenário — Cartões de crédito', () => {
 
     // Partial then completing payment on the April invoice.
     await page.getByRole('link', { name: /Cartão Fatura/ }).click()
+    await openFutureInvoices(page)
     await page.getByRole('link', { name: 'abril de 2031' }).click()
     await page.getByRole('button', { name: 'Pagar fatura' }).click()
     await page.getByLabel('Conta', { exact: true }).selectOption(String(account.id))
