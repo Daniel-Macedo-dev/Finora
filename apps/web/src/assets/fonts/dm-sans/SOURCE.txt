@@ -1,0 +1,5 @@
+DM Sans variable font (opsz 9..40, wght 100..1000), SIL Open Font License 1.1 (see OFL.txt).
+File: DMSans.ttf
+URL: https://raw.githubusercontent.com/google/fonts/main/ofl/dmsans/DMSans%5Bopsz%2Cwght%5D.ttf
+sha256: 8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d
+Downloaded 2026-12-18 from the official google/fonts repository (ofl/dmsans/). No package, no runtime network use.
