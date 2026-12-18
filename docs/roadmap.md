@@ -282,8 +282,8 @@ moeda pela `tag` do navegador e o laço infinito de re-notificação.
 formulários e a tela de moeda base. Os fallbacks em BRL fixo já foram removidos:
 `formatBRL` não existe mais, `<Money>` exige `currency` e as guardas dos testes
 impedem a volta (ver [multi-currency-fallbacks.md](multi-currency-fallbacks.md)).
-Continuam em aberto o E2E e o QA visual de fechamento da etapa multi-moeda
-inteira.
+Continua em aberto o QA visual de fechamento da etapa multi-moeda inteira; o E2E
+de fechamento do câmbio é o `fx-closing.spec.ts`.
 
 **Proteção da troca de moeda base: entregue.** A troca trava a linha de
 configurações do dono e todo caminho de escrita que lê a base como fallback a lê
@@ -293,14 +293,27 @@ base que viu em cada mutação; e as configurações têm a guarda local da troc
 Ver [multi-currency-core.md](multi-currency-core.md) e
 [offline-sync.md](offline-sync.md). Sem migração nova.
 
+**Câmbio e relatórios (etapa FX): encerrada pela FX-S13.** Razão de cotações por
+usuário (digitação e importação de CSV, com os adaptadores PTAX e BCE), conversor
+determinístico, totais convertidos no painel, nos saldos de contas, nos orçamentos,
+na análise de compra e nos insights, relatório anual (tela e CSV), exportação dos
+dados do dono e a política de cotação antiga. O mapa de cada critério RF-01 a RF-20
+para o teste que o prova e a jornada de fechamento (`fx-closing.spec.ts`) estão em
+[testing.md](testing.md); o QA visual de fechamento segue em aberto. Três padrões
+adotados que ainda são **perguntas abertas ao mantenedor**: **P-04**, exportação por
+`POST` com CSRF e sem pedir a senha de novo; **P-05**, `STALE_WARN_DAYS = 7` (aviso)
+e `STALE_WITHHOLD_DAYS = 30` (veredito acionável retido, valores visíveis), duas
+constantes em `RatePolicy`; **P-03**, o JSON de exportação cobre só os seis
+conjuntos raiz, `exchangeRates` e `settings.baseCurrency`, sob `schemaVersion: 1`
+(a exportação do razão completo é a FX-S14, só se o mantenedor aceitar).
+
 ## Próxima grande etapa
 
-**Razão histórico de câmbio, conversão determinística e analytics em moeda base.**
-Só começa depois que o núcleo multi-moeda estiver concluído.
+**Exportação do razão completo (FX-S14).** Só entra se a pergunta P-03 for aceita.
 
 ## Depois disso
 
-- Relatórios anuais e exportação.
+- A definir pelo mantenedor.
 
 ## Fora de cobertura deliberadamente
 

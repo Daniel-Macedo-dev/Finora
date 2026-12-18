@@ -26,6 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LegacyClaimService {
 
+    /** Code of the rejection for a wrong token: the one the claim throttle counts. */
+    public static final String INVALID_TOKEN_CODE = "LEGACY_CLAIM_INVALID";
+
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
     private final String configuredToken;
@@ -56,7 +59,7 @@ public class LegacyClaimService {
         if (!MessageDigest.isEqual(
                 configuredToken.getBytes(StandardCharsets.UTF_8),
                 token.getBytes(StandardCharsets.UTF_8))) {
-            throw new BusinessRuleException("LEGACY_CLAIM_INVALID",
+            throw new BusinessRuleException(INVALID_TOKEN_CODE,
                     "Código de migração inválido.");
         }
         String normalizedEmail = User.normalizeEmail(email);
