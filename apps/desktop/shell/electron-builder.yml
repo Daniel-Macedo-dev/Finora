@@ -17,7 +17,8 @@ win:
   target:
     - target: nsis
       arch: [x64]
-  # No certificate and no rcedit: the installer is unsigned on purpose in this spike.
+  # No Authenticode certificate and no rcedit: the installer is unsigned on purpose (Windows
+  # SmartScreen warns on first run). The update chain is protected by the Ed25519 update signature.
   signAndEditExecutable: false
 nsis:
   oneClick: false
@@ -31,10 +32,15 @@ nsis:
   include: build/installer.nsh
   language: 1046
   artifactName: Finora-Setup-${version}.${ext}
-# latest.yml is written even with --publish never. Production would be the github provider.
+# The production update feed is this repository's GitHub releases. latest.yml is still written
+# with --publish never; the release workflow uploads it, with the installer and its .sig, to a
+# draft release. The local update test overrides the feed with FINORA_DEV_UPDATE_FEED (loopback
+# only), so it does not depend on this block.
 publish:
-  - provider: generic
-    url: ${env.FINORA_FEED_URL}
+  - provider: github
+    owner: Daniel-Macedo-dev
+    repo: Finora
+    releaseType: draft
     # A dummy publisher name, on purpose. electron-updater only calls verifyUpdateCodeSignature
     # when app-update.yml names a publisher, and src/updater.js replaces that check with the
     # Ed25519 signature check (second gate; the first is on update-downloaded). There is no
