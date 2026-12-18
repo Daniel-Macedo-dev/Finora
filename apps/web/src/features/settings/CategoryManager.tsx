@@ -392,7 +392,14 @@ export default function CategoryManager() {
         if (error instanceof ApiError && error.code === 'CATEGORY_HAS_TRANSACTIONS') {
           setBlocked((state) => ({ ...state, [category.id]: BLOCKED_REASON }))
         }
-        fail(error, `delete-${category.id}`, { at: 'row', id: category.id, type: category.type })
+        // A 404 means the row is about to disappear: focus goes to the heading
+        // of its list, which stays, instead of to a button that is about to go.
+        const gone = error instanceof ApiError && error.status === 404
+        fail(error, gone ? `group-${category.type}` : `delete-${category.id}`, {
+          at: 'row',
+          id: category.id,
+          type: category.type,
+        })
       },
     })
   }

@@ -125,7 +125,7 @@
 
   .settings-index-list {
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-xs);
     padding: 0;
     overflow: visible;
   }

@@ -6,11 +6,17 @@ export interface SectionTop {
   top: number
 }
 
+/** Tops this close (in px) are the same top: sections side by side, or empty ones. */
+const SAME_TOP = 1
+
 /**
- * The section the reader is in: the last one, in page order, whose top has
- * passed the reading line. Above the first section the first one is marked; at
- * the very bottom the last one is, even when it is too short to ever reach the
- * line (a short final section would otherwise never light up).
+ * The section the reader is in: the one, in page order, that started last above
+ * the reading line. Sections whose tops are the same (within a pixel: two side
+ * by side, or an empty one right above the next) count as one start, and the
+ * first of them in page order is the one marked. Above all of them the first
+ * section of the list is marked; at the very bottom the last one is, even when
+ * it is too short to ever reach the line (a short final section would otherwise
+ * never light up).
  */
 export function pickActiveSection(
   sections: readonly SectionTop[],
@@ -24,9 +30,14 @@ export function pickActiveSection(
     return sections[sections.length - 1].id
   }
   let current = sections[0].id
+  let currentTop: number | null = null
   for (const section of sections) {
-    if (section.top <= readingLine) {
+    if (section.top > readingLine) {
+      continue
+    }
+    if (currentTop === null || section.top > currentTop + SAME_TOP) {
       current = section.id
+      currentTop = section.top
     }
   }
   return current
@@ -41,6 +52,11 @@ const BOTTOM_SLACK = 4
  * taken as over this long after the last scroll event it produced.
  */
 const JUMP_IDLE_MS = 1000
+/**
+ * A hard limit on the pin, counted from the choice: scroll events restart the
+ * idle wait, but never push the end of the pin beyond this.
+ */
+const JUMP_MAX_MS = 1500
 
 /**
  * Which section the reader is in, for the page index to mark. It follows the
@@ -49,20 +65,24 @@ const JUMP_IDLE_MS = 1000
  * Choosing a link pins that section, but only for the length of the jump it
  * starts: while the page scrolls there, the pin keeps the sections it passes
  * (and the "bottom of the page" rule) from overruling the choice. The pin ends
- * on `scrollend`, or when no scroll event has come for a second, or as soon as
- * the reader takes over with the wheel, a touch or a key. Scrolling that sends
+ * on `scrollend`, or when no scroll event has come for a second (and in any
+ * case a second and a half after the choice), or as soon as the reader takes
+ * over with the wheel, a touch or a key. Scrolling that sends
  * none of those (dragging the scrollbar) is therefore followed once the jump is
  * over; the pin never outlives the jump.
  */
 export function useActiveSection(ids: readonly string[]): [string | null, (id: string) => void] {
   const [active, setActive] = useState<string | null>(null)
   const pinned = useRef<string | null>(null)
-  // Set by the effect that owns the listeners and the timer; a link click calls it.
+  // When the pinned choice was made: the hard limit counts from here.
+  const pinnedAt = useRef(0)
+  // Set by the effect that owns the listeners and the timers; a link click calls it.
   const startJump = useRef<(() => void) | null>(null)
   const key = ids.join('|')
 
   const choose = useCallback((id: string) => {
     pinned.current = id
+    pinnedAt.current = Date.now()
     setActive(id)
     startJump.current?.()
   }, [])
@@ -71,11 +91,20 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
     const order = key === '' ? [] : key.split('|')
     let frame = 0
     let idleTimer: ReturnType<typeof setTimeout> | null = null
+    let capTimer: ReturnType<typeof setTimeout> | null = null
 
     function clearIdle() {
       if (idleTimer !== null) {
         clearTimeout(idleTimer)
         idleTimer = null
+      }
+    }
+
+    function clearTimers() {
+      clearIdle()
+      if (capTimer !== null) {
+        clearTimeout(capTimer)
+        capTimer = null
       }
     }
 
@@ -105,7 +134,7 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
 
     // The jump is over (or the reader took over): the scroll position decides again.
     function release() {
-      clearIdle()
+      clearTimers()
       if (pinned.current !== null) {
         pinned.current = null
         schedule()
@@ -117,6 +146,16 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       idleTimer = setTimeout(release, JUMP_IDLE_MS)
     }
 
+    // Both timers start with the choice; only the idle one is restarted by scrolling.
+    function startPin() {
+      armIdle()
+      if (capTimer !== null) {
+        clearTimeout(capTimer)
+      }
+      const left = Math.max(0, JUMP_MAX_MS - (Date.now() - pinnedAt.current))
+      capTimer = setTimeout(release, left)
+    }
+
     function onScroll() {
       if (pinned.current !== null) {
         // The jump is still moving the page: wait for it to stop.
@@ -126,11 +165,12 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       }
     }
 
-    startJump.current = armIdle
-    // The list of sections changed while a choice was pinned: its timer went with
-    // the old effect, so the pin gets a new one rather than outliving the jump.
+    startJump.current = startPin
+    // The list of sections changed while a choice was pinned: its timers went with
+    // the old effect, so the pin gets new ones (the limit still counted from the
+    // choice) rather than outliving the jump.
     if (pinned.current !== null) {
-      armIdle()
+      startPin()
     }
 
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -148,7 +188,7 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
     schedule()
     return () => {
       startJump.current = null
-      clearIdle()
+      clearTimers()
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('scrollend', release)
       window.removeEventListener('resize', schedule)

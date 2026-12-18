@@ -723,6 +723,18 @@ describe('CategoryManager: deleting', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['categories'] })
   })
 
+  it('moves focus to the list heading when the category is already gone (404)', async () => {
+    apiDelete.mockRejectedValue(new ApiError(404, 'Não encontrado', 'Categoria não encontrada.'))
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir Mercado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Categoria não encontrada.')
+    expect(screen.getByRole('heading', { name: 'Despesas' })).toHaveFocus()
+  })
+
   it('blocks a second confirmation while the delete is in flight', async () => {
     const pending = deferred<undefined>()
     apiDelete.mockReturnValue(pending.promise)

@@ -39,6 +39,52 @@ describe('pickActiveSection', () => {
     expect(pickActiveSection([], 240, false)).toBeNull()
     expect(pickActiveSection([], 240, true)).toBeNull()
   })
+
+  it('keeps the first of two sections that share a top at or above the line', () => {
+    const pair = [
+      { id: 'a', top: -400 },
+      { id: 'pair-1', top: 134.5 },
+      { id: 'pair-2', top: 134.5 },
+      { id: 'd', top: 900 },
+    ]
+    expect(pickActiveSection(pair, 240, false)).toBe('pair-1')
+    // Tops within a pixel are the same top.
+    expect(
+      pickActiveSection([{ id: 'p1', top: 134 }, { id: 'p2', top: 134.8 }, { id: 'z', top: 900 }], 240, false),
+    ).toBe('p1')
+    // Past a pixel apart, the later one is a different section and wins.
+    expect(
+      pickActiveSection([{ id: 'p1', top: 134 }, { id: 'p2', top: 136 }, { id: 'z', top: 900 }], 240, false),
+    ).toBe('p2')
+  })
+
+  it('marks the first section of the list when equal-top sections are all below the line', () => {
+    const pair = [
+      { id: 'pair-1', top: 400 },
+      { id: 'pair-2', top: 400 },
+      { id: 'c', top: 900 },
+    ]
+    expect(pickActiveSection(pair, 240, false)).toBe('pair-1')
+  })
+
+  it('treats a zero-height section as sharing the top of the next one: the first stays', () => {
+    const sections = [
+      { id: 'a', top: -300 },
+      { id: 'empty', top: 100 },
+      { id: 'next', top: 100 },
+      { id: 'd', top: 700 },
+    ]
+    expect(pickActiveSection(sections, 240, false)).toBe('empty')
+  })
+
+  it('still marks the last section at the bottom of the page when the last two share a top', () => {
+    const sections = [
+      { id: 'a', top: -300 },
+      { id: 'pair-1', top: 500 },
+      { id: 'pair-2', top: 500 },
+    ]
+    expect(pickActiveSection(sections, 240, true)).toBe('pair-2')
+  })
 })
 
 describe('useActiveSection', () => {
@@ -200,6 +246,51 @@ describe('useActiveSection', () => {
 
     await fire('scrollend')
     expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+  })
+
+  it('keeps a chosen section of an equal-top pair once the jump ends (no snap to the second)', async () => {
+    render(<Harness ids={['a', 'b', 'c']} />)
+    await waitFor(() => expect(screen.getByLabelText('ativa')).toHaveTextContent('a'))
+
+    // "b" and "c" sit side by side, so they share a top.
+    await scrollTo({ a: -500, b: 134.5, c: 134.5 }, 500)
+    expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ir para b' }))
+    await scrollTo({ a: -520, b: 134.5, c: 134.5 }, 520)
+    expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+    await fire('scrollend')
+    expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+  })
+
+  it('ends the pin a fixed time after the choice even if scroll events keep coming', async () => {
+    render(<Harness ids={['a', 'b', 'c']} />)
+    await waitFor(() => expect(screen.getByLabelText('ativa')).toHaveTextContent('a'))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Ir para c' }))
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+
+      // The reader is in "a" by position, and a scroll event comes every 300 ms.
+      for (let elapsed = 300; elapsed <= 1200; elapsed += 300) {
+        await scrollTo({ a: -50, b: 950, c: 1950 }, 50)
+        await act(async () => {
+          vi.advanceTimersByTime(300)
+        })
+        expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+      }
+
+      await scrollTo({ a: -50, b: 950, c: 1950 }, 50)
+      await act(async () => {
+        vi.advanceTimersByTime(300)
+        await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+        await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+      })
+      // 1500 ms have passed since the choice: the cap has let go of it.
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('a')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('removes its listeners and timers when it unmounts', async () => {
