@@ -87,13 +87,16 @@ export default function PriceHistorySection({ itemId, options, offline, currency
     {history.isPending ? <LoadingCards count={2} height={90} /> : history.isError ?
       <ErrorState error={history.error} onRetry={() => history.refetch()} /> : !history.data?.content.length ?
       <EmptyState title="Nenhum preço observado" description="Registre manualmente um preço ou capture os valores de uma opção atual." /> : <>
-      <div className="price-table-wrap"><table className="price-table"><thead><tr>
-        <th>Data</th><th>Loja</th><th>Pagamento</th><th>Total</th><th>Oferta</th><th>Ações</th>
-      </tr></thead><tbody>{history.data.content.map((row) => <tr key={row.id}>
-        <td className="price-col-date">{formatDate(row.observedOn)}</td><td className="price-col-merchant">{row.merchant}{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes">{row.notes}</small>}</td>
-        <td className="price-col-payment">{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
-        <td className="price-col-total">{formatMoney(row.nominalCost, currency)}</td><td className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>
-        <td className="price-col-actions"><div className="price-row-actions"><button className="btn btn-ghost btn-icon" aria-label={`Editar observação de ${row.merchant}`} onClick={() => setEditing(row)}><Pencil size={15} aria-hidden="true" /></button>
+      {/* The CSS turns the table parts into blocks and grids below the wide column, so the
+          table roles are spelled out to keep them in the accessibility tree; the header row is
+          only clipped there, never display:none. */}
+      <div className="price-table-wrap"><table className="price-table" role="table"><thead role="rowgroup"><tr role="row">
+        <th scope="col" role="columnheader">Data</th><th scope="col" role="columnheader">Loja</th><th scope="col" role="columnheader">Pagamento</th><th scope="col" role="columnheader">Total</th><th scope="col" role="columnheader">Oferta</th><th scope="col" role="columnheader">Ações</th>
+      </tr></thead><tbody role="rowgroup">{history.data.content.map((row) => <tr key={row.id} role="row">
+        <td role="cell" className="price-col-date">{formatDate(row.observedOn)}</td><td role="cell" className="price-col-merchant">{row.merchant}{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes">{row.notes}</small>}</td>
+        <td role="cell" className="price-col-payment">{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
+        <td role="cell" className="price-col-total">{formatMoney(row.nominalCost, currency)}</td><td role="cell" className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>
+        <td role="cell" className="price-col-actions"><div className="price-row-actions"><button className="btn btn-ghost btn-icon" aria-label={`Editar observação de ${row.merchant}`} onClick={() => setEditing(row)}><Pencil size={15} aria-hidden="true" /></button>
           <button className="btn btn-ghost btn-icon" aria-label={`Excluir observação de ${row.merchant}`} onClick={() => setDeleting(row)}><Trash2 size={15} aria-hidden="true" /></button></div></td>
       </tr>)}</tbody></table></div>
       <nav className="price-pagination" aria-label="Paginação do histórico"><button className="btn btn-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</button>

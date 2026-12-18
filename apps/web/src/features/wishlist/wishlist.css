@@ -303,6 +303,15 @@
   scroll-margin-top: var(--space-lg);
 }
 
+/* Below 900px the top bar is sticky (AppShell.css): an anchored section must
+   land under it, not behind it. */
+@media (max-width: 899.98px) {
+  .wishlist-detail-facts,
+  .wishlist-detail-section {
+    scroll-margin-top: calc(var(--topbar-height) + var(--space-lg));
+  }
+}
+
 .wishlist-detail-facts-title,
 .wishlist-detail-section-header h2 {
   margin: 0;
