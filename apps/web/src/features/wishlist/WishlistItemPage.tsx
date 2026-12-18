@@ -1,7 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Plus, Pencil, ShoppingCart, Tag, Trash2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Plus,
+  Pencil,
+  ShoppingCart,
+  Tag,
+  Trash2,
+} from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
@@ -19,6 +27,8 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import { UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { localId } from '../../offline/outbox/projection'
+import { useActiveSection } from '../settings/useActiveSection'
+import { findBestOption, targetState } from './itemVerdict'
 import {
   findLocalItemEntry,
   localItemDetail,
@@ -31,6 +41,7 @@ import {
   useDeleteOption,
   useDeleteWishlistItem,
   useExecutePurchase,
+  usePriceHistorySummary,
   usePurchaseAnalysis,
   useUpdateOption,
   useUpdateWishlistItem,
@@ -44,6 +55,16 @@ import {
   type WishlistItemRequest,
 } from './types'
 import './wishlist.css'
+
+/** The four anchors of the page, in page order: the jump links and the scroll-spy share them. */
+const SECTIONS = [
+  { id: 'resumo', label: 'Resumo' },
+  { id: 'opcoes-de-compra', label: 'Opções de compra' },
+  { id: 'historico-de-precos', label: 'Histórico de preços' },
+  { id: 'analise-de-compra', label: 'Análise de compra' },
+] as const
+const SECTION_IDS = SECTIONS.map((section) => section.id)
+const NO_SECTIONS: readonly string[] = []
 
 export default function WishlistItemPage() {
   const params = useParams<{ id: string }>()
@@ -79,6 +100,28 @@ export default function WishlistItemPage() {
   const item = useWishlistItem(itemId, !isLocalItem && syncedId === null)
   const hasOptions = (item.data?.options.length ?? 0) > 0
   const analysis = usePurchaseAnalysis(itemId, hasOptions && !isLocalItem)
+  // Same query as the history section: it is the server's word on the best option
+  // and on the target, so the first screen can say both without recomputing them.
+  const summary = usePriceHistorySummary(itemId, !isLocalItem && Number.isInteger(itemId) && itemId > 0)
+
+  // The sections only exist once the item has loaded. The hook measures when its list
+  // changes (and on resize and scroll), so it is given the list only from the moment the
+  // sections are on the page: measured while the page is still a loading state, it would
+  // find none and stay unmarked until the first scroll.
+  const sectionsDrawn = isLocalItem || (item.data !== undefined && syncedId === null)
+  const [activeSection, chooseSection] = useActiveSection(sectionsDrawn ? SECTION_IDS : NO_SECTIONS)
+  const sectionsNav = useRef<HTMLElement>(null)
+  // On a phone the links are one scrolling row: keep the current one in it.
+  useEffect(() => {
+    const nav = sectionsNav.current
+    const link = nav?.querySelector<HTMLElement>('a[aria-current="location"]')
+    if (!nav || !link) return
+    const start = link.offsetLeft
+    const end = start + link.offsetWidth
+    if (start < nav.scrollLeft || end > nav.scrollLeft + nav.clientWidth) {
+      nav.scrollLeft = Math.max(0, start - (nav.clientWidth - link.offsetWidth) / 2)
+    }
+  }, [activeSection])
 
   const updateItem = useUpdateWishlistItem()
   const deleteItem = useDeleteWishlistItem()
@@ -201,6 +244,10 @@ export default function WishlistItemPage() {
 
   const optionBusy = addOption.isPending || updateOption.isPending
 
+  const summaryData = summary.data
+  const bestOption = isLocalItem ? null : findBestOption(data.options, summaryData)
+  const target = isLocalItem ? null : targetState(summaryData, data.currency)
+
   return (
     <div className="wishlist-item-page">
       <Link to="/wishlist" className="btn btn-ghost wishlist-back">
@@ -224,9 +271,10 @@ export default function WishlistItemPage() {
               <Pencil size={15} aria-hidden="true" />
               Editar item
             </button>
+            {/* Quiet on purpose: the confirmation dialog carries the solid red. */}
             <button
               type="button"
-              className="btn btn-danger"
+              className="btn btn-ghost wishlist-delete"
               onClick={openDeleteItem}
             >
               <Trash2 size={15} aria-hidden="true" />
@@ -236,11 +284,39 @@ export default function WishlistItemPage() {
         }
       />
 
-      <nav className="wishlist-sections" aria-label="Seções do item">
-        <a href="#resumo">Resumo</a>
-        <a href="#opcoes-de-compra">Opções de compra</a>
-        <a href="#historico-de-precos">Histórico de preços</a>
-        <a href="#analise-de-compra">Análise de compra</a>
+      {(bestOption || target) && (
+        <div className="wishlist-verdict">
+          {/* Two sentences on two lines: the target sentence names its own figure
+              (the last observed price), so it never reads as describing the best
+              option's cost. */}
+          {bestOption && (
+            <p className="wishlist-verdict-best">
+              Melhor opção: <strong>{bestOption.merchant}</strong>,{' '}
+              <Money value={bestOption.nominalCost} currency={data.currency} />.
+            </p>
+          )}
+          {target && (
+            <p
+              className={`wishlist-verdict-target${target.reached ? ' wishlist-verdict-reached' : ''}`}
+            >
+              {target.reached && <CheckCircle2 size={15} aria-hidden="true" />}
+              {target.text}
+            </p>
+          )}
+        </div>
+      )}
+
+      <nav ref={sectionsNav} className="wishlist-sections" aria-label="Seções do item">
+        {SECTIONS.map((section) => (
+          <a
+            key={section.id}
+            href={`#${section.id}`}
+            aria-current={activeSection === section.id ? 'location' : undefined}
+            onClick={() => chooseSection(section.id)}
+          >
+            {section.label}
+          </a>
+        ))}
       </nav>
 
       <div className="wishlist-detail-layout">
@@ -333,6 +409,15 @@ export default function WishlistItemPage() {
                     <div className="option-info">
                       <span className="option-merchant">
                         {option.merchant}
+                        {!pending && bestOption?.id === option.id && (
+                          <>
+                            {' '}
+                            <span className="badge badge-positive option-best">
+                              <CheckCircle2 size={13} aria-hidden="true" />
+                              Melhor opção
+                            </span>
+                          </>
+                        )}
                         {pending && (
                           <>
                             {' '}

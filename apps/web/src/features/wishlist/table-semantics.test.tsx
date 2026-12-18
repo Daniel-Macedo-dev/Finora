@@ -35,6 +35,7 @@ vi.mock('recharts', () => ({
   CartesianGrid: () => null,
   Line: () => null,
   LineChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ReferenceLine: () => null,
   ResponsiveContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Tooltip: () => null,
   XAxis: () => null,
@@ -120,10 +121,10 @@ describe('wishlist stylesheets keep long figures and anchors inside the layout',
     expect(amount.some((rule) => /white-space\s*:\s*nowrap/.test(rule.body))).toBe(true)
   })
 
-  it('clears the sticky top bar when a section is scrolled to below 900px', () => {
+  it('clears the sticky top bar and the sticky section links when a section is scrolled to below 900px', () => {
     const source = css['./wishlist.css']
     expect(source).toMatch(
-      /@media \(max-width:\s*899\.98px\)\s*\{[^@]*scroll-margin-top:\s*calc\(var\(--topbar-height\)\s*\+\s*var\(--space-lg\)\)/,
+      /@media \(max-width:\s*899\.98px\)\s*\{[^@]*scroll-margin-top:\s*calc\(var\(--topbar-height\)\s*\+\s*var\(--target-min\)\s*\+\s*var\(--space-xl\)\)/,
     )
   })
 })
@@ -254,7 +255,8 @@ describe('price history table semantics', () => {
     await screen.findByRole('row', { name: /Loja A/ })
     const table = screen.getByRole('table')
     expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Data', 'Loja', 'Pagamento', 'Total', 'Oferta', 'Ações',
+      // No observation here has an offer link, so the "Oferta" column is not drawn.
+      'Data', 'Loja', 'Pagamento', 'Total', 'Ações',
     ])
     expectTableRoles(table)
   })

@@ -6,6 +6,23 @@
 
 .price-history {
   container-type: inline-size;
+  /* A column, so that the order of its parts can answer to the width (below). */
+  display: flex;
+  flex-direction: column;
+}
+
+.price-history > * {
+  min-width: 0;
+}
+
+/* Narrow column: the header, then the chart, then the four figures. A phone
+   reader sees the shape of the prices before the numbers behind it. */
+.price-history > .wishlist-detail-section-header {
+  order: -2;
+}
+
+.price-history > .price-chart-card {
+  order: -1;
 }
 
 .price-lede {
@@ -177,8 +194,13 @@
 
 /* ---------- observations: ledger lines (narrow column) ---------- */
 
+/* Sideways overflow is clipped, never scrolled: the cells wrap, so nothing is
+   meant to stick out, and a stray wide cell must not widen the page. `clip` (not
+   `hidden` or `auto`) leaves the vertical axis alone, so the actions menu still
+   opens over the rows below it instead of being cut off by a scroll box. */
 .price-table-wrap {
-  overflow-x: auto;
+  min-width: 0;
+  overflow-x: clip;
 }
 
 .price-table {
@@ -205,18 +227,18 @@
   display: block;
 }
 
+/* Two lines to a row: the store and the total, then the date, the payment and
+   the offer. The one actions menu stands at the end, across both lines. */
 .price-table tr {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas:
-    'merchant total'
-    'date total'
-    'payment payment'
-    'offer actions';
-  column-gap: var(--space-md);
+    'merchant merchant total actions'
+    'date payment offer actions';
+  column-gap: var(--space-sm);
   row-gap: var(--space-xs);
-  align-items: start;
-  padding-block: var(--space-md);
+  align-items: center;
+  padding-block: var(--space-sm);
   border-bottom: 1px solid var(--border);
 }
 
@@ -229,9 +251,9 @@
 
 .price-col-merchant {
   grid-area: merchant;
-  font-size: var(--fs-body-lg);
+  font-size: var(--fs-body-md);
   font-weight: 600;
-  line-height: var(--lh-body-lg);
+  line-height: var(--lh-body-md);
   overflow-wrap: anywhere;
 }
 
@@ -250,24 +272,35 @@
   color: var(--ink-secondary);
 }
 
+/* The dot between the date and the payment belongs to the date, so it never
+   starts a line. It is decoration: empty alternative text. */
+.price-col-date::after {
+  content: '·';
+  content: '·' / '';
+  margin-inline-start: var(--space-sm);
+}
+
 .price-col-total {
   grid-area: total;
   text-align: right;
   font-family: var(--font-serif);
-  font-size: var(--fs-figure);
+  font-size: var(--fs-title);
   font-weight: var(--fw-serif);
-  line-height: var(--lh-figure);
+  line-height: var(--lh-title);
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
 }
 
 .price-col-offer {
   grid-area: offer;
-  align-self: center;
+  justify-self: end;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
 .price-col-actions {
   grid-area: actions;
+  justify-self: end;
 }
 
 .price-table td small {
@@ -279,22 +312,105 @@
   color: var(--ink-secondary);
 }
 
+/* A long note wraps inside its column and stops at two lines (the whole note is
+   the element's title, and the edit dialog has it in full). It must be able to
+   break anywhere and shrink to nothing: an unbreakable string in a table cell
+   is what widens the whole table at 1280 and 1440. */
 .price-table .price-notes {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-width: 0;
   max-width: 32rem;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 
-.price-table a {
+/* The offer link is small text with a 44px target drawn around it (::after),
+   kept inside the column gap so it never meets the menu button beside it. */
+.price-table .price-col-offer a {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
-  min-height: var(--target-min);
-  font-size: var(--fs-body-md);
+  font-size: var(--fs-label);
 }
 
-.price-row-actions {
+.price-table .price-col-offer a::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--target-min) - 1lh) / -2) calc(var(--space-xs) * -1);
+}
+
+/* ---------- the row's actions menu ---------- */
+
+.row-menu {
+  position: relative;
+  display: inline-block;
+}
+
+.price-table .row-menu-button {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+}
+
+.row-menu-list {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  z-index: 20;
+  min-width: 11rem;
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-xs);
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.row-menu-item {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-menu-item:hover,
+.row-menu-item:focus-visible {
+  background: var(--bg-subtle);
+}
+
+.row-menu-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.row-menu-item-danger {
+  color: var(--negative);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row-menu-item {
+    transition: background-color var(--dur-hover) var(--ease);
+  }
+}
+
+.price-more {
+  align-self: flex-start;
+  margin-top: var(--space-sm);
 }
 
 .price-pagination {
@@ -324,6 +440,11 @@
 }
 
 @container (min-width: 42rem) {
+  /* Room for the four figures above the chart again: source order. */
+  .price-history > .price-chart-card {
+    order: 0;
+  }
+
   .price-kpis {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -359,10 +480,29 @@
   .price-table th,
   .price-table td {
     display: table-cell;
-    padding: var(--space-md) var(--space-sm);
+    padding: var(--space-xs) var(--space-sm);
     border-bottom: 1px solid var(--border);
     text-align: left;
     vertical-align: middle;
+  }
+
+  /* A table has no second line: the dot between date and payment goes. */
+  .price-col-date::after {
+    content: none;
+  }
+
+  .price-table td.price-col-offer {
+    font-size: var(--fs-body-md);
+    line-height: var(--lh-body-md);
+  }
+
+  .price-table .price-col-offer a {
+    font-size: var(--fs-body-md);
+  }
+
+  .price-table td.price-col-actions,
+  .price-table th.price-th-actions {
+    text-align: right;
   }
 
   .price-table th {
