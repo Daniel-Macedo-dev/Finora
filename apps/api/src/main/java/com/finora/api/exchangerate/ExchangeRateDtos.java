@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
@@ -117,6 +118,10 @@ public final class ExchangeRateDtos {
     /**
      * @param rate plain decimal string with ten decimals
      * @param version optimistic version; an update must send the one it saw
+     * @param ageDays days from {@code rateDate} to today by the application
+     *     clock, never below 0 for a row dated after today
+     * @param freshness {@code FRESH}, {@code STALE} or {@code WITHHELD}, as
+     *     {@link RatePolicy} classifies {@code ageDays}
      */
     public record ExchangeRateResponse(
             Long id,
@@ -126,10 +131,19 @@ public final class ExchangeRateDtos {
             String rate,
             RateSource source,
             long version,
+            int ageDays,
+            String freshness,
             Instant createdAt,
             Instant updatedAt) {
 
-        static ExchangeRateResponse of(ExchangeRate entity) {
+        /**
+         * @param entity the stored quotation
+         * @param today the current date by the injected business clock
+         */
+        static ExchangeRateResponse of(ExchangeRate entity, LocalDate today) {
+            int ageDays = (int) Math.max(0, ChronoUnit.DAYS.between(entity.getRateDate(), today));
+            String freshness = RatePolicy.isActionableBlocked(ageDays) ? "WITHHELD"
+                    : RatePolicy.isStale(ageDays) ? "STALE" : "FRESH";
             return new ExchangeRateResponse(
                     entity.getId(),
                     entity.getFromCurrency().name(),
@@ -138,6 +152,8 @@ public final class ExchangeRateDtos {
                     formatRate(entity.getRate()),
                     entity.getSource(),
                     entity.getVersion(),
+                    ageDays,
+                    freshness,
                     entity.getCreatedAt(),
                     entity.getUpdatedAt());
         }
