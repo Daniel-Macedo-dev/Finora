@@ -1,23 +1,17 @@
 import { useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Download } from 'lucide-react'
-import CurrencyStat from '../../components/CurrencyStat'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { ApiError, NetworkError, api } from '../../lib/api'
 import { todayIso } from '../../lib/month'
 import { annualCsvPath, useAnnualReport } from './api'
 import { saveFile } from './download'
-import MonthSection from './MonthSection'
-import { monthName } from './months'
+import ReportBody from './ReportBody'
 import './reports.css'
 
 /** The API refuses years before this one. */
 const FIRST_YEAR = 2000
-
-/** Shown under the figures: the cells of a category are rounded by group, the total is not. */
-const DRIFT_NOTE =
-  'A soma das categorias pode diferir do total em centavos por arredondamento por grupo.'
 
 function currentYear(): number {
   return Number(todayIso().slice(0, 4))
@@ -66,9 +60,7 @@ export default function ReportsPage() {
   const inFlight = useRef(false)
 
   const data = report.data
-  const monthsWithMovement = data?.months.filter((month) => month.byCategory.length > 0) ?? []
-  const quietMonths = data?.months.filter((month) => month.byCategory.length === 0) ?? []
-  const hasMovement = monthsWithMovement.length > 0
+  const hasMovement = data?.months.some((month) => month.byCategory.length > 0) ?? false
 
   const years = Array.from({ length: thisYear - FIRST_YEAR + 1 }, (_, index) => thisYear - index)
 
@@ -163,46 +155,7 @@ export default function ReportsPage() {
           }
         />
       ) : (
-        <>
-          <section aria-labelledby="report-summary-title" className="report-summary-block">
-            <h2 id="report-summary-title" className="report-summary-title">
-              Resumo de {data.year}
-            </h2>
-            <dl className="report-summary">
-              <div className="report-summary-item">
-                <dt>Receitas</dt>
-                <dd>
-                  <CurrencyStat totals={data.yearTotals.income} />
-                </dd>
-              </div>
-              <div className="report-summary-item">
-                <dt>Despesas</dt>
-                <dd>
-                  <CurrencyStat totals={data.yearTotals.expense} />
-                </dd>
-              </div>
-              <div className="report-summary-item">
-                <dt>Resultado</dt>
-                <dd>
-                  <CurrencyStat totals={data.yearTotals.monthResult} signed />
-                </dd>
-              </div>
-            </dl>
-            <p className="report-note" role="note">
-              {DRIFT_NOTE}
-            </p>
-          </section>
-
-          {monthsWithMovement.map((month) => (
-            <MonthSection key={month.month} year={data.year} report={month} />
-          ))}
-
-          {quietMonths.length > 0 && (
-            <p className="report-quiet">
-              Sem movimento em {quietMonths.map((month) => monthName(data.year, month.month)).join(', ')}.
-            </p>
-          )}
-        </>
+        <ReportBody key={data.year} data={data} />
       )}
     </>
   )

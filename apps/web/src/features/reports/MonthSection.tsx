@@ -1,116 +1,253 @@
-import CurrencyTotal from '../../components/CurrencyTotal'
-import { ConvertedRateNote, MissingRateNotice } from '../../components/CurrencyStat'
+import { ChevronDown } from 'lucide-react'
+import { MissingRateNotice } from '../../components/CurrencyStat'
 import Money from '../../components/Money'
 import { formatMonth } from '../../lib/format'
-import type { ConvertedTotal } from '../../lib/money'
-import { monthKey } from './months'
-import type { CategoryReport, FlowType, MonthReport } from './types'
+import type { ConvertedTotal, CurrencyCode, CurrencyTotals } from '../../lib/money'
+import { baseFigure, collectRates } from './figures'
+import { monthKey, monthName } from './months'
+import RatesUsed from './RatesUsed'
+import type { CategoryReport, CurrencyCell, FlowType, MonthReport } from './types'
 
-const SIDES: ReadonlyArray<{ type: FlowType; title: string }> = [
-  { type: 'INCOME', title: 'Receitas' },
-  { type: 'EXPENSE', title: 'Despesas' },
+const SIDES: ReadonlyArray<{ type: FlowType; title: string; total: string }> = [
+  { type: 'INCOME', title: 'Receitas', total: 'Total de receitas' },
+  { type: 'EXPENSE', title: 'Despesas', total: 'Total de despesas' },
 ]
 
 /**
- * The converted figure of a category, or the honest reason there is none. The
- * amount exists only when the API said every currency of the category converted;
- * otherwise the missing pairs are named, with the way to register them. A
- * payload without `converted` falls back to saying so, never to a made-up value.
+ * The converted figure of one currency line, or the honest reason there is none.
+ * The amount exists only when the API said the line converted; otherwise the
+ * missing pair is named, with the way to register it. A payload without
+ * `converted` says so instead of inventing a value.
  */
-function ConvertedCell({ converted }: { converted: ConvertedTotal | null | undefined }) {
+function ConvertedFigure({ converted }: { converted: ConvertedTotal | null | undefined }) {
   if (!converted) {
     return <span className="currency-stat-note">Sem conversão disponível</span>
   }
   if (converted.status === 'COMPLETE' && converted.amount !== null) {
     return (
-      <span className="currency-stat-native">
+      <>
+        <span className="report-eq" aria-hidden="true">
+          =
+        </span>
+        <span className="visually-hidden">Convertido: </span>
         <Money value={converted.amount} currency={converted.currency} />
-        <ConvertedRateNote converted={converted} />
-      </span>
+      </>
     )
   }
   return <MissingRateNotice converted={converted} />
 }
 
-function CategoryRows({ categories }: { categories: CategoryReport[] }) {
+/**
+ * One currency of a category: the amount in its own currency and, only when that
+ * currency is not the base one, the API's converted figure. The comparison is on
+ * currency codes, so a base-currency line is never shown twice.
+ */
+function CurrencyLine({ cell, baseCurrency }: { cell: CurrencyCell; baseCurrency: CurrencyCode }) {
   return (
-    <>
-      {categories.map((category) => (
-        <tr key={`${category.type}-${category.categoryId ?? 'none'}`}>
-          <td data-label="Categoria" className="report-category">
-            {category.categoryName}
-          </td>
-          <td data-label="Valor original" data-show-label className="num report-native">
-            <ul className="report-native-list">
-              {category.nativeByCurrency.map((cell) => (
-                <li key={cell.currency}>
-                  <span className="currency-total-code">{cell.currency}</span>{' '}
-                  <Money value={cell.amount} currency={cell.currency} />
-                </li>
-              ))}
-            </ul>
-          </td>
-          <td data-label="Convertido" data-show-label className="num report-converted">
-            <ConvertedCell converted={category.converted} />
-          </td>
-        </tr>
-      ))}
-    </>
+    <li className="report-line">
+      <span className="report-line-native">
+        <span className="currency-total-code">{cell.currency}</span>{' '}
+        <Money value={cell.amount} currency={cell.currency} />
+      </span>
+      {cell.currency !== baseCurrency && (
+        <span className="report-line-converted">
+          <ConvertedFigure converted={cell.converted} />
+        </span>
+      )}
+    </li>
+  )
+}
+
+function CategoryRow({ category, baseCurrency }: { category: CategoryReport; baseCurrency: CurrencyCode }) {
+  return (
+    <tr>
+      <th scope="row" className="report-category">
+        {category.categoryName}
+      </th>
+      <td colSpan={2} className="report-values">
+        <ul className="report-lines">
+          {category.nativeByCurrency.map((cell) => (
+            <CurrencyLine key={cell.currency} cell={cell} baseCurrency={baseCurrency} />
+          ))}
+        </ul>
+      </td>
+    </tr>
+  )
+}
+
+/**
+ * A month-level total: one line per currency the API grouped, and, when any of
+ * them is foreign, the base-currency total beside them (or "Total incompleto").
+ */
+function TotalLines({ totals, signed = false }: { totals: CurrencyTotals; signed?: boolean }) {
+  const base = baseFigure(totals)
+  const entries =
+    totals.byCurrency.length > 0
+      ? totals.byCurrency
+      : totals.baseComplete
+        ? [{ amount: totals.baseTotal ?? 0, currency: totals.baseCurrency }]
+        : []
+  return (
+    <ul className="report-lines">
+      <li className="report-line report-line-total">
+        <span className="report-line-native">
+          {entries.map((entry) => (
+            <span key={entry.currency} className="report-line-amount">
+              <span className="currency-total-code">{entry.currency}</span>{' '}
+              <Money value={entry.amount} currency={entry.currency} signed={signed} />
+            </span>
+          ))}
+        </span>
+        {!totals.baseComplete && (
+          <span className="report-line-converted">
+            {base ? (
+              <>
+                <span className="report-eq" aria-hidden="true">
+                  =
+                </span>
+                <span className="visually-hidden">Total em {base.currency}: </span>
+                <Money value={base.amount} currency={base.currency} signed={signed} />
+              </>
+            ) : (
+              <span className="report-unavailable">Total incompleto</span>
+            )}
+          </span>
+        )}
+      </li>
+    </ul>
+  )
+}
+
+/** Same widths for every table of a month, so the original amounts line up across them. */
+function Columns() {
+  return (
+    <colgroup>
+      <col className="report-col-name" />
+      <col className="report-col-value" />
+      <col className="report-col-value" />
+    </colgroup>
   )
 }
 
 interface MonthSectionProps {
   year: number
+  baseCurrency: CurrencyCode
   report: MonthReport
+  open: boolean
+  onToggle: () => void
 }
 
-/** One month with movement: its categories on each side, then its totals. */
-export default function MonthSection({ year, report }: MonthSectionProps) {
+/**
+ * One month with movement. The heading is a button that opens and closes the
+ * month and carries the month's base-currency result, so a closed list still
+ * reads as a ledger; it stays on screen while its month is.
+ */
+export default function MonthSection({ year, baseCurrency, report, open, onToggle }: MonthSectionProps) {
   const titleId = `report-month-${report.month}`
+  const buttonId = `${titleId}-toggle`
+  const regionId = `${titleId}-region`
   const title = formatMonth(monthKey(year, report.month))
+  const result = baseFigure(report.totals.monthResult)
+  const rates = collectRates([
+    report.totals.income.converted,
+    report.totals.expense.converted,
+    report.totals.monthResult.converted,
+    ...report.byCategory.flatMap((category) => [
+      category.converted,
+      ...category.nativeByCurrency.map((cell) => cell.converted),
+    ]),
+  ])
+
   return (
-    <section aria-labelledby={titleId} className="report-month">
+    <section aria-labelledby={titleId} className="report-month" data-open={open}>
       <h2 id={titleId} className="report-month-title">
-        {title}
+        <button
+          type="button"
+          id={buttonId}
+          className="report-month-toggle"
+          aria-expanded={open}
+          aria-controls={regionId}
+          onClick={onToggle}
+        >
+          <ChevronDown size={18} aria-hidden="true" className="report-month-chevron" />
+          <span className="report-month-name">{title}</span>
+          <span className="report-month-result">
+            <span className="report-month-result-label">Resultado</span>
+            {result ? (
+              <Money value={result.amount} currency={result.currency} signed />
+            ) : (
+              <span className="report-unavailable">Total incompleto</span>
+            )}
+          </span>
+        </button>
       </h2>
 
-      {SIDES.map(({ type, title: sideTitle }) => {
-        const rows = report.byCategory.filter((category) => category.type === type)
-        if (rows.length === 0) {
-          return null
-        }
-        return (
-          <div key={type} className="report-side">
-            <h3 className="report-side-title">{sideTitle}</h3>
-            <div className="table-wrap">
-              <table className="data reflow report-table">
-                <caption className="visually-hidden">
-                  {sideTitle} de {title}, por categoria e moeda
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Categoria</th>
-                    <th scope="col" className="num">
-                      Valor original
-                    </th>
-                    <th scope="col" className="num">
-                      Convertido
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <CategoryRows categories={rows} />
-                </tbody>
-              </table>
+      <div id={regionId} className="report-month-body" hidden={!open}>
+        {SIDES.map(({ type, title: sideTitle, total }) => {
+          const rows = report.byCategory.filter((category) => category.type === type)
+          if (rows.length === 0) {
+            return null
+          }
+          const totals = type === 'INCOME' ? report.totals.income : report.totals.expense
+          return (
+            <div key={type} className="report-side">
+              <h3 className="report-side-title">{sideTitle}</h3>
+              <div className="table-wrap">
+                <table className="data report-table">
+                  <caption className="visually-hidden">
+                    {sideTitle} de {title}, por categoria e moeda
+                  </caption>
+                  <Columns />
+                  <thead>
+                    <tr>
+                      <th scope="col">Categoria</th>
+                      <th scope="col" className="num">
+                        Valor original
+                      </th>
+                      <th scope="col" className="num">
+                        Convertido para {baseCurrency}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((category) => (
+                      <CategoryRow
+                        key={`${category.type}-${category.categoryId ?? 'none'}`}
+                        category={category}
+                        baseCurrency={baseCurrency}
+                      />
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row">{total}</th>
+                      <td colSpan={2} className="report-values">
+                        <TotalLines totals={totals} />
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             </div>
-          </div>
-        )
-      })}
+          )
+        })}
 
-      <div className="report-month-totals">
-        <CurrencyTotal label="Receitas do mês" totals={report.totals.income} />
-        <CurrencyTotal label="Despesas do mês" totals={report.totals.expense} />
-        <CurrencyTotal label="Resultado do mês" totals={report.totals.monthResult} />
+        <div className="table-wrap report-result">
+          <table className="data report-table">
+            <caption className="visually-hidden">Resultado de {title}</caption>
+            <Columns />
+            <tbody>
+              <tr>
+                <th scope="row">Resultado do mês</th>
+                <td colSpan={2} className="report-values">
+                  <TotalLines totals={report.totals.monthResult} signed />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <RatesUsed rates={rates} label={`Taxas usadas em ${monthName(year, report.month)}`} />
       </div>
     </section>
   )
