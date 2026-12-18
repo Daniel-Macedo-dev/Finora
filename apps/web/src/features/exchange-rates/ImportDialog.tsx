@@ -10,7 +10,7 @@ import {
   importFormatLabel,
   importInvalidMessage,
 } from './messages'
-import { formatRate, pairLabel } from './rate'
+import { formatRateFixed, pairLabel } from './rate'
 import {
   DEFAULT_IMPORT_FORMAT,
   MAX_IMPORT_BYTES,
@@ -50,22 +50,41 @@ function Stat({ label, value }: { label: string; value: number }) {
   )
 }
 
+/** A label and its count, as small print. */
+function Tally({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  )
+}
+
+function plural(count: number, one: string, many: string): string {
+  return count === 1 ? one : many
+}
+
 function PreviewTable({
   label,
   count,
   head,
   children,
+  quiet = false,
 }: {
   label: string
   count: number
   head: ReactNode
   children: ReactNode
+  /** A correction to make, not the result: smaller and calmer than the total. */
+  quiet?: boolean
 }) {
+  // The corrections sit under their own h3 ("Para revisar"): their tables are one level down.
+  const Title = quiet ? 'h4' : 'h3'
   return (
-    <section className="fx-preview-section">
-      <h3 className="fx-preview-title">
+    <section className={`fx-preview-section${quiet ? ' fx-preview-section-quiet' : ''}`}>
+      <Title className="fx-preview-title">
         {label} ({count})
-      </h3>
+      </Title>
       <div className="table-wrap fx-preview-table">
         <table className="data reflow" aria-label={label}>
           <thead>
@@ -201,96 +220,51 @@ function ImportFlow({
     const databaseDuplicates = read.duplicates.some(
       (row) => row.reason === 'DUPLICATE_IN_DATABASE',
     )
-    const nothingToWrite = read.valid.length === 0 && !databaseDuplicates
+    const validCount = read.valid.length
+    const nothingToWrite = validCount === 0 && !databaseDuplicates
+    const hasCorrections = read.invalid.length > 0 || read.duplicates.length > 0
+
+    let leadText: string
+    if (nothingToWrite) {
+      leadText = 'Nenhuma linha pode ser importada. Corrija o arquivo e escolha outro.'
+    } else if (validCount === 0) {
+      leadText = 'Nenhuma cotação nova neste arquivo. As que já existem seguem a sua escolha abaixo.'
+    } else {
+      leadText =
+        `Ao importar, ${validCount} ${plural(validCount, 'cotação é gravada', 'cotações são gravadas')}.`
+        + (databaseDuplicates ? ' As que já existem seguem a sua escolha abaixo.' : '')
+    }
+
     return (
       <div className="fx-import">
         <section aria-label="Pré-visualização" className="fx-preview">
           <h3 ref={stepHeading} tabIndex={-1} className="fx-step-title">
-            O que este arquivo faria
+            O que será importado
           </h3>
           <p className="fx-file-meta">
             Arquivo: <strong className="fx-filename">{file?.name}</strong>. Formato:{' '}
             {importFormatLabel(format)}. Nada foi gravado ainda.
           </p>
-          <dl className="fx-stats">
-            <Stat label="Linhas lidas" value={read.totalRows} />
-            <Stat label="Válidas" value={read.valid.length} />
-            <Stat label="Inválidas" value={read.invalid.length} />
-            <Stat label="Duplicadas" value={read.duplicates.length} />
+
+          <div className="fx-lead">
+            <dl className="fx-lead-stat">
+              <Tally label="Válidas" value={validCount} />
+            </dl>
+            <p className="fx-lead-text">{leadText}</p>
+          </div>
+
+          <dl className="fx-tally">
+            <Tally label="Linhas lidas" value={read.totalRows} />
+            <Tally label="Inválidas" value={read.invalid.length} />
+            <Tally label="Duplicadas" value={read.duplicates.length} />
           </dl>
 
-          {read.invalid.length > 0 && (
-            <PreviewTable
-              label="Linhas inválidas"
-              count={read.invalid.length}
-              head={
-                <>
-                  <th scope="col">Linha</th>
-                  <th scope="col">Problema</th>
-                </>
-              }
-            >
-              {read.invalid.slice(0, ROW_LIMIT).map((row, index) => (
-                // One source line can expand to several rows (ECB: one per currency).
-                <tr key={`${row.line}-${row.code}-${index}`}>
-                  <td data-label="Linha" data-show-label>
-                    {row.line}
-                  </td>
-                  <td data-label="Problema">{importInvalidMessage(row.code, format)}</td>
-                </tr>
-              ))}
-            </PreviewTable>
-          )}
-
-          {read.duplicates.length > 0 && (
-            <PreviewTable
-              label="Linhas duplicadas"
-              count={read.duplicates.length}
-              head={
-                <>
-                  <th scope="col">Linha</th>
-                  <th scope="col">Par</th>
-                  <th scope="col">Data</th>
-                  <th scope="col">Motivo</th>
-                  <th scope="col">Taxa guardada</th>
-                  <th scope="col" className="num">
-                    Taxa no arquivo
-                  </th>
-                </>
-              }
-            >
-              {read.duplicates.slice(0, ROW_LIMIT).map((row, index) => (
-                <tr key={`${row.line}-${row.from}-${row.to}-${row.reason}-${index}`}>
-                  <td data-label="Linha" data-show-label data-secondary>
-                    {row.line}
-                  </td>
-                  <td data-label="Par" className="fx-pair">
-                    {pairLabel(row.from, row.to)}
-                  </td>
-                  <td data-label="Data" data-secondary>
-                    {formatDate(row.rateDate)}
-                  </td>
-                  <td data-label="Motivo" data-secondary>
-                    {DUPLICATE_REASON_LABELS[row.reason]}
-                  </td>
-                  <td data-label="Taxa guardada" data-show-label data-secondary>
-                    {row.existingRate ? formatRate(row.existingRate) : '—'}
-                  </td>
-                  <td className="num" data-label="Taxa no arquivo">
-                    {formatRate(row.rate)}
-                  </td>
-                </tr>
-              ))}
-            </PreviewTable>
-          )}
-
-          {read.valid.length > 0 && (
+          {validCount > 0 && (
             <PreviewTable
               label="Linhas válidas"
-              count={read.valid.length}
+              count={validCount}
               head={
                 <>
-                  <th scope="col">Linha</th>
                   <th scope="col">Par</th>
                   <th scope="col">Data</th>
                   <th scope="col" className="num">
@@ -299,11 +273,10 @@ function ImportFlow({
                 </>
               }
             >
+              {/* No line number: a row that will be written needs no locating in the
+                  file; the lines to look at are the ones under "Para revisar". */}
               {read.valid.slice(0, ROW_LIMIT).map((row, index) => (
                 <tr key={`${row.line}-${row.from}-${row.to}-${index}`}>
-                  <td data-label="Linha" data-show-label data-secondary>
-                    {row.line}
-                  </td>
                   <td data-label="Par" className="fx-pair">
                     {pairLabel(row.from, row.to)}
                   </td>
@@ -311,11 +284,91 @@ function ImportFlow({
                     {formatDate(row.rateDate)}
                   </td>
                   <td className="num" data-label="Taxa">
-                    {formatRate(row.rate)}
+                    {formatRateFixed(row.rate)}
                   </td>
                 </tr>
               ))}
             </PreviewTable>
+          )}
+
+          {hasCorrections && (
+            <section className="fx-corrections" aria-labelledby="fx-corrections-title">
+              <div className="fx-corrections-head">
+                <h3 id="fx-corrections-title" className="fx-corrections-title">
+                  Para revisar
+                </h3>
+                <p className="fx-corrections-note">
+                  Estas linhas ficam de fora da importação. Corrija o arquivo se quiser incluí-las.
+                </p>
+              </div>
+
+              {read.invalid.length > 0 && (
+                <PreviewTable
+                  quiet
+                  label="Linhas inválidas"
+                  count={read.invalid.length}
+                  head={
+                    <>
+                      <th scope="col">Linha</th>
+                      <th scope="col">Problema</th>
+                    </>
+                  }
+                >
+                  {read.invalid.slice(0, ROW_LIMIT).map((row, index) => (
+                    // One source line can expand to several rows (ECB: one per currency).
+                    <tr key={`${row.line}-${row.code}-${index}`}>
+                      <td data-label="Linha" data-show-label>
+                        {row.line}
+                      </td>
+                      <td data-label="Problema">{importInvalidMessage(row.code, format)}</td>
+                    </tr>
+                  ))}
+                </PreviewTable>
+              )}
+
+              {read.duplicates.length > 0 && (
+                <PreviewTable
+                  quiet
+                  label="Linhas duplicadas"
+                  count={read.duplicates.length}
+                  head={
+                    <>
+                      <th scope="col">Linha</th>
+                      <th scope="col">Par</th>
+                      <th scope="col">Data</th>
+                      <th scope="col">Motivo</th>
+                      <th scope="col">Taxa guardada</th>
+                      <th scope="col" className="num">
+                        Taxa no arquivo
+                      </th>
+                    </>
+                  }
+                >
+                  {read.duplicates.slice(0, ROW_LIMIT).map((row, index) => (
+                    <tr key={`${row.line}-${row.from}-${row.to}-${row.reason}-${index}`}>
+                      <td data-label="Linha" data-show-label data-secondary>
+                        {row.line}
+                      </td>
+                      <td data-label="Par" className="fx-pair">
+                        {pairLabel(row.from, row.to)}
+                      </td>
+                      <td data-label="Data" data-secondary>
+                        {formatDate(row.rateDate)}
+                      </td>
+                      <td data-label="Motivo" data-secondary>
+                        {DUPLICATE_REASON_LABELS[row.reason]}
+                      </td>
+                      <td data-label="Taxa guardada" data-show-label data-secondary>
+                        {row.existingRate ? formatRateFixed(row.existingRate) : '—'}
+                      </td>
+                      <td className="num" data-label="Taxa no arquivo">
+                        {formatRateFixed(row.rate)}
+                      </td>
+                    </tr>
+                  ))}
+                </PreviewTable>
+              )}
+            </section>
           )}
 
           {databaseDuplicates && (
@@ -344,12 +397,6 @@ function ImportFlow({
                 sempre mantêm a primeira linha.
               </p>
             </fieldset>
-          )}
-
-          {nothingToWrite && (
-            <p className="fx-note">
-              Nenhuma linha pode ser importada. Corrija o arquivo e escolha outro.
-            </p>
           )}
         </section>
 
@@ -384,8 +431,8 @@ function ImportFlow({
   return (
     <form onSubmit={handlePreview} noValidate className="fx-import">
       <p className="fx-import-intro">
-        Escolha o formato e envie o CSV. Limite de 2 MB e 20.000 linhas. O arquivo é lido
-        primeiro só para mostrar o que ele faria; nada é gravado sem a sua confirmação.
+        Escolha o formato e envie o CSV. Limite de 2 MB e 20.000 linhas. O arquivo é lido primeiro
+        só para mostrar o que ele faria; nada é gravado sem a sua confirmação.
       </p>
       <FormField
         label="Formato do arquivo"
