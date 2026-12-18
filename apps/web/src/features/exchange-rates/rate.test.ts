@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatRate, parseRateInput } from './rate'
+import { formatRate, formatRateFixed, parseRateInput } from './rate'
 
 /**
  * The rate is a decimal string with up to ten places. These helpers only move
@@ -37,6 +37,37 @@ describe('formatRate', () => {
   it('shows a dash for something that is not a decimal string', () => {
     expect(formatRate('')).toBe('—')
     expect(formatRate('abc')).toBe('—')
+  })
+})
+
+describe('formatRateFixed', () => {
+  it('shows exactly four places for the usual stored rate', () => {
+    expect(formatRateFixed('5.4321000000')).toBe('5,4321')
+    expect(formatRateFixed('6.1234500000')).toBe('6,12345')
+  })
+
+  it('pads with zeros up to four places, so a column of rates lines up', () => {
+    expect(formatRateFixed('5.4300000000')).toBe('5,4300')
+    expect(formatRateFixed('5.5')).toBe('5,5000')
+    expect(formatRateFixed('5.0000000000')).toBe('5,0000')
+    expect(formatRateFixed('7')).toBe('7,0000')
+    expect(formatRateFixed('0.0356000000')).toBe('0,0356')
+  })
+
+  it('never cuts or rounds a stored digit past the fourth place', () => {
+    expect(formatRateFixed('0.0067890123')).toBe('0,0067890123')
+    expect(formatRateFixed('5.4321999999')).toBe('5,4321999999')
+    expect(formatRateFixed('1234567890.1234567891')).toBe('1.234.567.890,1234567891')
+  })
+
+  it('groups thousands without going through a number', () => {
+    expect(formatRateFixed('1234567.1000000000')).toBe('1.234.567,1000')
+  })
+
+  it('shows a dash for something that is not a decimal string', () => {
+    expect(formatRateFixed('')).toBe('—')
+    expect(formatRateFixed('abc')).toBe('—')
+    expect(formatRateFixed('-5.4')).toBe('—')
   })
 })
 
