@@ -64,6 +64,7 @@ const SECTIONS = [
   { id: 'analise-de-compra', label: 'Análise de compra' },
 ] as const
 const SECTION_IDS = SECTIONS.map((section) => section.id)
+const NO_SECTIONS: readonly string[] = []
 
 export default function WishlistItemPage() {
   const params = useParams<{ id: string }>()
@@ -103,7 +104,12 @@ export default function WishlistItemPage() {
   // and on the target, so the first screen can say both without recomputing them.
   const summary = usePriceHistorySummary(itemId, !isLocalItem && Number.isInteger(itemId) && itemId > 0)
 
-  const [activeSection, chooseSection] = useActiveSection(SECTION_IDS)
+  // The sections only exist once the item has loaded. The hook measures when its list
+  // changes (and on resize and scroll), so it is given the list only from the moment the
+  // sections are on the page: measured while the page is still a loading state, it would
+  // find none and stay unmarked until the first scroll.
+  const sectionsDrawn = isLocalItem || (item.data !== undefined && syncedId === null)
+  const [activeSection, chooseSection] = useActiveSection(sectionsDrawn ? SECTION_IDS : NO_SECTIONS)
   const sectionsNav = useRef<HTMLElement>(null)
   // On a phone the links are one scrolling row: keep the current one in it.
   useEffect(() => {
@@ -279,22 +285,25 @@ export default function WishlistItemPage() {
       />
 
       {(bestOption || target) && (
-        <p className="wishlist-verdict">
+        <div className="wishlist-verdict">
+          {/* Two sentences on two lines: the target sentence names its own figure
+              (the last observed price), so it never reads as describing the best
+              option's cost. */}
           {bestOption && (
-            <span className="wishlist-verdict-best">
+            <p className="wishlist-verdict-best">
               Melhor opção: <strong>{bestOption.merchant}</strong>,{' '}
               <Money value={bestOption.nominalCost} currency={data.currency} />.
-            </span>
+            </p>
           )}
           {target && (
-            <span
+            <p
               className={`wishlist-verdict-target${target.reached ? ' wishlist-verdict-reached' : ''}`}
             >
               {target.reached && <CheckCircle2 size={15} aria-hidden="true" />}
               {target.text}
-            </span>
+            </p>
           )}
-        </p>
+        </div>
       )}
 
       <nav ref={sectionsNav} className="wishlist-sections" aria-label="Seções do item">

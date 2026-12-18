@@ -25,6 +25,11 @@ export interface TargetState {
 /**
  * The target half of the verdict. An item without a target says nothing: no
  * "no target set" line, no empty placeholder.
+ *
+ * The API computes `targetReached` and `distanceToTarget` from the LATEST OBSERVED
+ * price, not from the best current option. So the sentence names that price beside
+ * them. With no observation the server falls back to the best current option, and
+ * the sentence says so in the words of the history summary (PriceSummary).
  */
 export function targetState(
   summary: PriceHistorySummary | undefined,
@@ -33,15 +38,29 @@ export function targetState(
   if (!summary || summary.targetPrice == null || typeof summary.targetReached !== 'boolean') {
     return null
   }
-  if (summary.targetReached) {
-    return { reached: true, text: 'Preço alvo atingido.' }
-  }
   const distance = summary.distanceToTarget
+  const missing = typeof distance === 'number' && distance > 0 ? distance : null
+  const observed = summary.latestObservedBestCost
+
+  if (typeof observed === 'number') {
+    const lead = `Último preço observado ${formatMoney(observed, currency)}`
+    if (summary.targetReached) return { reached: true, text: `${lead}. Preço alvo atingido.` }
+    return {
+      reached: false,
+      text:
+        missing !== null
+          ? `${lead} · faltam ${formatMoney(missing, currency)} para o alvo.`
+          : `${lead} · preço alvo ainda não atingido.`,
+    }
+  }
+
+  const basis = ' · com base na melhor opção atual.'
+  if (summary.targetReached) return { reached: true, text: `Preço alvo atingido${basis}` }
   return {
     reached: false,
     text:
-      typeof distance === 'number' && distance > 0
-        ? `Faltam ${formatMoney(distance, currency)} para o preço alvo.`
-        : 'Preço alvo ainda não atingido.',
+      missing !== null
+        ? `Faltam ${formatMoney(missing, currency)} para o alvo${basis}`
+        : `Preço alvo ainda não atingido${basis}`,
   }
 }

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -140,7 +140,7 @@ describe('"Registrar preço"', () => {
     fireEvent.change(screen.getByLabelText('Pagamento'), { target: { value: 'INSTALLMENT' } })
     for (const label of ['Preço', 'Frete', 'Taxas', 'Valor da parcela']) {
       expect(screen.getByLabelText(label), label).toHaveAttribute('placeholder', placeholder)
-      expect(screen.getByLabelText(label), label).toHaveValue(null)
+      expect(screen.getByLabelText(label), label).toHaveValue('')
     }
   })
 
@@ -154,6 +154,90 @@ describe('"Registrar preço"', () => {
     const foot = screen.getByRole('button', { name: 'Salvar no histórico' }).closest('.wishlist-form-foot')
     expect(foot).not.toBeNull()
     expect(foot?.closest('form')).toBe(screen.getByLabelText('Loja').closest('form'))
+  })
+})
+
+describe('"Registrar preço": amounts typed the Brazilian way', () => {
+  /** Renders the dialog and records every POST body the form sends. */
+  function renderRecording(currency: CurrencyCode = 'BRL') {
+    const bodies: Array<Record<string, unknown>> = []
+    renderSnapshot(currency)
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') bodies.push(JSON.parse(String(init.body)))
+      return json({})
+    }))
+    fireEvent.change(screen.getByLabelText('Loja'), { target: { value: 'Loja A' } })
+    fireEvent.change(screen.getByLabelText('Preço'), { target: { value: '100' } })
+    return bodies
+  }
+
+  it('sends a shipping typed "15,50" as 15.5, not as zero', async () => {
+    const bodies = renderRecording()
+    fireEvent.change(screen.getByLabelText('Frete'), { target: { value: '15,50' } })
+    fireEvent.change(screen.getByLabelText('Taxas'), { target: { value: '2,25' } })
+    submitSnapshot()
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({ basePrice: 100, shipping: 15.5, fees: 2.25 })
+  })
+
+  it('reads a price with a thousands dot and a decimal comma', async () => {
+    const bodies = renderRecording()
+    fireEvent.change(screen.getByLabelText('Preço'), { target: { value: '1.234,56' } })
+    submitSnapshot()
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({ basePrice: 1234.56, shipping: 0, fees: 0 })
+  })
+
+  it('reads an installment amount typed "99,90"', async () => {
+    const bodies = renderRecording()
+    fireEvent.change(screen.getByLabelText('Pagamento'), { target: { value: 'INSTALLMENT' } })
+    fireEvent.change(screen.getByLabelText('Parcelas'), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText('Valor da parcela'), { target: { value: '99,90' } })
+    submitSnapshot()
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({ installmentCount: 10, installmentAmount: 99.9 })
+  })
+
+  it.each(['Frete', 'Taxas'])('refuses "abc" in %s under the field, and sends nothing', async (label) => {
+    const bodies = renderRecording()
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'abc' } })
+    submitSnapshot()
+    expectInvalid(label, 'Informe um valor válido.')
+    expect(screen.getByLabelText(label)).toHaveFocus()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(bodies).toHaveLength(0)
+
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '3,5' } })
+    expectValid(label)
+  })
+
+  it('refuses "abc" in the price and in the installment amount the same way', () => {
+    const bodies = renderRecording()
+    fireEvent.change(screen.getByLabelText('Pagamento'), { target: { value: 'INSTALLMENT' } })
+    fireEvent.change(screen.getByLabelText('Preço'), { target: { value: 'abc' } })
+    fireEvent.change(screen.getByLabelText('Parcelas'), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText('Valor da parcela'), { target: { value: '9x' } })
+    submitSnapshot()
+    expectInvalid('Preço', 'Informe um valor válido.')
+    expectInvalid('Valor da parcela', 'Informe um valor válido.')
+    expect(bodies).toHaveLength(0)
+  })
+
+  it('shows a stored amount with the decimal comma when editing', () => {
+    render(withProviders(
+      <SnapshotDialog
+        itemId={7} options={[]} currency="BRL" open onClose={() => undefined}
+        initial={{
+          id: 5, purchaseOptionId: null, linkedOptionAvailable: false, seriesKey: 'MANUAL:loja a:CASH',
+          merchant: 'Loja A', paymentKind: 'CASH', basePrice: 1234.5, shipping: 15.5, fees: 0,
+          nominalCost: 1250, installmentCount: null, installmentAmount: null, observedOn: '2026-03-14',
+          offerUrl: null, notes: null, version: 1,
+        }}
+      />,
+    ))
+    expect(screen.getByLabelText('Preço')).toHaveValue('1234,50')
+    expect(screen.getByLabelText('Frete')).toHaveValue('15,50')
+    expect(screen.getByLabelText('Taxas')).toHaveValue('')
   })
 })
 

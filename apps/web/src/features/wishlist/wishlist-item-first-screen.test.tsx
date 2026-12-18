@@ -65,8 +65,13 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-function renderPage(detail: WishlistItemDetail, history: PriceHistorySummary | null) {
+/**
+ * `delayMs` holds every answer back, as a real network does: the page is first drawn
+ * as a loading state and the sections only exist once the answer arrives.
+ */
+function renderPage(detail: WishlistItemDetail, history: PriceHistorySummary | null, delayMs = 0) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs))
     const url = String(input)
     if (url.endsWith('/price-history-summary')) {
       return history ? json(history) : json({ title: 'Indisponível' }, 503)
@@ -93,11 +98,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** The one sentence under the title; waits for it, since the summary is a second request. */
+/** The verdict under the title; waits for it, since the summary is a second request. */
 async function verdict(): Promise<HTMLElement> {
-  const element = (await screen.findByText(/Melhor opção:/)).closest('p')
+  const element = (await screen.findByText(/Melhor opção:/)).closest('.wishlist-verdict')
   if (!element) throw new Error('no verdict line')
-  return element
+  return element as HTMLElement
 }
 
 describe('the verdict under the title', () => {
@@ -105,14 +110,42 @@ describe('the verdict under the title', () => {
     renderPage(item(), summary())
     const line = await verdict()
     expect(line).toHaveTextContent('Melhor opção: Loja à vista, R$ 1.070,00.')
-    expect(line).toHaveTextContent('Faltam R$ 70,00 para o preço alvo.')
+    expect(line).toHaveTextContent(
+      'Último preço observado R$ 1.070,00 · faltam R$ 70,00 para o alvo.',
+    )
+  })
+
+  it('gives the best option and the observed price their own labels, the distance beside the observed one', async () => {
+    // The server measured the 290 against the observed 4.590, not against the best option.
+    renderPage(
+      item({ targetPrice: 4300 }),
+      summary({
+        bestCurrentOptionCost: 1245, latestObservedBestCost: 4590, targetPrice: 4300,
+        distanceToTarget: 290, targetReached: false,
+      }),
+    )
+    const line = await verdict()
+    const best = within(line).getByText(/Melhor opção:/).closest('p') as HTMLElement
+    const target = within(line).getByText(/Último preço observado/).closest('p') as HTMLElement
+    expect(best).not.toBe(target)
+    expect(best).toHaveTextContent('Melhor opção: Loja parcelada, R$ 1.245,00.')
+    expect(best).not.toHaveTextContent(/faltam/i)
+    expect(target).toHaveTextContent('Último preço observado R$ 4.590,00 · faltam R$ 290,00 para o alvo.')
+    expect(target).not.toHaveTextContent('1.245,00')
+  })
+
+  it('names the basis when nothing was observed yet', async () => {
+    renderPage(item(), summary({ latestObservedBestCost: null, distanceToTarget: 70 }))
+    const line = await verdict()
+    expect(line).toHaveTextContent('Faltam R$ 70,00 para o alvo · com base na melhor opção atual.')
+    expect(line).not.toHaveTextContent('Último preço observado')
   })
 
   it('says the target was reached, in words and not only in colour', async () => {
     renderPage(item(), summary({ targetReached: true, distanceToTarget: -70 }))
     const line = await verdict()
     expect(line).toHaveTextContent('Preço alvo atingido.')
-    expect(line).not.toHaveTextContent('Faltam')
+    expect(line).not.toHaveTextContent(/faltam/i)
   })
 
   it('says nothing about the target when the item has none', async () => {
@@ -165,7 +198,8 @@ describe('the best option on its row', () => {
 
 describe('the section links', () => {
   async function renderLinks() {
-    renderPage(item(), summary())
+    // Slow enough that the first measurement (a frame after mount) finds no section yet.
+    renderPage(item(), summary(), 80)
     await screen.findByRole('heading', { level: 1, name: 'Camera sintética' })
     return screen.getByRole('navigation', { name: 'Seções do item' })
   }
@@ -192,6 +226,55 @@ describe('the section links', () => {
     fireEvent.click(within(nav).getByRole('link', { name: 'Análise de compra' }))
     expect(within(nav).getByRole('link', { name: 'Análise de compra' })).toHaveAttribute('aria-current', 'location')
     expect(within(nav).getByRole('link', { name: 'Histórico de preços' })).not.toHaveAttribute('aria-current')
+  })
+
+  describe('the section in view', () => {
+    // jsdom has no layout: where each section starts is stated by the test, and the page
+    // is taller than the window so "the bottom of the page" is not what decides.
+    function layOut(tops: Record<string, number>) {
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const top = tops[this.id] ?? 0
+        return { top, bottom: top + 100, left: 0, right: 0, width: 0, height: 100, x: 0, y: top, toJSON: () => ({}) }
+      })
+      Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 6000 })
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      Reflect.deleteProperty(document.documentElement, 'scrollHeight')
+    })
+
+    const current = (nav: HTMLElement) =>
+      within(nav).getAllByRole('link').filter((link) => link.hasAttribute('aria-current')).map((link) => link.textContent)
+
+    it('is marked as soon as the page has loaded, without a scroll and without a click', async () => {
+      // The reader opened the page already part-way down (a restored scroll position).
+      layOut({ resumo: -900, 'opcoes-de-compra': -400, 'historico-de-precos': -50, 'analise-de-compra': 600 })
+      const nav = await renderLinks()
+      await vi.waitFor(() => expect(current(nav)).toEqual(['Histórico de preços']))
+    })
+
+    it('is the first section in page order when the page is at its top', async () => {
+      layOut({ resumo: 120, 'opcoes-de-compra': 700, 'historico-de-precos': 1500, 'analise-de-compra': 2400 })
+      const nav = await renderLinks()
+      await vi.waitFor(() => expect(current(nav)).toEqual(['Resumo']))
+    })
+
+    it('is the first one, in page order, when two sections start at the same top', async () => {
+      layOut({ resumo: -500, 'opcoes-de-compra': 50, 'historico-de-precos': 50, 'analise-de-compra': 700 })
+      const nav = await renderLinks()
+      await vi.waitFor(() => expect(current(nav)).toEqual(['Opções de compra']))
+    })
+
+    it('is worked out again when the window is resized', async () => {
+      layOut({ resumo: 120, 'opcoes-de-compra': 700, 'historico-de-precos': 1500, 'analise-de-compra': 2400 })
+      const nav = await renderLinks()
+      await vi.waitFor(() => expect(current(nav)).toEqual(['Resumo']))
+
+      layOut({ resumo: -2000, 'opcoes-de-compra': -1400, 'historico-de-precos': -600, 'analise-de-compra': 100 })
+      fireEvent(window, new Event('resize'))
+      await vi.waitFor(() => expect(current(nav)).toEqual(['Análise de compra']))
+    })
   })
 
   it('points each link at the section that is on the page', async () => {

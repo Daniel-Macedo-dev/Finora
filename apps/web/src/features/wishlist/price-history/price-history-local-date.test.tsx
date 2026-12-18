@@ -113,29 +113,26 @@ describe.each<{ currency: CurrencyCode; inputMode: string }>([
   })
 })
 
-describe.each<{ currency: CurrencyCode; step: string; min: string }>([
-  { currency: 'JPY', step: '1', min: '1' },
-  { currency: 'BRL', step: '0.01', min: '0.01' },
-  { currency: 'USD', step: '0.01', min: '0.01' },
-])('SnapshotDialog money inputs ($currency)', ({ currency, step, min }) => {
+describe.each<{ currency: CurrencyCode }>([
+  { currency: 'JPY' },
+  { currency: 'BRL' },
+  { currency: 'USD' },
+])('SnapshotDialog money inputs ($currency)', ({ currency }) => {
   function renderInstallment() {
     render(withClient(<SnapshotDialog itemId={7} options={[]} currency={currency} open
       initial={null} onClose={() => undefined} />))
     fireEvent.change(screen.getByLabelText('Pagamento'), { target: { value: 'INSTALLMENT' } })
   }
 
-  it('steps the amount inputs by the smallest unit of the currency', () => {
+  // A native number input reads "15,50" as badInput and hands back "": the amount would be
+  // lost. The fields are text, read by the same parser as every other money field.
+  it('takes the amounts as text, so a typed decimal comma is never lost', () => {
     renderInstallment()
     for (const label of ['Preço', 'Frete', 'Taxas', 'Valor da parcela']) {
-      expect(screen.getByLabelText(label), label).toHaveAttribute('step', step)
+      const field = screen.getByLabelText(label)
+      expect(field, label).toHaveAttribute('type', 'text')
+      expect(field, label).not.toHaveAttribute('step')
+      expect(field, label).not.toHaveAttribute('min')
     }
-  })
-
-  it('keeps the minimum of a priced input on the step grid', () => {
-    renderInstallment()
-    expect(screen.getByLabelText('Preço')).toHaveAttribute('min', min)
-    expect(screen.getByLabelText('Valor da parcela')).toHaveAttribute('min', min)
-    expect(screen.getByLabelText('Frete')).toHaveAttribute('min', '0')
-    expect(screen.getByLabelText('Taxas')).toHaveAttribute('min', '0')
   })
 })

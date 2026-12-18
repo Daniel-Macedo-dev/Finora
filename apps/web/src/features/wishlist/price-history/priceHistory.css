@@ -194,10 +194,13 @@
 
 /* ---------- observations: ledger lines (narrow column) ---------- */
 
-/* No overflow here on purpose: the actions menu opens over the rows below it,
-   and a scrolling box would cut it off. */
+/* Sideways overflow is clipped, never scrolled: the cells wrap, so nothing is
+   meant to stick out, and a stray wide cell must not widen the page. `clip` (not
+   `hidden` or `auto`) leaves the vertical axis alone, so the actions menu still
+   opens over the rows below it instead of being cut off by a scroll box. */
 .price-table-wrap {
   min-width: 0;
+  overflow-x: clip;
 }
 
 .price-table {
@@ -309,13 +312,20 @@
   color: var(--ink-secondary);
 }
 
-/* A note stays on one line: the row is two lines, not three. The whole note is
-   the element's title, and the edit dialog has it in full. */
+/* A long note wraps inside its column and stops at two lines (the whole note is
+   the element's title, and the edit dialog has it in full). It must be able to
+   break anywhere and shrink to nothing: an unbreakable string in a table cell
+   is what widens the whole table at 1280 and 1440. */
 .price-table .price-notes {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-width: 0;
   max-width: 32rem;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 /* The offer link is small text with a 44px target drawn around it (::after),

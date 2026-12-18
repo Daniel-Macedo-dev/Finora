@@ -244,3 +244,35 @@ describe('the actions menu of a row', () => {
     expect(dialog).toHaveTextContent('Excluir a observação de Loja 1')
   })
 })
+
+describe('a long note', () => {
+  // Comments carry no braces, so left in they would be read as part of the next selector.
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'priceHistory.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+  const body = (selector: string) =>
+    [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((rule) => rule[1].trim() === selector)?.[2] ?? ''
+  const LONG = 'nota-sem-nenhum-espaco-'.repeat(20)
+
+  it('wraps inside its column: it can break anywhere and shrink to nothing', () => {
+    const rule = body('.price-table .price-notes')
+    expect(rule).not.toMatch(/white-space:\s*nowrap/)
+    expect(rule).toMatch(/min-width:\s*0/)
+    expect(rule).toMatch(/overflow-wrap:\s*anywhere/)
+    expect(rule).toMatch(/overflow:\s*hidden/)
+  })
+
+  it('has the sideways overflow of the table wrap handled, without cutting the actions menu', () => {
+    const rule = body('.price-table-wrap')
+    // `clip` leaves the vertical axis alone; `auto` or `hidden` would turn the wrap
+    // into a scroll box that cuts the menu off where it opens over the rows below.
+    expect(rule).toMatch(/overflow-x:\s*clip/)
+    expect(rule).not.toMatch(/overflow(-y)?:\s*(auto|hidden|scroll)/)
+  })
+
+  it('keeps the whole note as the title of its element, so nothing is lost by the clamp', async () => {
+    renderSection([snapshot(1, { notes: LONG })])
+    const note = await screen.findByText(LONG)
+    expect(note).toHaveClass('price-notes')
+    expect(note).toHaveAttribute('title', LONG)
+  })
+})

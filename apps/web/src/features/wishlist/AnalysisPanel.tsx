@@ -420,7 +420,9 @@ function RecommendationBlock({
         ) : recommendedOption ? (
           <p className="analysis-verdict-figure">
             <strong>{formatMoney(recommendedOption.nominalCost, recommendedOption.currency)}</strong>{' '}
-            <span className="analysis-verdict-where">em {recommendedOption.merchant}</span>
+            <span className="analysis-verdict-where">
+              de custo nominal em {recommendedOption.merchant}
+            </span>
           </p>
         ) : null}
         <span className={`badge ${meta.badge} analysis-recommendation-badge`}>

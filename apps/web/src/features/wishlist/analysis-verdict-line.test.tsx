@@ -65,7 +65,8 @@ describe('the verdict line', () => {
     const figure = within(verdict).getByText('US$ 1.000,00')
     const badge = within(verdict).getByText('Comprar à vista')
     const explanation = within(verdict).getByText(/é a opção mais barata/)
-    expect(verdict).toHaveTextContent(/US\$ 1\.000,00\s+em Loja Miami/)
+    // The figure is the option's nominal cost and says so; the server chose it by present value.
+    expect(verdict).toHaveTextContent(/US\$ 1\.000,00\s+de custo nominal em Loja Miami/)
     expect(figure.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(badge.compareDocumentPosition(explanation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })

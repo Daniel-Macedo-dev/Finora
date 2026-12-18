@@ -7,8 +7,8 @@ import FormField from '../../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards } from '../../../components/states'
 import { formatDate } from '../../../lib/format'
 import { todayIso } from '../../../lib/month'
-import { currencyFractionDigits, formatMoney, type CurrencyCode } from '../../../lib/money'
-import { NO_CENTS_MESSAGE, useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
+import { currencyFractionDigits, formatMoney, parseMoneyInput, type CurrencyCode } from '../../../lib/money'
+import { amountInput, isFractionOfWholeCurrency, NO_CENTS_MESSAGE, useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
   usePriceHistoryChart, usePriceHistorySummary, useUpdatePriceSnapshot } from '../api'
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
 import type { PriceSnapshot, PurchaseOption, PurchaseOptionKind } from '../types'
@@ -156,14 +156,21 @@ type SnapshotErrors = Partial<Record<'merchant' | 'basePrice' | 'shipping' | 'fe
 /** The fields in the order the dialog shows them: the first wrong one takes the focus. */
 const SNAPSHOT_FIELD_ORDER = ['merchant', 'basePrice', 'shipping', 'fees', 'count', 'amount', 'observedOn', 'offerUrl'] as const
 
-/** An amount typed in a number field: blank is fine unless it is required. */
+/**
+ * An amount typed the way a Brazilian types it ("15,50", "1.234,56"), read by the same
+ * parser as every other money field. Blank is fine unless it is required.
+ */
 function amountError(raw: string, currency: CurrencyCode, required: boolean, missing: string): string | undefined {
   if (raw.trim() === '') return required ? missing : undefined
-  const value = Number(raw)
-  if (!Number.isFinite(value)) return 'Informe um valor válido.'
-  if (currencyFractionDigits(currency) === 0 && !Number.isInteger(value)) return NO_CENTS_MESSAGE
+  const value = parseMoneyInput(raw, currency)
+  if (value === null) return isFractionOfWholeCurrency(raw, currency) ? NO_CENTS_MESSAGE : 'Informe um valor válido.'
   if (required ? value <= 0 : value < 0) return required ? missing : 'O valor não pode ser negativo.'
   return undefined
+}
+
+/** The amount in a field already checked by `amountError`; blank reads as null. */
+function amountValue(raw: string, currency: CurrencyCode): number | null {
+  return raw.trim() === '' ? null : parseMoneyInput(raw, currency)
 }
 
 function isWebLink(raw: string): boolean {
@@ -176,8 +183,8 @@ function isWebLink(raw: string): boolean {
 }
 
 /** A stored zero is shown as an empty field, so every amount shows the same "0,00" placeholder. */
-function blankZero(value: number | null | undefined): string {
-  return value ? String(value) : ''
+function blankZero(value: number | null | undefined, currency: CurrencyCode): string {
+  return value ? amountInput(value, currency) : ''
 }
 
 export function SnapshotDialog({ itemId, options, offline, currency, open, initial, onClose }: { itemId: number; options: PurchaseOption[]; offline?: OfflineParents; currency: CurrencyCode; open: boolean; initial: PriceSnapshot | null; onClose: () => void }) {
@@ -195,11 +202,12 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
   const selected = options.find((o) => o.id === Number(optionId))
   const [merchant, setMerchant] = useState(initial?.merchant ?? selected?.merchant ?? '')
   const [kind, setKind] = useState<PurchaseOptionKind>(initial?.paymentKind ?? selected?.kind ?? 'CASH')
-  const [basePrice, setBasePrice] = useState(String(initial?.basePrice ?? selected?.basePrice ?? ''))
-  const [shipping, setShipping] = useState(blankZero(initial?.shipping ?? selected?.shipping))
-  const [fees, setFees] = useState(blankZero(initial?.fees ?? selected?.fees))
+  // Amounts are text, in the way they are typed: "1234,50", decimal comma.
+  const [basePrice, setBasePrice] = useState(amountInput(initial?.basePrice ?? selected?.basePrice, currency))
+  const [shipping, setShipping] = useState(blankZero(initial?.shipping ?? selected?.shipping, currency))
+  const [fees, setFees] = useState(blankZero(initial?.fees ?? selected?.fees, currency))
   const [count, setCount] = useState(String(initial?.installmentCount ?? selected?.installmentCount ?? ''))
-  const [amount, setAmount] = useState(String(initial?.installmentAmount ?? selected?.installmentAmount ?? ''))
+  const [amount, setAmount] = useState(amountInput(initial?.installmentAmount ?? selected?.installmentAmount, currency))
   const [observedOn, setObservedOn] = useState(() => initial?.observedOn ?? todayIso())
   const [offerUrl, setOfferUrl] = useState(initial?.offerUrl ?? '')
   const [notes, setNotes] = useState(initial?.notes ?? '')
@@ -207,8 +215,6 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
   const [errors, setErrors] = useState<SnapshotErrors>({})
   const fields = useRef<Partial<Record<(typeof SNAPSHOT_FIELD_ORDER)[number], HTMLInputElement | null>>>({})
   const busy = create.isPending || update.isPending
-  // The smallest unit of the item's currency: 1 for yen, 0.01 for reais and dollars.
-  const moneyStep = String(1 / 10 ** currencyFractionDigits(currency))
   // Yen has no decimals, so its keypad has no decimal separator.
   const moneyInputMode = currencyFractionDigits(currency) === 0 ? 'numeric' : 'decimal'
   // One placeholder for every amount, in the currency's own digits.
@@ -227,7 +233,7 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
     return (element: HTMLInputElement | null) => { fields.current[field] = element }
   }
 
-  function choose(value: string) { setOptionId(value); setErrors({}); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(String(option.basePrice)); setShipping(blankZero(option.shipping)); setFees(blankZero(option.fees)); setCount(String(option.installmentCount ?? '')); setAmount(String(option.installmentAmount ?? '')) } }
+  function choose(value: string) { setOptionId(value); setErrors({}); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(amountInput(option.basePrice, currency)); setShipping(blankZero(option.shipping, currency)); setFees(blankZero(option.fees, currency)); setCount(String(option.installmentCount ?? '')); setAmount(amountInput(option.installmentAmount, currency)) } }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -255,7 +261,7 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
       return
     }
     setErrors({})
-    const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant: merchant.trim(), paymentKind: kind, basePrice: Number(basePrice), shipping: Number(shipping || 0), fees: Number(fees || 0), installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? Number(amount) : null, observedOn, offerUrl: offerUrl.trim() || null, notes: notes || null }
+    const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant: merchant.trim(), paymentKind: kind, basePrice: amountValue(basePrice, currency) ?? 0, shipping: amountValue(shipping, currency) ?? 0, fees: amountValue(fees, currency) ?? 0, installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? amountValue(amount, currency) : null, observedOn, offerUrl: offerUrl.trim() || null, notes: notes || null }
     if (initial) update.mutate({ id: initial.id, request: common, version: initial.version }, { onSuccess: onClose })
     else { requestId.current ??= createRequestId(); create.mutate({ ...common, clientRequestId: requestId.current, updateLinkedOption: updateOption }, { onSuccess: onClose }) }
   }
@@ -267,8 +273,8 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
   return <Dialog open={open} title={initial ? 'Editar observação' : 'Registrar preço'} onClose={onClose} wide><form lang="pt-BR" className="price-dialog-form wishlist-form" noValidate onSubmit={submit}>
     <FormField label="Associar a uma opção atual"><select className="select" value={optionId} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatMoney(o.nominalCost, currency)}</option>)}</select></FormField>
     <div className="price-form-grid"><FormField label="Loja" error={errors.merchant}><input ref={bind('merchant')} className="input" required maxLength={150} value={merchant} onChange={(e) => { setMerchant(e.target.value); clearError('merchant') }} /></FormField><FormField label="Pagamento"><select className="select" value={kind} onChange={(e) => setKind(e.target.value as PurchaseOptionKind)}><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></FormField>
-      <FormField label="Preço" error={errors.basePrice}><input ref={bind('basePrice')} className="input" required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} placeholder={moneyPlaceholder} value={basePrice} onChange={(e) => { setBasePrice(e.target.value); clearError('basePrice') }} /></FormField><FormField label="Frete" error={errors.shipping}><input ref={bind('shipping')} className="input" inputMode={moneyInputMode} type="number" min="0" step={moneyStep} placeholder={moneyPlaceholder} value={shipping} onChange={(e) => { setShipping(e.target.value); clearError('shipping') }} /></FormField><FormField label="Taxas" error={errors.fees}><input ref={bind('fees')} className="input" inputMode={moneyInputMode} type="number" min="0" step={moneyStep} placeholder={moneyPlaceholder} value={fees} onChange={(e) => { setFees(e.target.value); clearError('fees') }} /></FormField>
-      {kind === 'INSTALLMENT' && <><FormField label="Parcelas" error={errors.count}><input ref={bind('count')} className="input" required type="number" min="1" max="120" value={count} onChange={(e) => { setCount(e.target.value); clearError('count') }} /></FormField><FormField label="Valor da parcela" error={errors.amount}><input ref={bind('amount')} className="input" required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} placeholder={moneyPlaceholder} value={amount} onChange={(e) => { setAmount(e.target.value); clearError('amount') }} /></FormField></>}<FormField label="Data" error={errors.observedOn}><input ref={bind('observedOn')} className="input" required type="date" value={observedOn} onChange={(e) => { setObservedOn(e.target.value); clearError('observedOn') }} /></FormField></div>
+      <FormField label="Preço" error={errors.basePrice}><input ref={bind('basePrice')} className="input" required inputMode={moneyInputMode} type="text" autoComplete="off" placeholder={moneyPlaceholder} value={basePrice} onChange={(e) => { setBasePrice(e.target.value); clearError('basePrice') }} /></FormField><FormField label="Frete" error={errors.shipping}><input ref={bind('shipping')} className="input" inputMode={moneyInputMode} type="text" autoComplete="off" placeholder={moneyPlaceholder} value={shipping} onChange={(e) => { setShipping(e.target.value); clearError('shipping') }} /></FormField><FormField label="Taxas" error={errors.fees}><input ref={bind('fees')} className="input" inputMode={moneyInputMode} type="text" autoComplete="off" placeholder={moneyPlaceholder} value={fees} onChange={(e) => { setFees(e.target.value); clearError('fees') }} /></FormField>
+      {kind === 'INSTALLMENT' && <><FormField label="Parcelas" error={errors.count}><input ref={bind('count')} className="input" required type="number" min="1" max="120" value={count} onChange={(e) => { setCount(e.target.value); clearError('count') }} /></FormField><FormField label="Valor da parcela" error={errors.amount}><input ref={bind('amount')} className="input" required inputMode={moneyInputMode} type="text" autoComplete="off" placeholder={moneyPlaceholder} value={amount} onChange={(e) => { setAmount(e.target.value); clearError('amount') }} /></FormField></>}<FormField label="Data" error={errors.observedOn}><input ref={bind('observedOn')} className="input" required type="date" value={observedOn} onChange={(e) => { setObservedOn(e.target.value); clearError('observedOn') }} /></FormField></div>
     <FormField label="Link da oferta" error={errors.offerUrl}><input ref={bind('offerUrl')} className="input" type="url" placeholder="https://" value={offerUrl} onChange={(e) => { setOfferUrl(e.target.value); clearError('offerUrl') }} /></FormField><FormField label="Observações"><textarea className="textarea" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} /></FormField>
     {/* Updating the linked option copies values into a resource whose server
         state nobody can see from here, so it stays online-only. */}
