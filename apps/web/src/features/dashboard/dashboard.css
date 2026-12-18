@@ -153,6 +153,23 @@
   gap: var(--space-xs);
 }
 
+/* Inside a right-aligned row the note and its link line up with the figure
+   they explain. */
+.dash-kv .currency-missing {
+  align-items: flex-end;
+  text-align: right;
+}
+
+/* The month figure is 2rem serif; the note under it takes the caption type
+   instead of inheriting the figure's. */
+.dash-stat-value .currency-missing .currency-stat-note {
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  line-height: var(--lh-caption);
+  font-variant-numeric: normal;
+}
+
 .currency-missing-link {
   display: inline-flex;
   align-items: center;
