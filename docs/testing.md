@@ -701,6 +701,25 @@ mostra um gasto em euro sem cotação com o par que falta e o link para "Câmbio
 por fora da API: roda no CI, contra um Postgres descartável, e não entra nas capturas
 do QA visual.
 
+## Aplicativo para Windows
+
+Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node --test`
+sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
+rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
+verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
+assinatura (96 testes, todos aprovados na última execução). As chaves de teste nascem
+na memória; nenhuma chave privada vai a disco nem é impressa.
+
+API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`
+(porta padrão, filtro de `Host`, parada por token, servir a web, CORS, caminhos, banco
+embutido e migração a partir de um banco populado), dentro do `mvnw verify`.
+
+Teste de atualização de ponta a ponta, só local e fora do CI: `npm --prefix
+apps/desktop/shell run update-test` instala a 0.0.1, atualiza para a 0.0.2 por dentro do
+aplicativo e exige que cinco atualizações inválidas sejam recusadas com os dados
+intactos. Ele recusa rodar sobre instalação ou dados existentes. Pré-requisitos e
+passos: [`apps/desktop/README.md`](../apps/desktop/README.md).
+
 ## CI
 
 ### PWA e offline
