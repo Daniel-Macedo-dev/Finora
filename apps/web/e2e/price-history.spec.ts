@@ -48,7 +48,7 @@ test.describe('Histórico manual de preços', () => {
     await page.getByRole('button', { name: 'Salvar no histórico' }).click()
     await page.getByRole('button', { name: 'Registrar preço', exact: true }).click()
     await page.getByRole('textbox', { name: 'Loja', exact: true }).fill('Loja Parcelamento Manual')
-    await page.getByRole('dialog', { name: 'Registrar preço' }).getByLabel('Pagamento').selectOption('INSTALLMENT'); await page.getByRole('spinbutton', { name: 'Preço', exact: true }).fill('1000')
+    await page.getByRole('dialog', { name: 'Registrar preço' }).getByLabel('Pagamento').selectOption('INSTALLMENT'); await page.getByLabel('Preço', { exact: true }).fill('1000')
     await page.getByLabel('Parcelas').fill('10'); await page.getByLabel('Valor da parcela').fill('100')
     await page.getByRole('button', { name: 'Salvar no histórico' }).click()
     await expect(page.getByText('Loja Parcelamento Manual')).toBeVisible()
