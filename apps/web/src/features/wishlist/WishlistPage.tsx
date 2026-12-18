@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Plus, Heart } from 'lucide-react'
+import { CheckCircle2, Plus } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { formatDate } from '../../lib/format'
+import type { CurrencyCode } from '../../lib/money'
 import WishlistItemForm from './WishlistItemForm'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
@@ -17,7 +18,6 @@ import {
   PRIORITY_LABELS,
   STATUS_LABELS,
   type WishlistItemRequest,
-  type WishlistPriority,
   type WishlistStatus,
 } from './types'
 import './wishlist.css'
@@ -30,11 +30,41 @@ const STATUS_BADGES: Record<WishlistStatus, string> = {
   ARCHIVED: 'badge-neutral',
 }
 
-const PRIORITY_BADGES: Record<WishlistPriority, string> = {
-  LOW: 'badge-neutral',
-  MEDIUM: 'badge-info',
-  HIGH: 'badge-warning',
-  ESSENTIAL: 'badge-negative',
+const STATUS_ORDER = Object.keys(STATUS_LABELS) as WishlistStatus[]
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+/**
+ * One labelled amount of a row. A missing value stays in the grid as a dash on
+ * wide screens, so the columns line up from row to row; on a phone the empty
+ * ones are not drawn at all (see wishlist.css).
+ */
+function Figure({
+  label,
+  value,
+  currency,
+}: {
+  label: string
+  value: number | null
+  currency: CurrencyCode
+}) {
+  return (
+    <div className={value === null ? 'wishlist-figure wishlist-figure-empty' : 'wishlist-figure'}>
+      <dt>{label}</dt>
+      <dd>
+        {value !== null ? (
+          <Money value={value} currency={currency} />
+        ) : (
+          <>
+            <span aria-hidden="true">—</span>
+            <span className="visually-hidden">Não informado</span>
+          </>
+        )}
+      </dd>
+    </div>
+  )
 }
 
 export default function WishlistPage() {
@@ -105,8 +135,13 @@ export default function WishlistPage() {
     },
   )
 
+  // Counts only: how many items sit in each status. No amount is added up here.
+  const tally = STATUS_ORDER.map(
+    (status) => [status, rows.filter((row) => row.item.status === status).length] as const,
+  ).filter(([, count]) => count > 0)
+
   return (
-    <>
+    <div className="wishlist-page">
       <PageHeader
         title="Lista de desejos"
         description="Planeje compras, compare opções de pagamento e saiba a hora certa de comprar."
@@ -126,7 +161,7 @@ export default function WishlistPage() {
       />
 
       {wishlist.isPending ? (
-        <LoadingCards count={3} height={96} />
+        <LoadingCards variant="rows" count={4} />
       ) : wishlist.isError ? (
         <ErrorState error={wishlist.error} onRetry={() => wishlist.refetch()} />
       ) : wishlist.data && rows.length === 0 ? (
@@ -141,75 +176,85 @@ export default function WishlistPage() {
           }
         />
       ) : wishlist.data ? (
-        <ul className="wishlist-grid">
-          {rows.map(({ item, pending }) => (
-            <li key={item.id} className="card wishlist-card">
-              <div className="wishlist-card-header">
-                <Heart size={16} aria-hidden="true" className="wishlist-heart" />
-                <Link to={`/wishlist/${item.id}`} className="wishlist-name">
-                  {item.name}
-                </Link>
-              </div>
-              <div className="wishlist-badges">
-                {pending && <PendingBadge state={pending} />}
-                <span className={`badge ${STATUS_BADGES[item.status]}`}>
-                  {STATUS_LABELS[item.status]}
-                </span>
-                <span className={`badge ${PRIORITY_BADGES[item.priority]}`}>
-                  Prioridade {PRIORITY_LABELS[item.priority].toLowerCase()}
-                </span>
-              </div>
-              <dl className="wishlist-facts">
-                <div>
-                  <dt>Melhor opção atual</dt>
-                  <dd>
-                    {item.bestNominalCost !== null ? (
-                      <Money value={item.bestNominalCost} currency={item.currency} />
-                    ) : (
-                      <span className="stat-footnote">
-                        {item.optionCount === 0 ? 'Sem opções ainda' : '—'}
+        <>
+          <p className="wishlist-summary">
+            <strong>{plural(rows.length, 'item', 'itens')}</strong>
+            {tally.map(([status, count]) => (
+              <span key={status}>
+                {STATUS_LABELS[status]} <b>{count}</b>
+              </span>
+            ))}
+          </p>
+          {/* One ledger line per item. The name link is stretched over the whole
+              line (wishlist.css), so the line is a single large target. */}
+          <ul className="wishlist-ledger">
+            {rows.map(({ item, pending }) => {
+              const counts = [
+                item.priceObservationCount > 0
+                  ? plural(item.priceObservationCount, 'observação', 'observações')
+                  : null,
+                item.optionCount === 0
+                  ? 'Nenhuma opção de compra'
+                  : plural(item.optionCount, 'opção de compra', 'opções de compra'),
+                item.desiredDate ? `Data desejada ${formatDate(item.desiredDate)}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+              return (
+                <li key={item.id} className="wishlist-card wishlist-row">
+                  <div className="wishlist-row-main">
+                    <Link to={`/wishlist/${item.id}`} className="wishlist-name">
+                      {item.name}
+                    </Link>
+                    <div className="wishlist-meta">
+                      {pending && <PendingBadge state={pending} />}
+                      <span className={`badge ${STATUS_BADGES[item.status]}`}>
+                        {STATUS_LABELS[item.status]}
                       </span>
-                    )}
-                  </dd>
-                </div>
-                {item.latestObservedPrice !== null && (
-                  <div><dt>Último preço observado</dt><dd><Money value={item.latestObservedPrice} currency={item.currency} /></dd></div>
-                )}
-                {item.historicalMinimum !== null && (
-                  <div><dt>Menor preço registrado</dt><dd><Money value={item.historicalMinimum} currency={item.currency} /></dd></div>
-                )}
-                {item.targetPrice !== null && (
-                  <div>
-                    <dt>Preço alvo</dt>
-                    <dd>
-                      <Money value={item.targetPrice} currency={item.currency} />
-                    </dd>
+                      <span className="wishlist-priority">
+                        Prioridade {PRIORITY_LABELS[item.priority].toLowerCase()}
+                      </span>
+                      {item.targetReached === true && (
+                        <span className="wishlist-reached">
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                          Preço alvo atingido
+                        </span>
+                      )}
+                    </div>
+                    <p className="wishlist-counts">{counts}</p>
                   </div>
-                )}
-                {item.desiredDate && (
-                  <div>
-                    <dt>Data desejada</dt>
-                    <dd>{formatDate(item.desiredDate)}</dd>
-                  </div>
-                )}
-              </dl>
-              <div className="wishlist-card-footer">
-                <span className="stat-footnote">
-                  {item.priceObservationCount > 0 && `${item.priceObservationCount} observação${item.priceObservationCount === 1 ? '' : 'ões'} · `}
-                  {item.targetReached === true && 'Preço alvo atingido · '}
-                  {item.optionCount === 0
-                    ? 'Nenhuma opção de compra'
-                    : item.optionCount === 1
-                      ? '1 opção de compra'
-                      : `${item.optionCount} opções de compra`}
-                </span>
-                <Link to={`/wishlist/${item.id}`} className="btn btn-secondary">
-                  Ver análise
-                </Link>
-              </div>
-            </li>
-          ))}
-        </ul>
+                  <dl className="wishlist-best">
+                    <div className="wishlist-figure">
+                      <dt>Melhor opção atual</dt>
+                      <dd>
+                        {item.bestNominalCost !== null ? (
+                          <Money value={item.bestNominalCost} currency={item.currency} />
+                        ) : (
+                          <span className="wishlist-none">
+                            {item.optionCount === 0 ? 'Sem opções ainda' : '—'}
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                  <dl className="wishlist-figures">
+                    <Figure label="Preço alvo" value={item.targetPrice} currency={item.currency} />
+                    <Figure
+                      label="Último preço observado"
+                      value={item.latestObservedPrice}
+                      currency={item.currency}
+                    />
+                    <Figure
+                      label="Menor preço registrado"
+                      value={item.historicalMinimum}
+                      currency={item.currency}
+                    />
+                  </dl>
+                </li>
+              )
+            })}
+          </ul>
+        </>
       ) : null}
 
       <Dialog open={formOpen} title="Novo item" onClose={() => setFormOpen(false)} wide>
@@ -220,6 +265,6 @@ export default function WishlistPage() {
           onCancel={() => setFormOpen(false)}
         />
       </Dialog>
-    </>
+    </div>
   )
 }
