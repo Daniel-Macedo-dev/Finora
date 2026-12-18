@@ -7,8 +7,9 @@ como processo local autônomo no Windows, com PostgreSQL 16 embutido.
 
 `--spring.profiles.active=desktop` (ou `SPRING_PROFILES_ACTIVE=desktop`):
 
-- Escuta só em `127.0.0.1`. Porta livre escolhida pelo SO (`server.port: 0`);
-  `FINORA_DESKTOP_PORT` fixa uma porta.
+- Escuta só em `127.0.0.1`, na porta fixa **57431** (ver "Servir a web").
+  `FINORA_DESKTOP_PORT` troca a porta (`0` = porta livre escolhida pelo SO, só
+  para testes).
 - Sobe o PostgreSQL 16 embutido (zonky `embedded-postgres` 2.2.3 + binários
   `windows-amd64` 16.16.0) antes do Flyway, em `127.0.0.1` e porta livre
   própria, banco `finora`, usuário `finora`. As migrações existentes e o
@@ -24,6 +25,39 @@ como processo local autônomo no Windows, com PostgreSQL 16 embutido.
   `FINORA_API_PORT=<n>` no stdout e o arquivo `api.port` (escrito por
   rename atômico). O arquivo é apagado ao encerrar e também no início da
   próxima execução.
+
+## Servir a web
+
+No perfil `desktop` a própria API serve o build da web (`apps/web/dist`) na
+mesma origem de `/api`, a partir de `classpath:/static`.
+
+- **Porta fixa 57431** (faixa 57000-57999; `server.port: ${FINORA_DESKTOP_PORT:57431}`).
+  A origem (`http://127.0.0.1:57431`) é a chave do cofre offline (IndexedDB) e do
+  service worker: uma porta que muda esvaziaria o cofre aos olhos do usuário. Porta
+  ocupada = a API não sobe (o shell mostra o erro); não há porta alternativa.
+- **Fallback de SPA** (`DesktopWebConfig`): arquivo existente vence; caminho sem
+  extensão fora de `/api` devolve `index.html` (deep links e reload funcionam).
+  `/api/**` não muda e um `/api/...` desconhecido nunca vira `index.html`. Arquivo
+  com extensão que não existe (`/assets/x-123.js`) é 404, não HTML. `sw.js`,
+  `workbox-*.js` e `manifest.webmanifest` saem como os arquivos reais; `index.html`
+  e `sw.js` com `Cache-Control: no-cache`, `/assets/**` com `immutable`.
+- **Segurança**: uma cadeia extra do Spring Security (`@Order(1)`, só no perfil
+  `desktop`) libera GET/HEAD fora de `/api` e `/error`, sem CSRF e sem sessão. A
+  cadeia de `SecurityConfig` segue dona de `/api` e não foi alterada.
+- **Host check** (`DesktopHostFilter`, precedência máxima, cobre estáticos e `/api`):
+  só `Host: 127.0.0.1:<porta real>` e `localhost:<porta real>`; qualquer outro
+  recebe `421`. Defesa contra DNS rebinding.
+- **Parada limpa**: `POST /desktop/shutdown` com o cabeçalho `X-Finora-Shell-Token`
+  igual a `FINORA_DESKTOP_SHUTDOWN_TOKEN`. Sem a variável, o endpoint não existe
+  (404); token errado ou ausente, `403`; certo, `204` e ~200 ms depois o contexto
+  fecha (pool e PostgreSQL param pelos hooks de sempre) e a JVM sai com status 0.
+  O token nunca é logado; o Host check vale para ele também.
+- **Build**: o jar padrão **não** leva a web. O perfil Maven `desktop-web` copia
+  `../web/dist` para `classes/static` (falha se `dist/index.html` não existir):
+  `apps/api/mvnw.cmd -f apps/api/pom.xml -B -DskipTests -Pdesktop-web package`.
+  `build-app-image.ps1 -WithWeb` confere `apps/web/dist/index.html` e passa
+  `-Pdesktop-web` ao Maven; o script **não** roda o build da web (rode
+  `npm --prefix apps/web run build` antes). Sem `-WithWeb`, nada muda.
 
 ## Health
 
@@ -57,6 +91,13 @@ kill brusco, `postmaster.pid` de processo morto, `postmaster.pid` com pid
 reaproveitado por processo vivo, e atualização v1→v2 com uma migração extra
 (`desktop-extra-migration/V999`). Usam HTTP real em portas 57000-57999. Comando
 focal: `apps/api/mvnw.cmd -f apps/api/pom.xml -B test -Dtest=Desktop*Test`.
+
+Servir a web: `DesktopWebServingTest`, `DesktopWebDefaultProfileTest`,
+`DesktopShutdownEndpointTest` e `DesktopShutdownOffTest` são fatias MockMvc sem
+banco (o `SecurityConfig` real mais só os beans novos, com um build falso em
+`src/test/resources/desktop-web-test`); `DesktopServesWebTest` sobe o app inteiro
+com HTTP real e `Host` por socket; `DesktopPortDefaultTest` lê o
+`application-desktop.yml` (porta padrão 57431).
 
 ## Build and run
 

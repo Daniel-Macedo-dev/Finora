@@ -9,9 +9,13 @@
   jar with the .sql files of that directory added under
   BOOT-INF/classes/db/migration/ (v1 -> v2 upgrade simulation).  The extra
   migration lives only in the copy, never in src/main.
+  With -WithWeb the jar also carries the web build (apps/web/dist, copied to
+  classpath:/static by the Maven profile desktop-web).  This script does NOT
+  build the web: run `npm --prefix apps/web run build` first.  Without
+  -WithWeb the jar is the plain one, as before.
 #>
 [CmdletBinding()]
-param([string]$ExtraMigrationDir)
+param([string]$ExtraMigrationDir, [switch]$WithWeb)
 
 $ErrorActionPreference = 'Stop'
 $FallbackJdk = 'C:/Program Files/Eclipse Adoptium/jdk-21.0.13.9-hotspot'
@@ -58,8 +62,19 @@ if ($ExtraMigrationDir) {
     if ($extraFiles.Count -eq 0) { Fail "no .sql file in $ExtraMigrationDir" }
 }
 
+# --- web build (validated before the long build) ---------------------------------
+$mavenArgs = @('-f', (Join-Path $root 'apps/api/pom.xml'), '-B', '-DskipTests')
+if ($WithWeb) {
+    $webIndex = Join-Path $root 'apps/web/dist/index.html'
+    if (-not (Test-Path $webIndex -PathType Leaf)) {
+        Fail "-WithWeb needs the web build: $webIndex not found. Run: npm --prefix apps/web run build"
+    }
+    Write-Host "web build: $webIndex"
+    $mavenArgs += '-Pdesktop-web'
+}
+
 # --- 1. fat jar ------------------------------------------------------------------
-Invoke-Tool (Join-Path $root 'apps/api/mvnw.cmd') @('-f', (Join-Path $root 'apps/api/pom.xml'), '-B', '-DskipTests', 'package')
+Invoke-Tool (Join-Path $root 'apps/api/mvnw.cmd') ($mavenArgs + 'package')
 $jar = Get-ChildItem (Join-Path $root 'apps/api/target') -Filter 'api-*.jar' -File |
     Where-Object { $_.Name -notmatch '\.original$|-plain\.jar$' } | Select-Object -First 1
 if (-not $jar) { Fail 'fat jar not found in apps/api/target' }
