@@ -519,6 +519,7 @@ table.data.sync-comparison-table tbody tr.sync-row-changed th[scope='row'] {
   /* Each value names its column, from the header it replaces. */
   table.data.sync-comparison-table tbody td::before {
     content: attr(data-label);
+    content: attr(data-label) / '';
     display: block;
     margin-bottom: var(--space-xs);
     font-size: var(--fs-caption);
