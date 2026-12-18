@@ -103,7 +103,7 @@ test.describe('Cenário — Conversão assistida de crédito legado', () => {
 
     // The original stays visible as a protected audit record in its month.
     await page.goto('/transactions')
-    await expect(page.getByRole('heading', { name: 'Transações' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible()
 
     // Accounting: the expense moved to the invoice month, exactly once.
     expect((await (await pageGet(page, '/dashboard?month=2025-11')).json()).expense.baseTotal).toBe(0)

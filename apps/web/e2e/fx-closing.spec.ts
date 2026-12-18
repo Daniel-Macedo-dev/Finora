@@ -159,11 +159,13 @@ test('o fechamento do câmbio: sem cotação cada tela diz o que falta; com ela,
 
   await test.step('painel: o saldo convertido e as observações citam a mesma taxa', async () => {
     await page.goto('/dashboard')
-    const hero = page.getByRole('region', { name: 'Saldo em reais' })
-    await expect(hero).toContainText(/R\$\s14\.240,00/)
-    await expect(hero).toContainText(quotedOn)
-    // Each currency stays beside the converted figure.
-    await expect(hero).toContainText(/US\$\s1\.200,00/)
+    const balances = page.getByRole('region', { name: 'Saldo das contas' })
+    await expect(balances).toContainText(/R\$\s14\.240,00/)
+    // Each currency keeps its own row beside the converted figure.
+    await expect(balances).toContainText(/US\$\s1\.200,00/)
+    // The quotation is cited in the folded notes under the page.
+    const notes = page.locator('details', { hasText: 'Notas de conversão e comparação' })
+    await expect(notes).toContainText(quotedOn)
 
     // Insights (RF-12): US$ 100 at 5,20 is a viable purchase in reais, with the rate cited.
     const insights = page.getByRole('region', { name: 'Observações' })

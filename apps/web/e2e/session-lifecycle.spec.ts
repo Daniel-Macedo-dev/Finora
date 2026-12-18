@@ -16,7 +16,7 @@ test.describe('Cenário — Ciclo de vida da sessão', () => {
     await page.getByLabel('E-mail').fill(identity.email)
     await page.getByLabel('Senha', { exact: true }).fill(identity.password)
     await page.getByRole('button', { name: 'Entrar' }).click()
-    await expect(page.getByRole('heading', { name: 'Transações' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible()
   })
 
   test('troca de senha mantém a sessão atual e permite login com a nova senha', async ({ page }) => {

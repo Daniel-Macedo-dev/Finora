@@ -206,7 +206,7 @@ test.describe('Cenário — Cartões de crédito', () => {
 
     // The transaction form no longer offers "Crédito" and points to the cards area.
     await page.goto('/transactions')
-    await page.getByRole('button', { name: 'Nova transação' }).first().click()
+    await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
     const methods = page.getByLabel('Forma de pagamento (opcional)')
     await expect(methods.locator('option', { hasText: 'Crédito' })).toHaveCount(0)
     await expect(page.getByText('Registre na área de Cartões')).toBeVisible()

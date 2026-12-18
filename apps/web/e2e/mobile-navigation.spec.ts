@@ -16,19 +16,22 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
 
     await page.getByRole('button', { name: 'Mais' }).click()
     await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Transações', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Transações' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible()
 
-    await page.getByRole('button', { name: 'Nova transação' }).first().click()
+    await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel(/^Valor \(/).fill('49,90')
     await dialog.getByLabel('Descrição').fill('Lanche mobile')
     await dialog.getByLabel('Categoria').selectOption({ label: 'Alimentação' })
     await dialog.getByRole('button', { name: 'Adicionar transação' }).click()
     await expect(dialog).toBeHidden()
-    await expect(page.getByRole('cell', { name: 'Lanche mobile', exact: true })).toBeVisible()
+    await expect(page.getByText('Lanche mobile', { exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Mais' }).click()
-    await expect(page.getByRole('dialog', { name: 'Navegação' }).getByText(identity.displayName)).toBeVisible()
+    // The sheet shows the person as initials and a first name; the full name is the link's name.
+    await expect(
+      page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: `Perfil de ${identity.displayName}` }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
   })

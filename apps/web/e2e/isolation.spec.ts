@@ -4,7 +4,7 @@ import { apiSession, registerViaUi } from './helpers.ts'
 
 async function addIncome(page: Page, amount: string, description: string) {
   await page.goto('/transactions')
-  await page.getByRole('button', { name: 'Nova transação' }).first().click()
+  await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Receita' }).click()
   await dialog.getByLabel(/^Valor \(/).fill(amount)
@@ -21,7 +21,7 @@ test.describe('Cenário — Isolamento entre usuários', () => {
     await addIncome(page, '9000,00', 'Salário da Alice')
     await page.goto('/dashboard')
     await expect(
-      page.getByRole('region', { name: 'Indicadores do mês' }).getByText('R$ 9.000,00').first(),
+      page.getByRole('region', { name: 'Resultado do mês' }).getByText('R$ 9.000,00').first(),
     ).toBeVisible()
 
     // Logout, register user B.
@@ -31,11 +31,13 @@ test.describe('Cenário — Isolamento entre usuários', () => {
 
     // B's dashboard is empty and never mentions A's data.
     await page.goto('/dashboard')
-    await expect(page.getByText('Sem dados por enquanto')).toBeVisible()
+    await expect(
+      page.getByText('Registre sua primeira transação para ver a linha do mês'),
+    ).toBeVisible()
     await expect(page.getByText('Salário da Alice')).toHaveCount(0)
 
     await page.goto('/transactions')
-    await expect(page.getByText('Nenhuma transação encontrada')).toBeVisible()
+    await expect(page.getByText(/^Nenhuma movimentação em /)).toBeVisible()
   })
 
   test('usuário B não acessa um recurso de A por ID direto na API', async ({ page }) => {

@@ -140,7 +140,7 @@ test.describe('Cenário — Insights convertidos', () => {
     await expect(panel(page).getByText(/Compra viável/)).toHaveCount(0)
     await expect(panel(page).getByText(/Meta fora do ritmo/)).toHaveCount(0)
     await expect(coverageNotice(page)).toBeVisible()
-    await expect(coverageNotice(page).getByText(/USD — Dólar americano/)).toBeVisible()
+    await expect(coverageNotice(page).getByText(/Precisaria converter: Dólar americano/)).toBeVisible()
     await expect(coverageNotice(page).getByText(/Cotação com mais de 30 dias/)).toHaveCount(0)
 
     // Registered through the public API, the same two rules now have a verdict.

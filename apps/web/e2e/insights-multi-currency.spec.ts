@@ -229,7 +229,7 @@ test.describe('Cenário — Insights e moedas', () => {
     // One explanation for the whole month, never one per withheld rule.
     await expect(coverageNotice(page)).toHaveCount(1)
     await expect(panel(page).getByText(/a comparação de gastos do mês/)).toBeVisible()
-    await expect(panel(page).getByText(/USD — Dólar americano/)).toBeVisible()
+    await expect(panel(page).getByText(/Precisaria converter: Dólar americano/)).toBeVisible()
     // Native alerts are untouched by an aggregate limitation.
     await expect(panel(page).getByText('Fatura vencida: Cartão USD')).toBeVisible()
     await expect(panel(page).getByText('US$ 900,00', { exact: true })).toBeVisible()
@@ -383,6 +383,6 @@ test.describe('Cenário — Contrato dos insights', () => {
     for (const code of body.aggregateCoverage.unavailableRules as string[]) {
       await expect(panel(page).getByText(code, { exact: false })).toHaveCount(0)
     }
-    await expect(panel(page).getByText(/EUR — Euro/)).toBeVisible()
+    await expect(panel(page).getByText(/Precisaria converter: Euro/)).toBeVisible()
   })
 })
