@@ -591,6 +591,23 @@ describe('forecast.css', () => {
     expect(inside).toBe((css.match(/transition:|animation:/g) ?? []).length)
   })
 
+  it('keeps every interactive rule at a 44px target: a height floor and no zero width floor', async () => {
+    const css = await loadCss()
+    const rules: Record<string, boolean> = {
+      '.forecast-event-link': true,
+      '.forecast-tab': true,
+      '.forecast-horizons .forecast-horizon': true,
+      // Full-width block: its width is the row, so only the height floor applies.
+      '.forecast-series-toggle': false,
+    }
+    for (const [selector, needsWidth] of Object.entries(rules)) {
+      const rule = css.slice(css.indexOf(`${selector} {`)).match(/\{[^}]*\}/)?.[0] ?? ''
+      expect(rule, selector).toContain('min-height: var(--target-min)')
+      if (needsWidth) expect(rule, selector).not.toMatch(/min-width:\s*0\s*;/)
+      if (needsWidth) expect(rule, selector).toMatch(/min-width:\s*(min\()?var\(--target-min\)/)
+    }
+  })
+
   it('gives the currency tabs and the series toggle a 44px target', async () => {
     const css = await loadCss()
     const tab = css.match(/\.forecast-tab\s*\{[^}]*\}/)?.[0] ?? ''

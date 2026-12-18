@@ -69,6 +69,13 @@ describe('compactSigned', () => {
     expect(compactSigned(3000, 'BRL')).toMatch(/^\+R\$\s*3\s*mil$/)
     expect(compactSigned(-3000, 'BRL')).toMatch(/^-R\$\s*3\s*mil$/)
   })
+
+  it('prints the same exact text on every ICU version: no trailing ",0", one decimal at most', () => {
+    const plain = (text: string) => text.replace(/\s/g, ' ')
+    expect(plain(compactSigned(3000, 'BRL'))).toBe('+R$ 3 mil')
+    expect(plain(compactSigned(8200, 'BRL'))).toBe('+R$ 8,2 mil')
+    expect(plain(compactSigned(-1500, 'USD'))).toBe('-US$ 1,5 mil')
+  })
 })
 
 describe('labelRectsOverlap', () => {
