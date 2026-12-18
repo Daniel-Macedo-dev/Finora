@@ -362,6 +362,66 @@ describe('pré-visualização', () => {
     expect(statValue(dialog, 'Duplicadas')).toBe('2')
   })
 
+  it('começa pelo total importável e põe as correções numa seção à parte, depois', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+    const region = await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+
+    expect(statValue(dialog, 'Válidas')).toBe('2')
+    const lead = within(region).getByText(/Ao importar, 2 cotações são gravadas/)
+    const valid = within(region).getByRole('table', { name: 'Linhas válidas' })
+    const corrections = within(region).getByRole('region', { name: 'Para revisar' })
+
+    expect(within(corrections).getByRole('table', { name: 'Linhas inválidas' })).toBeInTheDocument()
+    expect(within(corrections).getByRole('table', { name: 'Linhas duplicadas' })).toBeInTheDocument()
+    expect(within(corrections).queryByRole('table', { name: 'Linhas válidas' })).not.toBeInTheDocument()
+    expect(lead.compareDocumentPosition(valid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(valid.compareDocumentPosition(corrections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('explica em uma frase simples que as linhas a corrigir ficam de fora', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+
+    const corrections = await within(dialog).findByRole('region', { name: 'Para revisar' })
+    expect(corrections).toHaveTextContent(/ficam de fora da importação/)
+  })
+
+  it('não abre a seção de correções quando o arquivo está limpo', async () => {
+    setup({ ...EMPTY_PREVIEW, totalRows: 2, valid: PREVIEW.valid })
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+    await within(dialog).findByRole('region', { name: 'Pré-visualização' })
+
+    expect(within(dialog).queryByRole('region', { name: 'Para revisar' })).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/Ao importar, 2 cotações são gravadas/)).toBeInTheDocument()
+  })
+
+  it('escreve a contagem no singular quando só uma linha vale', async () => {
+    setup({ ...EMPTY_PREVIEW, totalRows: 1, valid: [PREVIEW.valid[0]] })
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+
+    expect(await within(dialog).findByText('Ao importar, 1 cotação é gravada.')).toBeInTheDocument()
+  })
+
+  it('mostra as taxas do arquivo com quatro casas fixas', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+    await chooseAndPreview(dialog)
+
+    const table = await within(dialog).findByRole('table', { name: 'Linhas válidas' })
+    expect(within(table).getByRole('row', { name: /USD → BRL/ })).toHaveTextContent('5,4000')
+    expect(within(table).getByRole('row', { name: /EUR → BRL/ })).toHaveTextContent('6,2000')
+  })
+
   it('mostra cada linha inválida com o número e o motivo em português', async () => {
     setup()
     renderPage()

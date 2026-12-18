@@ -3,7 +3,7 @@
  *
  * A rate is a decimal string with up to ten places ("5.4321000000"). Turning it
  * into a JavaScript number would round the digits the ledger exists to keep, so
- * nothing here ever does: both helpers move characters around and nothing else.
+ * nothing here ever does: the helpers move characters around and nothing else.
  */
 
 const DECIMAL = /^\d+(\.\d+)?$/
@@ -32,6 +32,30 @@ export function parseRateInput(raw: string): string | null {
     normalized = text.replace(/\./g, '').replace(',', '.')
   }
   return DECIMAL.test(normalized) ? normalized : null
+}
+
+/** Places every rate in a list column is shown with, so the digits line up. */
+export const RATE_PLACES = 4
+
+/**
+ * Shows a stored rate for a column of rates: decimal comma, thousands dots and
+ * FIXED four places ("5,4300", "6,1234"), so a list of rates reads as a table.
+ *
+ * <p>Text only, like `formatRate`: the stored digits are padded with zeros up to
+ * four places and nothing is ever rounded. A rate the ledger holds with MORE than
+ * four significant places ("0.0067890123", a yen quote) keeps every stored digit
+ * instead of being cut to "0,0067": a rate that reads lower than it is would be a
+ * worse fault than one column that is longer than its neighbours.
+ */
+export function formatRateFixed(rate: string): string {
+  if (!DECIMAL.test(rate)) {
+    return '—'
+  }
+  const [whole, fraction = ''] = rate.split('.')
+  const significant = fraction.replace(/0+$/, '')
+  const places = significant.length > RATE_PLACES ? significant : significant.padEnd(RATE_PLACES, '0')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return `${grouped},${places}`
 }
 
 /**
