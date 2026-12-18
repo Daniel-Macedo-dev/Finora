@@ -61,6 +61,10 @@ function timestamp(value: string): string {
   return new Date(value).toLocaleString('pt-BR')
 }
 
+function attemptsLabel(count: number): string {
+  return count === 1 ? '1 tentativa' : `${count} tentativas`
+}
+
 interface SyncEntryRowProps {
   entry: OutboxEntry
   expanded: boolean
@@ -121,15 +125,21 @@ export default function SyncEntryRow({
     }
   }
 
+  // Attempts are noise until there has been one: shown only above zero.
+  const meta = [
+    RESOURCE_LABELS[entry.resourceType],
+    OPERATION_LABELS[entry.operation],
+    timestamp(entry.createdAt),
+    ...(entry.attemptCount > 0 ? [attemptsLabel(entry.attemptCount)] : []),
+  ].join(' · ')
+  const hasFacts = Boolean(entry.nextAttemptAt) || entry.dependencies.length > 0
+
   return (
     <li className="sync-entry">
       <div className="sync-entry-head">
         <div>
           <p className="sync-entry-title">{entry.label}</p>
-          <p className="sync-entry-meta">
-            {RESOURCE_LABELS[entry.resourceType]} · {OPERATION_LABELS[entry.operation]} ·{' '}
-            {timestamp(entry.createdAt)}
-          </p>
+          <p className="sync-entry-meta">{meta}</p>
         </div>
         {/* The same three tones the domain screens use. The status class this
             once built by hand had no rule behind it anywhere, so every state
@@ -140,24 +150,22 @@ export default function SyncEntryRow({
         </span>
       </div>
 
-      <dl className="sync-entry-facts">
-        <div>
-          <dt>Tentativas</dt>
-          <dd>{entry.attemptCount}</dd>
-        </div>
-        {entry.nextAttemptAt && (
-          <div>
-            <dt>Próxima tentativa</dt>
-            <dd>{timestamp(entry.nextAttemptAt)}</dd>
-          </div>
-        )}
-        {entry.dependencies.length > 0 && (
-          <div>
-            <dt>Depende de</dt>
-            <dd>{entry.dependencies.length} alteração(ões) anterior(es)</dd>
-          </div>
-        )}
-      </dl>
+      {hasFacts && (
+        <dl className="sync-entry-facts">
+          {entry.nextAttemptAt && (
+            <div>
+              <dt>Próxima tentativa</dt>
+              <dd>{timestamp(entry.nextAttemptAt)}</dd>
+            </div>
+          )}
+          {entry.dependencies.length > 0 && (
+            <div>
+              <dt>Depende de</dt>
+              <dd>{entry.dependencies.length} alteração(ões) anterior(es)</dd>
+            </div>
+          )}
+        </dl>
+      )}
 
       {entry.lastError && (
         <p className="sync-error">
@@ -174,20 +182,23 @@ export default function SyncEntryRow({
 
       <div className="sync-entry-actions">
         {entry.status === 'CONFLICT' && (
+          // The visible text is short; the accessible name still says which item.
           <button
             type="button"
             className="btn btn-secondary"
             aria-expanded={expanded}
+            aria-label={expanded ? undefined : `Resolver conflito: ${entry.label}`}
             disabled={busy}
             onClick={onToggle}
           >
-            {expanded ? 'Ocultar comparação' : `Resolver conflito: ${entry.label}`}
+            {expanded ? 'Ocultar comparação' : 'Resolver conflito'}
           </button>
         )}
         {(entry.status === 'FAILED_RETRYABLE' || entry.status === 'BLOCKED') && (
           <button
             type="button"
             className="btn btn-secondary"
+            aria-label={`Tentar novamente: ${entry.label}`}
             disabled={busy}
             onClick={() =>
               void run(
@@ -197,17 +208,19 @@ export default function SyncEntryRow({
             }
           >
             <RotateCcw size={16} aria-hidden="true" />
-            Tentar novamente: {entry.label}
+            Tentar novamente
           </button>
         )}
+        {/* One quiet action per row. Red belongs to the confirmation step. */}
         <button
           type="button"
-          className="btn btn-danger"
+          className="btn btn-ghost sync-discard"
+          aria-label={`Descartar: ${entry.label}`}
           disabled={busy}
           onClick={() => onConfirmDiscard(entry)}
         >
           <Trash2 size={16} aria-hidden="true" />
-          Descartar: {entry.label}
+          Descartar
         </button>
       </div>
 
@@ -224,7 +237,9 @@ export default function SyncEntryRow({
                 <button
                   key={option}
                   type="button"
-                  className={option === 'DISCARD_LOCAL' ? 'btn btn-danger' : 'btn btn-secondary'}
+                  className={
+                    option === 'DISCARD_LOCAL' ? 'btn btn-ghost sync-discard' : 'btn btn-secondary'
+                  }
                   disabled={busy}
                   onClick={() => {
                     if (option === 'APPLY_LOCAL') {

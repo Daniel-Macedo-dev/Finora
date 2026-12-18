@@ -92,6 +92,15 @@ beforeEach(() => {
   vault.entries = [conflictEntry()]
   vault.replaying = false
   vault.error = null
+  vault.counts = {
+    total: 1,
+    pending: 0,
+    blocked: 0,
+    syncing: 0,
+    conflicts: 1,
+    retryable: 0,
+    permanent: 0,
+  }
   for (const key of ['retry', 'discard', 'resolve', 'reviseAndRetry', 'replay', 'unlock'] as const) {
     vault[key].mockReset()
     vault[key].mockResolvedValue(undefined)
@@ -359,6 +368,52 @@ describe('the page-level error does not outlive the next attempt', () => {
 
     expect(within(screen.getByRole('dialog')).queryByText(/Não foi possível descartar/)).toBeNull()
     expect(screen.queryByText(/Não foi possível descartar/)).not.toBeInTheDocument()
+  })
+})
+
+describe('queue row', () => {
+  it('offers one discard action whose accessible name carries the item', () => {
+    vault.entries = [conflictEntry({ status: 'FAILED_RETRYABLE', conflict: null })]
+    renderPage()
+
+    const discard = screen.getAllByRole('button', { name: /^Descartar/ })
+    expect(discard).toHaveLength(1)
+    expect(discard[0]).toHaveAccessibleName('Descartar: Mercado')
+    expect(discard[0]).toHaveTextContent(/^Descartar$/)
+  })
+
+  it('shows attempts in the meta line only above zero', () => {
+    vault.entries = [conflictEntry({ attemptCount: 0 })]
+    const { unmount } = renderPage()
+    expect(screen.queryByText('Tentativas')).not.toBeInTheDocument()
+    expect(document.querySelector('.sync-entry-meta')?.textContent).not.toMatch(/tentativa/)
+    unmount()
+
+    vault.entries = [conflictEntry({ attemptCount: 3 })]
+    renderPage()
+    expect(document.querySelector('.sync-entry-meta')?.textContent).toMatch(/· 3 tentativas$/)
+    expect(screen.queryByText('Tentativas')).not.toBeInTheDocument()
+  })
+
+  it('mutes zero counts and tones the non-zero ones', () => {
+    vault.counts = { ...vault.counts, pending: 0, conflicts: 2, permanent: 1, retryable: 0 }
+    renderPage()
+
+    const figure = (label: string) =>
+      screen.getByText(label, { selector: 'dt' }).closest('.sync-figure') as HTMLElement
+    expect(figure('Pendentes')).toHaveAttribute('data-zero', 'true')
+    expect(figure('Conflitos')).toHaveAttribute('data-tone', 'warning')
+    expect(figure('Conflitos')).not.toHaveAttribute('data-zero')
+    expect(figure('Falhas')).toHaveAttribute('data-tone', 'negative')
+  })
+
+  it('keeps connection, copy, last run and messages in one status strip', () => {
+    renderPage()
+    expect(document.querySelectorAll('.sync-status')).toHaveLength(1)
+    const strip = document.querySelector('.sync-status') as HTMLElement
+    expect(within(strip).getByText('Conexão')).toBeVisible()
+    expect(within(strip).getByText('Cópia offline')).toBeVisible()
+    expect(within(strip).getByRole('status')).toBeInTheDocument()
   })
 })
 
