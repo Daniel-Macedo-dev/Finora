@@ -1,116 +1,163 @@
 ---
 version: alpha
-name: Finora Caderno
-description: Direção visual editorial e calma para o Finora, um livro-caixa moderno em que os números são os protagonistas.
+name: Finora Selo e Cadência
+description: Mesa de desenho quente para o Finora, um livro-caixa moderno - papel de pedra, tinta de grafite e um único marco de latão.
 colors:
-  primary: "#0b5d49"
-  secondary: "#3c4a42"
-  tertiary: "#855000"
-  neutral: "#f1f4f2"
-  bg-page: "#f1f4f2"
-  surface: "#ffffff"
-  surface-subtle: "#e8eeea"
-  surface-inset: "#dfe7e2"
-  ink: "#0f1b15"
-  ink-secondary: "#3c4a42"
-  ink-muted: "#4f5e55"
-  border: "#d3dcd6"
-  border-strong: "#76867d"
-  brand: "#0b5d49"
-  brand-on: "#ffffff"
-  brand-soft: "#d9eee6"
-  brand-ink: "#0b5d49"
-  positive: "#09663a"
-  negative: "#b3261e"
-  warning: "#855000"
-  info: "#1d5c88"
-  focus: "#0b5d49"
-  chart-income: "#0b7a5b"
-  chart-expense: "#c2410c"
-  chart-grid: "#dfe7e2"
-  cat-1: "#0b7a5b"
-  cat-2: "#2f6ea6"
-  cat-3: "#a86a00"
-  cat-4: "#7a4aa0"
-  cat-5: "#c2410c"
-  cat-other: "#66756c"
+  brand: "oklch(0.755 0.145 82)"
+  brand-on: "oklch(0.205 0.008 75)"
+  brand-strong: "oklch(0.7 0.145 82)"
+  brand-ink: "oklch(0.47 0.112 80)"
+  brand-border: "oklch(0.52 0.115 80)"
+  brand-halo: "oklch(0.755 0.145 82 / 0.18)"
+  bg-page: "oklch(0.968 0.006 82)"
+  bg-surface: "oklch(0.996 0.002 82)"
+  bg-subtle: "oklch(0.946 0.008 82)"
+  bg-inset: "oklch(0.916 0.01 82)"
+  ink-primary: "oklch(0.205 0.008 75)"
+  ink-secondary: "oklch(0.375 0.01 78)"
+  ink-muted: "oklch(0.495 0.011 80)"
+  ink-inverse: "oklch(0.996 0.002 82)"
+  border: "oklch(0.878 0.01 82)"
+  border-rule: "oklch(0.835 0.011 82)"
+  control-border: "oklch(0.555 0.014 82)"
+  border-strong: "oklch(0.555 0.014 82)"
+  border-subtle: "oklch(0.915 0.009 82)"
+  accent: "oklch(0.47 0.112 80)"
+  danger-ink: "oklch(0.495 0.175 26)"
+  brand-soft: "oklch(0.952 0.032 84)"
+  brand-soft-edge: "oklch(0.84 0.065 82)"
+  positive: "oklch(0.455 0.118 154)"
+  positive-soft: "oklch(0.955 0.024 154)"
+  negative: "oklch(0.495 0.175 26)"
+  negative-soft: "oklch(0.955 0.024 26)"
+  warning: "oklch(0.5 0.125 62)"
+  warning-soft: "oklch(0.955 0.026 65)"
+  info: "oklch(0.47 0.105 242)"
+  info-soft: "oklch(0.955 0.02 242)"
+  parchment: "oklch(0.955 0.022 84)"
+  parchment-track: "oklch(0.925 0.026 84)"
+  parchment-edge: "oklch(0.86 0.04 84)"
+  parchment-dash: "oklch(0.74 0.018 82)"
+  cta-bg: "oklch(0.205 0.008 75)"
+  cta-bg-hover: "oklch(0.28 0.01 78)"
+  cta-ink: "oklch(0.996 0.002 82)"
+  chart-income: "oklch(0.555 0.014 82)"
+  chart-expense: "oklch(0.205 0.008 75)"
+  chart-1: "oklch(0.72 0.135 82)"
+  chart-2: "oklch(0.55 0.095 235)"
+  chart-3: "oklch(0.58 0.11 52)"
+  chart-4: "oklch(0.53 0.1 302)"
+  chart-5: "oklch(0.56 0.09 182)"
+  chart-other: "oklch(0.55 0.015 80)"
+  chart-grid: "oklch(0.916 0.01 82)"
+  chart-axis: "oklch(0.495 0.011 80)"
+  focus-ring: "oklch(0.205 0.008 75)"
+  backdrop: "oklch(0.2 0.01 80 / 0.4)"
 colorsDark:
-  bg-page: "#0d1411"
-  surface: "#141d19"
-  surface-subtle: "#1b2621"
-  surface-inset: "#243029"
-  ink: "#eaf1ed"
-  ink-secondary: "#b4c1b9"
-  ink-muted: "#97a69d"
-  border: "#26332d"
-  border-strong: "#70827a"
-  brand: "#5ad3a9"
-  brand-on: "#05231a"
-  brand-soft: "#173a2e"
-  brand-ink: "#7fe0be"
+  bg-page: "#101214"
+  bg-surface: "#17191c"
+  bg-subtle: "#1f2226"
+  bg-inset: "#272a2f"
+  ink-primary: "#eceef0"
+  ink-secondary: "#bcc1c7"
+  ink-muted: "#9aa0a8"
+  ink-inverse: "#15171a"
+  border: "#2a2d32"
+  control-border: "#7d838b"
+  border-strong: "#7d838b"
+  border-subtle: "#22252a"
+  surface-subtle: "#1f2226"
+  accent: "#e6c94d"
+  danger-ink: "#ff8f86"
+  brand-ink: "#e6c94d"
+  brand-soft: "#3a3318"
+  brand-soft-edge: "#5c4f1c"
+  brand-border: "#e6c94d"
+  border-rule: "#3a3e44"
+  cta-bg: "#eceef0"
+  cta-bg-hover: "#ffffff"
+  cta-ink: "#15171a"
   positive: "#62d68c"
+  positive-soft: "#153424"
   negative: "#ff8f86"
-  warning: "#f0b44d"
+  negative-soft: "#3b1d1b"
+  warning: "#e6c94d"
+  warning-soft: "#3a3318"
   info: "#80bde8"
-  focus: "#7fe0be"
-  chart-income: "#4cc79c"
-  chart-expense: "#ff9a6b"
-  chart-grid: "#26332d"
-  cat-1: "#4cc79c"
-  cat-2: "#6aa8e0"
-  cat-3: "#e0a63a"
-  cat-4: "#b58be0"
-  cat-5: "#ff9a6b"
-  cat-other: "#8d9c93"
+  info-soft: "#172c3d"
+  parchment: "#25221a"
+  parchment-track: "#1b1913"
+  parchment-edge: "#4a4228"
+  parchment-dash: "#5c5845"
+  chart-income: "#7d838b"
+  chart-expense: "#eceef0"
+  chart-1: "#dcbc33"
+  chart-2: "#bcc1c7"
+  chart-3: "#9aa0a8"
+  chart-4: "#7d838b"
+  chart-5: "#5b6169"
+  chart-other: "#3f444b"
+  chart-grid: "#2a2d32"
+  chart-axis: "#9aa0a8"
+  focus-ring: "#eceef0"
 typography:
+  hero:
+    fontFamily: DM Sans
+    fontSize: 2rem
+    fontWeight: 600
+    lineHeight: 1.08
+    letterSpacing: "-0.028em"
+    fontFeature: "'lnum' 1, 'tnum' 1"
   display:
-    fontFamily: Source Serif 4
-    fontSize: 5.25rem
-    fontWeight: 500
-    lineHeight: 1
-    letterSpacing: "-0.025em"
+    fontFamily: DM Sans
+    fontSize: 1.75rem
+    fontWeight: 600
+    lineHeight: 1.15
+    letterSpacing: "-0.01em"
     fontFeature: "'lnum' 1, 'tnum' 1"
   headline:
-    fontFamily: Source Serif 4
-    fontSize: 2.5rem
-    fontWeight: 500
-    lineHeight: 1.1
-    letterSpacing: "-0.015em"
-  title:
-    fontFamily: Source Serif 4
+    fontFamily: DM Sans
     fontSize: 1.375rem
-    fontWeight: 500
-    lineHeight: 1.25
+    fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: "-0.02em"
+  title:
+    fontFamily: DM Sans
+    fontSize: 1rem
+    fontWeight: 600
+    lineHeight: 1.3
   figure:
-    fontFamily: Source Serif 4
-    fontSize: 2rem
+    fontFamily: DM Sans
+    fontSize: 1.125rem
     fontWeight: 500
-    lineHeight: 1.15
+    lineHeight: 1.2
     fontFeature: "'lnum' 1, 'tnum' 1"
   body-lg:
-    fontFamily: Inter Variable
-    fontSize: 1.125rem
-    fontWeight: 400
-    lineHeight: 1.55
-  body-md:
-    fontFamily: Inter Variable
-    fontSize: 0.9375rem
+    fontFamily: DM Sans
+    fontSize: 1rem
     fontWeight: 400
     lineHeight: 1.5
+  body-md:
+    fontFamily: DM Sans
+    fontSize: 0.875rem
+    fontWeight: 400
+    lineHeight: 1.45
   label:
-    fontFamily: Inter Variable
+    fontFamily: DM Sans
     fontSize: 0.8125rem
     fontWeight: 500
-    lineHeight: 1.4
+    lineHeight: 1.35
   caption:
-    fontFamily: Inter Variable
-    fontSize: 0.75rem
+    fontFamily: DM Sans
+    fontSize: 0.78125rem
     fontWeight: 400
-    lineHeight: 1.4
+    lineHeight: 1.35
 rounded:
-  sm: 8px
-  md: 12px
-  lg: 20px
+  xs: 4px
+  sm: 6px
+  md: 10px
+  lg: 14px
+  xl: 18px
   full: 999px
 spacing:
   xs: 4px
@@ -122,204 +169,234 @@ spacing:
   section: 64px
 components:
   button-primary:
-    backgroundColor: "{colors.brand}"
-    textColor: "{colors.brand-on}"
-    rounded: "{rounded.sm}"
-    height: 48px
-    padding: 0 16px
+    backgroundColor: "{colors.cta-bg}"
+    textColor: "{colors.cta-ink}"
+    rounded: "{rounded.md}"
+    height: 44px
   button-primary-hover:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.brand-on}"
+    backgroundColor: "{colors.cta-bg-hover}"
+    textColor: "{colors.cta-ink}"
   input:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.sm}"
-    height: 48px
-    padding: 0 14px
+    backgroundColor: "{colors.bg-surface}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.md}"
+    height: 44px
   nav-item:
-    backgroundColor: "{colors.neutral}"
+    backgroundColor: "{colors.bg-page}"
     textColor: "{colors.ink-secondary}"
     rounded: "{rounded.sm}"
     height: 40px
-    padding: 0 12px
   nav-item-active:
     backgroundColor: "{colors.brand-soft}"
-    textColor: "{colors.brand}"
-  hero-balance:
-    backgroundColor: "{colors.neutral}"
-    textColor: "{colors.ink}"
-    typography: "{typography.display}"
-  stat-row:
-    backgroundColor: "{colors.neutral}"
-    textColor: "{colors.ink}"
-    typography: "{typography.figure}"
-  card-credit:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
+    textColor: "{colors.ink-primary}"
+  card:
+    backgroundColor: "{colors.bg-surface}"
+    textColor: "{colors.ink-primary}"
     rounded: "{rounded.lg}"
-    padding: 16px
-  table-row:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
+    padding: 24px
+  hero-tray:
+    backgroundColor: "{colors.parchment}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.lg}"
+    typography: "{typography.hero}"
+  list-row:
+    backgroundColor: "{colors.bg-surface}"
+    textColor: "{colors.ink-primary}"
     typography: "{typography.body-md}"
-    height: 48px
-  badge-warning:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.warning}"
-    rounded: "{rounded.full}"
-  badge-negative:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.negative}"
-    rounded: "{rounded.full}"
+    height: 44px
   badge-positive:
-    backgroundColor: "{colors.surface}"
+    backgroundColor: "{colors.positive-soft}"
     textColor: "{colors.positive}"
     rounded: "{rounded.full}"
+  badge-negative:
+    backgroundColor: "{colors.negative-soft}"
+    textColor: "{colors.negative}"
+    rounded: "{rounded.full}"
+  badge-warning:
+    backgroundColor: "{colors.warning-soft}"
+    textColor: "{colors.warning}"
+    rounded: "{rounded.full}"
   text-muted:
-    backgroundColor: "{colors.surface}"
+    backgroundColor: "{colors.bg-surface}"
     textColor: "{colors.ink-muted}"
     typography: "{typography.caption}"
 ---
 
 ## Overview
 
-A direção escolhida se chama **Caderno**: um livro-caixa moderno. O Finora é um app calmo e sério, usado todos os dias para conferir números; por isso a interface trata o dinheiro como texto de livro, com um número grande e legível no topo e uma frase que o explica, e não como um painel de cartões iguais. A intenção, em uma frase: **"seu dinheiro, em ordem, escrito com calma"**.
+O Finora é um livro-caixa moderno: calmo, sério, usado todo dia para conferir números. A interface é uma **mesa de desenho quente**: papel de pedra, cartões de alabastro, tinta de grafite e **um único marco de latão** que aponta onde você está no tempo. A intenção, em uma frase: **"seu dinheiro, em ordem, com um ponto de referência"**.
 
-Três decisões sustentam a direção:
+Quatro decisões sustentam o visual:
 
-1. **Hierarquia por escala, não por caixa.** O saldo em reais é a única coisa em tamanho de destaque (tier `display`). Seções são separadas por filetes (`border`) e títulos, não por cartões empilhados. Cartões com elevação ficam só onde o objeto é um objeto (o cartão de crédito).
-2. **Uma serifa para os números e os títulos, uma sans para o resto.** A serifa dá peso e confiança aos valores; a sans (Inter Variable, já empacotada no app) cuida de tabelas, formulários e rótulos.
-3. **Moeda sempre presente e nunca somada.** Cada valor carrega seu símbolo (`R$`, `US$`, `JP¥`); o resumo mostra um total por moeda (saldo em reais em destaque, demais moedas em lista própria). Nada de soma entre moedas.
-
-Fontes: os especímenes em `docs/design/directions/` usam pilhas de sistema (Iowan Old Style/Georgia no lugar de Source Serif 4; Segoe UI no lugar de Inter) porque rodam offline. Na implementação, hospedar Source Serif 4 (variável, pesos 400–600, com `lnum` e `tnum`) e manter Inter Variable via `@fontsource-variable`. A escolha da serifa é a única parte da direção que o mantenedor pode trocar sem refazer o sistema; qualquer serifa com algarismos lining e tabulares serve.
+1. **Um dado de latão por tela.** O latão não é uma cor de ação: é o marco (o ponto "agora"), o boné da aba ativa, a ficha do item ativo da navegação e a linha de destaque do gráfico. Nunca pinta botões nem enfeita todo número.
+2. **Grafite para agir.** O botão primário é grafite (invertido no tema escuro). Isso mantém a ação principal inconfundível e deixa o latão livre para a função de marco.
+3. **Número esculpido.** O inteiro carrega o valor; o símbolo da moeda e os centavos recuam em tamanho e tom. O mesmo desenho vale na lista, na tabela e no herói.
+4. **Moeda sempre presente e nunca somada.** Cada valor leva o seu símbolo (`R$`, `US$`, `€`, `JP¥`); o resumo mostra uma linha por moeda. Total convertido só aparece com a cotação à vista, e uma moeda sem cotação é dita em palavras, não escondida.
 
 ## Colors
 
-Paleta mineral de verde-pinho sobre cinza-esverdeado, sem creme nem terracota. O verde `brand` é a única cor de ação; âmbar (`warning`) e vermelho (`negative`) só aparecem como estado.
+Neutros quentes (matiz 75 a 82, croma até 0,014) no tema claro, em OKLCH. O tema escuro usa neutros frios de grafite em hexadecimal e é de primeira classe, com a mesma estrutura de papéis (bloco `colorsDark`). Os dois blocos acima são o contrato: cada token da folha de estilo está listado aqui com o mesmo valor, e o teste de fundação falha se divergirem.
 
-Tema claro, relações de contraste medidas (WCAG 2.x). O tema escuro vem do bloco `colorsDark` e é de primeira classe, com a mesma estrutura:
+Papéis:
 
-| Par (texto/controle sobre fundo) | Claro | Escuro |
-|---|---|---|
-| `ink` sobre `surface` | 17,68 | 15,01 |
-| `ink` sobre `bg-page` | 15,96 | 16,27 |
-| `ink-secondary` sobre `surface` | 9,33 | 9,24 |
-| `ink-muted` sobre `surface` | 6,85 | 6,77 |
-| `ink-muted` sobre `surface-inset` | 5,44 | 5,40 |
-| `brand-ink` sobre `surface` | 7,85 | 10,91 |
-| `brand-ink` sobre `brand-soft` | 6,47 | 7,92 |
-| `brand-on` sobre `brand` (botão) | 7,85 | 8,98 |
-| `positive` sobre `surface` | 7,06 | 9,44 |
-| `negative` sobre `surface` | 6,54 | 7,81 |
-| `warning` sobre `surface` | 6,68 | 9,30 |
-| `info` sobre `surface` | 7,15 | 8,50 |
-| `border-strong` (controles) sobre `surface` | 3,83 | 4,23 |
-| `focus` sobre `surface` | 7,85 | 10,91 |
-| `chart-income` sobre `surface` | 5,32 | 8,16 |
-| `chart-expense` sobre `surface` | 5,18 | 8,27 |
-| `cat-3` (a mais fraca das séries) sobre `surface` | 4,44 | 7,94 |
+- **Superfícies:** `bg-page` (papel), `bg-surface` (cartão), `bg-subtle` (faixas e cabeçalhos de dia), `bg-inset` (áreas rebaixadas). No tema escuro o cartão é mais claro que a página.
+- **Tinta:** `ink-primary`, `ink-secondary`, `ink-muted`, `ink-inverse`. Texto de apoio nunca usa opacidade para esmaecer.
+- **Linhas:** `border` (contorno de cartão), `border-subtle` (divisória de linha), `border-rule` (a régua calibrada e a linha de base dos gráficos), `control-border` e `border-strong` (campos e botões, com 3:1).
+- **Latão:** `brand` é o dado (preenchimento do marco e dos pontos do gráfico), o mesmo nos dois temas. Como texto, o latão é `brand-ink`/`accent`, mais escuro no claro e amarelo claro no escuro. `brand-soft` e `brand-soft-edge` dão a ficha do item ativo; `brand-halo` é o halo translúcido do marco; `brand-on` é o texto sobre o preenchimento de latão.
+- **Pergaminho:** `parchment`, `parchment-track`, `parchment-edge`, `parchment-dash`. É o único lugar em que um tom quente passa do croma dos neutros, marcado com `[data-moment]`: a bandeja do herói da visão geral e o convite da lista vazia.
+- **Estado:** `positive`, `negative`, `warning`, `info`, cada um com `-soft` para fundo. O aviso é siena queimada no claro, não latão: um aviso não é a marca.
+- **Ação:** `cta-bg`, `cta-bg-hover`, `cta-ink` (grafite no claro; marfim no escuro).
+- **Gráficos:** `chart-income` (linha tracejada de pedra) e `chart-expense` (linha cheia de grafite) para o par receita e despesa; `chart-1` a `chart-5` e `chart-other` para categorias; `chart-grid` e `chart-axis` para grade e rótulos.
 
-Todo texto passa de 4,5:1 e todo controle e série de gráfico passa de 3:1 nos dois temas. Isso corrige as falhas do baseline: bordas de controle entre 1,30 e 1,98:1 (C-2), paleta de gráfico abaixo de 3:1 no claro (C-4), `ink-muted` sobre fundo inset e subtle (C-5) e texto branco sobre marca no escuro (C-6; no escuro o texto sobre `brand` é escuro, `brand-on`). Os tokens que o código usava sem definir (`--accent`, `--border-subtle`, `--danger-ink`, `--surface-subtle`, C-3) deixam de existir: cada papel acima tem nome único.
+### Marcas de categoria
+
+Cada categoria ganha um ponto de 8 px pela paleta fixa `chart-1`, `chart-2`, `chart-3`, `chart-4`, `chart-5`, `chart-other`, escolhido pelo id da categoria (`id mod 6`), de modo que a categoria mantém a cor em toda tela que a mostra (lista de transações, fatura, formulário, divisão por categoria do painel). A cor é só uma marca: o nome sempre está impresso ao lado. Uma categoria desconhecida pelo nome usa `chart-other`.
+
+### Contraste
+
+Regras: texto 4,5:1 sobre `bg-surface`, `bg-page`, `bg-subtle`, `bg-inset` e `parchment`; cada estado sobre o seu `-soft` e sobre `bg-surface` com 4,5:1; texto sobre o latão (`brand-on` sobre `brand`) e sobre o botão grafite 4,5:1; `control-border` sobre qualquer fundo, `focus-ring` e as séries que carregam dado (`chart-income`, `chart-expense`, `chart-2`, `chart-3`, `chart-4`) com 3:1. Os dois temas passam por teste automático.
+
+Exceções declaradas, todas marcas desenhadas ao lado de um nome ou valor impressos, nunca o único sinal: o latão `chart-1` sobre a superfície no tema claro (cerca de 2,5:1; o preenchimento de latão fica em torno de 2,2:1), `chart-5` no tema escuro (cerca de 2,8:1) e `chart-other` no tema escuro (cerca de 1,8:1). O teste fixa esses pisos para que nenhum caia mais.
 
 Regras de uso:
 
-- Cor nunca é o único sinal. Despesa e receita levam sinal e rótulo; orçamento estourado leva texto "Excedeu em R$ x" além do vermelho; no gráfico de evolução a barra de despesas é listrada e a de receitas é cheia.
-- Gráficos usam `chart-income`/`chart-expense` para o par receita/despesa e `cat-1`…`cat-5` mais `cat-other` para categorias, sempre com a legenda ou o rótulo direto ao lado.
-- Estados de erro, aviso e sucesso usam `negative`, `warning`, `positive` como cor de texto sobre `surface`, nunca sobre fundos que não tenham sido medidos.
+- Cor nunca é o único sinal. Despesa e receita levam sinal e rótulo ("Entrada" na lista); alerta leva uma palavra de estado ("Precisa de ação") além do tom; orçamento estourado leva texto além do vermelho.
+- Estados de erro, aviso e sucesso usam `negative`, `warning` e `positive` como cor de texto sobre `bg-surface` ou sobre o `-soft` correspondente, nunca sobre fundos não medidos.
+- O gráfico de evolução distingue receita e despesa pelo traço (tracejado e cheio) e pela legenda, não só pela cor.
 
 ## Typography
 
-Seis camadas de tamanho, duas famílias.
+Uma família: **DM Sans** variável (eixos de peso 100 a 1000 e de tamanho óptico), hospedada no app, com Inter Variable e a pilha do sistema como reserva. Não há serifa. Pesos: 400 corpo, 500 rótulos e valores de lista, 600 valores de herói, títulos e a marca. Nunca 700, nunca itálico, nunca caixa-alta.
 
-| Papel | Família | Tamanho | Uso |
-|---|---|---|---|
-| `display` | serifa | 2,75 a 5,25 rem (fluido) | saldo em reais do topo da visão geral; no máximo um por tela |
-| `headline` | serifa | 2,5 rem (2 rem no celular) | título da página |
-| `title` | serifa | 1,375 rem | título de seção |
-| `figure` | serifa | 2 rem (1,5 rem no celular) | números de resumo (receitas, despesas, resultado) |
-| `body-lg` | sans | 1,125 rem | frase de resumo sob o saldo |
-| `body-md` | sans | 0,9375 rem | corpo, tabelas, formulários |
-| `label` | sans | 0,8125 rem | rótulos e metadados |
-| `caption` | sans | 0,75 rem | legendas e eixos |
+| Papel | Tamanho | Uso |
+|---|---|---|
+| `hero` | 2 rem (2,25 rem a partir de 900 px) | o resultado do mês e o saldo de destaque; no máximo um por tela |
+| `display` | 1,75 rem | números de destaque secundários |
+| `headline` | 1,375 rem (1,5 rem a partir de 900 px) | título da página (`h1`) |
+| `title` | 1 rem | título de seção (`h2`) |
+| `figure` | 1,125 rem | valores de resumo |
+| `body-lg` | 1 rem | frase de apoio, campos (16 px evita o zoom do celular ao focar) |
+| `body-md` | 0,875 rem | corpo, listas, tabelas, formulários |
+| `label` | 0,8125 rem | rótulos e metadados |
+| `caption` | 0,78125 rem | legendas, eixos e notas |
 
-Regras: algarismos lining e tabulares em todo valor monetário (`font-variant-numeric: lining-nums tabular-nums`); valores nunca quebram linha e levam espaço sem quebra entre símbolo e número; títulos com `text-wrap: balance`, parágrafos com `pretty`; linha de leitura abaixo de 70 caracteres; rótulos de grupo da navegação em itálico serifado, em caixa de frase (sem caixa-alta espaçada).
+### Valor monetário
+
+Todo valor é tabular e lining (`lining-nums tabular-nums`), nunca quebra linha e leva espaço sem quebra entre o símbolo e o número. O valor é composto de partes: sinal, símbolo, inteiro e centavos. O símbolo (0,85 em) e os centavos (0,86 em) ficam menores e em `ink-muted`; o inteiro e o sinal levam a tinta cheia. O sinal vem antes do símbolo (`-R$ 14,90`); a receita leva `+`. Um valor com tom (`positive` ou `negative`) pinta o sinal e o inteiro, mantendo símbolo e centavos recuados.
+
+No herói (`money-hero`, 28 px ou mais), o inteiro é 600 e a linha de base é comum aos três: símbolo a 0,55 em e centavos a 0,62 em. Moedas cujo símbolo é só `$` levam o código ISO na frente (`CAD $ 10,00`); o iene não tem centavos.
+
+Regras: títulos com `text-wrap: balance`, parágrafos com `pretty`; linha de leitura abaixo de 70 caracteres; rótulos de grupo da navegação em caixa de frase, sem caixa-alta espaçada.
 
 ## Layout
 
-Breakpoints: **640** (tabelas viram linhas), **900** (a navegação lateral vira barra inferior com folha "Mais"), **1280** (largura máxima do conteúdo, 1180 px, centrada à direita da lateral de 260 px).
+Breakpoints: **640** (as tabelas deixam de ser linhas empilhadas), **900** (a barra inferior dá lugar à lateral de 220 px) e **1280** (largura máxima do conteúdo, 1180 px).
 
-Gramática: o topo é a página, não uma grade. Ordem da visão geral: cabeçalho (título, data, estado de sincronização e sino), herói (saldo em reais, frase, outras moedas, projeção de 30 dias), resumo do mês em três números, e depois seções em duas colunas assimétricas (1,6 : 1) separadas por filetes. Duas colunas simétricas só para pares que se comparam (orçamentos e cartões; metas e alertas). Transações recentes ocupam a largura toda.
+Escala de espaçamento em 4/8/16/24/32/48/64 px (`xs` a `section`); margem lateral da página de 16 px no celular, 24 px a partir de 640 e 32 px a partir de 1100.
 
-Espaçamento em escala 4/8/16/24/32/48/64 px; seções com 32 px de respiro vertical e filete; margens laterais `clamp(20px, 4vw, 56px)`.
+Alvos de toque: 44 px em tudo que se toca (botões, campos, linhas, abas, itens de menu). A caixa visível do checkbox tem 24 px dentro de um alvo de 44 px.
 
-Alvos de toque: 44 px mínimos em tudo que se toca (botões, links de seção, abas, sino, chip de sincronização); campos de formulário com 48 px.
+### Navegação
 
-Navegação (11 destinos): lateral de 260 px no desktop, em cinco grupos com rótulo: *Visão geral* (sem grupo), *Movimento* (Transações, Importar extrato, Recorrentes), *Crédito* (Cartões, Crédito legado), *Planejamento* (Orçamentos, Metas, Previsão, Lista de desejos), *Conta* (Configurações). Crédito legado fica agrupado em Crédito, sem destaque de ferramenta de migração. No celular: barra inferior com Início, Transações, Cartões, Metas e **Mais**; "Mais" abre uma folha com os mesmos cinco grupos, itens de 48 px. Sino e estado de sincronização ficam no cabeçalho da página, no fluxo, e não flutuando sobre o conteúdo (elimina o ajuste de padding do `PageHeader` do baseline, C-9). Em telas estreitas o texto do estado de sincronização some e o ícone permanece, com `aria-label`.
+Quatorze destinos mais o perfil, em quatro grupos de rótulo simples em caixa de frase:
 
-Tabelas: cabeçalho claro, linha de 48 px, coluna de valor alinhada à direita e **sempre visível**. Abaixo de 640 px cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.
+- **Dia a dia:** Visão geral, Transações, Recorrentes, Importar extrato.
+- **Cartões e crédito:** Cartões, Crédito legado.
+- **Planejamento:** Orçamentos, Metas, Previsão, Relatório anual, Lista de desejos.
+- **Conta:** Contas, Câmbio, Configurações.
+
+Lateral de 220 px no desktop, com a marca (o arco de grafite com um ponto de latão e a palavra "Finora") no topo e o painel do usuário (iniciais, primeiro nome e botão de sair) no rodapé. Cada item tem ícone de 18 px com traço de 1,75 e rótulo de texto; o item ativo recebe a ficha `brand-soft` com contorno `brand-soft-edge` e peso 600. As listas dos grupos não levam nome de grupo para não colidirem com os rótulos de campo das páginas.
+
+No celular, uma barra inferior de 4 rem com cinco abas: Início, Transações, Cartões, Metas e **Mais**. Ícones de 20 px com traço de 1,75; a aba ativa leva um boné de latão de 20 x 3 px e peso 600. "Mais" abre o `Dialog` compartilhado como folha inferior com os mesmos quatro grupos e o painel do usuário. Foco, Escape, fundo inerte e a volta do foco ao botão vêm do `Dialog`.
+
+### Tabelas e listas
+
+Tabelas (`table.data`): cabeçalho fixo, linha de 44 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.
+
+A lista de transações não é uma tabela: é uma lista por dia. Cada dia tem um cabeçalho com a data por extenso, "Hoje" ou "Ontem" e uma régua; a linha traz o ponto da categoria, a descrição (com o selo "Entrada" nas receitas), a categoria, a forma de pagamento e o valor com sinal; as ações ficam num menu (`Ações de <descrição>`: Editar, Excluir ou Ver conversão).
 
 ## Elevation & Depth
 
-Profundidade só quando o objeto é um objeto. Três níveis:
+Profundidade só em camada flutuante. O cartão em repouso é plano: contorno `border` e o tom da superfície.
 
-- **Plano** (padrão): sem sombra; separação por filete `border`.
-- **Elevado** (cartão de crédito, folha, popover): `0 1px 1px rgba(15,27,21,.04), 0 2px 6px rgba(15,27,21,.05), 0 12px 28px -8px rgba(15,27,21,.10)`, três camadas para um contorno suave. No escuro, `0 1px 0 rgba(255,255,255,.03) inset, 0 10px 30px -10px rgba(0,0,0,.6)`.
-- **Sobreposição** (fundo atrás da folha): `rgba(10,18,14,.5)`.
+- **Plano** (padrão, `--shadow-card: none`): sem sombra.
+- **Elevado** (`card-raised`, menus, popovers): uma sombra suave, `0 2px 8px oklch(0.2 0.01 80 / 0.06)` no claro; nenhuma no escuro, onde a separação é o tom e o contorno.
+- **Sobreposição** (diálogos e a folha inferior): `0 16px 40px oklch(0.2 0.01 80 / 0.14)` no claro e `0 16px 40px rgba(0, 0, 0, 0.5)` no escuro.
+- **Fundo atrás do diálogo** (`backdrop`): `oklch(0.2 0.01 80 / 0.4)` no claro e `rgba(0, 0, 0, 0.55)` no escuro.
 
-Sem desfoque de vidro e sem gradientes decorativos.
+Sem desfoque de vidro e sem gradientes decorativos; o único brilho é o halo translúcido do marco.
 
 ## Shapes
 
-Raios concêntricos: um elemento interno tem o raio do externo menos o respiro entre eles. `lg` 20 px para objetos (cartão de crédito), `md` 12 px para áreas internas e itens de navegação móvel, `sm` 8 px para controles (campos, botões, itens de menu), `full` para chips, sino e barras de progresso. A folha móvel tem 24 px nos cantos superiores.
+Raios por elemento: `xs` 4 px para etiquetas em linha e barras; `sm` 6 px para itens de navegação e opções de segmento; `md` 10 px para campos e botões; `lg` 14 px para cartões e painéis; `xl` 18 px para diálogos e para os cantos superiores da folha inferior; `full` para chips, pontos e barras de progresso.
+
+## Signature: selo e régua de cadência
+
+A assinatura do produto é um par de elementos desenhados, todos decorativos (`aria-hidden`), em SVG ou CSS, sem imagem nem rede:
+
+- **Marco** (`Marco`): o dado de latão. Um anel aberto (a superfície aparece no centro) dentro de um halo translúcido. Tamanho `md` (halo de 22 px, anel de 10 px) em gráficos e linhas do tempo; `sm` (16 e 8 px) na escala do texto. Aponta "agora": o mês ativo, o ponto de hoje no gráfico, o dia atual na lista, a data de hoje na linha do tempo da fatura. A variante sólida (centro preenchido) é a mais alta e marca o alerta que precisa de ação; a variante `core` (halo de 26 px, anel de 16 px com aro de grafite e centro de latão de 8 px) marca convites. Nunca é marcador de lista, selo ou enfeite de todo número.
+- **Régua** (`Regua`): a régua calibrada. Uma linha de 1 px em `border-rule` com travessões de 6 px nas duas pontas, ou tracejada quando é a linha de queda de uma linha do tempo. Enquadra uma linha do tempo, um cabeçalho de dia ou um divisor que merece parecer desenhado; nunca vai entre todas as linhas de uma lista.
+
+Motivos de apoio, usados onde há espaço para contar algo:
+
+- **Compass**: a marca ao lado da palavra "Finora", um arco aberto de 270 graus em grafite com um ponto de latão de 4 px na abertura.
+- **Horizonte em branco** e **Bilhete de livro-caixa**: as vinhetas dos estados vazios. O primeiro é uma linha de base com quatro marcas de data e uma curva tracejada que começa a subir até um anel de latão; o segundo são dois bilhetes de livro-caixa, o da frente com uma crista de latão de 3 px.
+- **Bússola**, **Mini cartão** e **Arco fechado**: a bússola acompanha avisos de cotação, o mini cartão identifica o cartão na fatura e o arco fechado marca a fatura quitada ao lado de "Em aberto".
+
+Regra de ouro: **um dado de latão por tela, nunca dois competindo**. O marco e a régua se repetem como sistema, não como decoração.
 
 ## Components
 
-- **Saldo herói (`hero-balance`)**: um número `display` por tela, em reais, com o rótulo acima e a frase explicativa abaixo. Outras moedas ficam ao lado, em lista com um valor por moeda e rótulo da conta; a fatura em ienes aparece como saldo negativo em `JP¥`, sem centavos.
-- **Linha de resumo (`stat-row`)**: três números `figure` separados por filete vertical (empilhados com rótulo à esquerda e valor à direita no celular). Não são cartões.
-- **Gráfico de evolução**: um livro-caixa em linhas de mês, não um gráfico de linha. Cada mês tem duas barras rotuladas: receitas (cheia, `chart-income`) e despesas (listrada, `chart-expense`), com o valor e a moeda impressos na mesma linha da barra e o rótulo do mês em HTML. Um gráfico por moeda, cada um com a sua escala, que sempre contém o zero; legenda explícita ("barra cheia", "barra listrada"); nome acessível descrevendo o conteúdo e uma tabela equivalente para quem não vê as barras.
-- **Categorias**: lista com amostra de cor, nome, valor com moeda e participação percentual; sem gráfico de pizza.
-- **Orçamento**: nome, "gasto de limite", barra de 8 px com `role="progressbar"`, percentual e texto de situação. Barra âmbar a partir de 80 % e vermelha acima de 100 %, sempre com o texto.
-- **Cartão de crédito (`card-credit`)**: refina o tile existente sem acrescentar dados: valor usado na serifa, "de" limite, barra de uso, percentual e disponível, linha tracejada com fechamento e vencimento. Cada cartão na moeda dele.
-- **Tabela (`table-row`)**: ver Layout. Valores com sinal explícito para receita (`+`), sinal de menos tipográfico (`−`) para despesa, moeda sempre visível.
-- **Login**: no tema claro, o painel de marca usa `brand` com `brand-on`; no escuro, nunca o `brand` saturado: usa `brand-soft` com `ink` e a marca em `brand-ink`. Sem barra de abas nem folha "Mais" na tela de login.
-- **Navegação (`nav-item`)**: sem ícones no desktop (os rótulos bastam em 11 destinos agrupados); item ativo com `brand-soft` e peso 600, não só cor; hover `surface-subtle`; pressionado `scale(.99)`.
-- **Botão primário e campos**: altura 48 px, borda de campo `border-strong` (3,8:1), foco com anel de 2 px `focus` e distância de 2 px, anel único (corrige o anel duplo do baseline, C-15). Sem checkboxes nativos de 13 px: caixas de 24 px dentro de alvo de 44 px.
-- **Estados**: vazio (frase que convida a agir e o botão da ação), carregando (esqueleto com a forma do conteúdo), erro (o que houve e como corrigir, em `negative` com ícone), sucesso (confirmação com o mesmo verbo do botão). Cada um com forma própria, não uma tela genérica (C-13).
-- **Movimento**: um único momento orquestrado, a entrada do herói (subida de 10 px e opacidade, 600 ms). Resto é resposta a ação: hover 160 ms, pressionado 120 ms com `scale(.97 a .99)`, folha móvel e barras de progresso 240 ms. Curva `cubic-bezier(.22,.8,.26,1)`. Tudo sob `prefers-reduced-motion: no-preference`; com redução, nenhuma animação e nenhuma transição (mantém C-16).
+- **Herói do mês (`hero-tray`)**: na visão geral, uma bandeja de pergaminho (`[data-moment]`) com o resultado do mês em `hero`, o escopo ("Consolidado em BRL"), uma pílula de poupança ("Poupou 45,4%", ou "Taxa de poupança indisponível" quando não há como calcular), a faixa de receitas e despesas e o gráfico de linhas do mês. O gráfico tem uma só moeda por vez e um seletor de moeda; mostra a linha cheia de despesas, a linha tracejada de receitas, a linha de base calibrada e o marco no mês atual. Traz uma tabela equivalente oculta e um nome acessível com o intervalo de valores.
+- **Saldo das contas**: uma linha por moeda (nome e código à esquerda, valor à direita) e, quando há cotação de todas, a linha "Total convertido para reais". Moeda sem cotação gera um aviso em palavras e um link para informar a cotação. As notas de conversão ficam recolhidas.
+- **Observações**: alertas com uma régua de 2 px no tom do estado, o marco (sólido quando "Precisa de ação"), a palavra de estado, o título, a mensagem e o valor emoldurado em palavras ("Passou R$ 605,66 do limite"). Aparecem três; o resto fica a um link ("Ver todos os alertas").
+- **Categorias**: lista com ponto de categoria, nome, valor com moeda, participação e uma barra fina; sem gráfico de pizza.
+- **Orçamento e metas**: barra fina com marco no ponto atual, texto de situação sempre presente; âmbar perto do limite e vermelho acima.
+- **Equação da fatura**: Compras + Ajustes = Total da fatura − Pago = Em aberto, em uma linha de termos separados por operadores. "Em aberto" é o clímax, em `money-hero` sobre uma bandeja de pergaminho com crista de latão; quitada, o arco fechado substitui o destaque. Abaixo, vencimento, a situação da fatura e a linha do tempo do fechamento ao vencimento, com a régua tracejada até hoje (em `negative` se venceu) e o marco em "Hoje".
+- **Identidade do cartão**: mini cartão, nome e "final NNNN" sob o título da fatura; o nome quebra em vez de cortar.
+- **Formulário de transação**: folha inferior no celular. Segmento Despesa/Receita com ponto de tom; o valor é a peça principal, num campo de 56 px com sinal e símbolo à esquerda na tipografia do valor; moeda por código; categoria com o ponto da escolhida; e, abaixo de uma régua, os "Detalhes opcionais" numa bandeja rebaixada.
+- **Botões**: primário grafite (`cta-bg`), secundário com borda `control-border`, fantasma sem borda; altura 44 px, `white-space: nowrap`, uma única ação primária por tela. Campos têm borda `control-border` (3:1) e altura de 44 px.
+- **Distintivos**: texto sempre presente, ponto de tom antes da palavra (`badge-positive`, `badge-negative`, `badge-warning`, `badge-info`, `badge-neutral`); a cor nunca está sozinha.
+- **Segmentos e abas**: opção ativa com superfície elevada em um trilho `bg-subtle` e uma linha de latão na base.
+
+## States
+
+Cada estado tem forma própria, não uma tela genérica:
+
+- **Vazio:** frase que convida a agir e UMA ação primária. O mês sem transações mostra o bilhete de livro-caixa sobre pergaminho, "Nenhuma movimentação em <mês>", o botão "Começar <mês>" e um link discreto "Ou importar extrato"; o cabeçalho então só mantém o ícone de importar, para a tela nunca ter duas chamadas primárias. A lista de desejos vazia e o painel sem dados convidam do mesmo modo.
+- **Sem resultado:** com filtros ativos e nada que corresponda, uma nota com a ação de limpar filtros, sem o convite de primeiro uso.
+- **Carregando:** esqueleto com a forma do conteúdo (linhas, valores e figuras), sem salto de layout.
+- **Erro:** o que houve e como corrigir, com ícone e `negative`, e uma ação de tentar de novo; erros de campo ficam junto do campo, com `role="alert"`.
+- **Sucesso:** confirmação com o mesmo verbo do botão.
+- **Pendente offline:** o selo "Pendente" e o estado de exclusão pendente aparecem na própria linha.
+
+## Motion
+
+O movimento responde à ação e marca um momento por vez. Tudo vive dentro de `@media (prefers-reduced-motion: no-preference)`; com redução, nenhuma animação nem transição (regra global de 0,01 ms) e o estado final já aparece desenhado.
+
+- **Durações:** `--dur-tap` 90 ms (pressionar, com escala 0,985), `--dur-fast` 140 ms (hover e foco), `--dur-enter` 240 ms (entrada de folha e de cartão, com subida de 4 px), `--dur-stroke` 420 ms (traço do gráfico).
+- **Curvas:** `--ease` `cubic-bezier(0.22, 1, 0.36, 1)` em geral; `--ease-settle` `cubic-bezier(0.34, 1.32, 0.64, 1)` só para o marco assentando (escala de 0,6 a 1, 220 ms).
+- **Régua:** varre da esquerda em 280 ms, uma vez, no primeiro cabeçalho de dia; a linha de queda do marco desce em 180 ms.
+- Propriedades sempre nomeadas; nunca `transition: all`.
+
+## Accessibility
+
+- Foco: um único anel de 2 px em `focus-ring`, 2 px afastado do elemento, em tudo que é interativo.
+- Alvos de 44 px; o ícone do botão tem nome acessível ("Importar extrato", "Ações de <descrição>", "Perfil de <nome>").
+- Todo ornamento (marco, régua, vinhetas, pontos de categoria) é `aria-hidden`; a informação que ele aponta está impressa como texto ao lado.
+- Gráficos têm `role="img"` com um nome que diz o intervalo e os valores, e uma tabela equivalente para leitores de tela.
+- Diálogos e a folha inferior usam `<dialog>` nativo: o foco entra, Escape fecha e o foco volta ao botão que abriu.
+- Regiões e seções têm nomes (`Resultado do mês`, `Saldo das contas`, `Observações`) para a navegação por marcos.
+
+## Responsive
+
+Desenha-se primeiro em 390 px. Abaixo de 900 px a navegação é a barra inferior com a folha "Mais"; a partir de 900, a lateral de 220 px. A visão geral tem uma coluna no celular e duas a partir de 1100 px (o painel de resultado e as seções de dinheiro à esquerda; categorias, compromissos e observações à direita). Abaixo de 900 px os filtros da lista de transações ficam atrás de um botão "Filtros" que mostra quantos estão ativos. Tabelas reflowam abaixo de 640 px; a folha de formulário rola por conta própria, com o rodapé de ações sempre à vista. Nenhuma tela tem rolagem horizontal, e nenhum valor monetário é cortado.
 
 ## Do's and Don'ts
 
-- Faça: um valor `display` por tela; filetes em vez de caixas; um total por moeda; texto junto de toda cor de estado; espaço sem quebra entre símbolo e número.
+- Faça: um dado de latão por tela; filetes e réguas em vez de caixas empilhadas; um total por moeda; texto junto de toda cor de estado; espaço sem quebra entre símbolo e número.
+- Faça: o valor monetário sempre por `Money`, com a moeda; o botão primário em grafite.
 - Faça: testar cada tela nos dois temas, em 390 e em 1440 px, antes de dar por pronta.
 - Não faça: somar moedas diferentes em um número; mostrar valor sem moeda; usar `formatBRL` ou `<Money>` sem `currency` em código novo.
-- Não faça: grade de cartões iguais, bloco de ícone sobre título, cartão com borda colorida lateral, gradiente ou vidro decorativo, rótulo em caixa-alta espaçada.
-- Não faça: esconder a coluna de valor no celular; cortar valores; usar opacidade para marcar item arquivado se isso derrubar o contraste abaixo de 4,5:1.
-
-## Exploração
-
-Três direções foram aplicadas aos mesmos três especímenes (visão geral em 1440 e 390, casca com navegação e login) com dados sintéticos em BRL, uma conta em USD e um cartão em JPY. Arquivos: `docs/design/directions/a.html`, `b.html`, `c.html` (abrem offline; parâmetros `?theme=light|dark`, `&view=login`, `&nav=open`) e capturas em `docs/design/directions/captures/`.
-
-| Direção | Intenção | Tipografia | Cor | Densidade e layout | Navegação |
-|---|---|---|---|---|---|
-| **A, Caderno** (escolhida) | Um livro-caixa moderno: calmo, números como texto | Serifa de exibição + sans | Verde-pinho sobre cinza-esverdeado | Baixa; filetes, duas colunas assimétricas, herói tipográfico | Lateral em grupos de texto; barra inferior + folha "Mais" |
-| **B, Console** | Painel de precisão para quem confere todo dia | Sans (Inter) + mono tabular nos valores | Petróleo sobre cinza-azulado | Alta; faixa de indicadores e grade de 12 colunas com cartões de raio 10 | Lateral com ícones + barra superior com busca; gaveta no celular |
-| **C, Maré** | Acolhedor e confiante, blocos de cor | Sans geométrica de exibição | Azul-petróleo profundo com âmbar de acento | Média; faixa herói colorida, cartões de raio 20 a 28, rosca de categorias | Pílulas no topo + "Mais"; barra inferior flutuante com folha em blocos |
-
-Pontuação (0 a 10, eixos do `omh-award-bar-score` aplicados aos três especímenes; média simples). **Limite do método:** a autora das notas não conseguiu ver as imagens; as notas combinam métricas medidas (contraste de todos os pares nos dois temas, ausência de estouro horizontal e de valores cortados em 390 e 1440, 0 erros de console, alvos de toque, presença do herói e dos estados) e leitura do código. São a nota de partida, não o veredito: a avaliação cega por outra família continua necessária antes de integrar.
-
-| Eixo | A | B | C |
-|---|---|---|---|
-| Hierarquia | 8,5 | 7,0 | 8,0 |
-| Tipografia | 8,0 | 6,5 | 7,0 |
-| Ritmo de espaçamento | 7,5 | 7,0 | 7,0 |
-| Cor | 7,0 | 7,0 | 7,5 |
-| Movimento | 6,0 | 6,0 | 7,0 |
-| Estados | 7,0 | 7,0 | 7,0 |
-| Acabamento | 7,5 | 7,5 | 7,0 |
-| **Média** | **7,36** | **6,86** | **7,21** |
-
-Medidas iguais nas três: contraste AA em texto e 3:1 em controles e séries, nos dois temas (todas as paletas passaram na verificação por script); nenhum estouro horizontal em 390 e 1440; nenhum valor monetário cortado em 390; 0 erros de console. Diferenças medidas: B tem alvos de 32 a 36 px no desktop (seguem 44 px no celular, exceto o avatar decorativo); A e C têm todos os alvos de toque em 44 px ou mais.
-
-Por que A: é a que mais se afasta do painel genérico do baseline, tem a hierarquia mais clara (um herói, depois seções por filete) e combina com o tom calmo e sério do produto. Custo: exige hospedar uma serifa, e a sensação de "livro" pede disciplina para não virar decoração. B é a mais eficiente para conferência, mas a mais próxima de ferramentas conhecidas; C é a mais acolhedora, mas seu herói colorido, o brilho radial e os cartões de raio grande se parecem mais com um app de pagamentos do que com um caderno de contas. Elementos de B (valores tabulares, linha de tabela com hover e cabeçalho fixo) e de C (rosca de categorias, quando houver pouca categoria) podem ser reaproveitados por decisão posterior, sem mudar a direção.
-
-Pendências conhecidas: a serifa final e o desenho dos ícones (a navegação desktop de A dispensa ícones; as abas móveis usam ícones de traço de 1,8 px); o dimensionamento do gráfico de 30 dias com marcação de ponto mais baixo; o comportamento de cada página fora da visão geral, que os cartões seguintes aplicam.
+- Não faça: pintar botões de latão; usar o marco como marcador de lista; grade de cartões iguais; bloco de ícone sobre título; cartão com borda colorida lateral; gradiente ou vidro decorativo; rótulo em caixa-alta espaçada; serifa; itálico; peso 700.
+- Não faça: esconder a coluna de valor no celular; cortar valores; usar opacidade para marcar item arquivado se isso derrubar o contraste abaixo de 4,5:1; pôr animação fora do bloco `no-preference`.

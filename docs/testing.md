@@ -16,7 +16,7 @@ Números medidos na última verificação completa, não metas:
 | Camada | Comando | Resultado medido |
 | --- | --- | --- |
 | API | `apps/api/mvnw -f apps/api/pom.xml -B verify` | 1354 testes, 0 falhas |
-| Web (unidade) | `npm --prefix apps/web run test` | 2033 testes em 125 arquivos |
+| Web (unidade) | `npm --prefix apps/web run test` | 2061 testes em 126 arquivos |
 | E2E | `npm --prefix apps/web run e2e` | 233 aprovados, **3 falhas**, 66 pulados |
 
 Os testes pulados são as suítes de QA visual, as únicas que o código pula, e só
@@ -288,13 +288,21 @@ retentativa, histórico, confirmação de desfazer e bloqueio, invalidação de
 queries, nomes acessíveis.
 
 O gráfico de seis meses do dashboard (`dashboard-caderno.test.tsx`, bloco
-"gráfico de evolução") é um livro-caixa em linhas de mês, não um gráfico de
-linha: cada mês tem duas barras rotuladas, a receita cheia e a despesa listrada,
-com o valor e a moeda impressos na mesma linha da barra. Há **um gráfico por
-moeda**, cada um com a própria escala, para que uma barra maior nunca pareça uma
-soma maior só porque a moeda é outra. Os testes fixam o nome acessível que
-descreve o conteúdo, a legenda explícita ("barra cheia" e "barra listrada"), a
-tabela equivalente para quem não vê as barras e a proporção entre os valores.
+"gráfico de evolução") é um gráfico de linhas dentro do herói do mês: a linha
+cheia são as despesas e a tracejada, as receitas, sobre uma linha de base
+calibrada, com o marco de latão no mês atual. Mostra **uma moeda por vez**, com
+a própria escala, e um seletor "Moeda do gráfico" para trocar, para que uma
+linha mais alta nunca pareça uma soma maior só porque a moeda é outra. Os testes
+fixam o nome acessível, que descreve o intervalo de valores e diz o que é a
+linha tracejada, a legenda explícita das duas linhas, a tabela equivalente para
+quem não vê o gráfico e a proporção entre os valores.
+
+O contrato visual (`foundation-css.test.ts`) lê o front matter de
+`docs/design/DESIGN.md` e exige que cada token de cor da folha de estilo esteja
+nele com o mesmo valor, nos dois temas, além dos raios, do espaçamento e dos
+tamanhos de tipo. Também mede os contrastes de texto (4,5:1), de controles e de
+séries (3:1), com pisos declarados para as marcas de categoria, e confere que
+toda animação e transição vive dentro de `prefers-reduced-motion: no-preference`.
 
 ## E2E (`apps/web/e2e`)
 
