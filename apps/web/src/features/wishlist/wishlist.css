@@ -491,17 +491,81 @@
   margin-inline-start: calc(var(--space-md) * -1);
 }
 
-/* In-page navigation: plain links, each a 44px target. */
-.wishlist-sections {
+/* The header sits close to the verdict and the section links under it. */
+.wishlist-item-page .page-header {
+  margin-bottom: var(--space-md);
+}
+
+/* "Excluir" is the quiet one of the two header actions: the solid red belongs to
+   the confirmation, not to a button that sits beside the primary action. */
+.wishlist-delete {
+  color: var(--negative);
+}
+
+.wishlist-delete:hover:not(:disabled) {
+  color: var(--negative);
+  background: var(--negative-soft);
+}
+
+/* The verdict: one sentence under the title. The best option's cost leads, the
+   target state follows; an item without a target has only the first half. */
+.wishlist-verdict {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs) var(--space-sm);
-  margin-block: var(--space-md) var(--space-lg);
-  padding-bottom: var(--space-sm);
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-md);
+  max-width: 60ch;
+  margin: 0 0 var(--space-md);
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+  color: var(--ink-primary);
+}
+
+.wishlist-verdict-best strong {
+  font-weight: 600;
+}
+
+.wishlist-verdict-best .money {
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
+}
+
+.wishlist-verdict-target {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-secondary);
+}
+
+.wishlist-verdict-reached {
+  font-weight: 600;
+  color: var(--positive);
+}
+
+/* In-page navigation: plain links, each a 44px target. One row that scrolls
+   sideways when the links do not fit (a phone); the padding leaves room for the
+   focus ring, which an overflow container would otherwise clip. */
+.wishlist-sections {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-xs);
+  margin-block: 0 var(--space-lg);
+  /* The first link's text lines up with the page title. */
+  margin-inline-start: calc((var(--space-md) + var(--space-xs)) * -1);
+  padding: var(--space-xs);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
   border-bottom: 1px solid var(--border);
 }
 
 .wishlist-sections a {
+  flex: none;
   display: inline-flex;
   align-items: center;
   min-height: var(--target-min);
@@ -511,11 +575,8 @@
   font-weight: 600;
   color: var(--ink-secondary);
   text-decoration: none;
-}
-
-/* The first link's text lines up with the page title. */
-.wishlist-sections a:first-child {
-  margin-inline-start: calc(var(--space-md) * -1);
+  white-space: nowrap;
+  scroll-snap-align: start;
 }
 
 .wishlist-sections a:hover {
@@ -523,11 +584,40 @@
   color: var(--ink-primary);
 }
 
+/* The section the reader is in says so in shape (fill, weight and a rule under
+   it) as well as in colour. */
+.wishlist-sections a[aria-current='location'] {
+  background: var(--brand-soft);
+  box-shadow: inset 0 -2px 0 var(--brand);
+  color: var(--brand-ink);
+}
+
+.wishlist-sections a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .wishlist-sections a {
     transition:
       background-color var(--dur-hover) var(--ease),
-      color var(--dur-hover) var(--ease);
+      color var(--dur-hover) var(--ease),
+      box-shadow var(--dur-hover) var(--ease);
+  }
+}
+
+/* Narrow window: the links stay in view under the top bar while the page
+   scrolls, and the row runs to the screen edges so a cut-off link says there is
+   more to the side. */
+@media (max-width: 899.98px) {
+  .wishlist-sections {
+    position: sticky;
+    top: var(--topbar-height);
+    z-index: 10;
+    margin-inline: calc(var(--page-gutter) * -1);
+    padding-inline: calc(var(--page-gutter) - var(--space-md));
+    scroll-padding-inline: calc(var(--page-gutter) - var(--space-md));
+    background: var(--bg-page);
   }
 }
 
@@ -553,12 +643,12 @@
   scroll-margin-top: var(--space-lg);
 }
 
-/* Below 900px the top bar is sticky (AppShell.css): an anchored section must
-   land under it, not behind it. */
+/* Below 900px the top bar and the row of section links are sticky: an anchored
+   section must land under both, not behind them. */
 @media (max-width: 899.98px) {
   .wishlist-detail-facts,
   .wishlist-detail-section {
-    scroll-margin-top: calc(var(--topbar-height) + var(--space-lg));
+    scroll-margin-top: calc(var(--topbar-height) + var(--target-min) + var(--space-xl));
   }
 }
 
@@ -673,6 +763,11 @@
   font-weight: 600;
   line-height: var(--lh-body-lg);
   overflow-wrap: anywhere;
+}
+
+/* Beside the merchant's name, at the badge's own size. */
+.option-best {
+  vertical-align: middle;
 }
 
 .option-terms {

@@ -8,6 +8,7 @@ import { createRequestId } from './requestId'
 
 vi.mock('recharts', () => ({
   CartesianGrid: () => null, Line: () => null, LineChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ReferenceLine: () => null,
   ResponsiveContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>, Tooltip: () => null,
   XAxis: () => null, YAxis: () => null,
 }))

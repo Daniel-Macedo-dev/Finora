@@ -35,14 +35,42 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* The verdict line: the figure the answer rests on, then the badge. The serif
+   figure is the one big thing in the panel; the explanation under it is quiet. */
+.analysis-verdict-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.analysis-verdict-figure {
+  margin: 0;
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.analysis-verdict-figure strong {
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+  color: var(--ink-primary);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
 .analysis-recommendation-badge {
   font-size: var(--fs-label);
 }
 
 .analysis-explanation {
   max-width: 60ch;
-  font-size: var(--fs-body-lg);
-  line-height: var(--lh-body-lg);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  color: var(--ink-secondary);
   text-wrap: pretty;
 }
 
@@ -88,7 +116,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin: 0 0 var(--space-md);
+  /* The same gap under every section title: the table, the assumptions and the
+     quotations all start the same distance below theirs. */
+  margin: 0 0 var(--space-sm);
   font-family: var(--font-serif);
   font-size: var(--fs-body-lg);
   font-weight: var(--fw-serif);
@@ -101,7 +131,7 @@
 }
 
 .analysis-currency-note {
-  margin: 0 0 var(--space-md);
+  margin: 0 0 var(--space-sm);
   max-width: 60ch;
   font-size: var(--fs-body-md);
   line-height: var(--lh-body-md);
@@ -343,10 +373,10 @@
 
 /* ---------- assumptions: label left, value right, on hairlines ---------- */
 
+/* Same width as the options table above it: the rows bleed by the table's own
+   padding, so both sets of rules start and end on the same two lines. */
 .analysis-assumptions {
-  max-width: 40rem;
   margin: 0;
-  border-top: 1px solid var(--border);
 }
 
 .analysis-assumptions > div {
@@ -354,8 +384,13 @@
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-md);
-  padding-block: var(--space-sm);
+  margin-inline: calc(var(--space-sm) * -1);
+  padding: var(--space-sm);
   border-bottom: 1px solid var(--border);
+}
+
+.analysis-assumptions > div:first-child {
+  border-top: 1px solid var(--border-strong);
 }
 
 .analysis-assumptions dt {

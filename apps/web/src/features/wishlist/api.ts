@@ -93,10 +93,11 @@ export function usePriceHistory(itemId: number, page = 0, filters: PriceHistoryF
   })
 }
 
-export function usePriceHistorySummary(itemId: number) {
+export function usePriceHistorySummary(itemId: number, enabled = true) {
   return useQuery({
     queryKey: ['wishlist', itemId, 'price-history-summary'],
     queryFn: () => api.get<PriceHistorySummary>(`/wishlist/${itemId}/price-history-summary`),
+    enabled,
   })
 }
 

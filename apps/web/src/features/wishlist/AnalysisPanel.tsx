@@ -6,12 +6,14 @@ import {
   ShieldCheck,
   ShieldAlert,
 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
 import { formatDate, formatPercent } from '../../lib/format'
 import { currencyLabel, formatMoney, type AppliedRate, type CurrencyCode } from '../../lib/money'
 import type {
   AvailablePurchaseAnalysis,
+  OptionAnalysis,
   PurchaseAnalysis,
   RecommendationType,
   StaleRatePurchaseAnalysis,
@@ -117,11 +119,19 @@ function formatAge(days: number): string {
  * withheld the verdict is flagged louder. Nothing is shown when nothing was
  * converted.
  */
-function AppliedRates({ rates }: { rates: AppliedRate[] }) {
+function AppliedRates({
+  rates,
+  children,
+}: {
+  rates: AppliedRate[]
+  /** What the quotations mean for the figures above (which currency is which). */
+  children?: ReactNode
+}) {
   if (rates.length === 0) return null
   return (
     <section aria-label="Cotações aplicadas">
       <h3 className="analysis-section-title">Cotações aplicadas</h3>
+      {children}
       <ul className="analysis-rates">
         {rates.map((rate) => (
           <li key={`${rate.from}-${rate.to}-${rate.rateDate}`}>
@@ -163,11 +173,30 @@ function ConvertedAnalysis({
   const assumptions = analysis.assumptions
   const recommendation = analysis.availability === 'AVAILABLE' ? analysis.recommendation : null
   const recommendedId = recommendation?.recommendedOptionId ?? null
+  const recommendedOption =
+    recommendedId === null
+      ? null
+      : (analysis.options.find((option) => option.optionId === recommendedId) ?? null)
+
+  // Which currency is which: said once. With rates to cite it sits in their block;
+  // a converted item that somehow cites none keeps it above its table. An item in
+  // the base currency converted nothing and has no such sentence at all.
+  const currencyNote = foreign ? (
+    <p className="analysis-currency-note">
+      Valores das opções em <strong>{currencyLabel(itemCurrency)}</strong>; caixa após a compra e
+      conversões em <strong>{currencyLabel(base)}</strong>.
+    </p>
+  ) : null
+  const ratesCited = analysis.appliedRates.length > 0
 
   return (
     <div className="analysis">
       {recommendation ? (
-        <RecommendationBlock recommendation={recommendation} base={base} />
+        <RecommendationBlock
+          recommendation={recommendation}
+          recommendedOption={recommendedOption}
+          base={base}
+        />
       ) : analysis.availability === 'RATE_STALE' ? (
         <section className="analysis-stale" aria-label="Recomendação indisponível">
           <h3 className="analysis-unavailable-title">
@@ -188,12 +217,7 @@ function ConvertedAnalysis({
       {analysis.options.length > 0 && (
         <section aria-label="Comparação de opções">
           <h3 className="analysis-section-title">Comparação das opções</h3>
-          {foreign && (
-            <p className="analysis-currency-note">
-              Valores das opções em <strong>{currencyLabel(itemCurrency)}</strong>; caixa após a
-              compra e conversões em <strong>{currencyLabel(base)}</strong>.
-            </p>
-          )}
+          {!ratesCited && currencyNote}
           {/* A real table on a wide column; below that every row is a ledger
               entry (name and cost on top, the other figures as label and value
               lines). The cost column is never hidden and the header row is only
@@ -360,44 +384,59 @@ function ConvertedAnalysis({
         </p>
       </section>
 
-      <AppliedRates rates={analysis.appliedRates} />
+      <AppliedRates rates={analysis.appliedRates}>{currencyNote}</AppliedRates>
     </div>
   )
 }
 
-/** The verdict: badge, explanation, the shortfall in base currency and any warnings. */
+/**
+ * The verdict, short and figure first: the number the answer rests on, then the
+ * badge, then the server's explanation as the smaller line under them.
+ *
+ * <p>A purchase leads with the recommended option's cost, in the item's currency
+ * and next to its merchant; a wait leads with the cash that is missing, in the
+ * base currency. Nothing is computed here: both figures are the server's.
+ */
 function RecommendationBlock({
   recommendation,
+  recommendedOption,
   base,
 }: {
   recommendation: AvailablePurchaseAnalysis['recommendation']
+  recommendedOption: OptionAnalysis | null
   base: CurrencyCode
 }) {
   const meta = RECOMMENDATION_META[recommendation.type]
   const RecommendationIcon = meta.icon
+  const waiting = recommendation.type === 'WAIT' && recommendation.requiredAdditionalCash !== null
   return (
     <section className="analysis-recommendation" aria-label="Recomendação">
-      <span className={`badge ${meta.badge} analysis-recommendation-badge`}>
-        <RecommendationIcon size={14} aria-hidden="true" />
-        {meta.label}
-      </span>
+      <div className="analysis-verdict-line">
+        {waiting ? (
+          <p className="analysis-verdict-figure">
+            Faltam aproximadamente{' '}
+            <strong>{formatMoney(recommendation.requiredAdditionalCash, base)}</strong>
+          </p>
+        ) : recommendedOption ? (
+          <p className="analysis-verdict-figure">
+            <strong>{formatMoney(recommendedOption.nominalCost, recommendedOption.currency)}</strong>{' '}
+            <span className="analysis-verdict-where">em {recommendedOption.merchant}</span>
+          </p>
+        ) : null}
+        <span className={`badge ${meta.badge} analysis-recommendation-badge`}>
+          <RecommendationIcon size={14} aria-hidden="true" />
+          {meta.label}
+        </span>
+      </div>
       <p className="analysis-explanation">{recommendation.explanation}</p>
-      {recommendation.type === 'WAIT' && recommendation.requiredAdditionalCash !== null && (
+      {waiting && recommendation.estimatedMonthsToAfford !== null && (
         <p className="analysis-wait-detail">
-          Faltam aproximadamente{' '}
-          <strong>{formatMoney(recommendation.requiredAdditionalCash, base)}</strong>
-          {recommendation.estimatedMonthsToAfford !== null && (
-            <>
-              {' '}
-              — cerca de{' '}
-              <strong>
-                {recommendation.estimatedMonthsToAfford}{' '}
-                {recommendation.estimatedMonthsToAfford === 1 ? 'mês' : 'meses'}
-              </strong>{' '}
-              guardando a sobra média mensal
-            </>
-          )}
-          .
+          Cerca de{' '}
+          <strong>
+            {recommendation.estimatedMonthsToAfford}{' '}
+            {recommendation.estimatedMonthsToAfford === 1 ? 'mês' : 'meses'}
+          </strong>{' '}
+          guardando a sobra média mensal.
         </p>
       )}
       {recommendation.warnings.length > 0 && (

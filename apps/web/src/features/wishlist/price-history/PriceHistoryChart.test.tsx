@@ -7,15 +7,31 @@ import type { PriceChartResponse } from '../types'
 import PriceHistoryChart from './PriceHistoryChart'
 
 interface Margin { top: number, right: number, bottom: number, left: number }
-interface YAxisProps { width?: number, tickFormatter?: (value: number) => string }
+interface YAxisProps {
+  width?: number
+  domain?: [number, number]
+  tickFormatter?: (value: number) => string
+}
+interface XAxisProps { interval?: string | number, minTickGap?: number }
+interface ReferenceLineProps { y?: number, label?: { value?: string } }
 
 const captured = vi.hoisted(() => ({
   lineChart: undefined as { margin?: Margin } | undefined,
   yAxis: undefined as YAxisProps | undefined,
+  xAxis: undefined as XAxisProps | undefined,
+  referenceLines: [] as ReferenceLineProps[],
 }))
 
 vi.mock('recharts', () => ({
-  CartesianGrid: () => null, Line: () => null, Tooltip: () => null, XAxis: () => null,
+  CartesianGrid: () => null, Line: () => null, Tooltip: () => null,
+  XAxis: (props: XAxisProps) => {
+    captured.xAxis = props
+    return null
+  },
+  ReferenceLine: (props: ReferenceLineProps) => {
+    captured.referenceLines.push(props)
+    return null
+  },
   LineChart: (props: { margin?: Margin, children: ReactNode }) => {
     captured.lineChart = props
     return <div>{props.children}</div>
@@ -39,6 +55,8 @@ const data: PriceChartResponse = {
 beforeEach(() => {
   captured.lineChart = undefined
   captured.yAxis = undefined
+  captured.xAxis = undefined
+  captured.referenceLines.length = 0
 })
 
 describe('PriceHistoryChart', () => {
@@ -59,5 +77,46 @@ describe('PriceHistoryChart', () => {
     render(<PriceHistoryChart data={data} currency="USD" />)
     expect(captured.yAxis?.tickFormatter?.(1234.5)).toBe(formatMoney(1234.5, 'USD'))
     expect(captured.yAxis?.tickFormatter?.(1234.5)).toContain('US$')
+  })
+
+  it('fits the Y axis to the data instead of starting at zero', () => {
+    render(<PriceHistoryChart data={data} currency="BRL" />)
+    const [low, high] = captured.yAxis?.domain ?? [0, 0]
+    // Prices move between 1.450 and 1.500: the axis wraps them, it does not reach 0.
+    expect(low).toBeGreaterThan(1000)
+    expect(low).toBeLessThanOrEqual(1450)
+    expect(high).toBeGreaterThanOrEqual(1500)
+    expect(high).toBeLessThan(2000)
+  })
+
+  it('keeps whole numbers on the axis of a currency without decimals', () => {
+    render(<PriceHistoryChart data={data} currency="JPY" />)
+    const [low, high] = captured.yAxis?.domain ?? [0.5, 0.5]
+    expect(Number.isInteger(low)).toBe(true)
+    expect(Number.isInteger(high)).toBe(true)
+  })
+
+  it('draws no target line for an item without a target', () => {
+    render(<PriceHistoryChart data={data} currency="BRL" />)
+    expect(captured.referenceLines).toHaveLength(0)
+    render(<PriceHistoryChart data={data} currency="BRL" targetPrice={null} />)
+    expect(captured.referenceLines).toHaveLength(0)
+  })
+
+  it('draws a labelled target line and keeps it inside the axis', () => {
+    render(<PriceHistoryChart data={data} currency="BRL" targetPrice={1200} />)
+    expect(captured.referenceLines).toHaveLength(1)
+    expect(captured.referenceLines[0].y).toBe(1200)
+    expect(captured.referenceLines[0].label?.value).toBe(`Alvo ${formatMoney(1200, 'BRL')}`)
+    // A target below the prices must still be on screen.
+    const [low] = captured.yAxis?.domain ?? [Infinity, 0]
+    expect(low).toBeLessThanOrEqual(1200)
+    expect(screen.getByText(/Linha tracejada no preço alvo/)).toBeInTheDocument()
+  })
+
+  it('shows a few dates, not one per day', () => {
+    render(<PriceHistoryChart data={data} currency="BRL" />)
+    expect(captured.xAxis?.interval).toBe('preserveStartEnd')
+    expect(captured.xAxis?.minTickGap).toBeGreaterThanOrEqual(48)
   })
 })

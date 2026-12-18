@@ -1,20 +1,26 @@
-import { lazy, Suspense, useDeferredValue, useRef, useState } from 'react'
-import { ExternalLink, Pencil, Plus, Trash2, TrendingDown, TrendingUp } from 'lucide-react'
+import { lazy, Suspense, useDeferredValue, useRef, useState, type FormEvent } from 'react'
+import { ExternalLink, Plus, TrendingDown, TrendingUp } from 'lucide-react'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
+import FormField from '../../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards } from '../../../components/states'
 import { formatDate } from '../../../lib/format'
 import { todayIso } from '../../../lib/month'
 import { currencyFractionDigits, formatMoney, type CurrencyCode } from '../../../lib/money'
-import { useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
+import { NO_CENTS_MESSAGE, useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
   usePriceHistoryChart, usePriceHistorySummary, useUpdatePriceSnapshot } from '../api'
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
 import type { PriceSnapshot, PurchaseOption, PurchaseOptionKind } from '../types'
 import { createRequestId } from './requestId'
+import RowActionsMenu from './RowActionsMenu'
+import '../wishlist.css'
 import './priceHistory.css'
 
 const PriceHistoryChart = lazy(() => import('./PriceHistoryChart'))
+
+/** Rows shown before "Ver todas": enough to read the trend without a long list. */
+const COLLAPSED_ROWS = 5
 
 /**
  * Client identities for parents that may not exist on the server yet.
@@ -44,6 +50,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   const [optionFilter, setOptionFilter] = useState('')
   const [paymentKind, setPaymentKind] = useState('')
   const [sort, setSort] = useState<'NEWEST' | 'OLDEST' | 'LOWEST' | 'HIGHEST'>('NEWEST')
+  const [showAll, setShowAll] = useState(false)
   const deferredMerchant = useDeferredValue(merchant)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<PriceSnapshot | null>(null)
@@ -54,6 +61,20 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   const summary = usePriceHistorySummary(itemId)
   const chart = usePriceHistoryChart(itemId, filters)
   const remove = useDeletePriceSnapshot(itemId)
+
+  /** A new page or a new filter starts the list collapsed again. */
+  function restart(change: () => void) {
+    change()
+    setPage(0)
+    setShowAll(false)
+  }
+
+  const rows = history.data?.content ?? []
+  const visibleRows = showAll ? rows : rows.slice(0, COLLAPSED_ROWS)
+  // A column with nothing in any row is not a column: "Oferta" shows up when some
+  // observation has a link.
+  const hasOffers = rows.some((row) => row.offerUrl)
+  const totalPages = history.data?.totalPages ?? 1
 
   return <section id="historico-de-precos" className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
     <div className="wishlist-detail-section-header">
@@ -72,35 +93,43 @@ export default function PriceHistorySection({ itemId, options, offline, currency
       <h3>Evolução do menor preço observado por dia</h3>
       {chart.isPending ? <LoadingCards count={1} height={220} /> : chart.isError ?
         <ErrorState error={chart.error} onRetry={() => chart.refetch()} /> : chart.data?.points.length ? <>
-          <Suspense fallback={<LoadingCards count={1} height={220} />}><PriceHistoryChart data={chart.data} currency={currency} /></Suspense>
+          <Suspense fallback={<LoadingCards count={1} height={220} />}><PriceHistoryChart data={chart.data} currency={currency} targetPrice={summary.data?.targetPrice ?? null} /></Suspense>
         </> : <p className="panel-empty">Registre preços para visualizar a evolução.</p>}
     </div>
 
-    <div className="price-history-toolbar">
-      <label className="form-field price-filter-merchant">Filtrar por loja<input className="input" value={merchant} onChange={(e) => { setMerchant(e.target.value); setPage(0) }} /></label>
-      <label className="form-field">De<input className="input" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0) }} /></label>
-      <label className="form-field">Até<input className="input" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(0) }} /></label>
-      <label className="form-field">Opção<select className="select" value={optionFilter} onChange={(e) => { setOptionFilter(e.target.value); setPage(0) }}><option value="">Todas</option>{options.map((option) => <option key={option.id} value={option.id}>{option.merchant}</option>)}</select></label>
-      <label className="form-field">Pagamento<select className="select" value={paymentKind} onChange={(e) => { setPaymentKind(e.target.value); setPage(0) }}><option value="">Todos</option><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
-      <label className="form-field">Ordenar<select className="select" value={sort} onChange={(e) => { setSort(e.target.value as typeof sort); setPage(0) }}><option value="NEWEST">Mais recentes</option><option value="OLDEST">Mais antigos</option><option value="LOWEST">Menor preço</option><option value="HIGHEST">Maior preço</option></select></label>
+    <div className="price-history-toolbar" lang="pt-BR">
+      <label className="form-field price-filter-merchant">Filtrar por loja<input className="input" value={merchant} onChange={(e) => restart(() => setMerchant(e.target.value))} /></label>
+      <label className="form-field">De<input className="input" type="date" value={from} onChange={(e) => restart(() => setFrom(e.target.value))} /></label>
+      <label className="form-field">Até<input className="input" type="date" value={to} onChange={(e) => restart(() => setTo(e.target.value))} /></label>
+      <label className="form-field">Opção<select className="select" value={optionFilter} onChange={(e) => restart(() => setOptionFilter(e.target.value))}><option value="">Todas</option>{options.map((option) => <option key={option.id} value={option.id}>{option.merchant}</option>)}</select></label>
+      <label className="form-field">Pagamento<select className="select" value={paymentKind} onChange={(e) => restart(() => setPaymentKind(e.target.value))}><option value="">Todos</option><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
+      <label className="form-field">Ordenar<select className="select" value={sort} onChange={(e) => restart(() => setSort(e.target.value as typeof sort))}><option value="NEWEST">Mais recentes</option><option value="OLDEST">Mais antigos</option><option value="LOWEST">Menor preço</option><option value="HIGHEST">Maior preço</option></select></label>
     </div>
     {history.isPending ? <LoadingCards count={2} height={90} /> : history.isError ?
-      <ErrorState error={history.error} onRetry={() => history.refetch()} /> : !history.data?.content.length ?
+      <ErrorState error={history.error} onRetry={() => history.refetch()} /> : !rows.length ?
       <EmptyState title="Nenhum preço observado" description="Registre manualmente um preço ou capture os valores de uma opção atual." /> : <>
       {/* The CSS turns the table parts into blocks and grids below the wide column, so the
           table roles are spelled out to keep them in the accessibility tree; the header row is
-          only clipped there, never display:none. */}
+          only clipped there, never display:none. Two lines per row there: the store and the
+          total, then the date, the payment, the offer and the one actions menu. */}
       <div className="price-table-wrap"><table className="price-table" role="table"><thead role="rowgroup"><tr role="row">
-        <th scope="col" role="columnheader">Data</th><th scope="col" role="columnheader">Loja</th><th scope="col" role="columnheader">Pagamento</th><th scope="col" role="columnheader">Total</th><th scope="col" role="columnheader">Oferta</th><th scope="col" role="columnheader">Ações</th>
-      </tr></thead><tbody role="rowgroup">{history.data.content.map((row) => <tr key={row.id} role="row">
-        <td role="cell" className="price-col-date">{formatDate(row.observedOn)}</td><td role="cell" className="price-col-merchant">{row.merchant}{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes">{row.notes}</small>}</td>
+        <th scope="col" role="columnheader">Data</th><th scope="col" role="columnheader">Loja</th><th scope="col" role="columnheader">Pagamento</th><th scope="col" role="columnheader">Total</th>
+        {hasOffers && <th scope="col" role="columnheader">Oferta</th>}<th scope="col" role="columnheader" className="price-th-actions">Ações</th>
+      </tr></thead><tbody role="rowgroup">{visibleRows.map((row) => <tr key={row.id} role="row">
+        <td role="cell" className="price-col-date">{formatDate(row.observedOn)}</td>
+        <td role="cell" className="price-col-merchant"><span className="price-merchant-name">{row.merchant}</span>{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes" title={row.notes}>{row.notes}</small>}</td>
         <td role="cell" className="price-col-payment">{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
-        <td role="cell" className="price-col-total">{formatMoney(row.nominalCost, currency)}</td><td role="cell" className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>
-        <td role="cell" className="price-col-actions"><div className="price-row-actions"><button className="btn btn-ghost btn-icon" aria-label={`Editar observação de ${row.merchant}`} onClick={() => setEditing(row)}><Pencil size={15} aria-hidden="true" /></button>
-          <button className="btn btn-ghost btn-icon" aria-label={`Excluir observação de ${row.merchant}`} onClick={() => setDeleting(row)}><Trash2 size={15} aria-hidden="true" /></button></div></td>
+        <td role="cell" className="price-col-total">{formatMoney(row.nominalCost, currency)}</td>
+        {hasOffers && <td role="cell" className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>}
+        <td role="cell" className="price-col-actions"><RowActionsMenu label={`Ações da observação de ${row.merchant}`} actions={[
+          { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(row) },
+          { label: 'Excluir', accessibleName: `Excluir observação de ${row.merchant}`, danger: true, onSelect: () => setDeleting(row) },
+        ]} /></td>
       </tr>)}</tbody></table></div>
-      <nav className="price-pagination" aria-label="Paginação do histórico"><button className="btn btn-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</button>
-        <span>Página {page + 1} de {history.data.totalPages}</span><button className="btn btn-secondary" disabled={page + 1 >= history.data.totalPages} onClick={() => setPage(page + 1)}>Próxima</button></nav>
+      {rows.length > COLLAPSED_ROWS && <button type="button" className="btn btn-ghost price-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+        {showAll ? 'Mostrar menos' : `Ver todas (${rows.length})`}</button>}
+      {totalPages > 1 && <nav className="price-pagination" aria-label="Paginação do histórico"><button className="btn btn-secondary" disabled={page === 0} onClick={() => { setPage(page - 1); setShowAll(false) }}>Anterior</button>
+        <span>Página {page + 1} de {totalPages}</span><button className="btn btn-secondary" disabled={page + 1 >= totalPages} onClick={() => { setPage(page + 1); setShowAll(false) }}>Próxima</button></nav>}
     </>}
 
     <SnapshotDialog key={`${editing?.id ?? 'new'}-${formOpen}`} itemId={itemId} options={options} offline={offline} currency={currency} open={formOpen || editing !== null} initial={editing} onClose={() => { setFormOpen(false); setEditing(null) }} />
@@ -121,6 +150,36 @@ export function PriceSummary({ data, currency }: { data: import('../types').Pric
     {data.targetReached !== null && <p className={`price-target ${data.targetReached ? 'reached' : ''}`}>{data.targetReached ? 'Preço alvo atingido' : `Preço alvo ainda não atingido${data.distanceToTarget !== null ? ` · faltam ${formatMoney(data.distanceToTarget, currency)}` : ''}`}{data.latestObservedBestCost === null ? ' · com base na melhor opção atual' : ''}</p>}</>
 }
 
+/** One message per field of the dialog; absent means the field is fine. */
+type SnapshotErrors = Partial<Record<'merchant' | 'basePrice' | 'shipping' | 'fees' | 'count' | 'amount' | 'observedOn' | 'offerUrl', string>>
+
+/** The fields in the order the dialog shows them: the first wrong one takes the focus. */
+const SNAPSHOT_FIELD_ORDER = ['merchant', 'basePrice', 'shipping', 'fees', 'count', 'amount', 'observedOn', 'offerUrl'] as const
+
+/** An amount typed in a number field: blank is fine unless it is required. */
+function amountError(raw: string, currency: CurrencyCode, required: boolean, missing: string): string | undefined {
+  if (raw.trim() === '') return required ? missing : undefined
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return 'Informe um valor válido.'
+  if (currencyFractionDigits(currency) === 0 && !Number.isInteger(value)) return NO_CENTS_MESSAGE
+  if (required ? value <= 0 : value < 0) return required ? missing : 'O valor não pode ser negativo.'
+  return undefined
+}
+
+function isWebLink(raw: string): boolean {
+  try {
+    const url = new URL(raw)
+    return url.protocol === 'https:' || url.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
+/** A stored zero is shown as an empty field, so every amount shows the same "0,00" placeholder. */
+function blankZero(value: number | null | undefined): string {
+  return value ? String(value) : ''
+}
+
 export function SnapshotDialog({ itemId, options, offline, currency, open, initial, onClose }: { itemId: number; options: PurchaseOption[]; offline?: OfflineParents; currency: CurrencyCode; open: boolean; initial: PriceSnapshot | null; onClose: () => void }) {
   const outbox = useOfflineOutbox()
   const requestId = useRef<string | null>(null)
@@ -137,30 +196,89 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
   const [merchant, setMerchant] = useState(initial?.merchant ?? selected?.merchant ?? '')
   const [kind, setKind] = useState<PurchaseOptionKind>(initial?.paymentKind ?? selected?.kind ?? 'CASH')
   const [basePrice, setBasePrice] = useState(String(initial?.basePrice ?? selected?.basePrice ?? ''))
-  const [shipping, setShipping] = useState(String(initial?.shipping ?? selected?.shipping ?? 0))
-  const [fees, setFees] = useState(String(initial?.fees ?? selected?.fees ?? 0))
+  const [shipping, setShipping] = useState(blankZero(initial?.shipping ?? selected?.shipping))
+  const [fees, setFees] = useState(blankZero(initial?.fees ?? selected?.fees))
   const [count, setCount] = useState(String(initial?.installmentCount ?? selected?.installmentCount ?? ''))
   const [amount, setAmount] = useState(String(initial?.installmentAmount ?? selected?.installmentAmount ?? ''))
   const [observedOn, setObservedOn] = useState(() => initial?.observedOn ?? todayIso())
   const [offerUrl, setOfferUrl] = useState(initial?.offerUrl ?? '')
   const [notes, setNotes] = useState(initial?.notes ?? '')
   const [updateOption, setUpdateOption] = useState(false)
+  const [errors, setErrors] = useState<SnapshotErrors>({})
+  const fields = useRef<Partial<Record<(typeof SNAPSHOT_FIELD_ORDER)[number], HTMLInputElement | null>>>({})
   const busy = create.isPending || update.isPending
   // The smallest unit of the item's currency: 1 for yen, 0.01 for reais and dollars.
   const moneyStep = String(1 / 10 ** currencyFractionDigits(currency))
   // Yen has no decimals, so its keypad has no decimal separator.
   const moneyInputMode = currencyFractionDigits(currency) === 0 ? 'numeric' : 'decimal'
-  function choose(value: string) { setOptionId(value); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(String(option.basePrice)); setShipping(String(option.shipping)); setFees(String(option.fees)); setCount(String(option.installmentCount ?? '')); setAmount(String(option.installmentAmount ?? '')) } }
-  return <Dialog open={open} title={initial ? 'Editar observação' : 'Registrar preço'} onClose={onClose} wide><form className="price-dialog-form" onSubmit={(e) => { e.preventDefault(); const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant, paymentKind: kind, basePrice: Number(basePrice), shipping: Number(shipping || 0), fees: Number(fees || 0), installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? Number(amount) : null, observedOn, offerUrl: offerUrl || null, notes: notes || null }; if (initial) update.mutate({ id: initial.id, request: common, version: initial.version }, { onSuccess: onClose }); else { requestId.current ??= createRequestId(); create.mutate({ ...common, clientRequestId: requestId.current, updateLinkedOption: updateOption }, { onSuccess: onClose }) } }}>
-    <label className="form-field">Associar a uma opção atual<select className="select" value={optionId} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatMoney(o.nominalCost, currency)}</option>)}</select></label>
-    <div className="price-form-grid"><label className="form-field">Loja<input className="input" required maxLength={150} value={merchant} onChange={(e) => setMerchant(e.target.value)} /></label><label className="form-field">Pagamento<select className="select" value={kind} onChange={(e) => setKind(e.target.value as PurchaseOptionKind)}><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
-      <label className="form-field">Preço<input className="input" required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} value={basePrice} onChange={(e) => setBasePrice(e.target.value)} /></label><label className="form-field">Frete<input className="input" inputMode={moneyInputMode} type="number" min="0" step={moneyStep} value={shipping} onChange={(e) => setShipping(e.target.value)} /></label><label className="form-field">Taxas<input className="input" inputMode={moneyInputMode} type="number" min="0" step={moneyStep} value={fees} onChange={(e) => setFees(e.target.value)} /></label>
-      {kind === 'INSTALLMENT' && <><label className="form-field">Parcelas<input className="input" required type="number" min="1" max="120" value={count} onChange={(e) => setCount(e.target.value)} /></label><label className="form-field">Valor da parcela<input className="input" required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} value={amount} onChange={(e) => setAmount(e.target.value)} /></label></>}<label className="form-field">Data<input className="input" required type="date" value={observedOn} onChange={(e) => setObservedOn(e.target.value)} /></label></div>
-    <label className="form-field">Link da oferta<input className="input" type="url" placeholder="https://" value={offerUrl} onChange={(e) => setOfferUrl(e.target.value)} /></label><label className="form-field">Observações<textarea className="textarea" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+  // One placeholder for every amount, in the currency's own digits.
+  const moneyPlaceholder = currencyFractionDigits(currency) === 0 ? '0' : '0,00'
+
+  /** Typing in a field withdraws that field's message; the others stay until submit. */
+  function clearError(field: keyof SnapshotErrors) {
+    setErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+  }
+  function bind(field: (typeof SNAPSHOT_FIELD_ORDER)[number]) {
+    return (element: HTMLInputElement | null) => { fields.current[field] = element }
+  }
+
+  function choose(value: string) { setOptionId(value); setErrors({}); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(String(option.basePrice)); setShipping(blankZero(option.shipping)); setFees(blankZero(option.fees)); setCount(String(option.installmentCount ?? '')); setAmount(String(option.installmentAmount ?? '')) } }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const found: SnapshotErrors = {}
+    if (!merchant.trim()) found.merchant = 'Informe a loja.'
+    found.basePrice = amountError(basePrice, currency, true, 'Informe o preço.')
+    found.shipping = amountError(shipping, currency, false, '')
+    found.fees = amountError(fees, currency, false, '')
+    if (kind === 'INSTALLMENT') {
+      const parts = Number(count)
+      if (!count || !Number.isInteger(parts) || parts < 1 || parts > 120) found.count = 'Informe de 1 a 120 parcelas.'
+      found.amount = amountError(amount, currency, true, 'Informe o valor da parcela.')
+    }
+    if (!observedOn) found.observedOn = 'Informe a data.'
+    if (offerUrl.trim() && !isWebLink(offerUrl.trim())) found.offerUrl = 'Informe o link completo, começando com https://.'
+    for (const key of Object.keys(found) as Array<keyof SnapshotErrors>) if (!found[key]) delete found[key]
+    const first = SNAPSHOT_FIELD_ORDER.find((field) => found[field])
+    if (first) {
+      setErrors(found)
+      // The message sits under the field, so focus and message are in the same place.
+      const element = fields.current[first]
+      element?.focus({ preventScroll: true })
+      // Not every environment lays out (jsdom does not): bring it into view when it can.
+      element?.scrollIntoView?.({ block: 'center' })
+      return
+    }
+    setErrors({})
+    const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant: merchant.trim(), paymentKind: kind, basePrice: Number(basePrice), shipping: Number(shipping || 0), fees: Number(fees || 0), installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? Number(amount) : null, observedOn, offerUrl: offerUrl.trim() || null, notes: notes || null }
+    if (initial) update.mutate({ id: initial.id, request: common, version: initial.version }, { onSuccess: onClose })
+    else { requestId.current ??= createRequestId(); create.mutate({ ...common, clientRequestId: requestId.current, updateLinkedOption: updateOption }, { onSuccess: onClose }) }
+  }
+
+  const serverError = create.isError || update.isError ? (create.error ?? update.error)?.message : null
+  // lang="pt-BR": what we can control for the date field. A native date input paints
+  // dd/mm/aaaa or mm/dd/aaaa from the browser's own UI locale, which no attribute
+  // overrides; the value sent is always the ISO yyyy-MM-dd.
+  return <Dialog open={open} title={initial ? 'Editar observação' : 'Registrar preço'} onClose={onClose} wide><form lang="pt-BR" className="price-dialog-form wishlist-form" noValidate onSubmit={submit}>
+    <FormField label="Associar a uma opção atual"><select className="select" value={optionId} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatMoney(o.nominalCost, currency)}</option>)}</select></FormField>
+    <div className="price-form-grid"><FormField label="Loja" error={errors.merchant}><input ref={bind('merchant')} className="input" required maxLength={150} value={merchant} onChange={(e) => { setMerchant(e.target.value); clearError('merchant') }} /></FormField><FormField label="Pagamento"><select className="select" value={kind} onChange={(e) => setKind(e.target.value as PurchaseOptionKind)}><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></FormField>
+      <FormField label="Preço" error={errors.basePrice}><input ref={bind('basePrice')} className="input" required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} placeholder={moneyPlaceholder} value={basePrice} onChange={(e) => { setBasePrice(e.target.value); clearError('basePrice') }} /></FormField><FormField label="Frete" error={errors.shipping}><input ref={bind('shipping')} className="input" inputMode={moneyInputMode} type="number" min="0" step={moneyStep} placeholder={moneyPlaceholder} value={shipping} onChange={(e) => { setShipping(e.target.value); clearError('shipping') }} /></FormField><FormField label="Taxas" error={errors.fees}><input ref={bind('fees')} className="input" inputMode={moneyInputMode} type="number" min="0" step={moneyStep} placeholder={moneyPlaceholder} value={fees} onChange={(e) => { setFees(e.target.value); clearError('fees') }} /></FormField>
+      {kind === 'INSTALLMENT' && <><FormField label="Parcelas" error={errors.count}><input ref={bind('count')} className="input" required type="number" min="1" max="120" value={count} onChange={(e) => { setCount(e.target.value); clearError('count') }} /></FormField><FormField label="Valor da parcela" error={errors.amount}><input ref={bind('amount')} className="input" required inputMode={moneyInputMode} type="number" min={moneyStep} step={moneyStep} placeholder={moneyPlaceholder} value={amount} onChange={(e) => { setAmount(e.target.value); clearError('amount') }} /></FormField></>}<FormField label="Data" error={errors.observedOn}><input ref={bind('observedOn')} className="input" required type="date" value={observedOn} onChange={(e) => { setObservedOn(e.target.value); clearError('observedOn') }} /></FormField></div>
+    <FormField label="Link da oferta" error={errors.offerUrl}><input ref={bind('offerUrl')} className="input" type="url" placeholder="https://" value={offerUrl} onChange={(e) => { setOfferUrl(e.target.value); clearError('offerUrl') }} /></FormField><FormField label="Observações"><textarea className="textarea" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} /></FormField>
     {/* Updating the linked option copies values into a resource whose server
         state nobody can see from here, so it stays online-only. */}
     {!initial && optionId && !outbox.enabled && <label className="price-update-option"><input type="checkbox" checked={updateOption} onChange={(e) => setUpdateOption(e.target.checked)} /> Salvar no histórico e atualizar a opção atual</label>}
     {outbox.enabled && <p className="price-lede">A observação ficará na fila e será enviada ao servidor quando a conexão voltar. A opção atual não será alterada.</p>}
-    {(create.isError || update.isError) && <p className="form-error" role="alert">{(create.error ?? update.error)?.message}</p>}<FormActions busy={busy} submitLabel={updateOption ? 'Salvar e atualizar opção' : 'Salvar no histórico'} onCancel={onClose} />
+    {/* The actions stay in view while the fields scroll (wishlist.css), so a refusal
+        from the server is shown here, beside them. */}
+    <div className="wishlist-form-foot">
+      {serverError && <p className="form-error" role="alert">{serverError}</p>}
+      <FormActions busy={busy} submitLabel={updateOption ? 'Salvar e atualizar opção' : 'Salvar no histórico'} onCancel={onClose} />
+    </div>
   </form></Dialog>
 }

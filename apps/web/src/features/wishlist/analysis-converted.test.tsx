@@ -282,7 +282,10 @@ describe('AnalysisPanel — converted analysis', () => {
       />,
     )
     expect(screen.getByText(merchant)).toBeInTheDocument()
-    expect(screen.getByText('US$ 1.234.567.890,50')).toBeInTheDocument()
+    // The verdict above the table leads with the same cost, so the table is named.
+    expect(
+      within(screen.getByRole('table')).getByText('US$ 1.234.567.890,50'),
+    ).toBeInTheDocument()
     expect(baseFigure(document.body, 'R$ 6.706.543.210,45')).toBeInTheDocument()
   })
 })
