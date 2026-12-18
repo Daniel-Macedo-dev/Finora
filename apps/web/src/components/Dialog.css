@@ -3,7 +3,8 @@
 
 .dialog {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--elev-overlay);
   background: var(--bg-surface);
   color: var(--ink-primary);
   padding: 0;
@@ -50,7 +51,7 @@
     max-height: calc(100dvh - 2rem);
     margin: auto 0 0;
     border-width: 1px 0 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
 }
 
