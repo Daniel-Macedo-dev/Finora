@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
-import { Marco, Regua } from '../../components/signature'
+import { Regua } from '../../components/signature'
 import { errorMessage } from '../../components/states'
 import { api, ApiError } from '../../lib/api'
 import {
@@ -220,11 +220,6 @@ export default function TransactionForm({
                 Receita
               </button>
             </div>
-            {/* The live entry: a Marco on a calibrated rule, under the side that is chosen. */}
-            <div className="tx-mode-rule" aria-hidden="true">
-              <Regua />
-              <Marco size="sm" className="tx-mode-marco" />
-            </div>
           </div>
 
           {/* The date: dd/mm/aaaa typed as text, because the native control
@@ -248,8 +243,12 @@ export default function TransactionForm({
             <div className="field">
               <label htmlFor={amountId}>{`Valor (${currency})`}</label>
               <div className="tx-amount-field" data-invalid={errors.amount ? '' : undefined}>
+                {/* The sign appears with the first digit, not before: an empty
+                    field has no sign to show. */}
                 <span className="tx-amount-prefix" aria-hidden="true">
-                  <span className="tx-amount-sign">{type === 'INCOME' ? '+' : '−'}</span>
+                  {amount.trim() !== '' && (
+                    <span className="tx-amount-sign">{type === 'INCOME' ? '+' : '−'}</span>
+                  )}
                   <span className="tx-amount-symbol">{currencySymbol}</span>
                 </span>
                 <input
@@ -286,8 +285,8 @@ export default function TransactionForm({
                   }}
                 >
                   {currencyOptions.map((option) => (
-                    <option key={option.code} value={option.code}>
-                      {option.label}
+                    <option key={option.code} value={option.code} title={option.label}>
+                      {option.code}
                     </option>
                   ))}
                 </select>
