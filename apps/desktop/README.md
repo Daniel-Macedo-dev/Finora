@@ -41,7 +41,9 @@ electron-updater 6.8.11, playwright-core 1.66.1 (só dev, anexa por CDP; sem dow
 `FINORA_DESKTOP_DATA_DIR` troca a pasta do banco **só para execuções de dev e teste**.
 Detalhe da cópia: se já existe cópia da mesma versão antiga, não se copia de novo (uma
 segunda tentativa de iniciar não pode expulsar a cópia de antes da atualização). Se a
-cópia falhar, o shell não sobe a API.
+cópia falhar, o shell não sobe a API. Antes de copiar, um `postgres.exe` sobrado de uma parada forçada
+(o `postmaster.pid` ainda aponta para um processo vivo) é encerrado; se ele não puder ser encerrado, a cópia é
+abortada (nada é copiado, a janela de erro de cópia aparece): nunca se copia um banco em execução.
 
 ## Como construir
 
@@ -115,11 +117,12 @@ do instalador e do `latest.yml`. Código: `src/updateSignature.js` (formato e ve
 **Fluxo no app instalado** (`autoDownload=false`, `autoInstallOnAppQuit=false`, `allowDowngrade=false`):
 
 1. `update-available`: baixa o `.sig` (HTTPS no app instalado; `http` só em loopback e só com o feed de teste; teto de
-   1 KB; 15 s; redirecionamento para `http` recusado). Sem chave, sem `.sig`, `.sig` malformado ou versão que não é
+   1 KB; 15 s; cada redirecionamento é conferido, e um salto para `http` é recusado). Sem chave, sem `.sig`, `.sig` malformado ou versão que não é
    mais nova que a instalada: recusa **antes de qualquer download**.
 2. Download. `verifyUpdateCodeSignature` roda a mesma conferência no instalador recém-baixado (segundo portão).
-3. `update-downloaded`: recalcula o sha512 de `info.downloadedFile`, exige `info.version` igual à versão cuja
-   assinatura foi capturada e verifica a assinatura com as chaves em uso. Só então chama `quitAndInstall()`.
+3. `update-downloaded`: recalcula o sha512 de `info.downloadedFile`, exige `info.version` (texto) igual à versão cuja
+   assinatura foi capturada (versão ausente no evento também é recusa) e verifica a assinatura com as chaves em
+   uso. Só então chama `quitAndInstall()`. `disableWebInstaller` fica ligado.
    Este é o portão completo: o `electron-updater` **não** chama o `verifyUpdateCodeSignature` para um arquivo que
    já estava no cache e aceita esse arquivo pelo sha512 do `latest.yml`; a conferência no `update-downloaded` cobre
    esse caso (arquivo adulterado e plantado no cache).
