@@ -19,6 +19,10 @@ module.exports = {
     `Esta versão do Finora (${current}) é mais antiga que a versão que usou seus dados (${last}). ` +
     `Instale a versão ${last} ou mais nova. Seus dados não foram alterados.`,
 
+  loadFailed: (logsDir) =>
+    'O Finora não conseguiu abrir a própria janela. Feche esta janela e abra o Finora de novo. ' +
+    `Se acontecer outra vez, veja os registros em ${logsDir}.`,
+
   backupFailed: (logsDir) =>
     'Não foi possível guardar a cópia de segurança dos seus dados antes de atualizar. ' +
     `Nada foi alterado. Libere espaço em disco e abra o Finora de novo. Veja os registros em ${logsDir}.`,
@@ -33,6 +37,9 @@ module.exports = {
     failed: 'Não foi possível verificar as atualizações agora. Veja os registros para os detalhes.',
     busy: 'Já existe uma verificação ou um download de atualização em andamento.',
     notInstalled: 'As atualizações só funcionam no Finora instalado.',
+    refused:
+      'A atualização foi recusada porque não passou na verificação de integridade. ' +
+      'Nada foi instalado e o Finora continua como está. Veja os registros para os detalhes.',
   },
 
   menu: {

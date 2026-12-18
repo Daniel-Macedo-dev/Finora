@@ -4,6 +4,7 @@ const { BrowserWindow, shell } = require('electron')
 
 const config = require('./config')
 const messages = require('./messages')
+const { isAbortedLoad, isLoadFailure, navigationVerdict } = require('./navigation')
 
 const SECURE = { nodeIntegration: false, contextIsolation: true, sandbox: true }
 const BACKGROUND = '#f6f7f5'
@@ -36,6 +37,7 @@ function dataUrl(body) {
 function lockDown(win) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
+  win.webContents.on('will-redirect', (event) => event.preventDefault())
 }
 
 function openExternal(url) {
@@ -44,14 +46,6 @@ function openExternal(url) {
     if (protocol === 'http:' || protocol === 'https:') shell.openExternal(url)
   } catch {
     // not a URL: ignore
-  }
-}
-
-function originOf(url) {
-  try {
-    return new URL(url).origin
-  } catch {
-    return null
   }
 }
 
@@ -133,16 +127,33 @@ function showMain({ onShown, onLoadFailed }) {
   })
   // target=_blank and window.open: same origin stays in this window, the rest goes to the browser.
   contents.setWindowOpenHandler(({ url }) => {
-    if (originOf(url) === config.ORIGIN) main.loadURL(url)
+    if (navigationVerdict(url) === 'stay') main.loadURL(url)
     else openExternal(url)
     return { action: 'deny' }
   })
-  contents.on('will-navigate', (event, url) => {
-    if (originOf(url) === config.ORIGIN) return
+  // A redirect is a navigation too: a 3xx from our own origin must not take the window elsewhere.
+  const keepOnOrigin = (event, url) => {
+    if (navigationVerdict(url) === 'stay') return
     event.preventDefault()
     openExternal(url)
+  }
+  contents.on('will-navigate', keepOnOrigin)
+  contents.on('will-redirect', keepOnOrigin)
+
+  // A failed load (API gone, port taken by something else) must not leave Chromium's own
+  // error page in the window: the shell's pt-BR error window takes over. ERR_ABORTED is not a failure.
+  let reported = false
+  const reportFailure = (error) => {
+    if (reported || !onLoadFailed) return
+    reported = true
+    onLoadFailed(error)
+  }
+  contents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
+    if (isLoadFailure({ errorCode, isMainFrame })) reportFailure(new Error(`${errorDescription} (${errorCode})`))
   })
-  main.loadURL(config.ORIGIN).catch((error) => onLoadFailed(error))
+  main.loadURL(config.ORIGIN).catch((error) => {
+    if (!isAbortedLoad(error)) reportFailure(error)
+  })
 }
 
 function focusAny() {
