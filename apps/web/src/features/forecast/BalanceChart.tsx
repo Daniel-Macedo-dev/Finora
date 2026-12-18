@@ -19,16 +19,19 @@ import { formatMoney } from '../../lib/money'
 import {
   balanceAxisTicks,
   compactMoney,
-  crossingStepX,
   dateTickLabel,
-  endLabelAnchor,
   endLabelSide,
   estimateLabelWidth,
   lowestMergesWithEnd,
+  placeEndLabel,
+  placeLowestLabel,
+  stepSegments,
   toTime,
   zeroLabelPosition,
-  type EndLabelAnchor,
-  type StepEdge,
+  type EndLabelPlacement,
+  type LabelAnchor,
+  type PixelPoint,
+  type Segment,
 } from './chartScale'
 import PointTooltip, { type ChartPoint } from './PointTooltip'
 import type { ForecastCurrencySummary, ForecastEvent } from './types'
@@ -96,6 +99,34 @@ function Marker({ cx = 0, cy = 0, label, anchor, dx = 0, side, tone }: MarkerPro
 /** Room the chart leaves to the right of the plot (the AreaChart's right margin). */
 const CHART_MARGIN_RIGHT = 8
 
+interface StepGeometry {
+  /** Every horizontal run and vertical step of the plotted line, in pixels. */
+  segments: Segment[]
+  /** Left edge and width of the plot area, in pixels. */
+  plotLeft: number
+  plotWidth: number
+}
+
+/**
+ * The plotted line in pixels, from the chart's own scales. It is undefined until
+ * the chart has them (no layout yet), and labels then keep their default place.
+ * Layout only: no value is computed.
+ */
+function useStepGeometry(points: ChartPoint[]): StepGeometry | undefined {
+  const xScale = useXAxisScale()
+  const yScale = useYAxisScale()
+  const plot = usePlotArea()
+  if (!xScale || !yScale || !plot) return undefined
+
+  const pixels: PixelPoint[] = []
+  for (const point of points) {
+    const x = xScale(point.t)
+    const y = yScale(point.balance)
+    if (x !== undefined && y !== undefined) pixels.push({ x, y })
+  }
+  return { segments: stepSegments(pixels), plotLeft: plot.x, plotWidth: plot.width }
+}
+
 interface EndMarkerProps {
   cx?: number
   cy?: number
@@ -106,34 +137,23 @@ interface EndMarkerProps {
 }
 
 /**
- * The end dot and its value. On a narrow plot the step before the end can fall
- * inside the label's span; the label then moves clear of it. Pixel positions come
- * from the chart's own scales, so this stays layout: no value is computed.
+ * The end dot and its value. The label goes where no piece of the line crosses it:
+ * at the dot, beside the step before it, or on the other side of the dot.
  */
 function EndMarker({ cx = 0, cy = 0, label, side, points }: EndMarkerProps) {
-  const xScale = useXAxisScale()
-  const yScale = useYAxisScale()
-  const plot = usePlotArea()
+  const geometry = useStepGeometry(points)
 
-  let placement: EndLabelAnchor = { anchor: 'end', dx: 0 }
-  if (xScale && yScale && plot) {
-    const edges: StepEdge[] = []
-    for (let i = 1; i < points.length; i++) {
-      const x = xScale(points[i].t)
-      const yFrom = yScale(points[i - 1].balance)
-      const yTo = yScale(points[i].balance)
-      if (x !== undefined && yFrom !== undefined && yTo !== undefined) {
-        edges.push({ x, yFrom, yTo })
-      }
-    }
-    placement = endLabelAnchor({
-      endX: cx,
-      previousStepX: crossingStepX(edges, cx, cy, side),
-      plotWidth: plot.width,
-      labelWidth: estimateLabelWidth(label),
-      rightRoom: CHART_MARGIN_RIGHT,
-    })
-  }
+  const placement: EndLabelPlacement = geometry
+    ? placeEndLabel({
+        endX: cx,
+        endY: cy,
+        side,
+        labelWidth: estimateLabelWidth(label),
+        plotWidth: geometry.plotWidth,
+        rightRoom: CHART_MARGIN_RIGHT,
+        segments: geometry.segments,
+      })
+    : { side, anchor: 'end', dx: 0 }
 
   return (
     <Marker
@@ -142,14 +162,52 @@ function EndMarker({ cx = 0, cy = 0, label, side, points }: EndMarkerProps) {
       label={label}
       anchor={placement.anchor}
       dx={placement.dx}
-      side={side}
+      side={placement.side}
       tone="balance"
     />
   )
 }
 
-function anchorFor(fraction: number): 'start' | 'middle' | 'end' {
+function anchorFor(fraction: number): LabelAnchor {
   return fraction > 0.7 ? 'end' : fraction < 0.3 ? 'start' : 'middle'
+}
+
+interface LowMarkerProps {
+  cx?: number
+  cy?: number
+  label: string
+  /** Where the lowest point lies in the horizon, 0 to 1. */
+  fraction: number
+  points: ChartPoint[]
+}
+
+/** The "Menor" dot: its label sits below it unless the line crosses that place. */
+function LowMarker({ cx = 0, cy = 0, label, fraction, points }: LowMarkerProps) {
+  const geometry = useStepGeometry(points)
+  const preferred = anchorFor(fraction)
+
+  const placement: { side: 'above' | 'below'; anchor: LabelAnchor } = geometry
+    ? placeLowestLabel({
+        dotX: cx,
+        dotY: cy,
+        preferred,
+        labelWidth: estimateLabelWidth(label),
+        minX: geometry.plotLeft,
+        maxX: geometry.plotLeft + geometry.plotWidth + CHART_MARGIN_RIGHT,
+        segments: geometry.segments,
+      })
+    : { side: 'below', anchor: preferred }
+
+  return (
+    <Marker
+      cx={cx}
+      cy={cy}
+      label={label}
+      anchor={placement.anchor}
+      side={placement.side}
+      tone="low"
+    />
+  )
 }
 
 /**
@@ -276,13 +334,12 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
         r={5}
         ifOverflow="visible"
         shape={(props: { cx?: number; cy?: number }) => (
-          <Marker
+          <LowMarker
             cx={props.cx}
             cy={props.cy}
             label={`Menor ${formatMoney(summary.lowestBalance, currency)}`}
-            anchor={anchorFor((lowestT - t0) / range)}
-            side="below"
-            tone="low"
+            fraction={(lowestT - t0) / range}
+            points={points}
           />
         )}
       />,

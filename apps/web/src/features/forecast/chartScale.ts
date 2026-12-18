@@ -129,84 +129,186 @@ export function estimateLabelWidth(text: string): number {
   return [...text].length * LABEL_CHAR_PX
 }
 
-/** One vertical of the step line, in pixels: at `x`, between `yFrom` and `yTo`. */
-export interface StepEdge {
+/** A point of the plotted line, in pixels. */
+export interface PixelPoint {
   x: number
-  yFrom: number
-  yTo: number
+  y: number
+}
+
+/** One axis-aligned piece of the stepped line, in pixels. */
+export interface Segment {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
 }
 
 /**
- * Vertical band the text of an end label covers, relative to its dot (SVG y grows
- * downwards). It matches the offsets `Marker` draws with: baseline 14px above or
- * 24px below the dot, 13px type.
+ * Every piece of a `stepAfter` line through these pixel points: from point i-1 to
+ * i, a horizontal run at the level of i-1 up to the x of i, then a vertical at that
+ * x to the level of i. Pieces of no length are left out. Layout only.
  */
-const LABEL_BAND: Record<'above' | 'below', [number, number]> = {
+export function stepSegments(points: PixelPoint[]): Segment[] {
+  const segments: Segment[] = []
+  for (let i = 1; i < points.length; i++) {
+    const from = points[i - 1]
+    const to = points[i]
+    if (![from.x, from.y, to.x, to.y].every(Number.isFinite)) continue
+    if (to.x !== from.x) segments.push({ x1: from.x, y1: from.y, x2: to.x, y2: from.y })
+    if (to.y !== from.y) segments.push({ x1: to.x, y1: from.y, x2: to.x, y2: to.y })
+  }
+  return segments
+}
+
+export type LabelSide = 'above' | 'below'
+export type LabelAnchor = 'start' | 'middle' | 'end'
+
+/**
+ * Vertical band the text of a marker label covers, relative to its dot (SVG y
+ * grows downwards). It matches the offsets `Marker` draws with: baseline 14px
+ * above or 24px below the dot, 13px type.
+ */
+const LABEL_BAND: Record<LabelSide, [number, number]> = {
   above: [-28, -10],
   below: [10, 28],
 }
 
-/**
- * The x of the nearest step before the end dot whose vertical reaches the band
- * where the end label is written, or undefined when none does. A step that stays
- * on the other side of the end level (the last small rise under a label above)
- * is no obstacle.
- */
-export function crossingStepX(
-  edges: StepEdge[],
-  endX: number,
-  endY: number,
-  side: 'above' | 'below',
-): number | undefined {
-  const [bandTop, bandBottom] = LABEL_BAND[side]
-  let found: number | undefined
-  for (const edge of edges) {
-    if (!(edge.x < endX - 0.5)) continue
-    const top = Math.min(edge.yFrom, edge.yTo)
-    const bottom = Math.max(edge.yFrom, edge.yTo)
-    if (bottom < endY + bandTop || top > endY + bandBottom) continue
-    if (found === undefined || edge.x > found) found = edge.x
-  }
-  return found
+/** A rectangle in pixels: where the text of a label is drawn. */
+export interface LabelRect {
+  left: number
+  right: number
+  top: number
+  bottom: number
 }
 
-export interface EndLabelAnchor {
+/** The rectangle of a label of `width` pixels on a dot, shifted by `dx` and anchored as `Marker` does. */
+export function labelRect(
+  dot: PixelPoint,
+  side: LabelSide,
+  anchor: LabelAnchor,
+  dx: number,
+  width: number,
+): LabelRect {
+  const x = dot.x + dx
+  const left = anchor === 'start' ? x : anchor === 'middle' ? x - width / 2 : x - width
+  const [top, bottom] = LABEL_BAND[side]
+  return { left, right: left + width, top: dot.y + top, bottom: dot.y + bottom }
+}
+
+/** Overlaps thinner than this are rounding, not contact. */
+const OVERLAP_EPS = 1e-6
+
+/**
+ * Whether any piece of the line passes through the label rectangle, or through the
+ * air gap kept around it. A piece that only touches the edge of that gap is clear.
+ */
+export function labelRectHitsSegments(rect: LabelRect, segments: Segment[]): boolean {
+  const left = rect.left - LABEL_STEP_GAP_PX + OVERLAP_EPS
+  const right = rect.right + LABEL_STEP_GAP_PX - OVERLAP_EPS
+  const top = rect.top - LABEL_STEP_GAP_PX + OVERLAP_EPS
+  const bottom = rect.bottom + LABEL_STEP_GAP_PX - OVERLAP_EPS
+  return segments.some(
+    (s) =>
+      Math.max(s.x1, s.x2) > left &&
+      Math.min(s.x1, s.x2) < right &&
+      Math.max(s.y1, s.y2) > top &&
+      Math.min(s.y1, s.y2) < bottom,
+  )
+}
+
+/**
+ * The x of every step before the end dot whose vertical reaches the band where a
+ * label on `side` is written, nearest first. A step that stays on the other side
+ * of the end level (the last small rise under a label above) is left out.
+ */
+function stepsReachingBand(segments: Segment[], endX: number, endY: number, side: LabelSide) {
+  const [bandTop, bandBottom] = LABEL_BAND[side]
+  const top = endY + bandTop - LABEL_STEP_GAP_PX
+  const bottom = endY + bandBottom + LABEL_STEP_GAP_PX
+  const xs = new Set<number>()
+  for (const s of segments) {
+    if (s.x1 !== s.x2 || !(s.x1 < endX - 0.5)) continue
+    if (Math.max(s.y1, s.y2) > top && Math.min(s.y1, s.y2) < bottom) xs.add(s.x1)
+  }
+  return [...xs].sort((a, b) => b - a)
+}
+
+export interface EndLabelPlacement {
+  side: LabelSide
   anchor: 'start' | 'end'
   /** Horizontal shift of the text from the end dot, in pixels. */
   dx: number
 }
 
 /**
- * Where the end label sits horizontally. By default it ends at the end dot. When
- * the step before it falls inside that span (a narrow plot), the label moves clear
- * of that step's x: first to its right (it may use `rightRoom` pixels beyond the
- * end dot, the chart's right margin), then to its left, inside the plot. With no
- * room on either side it stays where it is. Layout only.
+ * Where the end label goes, judged against EVERY piece of the stepped line (the
+ * horizontal runs as well as the verticals): the first position whose rectangle
+ * touches none of them wins. On the preferred side, then on the other side of the
+ * dot, it tries: (a) ending at the end dot; (b) right of a step before the end
+ * (it may use `rightRoom` pixels beyond the dot, the chart's right margin); (c)
+ * left of that step, inside the plot. The steps tried are the verticals that reach
+ * the label band, nearest first. The run that ends at the dot is no obstacle: it
+ * lies on the dot's own level, outside the band. Layout only.
+ *
+ * <p>When nothing is clear anywhere, the label stays at the end dot on the
+ * preferred side: that is the position that always reads as "the end value", and
+ * a label that overlaps the line is better than one that wanders off its dot.
  */
-export function endLabelAnchor(input: {
+export function placeEndLabel(input: {
   endX: number
-  previousStepX: number | undefined
-  plotWidth: number
+  endY: number
+  side: LabelSide
   labelWidth: number
+  plotWidth: number
   rightRoom: number
-}): EndLabelAnchor {
-  const { endX, previousStepX, plotWidth, labelWidth, rightRoom } = input
-  const keep: EndLabelAnchor = { anchor: 'end', dx: 0 }
-  if (previousStepX === undefined || !Number.isFinite(previousStepX)) return keep
-  const hit =
-    previousStepX >= endX - labelWidth - LABEL_STEP_GAP_PX &&
-    previousStepX <= endX + LABEL_STEP_GAP_PX
-  if (!hit) return keep
+  segments: Segment[]
+}): EndLabelPlacement {
+  const { endX, endY, side, labelWidth, plotWidth, rightRoom, segments } = input
+  const dot = { x: endX, y: endY }
+  const isClear = (s: LabelSide, anchor: 'start' | 'end', dx: number) =>
+    !labelRectHitsSegments(labelRect(dot, s, anchor, dx, labelWidth), segments)
 
-  const rightStart = previousStepX + LABEL_STEP_GAP_PX
-  if (rightStart + labelWidth <= endX + rightRoom) {
-    return { anchor: 'start', dx: rightStart - endX }
+  for (const s of [side, side === 'above' ? 'below' : 'above'] as const) {
+    if (isClear(s, 'end', 0)) return { side: s, anchor: 'end', dx: 0 }
+    for (const stepX of stepsReachingBand(segments, endX, endY, s)) {
+      const rightStart = stepX + LABEL_STEP_GAP_PX
+      if (rightStart + labelWidth <= endX + rightRoom && isClear(s, 'start', rightStart - endX)) {
+        return { side: s, anchor: 'start', dx: rightStart - endX }
+      }
+      const leftEnd = stepX - LABEL_STEP_GAP_PX
+      if (leftEnd - labelWidth >= endX - plotWidth && isClear(s, 'end', leftEnd - endX)) {
+        return { side: s, anchor: 'end', dx: leftEnd - endX }
+      }
+    }
   }
-  const leftEnd = previousStepX - LABEL_STEP_GAP_PX
-  if (leftEnd - labelWidth >= endX - plotWidth) {
-    return { anchor: 'end', dx: leftEnd - endX }
+  return { side, anchor: 'end', dx: 0 }
+}
+
+/**
+ * Where the "Menor" label goes. It starts below the lowest dot at `preferred` (the
+ * anchor for the dot's place in the horizon); if the line crosses that rectangle it
+ * tries the other anchors, then the same on the other side of the dot, inside
+ * `minX`..`maxX`. When nothing is clear it keeps the starting placement. Layout only.
+ */
+export function placeLowestLabel(input: {
+  dotX: number
+  dotY: number
+  preferred: LabelAnchor
+  labelWidth: number
+  minX: number
+  maxX: number
+  segments: Segment[]
+}): { side: LabelSide; anchor: LabelAnchor } {
+  const { dotX, dotY, preferred, labelWidth, minX, maxX, segments } = input
+  const anchors = [preferred, ...(['start', 'middle', 'end'] as const).filter((a) => a !== preferred)]
+  for (const side of ['below', 'above'] as const) {
+    for (const anchor of anchors) {
+      const rect = labelRect({ x: dotX, y: dotY }, side, anchor, 0, labelWidth)
+      if (rect.left < minX || rect.right > maxX) continue
+      if (!labelRectHitsSegments(rect, segments)) return { side, anchor }
+    }
   }
-  return keep
+  return { side: 'below', anchor: preferred }
 }
 
 const compactFormats = new Map<CurrencyCode, Intl.NumberFormat>()

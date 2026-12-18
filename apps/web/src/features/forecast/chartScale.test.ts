@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest'
 import {
   balanceAxisTicks,
   compactMoney,
-  crossingStepX,
   dateTickLabel,
-  endLabelAnchor,
   endLabelSide,
   estimateLabelWidth,
+  labelRect,
+  labelRectHitsSegments,
   lowestMergesWithEnd,
   niceTicks,
+  placeEndLabel,
+  placeLowestLabel,
+  stepSegments,
   toTime,
   zeroLabelPosition,
+  type Segment,
 } from './chartScale'
 
 describe('endLabelSide', () => {
@@ -116,94 +120,294 @@ describe('lowestMergesWithEnd', () => {
   })
 })
 
-describe('crossingStepX', () => {
-  const endX = 300
-  const endY = 100
-
-  it('finds the nearest earlier step that reaches the band above the end dot', () => {
-    // A drop from far above to below the end level, then a small rise up to it.
-    const edges = [
-      { x: 120, yFrom: 40, yTo: 90 },
-      { x: 222, yFrom: 90, yTo: 140 },
-      { x: 285, yFrom: 104, yTo: 100 },
-    ]
-    expect(crossingStepX(edges, endX, endY, 'above')).toBe(222)
+describe('stepSegments', () => {
+  it('turns pixel points into a horizontal run and a vertical step for each change', () => {
+    expect(
+      stepSegments([
+        { x: 10, y: 50 },
+        { x: 40, y: 80 },
+        { x: 70, y: 60 },
+      ]),
+    ).toEqual([
+      { x1: 10, y1: 50, x2: 40, y2: 50 },
+      { x1: 40, y1: 50, x2: 40, y2: 80 },
+      { x1: 40, y1: 80, x2: 70, y2: 80 },
+      { x1: 70, y1: 80, x2: 70, y2: 60 },
+    ])
   })
 
-  it('ignores a step that stays on the other side of the end level', () => {
-    const edges = [{ x: 285, yFrom: 104, yTo: 100 }]
-    expect(crossingStepX(edges, endX, endY, 'above')).toBeUndefined()
-    expect(crossingStepX(edges, endX, endY, 'below')).toBeUndefined()
-  })
-
-  it('looks at the band below the dot when the label goes below', () => {
-    const edges = [{ x: 240, yFrom: 100, yTo: 160 }]
-    expect(crossingStepX(edges, endX, endY, 'below')).toBe(240)
-    expect(crossingStepX(edges, endX, endY, 'above')).toBeUndefined()
-  })
-
-  it('ignores steps at or after the end x', () => {
-    expect(crossingStepX([{ x: endX, yFrom: 0, yTo: 100 }], endX, endY, 'above')).toBeUndefined()
+  it('draws no vertical when the level does not change, and nothing for one point', () => {
+    expect(
+      stepSegments([
+        { x: 0, y: 5 },
+        { x: 9, y: 5 },
+      ]),
+    ).toEqual([{ x1: 0, y1: 5, x2: 9, y2: 5 }])
+    expect(stepSegments([{ x: 0, y: 5 }])).toEqual([])
   })
 })
 
-describe('endLabelAnchor', () => {
-  const labelWidth = estimateLabelWidth('-R$ 124.669,36')
+describe('labelRectHitsSegments', () => {
+  // Text rectangle 100..200 x 50..70; the check keeps a few pixels of air around it.
+  const rect = { left: 100, right: 200, top: 50, bottom: 70 }
 
-  // The end label ends at the end dot by default. On a narrow plot the step before
-  // it can fall inside that span: the label then moves clear of the step's x.
-  const spanOf = (layout: { anchor: 'start' | 'end'; dx: number }, endX: number) => {
-    const x = endX + layout.dx
-    return layout.anchor === 'end' ? [x - labelWidth, x] : [x, x + labelWidth]
-  }
+  it('hits a vertical or a horizontal run that crosses the rectangle', () => {
+    expect(labelRectHitsSegments(rect, [{ x1: 150, y1: 0, x2: 150, y2: 60 }])).toBe(true)
+    expect(labelRectHitsSegments(rect, [{ x1: 0, y1: 60, x2: 120, y2: 60 }])).toBe(true)
+  })
+
+  it('hits a segment inside the air gap around the rectangle', () => {
+    expect(labelRectHitsSegments(rect, [{ x1: 203, y1: 0, x2: 203, y2: 100 }])).toBe(true)
+    expect(labelRectHitsSegments(rect, [{ x1: 0, y1: 47, x2: 300, y2: 47 }])).toBe(true)
+  })
+
+  it('does not hit a segment that stays outside, or only touches the edge of the air gap', () => {
+    expect(labelRectHitsSegments(rect, [{ x1: 204, y1: 0, x2: 204, y2: 100 }])).toBe(false)
+    expect(labelRectHitsSegments(rect, [{ x1: 0, y1: 46, x2: 300, y2: 46 }])).toBe(false)
+    expect(labelRectHitsSegments(rect, [{ x1: 150, y1: 0, x2: 150, y2: 40 }])).toBe(false)
+    expect(labelRectHitsSegments(rect, [])).toBe(false)
+  })
+})
+
+describe('placeEndLabel', () => {
+  const labelWidth = estimateLabelWidth('-R$ 124.669,36')
+  const hits = (
+    placed: { side: 'above' | 'below'; anchor: 'start' | 'end'; dx: number },
+    dot: { x: number; y: number },
+    segments: Segment[],
+  ) =>
+    labelRectHitsSegments(
+      labelRect(dot, placed.side, placed.anchor, placed.dx, labelWidth),
+      segments,
+    )
 
   it('estimates the width from the character count', () => {
     expect(labelWidth).toBe(14 * 7)
   })
 
-  it('does not move the label on a wide plot', () => {
-    expect(
-      endLabelAnchor({ endX: 900, previousStepX: 760, plotWidth: 860, labelWidth, rightRoom: 24 }),
-    ).toEqual({ anchor: 'end', dx: 0 })
+  // The F7 shape: a long flat run, a drop at x=290, a small rise at x=340, the end
+  // dot at x=365 (y 211) and a label above it. Left of the drop the label would be
+  // struck through by the flat run; the clear place is under the line, left of the drop.
+  const endX = 365
+  const endY = 211
+  const f7: Segment[] = [
+    { x1: 60, y1: 189, x2: 290, y2: 189 },
+    { x1: 290, y1: 189, x2: 290, y2: 230 },
+    { x1: 290, y1: 230, x2: 340, y2: 230 },
+    { x1: 340, y1: 230, x2: 340, y2: 211 },
+    { x1: 340, y1: 211, x2: 365, y2: 211 },
+  ]
+  const f7Input = {
+    endX,
+    endY,
+    side: 'above' as const,
+    labelWidth,
+    plotWidth: 305,
+    rightRoom: 8,
+    segments: f7,
+  }
+
+  it('F7: every position above the dot collides, so the label goes to the other side of the dot', () => {
+    const dot = { x: endX, y: endY }
+    // Default (anchored at the dot): the drop at x=290 crosses its span.
+    expect(hits({ side: 'above', anchor: 'end', dx: 0 }, dot, f7)).toBe(true)
+    // Right of the drop: no room beyond the end dot.
+    expect(290 + 4 + labelWidth).toBeGreaterThan(endX + 8)
+    // Left of the drop: the flat run at y=189 strikes the label through.
+    expect(hits({ side: 'above', anchor: 'end', dx: 286 - endX }, dot, f7)).toBe(true)
+
+    const placed = placeEndLabel(f7Input)
+    expect(placed.side).toBe('below')
+    expect(hits(placed, dot, f7)).toBe(false)
+    expect(placed).toEqual({ side: 'below', anchor: 'end', dx: 286 - endX })
   })
 
-  it('does not move the label when there is no step before it', () => {
+  it('keeps the preferred side when a position on it is clear', () => {
+    const placed = placeEndLabel({ ...f7Input, side: 'below' })
+    expect(placed.side).toBe('below')
+    expect(hits(placed, { x: endX, y: endY }, f7)).toBe(false)
+  })
+
+  it('stays at the end dot with the preferred side when every position collides', () => {
+    // Two long runs, one in each label band: nothing is clear anywhere.
+    const blocked: Segment[] = [
+      { x1: 0, y1: endY - 19, x2: endX + 20, y2: endY - 19 },
+      { x1: 0, y1: endY + 19, x2: endX + 20, y2: endY + 19 },
+      { x1: 290, y1: endY - 40, x2: 290, y2: endY + 40 },
+    ]
+    expect(placeEndLabel({ ...f7Input, segments: blocked })).toEqual({
+      side: 'above',
+      anchor: 'end',
+      dx: 0,
+    })
+    expect(placeEndLabel({ ...f7Input, side: 'below', segments: blocked })).toEqual({
+      side: 'below',
+      anchor: 'end',
+      dx: 0,
+    })
+  })
+
+  it('does not move the label on a wide plot with nothing in the way', () => {
+    const segments: Segment[] = [
+      { x1: 100, y1: 100, x2: 760, y2: 100 },
+      { x1: 760, y1: 100, x2: 760, y2: 160 },
+      { x1: 760, y1: 160, x2: 900, y2: 160 },
+    ]
     expect(
-      endLabelAnchor({
-        endX: 300,
-        previousStepX: undefined,
-        plotWidth: 260,
+      placeEndLabel({
+        endX: 900,
+        endY: 160,
+        side: 'below',
         labelWidth,
+        plotWidth: 860,
         rightRoom: 24,
+        segments,
       }),
-    ).toEqual({ anchor: 'end', dx: 0 })
+    ).toEqual({ side: 'below', anchor: 'end', dx: 0 })
   })
 
-  it('keeps the previous step x out of the label span on a narrow plot', () => {
-    const endX = 300
-    const previousStepX = 222
-    const layout = endLabelAnchor({ endX, previousStepX, plotWidth: 260, labelWidth, rightRoom: 24 })
-    const [from, to] = spanOf(layout, endX)
-    expect(previousStepX < from || previousStepX > to).toBe(true)
-    expect(layout).not.toEqual({ anchor: 'end', dx: 0 })
+  it('does not move the label when the previous step is far to the left', () => {
+    const segments: Segment[] = [
+      { x1: 20, y1: 40, x2: 120, y2: 40 },
+      { x1: 120, y1: 40, x2: 120, y2: 140 },
+      { x1: 120, y1: 140, x2: 300, y2: 140 },
+    ]
+    expect(
+      placeEndLabel({
+        endX: 300,
+        endY: 140,
+        side: 'above',
+        labelWidth,
+        plotWidth: 280,
+        rightRoom: 8,
+        segments,
+      }),
+    ).toEqual({ side: 'above', anchor: 'end', dx: 0 })
   })
 
-  it('stays inside the plot and its right margin', () => {
-    const endX = 300
-    const plotWidth = 260
-    const layout = endLabelAnchor({ endX, previousStepX: 222, plotWidth, labelWidth, rightRoom: 24 })
-    const [from, to] = spanOf(layout, endX)
-    expect(from).toBeGreaterThanOrEqual(endX - plotWidth)
-    expect(to).toBeLessThanOrEqual(endX + 24)
+  it('does not treat the run that ends at the end dot as an obstacle', () => {
+    const segments: Segment[] = [{ x1: 100, y1: 100, x2: 300, y2: 100 }]
+    expect(
+      placeEndLabel({
+        endX: 300,
+        endY: 100,
+        side: 'above',
+        labelWidth,
+        plotWidth: 280,
+        rightRoom: 8,
+        segments,
+      }),
+    ).toEqual({ side: 'above', anchor: 'end', dx: 0 })
   })
 
-  it('goes to the left of the step when the right side has no room', () => {
-    const endX = 300
-    const previousStepX = 270
-    const layout = endLabelAnchor({ endX, previousStepX, plotWidth: 280, labelWidth, rightRoom: 8 })
-    const [from, to] = spanOf(layout, endX)
-    expect(previousStepX < from || previousStepX > to).toBe(true)
-    expect(from).toBeGreaterThanOrEqual(endX - 280)
+  it('goes to the right of the previous step when the margin has room for it', () => {
+    // The drop at x=270 crosses the span of a short label; its right side is free.
+    const segments: Segment[] = [
+      { x1: 100, y1: 60, x2: 270, y2: 60 },
+      { x1: 270, y1: 60, x2: 270, y2: 140 },
+      { x1: 270, y1: 140, x2: 300, y2: 140 },
+      { x1: 300, y1: 140, x2: 300, y2: 100 },
+    ]
+    const width = estimateLabelWidth('R$ 1,00')
+    const placed = placeEndLabel({
+      endX: 300,
+      endY: 100,
+      side: 'above',
+      labelWidth: width,
+      plotWidth: 280,
+      rightRoom: 24,
+      segments,
+    })
+    expect(placed).toEqual({ side: 'above', anchor: 'start', dx: 270 + 4 - 300 })
+    expect(
+      labelRectHitsSegments(labelRect({ x: 300, y: 100 }, 'above', 'start', placed.dx, width), segments),
+    ).toBe(false)
+  })
+
+  it('goes to the left of the previous step when the right side has no room, inside the plot', () => {
+    const segments: Segment[] = [
+      { x1: 100, y1: 60, x2: 270, y2: 60 },
+      { x1: 270, y1: 60, x2: 270, y2: 140 },
+      { x1: 270, y1: 140, x2: 300, y2: 140 },
+      { x1: 300, y1: 140, x2: 300, y2: 100 },
+    ]
+    const placed = placeEndLabel({
+      endX: 300,
+      endY: 100,
+      side: 'above',
+      labelWidth,
+      plotWidth: 280,
+      rightRoom: 8,
+      segments,
+    })
+    expect(placed).toEqual({ side: 'above', anchor: 'end', dx: 270 - 4 - 300 })
+    expect(300 + placed.dx - labelWidth).toBeGreaterThanOrEqual(300 - 280)
+  })
+
+  it('does not go left of the plot', () => {
+    const segments: Segment[] = [{ x1: 270, y1: 60, x2: 270, y2: 140 }]
+    const placed = placeEndLabel({
+      endX: 300,
+      endY: 100,
+      side: 'above',
+      labelWidth,
+      plotWidth: 120,
+      rightRoom: 8,
+      segments,
+    })
+    // Left of the step does not fit inside the plot and right of it has no room:
+    // with the step crossing both sides, the label stays where it is.
+    expect(placed).toEqual({ side: 'above', anchor: 'end', dx: 0 })
+  })
+})
+
+describe('placeLowestLabel', () => {
+  const labelWidth = estimateLabelWidth('Menor -R$ 131.169,36')
+  const base = { dotX: 200, dotY: 150, labelWidth, minX: 0, maxX: 500 }
+
+  it('keeps the placement below the dot, at the anchor of its position, when it is clear', () => {
+    expect(placeLowestLabel({ ...base, preferred: 'middle', segments: [] })).toEqual({
+      side: 'below',
+      anchor: 'middle',
+    })
+  })
+
+  it('tries the other anchors before the other side of the dot', () => {
+    // A step under the dot, right of it: the middle and start spans cross it.
+    const segments: Segment[] = [{ x1: 230, y1: 150, x2: 230, y2: 180 }]
+    expect(placeLowestLabel({ ...base, preferred: 'middle', segments })).toEqual({
+      side: 'below',
+      anchor: 'end',
+    })
+  })
+
+  it('goes above the dot when nothing below is clear', () => {
+    const segments: Segment[] = [{ x1: 0, y1: 169, x2: 500, y2: 169 }]
+    expect(placeLowestLabel({ ...base, preferred: 'start', segments })).toEqual({
+      side: 'above',
+      anchor: 'start',
+    })
+  })
+
+  it('skips anchors that would leave the plot', () => {
+    const segments: Segment[] = [{ x1: 230, y1: 150, x2: 230, y2: 180 }]
+    // Below the dot only the end anchor is clear, and it needs room left of x=200;
+    // the middle one would also start left of x=150. Above, the start anchor fits.
+    expect(placeLowestLabel({ ...base, minX: 150, preferred: 'middle', segments })).toEqual({
+      side: 'above',
+      anchor: 'start',
+    })
+  })
+
+  it('keeps the current placement when nothing is clear', () => {
+    const segments: Segment[] = [
+      { x1: 0, y1: 169, x2: 500, y2: 169 },
+      { x1: 0, y1: 131, x2: 500, y2: 131 },
+    ]
+    expect(placeLowestLabel({ ...base, preferred: 'end', segments })).toEqual({
+      side: 'below',
+      anchor: 'end',
+    })
   })
 })
 
