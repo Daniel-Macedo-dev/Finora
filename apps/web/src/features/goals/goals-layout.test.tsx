@@ -103,11 +103,20 @@ describe('meta em andamento', () => {
     renderPage()
 
     const row = (await screen.findByRole('heading', { name: 'Viagem' })).closest('li')!
-    expect(within(row).getByRole('progressbar', { name: 'Progresso da meta Viagem' })).toHaveAttribute(
-      'aria-valuetext',
-      '25% alcançado',
-    )
+    // The track is an image whose name states the value, like the budget tracks.
+    expect(within(row).getByRole('img', { name: 'Viagem: 25% da meta' })).toBeInTheDocument()
+    expect(within(row).queryByRole('progressbar')).not.toBeInTheDocument()
     expect(within(row).getByText('25%')).toBeInTheDocument()
+  })
+
+  it('dá um nome distinto ao aporte de cada meta', async () => {
+    mockApi([goal({}), goal({ id: 2, name: 'Reserva', percentAchieved: 36 })])
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Viagem' })
+    expect(screen.getByRole('button', { name: 'Registrar aporte em Viagem' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Registrar aporte em Reserva' })).toBeEnabled()
+    expect(screen.getByRole('img', { name: 'Reserva: 36% da meta' })).toBeInTheDocument()
   })
 })
 
@@ -130,7 +139,7 @@ describe('meta concluída', () => {
     const row = (await screen.findByRole('heading', { name: 'Notebook' })).closest('li')!
     expect(row.textContent).not.toContain('Faltam')
     expect(row.textContent).not.toMatch(/faltam|prazo encerrado/)
-    expect(within(row).getByRole('button', { name: 'Registrar aporte' })).toBeEnabled()
+    expect(within(row).getByRole('button', { name: 'Registrar aporte em Notebook' })).toBeEnabled()
   })
 })
 

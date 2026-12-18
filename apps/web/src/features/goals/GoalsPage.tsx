@@ -47,7 +47,11 @@ const EMPTY_FORM: FormState = {
  * no server currency yet and, with no cached settings either, none is invented:
  * `null` is a state the screen renders explicitly.
  */
-type GoalRow = Omit<Goal, 'currency'> & { currency: CurrencyCode | null }
+type GoalRow = Omit<Goal, 'currency' | 'percentAchieved'> & {
+  currency: CurrencyCode | null
+  /** The server's figure; null while a queued change waits to be applied. */
+  percentAchieved: number | null
+}
 
 const plainAmount = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
@@ -252,11 +256,12 @@ export default function GoalsPage() {
   /**
    * The server's goals with the queue laid over them.
    *
-   * Remaining and percentage are recomputed here, which is safe because both
-   * come from the two numbers the user just typed into the form — not from any
-   * other financial record. The suggested monthly contribution is dropped
-   * instead: that one depends on server-side date rules, and inventing it
-   * locally would put a number on screen the server never agreed to.
+   * Remaining is recomputed here from the two numbers the user just typed into
+   * the form — not from any other financial record. The percentage is not: it
+   * is the server's figure, so a queued row says it is unavailable until the
+   * queue drains instead of drawing one of its own. The suggested monthly
+   * contribution is dropped too: it depends on server-side date rules, and
+   * inventing it locally would put a number on screen the server never agreed to.
    *
    * Currency: a row with a server base keeps the base's own. A goal created
    * offline takes the user's cached base currency (FIN3-D8), read from the
@@ -276,7 +281,6 @@ export default function GoalsPage() {
       const targetAmount = Number(payload.targetAmount ?? base?.targetAmount ?? 0)
       const currentAmount = Number(payload.currentAmount ?? base?.currentAmount ?? 0)
       const remainingAmount = Math.max(targetAmount - currentAmount, 0)
-      const percentAchieved = targetAmount > 0 ? (currentAmount / targetAmount) * 100 : 0
       const archived = payload.archived ?? base?.status === 'ARCHIVED'
       return {
         id: base?.id ?? localId(entry.clientResourceId),
@@ -286,7 +290,7 @@ export default function GoalsPage() {
         targetAmount,
         currentAmount,
         remainingAmount,
-        percentAchieved,
+        percentAchieved: null,
         targetDate: payload.targetDate ?? base?.targetDate ?? null,
         status: archived ? ('ARCHIVED' as const) : ('IN_PROGRESS' as const),
         suggestedMonthlyContribution: null,
@@ -299,8 +303,12 @@ export default function GoalsPage() {
   const inProgress = rows.filter(({ item }) => item.status === 'IN_PROGRESS')
   const activeCount = inProgress.length
   // The goal with the highest returned percentage; a plain pick, no arithmetic.
-  const closest = inProgress.reduce<GoalRow | null>(
-    (best, { item }) => (best === null || item.percentAchieved > best.percentAchieved ? item : best),
+  // A goal with no percentage from the server (still queued) is not a candidate.
+  const closest = inProgress.reduce<(GoalRow & { percentAchieved: number }) | null>(
+    (best, { item }) =>
+      item.percentAchieved !== null && (best === null || item.percentAchieved > best.percentAchieved)
+        ? { ...item, percentAchieved: item.percentAchieved }
+        : best,
     null,
   )
 
@@ -368,8 +376,10 @@ export default function GoalsPage() {
                 </h2>
                 <ul className="goal-list">
                   {groupRows.map(({ item: goal, pending }) => {
-                    // Presentation only: the bar is the returned percent, held inside the track.
-                    const barWidth = Math.min(Math.max(goal.percentAchieved, 0), 100)
+                    // Presentation only: the bar is the returned percent, held inside the
+                    // track. With no percent from the server there is no bar to draw.
+                    const percent = goal.percentAchieved
+                    const barWidth = percent === null ? null : Math.min(Math.max(percent, 0), 100)
                     // Calendar words for the target date; only while the goal is open.
                     const untilHint =
                       goal.targetDate && goal.status === 'IN_PROGRESS'
@@ -404,21 +414,32 @@ export default function GoalsPage() {
                             </span>
                           </p>
                           <p className="goal-percent">
-                            <strong>{formatPercent(goal.percentAchieved)}</strong>
-                            <span className="goal-percent-word"> alcançado</span>
+                            {percent === null ? (
+                              'Percentual depois de sincronizar'
+                            ) : (
+                              <>
+                                <strong>{formatPercent(percent)}</strong>
+                                <span className="goal-percent-word"> alcançado</span>
+                              </>
+                            )}
                           </p>
                         </div>
-                        <div
-                          className="goal-track"
-                          role="progressbar"
-                          aria-label={`Progresso da meta ${goal.name}`}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={barWidth}
-                          aria-valuetext={`${formatPercent(goal.percentAchieved)} alcançado`}
-                        >
-                          <div className="goal-fill" style={{ width: `${barWidth}%` }} />
-                        </div>
+                        {/* An image whose name states the value, like the budget bars. */}
+                        {barWidth === null ? (
+                          <div
+                            className="goal-track goal-track-unknown"
+                            role="img"
+                            aria-label={`${goal.name}: percentual indisponível`}
+                          />
+                        ) : (
+                          <div
+                            className="goal-track"
+                            role="img"
+                            aria-label={`${goal.name}: ${formatPercent(percent)} da meta`}
+                          >
+                            <div className="goal-fill" style={{ width: `${barWidth}%` }} />
+                          </div>
+                        )}
                         {(goal.status !== 'COMPLETED' || goal.targetDate) && (
                           <div className="goal-meta">
                             {goal.status !== 'COMPLETED' && (
@@ -463,6 +484,7 @@ export default function GoalsPage() {
                             // contribute against, so the control stays out of reach until
                             // the creation has actually been applied.
                             disabled={goal.id < 0}
+                            aria-label={`Registrar aporte em ${goal.name}`}
                             title={goal.id < 0 ? UNSUPPORTED_OFFLINE_MESSAGE : undefined}
                             onClick={() => openContribute(goal)}
                           >
