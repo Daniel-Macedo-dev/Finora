@@ -1,29 +1,37 @@
-import { AlertOctagon, AlertTriangle, CheckCircle2, Info } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
 import { currencyName } from '../../lib/money'
 import type { AggregateCoverage, Insight, InsightSeverity, InsightsData } from './types'
 
-const INSIGHT_ICONS: Record<InsightSeverity, typeof Info> = {
-  POSITIVE: CheckCircle2,
-  INFO: Info,
-  WARNING: AlertTriangle,
-  CRITICAL: AlertOctagon,
-}
-
-const INSIGHT_BADGES: Record<InsightSeverity, string> = {
-  POSITIVE: 'badge-positive',
-  INFO: 'badge-info',
-  WARNING: 'badge-warning',
-  CRITICAL: 'badge-negative',
-}
+/** The alerts shown on the overview; the rest are one link away. */
+const VISIBLE_INSIGHTS = 3
 
 const SEVERITY_LABELS: Record<InsightSeverity, string> = {
   POSITIVE: 'Oportunidade',
   INFO: 'Informação',
   WARNING: 'Atenção',
   CRITICAL: 'Crítico',
+}
+
+/** The semantic tone of the 2px rule and the status word; calm severities stay neutral. */
+const SEVERITY_TONES: Record<InsightSeverity, 'negative' | 'warning' | 'positive' | 'info'> = {
+  POSITIVE: 'positive',
+  INFO: 'info',
+  WARNING: 'warning',
+  CRITICAL: 'negative',
+}
+
+/**
+ * What the figure under an alert is, named in words so a bare amount never
+ * stands alone. Only for the alert types whose amount has one clear meaning;
+ * any other alert says "Valor".
+ */
+function amountLabel(insight: Insight): string {
+  if (insight.type === 'BUDGET_STATUS' && insight.severity === 'CRITICAL') return 'Acima do limite'
+  if (insight.type === 'INVOICE_OVERDUE' || insight.type === 'INVOICE_DUE_SOON') return 'Em aberto'
+  return 'Valor'
 }
 
 /**
@@ -55,25 +63,22 @@ function coverageGroups(rules: string[]): string[] {
 }
 
 function InsightCard({ insight }: { insight: Insight }) {
-  const Icon = INSIGHT_ICONS[insight.severity]
+  const tone = SEVERITY_TONES[insight.severity]
   return (
-    <li className="insight-item">
-      <span className={`badge ${INSIGHT_BADGES[insight.severity]}`}>
-        <Icon size={13} aria-hidden="true" />
+    <li className="insight-item" data-tone={tone}>
+      <p className="insight-status" data-tone={tone}>
         {SEVERITY_LABELS[insight.severity]}
-      </span>
-      <div>
-        <p className="insight-title">{insight.title}</p>
-        <p className="insight-message">{insight.message}</p>
-        {/* An amount only ever renders with the currency the server sent for
-            it; there is no fallback, because a wrong denomination is a wrong
-            figure. An absent amount renders nothing at all, never a zero. */}
-        {insight.amount !== null && insight.currency !== null && (
-          <p className="insight-amount">
-            <Money value={insight.amount} currency={insight.currency} />
-          </p>
-        )}
-      </div>
+      </p>
+      <p className="insight-title">{insight.title}</p>
+      <p className="insight-message">{insight.message}</p>
+      {/* An amount only ever renders with the currency the server sent for
+          it; there is no fallback, because a wrong denomination is a wrong
+          figure. An absent amount renders nothing at all, never a zero. */}
+      {insight.amount !== null && insight.currency !== null && (
+        <p className="insight-amount">
+          {amountLabel(insight)}: <Money value={insight.amount} currency={insight.currency} />
+        </p>
+      )}
     </li>
   )
 }
@@ -164,11 +169,18 @@ export default function InsightsPanel({ data }: { data: InsightsData }) {
           Nada digno de nota por enquanto. As observações aparecem conforme os dados evoluem.
         </p>
       ) : (
-        <ul className="insight-list">
-          {ordered.map(({ insight, index }) => (
-            <InsightCard key={`${insight.type}-${index}`} insight={insight} />
-          ))}
-        </ul>
+        <>
+          <ul className="insight-list">
+            {ordered.slice(0, VISIBLE_INSIGHTS).map(({ insight, index }) => (
+              <InsightCard key={`${insight.type}-${index}`} insight={insight} />
+            ))}
+          </ul>
+          {ordered.length > VISIBLE_INSIGHTS && (
+            <Link className="dash-link insight-more" to="/notifications">
+              Ver todos os alertas ({ordered.length})
+            </Link>
+          )}
+        </>
       )}
       {!data.aggregateCoverage.complete && <CoverageNotice coverage={data.aggregateCoverage} />}
     </>

@@ -1,13 +1,21 @@
-/* Dashboard, direction "Traço" (experiment).
-   The first screen is the line: one wide chart panel against a narrow list.
-   Panels are white, radius 8, a 1px hairline, no shadow. Only tokens from
-   index.css; spacing stays on the 4 px grid; the 640 and 900 breakpoints follow
-   its convention. */
+/* Dashboard, "Traço Vivo".
+   The first screen is the month drawn: one wide card that opens with the result
+   as a sculpted figure and runs into the line, against a narrower column of
+   lists. Cards are alabaster, radius 14, a 1px warm hairline, no shadow. Only
+   tokens from index.css; spacing stays on the 4 px grid; the 640 and 900
+   breakpoints follow its convention. */
 
 .dash {
+  --dash-gap: var(--space-md);
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--dash-gap);
+}
+
+@media (min-width: 1100px) {
+  .dash {
+    --dash-gap: var(--space-20);
+  }
 }
 
 /* ---------- layout: two independent stacks ---------- */
@@ -18,20 +26,20 @@
 .dash-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-md);
+  gap: var(--dash-gap);
   align-items: start;
 }
 
 .dash-col {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--dash-gap);
   min-width: 0;
 }
 
 @media (min-width: 1100px) {
   .dash-columns {
-    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.95fr);
   }
 }
 
@@ -40,7 +48,17 @@
   padding: var(--space-md);
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+}
+
+@media (min-width: 900px) {
+  .dash-section {
+    padding: var(--space-20);
+  }
+
+  .dash-trend {
+    padding: var(--space-lg);
+  }
 }
 
 .dash-section-head {
@@ -49,7 +67,7 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--space-xs) var(--space-md);
-  margin-bottom: var(--space-sm);
+  margin-bottom: var(--space-3);
 }
 
 .dash-link {
@@ -57,10 +75,11 @@
   align-items: center;
   min-height: 32px;
   min-width: var(--target-min);
-  color: var(--ink-primary);
+  color: var(--brand-ink);
   font-size: var(--fs-label);
+  font-weight: var(--fw-label);
   text-decoration: underline;
-  text-decoration-color: var(--border-strong);
+  text-decoration-color: var(--brand-soft-edge);
   text-underline-offset: 4px;
   white-space: nowrap;
 }
@@ -192,89 +211,272 @@
   }
 }
 
-/* ---------- the line: chart panel ---------- */
+/* ---------- the month drawn: hero, rule, strip and the line ---------- */
 
-/* The month's own figures above the line: small, four across from 640. */
-.trend-kpis {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm) var(--space-md);
-  margin: 0 0 var(--space-md);
+.hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-md);
 }
 
-.trend-kpi {
+.hero-title {
   min-width: 0;
 }
 
-.trend-kpi dt {
+.hero-scope {
+  margin-top: var(--space-xs);
   color: var(--ink-muted);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
 }
 
-.trend-kpi dd {
+/* Result and savings rate on one row, the pill on the figure's baseline side. */
+.hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-sm) var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.hero-result {
+  min-width: 0;
+}
+
+.hero-label {
+  margin-bottom: var(--space-xs);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  line-height: var(--lh-label);
+}
+
+.hero-figure {
+  margin: 0;
+}
+
+/* The pill: positive-soft fill, positive ink, the closed arc. */
+.hero-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 28px;
+  margin-bottom: var(--space-xs);
+  padding: 0 var(--space-3) 0 var(--space-sm);
+  border-radius: var(--radius-full);
+  background: var(--positive-soft);
+  color: var(--positive);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.hero-rate-plain {
+  margin-bottom: var(--space-xs);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.hero-rule {
+  margin: var(--space-md) 0;
+}
+
+/* Income and expense, quieter than the result. */
+.hero-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-md);
+  margin: 0;
+}
+
+.hero-strip-item {
+  min-width: 0;
+}
+
+.hero-strip-item dt {
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.hero-strip-item dd {
   margin: 0;
   font-size: var(--fs-body-lg);
-  font-weight: 500;
+  font-weight: var(--fw-label);
   line-height: var(--lh-body-lg);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.trend-kpi dd .money {
-  font-size: inherit;
-}
-
-.trend-kpi dd .currency-stat-native,
-.trend-kpi dd .currency-stat-grouped {
-  gap: 0;
 }
 
 @media (min-width: 640px) {
-  .trend-kpis {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .hero-strip-item dd {
+    font-size: var(--fs-figure);
   }
 }
 
+@media (min-width: 900px) {
+  .hero-row {
+    margin-top: var(--space-20);
+  }
+
+  .hero-rule {
+    margin: var(--space-20) 0;
+  }
+}
+
+/* ---------- currency switcher: a segmented track ---------- */
+
 .trend-currencies {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
+  flex: 1 0 100%;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-md);
+}
+
+@media (min-width: 640px) {
+  .trend-currencies {
+    display: inline-flex;
+    flex: none;
+  }
 }
 
 /* A switch, not a call to action: 44px on a phone, 32px where there is a pointer. */
+.trend-currency {
+  position: relative;
+  flex: 1 1 0;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  cursor: pointer;
+}
+
 @media (min-width: 640px) and (pointer: fine) {
   .trend-currency {
-    min-height: 32px;
+    flex: none;
     min-width: 0;
-    padding: 0 var(--space-3);
+    min-height: 32px;
+  }
+}
+
+.trend-currency:hover {
+  color: var(--ink-primary);
+}
+
+/* The active currency: an alabaster pill with a hairline edge, and a small brass
+   dot under the code. Not colour alone: the pill and the dot are shapes. */
+/* The segments have no border at rest (the track is their shape); the active one
+   draws a real 1px edge, pulled out by the same pixel so nothing shifts. */
+.trend-currency[aria-pressed='true'] {
+  margin-inline: -1px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.trend-currency[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: var(--space-xs);
+  left: 50%;
+  translate: -50% 0;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--brand);
+}
+
+@media (min-width: 640px) and (pointer: fine) {
+  .trend-currency[aria-pressed='true']::after {
+    bottom: 2px;
+  }
+}
+
+/* ---------- the line ---------- */
+
+.trend {
+  margin: var(--space-md) 0 0;
+}
+
+@media (min-width: 900px) {
+  .trend {
+    margin-top: var(--space-20);
+  }
+}
+
+/* The legend sits above the plot, never over it: the scope on the left, the two
+   series with their latest values on the right. */
+.trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-3);
+}
+
+.trend-scope {
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.trend-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trend-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  white-space: nowrap;
+}
+
+.trend-swatch {
+  flex: none;
+  display: block;
+}
+
+.trend-key-name {
+  color: var(--ink-secondary);
+}
+
+@media (min-width: 640px) {
+  .trend-key {
     font-size: var(--fs-label);
   }
 }
 
-.trend-currency[aria-pressed='true'] {
-  background: var(--brand);
-  border-color: var(--brand-ink);
-  color: var(--brand-on);
-}
-
-.trend {
-  margin: 0;
-}
-
 .trend-body {
-  --trend-height: 176px;
-  --trend-gutter: 64px;
+  --trend-height: 148px;
+  --trend-gutter: 56px;
   display: grid;
   grid-template-columns: var(--trend-gutter) minmax(0, 1fr);
-  grid-template-rows: var(--trend-height) 24px;
+  grid-template-rows: var(--trend-height) 28px;
   column-gap: var(--space-sm);
 }
 
 @media (min-width: 900px) {
   .trend-body {
-    --trend-height: 232px;
-    --trend-gutter: 72px;
+    --trend-height: 200px;
+    --trend-gutter: 64px;
   }
 }
 
@@ -288,15 +490,15 @@
   position: relative;
   grid-column: 2;
   grid-row: 1;
-  /* Room for the ring at the right end. */
-  margin-right: var(--space-sm);
+  /* Room for the halo of the datum at the right end. */
+  margin-right: var(--space-3);
 }
 
 .trend-xaxis {
   position: relative;
   grid-column: 2;
   grid-row: 2;
-  margin-right: var(--space-sm);
+  margin-right: var(--space-3);
 }
 
 .trend-svg {
@@ -313,24 +515,54 @@
   stroke-width: 1;
 }
 
+/* The calibrated baseline: one hairline, with a tick under each labelled month. */
+.trend-baseline {
+  stroke: var(--border-rule);
+  stroke-width: 1;
+}
+
 .trend-line {
   stroke: var(--chart-expense);
-  stroke-width: 1.5;
+  stroke-width: 2.5;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 .trend-line-income {
   stroke: var(--chart-income);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 4;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linejoin: round;
+}
+
+.trend-wash-expense-top,
+.trend-wash-expense-bottom {
+  stop-color: var(--chart-expense);
+}
+
+.trend-wash-income-top,
+.trend-wash-income-bottom {
+  stop-color: var(--chart-income);
+}
+
+.trend-wash-expense-top {
+  stop-opacity: 0.08;
+}
+
+.trend-wash-income-top {
+  stop-opacity: 0.06;
+}
+
+.trend-wash-expense-bottom,
+.trend-wash-income-bottom {
+  stop-opacity: 0;
 }
 
 .trend-ylabel,
 .trend-xlabel {
   position: absolute;
-  color: var(--ink-muted);
-  font-size: var(--fs-caption);
+  color: var(--chart-axis);
+  font-size: var(--fs-tick);
   line-height: 1.2;
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
@@ -341,8 +573,17 @@
   transform: translateY(-50%);
 }
 
+.trend-xtick {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 5px;
+  translate: -50% 0;
+  background: var(--ink-muted);
+}
+
 .trend-xlabel {
-  top: 4px;
+  top: var(--space-sm);
 }
 
 .trend-xlabel-center {
@@ -353,41 +594,44 @@
   transform: translateX(-100%);
 }
 
-/* The two values at the line ends. The one on the higher line sits above its
-   point, the other below, so they never touch each other or the ring. */
-.trend-end {
-  position: absolute;
-  right: 0;
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-sm);
-  padding: 0 var(--space-xs);
-  background: var(--bg-surface);
-  font-size: var(--fs-caption);
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.trend-end-above {
-  transform: translateY(calc(-100% - 8px));
-}
-
-.trend-end-below {
-  transform: translateY(8px);
-}
-
-.trend-end-name {
-  color: var(--ink-muted);
-}
-
-.trend-end .money {
-  color: var(--ink-primary);
+.trend-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-xs);
 }
 
 .trend-empty {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--space-sm);
+  margin-top: var(--space-md);
+  text-align: center;
+}
+
+/* ---------- setup prompt: the compass beside a missing quotation ---------- */
+
+.dash-setup {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.dash-setup-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.dash-setup-text {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
 }
 
 /* ---------- notes (collapsed) ---------- */
@@ -600,35 +844,76 @@
   list-style: none;
 }
 
+/* An alert is a short paragraph behind a 2px semantic rule: negative for an
+   overspent budget or an overdue invoice, warning for near the limit. The status
+   is one quiet word, never a boxed chip, and never colour alone. */
 .insight-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-xs);
-  padding: var(--space-md) 0;
-  border-bottom: 1px solid var(--border);
+  padding: 0 0 0 var(--space-3);
+  border-left: 2px solid var(--border-strong);
 }
 
-.insight-item:first-child {
-  padding-top: 0;
+.insight-item + .insight-item {
+  margin-top: var(--space-md);
 }
 
-.insight-item:last-child {
-  border-bottom: 0;
+.insight-item[data-tone='negative'] {
+  border-left-color: var(--negative);
+}
+
+.insight-item[data-tone='warning'] {
+  border-left-color: var(--warning);
+}
+
+.insight-item[data-tone='positive'] {
+  border-left-color: var(--positive);
+}
+
+.insight-status {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-caption);
+  color: var(--ink-secondary);
+}
+
+.insight-status[data-tone='negative'] {
+  color: var(--negative);
+}
+
+.insight-status[data-tone='warning'] {
+  color: var(--warning);
+}
+
+.insight-status[data-tone='positive'] {
+  color: var(--positive);
+}
+
+.insight-status[data-tone='info'] {
+  color: var(--info);
 }
 
 .insight-title {
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .insight-message {
   color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
 .insight-amount {
   margin-top: var(--space-xs);
-  font-weight: 500;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+}
+
+.insight-more {
+  margin-top: var(--space-xs);
 }
 
 /* A standing limitation, not a failure: styled as an explanation next to the
@@ -774,15 +1059,29 @@ table.data.dash-tx th {
   }
 }
 
-/* ---------- motion: the line draws once on load, only when motion is allowed ---------- */
+/* ---------- motion: "O Traço do Mês", 560ms, only when motion is allowed ----------
+   0 to 400ms the graphite line is drawn left to right; 120 to 360ms the washes
+   fade in; at 340ms the brass datum lands (scale 0.6 to 1) while its stem drops
+   (see EndMarker, delay 340ms). Under reduced motion the chart simply is. */
 
 @media (prefers-reduced-motion: no-preference) {
   .dash-bar-fill {
     transition: width var(--dur-enter) var(--ease);
   }
 
-  .trend-svg {
-    animation: trend-draw var(--dur-enter) var(--ease) both;
+  .trend-currency {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      border-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease);
+  }
+
+  .trend-lines {
+    animation: trend-draw 400ms var(--ease-out) both;
+  }
+
+  .trend-washes {
+    animation: trend-wash-in var(--dur-enter) var(--ease-out) 120ms both;
   }
 
   @keyframes trend-draw {
@@ -791,7 +1090,17 @@ table.data.dash-tx th {
     }
 
     to {
-      clip-path: inset(-8px -8px -8px 0);
+      clip-path: inset(-8px -16px -8px 0);
+    }
+  }
+
+  @keyframes trend-wash-in {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
     }
   }
 }

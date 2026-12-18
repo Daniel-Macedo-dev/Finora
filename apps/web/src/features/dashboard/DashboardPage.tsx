@@ -5,13 +5,19 @@ import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
-import CurrencyStat, { ConvertedRateNote, MissingRateNotice } from '../../components/CurrencyStat'
+import CurrencyStat, { ConvertedRateNote } from '../../components/CurrencyStat'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import { BussolaDePartida } from '../../components/signature'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
-import { currencyName, type CurrencyCode, type CurrencyTotals } from '../../lib/money'
+import {
+  currencyName,
+  type ConvertedTotal,
+  type CurrencyCode,
+  type CurrencyTotals,
+} from '../../lib/money'
 import { useDashboard, useInsights } from './api'
-import TrendChart from './TrendChart'
+import TrendPanel from './TrendPanel'
 import CategoryBars from './CategoryBars'
 import InsightsPanel from './InsightsPanel'
 import ProgressBar from './ProgressBar'
@@ -65,59 +71,63 @@ function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many
 }
 
-/** The month's own figures that sit above the line: result and savings rate first. */
-function Kpis({ data }: { data: DashboardData }) {
-  return (
-    <dl className="trend-kpis">
-      <div className="trend-kpi">
-        <dt>Resultado do mês</dt>
-        <dd>
-          <CurrencyStat totals={data.monthResult} signed compact />
-        </dd>
-      </div>
-      <div className="trend-kpi">
-        <dt>Taxa de poupança</dt>
-        <dd className="trend-kpi-rate">
-          {data.savingsRate !== null ? formatPercent(data.savingsRate) : 'Indisponível'}
-        </dd>
-      </div>
-      <div className="trend-kpi">
-        <dt>Receitas</dt>
-        <dd>
-          <CurrencyStat totals={data.income} compact />
-        </dd>
-      </div>
-      <div className="trend-kpi">
-        <dt>Despesas</dt>
-        <dd>
-          <CurrencyStat totals={data.expense} compact />
-        </dd>
-      </div>
-    </dl>
-  )
+function baseCurrencyName(currency: CurrencyCode): string {
+  return currency === 'BRL' ? 'reais' : currency
+}
+
+/** "da libra", "do euro": the currency as it reads after "a cotação". */
+const CURRENCY_OF: Record<CurrencyCode, string> = {
+  BRL: 'do real',
+  USD: 'do dólar',
+  EUR: 'do euro',
+  GBP: 'da libra',
+  CAD: 'do dólar canadense',
+  AUD: 'do dólar australiano',
+  CHF: 'do franco suíço',
+  JPY: 'do iene',
 }
 
 /**
- * The top of the page: the line first. The month's result and savings rate are
- * small figures on the panel; the chart is the API's own monthly series.
+ * A setup prompt for the balances total: which quotation is missing, in plain
+ * words, with the compass motif beside it and the way out. The API's own list of
+ * missing pairs decides the currencies; nothing is computed.
  */
-function TrendPanel({ data }: { data: DashboardData }) {
-  const headingId = useId()
+function MissingQuotePrompt({
+  converted,
+  base,
+}: {
+  converted: ConvertedTotal
+  base: CurrencyCode
+}) {
+  const missing = [
+    ...new Set(
+      converted.missing.map((gap) => (gap.from === base ? gap.to : gap.from)),
+    ),
+  ]
+  const named = missing.map((code) => `${CURRENCY_OF[code]} (${code})`)
+  const list =
+    named.length > 1 ? `${named.slice(0, -1).join(', ')} e ${named[named.length - 1]}` : named[0]
+  const text =
+    missing.length > 1
+      ? `Faltam as cotações ${list} para somar tudo em ${baseCurrencyName(base)}.`
+      : `Falta a cotação ${list} para somar tudo em ${baseCurrencyName(base)}.`
   return (
-    <section className="dash-section dash-trend" data-moment="" aria-labelledby={headingId}>
-      <header className="dash-section-head">
-        <h2 id={headingId}>Despesas e receitas por mês</h2>
-        <Link className="dash-link" to="/forecast">
-          Ver previsão
+    <div className="dash-setup">
+      <BussolaDePartida />
+      <div className="dash-setup-body">
+        <p className="dash-setup-text" role="note">
+          {text}
+        </p>
+        <Link
+          to="/exchange-rates"
+          className="currency-missing-link"
+          aria-label={`Informar cotação de ${missing.join(', ')}`}
+        >
+          Informar cotação
         </Link>
-      </header>
-      <TrendChart series={data.trend} baseCurrency={data.baseCurrency} kpis={<Kpis data={data} />} />
-    </section>
+      </div>
+    </div>
   )
-}
-
-function baseCurrencyName(currency: CurrencyCode): string {
-  return currency === 'BRL' ? 'reais' : currency
 }
 
 /**
@@ -167,9 +177,7 @@ function Balances({ data }: { data: DashboardData }) {
         )}
       </dl>
       {others.length > 0 && converted && converted.status !== 'COMPLETE' && (
-        <p className="dash-note">
-          <MissingRateNotice converted={converted} />
-        </p>
+        <MissingQuotePrompt converted={converted} base={base} />
       )}
     </Section>
   )
@@ -667,7 +675,7 @@ export default function DashboardPage() {
               <Section
                 title="Para onde foi o dinheiro"
                 label="Principais categorias"
-                link={{ to: '/transactions', text: 'Ver transações' }}
+                link={{ to: '/transactions', text: 'Ver extrato' }}
               >
                 {data.topCategories.length === 0 ? (
                   <p className="dash-empty">Nenhuma despesa registrada neste mês.</p>

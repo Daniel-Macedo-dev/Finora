@@ -4,6 +4,21 @@
   padding: 0;
 }
 
+/* A category in another currency sits apart under a hairline, with a quiet note
+   saying whose share its percentage is. */
+.category-other {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.category-other-label {
+  margin: 0 0 var(--space-sm);
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
 /* dot + name | amount | share on one line, a thin bar across the full width
    under them. The amount column is `auto` so a value is as wide as its number
    and never clipped; the name takes the rest and wraps. */
