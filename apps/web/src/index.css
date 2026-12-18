@@ -897,9 +897,13 @@ input[type='radio']:disabled {
   white-space: nowrap;
 }
 
+/* The sign and the integer carry the figure in whatever colour the amount has:
+   its own tone or class, or the ancestor that colours the line (an overdrawn
+   account, an overrun budget, an overdue invoice). Naming a colour here would
+   beat all of those; only the symbol and the cents are recessed below. */
 .money-sign,
 .money-int {
-  color: var(--ink-primary);
+  color: inherit;
 }
 
 .money-sym {
