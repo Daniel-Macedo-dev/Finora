@@ -55,6 +55,8 @@
 }
 
 .wishlist-strip dt {
+  /* A one-line label sits on its figure, not at the top of a two-line row. */
+  align-self: end;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
