@@ -295,20 +295,44 @@
     border-top: 1px solid var(--border);
   }
 
-  /* One tabular grid made of equal flex cells: the currency, then income,
-     expense and balance, each label above its figure, aligned from line to
-     line. The cells are as wide as their figure and never narrower. */
+  /* One calm strip per currency: the code as a small stone tag, then income,
+     expense and balance, each with its label on the same line, in cells of one
+     width so the columns line up from line to line. The cells are as wide as
+     their figure and never narrower. */
+  .tx-summary-row {
+    align-items: center;
+    padding: var(--space-sm) 0;
+  }
+
   .tx-stat {
-    flex: 1 1 8rem;
-    flex-direction: column;
-    gap: 0;
+    flex: 0 0 12rem;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-sm);
     min-width: max-content;
   }
 
   .tx-stat-currency {
     flex: 0 0 3rem;
-    justify-content: flex-end;
+    justify-content: flex-start;
     min-width: 3rem;
+  }
+
+  .tx-stat-currency dd {
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-full);
+    background: var(--bg-subtle);
+  }
+
+  /* The count sits on the line of the scope, at the right edge, not in the
+     middle of the panel. */
+  .tx-panel-head {
+    align-items: flex-start;
+  }
+
+  .tx-count {
+    padding-top: var(--space-md);
   }
 }
 
@@ -377,11 +401,61 @@
   background: var(--bg-subtle);
 }
 
+/* Hover and focus: the row leans toward a linen tone and a 2px brass edge shows
+   on its left, the datum's colour, quiet and never a box. */
 @media (hover: hover) {
   .tx-row:hover,
   .tx-row:focus-within {
     background: var(--bg-subtle);
+    box-shadow: inset 2px 0 0 var(--brand);
   }
+}
+
+/* An income says so in words, beside its sign and its tone. */
+.tx-kind {
+  flex: none;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-full);
+  background: var(--positive-soft);
+  color: var(--positive);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-label);
+  line-height: 20px;
+}
+
+/* "Hoje" or "Ontem" after the date, quiet. */
+.tx-day-note {
+  flex: none;
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+/* A search or a filter that matched nothing: the horizon, one sentence, one way out. */
+.tx-nomatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+
+.tx-nomatch-title {
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.tx-nomatch-body {
+  max-width: 36ch;
+  margin-bottom: var(--space-sm);
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
 }
 
 .tx-dot {
@@ -465,7 +539,9 @@
 .btn.tx-menu-button {
   width: var(--target-min);
   height: var(--target-min);
-  border-color: transparent;
+  /* No border at all (not a transparent one): a control with no fill and no edge
+     is judged by its mark, and the three dots read at 6:1. */
+  border: 0;
   background: transparent;
   color: var(--ink-muted);
 }
@@ -529,15 +605,17 @@
   }
 
   .tx-row {
-    transition: background-color var(--dur-fast) var(--ease);
+    transition:
+      background-color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease);
   }
 
-  /* "Chegada por Dia": the latest day's rule sweeps (see Régua), its Marco
-     settles (80ms delay), and the top rows glide 4px into place, 20ms apart.
-     Only a transform: a row is never invisible, and the end state is the page
-     as it is. */
+  /* "Chegada por Dia", 460ms at most: the day rules draw in one after another
+     (see Régua, 60ms apart, 280ms each), the latest day's Marco settles (80ms
+     delay), and the first twelve rows glide 4px into place, 24ms apart. Only a
+     transform: a row is never invisible, and the end state is the page as it is. */
   .tx-row[data-glide] {
-    animation: tx-glide 180ms var(--ease-out) calc(var(--glide-index, 0) * 20ms) both;
+    animation: tx-glide 180ms var(--ease-out) calc(var(--glide-index, 0) * 24ms) both;
   }
 
   @keyframes tx-glide {
@@ -550,15 +628,11 @@
     }
   }
 
-  /* "Folha em Foco": the Marco slides to the chosen side of the mode switch. */
-  .tx-mode-marco {
-    transition: left 180ms var(--ease-settle);
-  }
-
+  /* "Folha em Foco": the chosen side of the mode switch takes its pill. */
   .tx-segment-option {
     transition:
       background-color var(--dur-hover) var(--ease),
-      border-color var(--dur-hover) var(--ease),
+      box-shadow var(--dur-hover) var(--ease),
       color var(--dur-hover) var(--ease);
   }
 
@@ -798,7 +872,11 @@
   gap: var(--space-sm);
   min-height: var(--target-min);
   padding: 0 var(--space-3);
-  border: 1px solid transparent;
+  /* No border at all while it is not chosen (a transparent one would still be
+     judged as the control's edge); the chosen one draws its ring with an inset
+     shadow, and a 2px brass thread along its foot: the datum, bound to the
+     control instead of floating beside it. */
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-secondary);
@@ -813,8 +891,10 @@
 }
 
 .tx-segment-option[aria-pressed='true'] {
-  border-color: var(--border-strong);
   background: var(--bg-surface);
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    inset 0 -2px 0 var(--brand);
   color: var(--ink-primary);
 }
 
@@ -832,24 +912,6 @@
 
 .tx-segment-option[aria-pressed='true'] .tx-segment-dot[data-tone='positive'] {
   background: var(--positive);
-}
-
-/* The calibrated rule under the switch carries the Marco, and the Marco sits
-   under whichever side is chosen. */
-.tx-mode-rule {
-  position: relative;
-  margin-top: var(--space-sm);
-}
-
-.tx-mode-marco {
-  position: absolute;
-  top: 50%;
-  left: 25%;
-  translate: -50% -50%;
-}
-
-.tx-form[data-type='income'] .tx-mode-marco {
-  left: 75%;
 }
 
 /* The hero amount: 56px tall, the sign and the symbol in front, the figure in

@@ -6,8 +6,8 @@ import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
-import { Marco, Regua } from '../../components/signature'
+import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { HorizonteEmBranco, Marco, Regua } from '../../components/signature'
 import { currentMonth } from '../../lib/month'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
@@ -88,6 +88,25 @@ function formatDayHeading(isoDate: string): string {
   const parsed = new Date(`${isoDate}T00:00:00Z`)
   return Number.isNaN(parsed.getTime()) ? isoDate : dayHeading.format(parsed)
 }
+
+/** Today's date in the browser's own calendar, as "yyyy-MM-dd". Labels only. */
+function localIso(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** "Hoje" or "Ontem" for the two days people name that way; nothing for the rest. */
+function dayNote(isoDate: string): string | null {
+  const now = new Date()
+  if (isoDate === localIso(now)) return 'Hoje'
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  return isoDate === localIso(yesterday) ? 'Ontem' : null
+}
+
+/** The first rows are the ones that settle in, one after the other; the rest just are. */
+const GLIDE_ROWS = 12
+/** The first day rules draw in one after the other. */
+const SWEEP_DAYS = 4
 
 /** The rows of the page, grouped by consecutive date (the list arrives date-ordered). */
 function groupByDay<T extends { item: Transaction }>(rows: T[]): { date: string; rows: T[] }[] {
@@ -313,6 +332,13 @@ export default function TransactionsPage() {
     },
   )
   const days = groupByDay(rows)
+  // The running position of each row on the page, for the settle stagger.
+  const glideOf = new Map<number, number>()
+  for (const day of days) {
+    for (const { item } of day.rows) {
+      if (glideOf.size < GLIDE_ROWS) glideOf.set(item.id, glideOf.size)
+    }
+  }
   // A month with nothing in it and no filter narrowing it: the invitation below
   // carries the one primary action, so the header does not repeat it.
   const emptyLedger = Boolean(data) && rows.length === 0 && !hasFilters
@@ -417,14 +443,16 @@ export default function TransactionsPage() {
       ) : emptyLedger ? (
         <EmptyLedger month={month} onCreate={openCreate} />
       ) : data && rows.length === 0 ? (
-        <EmptyState
-          title="Nenhuma transação corresponde aos filtros selecionados."
-          action={
-            <button type="button" className="btn btn-secondary" onClick={clearFilters}>
-              Limpar filtros
-            </button>
-          }
-        />
+        <div className="tx-nomatch" role="status">
+          <HorizonteEmBranco />
+          <h2 className="tx-nomatch-title">Nada por aqui com esses filtros</h2>
+          <p className="tx-nomatch-body">
+            Tente outro nome ou outra categoria, ou limpe os filtros para ver o mês inteiro.
+          </p>
+          <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+            Limpar filtros
+          </button>
+        </div>
       ) : data ? (
         <>
           <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
@@ -493,18 +521,22 @@ export default function TransactionsPage() {
                 <h3 className="tx-day" data-first={dayIndex === 0 ? '' : undefined}>
                   {dayIndex === 0 && <Marco size="sm" settle delay="80ms" />}
                   <time dateTime={day.date}>{formatDayHeading(day.date)}</time>
-                  <Regua sweep={dayIndex === 0} />
+                  {dayNote(day.date) && <span className="tx-day-note">{dayNote(day.date)}</span>}
+                  <Regua
+                    sweep={dayIndex < SWEEP_DAYS}
+                    delay={dayIndex < SWEEP_DAYS ? `${dayIndex * 60}ms` : undefined}
+                  />
                 </h3>
                 <ul className="tx-list">
-                  {day.rows.map(({ item: transaction, pending }, rowIndex) => (
+                  {day.rows.map(({ item: transaction, pending }) => (
                     <li
                       key={transaction.id}
                       className={pending ? 'tx-row tx-pending' : 'tx-row'}
                       data-menu-open={menuFor === transaction.id ? 'true' : undefined}
-                      data-glide={dayIndex === 0 && rowIndex < 6 ? '' : undefined}
+                      data-glide={glideOf.has(transaction.id) ? '' : undefined}
                       style={
-                        dayIndex === 0 && rowIndex < 6
-                          ? ({ '--glide-index': rowIndex } as CSSProperties)
+                        glideOf.has(transaction.id)
+                          ? ({ '--glide-index': glideOf.get(transaction.id) } as CSSProperties)
                           : undefined
                       }
                     >
@@ -518,6 +550,12 @@ export default function TransactionsPage() {
                         <span className="tx-description" title={transaction.description}>
                           {transaction.description}
                         </span>
+                        {/* An income says so in words as well as in its sign and tone. */}
+                        {transaction.type === 'INCOME' && (
+                          <span className="tx-kind" data-tone="positive">
+                            Entrada
+                          </span>
+                        )}
                         {pending && <PendingBadge state={pending} />}
                       </div>
                       <span className="tx-category">{transaction.category.name}</span>
