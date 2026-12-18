@@ -308,6 +308,58 @@ class AnnualReportApiTest extends AnnualReportSupport {
         assertThat(result.get("missing")).hasSize(1);
     }
 
+    /**
+     * The year result is the sum of the twelve monthly results (5.5), so it carries
+     * the worst status of the months: a month with no rate makes it RATE_MISSING,
+     * with no applied quotation, even when the year income did convert.
+     *
+     * <p>Fail-able by construction: if {@code AnnualReportService.yearTotals} derived
+     * the year result as {@code converter.difference(year income, year expense)}, the
+     * rated March income would leave one applied quotation on the left side, and
+     * {@code ConvertedTotal.of} (which derives the status from the union of what is
+     * known and what is missing) would turn the status PARTIAL with that quotation
+     * listed. The status and the empty {@code appliedRates} asserted below would both
+     * fail. {@code ConvertedSums.sum} gives RATE_MISSING and lists no quotation.
+     */
+    @Test
+    void theYearResultFollowsTheWorstMonthAndListsNoRateEvenWhenTheYearIncomeConverted()
+            throws Exception {
+        rate(alice, USD, BRL, on(3, 1), "5.00");
+        // February has no quotation on or before day 10; March does.
+        transaction(alice, "EXPENSE", "10.00", on(2, 10), food, "USD");
+        transaction(alice, "EXPENSE", "10.00", on(3, 10), food, "USD");
+        transaction(alice, "INCOME", "100.00", on(3, 12), salary, "USD");
+
+        JsonNode report = report(alice);
+
+        // The parts: the rated March converts, so its result is COMPLETE with the rate.
+        JsonNode march = month(report, 3).get("totals").get("monthResult").get("converted");
+        assertThat(march.get("status").asString()).isEqualTo("COMPLETE");
+        assertThat(amount(march.get("amount"))).isEqualByComparingTo("450.00");
+        assertThat(march.get("appliedRates")).hasSize(1);
+        JsonNode february = month(report, 2).get("totals").get("monthResult").get("converted");
+        assertThat(february.get("status").asString()).isEqualTo("RATE_MISSING");
+        assertThat(hasNoAmount(february)).isTrue();
+        // The year income converted on its own and does list the quotation.
+        JsonNode yearIncome = report.get("yearTotals").get("income").get("converted");
+        assertThat(yearIncome.get("status").asString()).isEqualTo("COMPLETE");
+        assertThat(amount(yearIncome.get("amount"))).isEqualByComparingTo("500.00");
+        assertThat(yearIncome.get("appliedRates")).hasSize(1);
+        // The year expense has the worst month status.
+        assertThat(report.get("yearTotals").get("expense").get("converted").get("status")
+                .asString()).isEqualTo("RATE_MISSING");
+        // The year result follows the worst of the twelve results: nothing converted
+        // is claimed, no quotation is listed, and the gap is the February one.
+        JsonNode result = report.get("yearTotals").get("monthResult").get("converted");
+        assertThat(result.get("status").asString()).isEqualTo("RATE_MISSING");
+        assertThat(hasNoAmount(result)).isTrue();
+        assertThat(result.get("appliedRates")).isEmpty();
+        assertThat(result.get("missing")).hasSize(1);
+        assertThat(result.get("missing").get(0).get("from").asString()).isEqualTo("USD");
+        assertThat(result.get("missing").get(0).get("fromDate").asString())
+                .isEqualTo(on(2, 10).toString());
+    }
+
     @Test
     void theYearIsPartialWhenAMonthIsPartialAndTheOthersConverted() throws Exception {
         // The quotation is dated the 5th: March 3 has none, April 9 has it.

@@ -250,9 +250,12 @@ table.data.report-table td.report-converted .currency-missing {
     font-size: var(--fs-caption);
   }
 
+  /* The missing-rate note repeats the long selector of the desktop rule above:
+     a shorter one here would lose to it and the note would stay right-aligned
+     under a left-aligned reflow label. */
   .report-native-list,
   .report-converted .currency-stat-native,
-  .report-converted .currency-missing {
+  table.data.report-table td.report-converted .currency-missing {
     align-items: flex-start;
     text-align: left;
   }
