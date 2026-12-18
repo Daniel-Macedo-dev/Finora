@@ -81,8 +81,9 @@ test('sem cotação mostra o valor original e o caminho para cadastrá-la; com e
   // The original stays beside the converted value: 120 USD x 5,00 = 600.
   await expect(converted).toContainText(/US\$\s120,00/)
   await expect(converted).toContainText(/R\$\s600,00/)
-  await expect(converted).toContainText(`convertido à taxa 5,00 de 01/03/${YEAR}`)
   await expect(converted.getByRole('link', { name: /Cadastrar cotações/ })).toHaveCount(0)
+  // The quotation is named once for the month ("Taxas usadas"), not on every row.
+  await expect(marchSection(page)).toContainText(`convertido à taxa 5,00 de 01/03/${YEAR}`)
 
   // The year summary agrees with the month, and the fixed note about rounding is there.
   const summary = page.getByRole('region', { name: `Resumo de ${YEAR}` })
@@ -257,9 +258,12 @@ test.describe('visual', () => {
         // The frame shows what it claims: converted values with their rate, and
         // the dollar month without a quotation with its way out.
         await expect(page.getByRole('heading', { level: 1, name: 'Relatório anual' })).toBeVisible()
-        await expect(marchSection(page).getByRole('row', { name: /Alimentação/ })).toContainText(
-          `convertido à taxa 5,00 de 01/03/${YEAR}`,
-        )
+        await expect(marchSection(page)).toContainText(`convertido à taxa 5,00 de 01/03/${YEAR}`)
+        // Only the two latest months open by themselves: open them all for the frame.
+        const expandAll = page.getByRole('button', { name: 'Expandir tudo' })
+        if (await expandAll.isVisible()) {
+          await expandAll.click()
+        }
         const february = page.getByRole('region', { name: new RegExp(`fevereiro de ${YEAR}`, 'i') })
         await expect(february).toContainText('falta cotação de USD para BRL')
         await expect(february.getByRole('link', { name: /Cadastrar cotações/ }).first()).toBeVisible()

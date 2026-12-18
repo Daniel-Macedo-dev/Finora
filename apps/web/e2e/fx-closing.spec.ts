@@ -210,7 +210,8 @@ test('o fechamento do câmbio: sem cotação cada tela diz o que falta; com ela,
     const converted = march.getByRole('row', { name: /Alimentação/ })
     await expect(converted).toContainText(/US\$\s120,00/)
     await expect(converted).toContainText(/R\$\s600,00/)
-    await expect(converted).toContainText(`convertido à taxa ${REPORT_RATE_ON_SCREEN} de 01/03/${YEAR}`)
+    // The quotation is listed once for the month, under "Taxas usadas", not on the row.
+    await expect(march).toContainText(`convertido à taxa ${REPORT_RATE_ON_SCREEN} de 01/03/${YEAR}`)
 
     // The euro expense has no quotation: the native amount, the missing pair, no converted value.
     const missing = march.getByRole('row', { name: /Lazer/ })

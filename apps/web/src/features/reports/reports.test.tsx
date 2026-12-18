@@ -262,14 +262,17 @@ describe('relatório anual: dados', () => {
     expect(food).toHaveTextContent('BRL')
   })
 
-  it('mostra o valor convertido com a taxa e a data usadas', async () => {
+  it('mostra o valor convertido da linha em dólar e a taxa usada uma só vez no mês', async () => {
     serve(convertedYear())
     renderPage()
 
     const march = await monthSection(/março/i)
     const food = await within(march).findByRole('row', { name: /Alimentação/ })
-    expect(food).toHaveTextContent(/R\$\s*800,00/)
-    expect(food).toHaveTextContent(`USD para BRL: convertido à taxa 5,00 de 01/03/${YEAR}`)
+    expect(food).toHaveTextContent(/US\$\s*120,00/)
+    expect(food).toHaveTextContent(/Convertido:\s*R\$\s*600,00/)
+    // The same quotation backs the category, the totals and the result, and is listed once.
+    const lines = within(march).getAllByText(`USD para BRL: convertido à taxa 5,00 de 01/03/${YEAR}`)
+    expect(lines).toHaveLength(1)
   })
 
   it('separa receitas de despesas e mostra a categoria "Sem categoria"', async () => {
@@ -293,7 +296,8 @@ describe('relatório anual: dados', () => {
     expect(summary).toHaveTextContent(/R\$\s*790,00/)
     expect(summary).toHaveTextContent(/R\$\s*210,00/)
     const march = await monthSection(/março/i)
-    expect(march).toHaveTextContent(/Despesas do mês:\s*R\$\s*790,00/)
+    expect(march).toHaveTextContent(/Total de despesas.*R\$\s*790,00/)
+    expect(march).toHaveTextContent(/Resultado do mês.*R\$\s*210,00/)
   })
 
   it('mostra a nota fixa sobre a diferença de arredondamento por grupo', async () => {
@@ -313,11 +317,18 @@ describe('relatório anual: dados', () => {
 })
 
 describe('relatório anual: cotação faltando', () => {
+  /** The USD line of "Alimentação" is the one the API could not convert. */
   function withMissing(converted: ConvertedTotal): AnnualReport {
     const base = convertedYear()
     const march = base.months[2]
     const food = march.byCategory[1]
-    march.byCategory[1] = { ...food, converted }
+    march.byCategory[1] = {
+      ...food,
+      converted,
+      nativeByCurrency: food.nativeByCurrency.map((cell) =>
+        cell.currency === 'USD' ? { ...cell, converted } : cell,
+      ),
+    }
     return base
   }
 
@@ -384,6 +395,341 @@ describe('relatório anual: cotação faltando', () => {
     const food = await within(march).findByRole('row', { name: /Alimentação/ })
     expect(food).toHaveTextContent(/US\$\s*120,00/)
     expect(food).toHaveTextContent('Sem conversão disponível')
+  })
+})
+
+describe('relatório anual: valores por linha', () => {
+  it('mostra o convertido só na linha cuja moeda difere da base, e nunca o mesmo valor duas vezes', async () => {
+    serve(convertedYear())
+    renderPage()
+
+    const march = await monthSection(/março/i)
+    const salary = within(march).getByRole('row', { name: /Salário/ })
+    expect(salary).not.toHaveTextContent('Convertido')
+    expect(salary.textContent?.match(/R\$\s*1\.000,00/g)).toHaveLength(1)
+
+    const food = within(march).getByRole('row', { name: /Alimentação/ })
+    // The BRL line carries no conversion; the USD line does.
+    expect(food.textContent?.match(/Convertido:/g)).toHaveLength(1)
+    expect(food.textContent?.match(/R\$\s*200,00/g)).toHaveLength(1)
+  })
+
+  it('a categoria é uma linha só e não repete rótulos de coluna dentro dela', async () => {
+    serve(convertedYear())
+    renderPage()
+
+    const march = await monthSection(/março/i)
+    const food = within(march).getAllByRole('row', { name: /Alimentação/ })
+    expect(food).toHaveLength(1)
+    expect(food[0]).not.toHaveTextContent('Valor original')
+    expect(food[0]).not.toHaveTextContent('Convertido para')
+  })
+})
+
+describe('relatório anual: resumo do ano', () => {
+  function allIncomplete(): AnnualReport {
+    const year = convertedYear()
+    const mixed = (converted: ConvertedTotal) =>
+      totalsOf(
+        [
+          { currency: 'BRL', amount: 190 },
+          { currency: 'USD', amount: 120 },
+        ],
+        converted,
+      )
+    year.yearTotals = {
+      income: mixed(rateMissing()),
+      expense: mixed(rateMissing()),
+      monthResult: mixed(rateMissing()),
+    }
+    return year
+  }
+
+  it('mostra o total na moeda base à frente e as moedas por baixo', async () => {
+    serve(convertedYear())
+    renderPage()
+
+    const summary = (await screen.findByRole('heading', { name: `Resumo de ${YEAR}` })).closest('section')!
+    const rows = within(summary).getAllByRole('row')
+    // Receitas, Despesas (+ BRL and USD lines), Resultado (+ BRL and USD lines): the lead rows come first in each group.
+    expect(within(rows[1]).getByRole('rowheader', { name: 'Receitas' })).toBeInTheDocument()
+    expect(rows[1]).toHaveTextContent(/R\$\s*1\.000,00/)
+    expect(within(summary).getAllByText('Dólar americano').length).toBeGreaterThan(0)
+  })
+
+  it('avisa uma vez só que a conversão está incompleta, com um só caminho para cadastrar a cotação', async () => {
+    serve(allIncomplete())
+    renderPage()
+
+    const summary = (await screen.findByRole('heading', { name: `Resumo de ${YEAR}` })).closest('section')!
+    expect(within(summary).getAllByText(/Sem total convertido: falta cotação de USD para BRL/)).toHaveLength(1)
+    expect(within(summary).getAllByRole('link', { name: /Cadastrar cotações/ })).toHaveLength(1)
+    expect(within(summary).getAllByText('Total incompleto')).toHaveLength(3)
+  })
+
+  it('usa o `converted` do resultado como única fonte do aviso, sem juntar as lacunas de receitas e despesas', async () => {
+    const year = convertedYear()
+    const mixed = (converted: ConvertedTotal) =>
+      totalsOf(
+        [
+          { currency: 'BRL', amount: 190 },
+          { currency: 'USD', amount: 120 },
+        ],
+        converted,
+      )
+    const gap = (fromDate: string, toDate = fromDate): MissingRate => ({
+      from: 'USD',
+      to: 'BRL',
+      fromDate,
+      toDate,
+    })
+    const missing = (...gaps: MissingRate[]): ConvertedTotal => ({
+      currency: 'BRL',
+      amount: null,
+      status: 'RATE_MISSING',
+      appliedRates: [],
+      missing: gaps,
+    })
+    // USD missing on 10/01 (income) and 15/02 (expense); the API answers for the result with one span.
+    year.yearTotals = {
+      income: mixed(missing(gap(`${YEAR}-01-10`))),
+      expense: mixed(missing(gap(`${YEAR}-02-15`))),
+      monthResult: mixed(missing(gap(`${YEAR}-01-10`, `${YEAR}-02-15`))),
+    }
+    serve(year)
+    renderPage()
+
+    const summary = (await screen.findByRole('heading', { name: `Resumo de ${YEAR}` })).closest('section')!
+    const notices = within(summary).getAllByText(/Sem total convertido: falta cotação de/)
+    expect(notices).toHaveLength(1)
+    expect(notices[0].textContent).toBe(
+      `Sem total convertido: falta cotação de USD para BRL de 10/01/${YEAR} a 15/02/${YEAR}.`,
+    )
+  })
+
+  it('com o resultado convertido e outro total incompleto, mostra o `converted` incompleto como a API mandou', async () => {
+    const year = convertedYear()
+    year.yearTotals = {
+      income: totalsOf([{ currency: 'BRL', amount: 1000 }], complete(1000)),
+      expense: totalsOf(
+        [
+          { currency: 'BRL', amount: 190 },
+          { currency: 'USD', amount: 120 },
+        ],
+        rateMissing(),
+      ),
+      monthResult: totalsOf([{ currency: 'BRL', amount: 810 }], complete(810)),
+    }
+    serve(year)
+    renderPage()
+
+    const summary = (await screen.findByRole('heading', { name: `Resumo de ${YEAR}` })).closest('section')!
+    expect(within(summary).getAllByText(/Sem total convertido: falta cotação de/)).toHaveLength(1)
+    expect(summary).toHaveTextContent(`USD para BRL em 03/03/${YEAR}.`)
+  })
+})
+
+describe('relatório anual: cotação defasada', () => {
+  function withRates(rates: AppliedRate[]): AnnualReport {
+    const year = convertedYear()
+    const march = year.months[2]
+    march.totals.expense = totalsOf(
+      [
+        { currency: 'BRL', amount: 190 },
+        { currency: 'USD', amount: 120 },
+      ],
+      complete(790, rates),
+    )
+    return year
+  }
+
+  it('só a marca `stale` da API acende o aviso âmbar, com o texto e a idade', async () => {
+    serve(withRates([appliedRate({ stale: true, ageDays: 22 })]))
+    renderPage()
+
+    const march = await monthSection(/março/i)
+    expect(within(march).getAllByText('Cotação defasada, 22 dias').length).toBeGreaterThan(0)
+  })
+
+  it('uma cotação velha que a API não marcou como defasada não ganha aviso', async () => {
+    serve(withRates([appliedRate({ stale: false, ageDays: 400 })]))
+    renderPage()
+
+    const march = await monthSection(/março/i)
+    expect(within(march).queryByText(/Cotação defasada/)).not.toBeInTheDocument()
+    expect(within(march).queryByText(/cotações defasadas/)).not.toBeInTheDocument()
+  })
+})
+
+describe('relatório anual: faixa de meses e meses recolhíveis', () => {
+  const scrollIntoView = vi.fn()
+
+  beforeEach(() => {
+    scrollIntoView.mockReset()
+    Element.prototype.scrollIntoView = scrollIntoView as unknown as typeof Element.prototype.scrollIntoView
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+  })
+
+  /** Salary and groceries in BRL, so the month needs no conversion. */
+  function activeMonth(number: number, income: number, expense: number): MonthReport {
+    return month(number, {
+      byCategory: [
+        category({
+          categoryId: 10,
+          categoryName: 'Salário',
+          type: 'INCOME',
+          nativeByCurrency: [{ currency: 'BRL', amount: income, converted: complete(income) }],
+          converted: complete(income),
+        }),
+        category({
+          categoryId: 11,
+          categoryName: 'Alimentação',
+          nativeByCurrency: [{ currency: 'BRL', amount: expense, converted: complete(expense) }],
+          converted: complete(expense),
+        }),
+      ],
+      totals: {
+        income: totalsOf([{ currency: 'BRL', amount: income }], complete(income)),
+        expense: totalsOf([{ currency: 'BRL', amount: expense }], complete(expense)),
+        monthResult: totalsOf([{ currency: 'BRL', amount: income - expense }], complete(income - expense)),
+      },
+    })
+  }
+
+  /** January to April with movement; April's expense could not be converted. */
+  function fourMonths(): AnnualReport {
+    const april = activeMonth(4, 4000, 100)
+    april.totals.expense = totalsOf(
+      [
+        { currency: 'BRL', amount: 50 },
+        { currency: 'USD', amount: 10 },
+      ],
+      rateMissing(),
+    )
+    april.totals.monthResult = totalsOf(
+      [
+        { currency: 'BRL', amount: 3950 },
+        { currency: 'USD', amount: -10 },
+      ],
+      rateMissing(),
+    )
+    const months = Array.from({ length: 12 }, (_, index) => month(index + 1))
+    months[0] = activeMonth(1, 1000, 400)
+    months[1] = activeMonth(2, 2000, 300)
+    months[2] = activeMonth(3, 3000, 200)
+    months[3] = april
+    return { year: YEAR, baseCurrency: 'BRL', months, yearTotals: months[0].totals }
+  }
+
+  function monthToggle(name: RegExp) {
+    return screen.findByRole('button', { name })
+  }
+
+  it('a faixa tem um botão por mês com movimento, com receitas e despesas no nome, e deixa o mês sem movimento de fora', async () => {
+    serve(fourMonths())
+    renderPage()
+
+    expect(
+      await screen.findByRole('button', {
+        name: /^Ir para março de \d{4}: receitas R\$\s3\.000,00, despesas R\$\s200,00$/i,
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Ir para / })).toHaveLength(4)
+    expect(screen.getByText(/maio de \d{4}: sem movimento/i)).toBeInTheDocument()
+
+    // The two series are named in words (and drawn solid and hatched), never by hue alone.
+    const strip = screen.getByRole('region', { name: 'Mês a mês' })
+    expect(within(strip).getByText('Receitas')).toBeInTheDocument()
+    expect(within(strip).getByText('Despesas')).toBeInTheDocument()
+    expect(within(strip).getByText('Total incompleto')).toBeInTheDocument()
+  })
+
+  it('um mês cujo total a API não fechou diz "total incompleto" em vez de inventar a barra', async () => {
+    serve(fourMonths())
+    renderPage()
+
+    const april = await screen.findByRole('button', { name: /^Ir para abril de/i })
+    expect(april).toHaveAccessibleName(/despesas total incompleto/)
+  })
+
+  it('abre os dois últimos meses com movimento e recolhe os outros, cada um com o resultado no cabeçalho', async () => {
+    serve(fourMonths())
+    renderPage()
+
+    expect(await monthToggle(/^abril de/i)).toHaveAttribute('aria-expanded', 'true')
+    expect(await monthToggle(/^março de/i)).toHaveAttribute('aria-expanded', 'true')
+    const february = await monthToggle(/^fevereiro de/i)
+    expect(february).toHaveAttribute('aria-expanded', 'false')
+    // The collapsed heading still reads as a ledger line: the API's result for the month.
+    expect(february).toHaveTextContent(/Resultado\s*R\$\s*1\.700,00/)
+    expect(february).toHaveAttribute('aria-controls', 'report-month-2-region')
+    expect(document.getElementById('report-month-2-region')).toHaveAttribute('hidden')
+  })
+
+  it('o cabeçalho do mês abre e fecha o mês', async () => {
+    const user = userEvent.setup()
+    serve(fourMonths())
+    renderPage()
+
+    const january = await monthToggle(/^janeiro de/i)
+    await user.click(january)
+    expect(january).toHaveAttribute('aria-expanded', 'true')
+    expect(document.getElementById('report-month-1-region')).not.toHaveAttribute('hidden')
+
+    await user.click(january)
+    expect(january).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('o botão da faixa abre o mês fechado, leva a tela até ele e põe o foco no cabeçalho', async () => {
+    const user = userEvent.setup()
+    serve(fourMonths())
+    renderPage()
+
+    const january = await monthToggle(/^janeiro de/i)
+    expect(january).toHaveAttribute('aria-expanded', 'false')
+    await user.click(screen.getByRole('button', { name: /^Ir para janeiro de/i }))
+
+    expect(january).toHaveAttribute('aria-expanded', 'true')
+    expect(january).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalled()
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(january.closest('section'))
+  })
+
+  it('"Expandir tudo" abre todos os meses e vira "Recolher tudo"', async () => {
+    const user = userEvent.setup()
+    serve(fourMonths())
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Expandir tudo' }))
+    for (const name of [/^janeiro de/i, /^fevereiro de/i, /^março de/i, /^abril de/i]) {
+      expect(await monthToggle(name)).toHaveAttribute('aria-expanded', 'true')
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Recolher tudo' }))
+    for (const name of [/^janeiro de/i, /^abril de/i]) {
+      expect(await monthToggle(name)).toHaveAttribute('aria-expanded', 'false')
+    }
+    expect(screen.getByRole('button', { name: 'Expandir tudo' })).toBeInTheDocument()
+  })
+
+  it('lista os meses do mais novo para o mais antigo', async () => {
+    serve(fourMonths())
+    renderPage()
+
+    await monthToggle(/^abril de/i)
+    const order = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent ?? '')
+      .filter((text) => /^(janeiro|fevereiro|março|abril) de/i.test(text))
+    expect(order.map((text) => text.split(' ')[0].toLowerCase())).toEqual([
+      'abril',
+      'março',
+      'fevereiro',
+      'janeiro',
+    ])
   })
 })
 
