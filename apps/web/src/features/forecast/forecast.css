@@ -700,8 +700,8 @@ table.data.forecast-months th {
   min-height: var(--target-min);
   min-width: min(var(--target-min), 100%);
   max-width: 100%;
-  /* Keyboard focus scrolls the link clear of the sticky month heading. */
-  scroll-margin-top: calc(var(--target-min) + var(--space-md));
+  /* Keyboard focus scrolls the link clear of the sticky month heading (and the topbar on phones). */
+  scroll-margin-top: calc(var(--topbar-height) + var(--target-min) + var(--space-md));
   overflow: hidden;
   line-height: var(--target-min);
   text-overflow: ellipsis;
@@ -779,7 +779,7 @@ table.data.forecast-months th {
   width: 100%;
   min-width: 0;
   min-height: var(--target-min);
-  scroll-margin-top: calc(var(--target-min) + var(--space-md));
+  scroll-margin-top: calc(var(--topbar-height) + var(--target-min) + var(--space-md));
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -924,5 +924,12 @@ table.data.forecast-months th {
 
   .forecast-chevron {
     transition: transform var(--dur-hover) var(--ease);
+  }
+}
+
+@media (min-width: 900px) {
+  .forecast-event-link,
+  .forecast-series-toggle {
+    scroll-margin-top: calc(var(--target-min) + var(--space-md));
   }
 }

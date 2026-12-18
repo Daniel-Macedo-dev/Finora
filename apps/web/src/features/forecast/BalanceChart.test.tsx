@@ -364,6 +364,8 @@ describe('BalanceChart event markers', () => {
       />,
     )
 
-    expect(eventLabels(container).map((label) => label.textContent).join(' ')).not.toContain('dólar')
+    expect(eventLabels(container).map((label) => label.textContent).join(' ')).not.toContain('US$')
+    const titles = Array.from(container.querySelectorAll('.balance-event > title')).map((t) => t.textContent ?? '')
+    expect(titles.join(' ')).not.toContain('dólar')
   })
 })

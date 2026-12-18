@@ -647,9 +647,12 @@ describe('forecast.css', () => {
   it('wraps the currency tabs instead of overflowing, and keeps focus clear of the sticky heading', async () => {
     const css = await loadCss()
     expect(css.match(/\.forecast-tabs\s*\{[^}]*\}/)?.[0] ?? '').toContain('flex-wrap: wrap')
-    const margin = 'scroll-margin-top: calc(var(--target-min) + var(--space-md))'
+    const margin = 'scroll-margin-top: calc(var(--topbar-height) + var(--target-min) + var(--space-md))'
     expect(css.match(/\.forecast-event-link\s*\{[^}]*\}/)?.[0] ?? '').toContain(margin)
     expect(css.match(/\.forecast-series-toggle\s*\{[^}]*\}/)?.[0] ?? '').toContain(margin)
+    expect(css).toMatch(
+      /@media \(min-width: 900px\) \{\s*\.forecast-event-link,\s*\.forecast-series-toggle \{\s*scroll-margin-top: calc\(var\(--target-min\) \+ var\(--space-md\)\)/,
+    )
   })
 
   it('scales the balance down and tightens the header on a phone so the chart is on the first screen', async () => {

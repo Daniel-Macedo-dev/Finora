@@ -112,15 +112,13 @@ function SeriesItem({
             className="forecast-series-toggle"
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
+            aria-label={`${first.description} ×${count}, ${count} ocorrências, ${range}`}
             onClick={onToggle}
           >
             <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" className="forecast-chevron" />
             <span className="forecast-series-name">{first.description}</span>
             {/* The count and the dates are part of the name ("Faxina semanal ×4, 4 ocorrências, 04/12 – 25/12"). */}{' '}
             <span className="forecast-series-count">×{count}</span>
-            <span className="visually-hidden">
-              , {count} ocorrências, {range}
-            </span>
           </button>
         </span>
         <span className="forecast-event-meta">
