@@ -485,11 +485,12 @@ exchange_rates
      como `baseAverage` nulo hoje.
    - **Resultado do mês** (`Dashboard.monthResult`, `dashboard/DashboardService.java:132`):
      `converted.result = converted.income − converted.expense`, a diferença dos
-     dois totais já arredondados, e o `status` vem de `ConvertedTotal.of` (a união do que se sabe e do que falta nos
-      dois lados), não do "pior dos dois"; ver `docs/converted-totals.md`, regra 5.
-      Não se converte
+     dois totais já arredondados. No dashboard, o `status` vem de `ConvertedTotal.of`
+     (união do que se sabe e do que falta nos dois lados; `docs/converted-totals.md`,
+     regra 5), que pode diferir do pior dos dois. Não se converte
      o líquido por grupo: uma receita e uma despesa no mesmo dia e moeda poderiam
-     divergir em 1 unidade da menor casa. O relatório anual usa a mesma regra.
+     divergir em 1 unidade da menor casa. O relatório anual difere: usa o pior
+     `status` das partes (`report/ConvertedSums`).
    - **Meta em moeda estrangeira** (`InsightService.goalPace`,
      `insight/InsightService.java:442-470`, hoje retida quando a moeda da meta
      difere da base): a contribuição mensal sugerida da meta é convertida para a
@@ -760,18 +761,13 @@ yearTotals: mesma forma de totals
   `totals.monthResult` são `CurrencyTotals` com o `converted` embutido (nenhum
   objeto paralelo), e `monthResult.converted = income.converted −
   expense.converted` (5.2, item 4). `yearTotals` é a soma dos 12 `totals`
-  mensais já arredondados (nada é reconvertido), com o `status` derivado por
-  `ConvertedTotal.of` da união das cotações aplicadas e das que faltam (não o pior
-  `status` dos meses).
+  mensais já arredondados (nada é reconvertido), com o pior `status`.
 - **`converted` por moeda.** Cada item de `nativeByCurrency[]` carrega o seu
   `ConvertedTotal` (a moeda é a do item; na moeda base, `COMPLETE`, `amount`
   igual ao nativo e `appliedRates` vazio; nas outras, o resultado da conversão
   do grupo; `PARTIAL` é possível se só parte dos dias da moeda tem cotação). O
   `converted` da categoria é a soma desses itens: `amount` só quando **todos**
-  estão `COMPLETE`, senão nulo, e o `status` vem de `ConvertedTotal.of` sobre a
-  união dos itens (`PARTIAL` se alguma cotação foi aplicada em qualquer item,
-  `RATE_MISSING` se nenhuma; não é o "pior deles", que carregaria cotações num
-  `RATE_MISSING`, combinação que o tipo recusa). Assim nenhum subtotal
+  estão `COMPLETE`, senão nulo, e `status` o pior deles. Assim nenhum subtotal
   multimoeda parcial aparece, e cada linha do CSV (1 por mês, categoria e moeda)
   corresponde 1 a 1 a um item de `nativeByCurrency[]`, com o mesmo `converted`.
 

@@ -80,7 +80,7 @@ Em qualquer outro caso continuam `null`, como antes.
 4. **`appliedRates` sem repetição.** Uma cotação usada por vários dias aparece uma
    vez por `(from, to, rateDate)`. Quando duas leituras do mesmo par diferem em
    idade, vale a mais velha, para a marca de cotação defasada (`stale`) não sumir.
-5. **Resultado do mês.** `monthResult.converted` = receitas − despesas convertidas,
+5. **Resultado do mês (só no dashboard; o relatório anual usa o pior `status` das partes).** `monthResult.converted` = receitas − despesas convertidas,
    e o valor só existe se ambos são `COMPLETE`. Quando falta um dos lados, o status
    **não** é o "pior dos dois": é derivado da união do que se sabe e do que falta,
    como em todo `ConvertedTotal` (`ConvertedTotal.of`). `PARTIAL` se alguma cotação
