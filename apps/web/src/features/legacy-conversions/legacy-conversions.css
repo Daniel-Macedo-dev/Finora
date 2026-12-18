@@ -88,10 +88,11 @@
 
 /* Every control has a visible label. The host is a size container, so the bar
    follows the room the page has (the sidebar eats ~260px of the viewport), not
-   the viewport. Below 60rem it is three full rows on a six-column grid: the
-   period (month, from, to) in thirds, then category and state in halves, then
-   the two amounts in halves, so no control is ever alone on a row. From 60rem
-   (every desktop width) it is a single row of seven. */
+   the viewport. Below 34rem (a phone) it is three full rows on a six-column
+   grid: the period (month, from, to) in thirds, then category and state in
+   halves, then the two amounts in halves. From 34rem to 60rem it is two rows
+   (four, then three). No control is ever alone on a row. From 60rem (the
+   1440px desktop) it is a single row of seven. */
 .lc-filters-host {
   container: lc-filters / inline-size;
   margin-bottom: var(--space-md);
@@ -112,6 +113,24 @@
   grid-column: span 3;
 }
 
+/* Middle tier (tablet and the narrow desktop widths; at a 901px viewport the
+   sidebar leaves the bar about 35.6rem): two deliberate rows on a twelve-column
+   grid. Row 1: month, from, to, category (a quarter each). Row 2: state and the
+   two amounts (a third each). */
+@container lc-filters (min-width: 34rem) {
+  .lc-filters {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .lc-filters > :nth-child(-n + 4) {
+    grid-column: span 3;
+  }
+
+  .lc-filters > :nth-child(n + 5) {
+    grid-column: span 4;
+  }
+}
+
 @container lc-filters (min-width: 60rem) {
   .lc-filters {
     grid-template-columns: 1fr 1.1fr 1.1fr 1.4fr 1.1fr 1fr 1fr;
@@ -125,8 +144,9 @@
   }
 }
 
-/* Three dates side by side on a phone: the text is at most "dd/mm/aaaa". */
-@container lc-filters (max-width: 30rem) {
+/* Three dates side by side on a phone, or a quarter of the bar in the two-row
+   tier at its narrowest: the text is at most "dd/mm/aaaa". */
+@container lc-filters (max-width: 40rem) {
   .lc-filters .input {
     padding-inline: var(--space-sm);
   }
