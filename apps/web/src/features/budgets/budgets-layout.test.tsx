@@ -181,3 +181,117 @@ describe('barras com marca de 100%', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('sem percentual da API, sem veredito desenhado', () => {
+  it('o total do mês vira a trilha tracejada: sem barra preenchida e sem tom de saudável', async () => {
+    const { container } = renderPage(
+      summary([budget('Mercado', 'HEALTHY')], {
+        percentUsed: null,
+        totalRemaining: null,
+        incompleteCount: 1,
+      }),
+    )
+
+    await screen.findByRole('img', { name: 'Total do mês: percentual indisponível' })
+    const total = container.querySelector('.budget-gauge-total')!
+    expect(total.querySelector('.budget-track-unknown')).not.toBeNull()
+    expect(total.querySelector('.budget-fill')).toBeNull()
+    expect(total.querySelector('[class*="budget-fill-"]')).toBeNull()
+    expect(screen.getByText('100% do limite')).toBeInTheDocument()
+  })
+
+  it('o total sem percentual não desenha o excedente nem com o consumo acima do limite', async () => {
+    const { container } = renderPage(
+      summary([budget('Mercado', 'HEALTHY')], {
+        totalConsumed: 1500,
+        totalLimit: 1000,
+        percentUsed: null,
+        totalRemaining: null,
+        incompleteCount: 1,
+      }),
+    )
+
+    await screen.findByRole('img', { name: 'Total do mês: percentual indisponível' })
+    const total = container.querySelector('.budget-gauge-total')!
+    expect(total.querySelector('.budget-overrun')).toBeNull()
+    expect(total.querySelector('.budget-fill')).toBeNull()
+  })
+
+  it('a linha com percentual nulo mostra a trilha tracejada, sem preenchimento', async () => {
+    renderPage(
+      summary([budget('Lazer', 'INCOMPLETE', { percentUsed: null, remainingAmount: null })], {
+        percentUsed: null,
+        totalRemaining: null,
+        incompleteCount: 1,
+      }),
+    )
+
+    const row = (await screen.findByText('Lazer')).closest('li')!
+    expect(row.querySelector('.budget-track-unknown')).not.toBeNull()
+    expect(row.querySelector('.budget-fill')).toBeNull()
+    expect(within(row).getByText('Percentual indisponível')).toBeInTheDocument()
+  })
+})
+
+describe('texto do resumo do mês', () => {
+  const unavailable = { percentUsed: null, totalRemaining: null }
+
+  it('concorda no singular e no plural: "1 orçamento tem", "2 orçamentos têm"', async () => {
+    const one = renderPage(summary([budget('Mercado', 'INCOMPLETE')], { ...unavailable, incompleteCount: 1 }))
+    expect(
+      await screen.findByText('Indisponível: 1 orçamento tem gastos em outra moeda.'),
+    ).toBeInTheDocument()
+    one.unmount()
+
+    renderPage(
+      summary([budget('Mercado', 'INCOMPLETE'), budget('Lazer', 'INCOMPLETE')], {
+        ...unavailable,
+        incompleteCount: 2,
+      }),
+    )
+    expect(
+      await screen.findByText('Indisponível: 2 orçamentos têm gastos em outra moeda.'),
+    ).toBeInTheDocument()
+  })
+
+  it('concorda no singular e no plural: "1 orçamento usa", "2 orçamentos usam" cotação antiga', async () => {
+    const one = renderPage(summary([budget('Mercado', 'RATE_STALE')], { ...unavailable, staleCount: 1 }))
+    expect(
+      await screen.findByText('Indisponível: 1 orçamento usa cotação antiga.'),
+    ).toBeInTheDocument()
+    one.unmount()
+
+    renderPage(
+      summary([budget('Mercado', 'RATE_STALE'), budget('Lazer', 'RATE_STALE')], {
+        ...unavailable,
+        staleCount: 2,
+      }),
+    )
+    expect(
+      await screen.findByText('Indisponível: 2 orçamentos usam cotação antiga.'),
+    ).toBeInTheDocument()
+  })
+
+  it('a nota de câmbio fala "deste orçamento" / "destes orçamentos", nunca "de este"', async () => {
+    const one = renderPage(summary([budget('Mercado', 'RATE_STALE')], { ...unavailable, staleCount: 1 }))
+    expect(
+      await screen.findByText(
+        'Atualize o câmbio para voltar a ver o restante e o status deste orçamento.',
+      ),
+    ).toBeInTheDocument()
+    one.unmount()
+
+    renderPage(
+      summary([budget('Mercado', 'RATE_STALE'), budget('Lazer', 'RATE_STALE')], {
+        ...unavailable,
+        staleCount: 2,
+      }),
+    )
+    expect(
+      await screen.findByText(
+        'Atualize o câmbio para voltar a ver o restante e o status destes orçamentos.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/de este/)).not.toBeInTheDocument()
+  })
+})

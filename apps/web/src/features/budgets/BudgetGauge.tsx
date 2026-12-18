@@ -5,8 +5,8 @@ interface BudgetGaugeProps {
   consumed: number
   /** The limit the server reports, in the same currency. */
   limit: number
-  /** The server's percentUsed; null when it could not be computed. */
-  percent: number | null
+  /** The server's percentUsed. Never null here: with none, draw `BudgetGaugeUnknown`. */
+  percent: number
   /** Fill tone, one of the server statuses in lower case ("healthy", "exceeded"…). */
   tone: string
   /**
@@ -27,11 +27,12 @@ const clamp = (value: number) => Math.min(Math.max(value, 0), 100)
 /**
  * A budget bar with an optional 100% mark and overrun segment.
  *
- * Inside the limit the fill is the returned percent. Once the server reports the
- * budget as exceeded, the track stretches to the consumed amount: the fill ends
- * at the 100% mark (where the limit sits) and the hatched segment after it is
- * the overrun. Widths are the only arithmetic here, and they are ratios of two
- * figures the API already sent.
+ * Inside the limit the fill is the returned percent, and only that: when the
+ * server sent none there is no bar at all (see `BudgetGaugeUnknown`), never a
+ * width worked out here from the amounts. Once the server reports the budget as
+ * exceeded, the track stretches to the consumed amount: the fill ends at the
+ * 100% mark (where the limit sits) and the hatched segment after it is the
+ * overrun. The only arithmetic is where that mark sits on the stretched track.
  */
 export default function BudgetGauge({
   consumed,
@@ -44,9 +45,8 @@ export default function BudgetGauge({
   label,
 }: BudgetGaugeProps) {
   const drawOverrun = overrun && limit > 0 && consumed > limit
-  const ratio = limit > 0 ? (consumed / limit) * 100 : 0
   const limitPosition = drawOverrun ? (limit / consumed) * 100 : 100
-  const fillWidth = drawOverrun ? limitPosition : clamp(percent ?? ratio)
+  const fillWidth = drawOverrun ? limitPosition : clamp(percent)
   const showMark = drawOverrun || alwaysMark
 
   return (
@@ -65,6 +65,44 @@ export default function BudgetGauge({
       </div>
       {showMark && <span className="budget-mark" aria-hidden="true" />}
       {showMark && size === 'total' && (
+        <span className="budget-mark-label" aria-hidden="true">
+          100% do limite
+        </span>
+      )}
+    </div>
+  )
+}
+
+interface BudgetGaugeUnknownProps {
+  size: 'row' | 'total'
+  /**
+   * Accessible name when nothing else on screen says the percentage is missing.
+   * A row already says it in words under the bar, so it leaves this out and the
+   * track stays decorative.
+   */
+  label?: string
+  /** Keeps the 100% mark, as on the month's bar. */
+  alwaysMark?: boolean
+}
+
+/**
+ * The bar for a percentage the server withheld (INCOMPLETE, RATE_STALE): a
+ * dashed, empty track. No fill, no tone and no overrun, because any of them
+ * would be a verdict the API did not give. The 100% mark may stay: it is where
+ * the limit sits, not a reading.
+ */
+export function BudgetGaugeUnknown({ size, label, alwaysMark = false }: BudgetGaugeUnknownProps) {
+  return (
+    <div
+      className={`budget-gauge budget-gauge-${size}${alwaysMark ? ' budget-gauge-marked' : ''}`}
+      style={{ '--mark': '100%' } as CSSProperties}
+    >
+      <div
+        className="budget-track budget-track-unknown"
+        {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
+      />
+      {alwaysMark && <span className="budget-mark" aria-hidden="true" />}
+      {alwaysMark && size === 'total' && (
         <span className="budget-mark-label" aria-hidden="true">
           100% do limite
         </span>

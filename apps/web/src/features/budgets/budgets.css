@@ -351,6 +351,22 @@
   line-height: var(--lh-label);
 }
 
+/* The way out of an incomplete budget: the page where the quotation is
+   registered. A 44px target on its own line, under the note it belongs to. */
+.budget-rate-link {
+  display: inline-flex;
+  align-items: center;
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: var(--target-min);
+  color: var(--brand-ink);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  line-height: var(--lh-label);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 /* ---------- 640px and up: columns shared by every row ---------- */
 
 /* The list owns the columns and each row takes them over (subgrid), so the
@@ -428,7 +444,8 @@
     grid-row: 2;
   }
 
-  .budget-row .budget-incomplete-note {
+  .budget-row .budget-incomplete-note,
+  .budget-row .budget-rate-link {
     grid-column: 1 / 4;
   }
 }
