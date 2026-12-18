@@ -169,8 +169,10 @@ public class StatementConfirmationService {
             // The item's own transaction already rolled back — no orphan
             // transaction exists. Record the failure without internals. No
             // throwable is handed to the logger: a nested driver message would
-            // quote the row values. The error id, exception class, constraint
-            // name and SQLState are enough to correlate and diagnose.
+            // quote the row values. The error id is log-only (the client never
+            // sees it): it tells apart log lines of the same item. The itemId
+            // is the correlation key the client sees; the exception class,
+            // constraint name and SQLState are enough to diagnose.
             ConstraintDiagnostics diagnostics = diagnose(e);
             log.error("Falha ao importar item {} (erro={}, tipo={}, restrição={}, sqlState={})",
                     itemId, UUID.randomUUID().toString(), e.getClass().getName(),

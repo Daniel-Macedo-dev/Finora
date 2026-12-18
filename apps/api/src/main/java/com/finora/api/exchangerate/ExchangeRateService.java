@@ -84,6 +84,7 @@ public class ExchangeRateService {
     public PageResponse<ExchangeRateResponse> list(String from, String to, LocalDate dateFrom,
                                                    LocalDate dateTo, int page, int size) {
         Long userId = currentUser.currentUserId();
+        LocalDate today = LocalDate.now(clock);
         return PageResponse.from(rates.search(
                         userId,
                         CurrencyCode.parseOrNull(from),
@@ -91,12 +92,12 @@ public class ExchangeRateService {
                         dateFrom,
                         dateTo,
                         PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE)))
-                .map(ExchangeRateResponse::of));
+                .map(entity -> ExchangeRateResponse.of(entity, today)));
     }
 
     @Transactional(readOnly = true)
     public ExchangeRateResponse get(Long id) {
-        return ExchangeRateResponse.of(find(id));
+        return ExchangeRateResponse.of(find(id), LocalDate.now(clock));
     }
 
     public ExchangeRateResponse create(ExchangeRateRequest request) {
@@ -108,7 +109,8 @@ public class ExchangeRateService {
                     "A moeda de origem e a de destino devem ser diferentes.");
         }
         BigDecimal rate = requireValidRate(request.rate());
-        if (request.rateDate().isAfter(LocalDate.now(clock))) {
+        LocalDate today = LocalDate.now(clock);
+        if (request.rateDate().isAfter(today)) {
             throw new BusinessRuleException("EXCHANGE_RATE_FUTURE_DATE",
                     "A data da cotação não pode ser posterior a hoje.");
         }
@@ -119,7 +121,7 @@ public class ExchangeRateService {
         }
         try {
             return ExchangeRateResponse.of(rates.saveAndFlush(new ExchangeRate(
-                    userId, from, to, request.rateDate(), rate, RateSource.MANUAL)));
+                    userId, from, to, request.rateDate(), rate, RateSource.MANUAL)), today);
         } catch (DataIntegrityViolationException e) {
             // Another request inserted the same identity between the check and the flush.
             throw duplicate();
@@ -134,7 +136,7 @@ public class ExchangeRateService {
                     "A cotação foi alterada por outra operação. Recarregue e tente de novo.");
         }
         entity.setRate(rate);
-        return ExchangeRateResponse.of(rates.saveAndFlush(entity));
+        return ExchangeRateResponse.of(rates.saveAndFlush(entity), LocalDate.now(clock));
     }
 
     public void delete(Long id) {

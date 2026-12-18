@@ -1,12 +1,16 @@
 # Multi-moeda — núcleo nativo
 
-**Estado: em andamento.** Este documento descreve o que já existe. A conversão
-entre moedas **não existe** e é a próxima etapa.
+**Estado: concluído.** Este documento descreve o núcleo nativo: a moeda de cada
+valor, a moeda base e os agregados que se recusam a misturar moedas. A **conversão
+entre moedas existe**, em leitura, sobre o razão de cotações do usuário: ver
+[exchange-rates.md](exchange-rates.md),
+[exchange-rate-conversion.md](exchange-rate-conversion.md) e
+[converted-totals.md](converted-totals.md).
 
 Finora deixou de assumir que todo valor é BRL. Cada raiz financeira agora declara
 a moeda em que seus valores estão denominados, e valores em moedas diferentes
-nunca são somados — porque, sem cotações, somá-los produziria um número que o
-usuário tomaria por verdadeiro.
+nunca são somados — porque, sem uma cotação registrada, somá-los produziria um
+número que o usuário tomaria por verdadeiro.
 
 ## Catálogo fechado
 
@@ -294,14 +298,28 @@ campo pelo mesmo motivo.
   valor e moeda como um par indivisível: com `browserShowAmounts=false` nenhum
   dos dois sai, nem por título, nem por `sourceKey`. Ver
   [notifications.md](notifications.md).
-- A interface completa de moeda ainda não está pronta — ver o roadmap.
+- A interface de moeda está completa: seletores nos formulários, a tela de moeda
+  base e a remoção dos últimos fallbacks em BRL fixo — ver
+  [multi-currency-fallbacks.md](multi-currency-fallbacks.md).
 
-## Próxima etapa
+## Padrões em vigor
 
-Fechamento da interface de moeda (seletores, formulários, tela de moeda base) e
-remoção dos últimos fallbacks em BRL fixo — ver
-[multi-currency-fallbacks.md](multi-currency-fallbacks.md).
+A exportação dos dados e a política de cotação antiga eram perguntas de desenho
+(P-02 a P-05). Hoje são os **padrões do produto**, cada um num ponto nomeado do
+código, e qualquer um pode mudar depois:
 
-O núcleo multi-moeda **segue em andamento**. A etapa de câmbio (razão de cotações,
-conversão determinística, totais convertidos, relatório anual e exportação) foi
-entregue e fechada à parte; ver o roadmap.
+- **Exportação** (ver [data-export.md](data-export.md)): P-02, o arquivo é sem
+  criptografia e a tela avisa isso; P-03, os seis conjuntos com cobertura declarada
+  (`ExportDataset`, `ExportPolicy.EXTRA_JSON_SETS`, `ExportPolicy.NOT_COVERED_SETS`),
+  sob `ExportPolicy.SCHEMA_VERSION` (`1`); P-04, `POST` sob CSRF sem pedir a senha
+  de novo (os `@PostMapping` de `DataExportController`).
+- **Cotação antiga, P-05:** `RatePolicy.STALE_WARN_DAYS` = 7 (aviso) e
+  `RatePolicy.STALE_WITHHOLD_DAYS` = 30 (veredito acionável retido, valores
+  visíveis).
+
+## Estado e próximos passos
+
+O núcleo multi-moeda, a etapa de câmbio (razão de cotações, conversão
+determinística, totais convertidos, relatório anual e exportação) e a interface de
+moeda estão **entregues**. O roadmap diz o que, se alguma coisa, vem depois; a
+exportação do razão completo é uma opção futura, não uma promessa.

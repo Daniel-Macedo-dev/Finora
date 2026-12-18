@@ -68,6 +68,8 @@ export function rate(
     rate: '5.4321000000',
     source: 'MANUAL',
     version: 0,
+    ageDays: 0,
+    freshness: 'FRESH',
     createdAt: '2026-12-05T10:00:00Z',
     updatedAt: '2026-12-05T10:00:00Z',
     ...overrides,

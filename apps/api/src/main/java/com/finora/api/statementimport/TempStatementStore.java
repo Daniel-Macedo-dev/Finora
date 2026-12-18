@@ -51,7 +51,10 @@ public class TempStatementStore {
             Files.createDirectories(directory);
             Files.write(directory.resolve(token + ".tmp"), content);
         } catch (IOException e) {
-            log.error("Falha ao gravar arquivo temporário de extrato", e);
+            // No throwable reaches the logger: IOException messages and
+            // stack traces embed the full path. Class name and token only.
+            log.error("Falha ao gravar arquivo temporário de extrato {}.tmp (tipo={})",
+                    token, e.getClass().getName());
             throw new BusinessRuleException("STATEMENT_STORAGE_UNAVAILABLE",
                     "Não foi possível processar o arquivo agora. Tente novamente.");
         }
@@ -70,7 +73,8 @@ public class TempStatementStore {
             }
             return Optional.of(Files.readAllBytes(file));
         } catch (IOException e) {
-            log.error("Falha ao ler arquivo temporário de extrato", e);
+            log.error("Falha ao ler arquivo temporário de extrato {} (tipo={})",
+                    file.getFileName(), e.getClass().getName());
             return Optional.empty();
         }
     }
@@ -83,7 +87,8 @@ public class TempStatementStore {
         try {
             Files.deleteIfExists(directory.resolve(token + ".tmp"));
         } catch (IOException e) {
-            log.warn("Falha ao remover arquivo temporário de extrato", e);
+            log.warn("Falha ao remover arquivo temporário de extrato {}.tmp (tipo={})",
+                    token, e.getClass().getName());
         }
     }
 
@@ -103,11 +108,13 @@ public class TempStatementStore {
                 try {
                     Files.deleteIfExists(file);
                 } catch (IOException e) {
-                    log.warn("Falha ao expirar arquivo temporário de extrato", e);
+                    log.warn("Falha ao expirar arquivo temporário de extrato {} (tipo={})",
+                            file.getFileName(), e.getClass().getName());
                 }
             });
         } catch (IOException e) {
-            log.warn("Falha ao varrer arquivos temporários de extrato", e);
+            log.warn("Falha ao varrer arquivos temporários de extrato (tipo={})",
+                    e.getClass().getName());
         }
     }
 }

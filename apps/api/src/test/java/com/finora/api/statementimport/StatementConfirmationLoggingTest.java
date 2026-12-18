@@ -158,6 +158,18 @@ class StatementConfirmationLoggingTest extends AbstractIntegrationTest {
                 .collect(Collectors.joining("\n"));
     }
 
+    /**
+     * The unexpected-failure event carries a random error id (36-char UUID)
+     * so the log line can be correlated; dropping it must turn a test red.
+     */
+    private static void assertErrorEventCarriesErrorId(ListAppender<ILoggingEvent> source) {
+        assertThat(source.list)
+                .filteredOn(event -> event.getLevel() == Level.ERROR)
+                .isNotEmpty()
+                .allSatisfy(event -> assertThat(event.getFormattedMessage())
+                        .containsPattern("erro=[0-9a-f-]{36}"));
+    }
+
     private void assertFailedWithoutRowData(JsonNode response) {
         JsonNode result = response.get("results").get(0);
         assertThat(result.get("result").asString()).isEqualTo("FAILED");
@@ -253,6 +265,7 @@ class StatementConfirmationLoggingTest extends AbstractIntegrationTest {
                 .contains(IllegalStateException.class.getName());
         assertThat(appender.list).isNotEmpty()
                 .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+        assertErrorEventCarriesErrorId(appender);
     }
 
     @Test
@@ -274,6 +287,7 @@ class StatementConfirmationLoggingTest extends AbstractIntegrationTest {
                 .contains(IllegalStateException.class.getName());
         assertThat(appender.list).isNotEmpty()
                 .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+        assertErrorEventCarriesErrorId(appender);
     }
 
     @Test
@@ -310,6 +324,7 @@ class StatementConfirmationLoggingTest extends AbstractIntegrationTest {
                     .contains(IllegalStateException.class.getName());
             assertThat(undoAppender.list).isNotEmpty()
                     .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+            assertErrorEventCarriesErrorId(undoAppender);
         } finally {
             undoLogger.detachAppender(undoAppender);
             undoLogger.setLevel(undoPreviousLevel);
