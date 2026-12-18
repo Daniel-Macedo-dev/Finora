@@ -1,7 +1,47 @@
 import Money from '../../components/Money'
 import { formatPercent } from '../../lib/format'
 import type { CurrencyCode } from '../../lib/money'
-import type { CardLimit } from './types'
+import type { CardLimit, CreditCard } from './types'
+
+/**
+ * One of five identity hues, picked from the card's name so the same card is
+ * always the same colour and two cards rarely share one. The hue only tints the
+ * monogram's ring and wash; the letter is always full-contrast ink.
+ */
+function cardTone(seed: string): 1 | 2 | 3 | 4 | 5 {
+  let hash = 0
+  for (const char of seed.trim().toLowerCase()) {
+    hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0
+  }
+  return ((hash % 5) + 1) as 1 | 2 | 3 | 4 | 5
+}
+
+/** First letter or digit of the issuer, else of the card's name. */
+function cardInitial(card: Pick<CreditCard, 'name' | 'issuer'>): string {
+  const source = card.issuer?.trim() ? card.issuer : card.name
+  const match = source.match(/[\p{L}\p{N}]/u)
+  return (match?.[0] ?? '•').toLocaleUpperCase('pt-BR')
+}
+
+/**
+ * The card's identity: a rounded monogram of the issuer (or the name), tinted
+ * with one of the five Caderno category hues. A closed card drops the hue for
+ * the neutral one. Decorative: the name is always in text beside it, so it is
+ * hidden from assistive technology.
+ */
+export function CardMark({
+  card,
+  muted = false,
+}: {
+  card: Pick<CreditCard, 'name' | 'issuer'>
+  muted?: boolean
+}) {
+  return (
+    <span className="cc-mark" data-tone={muted ? 'muted' : cardTone(card.name)} aria-hidden="true">
+      {cardInitial(card)}
+    </span>
+  )
+}
 
 /**
  * Limit usage, written as a sentence of numbers: what is used (the serif figure
