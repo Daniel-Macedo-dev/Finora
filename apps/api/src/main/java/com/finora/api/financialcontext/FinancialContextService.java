@@ -175,7 +175,10 @@ public class FinancialContextService {
         HistoricalAverage income = plain.averageIncome();
         HistoricalAverage expenses = plain.averageExpenses();
         HistoricalAverage surplus = plain.averageSurplus();
-        if (income.anyHistory() && !income.baseComplete()) {
+        // Any foreign operand, income or expenses, makes the history worth reading
+        // through the ledger: the surplus is their difference, so one foreign side
+        // is enough to leave it unreadable in the base currency without a conversion.
+        if (income.anyHistory() && (!income.baseComplete() || !expenses.baseComplete())) {
             HistoryConversion history = convertHistory(userId, base, book, windowStart, windowEnd);
             if (history != null) {
                 income = income.withConverted(history.income(), history.months());
