@@ -49,13 +49,17 @@
   background: var(--bg-subtle);
 }
 
-/* The 44px target is the label, the 24px box is inside it (index.css). */
-.si-check {
+/* The 44px target is the label, the 24px box is inside it (index.css). The
+   `.field > .si-check` twin outranks the shared `.field > label` rule. */
+.si-check,
+.field > .si-check {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   min-height: var(--target-min);
+  font-size: var(--fs-body-md);
   font-weight: 400;
+  line-height: var(--lh-body-md);
   color: var(--ink-primary);
   cursor: pointer;
 }
