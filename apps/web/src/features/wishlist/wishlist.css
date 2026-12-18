@@ -2,7 +2,8 @@
    The list is a ledger: one ruled line per item, the whole line is the link.
    The detail page is a column of sections with a summary rail beside it on a
    wide screen. Every value comes from the tokens in index.css.
-   Breakpoints: 640 (amounts beside the name), 1200 (summary rail, third column). */
+   Breakpoints: 480 (form pairs), 640 (amounts beside the name), 1200 (larger
+   figure, summary rail, third column). */
 
 /* The shared page title is a body-size heading; these pages set it in the
    headline tier of DESIGN.md. */
@@ -18,24 +19,158 @@
   color: var(--ink-secondary);
 }
 
-/* ---------- list ---------- */
+/* ---------- list: counts above it ---------- */
 
-.wishlist-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-xs) var(--space-lg);
-  margin: 0 0 var(--space-md);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
+/* Three counts, no money. Hairlines between them, not boxes. The label and the
+   figure are rows of a shared grid, so the figures line up even when one label
+   takes two lines on a phone. */
+.wishlist-strip {
+  max-width: 36rem;
+  margin-bottom: var(--space-lg);
+}
+
+.wishlist-strip dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto;
+  margin: 0;
+}
+
+.wishlist-strip-cell {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: var(--space-xs);
+  align-content: start;
+  min-width: 0;
+  padding-inline: var(--space-md);
+}
+
+.wishlist-strip-cell:first-child {
+  padding-inline-start: 0;
+}
+
+.wishlist-strip-cell + .wishlist-strip-cell {
+  border-inline-start: 1px solid var(--border);
+}
+
+.wishlist-strip dt {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-secondary);
 }
 
-.wishlist-summary strong,
-.wishlist-summary b {
-  color: var(--ink-primary);
+.wishlist-strip dd {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
   font-variant-numeric: lining-nums tabular-nums;
 }
+
+/* ---------- list: filter ---------- */
+
+.wishlist-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.wishlist-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* A chip is a button that is on or off. On: a filled shape and a check, so the
+   state does not rest on colour alone. */
+.wishlist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wishlist-chip b {
+  font-weight: 600;
+  color: var(--ink-secondary);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.wishlist-chip[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.wishlist-chip[aria-pressed='true'] b {
+  color: inherit;
+}
+
+.wishlist-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .wishlist-chip[aria-pressed='false']:hover {
+    background: var(--bg-subtle);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wishlist-chip {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      border-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease),
+      transform var(--dur-press) var(--ease);
+  }
+
+  .wishlist-chip:active {
+    transform: scale(var(--press-scale));
+  }
+}
+
+.wishlist-shown {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.wishlist-filter-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding-block: var(--space-lg);
+  border-top: 1px solid var(--border-strong);
+}
+
+.wishlist-filter-empty p {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+/* ---------- list: the ledger ---------- */
 
 .wishlist-ledger {
   list-style: none;
@@ -48,14 +183,16 @@
   border-top: 1px solid var(--border-strong);
 }
 
-/* Small screens: name block and best option on the first line, the other
-   amounts under them. Each line is its own grid, so no row sizes another. */
+/* Small screens: the name block (name, status, priority, counts) takes the full
+   width, the two amounts sit under it side by side, and the chevron stays on
+   the name line. Each line is its own grid, so no row sizes another. */
 .wishlist-row {
+  --wl-current: 10rem;
+  --wl-target: 9rem;
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space-md);
-  row-gap: var(--space-sm);
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-md);
   align-items: start;
   margin-inline: calc(var(--space-sm) * -1);
   padding: var(--space-md) var(--space-sm);
@@ -63,13 +200,14 @@
 }
 
 .wishlist-row-main {
-  grid-column: 1;
   min-width: 0;
 }
 
 /* The link stretches over the whole line: one target, far larger than 44px. */
 .wishlist-name {
   display: block;
+  /* Room for the chevron that sits at the end of this line. */
+  padding-inline-end: 2rem;
   font-size: var(--fs-body-lg);
   font-weight: 600;
   line-height: var(--lh-body-lg);
@@ -98,15 +236,41 @@
   border-radius: var(--radius-sm);
 }
 
+/* The cue that the line opens the item. It is drawn, not clicked: the link
+   under it takes the click. */
+.wishlist-chevron {
+  position: absolute;
+  inset-inline-end: var(--space-sm);
+  top: calc(var(--space-md) + 4px);
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
 @media (hover: hover) {
   .wishlist-row:hover {
     background: var(--bg-subtle);
+  }
+
+  .wishlist-row:hover .wishlist-chevron {
+    color: var(--ink-primary);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .wishlist-row {
     transition: background-color var(--dur-hover) var(--ease);
+  }
+
+  .wishlist-chevron {
+    transition:
+      transform var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease);
+  }
+
+  @media (hover: hover) {
+    .wishlist-row:hover .wishlist-chevron {
+      transform: translateX(2px);
+    }
   }
 }
 
@@ -120,16 +284,61 @@
   line-height: var(--lh-label);
 }
 
-.wishlist-priority {
-  color: var(--ink-secondary);
+.wishlist-meta .badge {
+  /* The icon of "Pronto para comprar" sits next to its text, not apart from it. */
+  gap: var(--space-xs);
 }
 
-.wishlist-reached {
+/* Priority is a word and a small signal meter: one bar for low, four for
+   essential. High and essential also get the heavier weight. */
+.wishlist-priority {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.wishlist-priority[data-level='3'],
+.wishlist-priority[data-level='4'] {
+  color: var(--ink-primary);
   font-weight: 600;
-  color: var(--positive);
+}
+
+.wishlist-pips {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+.wishlist-pips i {
+  display: block;
+  width: 4px;
+  border-radius: 1px;
+  background: var(--border-strong);
+  opacity: 0.45;
+}
+
+.wishlist-pips i[data-on='true'] {
+  background: currentColor;
+  opacity: 1;
+}
+
+.wishlist-pips i:nth-child(1) {
+  height: 5px;
+}
+
+.wishlist-pips i:nth-child(2) {
+  height: 8px;
+}
+
+.wishlist-pips i:nth-child(3) {
+  height: 11px;
+}
+
+.wishlist-pips i:nth-child(4) {
+  height: 14px;
 }
 
 .wishlist-counts {
@@ -139,30 +348,64 @@
   color: var(--ink-secondary);
 }
 
-/* The money column: it never leaves the line, at any width. */
-.wishlist-best {
-  grid-column: 2;
-  grid-row: 1;
-  margin: 0;
-  text-align: right;
+/* A phrase never breaks inside; the line breaks only between phrases. The dot
+   belongs to the phrase before it, so it never starts a line. */
+.wishlist-phrase {
+  white-space: nowrap;
 }
 
-.wishlist-best dt {
+.wishlist-phrase:not(:last-child)::after {
+  content: '·';
+  content: '·' / '';
+  margin-inline-start: var(--space-xs);
+}
+
+/* The two amounts of a line: the current price and the target. The money never
+   leaves its column, at any width. */
+.wishlist-prices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-md);
+  margin: 0;
+}
+
+.wishlist-price {
+  min-width: 0;
+}
+
+.wishlist-price dt {
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
 }
 
-.wishlist-best dd {
+.wishlist-price dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: var(--space-xs) 0 0;
 }
 
-.wishlist-best .money {
+.wishlist-price-current .money {
   font-family: var(--font-serif);
-  font-size: var(--fs-figure);
+  font-size: var(--fs-title);
   font-weight: var(--fw-serif);
-  line-height: var(--lh-figure);
+  line-height: var(--lh-title);
   font-variant-numeric: lining-nums tabular-nums;
+}
+
+.wishlist-price-target {
+  text-align: right;
+}
+
+.wishlist-price-target dd {
+  align-items: flex-end;
+}
+
+.wishlist-price-target .money {
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-body-lg);
 }
 
 .wishlist-none {
@@ -171,60 +414,65 @@
   color: var(--ink-secondary);
 }
 
-.wishlist-figures {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
+.wishlist-reached {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-xs);
-  margin: 0;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
-}
-
-.wishlist-figures:not(:has(> :not(.wishlist-figure-empty))) {
-  display: none;
-}
-
-.wishlist-figures .wishlist-figure {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--space-md);
-}
-
-.wishlist-figures .wishlist-figure-empty {
-  display: none;
-}
-
-.wishlist-figures dt {
-  color: var(--ink-secondary);
-}
-
-.wishlist-figures dd {
-  margin: 0;
   font-weight: 600;
-  text-align: right;
+  color: var(--positive);
+}
+
+.wishlist-not-reached {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
 }
 
 @media (min-width: 640px) {
   .wishlist-row {
-    grid-template-columns: minmax(12rem, 1fr) 11rem;
+    grid-template-columns: minmax(0, 1fr) var(--wl-current) var(--wl-target);
+    column-gap: var(--space-md);
+    align-items: center;
+    /* The chevron has its own column of space at the end of the line. */
+    padding-inline-end: calc(var(--space-sm) + 1.75rem);
   }
 
-  .wishlist-figures {
-    max-width: 24rem;
+  .wishlist-name {
+    padding-inline-end: 0;
+  }
+
+  .wishlist-prices {
+    grid-column: 2 / 4;
+    grid-template-columns: var(--wl-current) var(--wl-target);
+  }
+
+  .wishlist-price-current {
+    text-align: right;
+  }
+
+  .wishlist-price-current dd {
+    align-items: flex-end;
+  }
+
+  .wishlist-chevron {
+    top: 0;
+    bottom: 0;
+    height: 20px;
+    margin-block: auto;
   }
 }
 
 @media (min-width: 1200px) {
   .wishlist-row {
-    grid-template-columns: minmax(12rem, 1fr) 11rem 17rem;
+    --wl-current: 13rem;
+    --wl-target: 10rem;
   }
 
-  .wishlist-figures {
-    grid-column: 3;
-    grid-row: 1;
-    max-width: none;
+  .wishlist-price-current .money {
+    font-size: var(--fs-figure);
+    line-height: var(--lh-figure);
   }
 }
 
@@ -518,4 +766,76 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
+}
+
+/* ---------- the item form (new item and edit) ---------- */
+
+/* One column of fields; a grid track may shrink below its content, so a native
+   date input cannot widen the sheet on a phone. */
+.wishlist-form .form-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wishlist-form .field {
+  min-width: 0;
+}
+
+.wishlist-form :is(.input, .select, .textarea) {
+  max-width: 100%;
+}
+
+/* The message under a wrong field reads at label size, not caption size, and
+   wraps instead of widening the sheet. */
+.wishlist-form .field-error {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
+}
+
+/* Two fields that belong together share a row: priority and status, category
+   and date, the two prices. On a narrow sheet they stack (the labels of the
+   price pair do not fit side by side). */
+.wishlist-form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  align-items: start;
+}
+
+@media (max-width: 479.98px) {
+  .wishlist-form-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The actions stay at the bottom edge of the sheet while the fields scroll.
+   The sheet (Dialog) is the scroll container; the foot gives back the padding
+   the dialog body keeps under the form, so it sits flush with the sheet edge. */
+.wishlist-form-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0 calc(var(--space-md) * -1) calc(var(--space-lg) * -1);
+  padding: var(--space-md);
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+/* A field reached with Tab must not stop under the foot. */
+.dialog:has(.wishlist-form) {
+  scroll-padding-bottom: 6rem;
+}
+
+@media (max-width: 479.98px) {
+  .wishlist-form-foot .form-footer {
+    flex-wrap: nowrap;
+  }
+
+  .wishlist-form-foot .form-footer .btn {
+    flex: 1 1 0;
+    min-width: 0;
+  }
 }

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
@@ -28,6 +28,14 @@ import {
  * currency of an existing one never changes, so an update leaves it out.
  */
 export type WishlistItemFormRequest = WishlistItemRequest & { currency?: CurrencyCode }
+
+/** One message per field, shown under that field; absent means the field is fine. */
+interface FieldErrors {
+  name?: string
+  currency?: string
+  reference?: string
+  target?: string
+}
 
 interface WishlistItemFormProps {
   initial?: WishlistItemDetail
@@ -58,8 +66,12 @@ export default function WishlistItemForm({
   )
   const [desiredDate, setDesiredDate] = useState(initial?.desiredDate ?? '')
   const [notes, setNotes] = useState(initial?.notes ?? '')
-  const [formError, setFormError] = useState<string | null>(null)
+  const [errors, setErrors] = useState<FieldErrors>({})
   const [chosenCurrency, setChosenCurrency] = useState<CurrencyCode | null>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const currencyRef = useRef<HTMLSelectElement>(null)
+  const referenceRef = useRef<HTMLInputElement>(null)
+  const targetRef = useRef<HTMLInputElement>(null)
 
   const categories = useCategories('EXPENSE')
   // Same cache entry as the settings screen; only the denomination is read here.
@@ -81,35 +93,57 @@ export default function WishlistItemForm({
   const wholeUnits = currency !== undefined && currencyFractionDigits(currency) === 0
   const amountPlaceholder = wholeUnits ? '0' : '0,00'
 
+  /** Typing in a field withdraws that field's message; the others stay until submit. */
+  function clearErrors(...keys: (keyof FieldErrors)[]) {
+    setErrors((current) => {
+      if (!keys.some((key) => current[key])) return current
+      const next = { ...current }
+      for (const key of keys) delete next[key]
+      return next
+    })
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    const found: FieldErrors = {}
+    let reference: number | null = null
+    let target: number | null = null
     if (!name.trim()) {
-      setFormError('Informe o nome do item.')
-      return
+      found.name = 'Informe o nome do item.'
     }
     if (!currency) {
-      setFormError('Escolha a moeda do item.')
-      return
-    }
-    const reference = referencePrice ? parseMoneyInput(referencePrice, currency) : null
-    const target = targetPrice ? parseMoneyInput(targetPrice, currency) : null
-    if (referencePrice && (reference === null || reference < 0)) {
-      setFormError(
-        isFractionOfWholeCurrency(referencePrice, currency)
+      found.currency = 'Escolha a moeda do item.'
+    } else {
+      reference = referencePrice ? parseMoneyInput(referencePrice, currency) : null
+      target = targetPrice ? parseMoneyInput(targetPrice, currency) : null
+      if (referencePrice && (reference === null || reference < 0)) {
+        found.reference = isFractionOfWholeCurrency(referencePrice, currency)
           ? NO_CENTS_MESSAGE
-          : 'Preço de referência inválido.',
-      )
-      return
-    }
-    if (targetPrice && (target === null || target < 0)) {
-      setFormError(
-        isFractionOfWholeCurrency(targetPrice, currency)
+          : 'Preço de referência inválido.'
+      }
+      if (targetPrice && (target === null || target < 0)) {
+        found.target = isFractionOfWholeCurrency(targetPrice, currency)
           ? NO_CENTS_MESSAGE
-          : 'Preço alvo inválido.',
-      )
+          : 'Preço alvo inválido.'
+      }
+    }
+    if (found.name || found.currency || found.reference || found.target) {
+      setErrors(found)
+      // The first wrong field, in the order the person reads the form: the
+      // message sits under it, so focus and message are in the same place.
+      const first = found.name
+        ? nameRef.current
+        : found.currency
+          ? currencyRef.current
+          : found.reference
+            ? referenceRef.current
+            : targetRef.current
+      first?.focus({ preventScroll: true })
+      // Not every environment lays out (jsdom does not): bring it into view when it can.
+      first?.scrollIntoView?.({ block: 'center' })
       return
     }
-    setFormError(null)
+    setErrors({})
     onSubmit({
       name: name.trim(),
       priority,
@@ -125,17 +159,26 @@ export default function WishlistItemForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    // lang="pt-BR": what we can control for the date field below. A native
+    // <input type="date"> paints dd/mm/aaaa or mm/dd/aaaa from the browser's own
+    // UI locale, which no attribute overrides: `lang` is only a hint that Safari
+    // and Firefox may honour. What we cannot control is a browser set to another
+    // language. The value sent to the API is always the ISO yyyy-MM-dd.
+    <form lang="pt-BR" className="wishlist-form" onSubmit={handleSubmit} noValidate>
       <div className="form-grid">
-        <FormField label="Nome do item">
+        <FormField label="Nome do item" error={errors.name}>
           <input
+            ref={nameRef}
             className="input"
             maxLength={150}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value)
+              clearErrors('name')
+            }}
           />
         </FormField>
-        <div className="form-columns">
+        <div className="wishlist-form-pair">
           <FormField label="Prioridade">
             <select
               className="select"
@@ -162,6 +205,8 @@ export default function WishlistItemForm({
               ))}
             </select>
           </FormField>
+        </div>
+        <div className="wishlist-form-pair">
           <FormField label="Categoria (opcional)">
             <select
               className="select"
@@ -186,53 +231,70 @@ export default function WishlistItemForm({
               onChange={(event) => setDesiredDate(event.target.value)}
             />
           </FormField>
-          {initial ? (
-            <FormField
-              label="Moeda"
-              hint="A moeda não pode ser alterada depois que o item é criado."
+        </div>
+        {initial ? (
+          <FormField
+            label="Moeda"
+            hint="A moeda não pode ser alterada depois que o item é criado."
+          >
+            <input className="input" readOnly value={currencyLabel(initial.currency)} />
+          </FormField>
+        ) : (
+          <FormField label="Moeda" error={errors.currency}>
+            <select
+              ref={currencyRef}
+              className="select"
+              value={currency ?? ''}
+              onChange={(event) => {
+                if (isCurrencyCode(event.target.value)) {
+                  setChosenCurrency(event.target.value)
+                  // The amounts are read in this currency: their messages are stale.
+                  clearErrors('currency', 'reference', 'target')
+                }
+              }}
             >
-              <input className="input" readOnly value={currencyLabel(initial.currency)} />
-            </FormField>
-          ) : (
-            <FormField label="Moeda">
-              <select
-                className="select"
-                value={currency ?? ''}
-                onChange={(event) => {
-                  if (isCurrencyCode(event.target.value)) {
-                    setChosenCurrency(event.target.value)
-                    setFormError(null)
-                  }
-                }}
-              >
-                {!currency && <option value="">Selecione a moeda</option>}
-                {currencyOptions.map((option) => (
-                  <option key={option.code} value={option.code}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </FormField>
-          )}
+              {!currency && <option value="">Selecione a moeda</option>}
+              {currencyOptions.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </FormField>
+        )}
+        <div className="wishlist-form-pair">
           <FormField
             label={`Preço de referência${currencySuffix}`}
             hint="Preço típico observado."
+            error={errors.reference}
           >
             <input
+              ref={referenceRef}
               className="input"
               inputMode={wholeUnits ? 'numeric' : 'decimal'}
               placeholder={amountPlaceholder}
               value={referencePrice}
-              onChange={(event) => setReferencePrice(event.target.value)}
+              onChange={(event) => {
+                setReferencePrice(event.target.value)
+                clearErrors('reference')
+              }}
             />
           </FormField>
-          <FormField label={`Preço alvo${currencySuffix}`} hint="Quanto você quer pagar.">
+          <FormField
+            label={`Preço alvo${currencySuffix}`}
+            hint="Quanto você quer pagar."
+            error={errors.target}
+          >
             <input
+              ref={targetRef}
               className="input"
               inputMode={wholeUnits ? 'numeric' : 'decimal'}
               placeholder={amountPlaceholder}
               value={targetPrice}
-              onChange={(event) => setTargetPrice(event.target.value)}
+              onChange={(event) => {
+                setTargetPrice(event.target.value)
+                clearErrors('target')
+              }}
             />
           </FormField>
         </div>
@@ -244,16 +306,20 @@ export default function WishlistItemForm({
             onChange={(event) => setNotes(event.target.value)}
           />
         </FormField>
-        {(formError || submitError != null) && (
-          <div role="alert" className="field-error">
-            {formError ?? errorMessage(submitError)}
-          </div>
-        )}
-        <FormActions
-          busy={busy}
-          submitLabel={initial ? 'Salvar' : 'Adicionar item'}
-          onCancel={onCancel}
-        />
+        {/* The actions stay in view while the fields scroll (wishlist.css), so a
+            server error that arrives after the click is shown here, beside them. */}
+        <div className="wishlist-form-foot">
+          {submitError != null && (
+            <div role="alert" className="field-error">
+              {errorMessage(submitError)}
+            </div>
+          )}
+          <FormActions
+            busy={busy}
+            submitLabel={initial ? 'Salvar' : 'Adicionar item'}
+            onCancel={onCancel}
+          />
+        </div>
       </div>
     </form>
   )

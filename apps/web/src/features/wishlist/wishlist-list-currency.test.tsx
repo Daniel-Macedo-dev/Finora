@@ -114,9 +114,9 @@ describe('wishlist list — amounts in the item currency', () => {
   it('keeps a BRL card exactly as it was', async () => {
     renderList([BRL_ITEM])
     const view = await card('Notebook em reais')
+    // The row leads with the current price once and shows the target; the last
+    // observed and the lowest price live on the item page.
     expect(view.getByText('R$ 4.800,00')).toBeInTheDocument()
-    expect(view.getByText('R$ 4.900,00')).toBeInTheDocument()
-    expect(view.getByText('R$ 4.700,00')).toBeInTheDocument()
     expect(view.getByText('R$ 4.500,00')).toBeInTheDocument()
   })
 
@@ -124,8 +124,6 @@ describe('wishlist list — amounts in the item currency', () => {
     renderList([USD_ITEM])
     const view = await card('Camera em dólares')
     expect(view.getByText('US$ 1.250,50')).toBeInTheDocument()
-    expect(view.getByText('US$ 1.300,00')).toBeInTheDocument()
-    expect(view.getByText('US$ 1.200,00')).toBeInTheDocument()
     expect(view.getByText('US$ 1.100,00')).toBeInTheDocument()
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument()
   })
@@ -133,7 +131,7 @@ describe('wishlist list — amounts in the item currency', () => {
   it('shows a JPY card without invented cents', async () => {
     renderList([JPY_ITEM])
     const view = await card('Console em ienes')
-    for (const text of ['150.000', '160.000', '140.000', '130.000']) {
+    for (const text of ['150.000', '130.000']) {
       const amount = view.getByText(new RegExp(`¥\\s?${text.replace('.', '\\.')}$`))
       expect(amount).toBeInTheDocument()
       expect(amount.textContent).not.toContain(',00')
