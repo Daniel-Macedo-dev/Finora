@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { categoryId, pagePost, registerViaUi, uniqueIdentity } from './helpers.ts'
 
 /**
@@ -180,4 +180,112 @@ test('o item "Relatório anual" está na navegação e leva à tela', async ({ p
 
   await expect(page).toHaveURL(/\/reports$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Relatório anual' })).toBeVisible()
+})
+
+/**
+ * Visual QA of the annual report: capture only, never part of a normal run.
+ * Run explicitly, against an isolated database, with:
+ *   $env:VISUAL_QA = "1"; npx playwright test e2e/annual-report.spec.ts -g "visual"
+ *
+ * <p>One synthetic user per theme, with March and April in reais and dollars,
+ * one quotation (USD→BRL on March 1st, so the converted values and the rate note
+ * show) and one dollar expense in February, before any quotation, so the
+ * missing-rate list shows. Frames: 2 viewports x 2 themes, full page, in
+ * `VISUAL_QA_DIR` (default `../../qa-screenshots`, the repository's own
+ * `qa-screenshots`, since Playwright runs from `apps/web`), as
+ * `reports-<1440|390>-<light|dark>.png`.
+ */
+test.describe('visual', () => {
+  const OUT = process.env.VISUAL_QA_DIR ?? '../../qa-screenshots'
+
+  const VIEWPORTS = [
+    { name: '1440', width: 1440, height: 900 },
+    { name: '390', width: 390, height: 844 },
+  ]
+
+  const THEMES = ['light', 'dark'] as const
+  type Theme = (typeof THEMES)[number]
+
+  async function themedContext(browser: Browser, theme: Theme): Promise<BrowserContext> {
+    const context = await browser.newContext({
+      locale: 'pt-BR',
+      colorScheme: theme,
+      reducedMotion: 'reduce',
+      viewport: { width: VIEWPORTS[0].width, height: VIEWPORTS[0].height },
+    })
+    await context.addInitScript((value) => {
+      localStorage.setItem('finora.theme', value as string)
+    }, theme)
+    return context
+  }
+
+  async function seedYear(page: Page) {
+    // No quotation exists before March 1st: the February dollar expense has none.
+    await addTransaction(page, 'INCOME', 'Salário', 5000, 'BRL', `${YEAR}-03-02`)
+    await addTransaction(page, 'EXPENSE', 'Alimentação', 450, 'BRL', `${YEAR}-03-03`)
+    await addTransaction(page, 'EXPENSE', 'Alimentação', 120, 'USD', `${YEAR}-03-04`)
+    await addTransaction(page, 'EXPENSE', 'Lazer', 80, 'USD', `${YEAR}-03-12`)
+    await addTransaction(page, 'EXPENSE', 'Alimentação', 300, 'BRL', `${YEAR}-04-08`)
+    await addTransaction(page, 'EXPENSE', 'Lazer', 60, 'USD', `${YEAR}-02-10`)
+    const seeded = await pagePost(page, '/exchange-rates', {
+      from: 'USD',
+      to: 'BRL',
+      rateDate: MARCH_RATE_DAY,
+      rate: '5.00',
+    })
+    expect(seeded.status()).toBe(201)
+  }
+
+  for (const theme of THEMES) {
+    test(`visual: relatório anual (${theme})`, async ({ browser }) => {
+      test.skip(!process.env.VISUAL_QA, 'Somente com VISUAL_QA=1')
+      test.setTimeout(180_000)
+      const context = await themedContext(browser, theme)
+      const page = await context.newPage()
+      page.setDefaultTimeout(20_000)
+      await registerViaUi(page, uniqueIdentity(`qa-relatorio-${theme}`))
+      await seedYear(page)
+
+      for (const viewport of VIEWPORTS) {
+        const where = `reports @ ${viewport.name} / ${theme}`
+        await page.setViewportSize({ width: viewport.width, height: viewport.height })
+        await page.goto(`/reports?year=${YEAR}`)
+        // At phone width the shell's nav lives in a drawer that can cover the
+        // content. Escape closes it, and is a no-op when it is shut.
+        await page.keyboard.press('Escape')
+
+        // The frame shows what it claims: converted values with their rate, and
+        // the dollar month without a quotation with its way out.
+        await expect(page.getByRole('heading', { level: 1, name: 'Relatório anual' })).toBeVisible()
+        await expect(marchSection(page).getByRole('row', { name: /Alimentação/ })).toContainText(
+          `convertido à taxa 5,00 de 01/03/${YEAR}`,
+        )
+        const february = page.getByRole('region', { name: new RegExp(`fevereiro de ${YEAR}`, 'i') })
+        await expect(february).toContainText('falta cotação de USD para BRL')
+        await expect(february.getByRole('link', { name: /Cadastrar cotações/ }).first()).toBeVisible()
+        await page.waitForLoadState('networkidle')
+
+        await expect(page.locator('html'), where).toHaveAttribute('data-theme', theme)
+        expect(await page.evaluate(() => window.innerWidth), where).toBe(viewport.width)
+        await expect(page.locator('.skeleton'), where).toHaveCount(0, { timeout: 15_000 })
+
+        // No hover state photographed as the resting one; fonts settled.
+        await page.mouse.move(0, 0)
+        await page.evaluate(async () => {
+          await document.fonts.ready
+        })
+
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow, `rolagem horizontal da página em ${where}`).toBeLessThanOrEqual(1)
+
+        await page.screenshot({
+          path: `${OUT}/reports-${viewport.name}-${theme}.png`,
+          fullPage: true,
+        })
+      }
+      await context.close()
+    })
+  }
 })
