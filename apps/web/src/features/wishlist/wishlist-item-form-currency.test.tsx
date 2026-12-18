@@ -201,6 +201,38 @@ describe('wishlist item form — choosing JPY on create', () => {
   })
 })
 
+describe('wishlist item form — amount parsing per currency', () => {
+  const NO_CENTS = 'O iene não tem centavos: informe um valor inteiro.'
+
+  it('reads USD 1.234,56 as 1234.56', async () => {
+    stubBackend({ baseCurrency: 'USD' })
+    const onSubmit = vi.fn()
+    renderForm({ onSubmit })
+    await waitFor(() => expect(screen.getByLabelText('Moeda')).toHaveValue('USD'))
+    type('Nome do item', 'Camera')
+    type('Preço alvo (USD)', '1.234,56')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ targetPrice: 1234.56 }))
+  })
+
+  it('reads JPY 1.500 as 1500 and refuses 100,50 with the no-centavos message', async () => {
+    stubBackend({ baseCurrency: 'JPY' })
+    const onSubmit = vi.fn()
+    renderForm({ onSubmit })
+    await waitFor(() => expect(screen.getByLabelText('Moeda')).toHaveValue('JPY'))
+    type('Nome do item', 'Camera')
+    type('Preço de referência (JPY)', '1.500')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ referencePrice: 1500 }))
+
+    onSubmit.mockClear()
+    type('Preço de referência (JPY)', '100,50')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_CENTS)
+  })
+})
+
 describe('wishlist item form — create while the base currency is unknown', () => {
   it('offers an empty choice, labels carry no currency and submit is refused', async () => {
     stubBackend(PENDING)

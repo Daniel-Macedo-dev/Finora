@@ -30,11 +30,14 @@ const AVAILABLE: AvailablePurchaseAnalysis = {
       optionId: 1,
       merchant: 'Loja A',
       kind: 'CASH',
+      currency: 'BRL',
       nominalCost: 4800,
       presentValue: 4800,
       upfrontCost: 4800,
       monthlyBurden: null,
       installmentCount: null,
+      nominalCostBase: 4800,
+      upfrontCostBase: 4800,
       cashAfterPurchase: 5200,
       card: null,
       safe: true,
@@ -50,6 +53,7 @@ const AVAILABLE: AvailablePurchaseAnalysis = {
     requiredAdditionalCash: null,
     estimatedMonthsToAfford: null,
   },
+  appliedRates: [],
 }
 
 const UNAVAILABLE: UnavailablePurchaseAnalysis = {

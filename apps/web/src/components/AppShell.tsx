@@ -62,6 +62,7 @@ const NAV_GROUPS: ReadonlyArray<{
       { to: '/budgets', label: 'Orçamentos' },
       { to: '/goals', label: 'Metas' },
       { to: '/forecast', label: 'Previsão' },
+      { to: '/reports', label: 'Relatório anual' },
       { to: '/wishlist', label: 'Lista de desejos' },
     ],
   },

@@ -168,7 +168,16 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
       />
 
       {rawRows.length > 0 && (
-        <div className="table-wrap si-ledger si-raw-preview">
+        <>
+          <p className="si-scroll-hint">
+            Role para o lado para ver todas as colunas.
+          </p>
+          <div
+            className="table-wrap si-ledger si-raw-preview si-scroll"
+            role="region"
+            aria-label="Primeiras linhas do arquivo"
+            tabIndex={0}
+          >
           <table className="data reflow si-raw">
             <caption className="visually-hidden">Primeiras linhas do arquivo enviado</caption>
             <thead>
@@ -198,7 +207,8 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
               ))}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
 
       <form onSubmit={handlePreview} noValidate>
@@ -374,7 +384,15 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
             Prévia: {preview.validCount} de {preview.sampleSize}{' '}
             {preview.sampleSize === 1 ? 'linha válida' : 'linhas válidas'}
           </h3>
-          <div className="table-wrap si-ledger">
+          <p className="si-scroll-hint">
+            Role para o lado para ver todas as colunas.
+          </p>
+          <div
+            className="table-wrap si-ledger si-scroll"
+            role="region"
+            aria-label="Linhas da prévia do mapeamento"
+            tabIndex={0}
+          >
             <table className="data reflow si-table-plain">
               <thead>
                 <tr>

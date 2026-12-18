@@ -1,0 +1,262 @@
+/* Annual report. Sections are told apart by hairlines and titles, not by cards
+   (docs/design/DESIGN.md, "Caderno"). */
+
+.report-year {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+.report-year .select {
+  width: auto;
+  min-width: 6.5rem;
+}
+
+.report-feedback {
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+  margin-bottom: var(--space-md);
+}
+
+.report-feedback:empty {
+  display: none;
+}
+
+.report-feedback-ok {
+  color: var(--positive);
+}
+
+/* Year summary: three figures separated by hairlines, not three cards. */
+.report-summary-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--border);
+}
+
+.report-summary-title,
+.report-month-title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  text-wrap: balance;
+}
+
+.report-month-title::first-letter {
+  text-transform: uppercase;
+}
+
+.report-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+
+.report-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding-inline: var(--space-md);
+  border-left: 1px solid var(--border);
+}
+
+.report-summary-item:first-child {
+  padding-left: 0;
+  border-left: none;
+}
+
+.report-summary-item dt {
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+.report-summary-item dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.report-summary-item dd .money {
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.report-note,
+.report-quiet {
+  font-size: var(--fs-label);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+  max-width: 62ch;
+  margin: 0;
+}
+
+.report-quiet {
+  margin-top: var(--space-lg);
+}
+
+/* One month: a title, a table per side, then the month's totals. */
+.report-month {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding-block: var(--space-lg);
+  border-bottom: 1px solid var(--border);
+}
+
+.report-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.report-side-title {
+  font-size: var(--fs-label);
+  font-weight: 650;
+  color: var(--ink-secondary);
+}
+
+.report-category {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.report-native-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-end;
+}
+
+/* `td.num` never wraps, which suits a figure but not the explanation that
+   travels with a converted value ("convertido à taxa 5,00 de 01/03"): that has to
+   wrap inside its column instead of stretching the table into a sideways scroll.
+   The extra class keeps this above the shared `table.data td.num` rule. */
+table.data.report-table td.report-converted {
+  white-space: normal;
+  min-width: 13rem;
+  max-width: 22rem;
+}
+
+.report-converted .currency-stat-native,
+table.data.report-table td.report-converted .currency-missing {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.report-converted .currency-stat-native .money {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.report-month-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+  padding-top: var(--space-sm);
+}
+
+.report-month-totals .stat-footnote {
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+/* The note that explains a missing quotation, and the way out. The dashboard
+   stylesheet has the same rules, but it only loads with that page, so they are
+   repeated here for this screen, scoped to it. */
+.report-summary .currency-missing,
+.report-month .currency-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.report-summary .currency-missing .currency-stat-note {
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  line-height: var(--lh-caption);
+}
+
+.report-summary .currency-missing-link,
+.report-month .currency-missing-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  font-family: var(--font-sans);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  line-height: var(--lh-caption);
+}
+
+@media (pointer: coarse) {
+  .report-summary .currency-missing-link,
+  .report-month .currency-missing-link {
+    min-height: 2.75rem;
+  }
+}
+
+/* A row carries three cells with several lines each, which the shared reflow
+   contract (one value cell on the right) cannot place: below 640px the two value
+   cells stack under the category, each with its label. */
+@media (max-width: 639.98px) {
+  .report-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-summary-item,
+  .report-summary-item:first-child {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-md);
+    padding: var(--space-sm) 0;
+    border-left: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .report-summary-item:last-child {
+    border-bottom: none;
+  }
+
+  .report-summary-item dd {
+    text-align: right;
+  }
+
+  table.data.reflow.report-table tbody tr td.num {
+    grid-column: 1;
+    grid-row: auto;
+    text-align: left;
+    white-space: normal;
+    font-weight: 400;
+  }
+
+  table.data.report-table td.report-converted {
+    min-width: 0;
+    max-width: none;
+  }
+
+  table.data.reflow.report-table tbody tr td.num::before {
+    display: block;
+    font-size: var(--fs-caption);
+  }
+
+  /* The missing-rate note repeats the long selector of the desktop rule above:
+     a shorter one here would lose to it and the note would stay right-aligned
+     under a left-aligned reflow label. */
+  .report-native-list,
+  .report-converted .currency-stat-native,
+  table.data.report-table td.report-converted .currency-missing {
+    align-items: flex-start;
+    text-align: left;
+  }
+}

@@ -174,7 +174,7 @@ export default function LegacyBatchConversion({
     <Dialog open title="Converter em lote" onClose={onClose} wide>
       {!finished ? (
         <>
-          <p className="lc-note" style={{ marginTop: 0 }}>
+          <p className="lc-note lc-note-first">
             Configure cada transação individualmente: cartão, data efetiva e parcelas não
             precisam ser iguais. Depois calcule as faturas para confirmar — cada item é
             processado de forma independente.
@@ -230,7 +230,7 @@ export default function LegacyBatchConversion({
                   </FormField>
                 </div>
                 {item.preview && (
-                  <p style={{ margin: 0, fontSize: 'var(--text-sm)' }} role="status">
+                  <p className="lc-batch-status" role="status">
                     {item.preview.convertible ? (
                       <>Primeira fatura: {formatMonth(item.preview.firstInvoiceMonth)}</>
                     ) : (
@@ -241,7 +241,7 @@ export default function LegacyBatchConversion({
                   </p>
                 )}
                 {item.previewError && (
-                  <p className="lc-message lc-message-blocker" role="alert" style={{ margin: 0 }}>
+                  <p className="lc-message lc-message-blocker" role="alert">
                     {item.previewError}
                   </p>
                 )}
@@ -303,7 +303,7 @@ export default function LegacyBatchConversion({
                   )}
                 </div>
                 {item.result?.status === 'FAILED' && item.result.message && (
-                  <p className="lc-message lc-message-blocker" style={{ margin: 0 }}>
+                  <p className="lc-message lc-message-blocker">
                     {item.result.message}
                   </p>
                 )}

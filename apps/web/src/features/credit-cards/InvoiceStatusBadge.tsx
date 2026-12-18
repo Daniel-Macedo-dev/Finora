@@ -9,7 +9,16 @@ const STATUS_CLASS: Record<InvoiceStatus, string> = {
   PAID: 'badge-positive',
 }
 
-/** Invoice status chip: label + color, never color alone. */
+/**
+ * Invoice status chip: label + color, never color alone. In a table it never
+ * outgrows its cell: the text clips with an ellipsis and the title and the DOM
+ * keep the whole label.
+ */
 export default function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  return <span className={`badge ${STATUS_CLASS[status]}`}>{INVOICE_STATUS_LABELS[status]}</span>
+  const label = INVOICE_STATUS_LABELS[status]
+  return (
+    <span className={`badge ${STATUS_CLASS[status]} cc-badge-fit`} title={label}>
+      {label}
+    </span>
+  )
 }

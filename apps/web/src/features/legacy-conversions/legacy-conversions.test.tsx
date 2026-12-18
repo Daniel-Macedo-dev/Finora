@@ -305,6 +305,23 @@ describe('LegacyConversionWizard', () => {
     ).toBeInTheDocument()
   })
 
+  it('names both schedule table wrappers as focusable regions', async () => {
+    await openWizardAtPreview()
+
+    await screen.findByText('1/3')
+    const schedule = screen.getByRole('region', { name: 'Parcelas e faturas da conversão' })
+    expect(schedule).toHaveClass('table-wrap')
+    expect(schedule).toHaveAttribute('tabindex', '0')
+    expect(schedule.querySelector('table.lc-table')).not.toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('Limite disponível antes')
+    const shift = screen.getByRole('region', { name: 'Redistribuição mensal da despesa' })
+    expect(shift).toHaveClass('table-wrap')
+    expect(shift).toHaveAttribute('tabindex', '0')
+    expect(shift.querySelector('table.lc-table')).not.toBeNull()
+  })
+
   it('converts with the backend-confirmed first invoice and refreshes the app', async () => {
     const calls = await openWizardAtPreview([
       {

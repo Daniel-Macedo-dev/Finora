@@ -39,6 +39,12 @@
   color: var(--ink-secondary);
 }
 
+/* The quotation behind the converted balance: a footnote to the sentence above it,
+   with room between them instead of sitting flush under its last line. */
+.dash-hero-main .currency-stat-list {
+  margin-top: var(--space-sm);
+}
+
 .dash-hero-others h2 {
   margin-bottom: var(--space-sm);
 }
@@ -108,13 +114,15 @@
   margin: 0;
 }
 
+/* Each cell keeps its own right padding, so a long note wraps inside its column
+   instead of running into the hairline that opens the next one. */
 .dash-stat {
   min-width: 0;
-  padding: var(--space-lg) 0;
+  padding: var(--space-lg) var(--space-lg) var(--space-lg) 0;
 }
 
 .dash-stat + .dash-stat {
-  padding-left: var(--space-xl);
+  padding-left: var(--space-lg);
   border-left: 1px solid var(--border);
 }
 
@@ -135,12 +143,19 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-.dash-stat-note {
+/* One typeface for every note under a figure, whether it is ours or the shared
+   rate note nested in the figure itself: the sans, never the figure's serif. */
+.dash-stat-note,
+.dash-stat-value .currency-stat-note {
   margin-top: var(--space-xs);
   color: var(--ink-muted);
+  font-family: var(--font-sans);
   font-size: var(--fs-caption);
+  font-weight: 400;
   line-height: var(--lh-caption);
+  font-variant-numeric: normal;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 /* A total that could not be converted: the explanation, then the way out. They
@@ -151,6 +166,23 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-xs);
+}
+
+/* Inside a right-aligned row the note and its link line up with the figure
+   they explain. */
+.dash-kv .currency-missing {
+  align-items: flex-end;
+  text-align: right;
+}
+
+/* The month figure is 2rem serif; the note under it takes the caption type
+   instead of inheriting the figure's. */
+.dash-stat-value .currency-missing .currency-stat-note {
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  line-height: var(--lh-caption);
+  font-variant-numeric: normal;
 }
 
 .currency-missing-link {
@@ -246,11 +278,13 @@
 
 /* ---------- chart ---------- */
 
+/* Income is a solid bar and expense a hatched one: the pattern, the row order
+   and the legend all say which is which, so colour is never the only cue. */
 .dash-legend {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs) var(--space-md);
-  margin: 0;
+  margin: 0 0 var(--space-xs);
   padding: 0;
   list-style: none;
   color: var(--ink-secondary);
@@ -263,16 +297,11 @@
   gap: var(--space-sm);
 }
 
-.dash-legend-line {
+.dash-legend-swatch {
   display: inline-block;
   width: var(--space-lg);
-  height: 0;
-  border-top: 3px solid var(--chart-income);
-}
-
-.dash-legend-expense {
-  border-top-style: dashed;
-  border-top-color: var(--chart-expense);
+  height: 0.75rem;
+  border-radius: var(--radius-xs);
 }
 
 .dash-chart-currency {
@@ -283,81 +312,103 @@
 }
 
 .dash-chart {
-  --dash-yaxis: 3.5rem;
-  position: relative;
   margin: 0;
 }
 
-.dash-chart-plot {
+/* Months as ruled rows, like a ledger: the month, then two bars (income above
+   expense) on one shared track, each followed by its own value. */
+.dash-bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-bars-month-row {
   display: grid;
-  grid-template-columns: var(--dash-yaxis) minmax(0, 1fr);
-  height: 14rem;
-  padding-block: var(--space-sm);
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
 }
 
-.dash-chart-yaxis {
+.dash-bars-month-row:last-child {
+  border-bottom: 0;
+}
+
+.dash-bars-month {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.dash-bars-tracks {
+  --dash-bars-gutter: 7.5rem;
+  --dash-bars-height: 0.875rem;
   position: relative;
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
 }
 
-.dash-chart-tick {
+/* The zero line: the left edge when nothing is negative, a rule inside the track
+   when a month is. --dash-zero is the unitless fraction where zero sits. */
+.dash-bars-tracks::before {
+  content: '';
   position: absolute;
-  right: var(--space-sm);
-  transform: translateY(50%);
-  color: var(--ink-muted);
-  font-size: var(--fs-caption);
-  line-height: 1;
+  top: calc(var(--space-xs) * -1);
+  bottom: calc(var(--space-xs) * -1);
+  left: calc((100% - var(--dash-bars-gutter)) * var(--dash-zero, 0));
+  border-left: 1px solid var(--border-strong);
+}
+
+/* A row's bar and value. The padding on the right is the room the largest
+   value spills into, so the bar scale is the content box and a label never
+   needs a column of its own. */
+.dash-bars-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--dash-bars-height);
+  padding-right: var(--dash-bars-gutter);
+}
+
+.dash-bars-bar {
+  flex: none;
+  box-sizing: border-box;
+  height: var(--dash-bars-height);
+  min-width: 0.375rem;
+  border-radius: var(--radius-xs);
+}
+
+.dash-bars-bar.dash-bars-none {
+  min-width: 0;
+}
+
+.dash-bars-income {
+  background: var(--chart-income);
+}
+
+.dash-bars-expense {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--chart-expense) 0 0.1875rem,
+    transparent 0.1875rem 0.375rem
+  );
+  box-shadow: inset 0 0 0 1.5px var(--chart-expense);
+}
+
+.dash-bars-value {
+  flex: none;
+  color: var(--ink-primary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
 }
 
-.dash-chart-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.dash-chart-grid {
-  stroke: var(--chart-grid);
-  stroke-width: 1;
-}
-
-/* The zero line is the one reference that matters once a month goes negative. */
-.dash-chart-zero {
-  stroke: var(--border-strong);
-}
-
-.dash-chart-area {
-  fill: var(--chart-income);
-  fill-opacity: 0.12;
-}
-
-.dash-chart-line {
-  stroke-width: 2.5;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-
-.dash-chart-income {
-  stroke: var(--chart-income);
-}
-
-.dash-chart-expense {
-  stroke: var(--chart-expense);
-  stroke-dasharray: 6 4;
-}
-
-/* Month labels are HTML, one equal column per point, so they line up with the
-   points drawn in the SVG above them. */
-.dash-chart-xaxis {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  margin-left: var(--dash-yaxis);
-  color: var(--ink-muted);
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
-  text-align: center;
+.dash-bars-income + .dash-bars-value {
+  font-weight: 600;
 }
 
 /* ---------- limits and progress ---------- */
@@ -414,14 +465,29 @@
   line-height: var(--lh-label);
 }
 
+/* The category-level state under the total bar: a count in words, in the state's
+   ink and with an icon, so it never rests on colour. */
+.dash-limit-flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.dash-status-over,
+.dash-status-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-weight: 600;
+}
+
 .dash-status-over {
   color: var(--negative);
-  font-weight: 600;
 }
 
 .dash-status-warn {
   color: var(--warning);
-  font-weight: 600;
 }
 
 .dash-goals {
@@ -552,7 +618,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
-  margin-bottom: var(--space-md);
+  margin-top: var(--space-md);
   padding: var(--space-md);
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
@@ -761,8 +827,15 @@ table.data.dash-tx th {
     height: auto;
   }
 
+  /* The date needs its full width ("18/12/2026" at label size is ~5rem), plus a
+     gap before the description; 4rem let the two touch. */
   .dash-ups li {
-    grid-template-columns: 4rem minmax(0, 1fr) auto;
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    column-gap: var(--space-md);
+  }
+
+  .dash-ups .dash-up-date {
+    min-width: 5.25rem;
   }
 }
 

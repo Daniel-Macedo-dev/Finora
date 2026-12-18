@@ -115,7 +115,13 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, title, detail, code, fieldErrors)
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/**
+ * Everything that happens before the body is read: the offline guard for unsafe
+ * methods, the CSRF double-submit, the fetch, the reachability report and the
+ * normalisation of an error response. A successful response comes back
+ * untouched, so each caller decides how to read it (JSON, or a file).
+ */
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? 'GET').toUpperCase()
   if (UNSAFE_METHODS.has(method) && isOfflineUnlocked()) {
     throw new OfflineMutationError()
@@ -148,10 +154,67 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // financial write must surface instead of risking a duplicate write.
     throw await toApiError(response)
   }
+  return response
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init)
   if (response.status === 204) {
     return undefined as T
   }
   return (await response.json()) as T
+}
+
+/** A downloaded file: its bytes and the name the server gave it, when it gave one. */
+export interface DownloadedFile {
+  blob: Blob
+  filename: string | null
+}
+
+/** Last path segment only: a server-supplied name must never point outside the downloads folder. */
+function baseName(name: string): string {
+  return name.split(/[\\/]/).pop() ?? name
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+/**
+ * The file name in a Content-Disposition header, or null. The RFC 5987 form
+ * (`filename*=UTF-8''…`) wins over the plain one because it is the one that can
+ * carry accents; then a quoted name, then a bare token.
+ */
+export function filenameFromDisposition(header: string | null): string | null {
+  if (!header) {
+    return null
+  }
+  const extended = /filename\*\s*=\s*[^']*'[^']*'([^;]+)/i.exec(header)
+  const quoted = /filename\s*=\s*"((?:[^"\\]|\\.)*)"/i.exec(header)
+  const bare = /filename\s*=\s*([^;\s"]+)/i.exec(header)
+  const raw = extended
+    ? safeDecode(extended[1].trim())
+    : quoted
+      ? quoted[1].replace(/\\(.)/g, '$1')
+      : bare?.[1]
+  const name = raw ? baseName(raw).trim() : ''
+  return name === '' ? null : name
+}
+
+async function requestBlob(path: string, init?: RequestInit): Promise<DownloadedFile> {
+  const response = await send(path, {
+    ...init,
+    // The default Accept is application/json; an export is text/csv or a JSON file.
+    headers: { Accept: '*/*', ...(init?.headers as Record<string, string>) },
+  })
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get('Content-Disposition')),
+  }
 }
 
 function jsonInit(method: string, body: unknown): RequestInit {
@@ -172,6 +235,11 @@ export const api = {
   postMultipart: <T>(path: string, form: FormData) =>
     request<T>(path, { method: 'POST', body: form }),
   delete: (path: string) => request<void>(path, { method: 'DELETE' }),
+  /** POST that answers with a file (CSRF and offline guard as any unsafe request). */
+  postBlob: (path: string, body?: unknown) =>
+    requestBlob(path, body !== undefined ? jsonInit('POST', body) : { method: 'POST' }),
+  /** GET that answers with a file; read-only, so no CSRF and allowed offline. */
+  getBlob: (path: string) => requestBlob(path),
 }
 
 /** Pagination envelope matching the backend's PageResponse. */

@@ -145,7 +145,7 @@ export default function LegacyConversionDetail({
               )}
               {confirmingReversal ? (
                 <div className="lc-note" role="group" aria-label="Confirmar estorno">
-                  <p style={{ marginTop: 0 }}>
+                  <p className="lc-note-first">
                     Estornar esta conversão cancela a compra gerada no cartão (e suas parcelas)
                     e faz a transação original voltar a contar como despesa histórica. Essa ação
                     fica registrada na auditoria.

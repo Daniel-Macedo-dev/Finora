@@ -2,6 +2,7 @@ package com.finora.api.legacyconversion;
 
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.format.PtBrFormat;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.purchase.CardPurchase;
 import com.finora.api.creditcard.purchase.CardPurchaseService;
@@ -96,7 +97,8 @@ public class LegacyConversionEngine {
                         MoneyRules.normalize(source.getAmount()),
                         input.installmentCount(),
                         "Convertida do crédito legado \"%s\" de %s."
-                                .formatted(source.getDescription(), source.getOccurredOn())),
+                                .formatted(source.getDescription(),
+                                        PtBrFormat.date(source.getOccurredOn()))),
                 source.getId());
 
         LegacyCreditConversion conversion = conversions.save(new LegacyCreditConversion(

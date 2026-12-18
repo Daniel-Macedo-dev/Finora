@@ -84,14 +84,29 @@ export interface ReviseOptions {
 const CHILD_RESOURCES: ReadonlySet<SyncResourceType> = new Set(['PURCHASE_OPTION', 'PRICE_SNAPSHOT'])
 
 /**
- * Whether the amounts of this entry mean "the account's base currency": a root
- * resource that is still to be created and names no currency anywhere.
+ * Whether the amounts of this entry mean "the account's base currency", so a
+ * revision must be checked against a fresh read of the base. One row per
+ * handler, mirroring the server's `baseSensitive`:
+ * - BUDGET: CREATE and UPDATE, always; the limit is in the base currency and
+ *   the payload carries none (BudgetMutationHandler.java:62-66).
+ * - GOAL: CREATE naming no currency (GoalMutationHandler.java:63-69).
+ * - TRANSACTION: CREATE naming no currency and no account, which carries its
+ *   own (TransactionMutationHandler.java:81-92).
+ * - WISHLIST_ITEM: CREATE naming no currency (WishlistItemMutationHandler.java:67-73).
+ * - Children, DELETE and anything else: never (MutationHandler.java:48).
  */
-function followsBase(entry: OutboxEntry, revised: Record<string, unknown>): boolean {
-  if (entry.operation !== 'CREATE' || CHILD_RESOURCES.has(entry.resourceType)) return false
-  return ![entry.payload, revised, entry.conflict?.serverSnapshot].some((source) =>
-    isCurrencyCode(source?.currency),
-  )
+export function followsBase(entry: OutboxEntry, revised: Record<string, unknown>): boolean {
+  if (CHILD_RESOURCES.has(entry.resourceType)) return false
+  if (entry.resourceType === 'BUDGET') {
+    return entry.operation === 'CREATE' || entry.operation === 'UPDATE'
+  }
+  if (entry.operation !== 'CREATE') return false
+  const sources = [entry.payload, revised, entry.conflict?.serverSnapshot]
+  if (sources.some((source) => isCurrencyCode(source?.currency))) return false
+  if (entry.resourceType === 'TRANSACTION') {
+    return !sources.some((source) => source?.accountId != null)
+  }
+  return entry.resourceType === 'GOAL' || entry.resourceType === 'WISHLIST_ITEM'
 }
 
 interface VaultContextValue {
@@ -566,8 +581,9 @@ export function VaultProvider({
       // stamp from a settings read, and never falls back to reais: null means
       // nothing was known, so nothing is stamped.
       //
-      // The one exception is a root create that follows the base (no currency
-      // of its own, not a child). Its amounts mean "whatever the base is", so
+      // The one exception is an entry that follows the base (see `followsBase`:
+      // a root create with no currency of its own, or a budget write). Its
+      // amounts mean "whatever the base is", so
       // the base is read once more, here, and a form drawn in another currency
       // is refused rather than stamped. Read before mutateEntry because its
       // change callback is synchronous.

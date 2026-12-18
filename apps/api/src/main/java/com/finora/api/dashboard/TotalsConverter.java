@@ -5,10 +5,11 @@ import com.finora.api.common.money.ConvertedTotal;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MissingRate;
-import com.finora.api.common.money.MoneyRules;
+import com.finora.api.exchangerate.AppliedRates;
 import com.finora.api.exchangerate.ConversionResult;
 import com.finora.api.exchangerate.ConversionResult.Converted;
 import com.finora.api.exchangerate.ConversionResult.RateMissing;
+import com.finora.api.exchangerate.ConvertedAmounts;
 import com.finora.api.exchangerate.CurrencyConverter;
 import com.finora.api.exchangerate.RateBook;
 import com.finora.api.exchangerate.RateBookLoader;
@@ -93,7 +94,7 @@ public class TotalsConverter {
         }
 
         BigDecimal sum = BigDecimal.ZERO;
-        Map<RateKey, AppliedRate> applied = new LinkedHashMap<>();
+        Map<AppliedRates.RateKey, AppliedRate> applied = new LinkedHashMap<>();
         Map<CurrencyCode, LocalDate[]> missing = new EnumMap<>(CurrencyCode.class);
         for (Map.Entry<DatedAmount, BigDecimal> group : merged.entrySet()) {
             LocalDate date = group.getKey().date();
@@ -110,7 +111,7 @@ public class TotalsConverter {
             switch (result) {
                 case Converted converted -> {
                     sum = sum.add(converted.amount());
-                    keepOldest(applied, converted.rate());
+                    AppliedRates.keepOldest(applied, converted.rate());
                 }
                 case RateMissing gap -> missing.merge(gap.from(),
                         new LocalDate[] {gap.asOf(), gap.asOf()},
@@ -127,8 +128,7 @@ public class TotalsConverter {
         // The groups were rounded to the base's own places by the converter, so
         // only the scale is aligned here: normalizing again would widen a yen to
         // "2833.00" (the same rule as the budget totals).
-        return ConvertedTotal.of(base,
-                sum.setScale(base.getFractionDigits(), MoneyRules.ROUNDING),
+        return ConvertedTotal.of(base, ConvertedAmounts.round(sum, base),
                 List.copyOf(applied.values()), gaps);
     }
 
@@ -147,9 +147,9 @@ public class TotalsConverter {
      */
     public ConvertedTotal difference(CurrencyCode base, ConvertedTotal minuend,
             ConvertedTotal subtrahend) {
-        Map<RateKey, AppliedRate> applied = new LinkedHashMap<>();
-        minuend.appliedRates().forEach(rate -> keepOldest(applied, rate));
-        subtrahend.appliedRates().forEach(rate -> keepOldest(applied, rate));
+        Map<AppliedRates.RateKey, AppliedRate> applied = new LinkedHashMap<>();
+        minuend.appliedRates().forEach(rate -> AppliedRates.keepOldest(applied, rate));
+        subtrahend.appliedRates().forEach(rate -> AppliedRates.keepOldest(applied, rate));
 
         Map<CurrencyCode, LocalDate[]> missing = new EnumMap<>(CurrencyCode.class);
         for (List<MissingRate> side : List.of(minuend.missing(), subtrahend.missing())) {
@@ -168,21 +168,5 @@ public class TotalsConverter {
                 ? minuend.amount().subtract(subtrahend.amount())
                 : null;
         return ConvertedTotal.of(base, amount, List.copyOf(applied.values()), gaps);
-    }
-
-    /**
-     * One entry per quotation actually used. When the same quotation served
-     * several dates, the oldest use is kept, so a stale flag is never hidden by a
-     * fresher use of the same rate.
-     */
-    private static void keepOldest(Map<RateKey, AppliedRate> applied, AppliedRate rate) {
-        if (rate == null) {
-            return;
-        }
-        applied.merge(new RateKey(rate.from(), rate.to(), rate.rateDate()), rate,
-                (known, added) -> known.ageDays() >= added.ageDays() ? known : added);
-    }
-
-    private record RateKey(CurrencyCode from, CurrencyCode to, LocalDate rateDate) {
     }
 }

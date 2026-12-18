@@ -5,6 +5,7 @@ import com.finora.api.common.error.NotFoundException;
 import com.finora.api.statementimport.StatementImportDtos.ConfirmRequest;
 import com.finora.api.statementimport.StatementImportDtos.ConfirmResponse;
 import com.finora.api.statementimport.StatementImportDtos.ItemResult;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -156,8 +157,11 @@ public class StatementConfirmationService {
             if (raced != null) {
                 return raced;
             }
-            log.warn("Conflito de integridade ao importar item {}: {}", itemId,
-                    e.getMostSpecificCause().getMessage());
+            // Never log the driver message: PostgreSQL quotes the offending row
+            // values in it. The constraint name and SQLState identify the cause.
+            ConstraintDiagnostics diagnostics = diagnose(e);
+            log.warn("Conflito de integridade ao importar item {} (restrição={}, sqlState={})",
+                    itemId, diagnostics.constraint(), diagnostics.sqlState());
             return materialization.markFailed(userId, itemId, "STATEMENT_ITEM_CONFLICT",
                     "O lançamento conflita com dados existentes.");
         } catch (RuntimeException e) {
@@ -167,6 +171,56 @@ public class StatementConfirmationService {
             return materialization.markFailed(userId, itemId, "STATEMENT_ITEM_FAILED",
                     "Não foi possível importar este lançamento.");
         }
+    }
+
+    /** The only two fields of a constraint violation that are safe to log. */
+    private record ConstraintDiagnostics(String constraint, String sqlState) {
+    }
+
+    private static final int MAX_CAUSE_DEPTH = 20;
+
+    /**
+     * Walks the cause chain for the violated constraint's name (Hibernate's
+     * {@code ConstraintViolationException}, or the PostgreSQL driver's server
+     * error message) and the SQLState. Reads no exception message, and is
+     * null-safe: a field the chain does not expose stays {@code null}.
+     */
+    private static ConstraintDiagnostics diagnose(Throwable error) {
+        String constraint = null;
+        String sqlState = null;
+        Throwable cause = error;
+        for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
+            if (constraint == null) {
+                constraint = constraintNameOf(cause);
+            }
+            if (sqlState == null && cause instanceof SQLException sql) {
+                sqlState = sql.getSQLState();
+            }
+            cause = cause.getCause() == cause ? null : cause.getCause();
+        }
+        return new ConstraintDiagnostics(constraint, sqlState);
+    }
+
+    private static String constraintNameOf(Throwable cause) {
+        if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
+            return violation.getConstraintName();
+        }
+        // The PostgreSQL driver is a runtime-only dependency, so it is read
+        // reflectively: PSQLException#getServerErrorMessage().getConstraint().
+        if ("org.postgresql.util.PSQLException".equals(cause.getClass().getName())) {
+            try {
+                Object serverMessage = cause.getClass().getMethod("getServerErrorMessage")
+                        .invoke(cause);
+                if (serverMessage != null) {
+                    Object name = serverMessage.getClass().getMethod("getConstraint")
+                            .invoke(serverMessage);
+                    return name instanceof String text ? text : null;
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Unavailable detail: fall back to the SQLState alone.
+            }
+        }
+        return null;
     }
 
 }

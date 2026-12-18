@@ -243,7 +243,7 @@ test('JPY CSV renders whole yen and refuses a fractional row until it is correct
   await amount.fill('101')
   await page.getByRole('button', { name: 'Salvar alterações' }).click()
   await expect(page.getByRole('dialog')).toBeHidden()
-  await expect(page.getByRole('row', { name: /Ramen fracionado/ })).toContainText('Pronto')
+  await expect(page.getByRole('row', { name: /Ramen fracionado/ })).toContainText('Sem categoria')
 
   await assignAllCategories(page)
   await confirmImport(page)

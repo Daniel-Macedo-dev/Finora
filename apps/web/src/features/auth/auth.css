@@ -13,12 +13,14 @@
 
 /* ---------- brand panel ---------- */
 
-/* Light theme: the saturated brand with its own "on" colour. */
+/* Light theme: the saturated brand with its own "on" colour. Narrow screens get
+   a short band (wordmark, tagline and, on the short forms, a few ledger rows);
+   from 900px it becomes the left column with the full ledger page. */
 .auth-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-lg);
-  padding: var(--space-lg) var(--page-gutter) var(--space-xl);
+  gap: var(--space-md);
+  padding: var(--space-lg) var(--page-gutter);
   background: var(--brand);
   color: var(--brand-on);
 }
@@ -49,33 +51,160 @@
 }
 
 .auth-statement-text {
-  /* Smaller than the display tier on purpose: the panel is narrower than the
-     page, and "Seu dinheiro," has to stay on one line down to 900px. */
+  /* Band: one serif line under the wordmark. From 900px it is the big
+     statement (see the media query). */
   font-family: var(--font-serif);
-  font-size: clamp(2.5rem, 1.5rem + 2.6vw, 4.25rem);
+  font-size: var(--fs-title);
   font-weight: var(--fw-serif);
-  line-height: 1.05;
-  letter-spacing: var(--ls-display);
-  max-width: 12ch;
+  line-height: var(--lh-title);
+  letter-spacing: var(--ls-headline);
   text-wrap: balance;
 }
 
 .auth-support {
+  display: none;
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   max-width: 40ch;
 }
 
-/* Quiet proof lines; hidden on narrow screens to keep the panel compact. */
+/* Quiet proof line; only in the column layout. */
 .auth-proof {
   display: none;
-  list-style: none;
   margin: 0;
   padding: var(--space-md) 0 0;
   border-top: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   font-size: var(--fs-body-md);
   line-height: var(--lh-body-md);
-  gap: var(--space-xs);
+}
+
+/* ---------- ledger page (the panel's authored element) ---------- */
+
+/* A ruled page from a cash book: day, what, amount, a margin rule after the
+   day, a hairline under each row and a double rule over the balances. Fixed
+   sample copy, aria-hidden in the markup; every colour is a token, so the sheet
+   sits on the brand fill in light and on the soft fill in dark. */
+.auth-ledger {
+  /* Sheet dimensions in one place; the column layout overrides them below. */
+  --ledger-row: 2.5rem;
+  --ledger-day: 2.25rem;
+  --ledger-measure: 28rem;
+  margin: 0;
+  width: 100%;
+  max-width: var(--ledger-measure);
+  padding: var(--space-md) var(--space-md) var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-raised);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.ledger-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--space-md);
+  padding-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.ledger-title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
+}
+
+.ledger-tag {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.ledger-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ledger-row {
+  display: grid;
+  grid-template-columns: var(--ledger-day) minmax(0, 1fr) auto;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border);
+}
+
+.ledger-row > * {
+  display: flex;
+  align-items: center;
+  min-height: var(--ledger-row);
+}
+
+.ledger-day {
+  border-right: 1px solid var(--border);
+  color: var(--ink-muted);
+}
+
+.ledger-what {
+  padding-left: var(--space-md);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ledger-amount {
+  justify-content: flex-end;
+  padding-left: var(--space-md);
+  font-family: var(--font-serif);
+  font-weight: var(--fw-serif);
+  white-space: nowrap;
+}
+
+.ledger-amount--in {
+  color: var(--positive);
+}
+
+.ledger-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: var(--ledger-row);
+}
+
+/* The first balance carries the double rule that closes the page. */
+.ledger-rows + .ledger-foot {
+  border-top: var(--space-xs) double var(--border-strong);
+  margin-top: var(--space-xs);
+}
+
+.ledger-foot > span:first-child {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+}
+
+.ledger-foot .ledger-amount {
+  padding-left: 0;
+}
+
+/* Band, short forms (login): three rows and no balances. Long forms
+   (register) keep only the wordmark and tagline. */
+.auth-ledger .ledger-row:nth-child(n + 4),
+.auth-ledger .ledger-foot {
+  display: none;
+}
+
+.auth-page--compact .auth-ledger {
+  display: none;
+}
+
+/* Compact band: a notebook rule under the tagline instead of the sheet. */
+.auth-page--compact .auth-statement {
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid color-mix(in srgb, currentColor 35%, transparent);
 }
 
 /* ---------- form column ---------- */
@@ -84,7 +213,7 @@
 .auth-main {
   display: flex;
   justify-content: flex-start;
-  padding: var(--space-xl) var(--page-gutter) var(--space-section);
+  padding: var(--space-lg) var(--page-gutter) var(--space-xxl);
 }
 
 .auth-column {
@@ -125,6 +254,52 @@
 .auth-form .btn-primary {
   width: 100%;
   margin-top: var(--space-xs);
+}
+
+/* Helper and error text under a field: the 13px label token (the shared 12px
+   caption is too small to read comfortably on a phone).
+
+   The message line is reserved: a field with no hint or error keeps the room
+   (gap + one label line) that a message would take, so showing or clearing a
+   one-line message moves nothing below it. Nothing animates height. A message
+   that wraps to two lines grows the field by the extra line. */
+.auth-form .field-hint,
+.auth-form .field-error {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.auth-form .field:not(:has(.field-hint, .field-error)) {
+  padding-bottom: calc(var(--space-xs) + var(--fs-label) * var(--lh-label));
+}
+
+.auth-form .field-error {
+  font-weight: 500;
+}
+
+.auth-form .field-error a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* A message only fades in; reduced motion gets it at once. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes field-message-fade {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  .auth-form .field-error,
+  .auth-error {
+    animation: field-message-fade var(--dur-hover) var(--ease);
+  }
 }
 
 /* Error and info rows: icon + words in the state colour, never colour alone.
@@ -176,35 +351,56 @@
   text-underline-offset: 3px;
 }
 
-/* Password toggle: a 46px square inside the 48px field, so the field keeps its
-   border and the target stays above 44px. No transform here: .btn:active owns
-   it. */
-.password-field {
-  position: relative;
-}
-
-.password-field .input {
-  padding-right: var(--control-height);
-}
-
-.password-toggle {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: calc(var(--control-height) - 2px);
-  height: calc(var(--control-height) - 2px);
-  min-height: 0;
-  min-width: 0;
-  border-radius: calc(var(--radius-sm) - 1px);
-  color: var(--ink-secondary);
-}
-
 /* ---------- 900px and up: two columns ---------- */
 
 @media (min-width: 900px) {
   .auth-page {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     grid-template-rows: none;
+  }
+
+  .auth-statement-text {
+    /* Smaller than the display tier on purpose: the panel is narrower than the
+       page, and "Seu dinheiro," has to stay on one line down to 900px. */
+    font-size: clamp(2.5rem, 1.5rem + 2.6vw, 4.25rem);
+    line-height: 1.05;
+    letter-spacing: var(--ls-display);
+    max-width: 12ch;
+  }
+
+  .auth-support {
+    display: block;
+  }
+
+  .auth-page--compact .auth-statement {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  /* The page is the panel's centrepiece: larger type and rows, and the full
+     width of the column up to a readable measure. */
+  .auth-page--compact .auth-ledger,
+  .auth-ledger {
+    --ledger-row: 2.75rem;
+    --ledger-day: 3rem;
+    --ledger-measure: 34rem;
+    display: block;
+    padding: var(--space-md) var(--space-lg) var(--space-sm);
+    font-size: var(--fs-body-lg);
+    line-height: var(--lh-body-lg);
+  }
+
+  .ledger-tag,
+  .ledger-foot > span:first-child {
+    font-size: var(--fs-body-md);
+  }
+
+  .auth-ledger .ledger-row:nth-child(n + 4) {
+    display: grid;
+  }
+
+  .auth-ledger .ledger-foot {
+    display: flex;
   }
 
   .auth-panel {
@@ -223,7 +419,7 @@
   }
 
   .auth-proof {
-    display: grid;
+    display: block;
   }
 
   .auth-main {

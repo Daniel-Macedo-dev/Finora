@@ -8,6 +8,7 @@ import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
 import CardUtilization from './CardUtilization'
+import { CardPageLoading } from './CreditCardLoading'
 import CreditCardForm from './CreditCardForm'
 import CreditPurchaseForm from './CreditPurchaseForm'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
@@ -54,11 +55,27 @@ export default function CreditCardDetailPage() {
   const updatePurchase = useUpdatePurchase(cardId)
   const cancelPurchase = useCancelPurchase(cardId)
 
-  if (card.isPending) {
-    return <LoadingCards count={3} height={140} />
-  }
-  if (card.isError) {
-    return <ErrorState error={card.error} onRetry={() => card.refetch()} />
+  // The header stays through loading and failure so the page never loses its
+  // title or its way back; the body is shaped like the loaded page.
+  if (card.isPending || card.isError) {
+    return (
+      <>
+        <PageHeader
+          title="Cartão"
+          actions={
+            <Link to="/credit-cards" className="btn btn-secondary">
+              <ArrowLeft size={16} aria-hidden="true" />
+              Cartões
+            </Link>
+          }
+        />
+        {card.isError ? (
+          <ErrorState error={card.error} onRetry={() => card.refetch()} />
+        ) : (
+          <CardPageLoading />
+        )}
+      </>
+    )
   }
   const data = card.data
   if (!data) {
@@ -168,11 +185,12 @@ export default function CreditCardDetailPage() {
 
       {data.archived && (
         <p className="cc-archived-note" role="status">
+          <span className="badge badge-neutral">Arquivado</span>
           Este cartão está arquivado: o histórico permanece, mas ele não aceita novas compras.
         </p>
       )}
 
-      <section className="card cc-section" aria-labelledby="cc-limit-heading">
+      <section className="cc-section cc-limit" aria-labelledby="cc-limit-heading">
         <h2 id="cc-limit-heading" className="cc-section-title">
           Limite
         </h2>
@@ -184,12 +202,12 @@ export default function CreditCardDetailPage() {
         </p>
       </section>
 
-      <section className="card cc-section" aria-labelledby="cc-invoices-heading">
+      <section className="cc-section" aria-labelledby="cc-invoices-heading">
         <h2 id="cc-invoices-heading" className="cc-section-title">
           Faturas
         </h2>
         {invoices.isPending ? (
-          <LoadingCards count={2} height={48} />
+          <LoadingCards variant="table" count={3} />
         ) : invoices.isError ? (
           <ErrorState error={invoices.error} onRetry={() => invoices.refetch()} />
         ) : invoiceList.length === 0 ? (
@@ -198,20 +216,19 @@ export default function CreditCardDetailPage() {
             description="A primeira compra cria a fatura do ciclo correspondente."
           />
         ) : (
-          <div className="table-wrap">
-            <table className="data">
+          <div className="table-wrap" role="region" tabIndex={0} aria-label="Faturas do cartão">
+            <table className="data cc-table">
+              <caption className="visually-hidden">Faturas do cartão</caption>
               <thead>
                 <tr>
                   <th scope="col">Mês</th>
-                  <th scope="col" className="cc-col-optional">
-                    Fechamento
-                  </th>
+                  <th scope="col">Fechamento</th>
                   <th scope="col">Vencimento</th>
                   <th scope="col">Status</th>
-                  <th scope="col" className="cc-col-optional" style={{ textAlign: 'right' }}>
+                  <th scope="col" className="num">
                     Total
                   </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
+                  <th scope="col" className="num">
                     Em aberto
                   </th>
                 </tr>
@@ -219,23 +236,32 @@ export default function CreditCardDetailPage() {
               <tbody>
                 {invoiceList.map((invoice) => (
                   <tr key={invoice.id}>
-                    <td>
+                    <td data-label="Mês">
                       <Link
                         to={`/credit-cards/${cardId}/invoices/${invoice.id}`}
-                        className="cc-invoice-link"
+                        className="cc-month-link"
                       >
                         {formatMonth(invoice.referenceMonth)}
                       </Link>
                     </td>
-                    <td className="cc-col-optional">{formatDate(invoice.closingDate)}</td>
-                    <td>{formatDate(invoice.dueDate)}</td>
-                    <td>
+                    <td data-secondary data-label="Fechamento" data-show-label>
+                      {formatDate(invoice.closingDate)}
+                    </td>
+                    <td data-secondary data-label="Vencimento" data-show-label>
+                      {formatDate(invoice.dueDate)}
+                    </td>
+                    <td data-secondary data-label="Status">
                       <InvoiceStatusBadge status={invoice.status} />
                     </td>
-                    <td className="cc-col-optional" style={{ textAlign: 'right' }}>
+                    <td
+                      data-secondary
+                      className="cc-total-cell"
+                      data-label="Total"
+                      data-show-label
+                    >
                       <Money value={invoice.invoiceTotal} currency={invoice.currency} />
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="num cc-open-cell" data-label="Em aberto" data-show-label>
                       <Money value={invoice.outstandingAmount} currency={invoice.currency} />
                     </td>
                   </tr>
@@ -246,12 +272,12 @@ export default function CreditCardDetailPage() {
         )}
       </section>
 
-      <section className="card cc-section" aria-labelledby="cc-purchases-heading">
+      <section className="cc-section" aria-labelledby="cc-purchases-heading">
         <h2 id="cc-purchases-heading" className="cc-section-title">
           Compras
         </h2>
         {purchases.isPending ? (
-          <LoadingCards count={2} height={48} />
+          <LoadingCards variant="table" count={3} />
         ) : purchases.isError ? (
           <ErrorState error={purchases.error} onRetry={() => purchases.refetch()} />
         ) : purchaseData && purchaseData.content.length === 0 ? (
@@ -269,19 +295,16 @@ export default function CreditCardDetailPage() {
           />
         ) : purchaseData ? (
           <>
-            <div className="table-wrap">
-              <table className="data">
+            <div className="table-wrap" role="region" tabIndex={0} aria-label="Compras do cartão">
+              <table className="data cc-table">
+                <caption className="visually-hidden">Compras do cartão</caption>
                 <thead>
                   <tr>
-                    <th scope="col" className="cc-col-optional">
-                      Data
-                    </th>
+                    <th scope="col">Data</th>
                     <th scope="col">Descrição</th>
-                    <th scope="col" className="cc-col-optional">
-                      Categoria
-                    </th>
+                    <th scope="col">Categoria</th>
                     <th scope="col">Parcelas</th>
-                    <th scope="col" style={{ textAlign: 'right' }}>
+                    <th scope="col" className="num">
                       Total
                     </th>
                     <th scope="col">
@@ -295,22 +318,35 @@ export default function CreditCardDetailPage() {
                       key={purchase.id}
                       className={purchase.status === 'CANCELLED' ? 'cc-row-cancelled' : ''}
                     >
-                      <td className="cc-col-optional">{formatDate(purchase.purchaseDate)}</td>
-                      <td className="cc-purchase-desc">
-                        {purchase.description}
-                        {purchase.status === 'CANCELLED' && (
-                          <span className="badge badge-neutral">Cancelada</span>
-                        )}
+                      <td data-secondary data-label="Data">
+                        {formatDate(purchase.purchaseDate)}
                       </td>
-                      <td className="cc-col-optional">
-                        <span className="badge badge-neutral">{purchase.category.name}</span>
+                      <td data-label="Descrição">
+                        <div className="cc-desc">
+                          <span className="cc-desc-text">{purchase.description}</span>
+                          {purchase.status === 'CANCELLED' && (
+                            <span className="badge badge-neutral cc-badge-fit" title="Cancelada">
+                              Cancelada
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td>{purchase.installmentCount}×</td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td data-secondary data-label="Categoria">
+                        <span
+                          className="badge badge-neutral cc-badge-fit"
+                          title={purchase.category.name}
+                        >
+                          {purchase.category.name}
+                        </span>
+                      </td>
+                      <td data-secondary data-label="Parcelas" data-show-label>
+                        {purchase.installmentCount}×
+                      </td>
+                      <td className="num" data-label="Total" data-show-label>
                         {/* A purchase carries no currency of its own: it is the card's. */}
                         <Money value={purchase.totalAmount} currency={data.currency} />
                       </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <td data-actions>
                         {purchase.status === 'ACTIVE' && (
                           <>
                             <button
