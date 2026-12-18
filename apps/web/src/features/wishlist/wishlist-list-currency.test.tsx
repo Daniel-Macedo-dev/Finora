@@ -114,18 +114,16 @@ describe('wishlist list — amounts in the item currency', () => {
   it('keeps a BRL card exactly as it was', async () => {
     renderList([BRL_ITEM])
     const view = await card('Notebook em reais')
-    expect(view.getByText('R$ 4.800,00')).toBeInTheDocument()
+    // The row leads with the last observed price once and shows the target; the
+    // best option and the lowest price live on the item page.
     expect(view.getByText('R$ 4.900,00')).toBeInTheDocument()
-    expect(view.getByText('R$ 4.700,00')).toBeInTheDocument()
     expect(view.getByText('R$ 4.500,00')).toBeInTheDocument()
   })
 
   it('shows every figure of a USD card as US$, never as reais', async () => {
     renderList([USD_ITEM])
     const view = await card('Camera em dólares')
-    expect(view.getByText('US$ 1.250,50')).toBeInTheDocument()
     expect(view.getByText('US$ 1.300,00')).toBeInTheDocument()
-    expect(view.getByText('US$ 1.200,00')).toBeInTheDocument()
     expect(view.getByText('US$ 1.100,00')).toBeInTheDocument()
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument()
   })
@@ -133,7 +131,7 @@ describe('wishlist list — amounts in the item currency', () => {
   it('shows a JPY card without invented cents', async () => {
     renderList([JPY_ITEM])
     const view = await card('Console em ienes')
-    for (const text of ['150.000', '160.000', '140.000', '130.000']) {
+    for (const text of ['160.000', '130.000']) {
       const amount = view.getByText(new RegExp(`¥\\s?${text.replace('.', '\\.')}$`))
       expect(amount).toBeInTheDocument()
       expect(amount.textContent).not.toContain(',00')
@@ -146,9 +144,9 @@ describe('wishlist list — amounts in the item currency', () => {
     const brl = await card('Notebook em reais')
     const usd = await card('Camera em dólares')
     const jpy = await card('Console em ienes')
-    expect(brl.getByText('R$ 4.800,00')).toBeInTheDocument()
-    expect(usd.getByText('US$ 1.250,50')).toBeInTheDocument()
-    expect(jpy.getByText(/¥\s?150\.000$/)).toBeInTheDocument()
+    expect(brl.getByText('R$ 4.900,00')).toBeInTheDocument()
+    expect(usd.getByText('US$ 1.300,00')).toBeInTheDocument()
+    expect(jpy.getByText(/¥\s?160\.000$/)).toBeInTheDocument()
     expect(brl.queryByText(/US\$/)).not.toBeInTheDocument()
     expect(usd.queryByText(/R\$/)).not.toBeInTheDocument()
   })
@@ -255,5 +253,33 @@ describe('wishlist list — an item that exists only in the offline queue', () =
     renderList([USD_ITEM], { baseCurrency: 'JPY' })
     const view = await card('Camera em dólares')
     expect(view.getByText('US$ 900,00')).toBeInTheDocument()
+  })
+
+  it('drops the target state when a queued edit changes the target it was computed on', async () => {
+    // Server: observed 1300 against a target of 1100 -> "não atingido". The queued
+    // edit moves the target to 1400; the old flag no longer describes it.
+    const edit: OutboxEntry = {
+      ...queued,
+      operation: 'UPDATE',
+      target: { serverId: 2 },
+      clientResourceId: '2',
+      baseVersion: 0,
+      payload: { name: 'Camera em dólares', priority: 'MEDIUM', targetPrice: 1400 },
+    }
+    vault.current = { entries: [edit], mappings: [], state: 'UNLOCKED_OFFLINE' }
+    renderList(
+      [
+        {
+          ...USD_ITEM,
+          latestObservedOn: '2026-05-01',
+          targetReached: false,
+        },
+      ],
+      { baseCurrency: 'JPY' },
+    )
+    const view = await card('Camera em dólares')
+    expect(view.getByText('US$ 1.400,00')).toBeInTheDocument()
+    expect(view.getByText('US$ 1.300,00')).toBeInTheDocument()
+    expect(view.queryByText(/Alvo (não )?atingido/)).not.toBeInTheDocument()
   })
 })
