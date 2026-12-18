@@ -485,9 +485,13 @@ exchange_rates
      como `baseAverage` nulo hoje.
    - **Resultado do mês** (`Dashboard.monthResult`, `dashboard/DashboardService.java:132`):
      `converted.result = converted.income − converted.expense`, a diferença dos
-     dois totais já arredondados, e o `status` é o pior dos dois. Não se converte
+     dois totais já arredondados. No dashboard, o `status` vem de `ConvertedTotal.of`
+     (união do que se sabe e do que falta nos dois lados; `docs/converted-totals.md`,
+     regra 5), que pode diferir do pior dos dois. Não se converte
      o líquido por grupo: uma receita e uma despesa no mesmo dia e moeda poderiam
-     divergir em 1 unidade da menor casa. O relatório anual usa a mesma regra.
+     divergir em 1 unidade da menor casa. Cada mês do relatório anual usa a mesma
+     regra; só os agregados do relatório (categoria e `yearTotals`,
+     `report/ConvertedSums`) usam o pior `status` das partes.
    - **Meta em moeda estrangeira** (`InsightService.goalPace`,
      `insight/InsightService.java:442-470`, hoje retida quando a moeda da meta
      difere da base): a contribuição mensal sugerida da meta é convertida para a

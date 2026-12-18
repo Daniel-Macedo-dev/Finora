@@ -780,13 +780,26 @@ public class InsightService {
             return;
         }
         Operand surplusOperand = resolve(context.averageSurplus());
-        if (withheld(coverage, InsightRule.GOAL_OFF_PACE, surplusOperand)) {
+        if (surplusOperand.verdict() != Verdict.USABLE) {
+            // The surplus cannot be read, but the rule is withheld once for every
+            // reason: a goal whose currency has no quotation is listed too, so a
+            // rate for the surplus alone is not promised to release the rule.
+            List<Operand> operands = new ArrayList<>();
+            operands.add(surplusOperand);
+            for (GoalResponse goal : candidates) {
+                if (CurrencyCode.parse(goal.currency()) != base
+                        && goal.suggestedMonthlyContribution().signum() > 0) {
+                    operands.add(neededInBase(goal, base, today, rates));
+                }
+            }
+            withheld(coverage, InsightRule.GOAL_OFF_PACE, operands.toArray(Operand[]::new));
             return;
         }
-        BigDecimal surplus = surplusOperand.amount();
-        if (surplus == null) {
-            return;
-        }
+        // A usable operand without an amount is a history that nets to exactly
+        // zero: a surplus of zero, which funds nothing, not an absence.
+        BigDecimal surplus = surplusOperand.amount() == null
+                ? MoneyRules.normalize(BigDecimal.ZERO, base)
+                : surplusOperand.amount();
         for (GoalResponse goal : candidates) {
             CurrencyCode goalCurrency = CurrencyCode.parse(goal.currency());
             BigDecimal contribution = goal.suggestedMonthlyContribution();
@@ -807,10 +820,16 @@ public class InsightService {
                 }
                 continue;
             }
-            ConvertedTotal converted = totals.ofDated(rates.book(), base,
-                    List.of(new DatedAmount(today, goalCurrency, contribution)));
-            Operand needed = Operand.of(converted, List.of(goalCurrency.name()));
+            if (contribution.signum() <= 0) {
+                // A goal that asks for nothing is not behind pace, and wants no quotation.
+                continue;
+            }
+            Operand needed = neededInBase(goal, base, today, rates);
             if (withheld(coverage, InsightRule.GOAL_OFF_PACE, needed)) {
+                continue;
+            }
+            if (needed.amount().signum() <= 0) {
+                // Rounded to nothing in the base currency: there is no amount to state.
                 continue;
             }
             if (needed.amount().compareTo(surplus) > 0) {
@@ -832,6 +851,33 @@ public class InsightService {
         }
     }
 
+    /** A foreign goal's suggested monthly contribution read in the base currency on today's rates. */
+    private Operand neededInBase(GoalResponse goal, CurrencyCode base, LocalDate today,
+                                 TodayRates rates) {
+        CurrencyCode goalCurrency = CurrencyCode.parse(goal.currency());
+        ConvertedTotal converted = totals.ofDated(rates.book(), base,
+                List.of(new DatedAmount(today, goalCurrency, goal.suggestedMonthlyContribution())));
+        return Operand.of(converted, List.of(goalCurrency.name()));
+    }
+
+    /** The cheapest cash option of an item, in the item's own currency. */
+    private static BigDecimal cheapestCash(WishlistItem item) {
+        return item.getOptions().stream()
+                .filter(option -> option.getKind() == PurchaseOptionKind.CASH)
+                .map(PurchaseOption::nominalCost)
+                .min(Comparator.naturalOrder())
+                .orElseThrow();
+    }
+
+    /** A foreign item's cheapest cash cost read in the base currency on today's rates. */
+    private Operand costInBase(WishlistItem item, BigDecimal cheapest, CurrencyCode base,
+                               LocalDate today, TodayRates rates) {
+        CurrencyCode itemCurrency = item.getCurrency();
+        ConvertedTotal converted = totals.ofDated(rates.book(), base,
+                List.of(new DatedAmount(today, itemCurrency, cheapest)));
+        return Operand.of(converted, List.of(itemCurrency.name()));
+    }
+
     /**
      * "You can afford this" is the most actionable thing the dashboard says.
      *
@@ -849,17 +895,23 @@ public class InsightService {
             return;
         }
         Operand cash = resolve(context.availableCash());
-        if (withheld(coverage, InsightRule.WISHLIST_AFFORDABLE, cash)) {
+        if (cash.verdict() != Verdict.USABLE) {
+            // The cash cannot be read, but the rule is withheld once for every
+            // reason: an item whose currency has no quotation is listed too.
+            List<Operand> operands = new ArrayList<>();
+            operands.add(cash);
+            for (WishlistItem item : candidates) {
+                if (item.getCurrency() != base) {
+                    operands.add(costInBase(item, cheapestCash(item), base, today, rates));
+                }
+            }
+            withheld(coverage, InsightRule.WISHLIST_AFFORDABLE, operands.toArray(Operand[]::new));
             return;
         }
         BigDecimal spendable = MoneyRules.normalize(
                 cash.amount().subtract(config.getMinimumCashBuffer()), base);
         for (WishlistItem item : candidates) {
-            BigDecimal cheapest = item.getOptions().stream()
-                    .filter(option -> option.getKind() == PurchaseOptionKind.CASH)
-                    .map(PurchaseOption::nominalCost)
-                    .min(Comparator.naturalOrder())
-                    .orElseThrow();
+            BigDecimal cheapest = cheapestCash(item);
             CurrencyCode itemCurrency = item.getCurrency();
             Operand cost;
             String stated;
@@ -867,9 +919,7 @@ public class InsightService {
                 cost = Operand.inBase(cheapest);
                 stated = money(cheapest, base);
             } else {
-                ConvertedTotal converted = totals.ofDated(rates.book(), base,
-                        List.of(new DatedAmount(today, itemCurrency, cheapest)));
-                cost = Operand.of(converted, List.of(itemCurrency.name()));
+                cost = costInBase(item, cheapest, base, today, rates);
                 if (withheld(coverage, InsightRule.WISHLIST_AFFORDABLE, cost)) {
                     continue;
                 }
