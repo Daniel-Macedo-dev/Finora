@@ -23,6 +23,13 @@ spring:
       initialize-schema: never
     timeout: ${FINORA_SESSION_TIMEOUT:12h}
 
+logging:
+  level:
+    # Hibernate's SQL error logger writes the driver message at WARN, which
+    # carries the offending row values (e-mails). GlobalExceptionHandler logs
+    # the sanitized record (constraint name + SQLState) instead.
+    org.hibernate.orm.jdbc.error: ERROR
+
 server:
   port: ${FINORA_API_PORT:8080}
   servlet:

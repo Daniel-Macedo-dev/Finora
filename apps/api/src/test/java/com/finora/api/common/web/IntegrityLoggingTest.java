@@ -41,17 +41,60 @@ class IntegrityLoggingTest extends AbstractIntegrationTest {
     private Logger handlerLogger;
     private ListAppender<ILoggingEvent> appender;
 
+    private Logger rootLogger;
+    private ListAppender<ILoggingEvent> everything;
+
     @BeforeEach
     void captureHandlerLogs() {
         handlerLogger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
         appender = new ListAppender<>();
         appender.start();
         handlerLogger.addAppender(appender);
+        // Every log event of every logger. Not System.out: MockMvc's own
+        // dump of the request body would put the e-mail there by itself.
+        rootLogger = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        everything = new ListAppender<>();
+        everything.start();
+        rootLogger.addAppender(everything);
     }
 
     @AfterEach
     void releaseHandlerLogs() {
         handlerLogger.detachAppender(appender);
+        rootLogger.detachAppender(everything);
+    }
+
+    private String wholeLog() {
+        StringBuilder all = new StringBuilder();
+        for (ILoggingEvent event : everything.list) {
+            all.append(event.getLoggerName()).append(' ')
+                    .append(event.getFormattedMessage()).append('\n');
+            for (var t = event.getThrowableProxy(); t != null; t = t.getCause()) {
+                all.append(t.getClassName()).append(": ").append(t.getMessage()).append('\n');
+            }
+        }
+        return all.toString();
+    }
+
+    @Test
+    void noLoggerAtAllWritesTheEmailOnTheDuplicateRegistrationRace() throws Exception {
+        String body = """
+                {"displayName": "Primeira", "email": "%s", "password": "senha-segura-1"}
+                """.formatted(SECRET_EMAIL);
+        mockMvc.perform(post("/api/auth/register")
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated());
+        doReturn(false).when(users).existsByEmail(any());
+
+        mockMvc.perform(post("/api/auth/register")
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict());
+
+        // The sanitized record of the handler is still there...
+        assertThat(wholeLog()).contains("constraint=" + CONSTRAINT);
+        // ...and nothing else logged the row values (Hibernate's SQL error logger did).
+        assertThat(wholeLog()).doesNotContainIgnoringCase(SECRET_EMAIL);
+        assertThat(wholeLog()).doesNotContainIgnoringCase("exemplo.test");
     }
 
     private String everythingLogged() {
