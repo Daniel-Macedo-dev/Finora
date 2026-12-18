@@ -1,3 +1,6 @@
+import type { CSSProperties } from 'react'
+import { Marco } from './signature'
+
 interface EndMarkerProps {
   /** Horizontal position of the latest point, in percent of the positioned parent. */
   left: number
@@ -5,30 +8,52 @@ interface EndMarkerProps {
   top: number
   /** Where the thin drop line ends, in percent from the top of the parent. */
   dropTo?: number
+  /** Delay of the settle and of the stem ("340ms"), so a chart can sequence them. */
+  delay?: string
+  /** A dashed stem is the drop line of a timeline; the solid one is the quiet default. */
+  stem?: 'solid' | 'dashed'
 }
 
 /**
- * The signature of this direction: a small ring with a thin vertical drop line
- * at the latest point of a series (the current month on the dashboard line,
- * today on the invoice's closing-to-due line). Decorative: the value it points
- * at is always printed as text next to it. The parent must be
- * `position: relative`; the coordinates are display scaling only.
+ * The Marco at the latest point of a series (the current month on the dashboard
+ * line, today on the invoice's closing-to-due line) with its thin drop stem.
+ * Decorative: the value it points at is always printed as text next to it. The
+ * parent must be `position: relative`; the coordinates are display scaling only.
  */
-export default function EndMarker({ left, top, dropTo = 100 }: EndMarkerProps) {
+export default function EndMarker({
+  left,
+  top,
+  dropTo = 100,
+  delay,
+  stem = 'solid',
+}: EndMarkerProps) {
+  const timing = delay ? { '--marco-delay': delay, '--stem-delay': delay } : {}
   return (
     <>
       <span
-        className="end-marker-drop"
+        className="marco-stem"
         data-end-marker-drop=""
+        data-draw=""
+        data-variant={stem}
         aria-hidden="true"
-        style={{ left: `${left}%`, top: `${top}%`, bottom: `${100 - dropTo}%` }}
+        style={
+          {
+            left: `${left}%`,
+            top: `${top}%`,
+            bottom: `${100 - dropTo}%`,
+            ...timing,
+          } as CSSProperties
+        }
       />
-      <span
-        className="end-marker-ring"
-        data-end-marker=""
-        aria-hidden="true"
-        style={{ left: `${left}%`, top: `${top}%` }}
-      />
+      <span data-end-marker="" aria-hidden="true">
+        <Marco
+          size="md"
+          settle
+          delay={delay}
+          className="marco-at"
+          style={{ left: `${left}%`, top: `${top}%` }}
+        />
+      </span>
     </>
   )
 }
