@@ -518,7 +518,7 @@ public class PurchaseAnalysisService {
         } else {
             upfront = ConvertedAmounts.round(option.getShipping().add(option.getFees()),
                     itemCurrency);
-            monthlyBurden = option.getInstallmentAmount();
+            monthlyBurden = ConvertedAmounts.round(option.getInstallmentAmount(), itemCurrency);
             checkInstallmentPressure(option, config, context, toBase, issues);
             card = analyzeCard(option, nominal, referenceDate, issues);
         }
@@ -597,7 +597,7 @@ public class PurchaseAnalysisService {
         return new CardAnalysis(
                 card.getId(),
                 card.getName(),
-                limit.availableLimit(),
+                ConvertedAmounts.round(limit.availableLimit(), currency),
                 ConvertedAmounts.round(limit.availableLimit().subtract(nominal), currency),
                 utilizationAfter,
                 InvoiceCycleCalculator.cycleForPurchase(

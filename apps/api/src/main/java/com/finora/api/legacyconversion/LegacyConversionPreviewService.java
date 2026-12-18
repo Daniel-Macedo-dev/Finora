@@ -1,6 +1,7 @@
 package com.finora.api.legacyconversion;
 
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.format.PtBrFormat;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.CardLimitService;
@@ -172,8 +173,8 @@ public class LegacyConversionPreviewService {
         boolean sourceAffectsBalance = source.getAccount() != null;
         if (sourceAffectsBalance) {
             warnings.add(new PreviewMessage("SOURCE_AFFECTS_ACCOUNT_CASH",
-                    "A transação original reduz o saldo da conta %s. Após a conversão esse efeito "
-                            + "é removido: o dinheiro passa a sair apenas no pagamento das faturas."
+                    ("A transação original reduz o saldo da conta %s. Após a conversão esse efeito "
+                            + "é removido: o dinheiro passa a sair apenas no pagamento das faturas.")
                             .formatted(source.getAccount().getName())));
         }
         boolean paymentAccountAssigned = card.getDefaultPaymentAccount() != null
@@ -298,7 +299,8 @@ public class LegacyConversionPreviewService {
                 && !input.firstInvoiceMonth().equals(first.referenceMonth())) {
             blockers.add(new PreviewMessage("FIRST_INVOICE_MISMATCH",
                     "A primeira fatura confirmada (%s) não corresponde ao ciclo calculado (%s). "
-                            .formatted(input.firstInvoiceMonth(), first.referenceMonth())
+                            .formatted(PtBrFormat.month(input.firstInvoiceMonth()),
+                                    PtBrFormat.month(first.referenceMonth()))
                             + "Ajuste a data efetiva da compra para mudar a alocação."));
         }
         boolean anyPaid = false;
@@ -330,7 +332,7 @@ public class LegacyConversionPreviewService {
         if (redistributes) {
             warnings.add(new PreviewMessage("MONTHLY_REDISTRIBUTION",
                     "A despesa muda de mês: hoje ela conta em %s; após a conversão contará nos "
-                            .formatted(YearMonth.from(source.getOccurredOn()))
+                            .formatted(PtBrFormat.month(YearMonth.from(source.getOccurredOn())))
                             + "meses das faturas mostradas acima."));
         }
     }

@@ -4,15 +4,16 @@
   padding: 0;
 }
 
-/* swatch | name | amount | share. The amount column is `auto` so a value is as
-   wide as its number and never clipped; the name takes the rest and wraps. */
+/* name | amount | share on one line, the bar across the full width under them.
+   The amount column is `auto` so a value is as wide as its number and never
+   clipped; the name takes the rest and wraps. */
 .category-row {
   display: grid;
-  grid-template-columns: var(--space-md) minmax(0, 1fr) auto 3.5rem;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto 3.5rem;
+  align-items: baseline;
   column-gap: var(--space-sm);
-  min-height: var(--row-height);
-  padding: var(--space-sm) 0;
+  row-gap: var(--space-sm);
+  padding: var(--space-sm) 0 var(--space-md);
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-body-md);
   line-height: var(--lh-body-md);
@@ -35,33 +36,44 @@
   white-space: nowrap;
 }
 
-.category-swatch {
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: var(--radius-xs);
-  background: var(--ink-muted);
+/* The track is the whole of the month's expenses in that currency; the fill is
+   the category's share of it. */
+.category-bar {
+  grid-column: 1 / -1;
+  display: block;
+  height: 0.375rem;
+  border-radius: var(--radius-full);
+  background: var(--bg-inset);
+  overflow: hidden;
 }
 
-.category-swatch-chart-1 {
+.category-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chart-other);
+}
+
+.category-bar-fill-chart-1 {
   background: var(--chart-1);
 }
 
-.category-swatch-chart-2 {
+.category-bar-fill-chart-2 {
   background: var(--chart-2);
 }
 
-.category-swatch-chart-3 {
+.category-bar-fill-chart-3 {
   background: var(--chart-3);
 }
 
-.category-swatch-chart-4 {
+.category-bar-fill-chart-4 {
   background: var(--chart-4);
 }
 
-.category-swatch-chart-5 {
+.category-bar-fill-chart-5 {
   background: var(--chart-5);
 }
 
-.category-swatch-chart-other {
+.category-bar-fill-chart-other {
   background: var(--chart-other);
 }
