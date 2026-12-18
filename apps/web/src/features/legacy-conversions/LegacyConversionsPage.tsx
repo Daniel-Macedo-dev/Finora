@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react'
 import { ArrowRightLeft, CheckCircle2, CircleDollarSign, Layers, Undo2 } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import CurrencyStat from '../../components/CurrencyStat'
+import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { useCategories } from '../shared/api'
 import { useConversionInventory } from './api'
+import DateTextInput from './DateTextInput'
 import LegacyConversionWizard from './LegacyConversionWizard'
 import LegacyConversionDetail from './LegacyConversionDetail'
 import LegacyBatchConversion from './LegacyBatchConversion'
@@ -161,97 +163,111 @@ export default function LegacyConversionsPage() {
           </div>
 
           {/* The host is a size container: the filter bar follows the room the page
-              has (the sidebar eats ~260px of the viewport), not the viewport. */}
+              has (the sidebar eats ~260px of the viewport), not the viewport. Each
+              control has a visible label; the period (month, from, to) leads, the
+              category and state follow, the two amounts close. Month and dates are
+              pt-BR text fields: a native date control speaks the browser's locale. */}
           <div className="lc-filters-host">
-            <div className="lc-filters">
-              <input
-                className="input lc-filter"
-                type="month"
-                aria-label="Filtrar por mês"
-                value={month}
-                onChange={(event) => {
-                  setMonth(event.target.value)
-                  resetToFirstPage()
-                }}
-              />
-              <input
-                className="input lc-filter"
-                type="date"
-                aria-label="Filtrar a partir da data"
-                value={from}
-                onChange={(event) => {
-                  setFrom(event.target.value)
-                  resetToFirstPage()
-                }}
-              />
-              <input
-                className="input lc-filter"
-                type="date"
-                aria-label="Filtrar até a data"
-                value={to}
-                onChange={(event) => {
-                  setTo(event.target.value)
-                  resetToFirstPage()
-                }}
-              />
-              <select
-                className="select lc-filter"
-                aria-label="Filtrar por categoria"
-                value={categoryId}
-                onChange={(event) => {
-                  setCategoryId(event.target.value)
-                  resetToFirstPage()
-                }}
-              >
-                <option value="">Todas as categorias</option>
-                {(categories.data ?? []).map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                className="input lc-filter-amount"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Valor mín."
-                aria-label="Valor mínimo"
-                value={minAmount}
-                onChange={(event) => {
-                  setMinAmount(event.target.value)
-                  resetToFirstPage()
-                }}
-              />
-              <input
-                className="input lc-filter-amount"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Valor máx."
-                aria-label="Valor máximo"
-                value={maxAmount}
-                onChange={(event) => {
-                  setMaxAmount(event.target.value)
-                  resetToFirstPage()
-                }}
-              />
-              <select
-                className="select lc-filter"
-                aria-label="Filtrar por estado da conversão"
-                value={state}
-                onChange={(event) => {
-                  setState(event.target.value as ConversionInventoryState | '')
-                  resetToFirstPage()
-                }}
-              >
-                <option value="">Todos os estados</option>
-                {Object.entries(INVENTORY_STATE_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+            <div className="lc-filters" role="group" aria-label="Filtros do crédito legado">
+              <FormField label="Mês">
+                <DateTextInput
+                  kind="month"
+                  aria-label="Filtrar por mês"
+                  value={month}
+                  onChange={(iso) => {
+                    setMonth(iso)
+                    resetToFirstPage()
+                  }}
+                />
+              </FormField>
+              <FormField label="De">
+                <DateTextInput
+                  kind="date"
+                  aria-label="De (data inicial)"
+                  value={from}
+                  onChange={(iso) => {
+                    setFrom(iso)
+                    resetToFirstPage()
+                  }}
+                />
+              </FormField>
+              <FormField label="Até">
+                <DateTextInput
+                  kind="date"
+                  aria-label="Até (data final)"
+                  value={to}
+                  onChange={(iso) => {
+                    setTo(iso)
+                    resetToFirstPage()
+                  }}
+                />
+              </FormField>
+              <FormField label="Categoria">
+                <select
+                  className="select"
+                  aria-label="Filtrar por categoria"
+                  value={categoryId}
+                  onChange={(event) => {
+                    setCategoryId(event.target.value)
+                    resetToFirstPage()
+                  }}
+                >
+                  <option value="">Todas</option>
+                  {(categories.data ?? []).map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="Estado">
+                <select
+                  className="select"
+                  aria-label="Filtrar por estado da conversão"
+                  value={state}
+                  onChange={(event) => {
+                    setState(event.target.value as ConversionInventoryState | '')
+                    resetToFirstPage()
+                  }}
+                >
+                  <option value="">Todos</option>
+                  {Object.entries(INVENTORY_STATE_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="Valor mínimo">
+                <input
+                  className="input"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  placeholder="0,00"
+                  value={minAmount}
+                  onChange={(event) => {
+                    setMinAmount(event.target.value)
+                    resetToFirstPage()
+                  }}
+                />
+              </FormField>
+              <FormField label="Valor máximo">
+                <input
+                  className="input"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  placeholder="0,00"
+                  value={maxAmount}
+                  onChange={(event) => {
+                    setMaxAmount(event.target.value)
+                    resetToFirstPage()
+                  }}
+                />
+              </FormField>
             </div>
           </div>
 
@@ -294,6 +310,11 @@ export default function LegacyConversionsPage() {
             />
           ) : (
             <>
+              {inventory.isPlaceholderData && (
+                <p role="status" className="muted">
+                  Atualizando…
+                </p>
+              )}
               {/* The host is both the size container and the `.table-wrap`: the table
                   stacks below 640px and otherwise scrolls inside it, never the page. */}
               <div
@@ -301,6 +322,7 @@ export default function LegacyConversionsPage() {
                 role="region"
                 tabIndex={0}
                 aria-label="Compras antigas no crédito"
+                aria-busy={inventory.isPlaceholderData}
               >
                 <table className="data lc-table lc-selectable">
                   <caption className="visually-hidden">Compras antigas no crédito</caption>
@@ -312,7 +334,7 @@ export default function LegacyConversionsPage() {
                             type="checkbox"
                             aria-label="Selecionar todas as elegíveis da página"
                             checked={allOnPageSelected}
-                            disabled={convertibleOnPage.length === 0}
+                            disabled={convertibleOnPage.length === 0 || inventory.isPlaceholderData}
                             onChange={toggleAllOnPage}
                           />
                           <span className="lc-select-all-text" aria-hidden="true">
@@ -341,6 +363,7 @@ export default function LegacyConversionsPage() {
                             aria-label={`Selecionar ${item.description}`}
                             checked={selected.has(item.transactionId)}
                             disabled={
+                              inventory.isPlaceholderData ||
                               !isConvertible(item) ||
                               (!selected.has(item.transactionId) &&
                                 selected.size >= MAX_BATCH_SIZE)
@@ -348,24 +371,28 @@ export default function LegacyConversionsPage() {
                             onChange={() => toggleSelected(item)}
                           />
                         </td>
-                        <td data-secondary data-label="Data">
+                        <td className="lc-date" data-secondary data-label="Data">
                           {formatDate(item.date)}
                         </td>
-                        <td className="lc-description" data-label="Descrição" title={item.description}>
+                        <td
+                          id={`lc-description-${item.transactionId}`}
+                          className="lc-description"
+                          data-label="Descrição"
+                          title={item.description}
+                        >
                           {item.description}
                         </td>
-                        <td data-secondary data-label="Categoria">
-                          <span
-                            className="badge badge-neutral lc-badge-fit"
-                            title={item.category.name}
-                          >
+                        <td className="lc-category" data-secondary data-label="Categoria">
+                          <span className="lc-badge-fit" title={item.category.name}>
                             {item.category.name}
                           </span>
                         </td>
+                        {/* The sign says it is an expense; the colour stays neutral so
+                            fifty red amounts do not out-shout the description. */}
                         <td className="num" data-label="Valor">
-                          <Money value={-item.amount} currency={item.currency} signed />
+                          <Money value={-item.amount} currency={item.currency} />
                         </td>
-                        <td data-secondary data-label="Estado">
+                        <td className="lc-state" data-secondary data-label="Estado">
                           <span
                             className={`badge lc-badge-fit ${STATE_BADGES[item.state]}`}
                             title={
@@ -381,10 +408,15 @@ export default function LegacyConversionsPage() {
                           </span>
                         </td>
                         <td data-actions>
+                          {/* Quiet row actions: the description, the amount and the state
+                              lead; the button name stays short and the row says which
+                              purchase it belongs to. */}
                           {isConvertible(item) && (
                             <button
                               type="button"
-                              className="btn btn-secondary"
+                              className="btn btn-ghost lc-row-action"
+                              disabled={inventory.isPlaceholderData}
+                              aria-describedby={`lc-description-${item.transactionId}`}
                               onClick={() => setConverting(item)}
                             >
                               Converter
@@ -393,7 +425,9 @@ export default function LegacyConversionsPage() {
                           {item.conversionId !== null && (
                             <button
                               type="button"
-                              className="btn btn-ghost"
+                              className="btn btn-ghost lc-row-action lc-row-action-neutral"
+                              disabled={inventory.isPlaceholderData}
+                              aria-describedby={`lc-description-${item.transactionId}`}
                               onClick={() => setInspectingId(item.conversionId)}
                             >
                               Ver conversão
@@ -411,7 +445,7 @@ export default function LegacyConversionsPage() {
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    disabled={page === 0}
+                    disabled={page === 0 || inventory.isPlaceholderData}
                     onClick={() => setPage((value) => value - 1)}
                   >
                     Anterior
@@ -422,7 +456,7 @@ export default function LegacyConversionsPage() {
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    disabled={data.page.page + 1 >= data.page.totalPages}
+                    disabled={inventory.isPlaceholderData || data.page.page + 1 >= data.page.totalPages}
                     onClick={() => setPage((value) => value + 1)}
                   >
                     Próxima

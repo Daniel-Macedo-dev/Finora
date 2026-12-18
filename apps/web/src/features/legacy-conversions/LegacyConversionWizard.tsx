@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AlertOctagon, AlertTriangle } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
@@ -8,9 +9,20 @@ import { INVOICE_STATUS_LABELS } from '../credit-cards/types'
 import { useCreditCards } from '../credit-cards/api'
 import CardSelect from '../credit-cards/CardSelect'
 import { useConversionPreview, useConvertLegacy } from './api'
+import DateTextInput from './DateTextInput'
 import type { ConversionInventoryItem, ConversionPreview } from './types'
 
-const STEPS = ['Origem', 'Cartão e compra', 'Parcelas e faturas', 'Impacto financeiro', 'Confirmação']
+/**
+ * `label` is the short name the stepper shows (five of them must fit one line in
+ * the dialog); `title` is the full name, kept as the tooltip.
+ */
+const STEPS = [
+  { label: 'Origem', title: 'Origem' },
+  { label: 'Cartão', title: 'Cartão e compra' },
+  { label: 'Parcelas', title: 'Parcelas e faturas' },
+  { label: 'Impacto', title: 'Impacto financeiro' },
+  { label: 'Confirmar', title: 'Confirmação' },
+]
 
 interface LegacyConversionWizardProps {
   source: ConversionInventoryItem
@@ -84,33 +96,51 @@ export default function LegacyConversionWizard({
     </div>
   ) : null
 
+  /**
+   * All the preview's messages of one kind in a single notice. The text of each
+   * is the API's, shown as it came; only the heading above them is the page's.
+   */
   function messages(items: ConversionPreview['warnings'], tone: 'warning' | 'blocker') {
     if (items.length === 0) {
       return null
     }
+    const blocker = tone === 'blocker'
+    const Icon = blocker ? AlertOctagon : AlertTriangle
+    const title = blocker
+      ? items.length === 1
+        ? 'Impede a conversão'
+        : 'Impedem a conversão'
+      : items.length === 1
+        ? 'Ponto de atenção'
+        : 'Pontos de atenção'
     return (
-      <ul className="lc-messages">
-        {items.map((message) => (
-          <li key={message.code} className={`lc-message lc-message-${tone}`}>
-            {message.message}
-          </li>
-        ))}
-      </ul>
+      <div className={`lc-notice lc-notice-${tone}`} role={blocker ? 'alert' : undefined}>
+        <p className="lc-notice-title">
+          <Icon size={16} aria-hidden="true" />
+          {title}
+        </p>
+        <ul className="lc-notice-list">
+          {items.map((message) => (
+            <li key={message.code}>{message.message}</li>
+          ))}
+        </ul>
+      </div>
     )
   }
 
   return (
     <Dialog open title={`Converter crédito legado`} onClose={onClose} wide>
       <ol className="lc-stepper" aria-label="Etapas da conversão">
-        {STEPS.map((label, index) => (
+        {STEPS.map((entry, index) => (
           <li
-            key={label}
+            key={entry.label}
             className={`lc-step ${index === step ? 'lc-step-current' : ''} ${
               index < step ? 'lc-step-done' : ''
             }`}
             aria-current={index === step ? 'step' : undefined}
+            title={entry.title}
           >
-            <span className="lc-step-label">{label}</span>
+            <span className="lc-step-label">{entry.label}</span>
           </li>
         ))}
       </ol>
@@ -152,9 +182,12 @@ export default function LegacyConversionWizard({
 
       {step === 1 && (
         <form
+          className="form-grid"
           onSubmit={(event) => {
             event.preventDefault()
-            goToStep(2)
+            if (parametersReady) {
+              goToStep(2)
+            }
           }}
         >
           <FormField label="Cartão que receberá a compra">
@@ -177,12 +210,11 @@ export default function LegacyConversionWizard({
             label="Data efetiva da compra"
             hint="Normalmente a data original; define em qual fatura a compra entra."
           >
-            <input
-              className="input"
-              type="date"
+            <DateTextInput
+              kind="date"
               required
               value={effectiveDate}
-              onChange={(event) => setEffectiveDate(event.target.value)}
+              onChange={setEffectiveDate}
             />
           </FormField>
           <FormField label="Número de parcelas">
@@ -215,6 +247,7 @@ export default function LegacyConversionWizard({
                   ? 'A compra entra em 1 parcela na fatura abaixo.'
                   : `A compra entra em ${result.installmentCount} parcelas, começando na fatura de ${formatMonth(result.firstInvoiceMonth)}.`}
               </p>
+              {messages(result.blockers, 'blocker')}
               <div
                 className="lc-table-host lc-table-host-dialog table-wrap"
                 role="region"
@@ -264,7 +297,6 @@ export default function LegacyConversionWizard({
                 </table>
               </div>
               {messages(result.warnings, 'warning')}
-              {messages(result.blockers, 'blocker')}
             </>
           )}
         </>
@@ -275,6 +307,7 @@ export default function LegacyConversionWizard({
           {previewBody}
           {result && (
             <>
+              {messages(result.blockers, 'blocker')}
               <div className="lc-impact-grid">
                 <div className="card stat-card">
                   <span className="stat-label">Limite disponível antes</span>
@@ -340,7 +373,6 @@ export default function LegacyConversionWizard({
               <p>{result.cashFlow.explanation}</p>
               <p>{result.forecastExplanation}</p>
               {messages(result.warnings, 'warning')}
-              {messages(result.blockers, 'blocker')}
             </>
           )}
         </>

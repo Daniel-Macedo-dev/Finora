@@ -116,8 +116,9 @@ describe('LegacyConversionsPage table containment', () => {
     stubApi()
     renderPage()
     await screen.findByRole('table')
-    const filters = screen.getByLabelText('Filtrar por categoria').parentElement
-    expect(filters).toHaveClass('lc-filters')
+    // Each control sits in its own labelled field, inside the filter grid.
+    const filters = screen.getByLabelText('Filtrar por categoria').closest('.lc-filters')
+    expect(filters).not.toBeNull()
     expect(filters?.parentElement).toHaveClass('lc-filters-host')
   })
 })

@@ -1,10 +1,10 @@
 /* Legacy credit. Caderno: flat sections on the page, a serif figure for each
-   count, rows that turn into two-column cards when the room is narrow. Only
-   shared tokens (index.css); nothing here is a raw colour, size or radius. */
+   count, rows that turn into compact two-line cards when the room is narrow.
+   Only shared tokens (index.css); nothing here is a raw colour, size or radius. */
 
 .lc-loading {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-lg);
 }
 
 /* ---------- summary ---------- */
@@ -15,9 +15,9 @@
 .lc-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-4) var(--space-5);
-  margin-bottom: var(--space-5);
-  padding: var(--space-4) 0;
+  gap: var(--space-md) var(--space-lg);
+  margin-bottom: var(--space-lg);
+  padding: var(--space-md) 0;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
@@ -25,7 +25,7 @@
 .lc-stats .stat-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-xs);
   min-width: 0;
   padding: 0;
   background: none;
@@ -38,7 +38,7 @@
 .lc-impact-grid .stat-label {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-muted);
@@ -70,9 +70,9 @@
     flex-direction: row;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--border-subtle);
+    gap: var(--space-md);
+    padding: var(--space-sm) 0;
+    border-bottom: 1px solid var(--border);
   }
 
   .lc-stats .stat-card:last-child {
@@ -86,39 +86,73 @@
 
 /* ---------- filters and selection ---------- */
 
-/* The host is a size container, so the bar follows the room the page has (the
-   sidebar eats ~260px of the viewport between 901 and 1200px), not the
-   viewport. Two columns by default, three from 44rem, and a single row of seven
-   only from 80rem, so no label or placeholder ("Todas as categorias", "Todos os
-   estados", "Valor mínimo") is ever cut. Below 30rem the two selects take a
-   whole row each. */
+/* Every control has a visible label. The host is a size container, so the bar
+   follows the room the page has (the sidebar eats ~260px of the viewport), not
+   the viewport. Below 34rem (a phone) it is three full rows on a six-column
+   grid: the period (month, from, to) in thirds, then category and state in
+   halves, then the two amounts in halves. From 34rem to 60rem it is two rows
+   (four, then three). No control is ever alone on a row. From 60rem (the
+   1440px desktop) it is a single row of seven. */
 .lc-filters-host {
   container: lc-filters / inline-size;
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-md);
 }
 
 .lc-filters {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-md) var(--space-sm);
 }
 
-@container lc-filters (max-width: 30rem) {
+.lc-filters > :nth-child(-n + 3) {
+  grid-column: span 2;
+}
+
+.lc-filters > :nth-child(n + 4) {
+  grid-column: span 3;
+}
+
+/* Middle tier (tablet and the narrow desktop widths; at a 901px viewport the
+   sidebar leaves the bar about 35.6rem): two deliberate rows on a twelve-column
+   grid. Row 1: month, from, to, category (a quarter each). Row 2: state and the
+   two amounts (a third each). */
+@container lc-filters (min-width: 34rem) {
+  .lc-filters {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .lc-filters > :nth-child(-n + 4) {
+    grid-column: span 3;
+  }
+
+  .lc-filters > :nth-child(n + 5) {
+    grid-column: span 4;
+  }
+}
+
+@container lc-filters (min-width: 60rem) {
+  .lc-filters {
+    grid-template-columns: 1fr 1.1fr 1.1fr 1.4fr 1.1fr 1fr 1fr;
+    column-gap: var(--space-md);
+  }
+
+  /* Same weight as the span rules above (a bare `> *` would lose to them and the
+     seven columns would wrap into three rows). */
+  .lc-filters > :nth-child(n) {
+    grid-column: auto;
+  }
+}
+
+/* Three dates side by side on a phone, or a quarter of the bar in the two-row
+   tier at its narrowest: the text is at most "dd/mm/aaaa". */
+@container lc-filters (max-width: 40rem) {
+  .lc-filters .input {
+    padding-inline: var(--space-sm);
+  }
+
   .lc-filters .select {
-    grid-column: 1 / -1;
-  }
-}
-
-@container lc-filters (min-width: 44rem) {
-  .lc-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-/* The two selects get the wider tracks. */
-@container lc-filters (min-width: 80rem) {
-  .lc-filters {
-    grid-template-columns: 1.25fr 1.25fr 1.25fr 1.5fr 1fr 1fr 1.5fr;
+    padding-left: var(--space-sm);
   }
 }
 
@@ -130,7 +164,24 @@
 
 /* Room for the chevron, so a long option does not run under it. */
 .lc-filters .select {
-  padding-right: var(--space-6);
+  padding-right: var(--space-xl);
+}
+
+/* The amounts are typed, not stepped: no spinner eating a narrow column. */
+.lc-filters input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.lc-filters input[type='number']::-webkit-inner-spin-button,
+.lc-filters input[type='number']::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.lc-filters .field-error {
+  overflow-wrap: anywhere;
 }
 
 /* An amount is never broken, whatever `overflow-wrap` its parent has. */
@@ -144,18 +195,14 @@ table.data.lc-table .money {
   overflow-wrap: normal;
 }
 
-table.data.lc-table td[data-actions] .btn + .btn {
-  margin-left: var(--space-2);
-}
-
 .lc-selection-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin-bottom: var(--space-4);
-  padding: var(--space-3) var(--space-4);
+  gap: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
   background: var(--bg-subtle);
   border-radius: var(--radius-md);
   font-size: var(--fs-label);
@@ -164,27 +211,28 @@ table.data.lc-table td[data-actions] .btn + .btn {
 .lc-selection-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-sm);
 }
 
 .lc-pagination {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
+  gap: var(--space-md);
+  margin-top: var(--space-md);
 }
 
 .lc-pagination-info {
   font-size: var(--fs-label);
   color: var(--ink-secondary);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* ---------- tables ---------- */
 
 /* The host is a size container: the same markup is a table when there is room
-   for it (the description keeps 12rem) and a stack of two-column rows when
-   there is not, in the page at narrow widths and always in a dialog. */
+   for it (the description keeps 12rem) and a stack of compact rows when there
+   is not, in the page at narrow widths and always in a narrow dialog. */
 .lc-table-host {
   container: lc-host / inline-size;
   position: relative;
@@ -214,6 +262,18 @@ table.data.lc-table th {
   background: var(--bg-surface);
 }
 
+/* In a dialog the first and last column line up with the text around the table. */
+.lc-table-host-dialog table.data.lc-table th:first-child,
+.lc-table-host-dialog table.data.lc-table td:first-child {
+  padding-left: 0;
+}
+
+.lc-table-host-dialog table.data.lc-table th:last-child,
+.lc-table-host-dialog table.data.lc-table td:last-child {
+  padding-right: 0;
+}
+
+/* The description leads the row; the date and the category are quieter. */
 td.lc-description {
   min-width: 12rem;
   max-width: 28ch;
@@ -222,13 +282,22 @@ td.lc-description {
   text-overflow: ellipsis;
   white-space: nowrap;
   word-break: normal;
+  font-weight: 600;
+  color: var(--ink-primary);
 }
 
-/* A badge that carries user text (a category, a state with its explanation)
-   stays on one line and clips with an ellipsis; the title and the DOM keep the
-   whole text. The max-width is a length, not a percentage, so an auto-layout
-   table cell cannot grow to the full string; `position: relative` keeps the
-   visually hidden explanation inside the badge. */
+table.data.lc-table td.lc-date,
+table.data.lc-table td.lc-category {
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+/* User text (a category, a state with its explanation) stays on one line and
+   clips with an ellipsis; the title and the DOM keep the whole text. The
+   max-width is a length, not a percentage, so an auto-layout table cell cannot
+   grow to the full string; `position: relative` keeps the visually hidden
+   explanation inside the badge. */
+.lc-badge-fit,
 .badge.lc-badge-fit {
   display: inline-block;
   position: relative;
@@ -239,12 +308,57 @@ td.lc-description {
   vertical-align: middle;
 }
 
-/* Between a stacked list (under 40rem) and a roomy table (64rem and up) the
-   seven columns do not fit, and the amount must stay on screen: the three
-   user-text columns give up room (description 6rem, badge 7rem, cell padding
-   one step tighter) so the Valor column is visible without scrolling; only the
-   state and the row buttons, at the end, may scroll inside the wrapper. */
-@container lc-host (max-width: 64rem) {
+/* The row buttons are quiet: a small outline, in the brand's ink, with the touch
+   target extended past the visible box. The row's description, amount and state
+   read first. */
+.btn.lc-row-action {
+  position: relative;
+  min-height: calc(var(--target-min) - var(--space-sm));
+  padding-inline: var(--space-md);
+  border-color: var(--border);
+  background: transparent;
+  color: var(--brand-ink);
+  font-size: var(--fs-label);
+}
+
+.btn.lc-row-action::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--space-xs) * -1) 0;
+}
+
+.btn.lc-row-action:hover:not(:disabled) {
+  background: var(--brand-soft);
+  border-color: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.btn.lc-row-action-neutral {
+  color: var(--ink-secondary);
+}
+
+.btn.lc-row-action-neutral:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+table.data.lc-table td[data-actions] {
+  text-align: right;
+  white-space: nowrap;
+}
+
+table.data.lc-table td[data-actions] .btn + .btn {
+  margin-left: var(--space-sm);
+}
+
+/* Between a stacked list (under 40rem) and a roomy table (72rem and up) the
+   seven columns do not fit (a reversed row carries two buttons), and the amount
+   and the row buttons must stay on screen: the three user-text columns give up
+   room (description 6rem, badge 7rem, cell padding one step tighter) so the
+   whole row is visible without scrolling. At a 1440px viewport the table has
+   about 67rem. */
+@container lc-host (max-width: 72rem) {
   table.data.lc-table th,
   table.data.lc-table td {
     padding-inline: var(--space-sm);
@@ -255,6 +369,7 @@ td.lc-description {
     max-width: 16ch;
   }
 
+  .lc-badge-fit,
   .badge.lc-badge-fit {
     max-width: 7rem;
   }
@@ -269,7 +384,7 @@ td.lc-description {
     padding-inline: var(--space-xs);
   }
 
-  table.data.lc-table td[data-actions] .btn {
+  .btn.lc-row-action {
     padding-inline: var(--space-sm);
   }
 }
@@ -332,7 +447,7 @@ td.lc-description {
   .lc-select-all {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-sm);
     min-height: var(--target-min);
     font-size: var(--fs-label);
     font-weight: 500;
@@ -347,11 +462,11 @@ td.lc-description {
   table.data.lc-table tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--space-4);
+    column-gap: var(--space-md);
     align-items: start;
     height: auto;
     min-height: var(--row-height);
-    padding: var(--space-2) 0;
+    padding: var(--space-sm) 0;
     border-bottom: 1px solid var(--border);
   }
 
@@ -365,7 +480,7 @@ td.lc-description {
     height: auto;
     min-width: 0;
     max-width: none;
-    padding: calc(var(--space-1) / 2) 0;
+    padding: calc(var(--space-xs) / 2) 0;
     border: 0;
     text-align: left;
     white-space: normal;
@@ -374,6 +489,7 @@ td.lc-description {
   }
 
   /* The column is a fixed track here, so the badge may use all of it. */
+  table.data.lc-table .lc-badge-fit,
   table.data.lc-table .badge.lc-badge-fit {
     max-width: 100%;
   }
@@ -403,7 +519,7 @@ td.lc-description {
     order: 2;
     grid-column: 1 / -1;
     justify-self: end;
-    padding-top: var(--space-1);
+    padding-top: var(--space-xs);
   }
 
   table.data.lc-table tbody tr td[data-actions]:empty {
@@ -416,48 +532,117 @@ td.lc-description {
     font-weight: 500;
   }
 
-  /* With a checkbox, a 44px column in front of the text. */
+  /* The inventory row, in three short lines instead of five:
+       [ ] description ........................ amount
+           date        category
+           state .............................. actions
+     The date column is as wide as the date or the state, whichever is wider. */
   table.data.lc-selectable tbody tr {
-    grid-template-columns: var(--target-min) minmax(0, 1fr) auto;
-  }
-
-  table.data.lc-selectable tbody tr td {
-    grid-column: 2;
+    grid-template-columns: var(--target-min) auto minmax(0, 1fr) auto;
+    column-gap: var(--space-md);
   }
 
   table.data.lc-selectable tbody tr td[data-select] {
     grid-column: 1;
-    grid-row: 1 / span 6;
+    grid-row: 1 / span 3;
     padding: 0;
   }
 
+  table.data.lc-selectable tbody tr td.lc-description {
+    grid-column: 2 / 4;
+    grid-row: 1;
+  }
+
   table.data.lc-selectable tbody tr td.num {
-    grid-column: 3;
+    grid-column: 4;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  table.data.lc-selectable tbody tr td.lc-date {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  table.data.lc-selectable tbody tr td.lc-category {
+    grid-column: 3 / 5;
+    grid-row: 2;
+  }
+
+  table.data.lc-selectable tbody tr td.lc-state {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: center;
   }
 
   table.data.lc-selectable tbody tr td[data-actions] {
-    grid-column: 2 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-xs) var(--space-sm);
+    grid-column: 3 / 5;
+    grid-row: 3;
+    justify-self: stretch;
+    align-self: center;
+    padding-top: 0;
+  }
+
+  table.data.lc-selectable tbody tr td[data-actions]:empty {
+    display: none;
+  }
+
+  table.data.lc-selectable td[data-actions] .btn + .btn {
+    margin-left: 0;
+  }
+}
+
+/* ---------- dialogs ---------- */
+
+/* The wizard and the batch need room for a six-column schedule and three
+   controls in a row: wider than the shared wide dialog (640px), so the schedule
+   stays a table on a desktop screen instead of stacking into a long list. The
+   shared dialog styles (Dialog.css) are not touched. */
+.dialog:has(.lc-stepper, .lc-batch-list) {
+  width: min(52rem, calc(100vw - 2rem));
+}
+
+@media (max-width: 480px) {
+  .dialog:has(.lc-stepper, .lc-batch-list) {
+    width: calc(100vw - 1rem);
   }
 }
 
 /* ---------- wizard ---------- */
 
+/* Five numbered steps that always fit one line: the dot says where you are, the
+   hairline between dots says there is a path, and the name is written for every
+   step where there is room and only for the current one on a phone. */
 .lc-stepper {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin: 0 0 var(--space-4);
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-lg);
   padding: 0;
   list-style: none;
   counter-reset: lc-step;
 }
 
 .lc-step {
-  display: inline-flex;
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-sm);
+  min-width: 0;
   font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.lc-step:last-child {
+  flex: 0 0 auto;
 }
 
 .lc-step::before {
@@ -467,13 +652,22 @@ td.lc-description {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--space-5);
-  height: var(--space-5);
+  width: var(--space-lg);
+  height: var(--space-lg);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
   font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* The path to the next step. */
+.lc-step:not(:last-child)::after {
+  content: '';
+  flex: 1 1 var(--space-sm);
+  min-width: var(--space-xs);
+  height: 1px;
+  background: var(--border-strong);
 }
 
 .lc-step-current {
@@ -497,12 +691,13 @@ td.lc-description {
   color: var(--brand-ink);
 }
 
-/* On a phone the dots tell where you are; only the current step is named. */
-@media (max-width: 639.98px) {
-  .lc-stepper {
-    gap: var(--space-2);
-  }
+.lc-step-done:not(:last-child)::after {
+  background: var(--brand);
+}
 
+/* On a phone the dots tell where you are; only the current step is named. The
+   other names stay in the DOM for assistive technology. */
+@media (max-width: 639.98px) {
   .lc-step:not(.lc-step-current) .lc-step-label {
     position: absolute;
     width: 1px;
@@ -520,7 +715,7 @@ td.lc-description {
 .lc-detail-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-3) var(--space-4);
+  gap: var(--space-md);
   margin: 0;
 }
 
@@ -538,12 +733,17 @@ td.lc-description {
 }
 
 .lc-note {
-  margin: var(--space-3) 0 0;
-  padding: var(--space-3);
+  margin: var(--space-md) 0 0;
+  padding: var(--space-md);
   background: var(--bg-subtle);
   border-radius: var(--radius-md);
   font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-secondary);
+}
+
+.form-grid > .lc-note {
+  margin: 0;
 }
 
 .lc-note-first {
@@ -551,31 +751,67 @@ td.lc-description {
 }
 
 .lc-subtitle {
-  margin: var(--space-5) 0 var(--space-2);
+  margin: var(--space-lg) 0 var(--space-sm);
   font-family: var(--font-serif);
   font-size: var(--fs-body-lg);
   font-weight: var(--fw-serif);
 }
 
-.lc-messages {
+/* One notice per kind, with its messages as a list: the preview's warnings
+   together, its blockers together. The heading names the kind with a word and
+   an icon, so the colour is never the only signal. */
+.lc-notice {
+  margin: var(--space-md) 0 0;
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-primary);
+}
+
+.lc-notice-warning {
+  background: var(--warning-soft);
+}
+
+.lc-notice-blocker {
+  background: var(--negative-soft);
+}
+
+.lc-notice-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-sm);
+  font-weight: 600;
+}
+
+.lc-notice-title svg {
+  flex: none;
+}
+
+.lc-notice-warning .lc-notice-title {
+  color: var(--warning);
+}
+
+.lc-notice-blocker .lc-notice-title {
+  color: var(--negative);
+}
+
+.lc-notice-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  list-style: none;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0 0 0 var(--space-lg);
+  list-style: disc;
+  overflow-wrap: anywhere;
 }
 
 .lc-message {
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-md);
   font-size: var(--fs-label);
-}
-
-.lc-message-warning {
-  background: var(--warning-soft);
-  color: var(--warning);
 }
 
 .lc-message-blocker {
@@ -587,16 +823,16 @@ td.lc-description {
 .lc-impact-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-3);
-  margin-top: var(--space-3);
+  gap: var(--space-md);
+  margin-top: var(--space-md);
 }
 
 .lc-impact-grid .stat-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-xs);
   min-width: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-md);
   background: var(--bg-subtle);
   border: 0;
   border-radius: var(--radius-md);
@@ -614,13 +850,13 @@ td.lc-description {
 .lc-wizard-footer {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
 }
 
 .lc-wizard-footer-advance {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-sm);
 }
 
 @media (max-width: 639.98px) {
@@ -651,8 +887,8 @@ td.lc-description {
 .lc-batch-item {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
+  gap: var(--space-sm);
+  padding: var(--space-md) 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -665,7 +901,7 @@ td.lc-description {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-xs) var(--space-md);
 }
 
 .lc-batch-item-head strong {
@@ -674,10 +910,15 @@ td.lc-description {
   overflow-wrap: anywhere;
 }
 
+.lc-batch-item-head > span {
+  color: var(--ink-secondary);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
 .lc-batch-item-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: var(--space-2);
+  gap: var(--space-sm);
 }
 
 .lc-batch-item-controls .field {
