@@ -139,14 +139,14 @@ test.describe('Cenário — Previsão de caixa', () => {
     await expect(page.getByText(/Saldo hoje/)).toBeVisible()
     await expect(page.getByText(/Menor saldo projetado/)).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('negativo em')
-    await expect(page.getByText(/Fluxos em BRL sem conta definida/)).toBeVisible()
+    await expect(page.getByText(/Sem conta, fora do saldo/)).toBeVisible()
     await expect(page.getByText('Renda extra').first()).toBeVisible()
     await expect(page.getByText(/Recorrente projetado/).first()).toBeVisible()
 
     // Events are grouped by month, and a recurring event repeated inside a month is
     // one row that opens into its occurrences.
     await expect(page.getByRole('heading', { level: 3, name: /\d{4}/ }).first()).toBeVisible()
-    const series = page.getByRole('button', { name: /^Renda extra/ }).first()
+    const series = page.getByRole('button', { name: /^Renda extra ×\d+, \d+ ocorrências$/ }).first()
     await expect(series).toHaveAttribute('aria-expanded', 'false')
     await series.click()
     await expect(series).toHaveAttribute('aria-expanded', 'true')

@@ -214,10 +214,42 @@ describe('ForecastPage', () => {
       byCurrency: [{ ...BRL_SUMMARY, unassignedInflows: 500, unassignedOutflows: 120 }],
     })
     await screen.findByText(/Saldo hoje/)
-    const status = screen.getByText(/fluxos em BRL sem conta definida/i).closest('[role="status"]')
+    const status = screen.getByText(/sem conta, fora do saldo/i).closest('[role="status"]')
     expect(status).not.toBeNull()
-    expect(status).toHaveTextContent(/500,00/)
-    expect(status).toHaveTextContent(/120,00/)
+    expect(status).toHaveTextContent(/entradas\s*R\$\s*500,00/)
+    expect(status).toHaveTextContent(/saídas\s*R\$\s*120,00/)
+  })
+
+  it('writes the unassigned flows in a short line and leaves out a side that is zero', async () => {
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, unassignedInflows: 0, unassignedOutflows: 359.7 }],
+    })
+    await screen.findByText(/Saldo hoje/)
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent(/^Sem conta, fora do saldo: saídas\s*R\$\s*359,70$/)
+    expect(status).not.toHaveTextContent('entradas')
+    expect(status.querySelectorAll('.money')).toHaveLength(1)
+    // The full sentence stays one hover away, with the currency named.
+    expect(status).toHaveAttribute('title', expect.stringMatching(/Fluxos em BRL sem conta definida.*saídas R\$\s*359,70/))
+  })
+
+  it('shows no unassigned line when both sides are zero', async () => {
+    renderForecast(BASE_FORECAST)
+    await screen.findByText(/Saldo hoje/)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('puts the unassigned line and the currency note under the chart, not above it', async () => {
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, unassignedOutflows: 20 }, { ...USD_SUMMARY }],
+    })
+    const chart = await screen.findByRole('img', { name: /Saldo projetado em BRL/ })
+    const status = screen.getByRole('status')
+    const note = screen.getByRole('note')
+    expect(chart.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(status.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   describe('amounts written inside a sentence use the shared Money element', () => {
@@ -375,7 +407,7 @@ describe('ForecastPage', () => {
 
     it('collapses a repeated recurring event into one row that opens', async () => {
       renderForecast({ ...BASE_FORECAST, events: EVENTS })
-      const toggle = await screen.findByRole('button', { name: /^Faxina semanal, 4 ocorrências/ })
+      const toggle = await screen.findByRole('button', { name: 'Faxina semanal ×4, 4 ocorrências' })
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
       expect(toggle).toHaveTextContent('×4')
       // The four August occurrences are one row; September's lone one stays a row.
@@ -578,6 +610,20 @@ describe('forecast.css', () => {
     expect(rest).toContain('text-decoration: none')
     const active = css.match(/\.forecast-event-link:hover,\s*\.forecast-event-link:focus-visible\s*\{[^}]*\}/)?.[0]
     expect(active).toContain('text-decoration: underline')
+  })
+
+  it('keeps the unassigned line to one line, ending in an ellipsis only as a last resort', async () => {
+    const css = await loadCss()
+    const text = css.match(/\.forecast-unassigned-text\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(text).toContain('white-space: nowrap')
+    expect(text).toContain('text-overflow: ellipsis')
+  })
+
+  it('scales the balance down and tightens the header on a phone so the chart is on the first screen', async () => {
+    const css = await loadCss()
+    const phone = css.match(/@media \(max-width: 639\.98px\) \{\s*\.forecast-balance \{[^}]*\}/)?.[0] ?? ''
+    expect(phone).toContain('font-size: calc(var(--fs-display) * 0.72)')
+    expect(css).toMatch(/@media \(max-width: 639\.98px\) \{\s*\.forecast-page \.page-header \{\s*margin-bottom: var\(--space-md\)/)
   })
 
   it('keeps every event row to one meta line: no wrapping, an ellipsis instead', async () => {

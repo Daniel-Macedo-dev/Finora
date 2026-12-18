@@ -116,9 +116,8 @@ function SeriesItem({
           >
             <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" className="forecast-chevron" />
             <span className="forecast-series-name">{first.description}</span>
-            <span className="forecast-series-count" aria-hidden="true">
-              ×{count}
-            </span>
+            {/* The count is part of the name ("Faxina semanal ×4, 4 ocorrências"). */}{' '}
+            <span className="forecast-series-count">×{count}</span>
             <span className="visually-hidden">, {count} ocorrências</span>
           </button>
         </span>

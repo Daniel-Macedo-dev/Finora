@@ -5,7 +5,7 @@ import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
-import type { CurrencyCode } from '../../lib/money'
+import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { useAccounts } from '../shared/api'
 import BalanceChart from './BalanceChart'
 import CurrencyTabs from './CurrencyTabs'
@@ -48,14 +48,22 @@ function CurrencySection({
   summary,
   forecast,
   tabPanel,
+  showCurrencyNote = false,
 }: {
   summary: ForecastCurrencySummary
   forecast: Forecast
   /** Set when the section is the panel of a tab; it then replaces the region role. */
   tabPanel?: TabPanelProps
+  /** One line under the chart: the projection does not convert between currencies. */
+  showCurrencyNote?: boolean
 }) {
   const currency = summary.currency
-  const hasUnassigned = summary.unassignedInflows > 0 || summary.unassignedOutflows > 0
+  // Only the sides the API reports as non-zero: "entradas R$ 0,00" says nothing.
+  const unassignedParts = [
+    { label: 'entradas', value: summary.unassignedInflows },
+    { label: 'saídas', value: summary.unassignedOutflows },
+  ].filter((part) => part.value > 0)
+  const hasUnassigned = unassignedParts.length > 0
   return (
     <section
       {...(tabPanel
@@ -97,23 +105,39 @@ function CurrencySection({
             </div>
           )}
 
-          {hasUnassigned && (
-            <div className="forecast-warning forecast-warning-neutral" role="status">
-              <AlertTriangle size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>
-                Fluxos em {currency} sem conta definida (fora do saldo): entradas{' '}
-                <Money value={summary.unassignedInflows} currency={currency} />, saídas{' '}
-                <Money value={summary.unassignedOutflows} currency={currency} />.
-              </span>
-            </div>
-          )}
-
           <BalanceChart
             summary={summary}
             events={forecast.events}
             from={forecast.from}
             to={forecast.to}
           />
+
+          {hasUnassigned && (
+            <p
+              className="forecast-unassigned"
+              role="status"
+              title={`Fluxos em ${currency} sem conta definida, fora do saldo: ${unassignedParts
+                .map(({ label, value }) => `${label} ${formatMoney(value, currency)}`)
+                .join(', ')}.`}
+            >
+              <AlertTriangle size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span className="forecast-unassigned-text">
+                Sem conta, fora do saldo:{' '}
+                {unassignedParts.map(({ label, value }, index) => (
+                  <span key={label}>
+                    {index > 0 && ' · '}
+                    {label} <Money value={value} currency={currency} />
+                  </span>
+                ))}
+              </span>
+            </p>
+          )}
+
+          {showCurrencyNote && (
+            <p className="forecast-multi-note" role="note">
+              A previsão não converte entre moedas.
+            </p>
+          )}
         </div>
 
         <dl className="forecast-facts">
@@ -222,7 +246,7 @@ export default function ForecastPage() {
     <div className="forecast-page">
       <PageHeader
         title="Previsão de caixa"
-        description="Movimentação futura de caixa: lançamentos, recorrentes e faturas no vencimento. Uma projeção, não uma garantia de saldo."
+        description="Movimentação futura de caixa. Uma projeção, não uma garantia de saldo."
       />
 
       <div className="forecast-toolbar">
@@ -271,9 +295,6 @@ export default function ForecastPage() {
                 onSelect={setChosenCurrency}
                 idPrefix={tabsPrefix}
               />
-              <p className="forecast-multi-note" role="note">
-                A previsão não converte entre moedas.
-              </p>
             </div>
           )}
 
@@ -281,6 +302,7 @@ export default function ForecastPage() {
             <CurrencySection
               summary={activeSummary}
               forecast={forecast.data}
+              showCurrencyNote={hasTabs}
               tabPanel={
                 hasTabs
                   ? {

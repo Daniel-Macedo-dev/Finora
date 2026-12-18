@@ -15,6 +15,19 @@
   color: var(--ink-secondary);
 }
 
+/* On a phone the chart has to reach the first screen: the header, the toolbar and
+   the hero all give back some of their room. */
+@media (max-width: 639.98px) {
+  .forecast-page .page-header {
+    margin-bottom: var(--space-md);
+  }
+
+  .forecast-page .page-description {
+    font-size: var(--fs-label);
+    line-height: var(--lh-label);
+  }
+}
+
 /* ---------- toolbar: horizon and account ---------- */
 
 .forecast-toolbar {
@@ -57,6 +70,13 @@
   width: 100%;
 }
 
+@media (max-width: 639.98px) {
+  .forecast-toolbar {
+    padding-bottom: var(--space-sm);
+    margin-bottom: var(--space-md);
+  }
+}
+
 @media (min-width: 640px) {
   .forecast-horizons {
     display: inline-flex;
@@ -83,7 +103,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0 var(--space-lg);
-  margin-bottom: var(--space-lg);
+  margin-bottom: var(--space-md);
   border-bottom: 1px solid var(--border);
 }
 
@@ -125,8 +145,8 @@
   color: var(--negative);
 }
 
+/* One line under the chart. */
 .forecast-multi-note {
-  padding-block: var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
@@ -145,7 +165,7 @@
    on the first screen. */
 .forecast-hero {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-md);
   padding-bottom: var(--space-lg);
   border-bottom: 1px solid var(--border-strong);
 }
@@ -205,10 +225,23 @@
 }
 
 /* In the left column of the two-column hero the display size would not fit a
-   large balance on one line: it is scaled down from the same token. */
+   large balance on one line: it is scaled down from the same token. On a phone
+   the same, so the balance, its sentence and the chart share the first screen. */
 @media (min-width: 1280px) {
   .forecast-balance {
     font-size: calc(var(--fs-display) * 0.6);
+  }
+}
+
+@media (max-width: 639.98px) {
+  .forecast-balance {
+    margin: 0 0 var(--space-xs);
+    font-size: calc(var(--fs-display) * 0.72);
+  }
+
+  .forecast-hero-side > h2 {
+    font-size: var(--fs-body-lg);
+    line-height: var(--lh-body-lg);
   }
 }
 
@@ -217,6 +250,13 @@
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   color: var(--ink-secondary);
+}
+
+@media (max-width: 639.98px) {
+  .forecast-story {
+    font-size: var(--fs-body-md);
+    line-height: var(--lh-body-md);
+  }
 }
 
 .forecast-story strong {
@@ -307,13 +347,30 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-.forecast-warning-neutral {
-  background: var(--bg-subtle);
-  border-color: var(--border-strong);
+/* What is outside the balance, in one line under the chart: no box, an icon and a
+   few words. The line ends in an ellipsis only as a last resort; the full
+   sentence is the element's title. */
+.forecast-unassigned {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
 }
 
-.forecast-warning-neutral svg {
+.forecast-unassigned svg {
+  flex: none;
   color: var(--warning);
+}
+
+.forecast-unassigned-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* ---------- sections ---------- */
