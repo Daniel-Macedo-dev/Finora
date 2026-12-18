@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { Plus, Upload } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
@@ -13,24 +13,45 @@ import {
 } from './api'
 import ImportDialog from './ImportDialog'
 import { describeRateFailure } from './messages'
-import { formatRate, pairLabel } from './rate'
+import { summarizePairs } from './pairs'
+import { formatRateFixed, pairLabel } from './rate'
 import RateForm from './RateForm'
+import RateRowMenu from './RateRowMenu'
+import RateSparkline from './RateSparkline'
 import type { ExchangeRate, ExchangeRateCreateRequest, ImportResult } from './types'
 import './exchange-rates.css'
 
-const SOURCE_LABELS: Record<ExchangeRate['source'], string> = {
-  MANUAL: 'Manual',
+/**
+ * Only the rows that differ from the default carry a mark: a typed-in rate is the
+ * norm and says nothing, an imported one says where it came from.
+ */
+const SOURCE_BADGES: Partial<Record<ExchangeRate['source'], string>> = {
   CSV_IMPORT: 'Importada (CSV)',
 }
 
 const describe = (rate: Pick<ExchangeRate, 'from' | 'to' | 'rateDate'>) =>
   `${pairLabel(rate.from, rate.to)} de ${formatDate(rate.rateDate)}`
 
+/** The label of the one action offered when a filter finds nothing. */
+function registerLabel(from: CurrencyCode | '', to: CurrencyCode | ''): string {
+  if (from && to) {
+    return `Registrar cotação ${pairLabel(from, to)}`
+  }
+  if (from) {
+    return `Registrar cotação de ${from}`
+  }
+  if (to) {
+    return `Registrar cotação para ${to}`
+  }
+  return 'Registrar cotação'
+}
+
 /**
  * "Câmbio": the ledger of the user's exchange rates. 1 unit of the first
  * currency is worth the rate in the second, on the date. The screen only shows
  * and sends what the API holds: it converts nothing and applies no rule of its
- * own. Online only, like every exchange-rate route.
+ * own (no age of a quote, no "stale" mark: the API has no such field). Online
+ * only, like every exchange-rate route.
  */
 export default function ExchangeRatesPage() {
   const [from, setFrom] = useState<CurrencyCode | ''>('')
@@ -41,6 +62,7 @@ export default function ExchangeRatesPage() {
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<ExchangeRate | null>(null)
+  const [formDefaults, setFormDefaults] = useState<{ from?: CurrencyCode; to?: CurrencyCode }>({})
   const [deleting, setDeleting] = useState<ExchangeRate | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [notice, setNotice] = useState('')
@@ -64,8 +86,17 @@ export default function ExchangeRatesPage() {
   const rows = data?.content ?? []
   const filtering = Boolean(from || to || dateFrom || dateTo)
   const firstUse = data !== undefined && data.totalElements === 0 && !filtering
+  const nothingFound = data !== undefined && rows.length === 0 && filtering
   // Deleting the last row of the last page leaves that page empty: step back.
   const pastEnd = data !== undefined && rows.length === 0 && page > 0
+
+  // "Latest per pair" reads the rows already on screen, so it is only the truth
+  // where those rows are the newest ones: the first page (the list arrives newest
+  // first) and no date window (a window would make it "latest within the window",
+  // under a heading that says "latest"). A pair filter is fine: it just narrows
+  // the pairs. On a later page the header would name older quotes as the latest.
+  const showLatest = data !== undefined && rows.length > 0 && page === 0 && !dateFrom && !dateTo
+  const pairs = showLatest ? summarizePairs(rows) : []
 
   useEffect(() => {
     if (pastEnd) {
@@ -99,8 +130,9 @@ export default function ExchangeRatesPage() {
     setPage(0)
   }
 
-  function openCreate() {
+  function openCreate(defaults: { from?: CurrencyCode; to?: CurrencyCode } = {}) {
     setEditing(null)
+    setFormDefaults(defaults)
     createMutation.reset()
     updateMutation.reset()
     setNotice('')
@@ -183,7 +215,7 @@ export default function ExchangeRatesPage() {
         <Upload size={16} aria-hidden="true" />
         Importar CSV
       </button>
-      <button type="button" className="btn btn-primary" onClick={openCreate}>
+      <button type="button" className="btn btn-primary" onClick={() => openCreate()}>
         <Plus size={16} aria-hidden="true" />
         Nova cotação
       </button>
@@ -197,7 +229,7 @@ export default function ExchangeRatesPage() {
     <>
       <PageHeader
         title="Câmbio"
-        description="Cotações que você registra para converter valores entre moedas. 1 USD → BRL significa que 1 USD vale a taxa em BRL. Nada do que já está gravado em contas ou lançamentos muda."
+        description="As cotações que você registra convertem valores entre moedas. 1 USD → BRL é quanto 1 USD vale em BRL. O que já está gravado não muda."
         actions={actions}
       />
 
@@ -205,41 +237,77 @@ export default function ExchangeRatesPage() {
         {notice}
       </p>
 
+      {pairs.length > 0 && (
+        <section className="fx-latest" aria-labelledby="fx-latest-heading">
+          <div className="fx-section-head">
+            <h2 id="fx-latest-heading" className="fx-section-title">
+              Cotações mais recentes
+            </h2>
+            {data !== undefined && data.totalPages > 1 && (
+              <p className="fx-latest-note">Pares da primeira página</p>
+            )}
+          </div>
+          <ul className="fx-latest-list">
+            {pairs.map((pair) => (
+              <li key={pair.key} className="fx-latest-item">
+                <span className="fx-latest-pair">{pairLabel(pair.from, pair.to)}</span>
+                <span className="fx-latest-date">{formatDate(pair.latest.rateDate)}</span>
+                <span className="fx-latest-rate">
+                  <span className="visually-hidden">Taxa </span>
+                  {formatRateFixed(pair.latest.rate)}
+                </span>
+                <span className="fx-latest-trend">
+                  <RateSparkline rates={pair.series} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {showFilters && (
         <div className="fx-filters" role="group" aria-label="Filtros da lista">
-          <select
-            className="select fx-filter"
-            aria-label="Filtrar por moeda de origem"
-            value={from}
-            onChange={(event) =>
-              changeFilter(() =>
-                setFrom(isCurrencyCode(event.target.value) ? event.target.value : ''),
-              )
-            }
-          >
-            <option value="">Todas as origens</option>
-            {currencyOptions.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <select
-            className="select fx-filter"
-            aria-label="Filtrar por moeda de destino"
-            value={to}
-            onChange={(event) =>
-              changeFilter(() => setTo(isCurrencyCode(event.target.value) ? event.target.value : ''))
-            }
-          >
-            <option value="">Todos os destinos</option>
-            {currencyOptions.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <label className="fx-date-filter">
+          <label className="fx-field">
+            <span>Origem</span>
+            <select
+              className="select"
+              aria-label="Filtrar por moeda de origem"
+              value={from}
+              onChange={(event) =>
+                changeFilter(() =>
+                  setFrom(isCurrencyCode(event.target.value) ? event.target.value : ''),
+                )
+              }
+            >
+              <option value="">Todas as origens</option>
+              {currencyOptions.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="fx-field">
+            <span>Destino</span>
+            <select
+              className="select"
+              aria-label="Filtrar por moeda de destino"
+              value={to}
+              onChange={(event) =>
+                changeFilter(() =>
+                  setTo(isCurrencyCode(event.target.value) ? event.target.value : ''),
+                )
+              }
+            >
+              <option value="">Todos os destinos</option>
+              {currencyOptions.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="fx-field">
             <span>Data inicial</span>
             <input
               className="input"
@@ -248,7 +316,7 @@ export default function ExchangeRatesPage() {
               onChange={(event) => changeFilter(() => setDateFrom(event.target.value))}
             />
           </label>
-          <label className="fx-date-filter">
+          <label className="fx-field">
             <span>Data final</span>
             <input
               className="input"
@@ -257,8 +325,10 @@ export default function ExchangeRatesPage() {
               onChange={(event) => changeFilter(() => setDateTo(event.target.value))}
             />
           </label>
-          {filtering && (
-            <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+          {/* When nothing was found the empty state owns "Limpar filtros": the
+              same button twice on one screen is noise. */}
+          {filtering && !nothingFound && (
+            <button type="button" className="btn btn-ghost fx-clear" onClick={clearFilters}>
               Limpar filtros
             </button>
           )}
@@ -276,7 +346,7 @@ export default function ExchangeRatesPage() {
             description="Registre quanto vale uma moeda em outra numa data, por exemplo 1 USD vale 5,43 BRL, ou importe um arquivo CSV com várias cotações."
             action={
               <span ref={emptyActionRef} className="fx-empty-actions">
-                <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <button type="button" className="btn btn-primary" onClick={() => openCreate()}>
                   <Plus size={16} aria-hidden="true" />
                   Nova cotação
                 </button>
@@ -296,24 +366,40 @@ export default function ExchangeRatesPage() {
             title="Nenhuma cotação encontrada"
             description="Nenhuma cotação corresponde aos filtros escolhidos."
             action={
-              <button type="button" className="btn btn-secondary" onClick={clearFilters}>
-                Limpar filtros
-              </button>
+              <span ref={emptyActionRef} className="fx-empty-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() =>
+                    openCreate({ from: from || undefined, to: to || undefined })
+                  }
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  {registerLabel(from, to)}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+                  Limpar filtros
+                </button>
+              </span>
             }
           />
         )
       ) : data ? (
         <section className="fx-list" aria-labelledby="fx-list-heading">
-          <h2 id="fx-list-heading" ref={headingRef} tabIndex={-1} className="fx-list-title">
-            Cotações registradas
-          </h2>
-          <div className="card table-wrap fx-table-card" aria-busy={list.isFetching}>
-            <table className="data reflow">
+          <div className="fx-list-head">
+            <h2 id="fx-list-heading" ref={headingRef} tabIndex={-1} className="fx-section-title">
+              Cotações registradas
+            </h2>
+            <p className="fx-count">
+              {data.totalElements} {data.totalElements === 1 ? 'cotação' : 'cotações'}
+            </p>
+          </div>
+          <div className="fx-table-wrap" aria-busy={list.isFetching}>
+            <table className="data reflow fx-table">
               <thead>
                 <tr>
                   <th scope="col">Par</th>
                   <th scope="col">Data</th>
-                  <th scope="col">Origem</th>
                   <th scope="col" className="num">
                     Taxa
                   </th>
@@ -323,42 +409,32 @@ export default function ExchangeRatesPage() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((rate) => (
-                  <tr key={rate.id}>
-                    <td data-label="Par" className="fx-pair">
-                      {pairLabel(rate.from, rate.to)}
-                    </td>
-                    <td data-label="Data" data-secondary>
-                      {formatDate(rate.rateDate)}
-                    </td>
-                    <td data-label="Origem" data-secondary>
-                      <span className="badge badge-neutral">{SOURCE_LABELS[rate.source]}</span>
-                    </td>
-                    <td data-label="Taxa" className="num">
-                      {`1 ${rate.from} = ${formatRate(rate.rate)} ${rate.to}`}
-                    </td>
-                    <td data-actions>
-                      <div className="fx-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon"
-                          onClick={() => openEdit(rate)}
-                          aria-label={`Editar cotação ${describe(rate)}`}
-                        >
-                          <Pencil size={16} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon"
-                          onClick={() => openDelete(rate)}
-                          aria-label={`Excluir cotação ${describe(rate)}`}
-                        >
-                          <Trash2 size={16} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((rate) => {
+                  const badge = SOURCE_BADGES[rate.source]
+                  return (
+                    <tr key={rate.id}>
+                      <td data-label="Par" className="fx-pair">
+                        <div className="fx-pair-line">
+                          <span>{pairLabel(rate.from, rate.to)}</span>
+                          {badge && <span className="badge badge-neutral">{badge}</span>}
+                        </div>
+                      </td>
+                      <td data-label="Data" data-secondary>
+                        {formatDate(rate.rateDate)}
+                      </td>
+                      <td data-label="Taxa" className="num fx-rate">
+                        {formatRateFixed(rate.rate)}
+                      </td>
+                      <td data-actions>
+                        <RateRowMenu
+                          description={describe(rate)}
+                          onEdit={() => openEdit(rate)}
+                          onDelete={() => openDelete(rate)}
+                        />
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -396,6 +472,7 @@ export default function ExchangeRatesPage() {
       >
         <RateForm
           editing={editing}
+          defaults={formDefaults}
           busy={createMutation.isPending || updateMutation.isPending}
           submitError={editing ? updateMutation.error : createMutation.error}
           onSubmit={handleSubmit}

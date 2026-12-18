@@ -11,6 +11,8 @@ import type { ExchangeRate, ExchangeRateCreateRequest } from './types'
 interface RateFormProps {
   /** The rate being edited; null for a new one. */
   editing: ExchangeRate | null
+  /** Currencies a NEW rate starts with (the pair the list was filtered to). */
+  defaults?: { from?: CurrencyCode; to?: CurrencyCode }
   busy: boolean
   /** What the last attempt to save was refused with, if anything. */
   submitError: unknown
@@ -36,6 +38,7 @@ const ALL_TOUCHED: Touched = { from: true, to: true, rateDate: true, rate: true 
  */
 export default function RateForm({
   editing,
+  defaults,
   busy,
   submitError,
   onSubmit,
@@ -43,8 +46,8 @@ export default function RateForm({
   onReload,
 }: RateFormProps) {
   const formRef = useRef<HTMLFormElement>(null)
-  const [from, setFrom] = useState<CurrencyCode | ''>(editing?.from ?? '')
-  const [to, setTo] = useState<CurrencyCode | ''>(editing?.to ?? '')
+  const [from, setFrom] = useState<CurrencyCode | ''>(editing?.from ?? defaults?.from ?? '')
+  const [to, setTo] = useState<CurrencyCode | ''>(editing?.to ?? defaults?.to ?? '')
   const [rateDate, setRateDate] = useState(editing?.rateDate ?? '')
   const [rateText, setRateText] = useState(editing ? formatRate(editing.rate) : '')
   const [touched, setTouched] = useState<Touched>(UNTOUCHED)

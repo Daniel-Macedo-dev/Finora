@@ -21,15 +21,36 @@ const EUR_ROW = rate({
 const JPY_ROW = rate({ id: 3, from: 'JPY', rateDate: '2026-11-30', rate: '0.0356000000' })
 
 const USD_LABEL = 'USD → BRL de 05/12/2026'
+const EUR_LABEL = 'EUR → BRL de 07/12/2026'
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function rowOf(name: string): HTMLElement {
-  const row = screen.getByRole('button', { name }).closest('tr')
-  if (!row) throw new Error(`sem linha para ${name}`)
+/** The row's one button: the actions of a quote live behind it. */
+function triggerName(label: string): string {
+  return `Ações da cotação ${label}`
+}
+
+function rowOf(label: string): HTMLElement {
+  const row = screen.getByRole('button', { name: triggerName(label) }).closest('tr')
+  if (!row) throw new Error(`sem linha para ${label}`)
   return row
+}
+
+async function openRowMenu(label: string) {
+  await userEvent.click(await screen.findByRole('button', { name: triggerName(label) }))
+  return screen.findByRole('menu', { name: triggerName(label) })
+}
+
+async function chooseFromMenu(label: string, item: 'Editar' | 'Excluir') {
+  const menu = await openRowMenu(label)
+  await userEvent.click(within(menu).getByRole('menuitem', { name: item }))
+}
+
+/** The ledger table only: the latest-rate header repeats some of its figures. */
+async function ledger() {
+  return within(await screen.findByRole('table'))
 }
 
 async function openCreateForm(user = userEvent.setup()) {
@@ -72,18 +93,59 @@ describe('lista de cotações', () => {
     expect(rows[1]).toHaveTextContent('USD')
     expect(rows[2]).toHaveTextContent('JPY')
 
-    const usd = rowOf(`Editar cotação ${USD_LABEL}`)
+    const usd = rowOf(USD_LABEL)
     expect(usd).toHaveTextContent('05/12/2026')
-    expect(usd).toHaveTextContent('1 USD = 5,4321 BRL')
-    expect(usd).toHaveTextContent('Manual')
-    expect(rowOf('Editar cotação EUR → BRL de 07/12/2026')).toHaveTextContent('Importada (CSV)')
+    expect(usd).toHaveTextContent('5,4321')
+    expect(rowOf(EUR_LABEL)).toHaveTextContent('Importada (CSV)')
+  })
+
+  it('mostra a taxa sozinha, sem repetir o par, com quatro casas fixas', async () => {
+    installApi([
+      rate({ id: 1, rate: '5.4300000000' }),
+      rate({ id: 2, from: 'EUR', rateDate: '2026-12-04', rate: '6.0000000000' }),
+    ])
+    renderPage()
+
+    const table = await ledger()
+    const cells = table.getAllByRole('cell').filter((cell) => cell.classList.contains('num'))
+    expect(cells.map((cell) => cell.textContent)).toEqual(['5,4300', '6,0000'])
+    expect(table.queryByText(/1 USD =/)).not.toBeInTheDocument()
   })
 
   it('mostra a taxa com todas as casas que o servidor guardou, sem passar por número', async () => {
     installApi([rate({ id: 9, from: 'JPY', rate: '0.0067890123' })])
     renderPage()
 
-    expect(await screen.findByText('1 JPY = 0,0067890123 BRL')).toBeInTheDocument()
+    expect(await (await ledger()).findByText('0,0067890123')).toBeInTheDocument()
+  })
+
+  it('marca só a cotação importada: a digitada à mão não leva marca', async () => {
+    installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await screen.findByRole('table')
+
+    expect(screen.queryByText('Manual')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Importada (CSV)')).toHaveLength(1)
+    expect(rowOf(USD_LABEL)).not.toHaveTextContent('Importada')
+  })
+
+  it('dá a cada linha de dados rótulos programáticos para par, data e taxa', async () => {
+    installApi([USD_ROW])
+    renderPage()
+
+    const table = await ledger()
+    expect(table.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Par',
+      'Data',
+      'Taxa',
+      'Ações',
+    ])
+    const [row] = table.getAllByRole('row').slice(1)
+    expect(Array.from(row.querySelectorAll('td[data-label]')).map((cell) => cell.getAttribute('data-label'))).toEqual([
+      'Par',
+      'Data',
+      'Taxa',
+    ])
   })
 
   it('mostra o carregamento antes da primeira resposta', async () => {
@@ -146,7 +208,224 @@ describe('lista de cotações', () => {
   })
 })
 
+describe('cotações mais recentes', () => {
+  function latestItems() {
+    const section = screen.getByRole('region', { name: 'Cotações mais recentes' })
+    return within(section).getAllByRole('listitem')
+  }
+
+  it('mostra a cotação de data mais nova de cada par, com o par, a taxa e a data', async () => {
+    installApi([
+      USD_ROW,
+      rate({ id: 4, rateDate: '2026-12-09', rate: '5.5000000000' }),
+      rate({ id: 5, rateDate: '2026-11-20', rate: '5.1000000000' }),
+      EUR_ROW,
+    ])
+    renderPage()
+    await screen.findByRole('table')
+
+    const items = latestItems()
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('USD → BRL')
+    expect(items[0]).toHaveTextContent('5,5000')
+    expect(items[0]).toHaveTextContent('09/12/2026')
+    expect(items[0]).not.toHaveTextContent('5,4321')
+    expect(items[1]).toHaveTextContent('EUR → BRL')
+    expect(items[1]).toHaveTextContent('6,12345')
+    expect(items[1]).toHaveTextContent('07/12/2026')
+  })
+
+  it('não inventa idade nem "defasada": só o que a lista já tem', async () => {
+    installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await screen.findByRole('table')
+
+    const section = screen.getByRole('region', { name: 'Cotações mais recentes' })
+    expect(section).not.toHaveTextContent(/defasad|sem cotação|dias|%/i)
+  })
+
+  it('desenha a linha de tendência só com pontos suficientes, e escondida de leitores de tela', async () => {
+    installApi([
+      rate({ id: 11, rateDate: '2026-12-01', rate: '5.1000000000' }),
+      rate({ id: 12, rateDate: '2026-12-02', rate: '5.3000000000' }),
+      rate({ id: 13, rateDate: '2026-12-03', rate: '5.2000000000' }),
+      EUR_ROW,
+    ])
+    renderPage()
+    await screen.findByRole('table')
+
+    // EUR has the newest date, so its pair leads; it has a single point.
+    const [eur, usd] = latestItems()
+    const line = usd.querySelector('svg')
+    expect(line).not.toBeNull()
+    expect(line).toHaveAttribute('aria-hidden', 'true')
+    expect(eur.querySelector('svg')).toBeNull()
+  })
+
+  it('segue a lista quando um filtro de par a estreita', async () => {
+    installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await screen.findByRole('table')
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por moeda de origem'), 'EUR')
+
+    await waitFor(() => expect(latestItems()).toHaveLength(1))
+    expect(latestItems()[0]).toHaveTextContent('EUR → BRL')
+  })
+
+  it('some quando há janela de datas, porque "mais recente" deixaria de ser verdade', async () => {
+    installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await screen.findByRole('table')
+
+    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-12-01' } })
+
+    await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(2))
+    expect(screen.queryByRole('region', { name: 'Cotações mais recentes' })).not.toBeInTheDocument()
+  })
+
+  it('some a partir da segunda página, onde as linhas não são as mais novas', async () => {
+    const many = Array.from({ length: 25 }, (_, index) =>
+      rate({ id: index + 1, rateDate: `2026-11-${String(index + 1).padStart(2, '0')}` }),
+    )
+    installApi(many)
+    renderPage()
+    expect(await screen.findByRole('region', { name: 'Cotações mais recentes' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Próxima' }))
+    await screen.findByText('Página 2 de 2')
+
+    expect(screen.queryByRole('region', { name: 'Cotações mais recentes' })).not.toBeInTheDocument()
+  })
+})
+
+describe('menu de ações da linha', () => {
+  it('guarda editar e excluir atrás de um botão com o nome da cotação', async () => {
+    installApi([USD_ROW])
+    renderPage()
+
+    const trigger = await screen.findByRole('button', { name: triggerName(USD_LABEL) })
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Editar cotação/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument()
+
+    await userEvent.click(trigger)
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    const menu = screen.getByRole('menu', { name: triggerName(USD_LABEL) })
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Editar',
+      'Excluir',
+    ])
+  })
+
+  it('leva o foco ao primeiro item, anda com as setas e fecha com Escape devolvendo o foco', async () => {
+    installApi([USD_ROW])
+    renderPage()
+    const trigger = await screen.findByRole('button', { name: triggerName(USD_LABEL) })
+
+    await userEvent.click(trigger)
+    const menu = screen.getByRole('menu')
+    const [edit, remove] = within(menu).getAllByRole('menuitem')
+    expect(edit).toHaveFocus()
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(remove).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(edit).toHaveFocus()
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
+  it('abre com a seta para baixo no botão e fecha ao clicar fora', async () => {
+    installApi([USD_ROW])
+    renderPage()
+    const trigger = await screen.findByRole('button', { name: triggerName(USD_LABEL) })
+
+    trigger.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('heading', { level: 1, name: 'Câmbio' }))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('só um menu aberto por vez: abrir outro fecha o anterior', async () => {
+    installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await openRowMenu(USD_LABEL)
+
+    await userEvent.click(screen.getByRole('button', { name: triggerName(EUR_LABEL) }))
+
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    expect(screen.getByRole('menu')).toHaveAccessibleName(triggerName(EUR_LABEL))
+  })
+
+  it('Editar abre o formulário da cotação e fecha o menu', async () => {
+    installApi([USD_ROW])
+    renderPage()
+
+    await chooseFromMenu(USD_LABEL, 'Editar')
+
+    expect(await screen.findByRole('dialog', { name: 'Editar cotação' })).toBeInTheDocument()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('Excluir abre a confirmação, sem apagar nada ainda', async () => {
+    const api = installApi([USD_ROW])
+    renderPage()
+
+    await chooseFromMenu(USD_LABEL, 'Excluir')
+
+    const dialog = await screen.findByRole('dialog', { name: 'Excluir cotação' })
+    expect(dialog).toHaveTextContent('USD → BRL')
+    expect(api.callsTo('DELETE', '/exchange-rates/1')).toHaveLength(0)
+  })
+
+  it('devolve o foco ao botão da linha quando o formulário fecha sem salvar', async () => {
+    installApi([USD_ROW])
+    renderPage()
+    await chooseFromMenu(USD_LABEL, 'Editar')
+    const dialog = await screen.findByRole('dialog', { name: 'Editar cotação' })
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: triggerName(USD_LABEL) })).toHaveFocus(),
+    )
+  })
+})
+
 describe('filtros', () => {
+  it('rotula os quatro controles com texto visível', async () => {
+    installApi([USD_ROW])
+    renderPage()
+    await screen.findByRole('table')
+
+    const group = screen.getByRole('group', { name: 'Filtros da lista' })
+    for (const label of ['Origem', 'Destino', 'Data inicial', 'Data final']) {
+      expect(within(group).getByText(label)).toBeVisible()
+    }
+    expect(within(group).getByLabelText('Filtrar por moeda de origem')).toHaveValue('')
+    expect(within(group).getByLabelText('Filtrar por moeda de destino')).toHaveValue('')
+    expect(within(group).getByLabelText('Data inicial')).toHaveAttribute('type', 'date')
+    expect(within(group).getByLabelText('Data final')).toHaveAttribute('type', 'date')
+  })
+
+  it('só oferece Limpar filtros quando há filtro', async () => {
+    installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await screen.findByRole('table')
+    expect(screen.queryByRole('button', { name: 'Limpar filtros' })).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por moeda de origem'), 'EUR')
+
+    expect(await screen.findByRole('button', { name: 'Limpar filtros' })).toBeInTheDocument()
+  })
+
   it('filtra por moeda de origem e de destino no servidor e permite limpar', async () => {
     const api = installApi([USD_ROW, EUR_ROW, JPY_ROW])
     renderPage()
@@ -163,8 +442,64 @@ describe('filtros', () => {
     ).toBeInTheDocument()
     expect(api.callsTo('GET', '/exchange-rates').at(-1)?.query.get('to')).toBe('EUR')
 
-    await user.click(screen.getAllByRole('button', { name: 'Limpar filtros' })[0])
+    await user.click(screen.getByRole('button', { name: 'Limpar filtros' }))
     await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(3))
+  })
+
+  describe('quando o filtro não encontra nada', () => {
+    async function emptyBy(origin: string, destination?: string) {
+      installApi([USD_ROW, EUR_ROW])
+      renderPage()
+      await screen.findByRole('table')
+      const user = userEvent.setup()
+      await user.selectOptions(screen.getByLabelText('Filtrar por moeda de origem'), origin)
+      if (destination) {
+        await user.selectOptions(screen.getByLabelText('Filtrar por moeda de destino'), destination)
+      }
+      await screen.findByRole('heading', { name: 'Nenhuma cotação encontrada' })
+      return user
+    }
+
+    it('oferece uma ação principal com o par e Limpar filtros uma vez só', async () => {
+      await emptyBy('JPY', 'BRL')
+
+      expect(screen.getByRole('button', { name: 'Registrar cotação JPY → BRL' })).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Limpar filtros' })).toHaveLength(1)
+    })
+
+    it('com só a origem escolhida, escreve a ação com a moeda', async () => {
+      await emptyBy('JPY')
+
+      expect(screen.getByRole('button', { name: 'Registrar cotação de JPY' })).toBeInTheDocument()
+    })
+
+    it('abre o formulário já com as moedas do filtro', async () => {
+      const user = await emptyBy('JPY', 'BRL')
+
+      await user.click(screen.getByRole('button', { name: 'Registrar cotação JPY → BRL' }))
+
+      const dialog = await screen.findByRole('dialog', { name: 'Nova cotação' })
+      expect(within(dialog).getByLabelText('Moeda de origem')).toHaveValue('JPY')
+      expect(within(dialog).getByLabelText('Moeda de destino')).toHaveValue('BRL')
+      expect(within(dialog).getByLabelText('Taxa')).toHaveValue('')
+    })
+
+    it('"Nova cotação" do topo segue abrindo o formulário em branco', async () => {
+      const user = await emptyBy('JPY', 'BRL')
+
+      await user.click(screen.getByRole('button', { name: 'Nova cotação' }))
+
+      const dialog = await screen.findByRole('dialog', { name: 'Nova cotação' })
+      expect(within(dialog).getByLabelText('Moeda de origem')).toHaveValue('')
+    })
+
+    it('Limpar filtros traz a lista de volta', async () => {
+      const user = await emptyBy('JPY', 'BRL')
+
+      await user.click(screen.getByRole('button', { name: 'Limpar filtros' }))
+
+      await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(2))
+    })
   })
 
   it('filtra por intervalo de datas e volta à primeira página', async () => {
@@ -202,7 +537,7 @@ describe('registrar cotação', () => {
       rate: '5.4321',
     })
     expect(typeof post[0].body?.rate).toBe('string')
-    expect(await screen.findByText('1 USD = 5,4321 BRL')).toBeInTheDocument()
+    expect(await (await ledger()).findByText('5,4321')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Cotação USD → BRL de 05/12/2026 registrada.')
   })
 
@@ -378,9 +713,7 @@ describe('registrar cotação', () => {
 describe('editar a taxa', () => {
   async function openEdit() {
     renderPage()
-    await userEvent.click(
-      await screen.findByRole('button', { name: `Editar cotação ${USD_LABEL}` }),
-    )
+    await chooseFromMenu(USD_LABEL, 'Editar')
     return screen.findByRole('dialog', { name: 'Editar cotação' })
   }
 
@@ -408,7 +741,7 @@ describe('editar a taxa', () => {
     const put = api.callsTo('PUT', '/exchange-rates/1')
     expect(put).toHaveLength(1)
     expect(put[0].body).toEqual({ rate: '5.5', version: 3 })
-    expect(await screen.findByText('1 USD = 5,50 BRL')).toBeInTheDocument()
+    expect(await (await ledger()).findByText('5,5000')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Cotação USD → BRL de 05/12/2026 atualizada.')
   })
 
@@ -436,7 +769,7 @@ describe('editar a taxa', () => {
     await waitFor(() =>
       expect(api.callsTo('GET', '/exchange-rates').length).toBeGreaterThan(before),
     )
-    expect(await screen.findByText('1 USD = 5,90 BRL')).toBeInTheDocument()
+    expect(await (await ledger()).findByText('5,9000')).toBeInTheDocument()
   })
 
   it('avisa que a cotação não existe mais quando outra pessoa a excluiu', async () => {
@@ -463,7 +796,7 @@ describe('editar a taxa', () => {
 
 describe('excluir cotação', () => {
   async function askToDelete() {
-    await userEvent.click(await screen.findByRole('button', { name: `Excluir cotação ${USD_LABEL}` }))
+    await chooseFromMenu(USD_LABEL, 'Excluir')
     return screen.findByRole('dialog', { name: 'Excluir cotação' })
   }
 
@@ -541,7 +874,8 @@ describe('excluir cotação', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Próxima' }))
     expect(await screen.findByText('Página 2 de 2')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: /^Excluir cotação/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Ações da cotação/ }))
+    await userEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Excluir' }))
     const dialog = await screen.findByRole('dialog', { name: 'Excluir cotação' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }))
 

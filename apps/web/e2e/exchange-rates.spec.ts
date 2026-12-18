@@ -12,6 +12,12 @@ async function seedRate(page: Page, from: string, to: string, rateDate: string, 
   expect(response.status()).toBe(201)
 }
 
+/** The actions of a quote sit behind one button per row: open it, pick the item. */
+async function chooseRowAction(page: Page, label: string, item: 'Editar' | 'Excluir') {
+  await page.getByRole('button', { name: `Ações da cotação ${label}` }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
 test.beforeEach(async ({ page }) => {
   await registerViaUi(page, uniqueIdentity('fx'))
 })
@@ -33,7 +39,8 @@ test('um usuário novo vê o convite e registra a primeira cotação', async ({ 
   await expect(page.getByRole('status').filter({ hasText: 'registrada' })).toBeVisible()
   const row = page.getByRole('row', { name: /USD → BRL/ })
   await expect(row).toContainText('10/11/2026')
-  await expect(row).toContainText('1 USD = 5,4321 BRL')
+  await expect(row).toContainText('5,4321')
+  await expect(row).not.toContainText('1 USD =')
 
   // What the screen showed is what the API holds.
   const stored = await (await pageGet(page, '/exchange-rates')).json()
@@ -98,22 +105,51 @@ test('lista, filtra por origem e navega entre páginas', async ({ page }) => {
   await page.getByLabel('Filtrar por moeda de origem').selectOption('EUR')
   await expect(page.getByRole('row', { name: /USD → BRL/ })).toHaveCount(0)
   await expect(page.getByRole('row', { name: /EUR → BRL/ })).toHaveCount(1)
-  await page.getByRole('button', { name: 'Limpar filtros' }).first().click()
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
   await expect(page.getByText('Página 1 de 2')).toBeVisible()
+})
+
+test('mostra a cotação mais recente de cada par acima da lista', async ({ page }) => {
+  await seedRate(page, 'USD', 'BRL', '2026-11-10', '5.40')
+  await seedRate(page, 'USD', 'BRL', '2026-11-12', '5.55')
+  await seedRate(page, 'EUR', 'BRL', '2026-11-11', '6.2')
+  await page.goto('/exchange-rates')
+
+  const latest = page.getByRole('region', { name: 'Cotações mais recentes' })
+  await expect(latest.getByRole('listitem')).toHaveCount(2)
+  await expect(latest.getByRole('listitem').filter({ hasText: 'USD → BRL' })).toContainText('5,5500')
+  await expect(latest.getByRole('listitem').filter({ hasText: 'EUR → BRL' })).toContainText('6,2000')
+})
+
+test('um filtro sem resultado oferece registrar a cotação do par, já preenchida', async ({
+  page,
+}) => {
+  await seedRate(page, 'USD', 'BRL', '2026-11-10', '5.40')
+  await page.goto('/exchange-rates')
+
+  await page.getByLabel('Filtrar por moeda de origem').selectOption('JPY')
+  await page.getByLabel('Filtrar por moeda de destino').selectOption('BRL')
+  await expect(page.getByRole('heading', { name: 'Nenhuma cotação encontrada' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Limpar filtros' })).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Registrar cotação JPY → BRL' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Nova cotação' })
+  await expect(dialog.getByLabel('Moeda de origem')).toHaveValue('JPY')
+  await expect(dialog.getByLabel('Moeda de destino')).toHaveValue('BRL')
 })
 
 test('edita só a taxa e vê o valor novo', async ({ page }) => {
   await seedRate(page, 'USD', 'BRL', '2026-11-10', '5.40')
   await page.goto('/exchange-rates')
 
-  await page.getByRole('button', { name: 'Editar cotação USD → BRL de 10/11/2026' }).click()
+  await chooseRowAction(page, 'USD → BRL de 10/11/2026', 'Editar')
   const dialog = page.getByRole('dialog', { name: 'Editar cotação' })
   await expect(dialog.getByLabel('Moeda de origem')).toHaveCount(0)
   await dialog.getByLabel('Taxa').fill('5,55')
   await dialog.getByRole('button', { name: 'Salvar alteração' }).click()
 
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('row', { name: /USD → BRL/ })).toContainText('1 USD = 5,55 BRL')
+  await expect(page.getByRole('row', { name: /USD → BRL/ })).toContainText('5,5500')
 })
 
 test('um conflito de versão avisa que a cotação está desatualizada e recarrega a pedido', async ({
@@ -121,7 +157,7 @@ test('um conflito de versão avisa que a cotação está desatualizada e recarre
 }) => {
   await seedRate(page, 'USD', 'BRL', '2026-11-10', '5.40')
   await page.goto('/exchange-rates')
-  await page.getByRole('button', { name: 'Editar cotação USD → BRL de 10/11/2026' }).click()
+  await chooseRowAction(page, 'USD → BRL de 10/11/2026', 'Editar')
   const dialog = page.getByRole('dialog', { name: 'Editar cotação' })
 
   // Another tab saves first: the version this dialog holds is now stale.
@@ -145,7 +181,7 @@ test('um conflito de versão avisa que a cotação está desatualizada e recarre
 
   await dialog.getByRole('button', { name: 'Recarregar cotações' }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('row', { name: /USD → BRL/ })).toContainText('1 USD = 5,90 BRL')
+  await expect(page.getByRole('row', { name: /USD → BRL/ })).toContainText('5,9000')
 })
 
 test('exclui só depois da confirmação', async ({ page }) => {
@@ -153,12 +189,12 @@ test('exclui só depois da confirmação', async ({ page }) => {
   await seedRate(page, 'EUR', 'BRL', '2026-11-11', '6.20')
   await page.goto('/exchange-rates')
 
-  await page.getByRole('button', { name: 'Excluir cotação USD → BRL de 10/11/2026' }).click()
+  await chooseRowAction(page, 'USD → BRL de 10/11/2026', 'Excluir')
   const dialog = page.getByRole('dialog', { name: 'Excluir cotação' })
   await dialog.getByRole('button', { name: 'Cancelar' }).click()
   await expect(page.getByRole('row', { name: /USD → BRL/ })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Excluir cotação USD → BRL de 10/11/2026' }).click()
+  await chooseRowAction(page, 'USD → BRL de 10/11/2026', 'Excluir')
   await dialog.getByRole('button', { name: 'Excluir' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('row', { name: /USD → BRL/ })).toHaveCount(0)
@@ -360,11 +396,13 @@ test.describe('visual', () => {
           await expect(page.locator('html'), where).toHaveAttribute('data-theme', theme)
           expect(await page.evaluate(() => window.innerWidth), where).toBe(viewport.width)
           if (scenario.state === 'lista') {
+            // The rate alone, four places; a rate with more significant places
+            // keeps every stored digit (never rounded).
             await expect(page.getByRole('row', { name: /USD → BRL/ }), where).toContainText(
-              '1 USD = 5,4321 BRL',
+              '5,4321',
             )
             await expect(page.getByRole('row', { name: /GBP → BRL/ }), where).toContainText(
-              '1 GBP = 7,0512345678 BRL',
+              '7,0512345678',
             )
           }
 
@@ -487,7 +525,7 @@ test.describe('visual', () => {
             (node) => (node as HTMLElement).offsetParent !== null,
           )
           const widths = pairs.map((node) => node.getBoundingClientRect().width)
-          const wrap = document.querySelector('.fx-list .table-wrap')
+          const wrap = document.querySelector('.fx-list .fx-table-wrap')
           return {
             count: widths.length,
             narrowest: Math.min(...widths),
