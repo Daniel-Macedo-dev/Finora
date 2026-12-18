@@ -1,0 +1,26 @@
+{
+  "name": "finora-desktop",
+  "productName": "Finora",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Finora: casca desktop (Electron) do spike F-DESK D3",
+  "author": "Finora",
+  "license": "UNLICENSED",
+  "main": "src/main.js",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "setup:electron": "install-electron",
+    "start": "electron .",
+    "stage:image": "node scripts/stage-image.mjs",
+    "pack:version": "node scripts/dist.mjs --only",
+    "dist": "node scripts/dist.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  }
+}

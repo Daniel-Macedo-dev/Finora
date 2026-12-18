@@ -1,0 +1,214 @@
+'use strict'
+
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const net = require('node:net')
+const path = require('node:path')
+const { app, Menu, session, shell } = require('electron')
+
+const { coldBackup } = require('./backup')
+const config = require('./config')
+const { decideStartup } = require('./guard')
+const { createLogger } = require('./logger')
+const messages = require('./messages')
+const { readState, writeState } = require('./state')
+const { ApiSupervisor } = require('./supervisor')
+const { createUpdater } = require('./updater')
+const windows = require('./windows')
+
+// The Chromium profile (IndexedDB, service worker, cookies) lives in
+// %APPDATA%\Finora. The name and the path are set explicitly, before ready, so
+// a dev run and the installed app share the same profile.
+app.setName('Finora')
+app.setPath('userData', path.join(app.getPath('appData'), 'Finora'))
+
+const paths = config.paths()
+const log = createLogger(paths.shellLog, config.LOG_MAX_BYTES)
+
+let supervisor = null
+let shuttingDown = false
+let shutdownDone = false
+let updater = null
+
+function stopApi() {
+  return supervisor ? supervisor.stop() : Promise.resolve()
+}
+
+function killLeftovers() {
+  if (supervisor) supervisor.killLeftoversSync()
+}
+
+/** The API stops (gracefully) before any quit goes through. */
+function onBeforeQuit(event) {
+  if (shutdownDone) return
+  event.preventDefault()
+  if (shuttingDown) return
+  shuttingDown = true
+  windows.hideAll()
+  stopApi().finally(() => {
+    shutdownDone = true
+    app.quit()
+  })
+}
+
+/** Used by the updater: stop the API now, so the installer finds no running files. */
+async function stopApiForInstall() {
+  shuttingDown = true
+  windows.hideAll()
+  await stopApi()
+  shutdownDone = true
+}
+
+function isPortFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer()
+    server.once('error', () => resolve(false))
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
+  })
+}
+
+function apiImageDir() {
+  if (app.isPackaged) return path.join(process.resourcesPath, 'api', 'FinoraApi')
+  return process.env.FINORA_API_IMAGE_DIR || path.resolve(__dirname, '..', '..', 'sidecar', 'build', 'out', 'FinoraApi')
+}
+
+/** Only our own origin may ask for notifications; nothing else is granted. */
+function restrictPermissions() {
+  const own = (url) => {
+    try {
+      return new URL(url).origin === config.ORIGIN
+    } catch {
+      return false
+    }
+  }
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) =>
+    callback(permission === 'notifications' && own(details.requestingUrl)),
+  )
+  session.defaultSession.setPermissionCheckHandler(
+    (_contents, permission, origin) => permission === 'notifications' && own(origin),
+  )
+}
+
+function buildMenu() {
+  const version = app.getVersion()
+  return Menu.buildFromTemplate([
+    { label: messages.menu.file, submenu: [{ label: messages.menu.quit, click: () => app.quit() }] },
+    {
+      label: messages.menu.help,
+      submenu: [
+        { label: messages.menu.checkUpdates, click: () => updater.check(true) },
+        { label: messages.menu.openLogs, click: () => shell.openPath(paths.logsDir) },
+        { type: 'separator' },
+        { label: messages.menu.version(version), enabled: false },
+      ],
+    },
+  ])
+}
+
+/** Shows the error window and records why. The API is not running in these cases. */
+function refuse(logLine, text) {
+  log(logLine)
+  windows.showError(text)
+}
+
+async function start() {
+  const started = Date.now()
+  const version = app.getVersion()
+  log(`SHELL START version=${version} packaged=${app.isPackaged} pid=${process.pid} data=${paths.dataDir}`)
+
+  restrictPermissions()
+  updater = createUpdater({ log, getWindow: windows.getMain, beforeInstall: stopApiForInstall })
+  Menu.setApplicationMenu(buildMenu())
+  windows.showLoading()
+
+  // 1. Downgrade guard: an older build must not open data a newer one has migrated.
+  const state = readState(paths.stateFile)
+  const verdict = decideStartup(state.lastRunVersion, version)
+  log(`STARTUP verdict=${verdict} lastRunVersion=${state.lastRunVersion ?? 'none'}`)
+  if (verdict === 'downgrade') {
+    return refuse(
+      `DOWNGRADE REFUSED running=${version} lastRunVersion=${state.lastRunVersion}`,
+      messages.downgrade(version, state.lastRunVersion),
+    )
+  }
+
+  // 2. The fixed port: busy means an error, never another port.
+  if (!(await isPortFree(config.PORT))) {
+    return refuse(`PORT BUSY ${config.PORT}`, messages.portBusy(config.PORT))
+  }
+
+  // 3. An update over existing data: cold copy first (the API is not running yet).
+  if (verdict === 'upgrade' && fs.existsSync(paths.pgdata)) {
+    try {
+      await coldBackup({
+        pgdata: paths.pgdata,
+        backupsDir: paths.backupsDir,
+        oldVersion: state.lastRunVersion,
+        keep: config.BACKUPS_KEPT,
+        log,
+      })
+    } catch (error) {
+      return refuse(`BACKUP FAILED ${error.message}`, messages.backupFailed(paths.logsDir))
+    }
+  }
+
+  // 4. The API (and, inside it, PostgreSQL). Not if the user already closed the app.
+  if (shuttingDown) return
+  supervisor = new ApiSupervisor({
+    imageDir: apiImageDir(),
+    paths,
+    token: crypto.randomBytes(32).toString('hex'),
+    log,
+  })
+  try {
+    supervisor.start()
+    await supervisor.waitHealthy()
+  } catch (error) {
+    if (shuttingDown) return
+    log(`API START FAILED ${error.message}`)
+    windows.showError(messages.startFailed(paths.logsDir))
+    return stopApi()
+  }
+  if (shuttingDown) return
+
+  writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
+  log(`API HEALTHY version=${version} ms=${Date.now() - started}`)
+
+  supervisor.onUnexpectedExit = () => {
+    killLeftovers()
+    refuse('API CRASHED while the app was open', messages.crashed(paths.logsDir))
+  }
+  if (supervisor.exited) return supervisor.onUnexpectedExit()
+
+  windows.showMain({
+    onShown: () => {
+      log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
+      updater.init()
+      updater.scheduleAutoCheck()
+    },
+    onLoadFailed: (error) => log(`MAIN WINDOW LOAD FAILED ${error.message}`),
+  })
+}
+
+function fatal(error) {
+  log(`FATAL ${error && error.stack ? error.stack : error}`)
+  killLeftovers()
+  app.exit(1)
+}
+
+function run() {
+  app.on('second-instance', () => windows.focusAny())
+  app.on('window-all-closed', () => app.quit())
+  app.on('before-quit', onBeforeQuit)
+  app.on('will-quit', killLeftovers)
+  process.on('exit', killLeftovers)
+  process.on('uncaughtException', fatal)
+  process.on('unhandledRejection', (reason) => log(`UNHANDLED REJECTION ${reason && reason.stack ? reason.stack : reason}`))
+  app.whenReady().then(start).catch(fatal)
+}
+
+if (app.requestSingleInstanceLock()) {
+  run()
+} else {
+  app.exit(0) // a second launch ends at once; the first window is focused by 'second-instance'
+}
