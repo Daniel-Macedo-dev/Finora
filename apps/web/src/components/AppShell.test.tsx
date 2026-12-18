@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -59,19 +59,34 @@ function renderShell(path = '/dashboard') {
   )
 }
 
+/** The four headings over the navigation lists, in order. */
+const GROUP_HEADINGS = ['Dia a dia', 'Cartões e crédito', 'Planejamento', 'Conta']
+
+// A browser's showModal() moves focus to the first focusable element inside the
+// dialog; the shared jsdom shim only opens it, so this test adds that step.
+const baseShowModal = HTMLDialogElement.prototype.showModal
+function focusingShowModal(this: HTMLDialogElement) {
+  baseShowModal.call(this)
+  this.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus()
+}
+
 beforeEach(() => {
   vaultState = 'ABSENT'
+  HTMLDialogElement.prototype.showModal = focusingShowModal
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  HTMLDialogElement.prototype.showModal = baseShowModal
+  vi.unstubAllGlobals()
+})
 
 describe('AppShell navigation', () => {
-  it('lists every destination in five groups, the active one with aria-current', () => {
+  it('lists every destination in four groups, the active one with aria-current', () => {
     matchMedia(true)
     renderShell('/budgets')
     const sidebar = screen.getByRole('navigation', { name: 'Navegação principal' })
-    // Five groups: the unlabelled overview and four headed ones, as plain lists.
-    expect(within(sidebar).getAllByRole('list')).toHaveLength(5)
-    for (const group of ['Movimento', 'Crédito', 'Planejamento', 'Conta']) {
+    // Four groups, each a plain list under its own heading.
+    expect(within(sidebar).getAllByRole('list')).toHaveLength(4)
+    for (const group of GROUP_HEADINGS) {
       expect(within(sidebar).getByText(group)).toBeVisible()
     }
     expect(within(sidebar).getAllByRole('link')).toHaveLength(15) // 14 destinations + profile
@@ -104,14 +119,14 @@ describe('AppShell navigation', () => {
     renderShell('/transactions')
     // Both copies of the groups are on screen: the sidebar's and the sheet's.
     await user.click(screen.getByRole('button', { name: 'Mais' }))
-    const forbidden = ['Conta', 'Cartões', 'Transações', 'Movimento', 'Crédito', 'Planejamento']
+    const forbidden = ['Conta', 'Cartões', 'Transações', ...GROUP_HEADINGS]
     for (const role of ['list', 'navigation', 'region', 'group'] as const) {
       for (const name of forbidden) {
         expect(screen.queryAllByRole(role, { name, hidden: true })).toHaveLength(0)
       }
     }
     // The group headings stay visible as text.
-    for (const heading of ['Movimento', 'Crédito', 'Planejamento', 'Conta']) {
+    for (const heading of GROUP_HEADINGS) {
       expect(screen.getAllByText(heading).length).toBeGreaterThan(0)
     }
     // The three navigations keep the names the rest of the app relies on.
@@ -135,17 +150,19 @@ describe('AppShell navigation', () => {
     const sheet = screen.getByRole('dialog', { name: 'Navegação' })
     expect(sheet).toContainElement(document.activeElement as HTMLElement)
     expect(more).toHaveAttribute('aria-expanded', 'true')
-    expect(document.body.style.overflow).toBe('hidden')
+    // The sheet is the shared modal dialog: open, and named for the navigation.
+    expect(sheet).toHaveAttribute('open')
     // Every destination, plus the identity block with sign-out.
     expect(within(sheet).getAllByRole('link').length).toBeGreaterThanOrEqual(12)
     expect(within(sheet).getByRole('button', { name: 'Sair da conta' })).toBeInTheDocument()
 
-    await user.keyboard('{Escape}')
+    // Escape raises a cancelable `cancel` on a native dialog; jsdom has no such key handling.
+    fireEvent(sheet, new Event('cancel', { cancelable: true }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    // The scroll lock and focus return are released by passive-effect cleanup,
-    // which can land after the dialog has left the DOM under load.
+    // Focus returns to the button by passive-effect cleanup, which can land
+    // after the dialog has left the DOM under load.
     await waitFor(() => expect(more).toHaveFocus())
-    await waitFor(() => expect(document.body.style.overflow).toBe(''))
+    expect(more).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('closes the sheet when a link inside it is followed', async () => {

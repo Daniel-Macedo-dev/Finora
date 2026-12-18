@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import CurrencyStat from './CurrencyStat'
 import CurrencyTotal from './CurrencyTotal'
 import { emptyTotals, type CurrencyTotals } from '../lib/money'
+import { money } from '../test/money'
 
 function totals(overrides: Partial<CurrencyTotals>): CurrencyTotals {
   return { ...emptyTotals('BRL'), ...overrides }
@@ -42,19 +43,19 @@ describe('CurrencyStat', () => {
         })}
       />,
     )
-    expect(screen.getByText('R$ 8.000,00')).toBeInTheDocument()
+    expect(screen.getByText(money('R$ 8.000,00'))).toBeInTheDocument()
   })
 
   it('labels a homogeneous foreign total as foreign instead of as the base', () => {
     render(<CurrencyStat totals={FOREIGN_ONLY} />)
-    expect(screen.getByText('US$ 1.500,00')).toBeInTheDocument()
+    expect(screen.getByText(money('US$ 1.500,00'))).toBeInTheDocument()
     expect(screen.getByText(/Valor em USD, não em BRL/)).toBeInTheDocument()
   })
 
   it('lists each currency and refuses a consolidated figure when mixed', () => {
     render(<CurrencyStat totals={MIXED} />)
-    expect(screen.getByText('R$ 8.000,00')).toBeInTheDocument()
-    expect(screen.getByText('US$ 1.200,00')).toBeInTheDocument()
+    expect(screen.getByText(money('R$ 8.000,00'))).toBeInTheDocument()
+    expect(screen.getByText(money('US$ 1.200,00'))).toBeInTheDocument()
     // Crucially: no 9200, and the absence is explained rather than shown as 0.
     expect(screen.queryByText(/9\.200/)).not.toBeInTheDocument()
     expect(screen.getByRole('note')).toHaveTextContent(/Sem total consolidado/)
@@ -83,9 +84,11 @@ describe('CurrencyStat', () => {
         })}
       />,
     )
-    const usd = screen.getByText(/US\$\s?100,00/)
-    const cad = screen.getByText(/CA\$\s?100,00/)
+    const usd = screen.getByText(money(/^US\$ 100,00$/))
+    const cad = screen.getByText(money(/^CA\$ 100,00$/))
     expect(usd).not.toBe(cad)
+    expect(usd).toHaveAttribute('data-currency', 'USD')
+    expect(cad).toHaveAttribute('data-currency', 'CAD')
   })
 
   it('renders JPY without decimals', () => {
@@ -100,8 +103,8 @@ describe('CurrencyStat', () => {
         })}
       />,
     )
-    expect(screen.getByText(/1\.500/)).toBeInTheDocument()
-    expect(screen.queryByText(/1\.500,00/)).not.toBeInTheDocument()
+    expect(screen.getByText(money(/1\.500/))).toBeInTheDocument()
+    expect(screen.queryByText(money(/1\.500,00/))).not.toBeInTheDocument()
   })
 })
 
@@ -117,7 +120,8 @@ describe('CurrencyTotal', () => {
         })}
       />,
     )
-    expect(screen.getByText(/Total projetado: R\$ 250,00/)).toBeInTheDocument()
+    expect(screen.getByText(/Total projetado:/)).toHaveTextContent('Total projetado: R$ 250,00')
+    expect(screen.getByText(money('R$ 250,00'))).toHaveAttribute('data-currency', 'BRL')
   })
 
   it('explains why a mixed set has no consolidated total', () => {

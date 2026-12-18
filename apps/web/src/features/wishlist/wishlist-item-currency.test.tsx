@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { localId } from '../../offline/outbox/projection'
 import type { OutboxEntry } from '../../offline/outbox/types'
+import { printed } from '../../test/money'
 import type { PurchaseOption, WishlistItemDetail } from './types'
 import WishlistItemPage from './WishlistItemPage'
 
@@ -138,6 +139,11 @@ function lastOf(list: Array<Record<string, unknown>>) {
   return list[list.length - 1]
 }
 
+/** The amounts printed in an option row (a list item), by the amount they show. */
+function inOptionRows(amount: string): HTMLElement[] {
+  return screen.getAllByText(printed(amount)).filter((element) => element.closest('li') !== null)
+}
+
 afterEach(() => {
   cleanup()
   vault.current = null
@@ -148,27 +154,27 @@ afterEach(() => {
 describe('wishlist item page — BRL item', () => {
   it('keeps every figure exactly as it was', async () => {
     renderItemPage(detail({}), '/wishlist/7')
-    expect(await screen.findByText('R$ 1.500,00')).toBeInTheDocument()
-    expect(screen.getByText('R$ 900,00')).toBeInTheDocument()
+    expect(await screen.findByText(printed('R$ 1.500,00'))).toBeInTheDocument()
+    expect(screen.getByText(printed('R$ 900,00'))).toBeInTheDocument()
     expect(screen.getByText(/À vista · R\$ 1\.000,00/)).toBeInTheDocument()
     expect(screen.getByText(/frete R\$ 50,00/)).toBeInTheDocument()
     expect(screen.getByText(/taxas R\$ 20,00/)).toBeInTheDocument()
     expect(screen.getByText(/10× de R\$ 120,00 · total R\$ 1\.200,00/)).toBeInTheDocument()
-    expect(screen.getByText('R$ 1.070,00')).toBeInTheDocument()
-    expect(screen.getByText('R$ 1.245,00')).toBeInTheDocument()
+    expect(inOptionRows('R$ 1.070,00')).toHaveLength(1)
+    expect(inOptionRows('R$ 1.245,00')).toHaveLength(1)
   })
 })
 
 describe('wishlist item page — USD item', () => {
   async function renderUsd() {
     renderItemPage(detail({ currency: 'USD' }), '/wishlist/7')
-    await screen.findByText('US$ 1.500,00')
+    await screen.findByText(printed('US$ 1.500,00'))
   }
 
   it('shows the reference and target price in dollars', async () => {
     await renderUsd()
-    expect(screen.getByText('US$ 1.500,00')).toBeInTheDocument()
-    expect(screen.getByText('US$ 900,00')).toBeInTheDocument()
+    expect(screen.getByText(printed('US$ 1.500,00'))).toBeInTheDocument()
+    expect(screen.getByText(printed('US$ 900,00'))).toBeInTheDocument()
   })
 
   it('shows every option row in dollars', async () => {
@@ -177,8 +183,8 @@ describe('wishlist item page — USD item', () => {
     expect(screen.getByText(/frete US\$ 50,00/)).toBeInTheDocument()
     expect(screen.getByText(/taxas US\$ 20,00/)).toBeInTheDocument()
     expect(screen.getByText(/10× de US\$ 120,00 · total US\$ 1\.200,00/)).toBeInTheDocument()
-    expect(screen.getByText('US$ 1.070,00')).toBeInTheDocument()
-    expect(screen.getByText('US$ 1.245,00')).toBeInTheDocument()
+    expect(inOptionRows('US$ 1.070,00')).toHaveLength(1)
+    expect(inOptionRows('US$ 1.245,00')).toHaveLength(1)
   })
 
   it('never shows reais anywhere on the page', async () => {
@@ -208,13 +214,17 @@ describe('wishlist item page — JPY item', () => {
       }),
       '/wishlist/7',
     )
-    await screen.findByText(/¥\s?150\.000$/, { selector: '.wishlist-detail-facts .money' })
+    await screen.findByText(printed('JP¥ 150.000'), { selector: '.wishlist-detail-facts .money' })
   }
 
   it('shows the reference and target price without invented cents', async () => {
     await renderJpy()
-    const reference = screen.getByText(/¥\s?150\.000$/, { selector: '.wishlist-detail-facts .money' })
-    const target = screen.getByText(/¥\s?120\.000$/, { selector: '.wishlist-detail-facts .money' })
+    const reference = screen.getByText(printed('JP¥ 150.000'), {
+      selector: '.wishlist-detail-facts .money',
+    })
+    const target = screen.getByText(printed('JP¥ 120.000'), {
+      selector: '.wishlist-detail-facts .money',
+    })
     expect(reference.textContent).not.toContain(',00')
     expect(target.textContent).not.toContain(',00')
   })
@@ -225,7 +235,7 @@ describe('wishlist item page — JPY item', () => {
     expect(screen.getByText(/frete JP¥\s?500(?!,)/)).toBeInTheDocument()
     expect(screen.getByText(/taxas JP¥\s?300(?!,)/)).toBeInTheDocument()
     expect(screen.getByText(/10× de JP¥\s?15\.000 · total JP¥\s?150\.000$/)).toBeInTheDocument()
-    expect(screen.getByText(/¥\s?140\.800$/, { selector: '.money' })).toBeInTheDocument()
+    expect(screen.getByText(printed('JP¥ 140.800'), { selector: '.money' })).toBeInTheDocument()
   })
 
   it('shows neither reais nor a decimal comma anywhere on the page', async () => {
@@ -238,13 +248,13 @@ describe('wishlist item page — JPY item', () => {
 describe('wishlist item page — the currency reaches the children', () => {
   it('hands the item currency to the price history section', async () => {
     renderItemPage(detail({ currency: 'USD' }), '/wishlist/7')
-    await screen.findByText('US$ 1.500,00')
+    await screen.findByText(printed('US$ 1.500,00'))
     expect(lastOf(childProps.priceHistory)?.currency).toBe('USD')
   })
 
   it('hands the item currency to the capture dialog', async () => {
     renderItemPage(detail({ currency: 'JPY' }), '/wishlist/7')
-    await screen.findByText(/¥\s?1\.500$/, { selector: '.wishlist-detail-facts .money' })
+    await screen.findByText(printed('JP¥ 1.500'), { selector: '.wishlist-detail-facts .money' })
     expect(lastOf(childProps.capture)?.currency).toBe('JPY')
   })
 
@@ -294,28 +304,28 @@ describe('wishlist item page — an item that exists only in the offline queue',
 
   it('is shown in the cached base currency', async () => {
     renderQueued({ baseCurrency: 'USD' })
-    expect(await screen.findByText('US$ 2.500,00')).toBeInTheDocument()
-    expect(screen.getByText('US$ 2.000,00')).toBeInTheDocument()
+    expect(await screen.findByText(printed('US$ 2.500,00'))).toBeInTheDocument()
+    expect(screen.getByText(printed('US$ 2.000,00'))).toBeInTheDocument()
     expect(screen.getByText(/À vista · US\$ 100,00/)).toBeInTheDocument()
-    expect(screen.getByText('US$ 125,00')).toBeInTheDocument()
+    expect(screen.getByText(printed('US$ 125,00'))).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('R$')
   })
 
   it('hands the cached base currency to the local price history', async () => {
     renderQueued({ baseCurrency: 'JPY' })
-    await screen.findByText(/¥\s?2\.500$/, { selector: '.wishlist-detail-facts .money' })
+    await screen.findByText(printed('JP¥ 2.500'), { selector: '.wishlist-detail-facts .money' })
     expect(lastOf(childProps.localPriceHistory)?.currency).toBe('JPY')
     expect(lastOf(childProps.capture)?.currency).toBe('JPY')
   })
 
   it('falls back to reais when the settings were never cached', async () => {
     renderQueued()
-    expect(await screen.findByText('R$ 2.500,00')).toBeInTheDocument()
+    expect(await screen.findByText(printed('R$ 2.500,00'))).toBeInTheDocument()
     expect(lastOf(childProps.localPriceHistory)?.currency).toBe('BRL')
   })
 
   it('falls back to reais when the cached base currency is not a known one', async () => {
     renderQueued({ baseCurrency: 'XXX' })
-    expect(await screen.findByText('R$ 2.500,00')).toBeInTheDocument()
+    expect(await screen.findByText(printed('R$ 2.500,00'))).toBeInTheDocument()
   })
 })

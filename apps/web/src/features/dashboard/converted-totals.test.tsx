@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import CurrencyStat from '../../components/CurrencyStat'
 import CurrencyTotal from '../../components/CurrencyTotal'
+import { amount } from '../../test/money'
+import { screen, within } from '../../test/screen'
 import DashboardPage from './DashboardPage'
 import type { DashboardData, InsightsData } from './types'
 import {
@@ -116,7 +118,7 @@ describe('CurrencyStat converted states', () => {
 
   it('colors a converted signed figure by its sign', () => {
     inRouter(<CurrencyStat totals={mixed({ ...COMPLETE, amount: -300 })} signed />)
-    expect(screen.getByText(/-?R\$\s?300,00/)).toHaveClass('money-negative')
+    expect(screen.getByText(amount(/^-R\$\s300,00$/))).toHaveAttribute('data-tone', 'negative')
   })
 
   it('keeps the native amounts and links to the quotations when a rate is missing', () => {
@@ -197,7 +199,7 @@ describe('CurrencyStat converted states', () => {
 describe('CurrencyTotal converted states', () => {
   it('states the converted total with its quotation when complete', () => {
     inRouter(<CurrencyTotal label="Total projetado" totals={mixed(COMPLETE)} />)
-    expect(screen.getByText(/Total projetado: R\$ 9\.440,00/)).toBeInTheDocument()
+    expect(screen.getByText(/^Total projetado:/)).toHaveTextContent('Total projetado: R$ 9.440,00')
     expect(screen.getByText(/convertido à taxa 5,20 de 08\/12\/2026/)).toBeInTheDocument()
   })
 
@@ -288,7 +290,12 @@ async function renderDashboard(data: DashboardData) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  return screen.findByRole('region', { name: 'Indicadores do mês' })
+  return screen.findByRole('region', { name: 'Resultado do mês' })
+}
+
+/** The folded notes under the page: the quotations behind each converted figure. */
+function notes(): HTMLElement {
+  return document.querySelector('details.dash-notes') as HTMLElement
 }
 
 describe('DashboardPage with converted totals', () => {
@@ -305,23 +312,31 @@ describe('DashboardPage with converted totals', () => {
         savingsRate: 66.7,
       }),
     )
+    // The result is the headline figure, income and expense sit in the strip under it.
+    expect(within(stats).getByText('R$ 8.000,00')).toHaveClass('money-hero')
     expect(within(stats).getByText('R$ 12.000,00')).toBeInTheDocument()
     expect(within(stats).getByText('R$ 4.000,00')).toBeInTheDocument()
-    expect(within(stats).getByText('R$ 8.000,00')).toBeInTheDocument()
-    expect(within(stats).getAllByText(/convertido à taxa 5,20 de 08\/12\/2026/)).toHaveLength(3)
-    expect(within(stats).getByText(/Taxa de poupança: 66,7/)).toBeInTheDocument()
+    expect(within(stats).getByText('Consolidado em BRL')).toBeInTheDocument()
+    expect(within(stats).getByText(/Poupou 66,7/)).toBeInTheDocument()
+    // The quotation behind each of the three figures is kept in the folded notes.
+    const folded = within(notes())
+    expect(folded.getAllByText(/convertido à taxa 5,20 de 08\/12\/2026/)).toHaveLength(3)
+    expect(folded.getByText('Receitas do mês')).toBeInTheDocument()
+    expect(folded.getByText('Despesas do mês')).toBeInTheDocument()
+    expect(folded.getByText('Resultado do mês')).toBeInTheDocument()
+    expect(folded.getByText(/Taxa de poupança: 66,7/)).toBeInTheDocument()
   })
 
   it('does not blame foreign currencies for a missing savings rate when the totals are complete', async () => {
-    const stats = await renderDashboard(
+    await renderDashboard(
       dashboard({
         income: mixed({ ...COMPLETE, amount: 0, appliedRates: [] }),
         expense: mixed({ ...COMPLETE, amount: 0, appliedRates: [] }),
         monthResult: mixed({ ...COMPLETE, amount: 0, appliedRates: [] }),
       }),
     )
-    expect(within(stats).getByText('Sem receitas neste mês')).toBeInTheDocument()
-    expect(within(stats).queryByText(/há valores fora de BRL/)).not.toBeInTheDocument()
+    expect(within(notes()).getByText('Sem receitas neste mês')).toBeInTheDocument()
+    expect(screen.queryByText(/há valores fora de BRL/)).not.toBeInTheDocument()
   })
 
   it('offers the quotations page for a month whose rates are missing', async () => {
@@ -333,28 +348,70 @@ describe('DashboardPage with converted totals', () => {
       }),
     )
     expect(within(stats).getAllByRole('link', { name: /Cadastrar cotações/ })).toHaveLength(3)
+    expect(within(stats).getByText('Sem total consolidado em BRL')).toBeInTheDocument()
     expect(within(stats).getByText(/Taxa de poupança indisponível/)).toBeInTheDocument()
+    expect(within(notes()).getByText(/Taxa de poupança indisponível: há valores fora de BRL/)).toBeInTheDocument()
+  })
+
+  it('says once, in the month block, that a foreign-only month has no quotation', async () => {
+    const stats = await renderDashboard(
+      dashboard({
+        income: foreignOnly(RATE_MISSING),
+        expense: foreignOnly(RATE_MISSING),
+        monthResult: foreignOnly(RATE_MISSING),
+      }),
+    )
+    // Each figure keeps saying which currency it is in, without repeating the way out.
+    expect(within(stats).getAllByText(/Valor em USD, não em BRL/).length).toBeGreaterThanOrEqual(2)
+    const notices = within(stats)
+      .getAllByRole('note')
+      .filter((note) => /Sem total convertido: falta cotação de USD para BRL/.test(note.textContent ?? ''))
+    expect(notices).toHaveLength(1)
+    const links = within(stats).getAllByRole('link', { name: /Cadastrar cotações/ })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/exchange-rates')
+    expect(links[0]).toHaveAccessibleName(/Cadastrar cotações de USD para BRL/)
+  })
+
+  it('does not offer the quotations link on a foreign-only month that has converted nothing to say', async () => {
+    const stats = await renderDashboard(
+      dashboard({ income: foreignOnly(), expense: foreignOnly(), monthResult: foreignOnly() }),
+    )
+    expect(within(stats).queryByRole('link', { name: /cotaç/i })).not.toBeInTheDocument()
   })
 
   it('keeps the native presentation when the payload has no converted block', async () => {
     const stats = await renderDashboard(
       dashboard({ income: mixed(), expense: mixed(), monthResult: mixed() }),
     )
-    expect(within(stats).queryByRole('link')).not.toBeInTheDocument()
+    // The forecast link of the hero stays; no link to the quotations page is offered.
+    expect(within(stats).queryByRole('link', { name: /cotaç/i })).not.toBeInTheDocument()
     expect(within(stats).queryByText(/convertido/)).not.toBeInTheDocument()
-    expect(within(stats).getAllByText(/Sem total consolidado/)).toHaveLength(3)
+    // The result, the income and the expense each say it in a note of their own.
+    const noted = within(stats).getAllByRole('note')
+    expect(noted).toHaveLength(3)
+    for (const note of noted) expect(note).toHaveTextContent(/Sem total consolidado: converter USD/)
+    expect(within(stats).getByText('Sem total consolidado em BRL')).toBeInTheDocument()
   })
 
-  it('headlines the converted balance and keeps each currency beside it', async () => {
+  it('lists the converted balance as its own row, under each currency, with the quotation in the notes', async () => {
     await renderDashboard(dashboard({ accountBalances: mixed(COMPLETE) }))
-    const hero = await screen.findByText('Saldo em reais')
-    const section = hero.closest('section') as HTMLElement
-    expect(within(section).getByText('R$ 9.440,00')).toBeInTheDocument()
-    expect(within(section).getByText(/convertido à taxa 5,20 de 08\/12\/2026/)).toBeInTheDocument()
+    const section = await screen.findByRole('region', { name: 'Saldo das contas' })
+    const rows = Array.from(section.querySelectorAll('dl.dash-kv > div'))
+    expect(rows.map((row) => row.querySelector('dt')?.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Real brasileiro BRL',
+      'Dólar americano USD',
+      'Total convertido para reais',
+    ])
+    expect(within(section).getByText('R$ 8.000,00')).toBeInTheDocument()
     expect(within(section).getByText('US$ 1.200,00')).toBeInTheDocument()
+    expect(within(section).getByText('R$ 9.440,00')).toBeInTheDocument()
+    const folded = within(notes())
+    expect(folded.getByText('Saldo das contas')).toBeInTheDocument()
+    expect(folded.getByText(/convertido à taxa 5,20 de 08\/12\/2026/)).toBeInTheDocument()
   })
 
-  it('keeps the base-only balance as the headline when there is nothing to convert', async () => {
+  it('keeps the base-only balance as the only row when there is nothing to convert', async () => {
     const baseOnly: CurrencyTotals = {
       ...emptyTotals('BRL'),
       byCurrency: [{ amount: 1000, currency: 'BRL' }],
@@ -363,22 +420,26 @@ describe('DashboardPage with converted totals', () => {
       converted: { currency: 'BRL', amount: 1000, status: 'COMPLETE', appliedRates: [], missing: [] },
     }
     await renderDashboard(dashboard({ accountBalances: baseOnly }))
-    const hero = await screen.findByText('Saldo em reais')
-    const section = hero.closest('section') as HTMLElement
+    const section = await screen.findByRole('region', { name: 'Saldo das contas' })
+    expect(section.querySelectorAll('dl.dash-kv > div')).toHaveLength(1)
     expect(within(section).getByText('R$ 1.000,00')).toBeInTheDocument()
     expect(within(section).queryByText(/convertido/)).not.toBeInTheDocument()
   })
 
-  it('links the hero to the quotations when the balance cannot be converted', async () => {
+  it('points to the quotations page when the balance cannot be converted', async () => {
     await renderDashboard(dashboard({ accountBalances: mixed(RATE_MISSING) }))
-    const hero = await screen.findByText('Saldo em reais')
-    const section = hero.closest('section') as HTMLElement
-    expect(within(section).getByRole('link', { name: /Cadastrar cotações/ })).toHaveAttribute(
+    const section = await screen.findByRole('region', { name: 'Saldo das contas' })
+    expect(within(section).getByRole('note')).toHaveTextContent(
+      'Falta a cotação do dólar (USD) para somar tudo em reais.',
+    )
+    expect(within(section).getByRole('link', { name: 'Informar cotação de USD' })).toHaveAttribute(
       'href',
       '/exchange-rates',
     )
-    // The base balance stays the headline; USD is never added to it.
+    // The base balance stays on its own row; USD is never added to it.
     expect(within(section).getByText('R$ 8.000,00')).toBeInTheDocument()
+    expect(within(section).getByText('US$ 1.200,00')).toBeInTheDocument()
     expect(within(section).queryByText('R$ 9.440,00')).not.toBeInTheDocument()
+    expect(within(section).queryByText(/Total convertido/)).not.toBeInTheDocument()
   })
 })

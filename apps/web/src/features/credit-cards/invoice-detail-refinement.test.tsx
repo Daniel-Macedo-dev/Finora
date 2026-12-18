@@ -8,22 +8,23 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { amount } from '../../test/money'
 import InvoiceDetailPage from './InvoiceDetailPage'
 
 /**
- * The invoice page after the blind D4 judge round. jsdom has no layout, so these
- * tests hold the markup and stylesheet contract of each fix (the pixels are
- * measured in the browser): the page never widens past the viewport because of a
- * long card name, the pay dialog keeps every child inside its own width, the
- * summary leads with what is still owed, a charge is neutral while a credit is
- * green, the undo sits on the adjustment's title line and the dates say which
- * order they are in.
+ * The invoice page. jsdom has no layout, so these tests hold the markup and
+ * stylesheet contract of each decision (the pixels are measured in the browser):
+ * the page never widens past the viewport because of a long card name, the pay
+ * dialog keeps every child inside its own width, the summary is an equation that
+ * ends on what is still owed, a charge is neutral while a credit is green, the
+ * undo sits on the adjustment's title line and the dates say which order they
+ * are in.
  */
 
-const css = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), 'credit-cards.css'),
-  'utf8',
-)
+const here = dirname(fileURLToPath(import.meta.url))
+const css = readFileSync(join(here, 'credit-cards.css'), 'utf8')
+const equationCss = readFileSync(join(here, 'invoice-equation.css'), 'utf8')
+const sharedCss = readFileSync(join(here, '..', '..', 'index.css'), 'utf8')
 
 /** The body of the first block that opens with `prelude` (braces balanced). */
 function blockOf(source: string, prelude: string): string {
@@ -186,12 +187,34 @@ describe('1. the long card name never widens the page', () => {
     ).toBeTruthy()
   })
 
-  it('keeps the card name out of the page actions and out of the subtitle', async () => {
+  it('names the card under the title as plain text that wraps, never in the page actions or as a link', async () => {
     await renderInvoice()
     const header = screen.getByRole('heading', { level: 1 }).closest('header') as HTMLElement
     expect(within(header).queryByRole('link')).toBeNull()
-    expect(header.textContent).not.toContain(LONG_NAME)
-    expect(within(header).getByText(/^Fecha em /)).toBeInTheDocument()
+    const name = within(header).getByText(LONG_NAME)
+    expect(name).toHaveClass('cc-identity-name')
+    expect(name.closest('.cc-identity')).not.toBeNull()
+    expect(within(header).getByText('final 4242')).toBeInTheDocument()
+    // The actions beside the title never carry the name.
+    const actions = header.querySelector('.cc-detail-actions') as HTMLElement
+    expect(actions).not.toBeNull()
+    expect(actions.textContent).not.toContain(LONG_NAME)
+    expect(within(actions).getByRole('button', { name: 'Pagar fatura' })).toBeInTheDocument()
+  })
+
+  it('wraps the card name anywhere instead of letting it widen the row', () => {
+    expect(ruleBody(equationCss, '.cc-identity-name')).toMatch(/overflow-wrap:\s*anywhere/)
+    expect(ruleBody(equationCss, '.cc-identity')).toMatch(/min-width:\s*0/)
+  })
+
+  it('says the closing and the due date in the line under the equation', async () => {
+    await renderInvoice()
+    const summary = screen.getByRole('region', { name: 'Resumo da fatura' })
+    const line = within(summary).getByRole('img', {
+      name: /^(Fecha|Fechou) em 10\/03\/2031, (vence|venceu) em 17\/03\/2031, hoje é \d{2}\/\d{2}\/\d{4}$/,
+    })
+    expect(line).toHaveClass('eq-timeline')
+    expect(within(summary).getByText('Vencimento').closest('.eq-due')).toHaveTextContent('17/03/2031')
   })
 
   it('ellipsizes the card crumb instead of letting it widen the row', () => {
@@ -264,28 +287,93 @@ describe('2. the pay dialog keeps every child inside the dialog', () => {
   })
 })
 
-describe('3. the summary leads with what is still owed', () => {
-  it('puts "Em aberto" and the status in the hero, the other figures in a quieter row', async () => {
+describe('3. the summary is an equation that ends on what is still owed', () => {
+  it('lists purchases, adjustments, total, paid and outstanding in order, each figure the API sent', async () => {
     await renderInvoice()
-    const summary = within(screen.getByRole('region', { name: 'Resumo da fatura' }))
-    const hero = summary.getByText('Em aberto', { exact: true }).parentElement as HTMLElement
-    expect(hero).toHaveClass('cc-hero')
-    expect(within(hero).getByText('Vencida')).toBeInTheDocument()
-    expect(within(hero).getByText(/^R\$\s268,02$/)).toHaveClass('cc-hero-figure')
-
-    const rest = summary.getByText('Compras', { exact: true }).closest('dl') as HTMLElement
-    expect(rest).toHaveClass('cc-invoice-figures')
-    for (const label of ['Compras', 'Ajustes', 'Total da fatura', 'Pago']) {
-      expect(within(rest).getByText(label, { exact: true })).toBeInTheDocument()
-    }
-    expect(within(rest).queryByText('Em aberto')).toBeNull()
-    expect(within(rest).queryByText('Vencida')).toBeNull()
-    expect(hero.compareDocumentPosition(rest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const region = screen.getByRole('region', { name: 'Resumo da fatura' })
+    const items = Array.from(region.querySelectorAll('.eq-terms > li'))
+    expect(items.map((item) => item.getAttribute('data-key'))).toEqual([
+      'purchase',
+      'adjustments',
+      'total',
+      'paid',
+      'outstanding',
+    ])
+    const printed = items.map((item) => {
+      const label = item.querySelector('.eq-label')?.textContent
+      const value = item.querySelector('[data-money]')?.textContent?.replace(/\s+/g, ' ')
+      return [label, value]
+    })
+    expect(printed).toEqual([
+      ['Compras', 'R$ 300,00'],
+      ['Ajustes', '-R$ 31,98'],
+      ['Total da fatura', 'R$ 268,02'],
+      ['Pago', 'R$ 0,00'],
+      ['Em aberto', 'R$ 268,02'],
+    ])
+    // The operators are decoration; a screen reader hears the words instead.
+    expect(Array.from(region.querySelectorAll('.eq-op')).map((op) => op.getAttribute('aria-hidden'))).toEqual([
+      'true',
+      'true',
+      'true',
+      'true',
+    ])
+    expect(
+      Array.from(region.querySelectorAll('.eq-terms .visually-hidden')).map((word) => word.textContent),
+    ).toEqual(['mais', 'igual a', 'menos', 'igual a'])
   })
 
-  it('makes the hero figure the one large number and the others body text', () => {
-    expect(ruleBody(css, '.cc-hero-figure')).toMatch(/font-size:\s*min\(var\(--fs-display\)/)
-    expect(ruleBody(css, '.cc-invoice-figures dd')).not.toMatch(/--fs-figure|--fs-display/)
+  it('makes "Em aberto" the one large figure, with the status beside the due date', async () => {
+    await renderInvoice()
+    const region = screen.getByRole('region', { name: 'Resumo da fatura' })
+    const summary = within(region)
+    const owed = summary.getByText('Em aberto', { exact: true }).closest('li') as HTMLElement
+    expect(owed).toHaveAttribute('data-key', 'outstanding')
+    expect(owed).toHaveAttribute('data-owing', 'true')
+    expect(owed.querySelector('.eq-crest')).not.toBeNull()
+    const figure = within(owed).getByText(amount(/^R\$\s268,02$/))
+    expect(figure).toHaveClass('money-hero')
+    expect(region.querySelectorAll('.money-hero')).toHaveLength(1)
+    // The status sits with the due date, under the equation.
+    const foot = summary.getByText('Vencida').closest('.eq-foot') as HTMLElement
+    expect(foot).not.toBeNull()
+    expect(within(foot).getByText('Vencimento')).toBeInTheDocument()
+    expect(owed.compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows a settled invoice as closed, not as owed', async () => {
+    stubApi({
+      '/credit-cards/1': CARD,
+      '/credit-cards/1/invoices/9': {
+        ...DETAIL,
+        invoice: { ...INVOICE, status: 'PAID', amountPaid: 268.02, outstandingAmount: 0 },
+      },
+      '/accounts': [],
+      '/categories': [],
+    })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/credit-cards/1/invoices/9']}>
+          <Routes>
+            <Route path="/credit-cards/:cardId/invoices/:invoiceId" element={<InvoiceDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const region = await screen.findByRole('region', { name: 'Resumo da fatura' })
+    const owed = within(region).getByText('Em aberto', { exact: true }).closest('li') as HTMLElement
+    expect(owed).toHaveAttribute('data-owing', 'false')
+    expect(owed.querySelector('.arco-fechado')).not.toBeNull()
+    // Nothing left to pay: the page offers no payment.
+    expect(screen.queryByRole('button', { name: 'Pagar fatura' })).toBeNull()
+  })
+
+  it('makes the owed figure the one hero number and the others body text', () => {
+    expect(ruleBody(sharedCss, '.money-hero')).toMatch(/font-size:\s*var\(--fs-hero\)/)
+    expect(ruleBody(equationCss, ".eq-item[data-key='outstanding'] .eq-value")).toMatch(
+      /font-size:\s*var\(--fs-hero\)/,
+    )
+    expect(ruleBody(equationCss, '.eq-item .eq-value')).not.toMatch(/--fs-hero|--fs-display/)
   })
 })
 
@@ -296,19 +384,16 @@ describe('4. a charge is neutral, a credit is green, never inverted', () => {
     const amountOf = (name: RegExp) => {
       const row = lines.getByRole('row', { name })
       const cells = within(row).getAllByRole('cell')
-      return cells[cells.length - 2].querySelector('.money') as HTMLElement
+      return cells[cells.length - 2].querySelector('[data-money]') as HTMLElement
     }
     for (const charge of [/Anuidade/, /Juros do rotativo/]) {
       const money = amountOf(charge)
-      expect(money).not.toHaveClass('money-positive')
-      expect(money).not.toHaveClass('money-negative')
-      expect(money).not.toHaveClass('cc-credit')
+      expect(money).not.toHaveAttribute('data-tone')
       expect(money.textContent).not.toMatch(/^-/)
     }
     for (const credit of [/Estorno de compra duplicada/, /Desconto promocional/]) {
       const money = amountOf(credit)
-      expect(money).toHaveClass('cc-credit')
-      expect(money).not.toHaveClass('money-negative')
+      expect(money).toHaveAttribute('data-tone', 'positive')
       expect(money.textContent).toMatch(/^-/)
     }
   })
@@ -317,11 +402,12 @@ describe('4. a charge is neutral, a credit is green, never inverted', () => {
     await renderInvoice()
     const summary = within(screen.getByRole('region', { name: 'Resumo da fatura' }))
     const net = summary.getByText('Ajustes').nextElementSibling as HTMLElement
-    expect(net.querySelector('.money-negative, .money-positive')).toBeNull()
+    expect(net).toHaveAttribute('data-money')
+    expect(net).not.toHaveAttribute('data-tone')
   })
 
-  it('draws a credit in the positive token', () => {
-    expect(ruleBody(css, '.money.cc-credit')).toMatch(/color:\s*var\(--positive\)/)
+  it('draws a toned amount in the positive token', () => {
+    expect(ruleBody(sharedCss, ".money[data-tone='positive']")).toMatch(/color:\s*var\(--positive\)/)
   })
 })
 

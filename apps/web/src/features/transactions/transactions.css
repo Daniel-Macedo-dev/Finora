@@ -1,21 +1,22 @@
-/* Transactions: a ruled ledger on the shared table contract (index.css, "Table
-   contract"). Tokens only: no raw colours, radii or sizes in this sheet. */
+/* Transactions, direction "Traço": a dot ledger. One white panel on a hairline,
+   day headers (the date once per day) and 44px rows where the category dot and
+   the amount carry the page. Row actions live in a menu that appears on hover
+   and focus. Tokens only; spacing stays on the 4 px grid. */
 
 /* ---------- toolbar ---------- */
 
-/* Phone: the month is the first decision, so it spans the row; the two selects
-   share the next one; the search takes a row of its own. */
+/* Phone: the month and the filter button share a row; the search and the two
+   selects fold away behind the button. From 900px everything is in one row. */
 .tx-toolbar {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  margin-bottom: var(--space-md);
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 
 .tx-toolbar .month-picker {
-  grid-column: 1 / -1;
-  display: flex;
+  flex: 1 1 auto;
   justify-content: space-between;
 }
 
@@ -23,397 +24,495 @@
   flex: 1;
 }
 
-/* The arrows keep a 44px target; the 48px default made the row taller than the
-   phone can afford above a list. */
-.tx-toolbar .month-picker .btn-icon {
-  min-height: var(--target-min);
-  min-width: var(--target-min);
+.tx-filters {
+  display: none;
+  flex: 1 0 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
 }
 
-.tx-toolbar .tx-search {
-  grid-column: 1 / -1;
+.tx-filters[data-open='true'] {
+  display: grid;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 900px) {
   .tx-toolbar {
-    display: flex;
-    flex-wrap: wrap;
+    margin-bottom: var(--space-md);
   }
 
   .tx-toolbar .month-picker {
-    display: inline-flex;
+    flex: none;
   }
 
-  .tx-toolbar .tx-filter {
+  .tx-filter-toggle {
+    display: none;
+  }
+
+  .tx-filters,
+  .tx-filters[data-open='false'] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .tx-filters .tx-filter {
     width: auto;
     min-width: 11rem;
   }
 
-  .tx-toolbar .tx-search {
+  .tx-filters .tx-search {
     flex: 1 1 14rem;
     max-width: 22rem;
+    order: -1;
   }
 }
 
-/* ---------- month summary + count ---------- */
+.tx-import-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 
-/* One slim strip between the filters and the ledger: the month's totals as the
-   API states them (per currency, never added together), and how many rows the
-   list holds. The title and the count share the first line. */
-.tx-meta {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space-md);
-  row-gap: var(--space-xs);
-  align-items: baseline;
-  margin-bottom: var(--space-sm);
+@media (min-width: 640px) {
+  .tx-import-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    white-space: nowrap;
+  }
+}
+
+/* ---------- the empty month: the horizon, one invitation, one action ---------- */
+
+/* The invitation is a parchment card ([data-moment]) holding a dashed drafting
+   frame, the ledger-ticket vignette, one graphite action with a brass thread
+   along its top edge, and a quiet link. */
+.ledger-empty {
+  padding: var(--space-20);
+  background: var(--parchment);
+  border: 1px solid var(--parchment-edge);
+  border-radius: var(--radius-xl);
+  text-align: center;
+}
+
+.ledger-empty-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg) var(--space-md);
+  border: 1.5px dashed var(--parchment-dash);
+  border-radius: var(--radius-lg);
+}
+
+.ledger-empty .bilhete {
+  margin-bottom: var(--space-xs);
+}
+
+.ledger-empty-title {
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.ledger-empty-body {
+  max-width: 32ch;
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+}
+
+.ledger-empty-cta {
+  width: 100%;
+  max-width: 280px;
+  margin-top: var(--space-sm);
+  box-shadow: inset 0 2px 0 var(--brand);
+}
+
+/* A quiet text link, still a 44px target. */
+.ledger-empty-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--brand-ink);
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  text-decoration: underline;
+  text-decoration-color: var(--brand-soft-edge);
+  text-underline-offset: 4px;
+}
+
+.ledger-empty-link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ---------- panel and its head: the month's totals and the count ---------- */
+
+.tx-panel {
+  --tx-pad: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+@media (min-width: 900px) {
+  .tx-panel {
+    --tx-pad: var(--space-20);
+  }
+}
+
+.tx-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-md);
+  padding: 0 var(--tx-pad);
+  border-bottom: 1px solid var(--border);
 }
 
 .tx-summary {
-  display: contents;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.tx-summary-title {
-  grid-column: 1;
-  grid-row: 1;
-  margin: 0;
-  color: var(--ink-muted);
-  font-family: var(--font-sans);
+/* The scope of the figures, said before them: they are the month's rows per
+   currency, as the API states them, never converted. From 640px it is the
+   heading of the table below; on a phone the toggle says it instead. */
+.tx-summary-scope {
+  display: none;
+  padding-top: var(--space-md);
+  color: var(--ink-secondary);
   font-size: var(--fs-label);
-  font-weight: 500;
+  font-weight: var(--fw-label);
   line-height: var(--lh-label);
 }
 
-.tx-count {
-  grid-column: 2;
-  grid-row: 1;
-  margin: 0;
-  color: var(--ink-muted);
+/* Phone: one line, "Resumo do mês" and the result, folding out to every
+   currency. From 640px the lines are always open and the button goes away. */
+.tx-summary-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
   font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  font-variant-numeric: lining-nums tabular-nums;
+  text-align: left;
+  cursor: pointer;
 }
 
-/* Phone: each figure keeps its own label above it and the line wraps when the
-   three do not fit, so a six-digit amount never touches its neighbour. */
+.tx-summary-glance {
+  margin-left: auto;
+}
+
+.tx-summary-lines {
+  display: none;
+}
+
+.tx-summary-lines[data-open='true'] {
+  display: block;
+  padding-bottom: var(--space-sm);
+}
+
 .tx-summary-row {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  column-gap: var(--space-md);
+  column-gap: var(--space-lg);
   row-gap: var(--space-xs);
   margin: 0;
+  padding: var(--space-xs) 0;
 }
 
 .tx-stat {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
   min-width: max-content;
 }
 
 .tx-stat dt {
-  color: var(--ink-secondary);
+  color: var(--ink-muted);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
 }
 
 .tx-stat dd {
   margin: 0;
-  color: var(--ink-primary);
   font-size: var(--fs-body-md);
-  font-weight: 500;
   line-height: var(--lh-body-md);
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
 }
 
-.tx-stat dd .money-positive {
-  font-weight: 600;
+/* The currency code leads each line, a small stone tag, not a figure. */
+.tx-stat-currency dd {
+  color: var(--ink-secondary);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-label);
+}
+
+.tx-count {
+  margin: 0;
+  padding: var(--space-xs) 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 @media (min-width: 640px) {
-  .tx-meta {
-    margin-bottom: var(--space-md);
+  .tx-summary-toggle {
+    display: none;
   }
 
-  /* Still a wrapping row, never fixed tracks: a track narrower than an 8-digit
-     or negative total made it spill into the next column. A stat keeps its
-     whole width (label, then value beside it) and the row wraps between stats. */
+  .tx-summary-scope {
+    display: block;
+  }
+
+  .tx-summary-lines,
+  .tx-summary-lines[data-open='false'] {
+    display: block;
+    padding: var(--space-sm) 0 var(--space-md);
+  }
+
+  .tx-summary-row + .tx-summary-row {
+    border-top: 1px solid var(--border);
+  }
+
+  /* One calm strip per currency: the code as a small stone tag, then income,
+     expense and balance, each with its label on the same line, in cells of one
+     width so the columns line up from line to line. The cells are as wide as
+     their figure and never narrower. */
   .tx-summary-row {
-    column-gap: var(--space-lg);
+    align-items: center;
+    padding: var(--space-sm) 0;
   }
 
   .tx-stat {
-    min-width: max-content;
-    display: flex;
+    flex: 0 0 12rem;
+    flex-direction: row;
     align-items: baseline;
+    justify-content: space-between;
     gap: var(--space-sm);
+    min-width: max-content;
   }
-}
 
-/* ---------- ledger ---------- */
-
-/* One white sheet on the page, closed by a hairline. Every row is the same two
-   lines on every width, so the page reads as a book of entries:
-     line 1  date · description ........................ amount · actions
-     line 2         category tag · account and payment
-   The header (tablet and up) names the columns that carry text. */
-.tx-ledger {
-  --tx-cols: 5.5rem minmax(0, max-content) minmax(0, 1fr) 7rem 9rem;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-/* Wide enough for roomier amount and date columns: below this the sidebar or the
-   phone-width sheet leaves the description the space it needs. */
-@media (min-width: 1200px) {
-  .tx-ledger {
-    --tx-cols: 6rem minmax(0, max-content) minmax(0, 1fr) 9rem 9rem;
+  .tx-stat-currency {
+    flex: 0 0 3rem;
+    justify-content: flex-start;
+    min-width: 3rem;
   }
-}
 
-/* The header is not sticky any more and the page scrolls, not the sheet: a
-   scroll box inside a scrolling page traps the finger on a phone. Nothing is
-   clipped (a clip would cut the focus ring of a button on the last row); the
-   first and last rows round their own corners to match the sheet. */
-.table-wrap.sticky.tx-ledger {
-  max-height: none;
-  overflow: visible;
-}
-
-.tx-ledger table.data.reflow.tx-table tbody tr:last-child {
-  border-end-start-radius: calc(var(--radius-md) - 1px);
-  border-end-end-radius: calc(var(--radius-md) - 1px);
-}
-
-@media (max-width: 639.98px) {
-  /* No visible header on a phone: the first row is the top of the sheet. */
-  .tx-ledger table.data.reflow.tx-table tbody tr:first-child {
-    border-start-start-radius: calc(var(--radius-md) - 1px);
-    border-start-end-radius: calc(var(--radius-md) - 1px);
-  }
-}
-
-.tx-ledger table.data.reflow.tx-table,
-.tx-ledger table.data.reflow.tx-table tbody {
-  display: block;
-}
-
-/* Phone: no visible header (same clip as .visually-hidden: still read by
-   assistive technology). */
-.tx-ledger table.data.reflow.tx-table thead {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* One surface per row. The shared contract paints the hover on each cell, which
-   leaves a seam wherever two cells do not touch; here the row is painted once
-   and the cells stay clear. */
-.tx-ledger table.data.reflow.tx-table tbody tr {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-sm);
-  height: auto;
-  padding: var(--space-sm) var(--space-md);
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-}
-
-.tx-ledger table.data.reflow.tx-table tbody tr:last-child {
-  border-bottom: 0;
-}
-
-.tx-ledger table.data.reflow.tx-table tbody tr td,
-.tx-ledger table.data.reflow.tx-table tbody tr:hover td {
-  display: block;
-  height: auto;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-@media (hover: hover) {
-  .tx-ledger table.data.reflow.tx-table tbody tr:hover,
-  .tx-ledger table.data.reflow.tx-table tbody tr.tx-pending:hover {
+  .tx-stat-currency dd {
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-full);
     background: var(--bg-subtle);
   }
-}
 
-@media (prefers-reduced-motion: no-preference) {
-  .tx-ledger table.data.reflow.tx-table tbody tr {
-    transition: background-color var(--dur-hover) var(--ease);
+  /* The count sits on the line of the scope, at the right edge, not in the
+     middle of the panel. */
+  .tx-panel-head {
+    align-items: flex-start;
+  }
+
+  .tx-count {
+    padding-top: var(--space-md);
   }
 }
 
-/* A row whose values differ from the server's last snapshot. The badge next to
-   the description carries the meaning; this only reinforces it. */
-.tx-ledger table.data.reflow.tx-table tbody tr.tx-pending {
+/* ---------- ledger: day headers and rows ---------- */
+
+/* The date, once per day, on a linen band 32px tall: the label, then a
+   calibrated rule (Régua) running to the right edge. The latest day carries the
+   Marco ahead of its label. */
+.tx-day {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 32px;
+  margin: 0;
+  padding: 0 var(--tx-pad);
   background: var(--bg-subtle);
-}
-
-/* Phone, line 1: the description takes what the amount leaves. */
-.tx-ledger table.data.reflow.tx-table tbody tr td.tx-description {
-  order: 1;
-  flex: 1 1 0;
-  color: var(--ink-primary);
-  font-weight: 500;
-}
-
-.tx-ledger table.data.reflow.tx-table tbody tr td[data-numeric] {
-  order: 2;
-  flex: none;
-  /* Beside the first line of a description that wraps, not centred on it. */
-  align-self: flex-start;
-  color: var(--ink-primary);
-  font-weight: 400;
-  text-align: right;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-/* Only income is tinted and heavier: a ledger full of red or bold black reads as
-   an alarm. The sign and the currency carry the meaning of an expense. */
-.tx-ledger table.data.reflow.tx-table td[data-numeric] .money {
-  font-weight: inherit;
-}
-
-.tx-ledger table.data.reflow.tx-table td[data-numeric] .money-positive {
-  font-weight: 600;
-}
-
-/* A zero-height full-width item: the line break between line 1 and 2. */
-.tx-ledger table.data.reflow.tx-table tbody tr::before {
-  content: '';
-  order: 3;
-  flex: 0 0 100%;
-  height: 0;
-}
-
-/* Phone, line 2: date, category tag, then the row buttons on the right. */
-.tx-ledger table.data.reflow.tx-table tbody tr td.tx-date {
-  order: 4;
-  flex: none;
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  white-space: nowrap;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-/* The year stays for assistive technology; the month on screen says the rest. */
-.tx-date-year {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.tx-ledger table.data.reflow.tx-table tbody tr td.tx-category {
-  order: 5;
-  flex: 0 1 auto;
-}
-
-/* A quiet tag: a ring and a muted tint, no colour of its own. */
-.tx-tag {
-  display: inline-block;
-  max-width: 100%;
-  padding: 0.0625rem var(--space-sm);
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: var(--bg-subtle);
-  box-shadow: inset 0 0 0 1px var(--border);
+  border-bottom: 1px solid var(--border);
   color: var(--ink-secondary);
   font-size: var(--fs-caption);
   font-weight: 500;
   line-height: var(--lh-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: middle;
 }
 
-.tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment {
-  order: 6;
-  flex: 0 1 auto;
+.tx-day time {
+  flex: none;
+}
+
+.tx-day .regua {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: var(--space-lg);
+  margin-left: var(--space-xs);
+}
+
+.tx-panel-head + .visually-hidden + .tx-day {
+  border-top: 0;
+}
+
+.tx-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Phone: line 1 the description, line 2 the category; the dot, the amount and
+   the menu span both. From 640px everything is one line of 44px. */
+.tx-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto var(--target-min);
+  grid-template-areas:
+    'dot main amount menu'
+    'dot cat amount menu';
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: 48px;
+  padding: 0 0 0 var(--tx-pad);
+  border-bottom: 1px solid var(--border);
+}
+
+.tx-row:last-child {
+  border-bottom: 0;
+}
+
+.tx-pending {
+  background: var(--bg-subtle);
+}
+
+/* Hover and focus: the row leans toward a linen tone and a 2px brass edge shows
+   on its left, the datum's colour, quiet and never a box. */
+@media (hover: hover) {
+  .tx-row:hover,
+  .tx-row:focus-within {
+    background: var(--bg-subtle);
+    box-shadow: inset 2px 0 0 var(--brand);
+  }
+}
+
+/* An income says so in words, beside its sign and its tone. */
+.tx-kind {
+  flex: none;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-full);
+  background: var(--positive-soft);
+  color: var(--positive);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-label);
+  line-height: 20px;
+}
+
+/* "Hoje" or "Ontem" after the date, quiet. */
+.tx-day-note {
+  flex: none;
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+/* A search or a filter that matched nothing: the horizon, one sentence, one way out. */
+.tx-nomatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+
+.tx-nomatch-title {
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.tx-nomatch-body {
+  max-width: 36ch;
+  margin-bottom: var(--space-sm);
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+}
+
+.tx-dot {
+  grid-area: dot;
+  grid-row: 1 / span 2;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+}
+
+.tx-main {
+  grid-area: main;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding-top: var(--space-xs);
+}
+
+.tx-description {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tx-category {
+  grid-area: cat;
+  min-width: 0;
+  overflow: hidden;
+  padding-bottom: var(--space-xs);
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tx-payment {
+  display: none;
+  grid-area: pay;
+  min-width: 0;
+  color: var(--ink-muted);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
 }
 
-/* No payment method and no account: nothing to say, so no dangling dash. On the
-   phone the plain-text payment is left out as well (the badges stay): a long
-   label there would push the row buttons onto a third line. */
-.tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment[data-empty],
-.tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment:has(> .tx-payment-text) {
-  display: none;
-}
-
-.tx-ledger table.data.reflow.tx-table tbody tr td[data-actions] {
-  order: 7;
-  flex: none;
-  margin-inline-start: auto;
-}
-
-.tx-description-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs) var(--space-sm);
-}
-
-/* The description is the line the eye reads first. It wraps and, past two
-   lines, is cut with the full text in the title. */
-.tx-description-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+.tx-payment-text {
+  display: block;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.tx-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-xs);
-}
-
-/* The two icon buttons are 48px tall on a line of about 24px: the negative
-   margin gives the extra height back so a phone row stays compact. It is only
-   safe when nothing else interactive shares or follows that band, so a row with
-   the legacy-credit link, or with a text button, keeps its real line boxes and
-   a row gap instead: every tap target stays inside its own line. */
-@media (max-width: 639.98px) {
-  .tx-ledger table.data.reflow.tx-table tbody tr:not(:has(.tx-payment-link, .tx-actions > a)) .tx-actions {
-    margin-block: calc((var(--control-height) - var(--space-lg)) / -2);
-  }
-
-  /* Tighter columns here so date, tag, badge and buttons still share line 2 at
-     390; where they do not, the actions drop to a line of their own. */
-  .tx-ledger table.data.reflow.tx-table tbody tr:has(.tx-payment-link, .tx-actions > a) {
-    column-gap: var(--space-xs);
-    row-gap: var(--space-xs);
-  }
-}
-
-/* The badge is the look; the link around it is the 44px target. On the phone it
-   keeps its real line box (the row gap above keeps it clear of the buttons). */
 .tx-payment-link {
   display: inline-flex;
   align-items: center;
@@ -422,156 +521,178 @@
   text-decoration: none;
 }
 
-/* Tablet and up: the link has a cell of its own on line 2, so the extra height
-   of the 44px target is given back and a legacy-credit row is as tall as the
-   others. Never on the phone, where it would overlap the row buttons. */
-@media (min-width: 640px) {
-  .tx-payment-link {
-    margin-block: calc((var(--target-min) - var(--space-lg)) / -2);
+.tx-row .tx-amount {
+  grid-area: amount;
+  grid-row: 1 / span 2;
+  font-size: var(--fs-body-md);
+  text-align: right;
+}
+
+.tx-menu {
+  position: relative;
+  grid-area: menu;
+  grid-row: 1 / span 2;
+}
+
+/* No box at rest: the three dots are an ink-muted mark on the row, and only the
+   hover or focus gives them a tint. (An icon reads at 3:1; 6:1 here.) */
+.btn.tx-menu-button {
+  width: var(--target-min);
+  height: var(--target-min);
+  /* No border at all (not a transparent one): a control with no fill and no edge
+     is judged by its mark, and the three dots read at 6:1. */
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+}
+
+.btn.tx-menu-button:hover:not(:disabled),
+.btn.tx-menu-button[aria-expanded='true'] {
+  background: var(--bg-inset);
+  color: var(--ink-primary);
+}
+
+.tx-menu-list {
+  position: absolute;
+  top: 100%;
+  right: var(--space-sm);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  padding: var(--space-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.tx-menu-item {
+  display: flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tx-menu-item:hover {
+  background: var(--bg-subtle);
+}
+
+/* The menu button appears on hover and focus where there is a pointer; on a
+   phone it is always there. data-reveal marks the revealing element. */
+@media (hover: hover) and (pointer: fine) and (min-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .tx-row .tx-menu {
+    opacity: 0;
+  }
+
+  .tx-row:hover .tx-menu,
+  .tx-row:focus-within .tx-menu,
+  .tx-row[data-menu-open='true'] .tx-menu {
+    opacity: 1;
   }
 }
 
-/* A badge may take two lines; it never runs out of its cell. */
-.tx-table td.tx-payment .badge {
-  max-width: 100%;
-  white-space: normal;
+@media (prefers-reduced-motion: no-preference) {
+  .tx-row .tx-menu {
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+
+  .tx-row {
+    transition:
+      background-color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease);
+  }
+
+  /* "Chegada por Dia", 460ms at most: the day rules draw in one after another
+     (see Régua, 60ms apart, 280ms each), the latest day's Marco settles (80ms
+     delay), and the first twelve rows glide 4px into place, 24ms apart. Only a
+     transform: a row is never invisible, and the end state is the page as it is. */
+  .tx-row[data-glide] {
+    animation: tx-glide 180ms var(--ease-out) calc(var(--glide-index, 0) * 24ms) both;
+  }
+
+  @keyframes tx-glide {
+    from {
+      transform: translateY(var(--enter-rise));
+    }
+
+    to {
+      transform: none;
+    }
+  }
+
+  /* "Folha em Foco": the chosen side of the mode switch takes its pill. */
+  .tx-segment-option {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      box-shadow var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease);
+  }
+
+  .tx-segment-dot {
+    transition: background-color var(--dur-fast) var(--ease);
+  }
 }
 
-/* ---------- tablet and up: a grid with named columns ---------- */
-
 @media (min-width: 640px) {
-  .tx-ledger table.data.reflow.tx-table thead {
-    position: static;
-    display: block;
-    width: auto;
-    height: auto;
-    margin: 0;
-    overflow: visible;
-    clip: auto;
-    white-space: normal;
+  .tx-row {
+    grid-template-columns: 8px minmax(0, 2fr) minmax(0, 1fr) auto var(--target-min);
+    grid-template-areas: 'dot main cat amount menu';
+    min-height: var(--row-height);
   }
 
-  .tx-ledger table.data.reflow.tx-table thead tr {
-    display: grid;
-    grid-template-columns: var(--tx-cols);
-    column-gap: var(--space-sm);
-    align-items: end;
-    padding: var(--space-sm) var(--space-md);
-    border-bottom: 1px solid var(--border);
-  }
-
-  .tx-ledger table.data.reflow.tx-table thead th {
-    position: static;
-    display: block;
-    height: auto;
-    padding: 0;
-    box-shadow: none;
-    background: transparent;
-  }
-
-  .tx-ledger table.data.reflow.tx-table thead th:nth-child(1) {
-    grid-column: 1;
-  }
-
-  .tx-ledger table.data.reflow.tx-table thead th:nth-child(2) {
-    grid-column: 2 / 4;
-  }
-
-  /* Category and payment are headed by the description's second line; their
-     headers stay for assistive technology. */
-  .tx-ledger table.data.reflow.tx-table thead th:nth-child(3),
-  .tx-ledger table.data.reflow.tx-table thead th:nth-child(4),
-  .tx-ledger table.data.reflow.tx-table thead th:nth-child(6) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  .tx-ledger table.data.reflow.tx-table thead th:nth-child(5) {
-    grid-column: 4;
-    text-align: right;
-  }
-
-  .tx-ledger table.data.reflow.tx-table tbody tr {
-    display: grid;
-    grid-template-columns: var(--tx-cols);
-    grid-template-rows: auto auto;
-    row-gap: var(--space-xs);
-    align-items: center;
-    min-height: 4rem;
-  }
-
-  .tx-ledger table.data.reflow.tx-table tbody tr::before {
-    content: none;
-  }
-
-  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-date {
-    grid-column: 1;
+  .tx-dot,
+  .tx-row .tx-amount,
+  .tx-menu {
     grid-row: 1;
-    align-self: start;
-    font-size: var(--fs-body-md);
-    line-height: var(--lh-body-md);
   }
 
-  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-description {
-    grid-column: 2 / 4;
-    grid-row: 1;
-    align-self: start;
+  .tx-main {
+    padding-top: 0;
   }
 
-  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-category {
-    grid-column: 2;
-    grid-row: 2;
+  .tx-category {
+    padding-bottom: 0;
+    font-size: var(--fs-label);
+    line-height: var(--lh-label);
+  }
+}
+
+@media (min-width: 900px) {
+  /* The menu sits left of the amount and shows on hover, so the amount always
+     ends at the card's inner edge (20px), with or without the menu. */
+  .tx-row {
+    grid-template-columns:
+      8px minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr) 36px minmax(7.5rem, auto);
+    grid-template-areas: 'dot main cat pay menu amount';
+    padding-right: var(--tx-pad);
   }
 
-  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment,
-  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment:has(> .tx-payment-text) {
+  .btn.tx-menu-button {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .tx-payment:not([data-empty]) {
     display: block;
-    grid-column: 3;
-    grid-row: 2;
-    /* Reads as the rest of the second line: right after the tag. */
-    padding-inline-start: var(--space-xs);
   }
 
-  /* One line, cut with an ellipsis (the full text is in the title): a long
-     account name must not turn the second line into two. */
-  .tx-payment-text {
+  .tx-payment[data-empty] {
     display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    visibility: hidden;
   }
 
-  .tx-ledger table.data.reflow.tx-table tbody tr td.tx-payment[data-empty] {
-    display: none;
-  }
-
-  .tx-ledger table.data.reflow.tx-table tbody tr td[data-numeric] {
-    grid-column: 4;
-    grid-row: 1;
-    align-self: start;
-  }
-
-  .tx-ledger table.data.reflow.tx-table tbody tr td[data-actions] {
-    grid-column: 5;
-    grid-row: 1 / span 2;
-    justify-self: end;
-    margin-inline-start: 0;
-  }
-
-  /* The year is part of the visible date from here on. */
-  .tx-date-year {
-    position: static;
-    width: auto;
-    height: auto;
-    margin: 0;
-    overflow: visible;
-    clip: auto;
-    white-space: normal;
+  .tx-row .tx-amount {
+    min-width: 8rem;
   }
 }
 
@@ -582,7 +703,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
-  margin-top: var(--space-lg);
+  margin-top: var(--space-md);
 }
 
 .tx-pagination-info {
@@ -605,20 +726,25 @@
 }
 
 /* The form sheet: header on top, actions at the bottom, and only the fields in
-   between scroll. The shared dialog scrolls as a whole, which pushed the
-   buttons under the sheet edge and the title out of view; here the sheet is a
-   column that never grows past the viewport (the shared max-height, in dvh). */
+   between scroll, so the primary action is always in view. A 540px modal on a
+   desktop, a bottom sheet up to 92% of the screen on a phone. */
 .dialog[open]:has(.tx-form) {
   display: flex;
   flex-direction: column;
+  width: min(540px, calc(100vw - 2rem));
+  max-height: min(calc(100dvh - 4rem), 86vh);
   overflow: hidden;
-  /* The shared sheet paints scroll cues on itself; this one does not scroll. */
-  background: var(--bg-surface);
+}
+
+@media (max-width: 639.98px) {
+  .dialog[open]:has(.tx-form) {
+    width: 100%;
+    max-height: 92dvh;
+  }
 }
 
 .dialog:has(.tx-form) .dialog-header {
   flex: none;
-  padding-bottom: var(--space-sm);
 }
 
 .dialog:has(.tx-form) .dialog-body {
@@ -636,37 +762,71 @@
   min-height: 0;
 }
 
-/* The scrolling block carries the shared scroll cue, so a long form still shows
-   which edge has more. */
 .tx-form-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: var(--space-xs) var(--space-md) var(--space-md);
+  padding: var(--space-md);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background:
-    linear-gradient(var(--bg-surface) 30%, transparent) top / 100% var(--space-lg) local no-repeat,
-    linear-gradient(transparent, var(--bg-surface) 70%) bottom / 100% var(--space-lg) local no-repeat,
-    linear-gradient(var(--scroll-cue), transparent) top / 100% var(--space-md) scroll no-repeat,
-    linear-gradient(transparent, var(--scroll-cue)) bottom / 100% var(--space-md) scroll no-repeat,
-    var(--bg-surface);
 }
 
-/* Related fields share a row: type and date, amount and currency, account and
-   payment method. One column on a narrow sheet. */
+/* The required fields come first, in the order a person thinks of them: the kind
+   of entry, the amount, what it was, its category, its date. A 20-column grid
+   gives the 60/40 and 65/35 splits of the wide sheet; on a phone every field
+   takes its own row (the amount keeps the currency beside it). */
 .tx-form-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-md);
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: var(--space-md) var(--space-md);
+}
+
+.tx-form-grid > * {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .tx-span {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 35.99rem) {
-  .tx-form-grid {
-    grid-template-columns: minmax(0, 1fr);
+/* Phone: the amount takes the row with a compact currency picker beside it;
+   the date follows the category. */
+.tx-col-amount {
+  grid-column: span 13;
+}
+
+.tx-col-currency {
+  grid-column: span 7;
+}
+
+.tx-col-amount.tx-col-wide {
+  grid-column: 1 / -1;
+}
+
+.tx-col-date {
+  order: 1;
+}
+
+.tx-optional {
+  order: 2;
+}
+
+@media (min-width: 36rem) {
+  .tx-col-mode {
+    grid-column: span 12;
+  }
+
+  .tx-col-date {
+    grid-column: span 8;
+    order: 0;
+  }
+
+  .tx-col-amount {
+    grid-column: span 11;
+  }
+
+  .tx-col-currency {
+    grid-column: span 9;
   }
 }
 
@@ -681,13 +841,14 @@
 
 .tx-form > .form-footer {
   flex: none;
-  padding: var(--space-md);
+  padding: var(--space-3) var(--space-md);
   border-top: 1px solid var(--border);
   background: var(--bg-surface);
 }
 
-/* Expense / income: a two-way switch that reads as a choice, not as one
-   button warning in red and another inviting in green. */
+/* Expense / income: a neutral linen track with an alabaster pill for the chosen
+   side, a hairline edge and a 6px dot that says which one (crimson for what goes
+   out, emerald for what comes in). Not a coloured slab. */
 .tx-type-label {
   color: var(--ink-secondary);
   font-size: var(--fs-label);
@@ -698,29 +859,218 @@
 .tx-segment {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm);
-}
-
-.tx-segment .btn[aria-pressed='true'],
-.tx-segment .btn[aria-pressed='true']:hover:not(:disabled) {
-  background: var(--brand-soft);
-  border-color: var(--brand);
-  box-shadow: inset 0 0 0 1px var(--brand);
-  color: var(--brand-ink);
-}
-
-.tx-credit-hint {
-  margin: 0;
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-secondary);
+  gap: var(--space-xs);
+  padding: var(--space-xs);
   background: var(--bg-subtle);
-  /* Concentric with the sheet it sits in: outer radius minus the padding. */
-  border-radius: calc(var(--radius-lg) - var(--space-md));
-  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+}
+
+.tx-segment-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  /* No border at all while it is not chosen (a transparent one would still be
+     judged as the control's edge); the chosen one draws its ring with an inset
+     shadow, and a 2px brass thread along its foot: the datum, bound to the
+     control instead of floating beside it. */
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  cursor: pointer;
+}
+
+.tx-segment-option:hover {
+  color: var(--ink-primary);
+}
+
+.tx-segment-option[aria-pressed='true'] {
+  /* A real 1px border (the contrast probe reads borders, not shadows); the
+     negative margin keeps the layout where the borderless option sits. */
+  border: 1px solid var(--border-strong);
+  margin: -1px;
+  background: var(--bg-surface);
+  box-shadow: inset 0 -2px 0 var(--brand);
+  color: var(--ink-primary);
+}
+
+.tx-segment-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ink-muted);
+}
+
+.tx-segment-option[aria-pressed='true'] .tx-segment-dot[data-tone='negative'] {
+  background: var(--negative);
+}
+
+.tx-segment-option[aria-pressed='true'] .tx-segment-dot[data-tone='positive'] {
+  background: var(--positive);
+}
+
+/* The hero amount: 56px tall, the sign and the symbol in front, the figure in
+   24px DM Sans 600 with tabular numerals. The row wears the control's own edge
+   and ring, so the whole row is the field. */
+.tx-amount-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 56px;
+  padding: 0 var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+}
+
+.tx-amount-field:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tx-amount-field[data-invalid] {
+  border-color: var(--negative);
+}
+
+.tx-amount-field[data-invalid]:focus-within {
+  outline-color: var(--negative);
+}
+
+.tx-amount-prefix {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  flex: none;
+  color: var(--ink-muted);
+  font-size: 1.125rem;
+  font-weight: var(--fw-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.tx-amount-sign {
+  color: var(--ink-primary);
+  font-weight: var(--fw-strong);
+}
+
+.tx-form[data-type='income'] .tx-amount-sign {
+  color: var(--positive);
+}
+
+.tx-amount-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: var(--fw-strong);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.02em;
+  outline: none;
+}
+
+/* The ring belongs to the whole row (see .tx-amount-field:focus-within). */
+.tx-amount-input:focus-visible {
+  outline: none;
+}
+
+.tx-amount-input::placeholder {
+  color: var(--ink-muted);
+  font-weight: var(--fw-label);
+}
+
+/* The currency picker sits on the amount's baseline row and is as tall as it. */
+.tx-select-tall {
+  min-height: 56px;
+}
+
+/* A chosen category shows its own dot inside the control, in the same colour as
+   the list rows. */
+.select[data-dot] {
+  padding-left: 2rem;
+  background-image:
+    radial-gradient(circle at 1rem 50%, var(--select-dot, transparent) 0 4px, transparent 4.5px),
+    var(--select-chevron);
+  background-position:
+    0 0,
+    right var(--space-3) center;
+  background-size:
+    100% 100%,
+    16px 16px;
+}
+
+/* The optional zone: a rule with its name, then a recessed linen tray. */
+.tx-optional {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
+.tx-optional-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  line-height: var(--lh-label);
+}
+
+.tx-optional-head .regua {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.tx-optional-tray {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  padding: var(--space-md);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.tx-optional-tray .input,
+.tx-optional-tray .select,
+.tx-optional-tray .textarea {
+  background-color: var(--bg-surface);
+}
+
+@media (max-width: 35.99rem) {
+  .tx-optional-tray {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* One calm line under the payment method, not a box. The link is still a 44px
+   target. */
+.tx-credit-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-xs);
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 
 .tx-credit-hint a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
   color: var(--brand-ink);
-  font-weight: 600;
+  font-weight: var(--fw-label);
+  text-decoration-color: var(--brand-soft-edge);
 }

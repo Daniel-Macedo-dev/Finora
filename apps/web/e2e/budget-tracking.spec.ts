@@ -8,7 +8,7 @@ test.describe('Cenário — Acompanhamento de orçamento (autenticado)', () => {
 
   async function createExpense(page: import('@playwright/test').Page, amount: string) {
     await page.goto('/transactions')
-    await page.getByRole('button', { name: 'Nova transação' }).first().click()
+    await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel(/^Valor \(/).fill(amount)
     await dialog.getByLabel('Descrição').fill('Mercado do mês')

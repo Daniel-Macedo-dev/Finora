@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react'
+import { Marco } from '../../components/signature'
 import type { ProgressTone } from './progress'
 
 interface ProgressBarProps {
@@ -11,8 +13,10 @@ interface ProgressBarProps {
 }
 
 /**
- * An 8 px bar that says its value in text as well as in colour. The width is
- * clamped to the track; a value above 100 still reads as 100 to assistive
+ * A Régua that says its value in text as well as in colour: a calibrated rule
+ * with an end tick on each side, a graphite stroke drawn up to the used point and
+ * the brass Marco sitting on that point. The position is the API's percentage,
+ * only clamped to the rule; a value above 100 still reads as 100 to assistive
  * technology, with the overshoot carried by `valueText`.
  */
 export default function ProgressBar({ label, percent, tone = 'ok', valueText }: ProgressBarProps) {
@@ -20,14 +24,17 @@ export default function ProgressBar({ label, percent, tone = 'ok', valueText }: 
   return (
     <div
       className={`dash-bar dash-bar-${tone}`}
+      data-tone={tone === 'ok' ? undefined : tone}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent === null ? undefined : Math.round(clamped)}
       aria-valuetext={valueText}
+      style={{ '--bar-at': `${clamped}%` } as CSSProperties}
     >
-      <span className="dash-bar-fill" style={{ width: `${clamped}%` }} />
+      <span className="dash-bar-fill" />
+      {percent !== null && <Marco size="sm" className="dash-bar-marco" />}
     </div>
   )
 }

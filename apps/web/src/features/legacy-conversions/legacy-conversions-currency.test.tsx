@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
+import { amount } from '../../test/money'
+import { screen, within } from '../../test/screen'
 import LegacyConversionsPage from './LegacyConversionsPage'
 import LegacyConversionDetail from './LegacyConversionDetail'
 import LegacyBatchConversion from './LegacyBatchConversion'
@@ -292,8 +294,8 @@ describe('LegacyConversionsPage currencies', () => {
 
     const label = await screen.findByText('Valor histórico pendente')
     const stat = label.closest('.stat-card') as HTMLElement
-    expect(within(stat).getByText(USD_1250)).toBeInTheDocument()
-    expect(within(stat).getByText(JPY_1200)).toBeInTheDocument()
+    expect(within(stat).getByText(amount(USD_1250))).toBeInTheDocument()
+    expect(within(stat).getByText(amount(JPY_1200))).toBeInTheDocument()
     expect(within(stat).getByRole('note')).toHaveTextContent(/Sem total consolidado/)
     // The plain pendingAmount (2450) adds dollars and yen: it never appears.
     expect(stat).not.toHaveTextContent('2.450')
@@ -305,7 +307,7 @@ describe('LegacyConversionsPage currencies', () => {
 
     const label = await screen.findByText('Valor histórico pendente')
     const stat = label.closest('.stat-card') as HTMLElement
-    expect(within(stat).getByText(USD_1250)).toBeInTheDocument()
+    expect(within(stat).getByText(amount(USD_1250))).toBeInTheDocument()
     expect(within(stat).getByText('Valor em USD, não em BRL')).toBeInTheDocument()
   })
 
@@ -397,7 +399,7 @@ describe('LegacyConversionWizard currencies', () => {
     await pickCardAndAdvance(20)
 
     // Step 3: schedule.
-    expect((await screen.findAllByText(/US\$\s*416,67/)).length).toBeGreaterThanOrEqual(3)
+    expect((await screen.findAllByText(amount(/US\$\s*416,67/))).length).toBeGreaterThanOrEqual(3)
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument()
 
     // Step 4: limit (the card's currency) and monthly shift (the source's).
@@ -409,8 +411,8 @@ describe('LegacyConversionWizard currencies', () => {
     const shiftTable = screen
       .getByRole('heading', { name: 'Redistribuição mensal da despesa' })
       .nextElementSibling as HTMLElement
-    expect(within(shiftTable).getByText(/-US\$\s*1\.250,00/)).toBeInTheDocument()
-    expect(within(shiftTable).getByText(/US\$\s*416,67/)).toBeInTheDocument()
+    expect(within(shiftTable).getByText(amount(/^-US\$\s*1\.250,00$/))).toBeInTheDocument()
+    expect(within(shiftTable).getByText(amount(/^US\$\s*416,67$/))).toBeInTheDocument()
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument()
 
     // Step 5: total.
@@ -428,7 +430,7 @@ describe('LegacyConversionWizard currencies', () => {
     await openWizard(JPY_ITEM)
     await pickCardAndAdvance(30)
 
-    expect((await screen.findAllByText(/¥\s*400(?!,)/)).length).toBeGreaterThanOrEqual(3)
+    expect((await screen.findAllByText(amount(/¥\s*400(?!,)/))).length).toBeGreaterThanOrEqual(3)
 
     await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
     const before = (await screen.findByText('Limite disponível antes')).closest('.stat-card')!

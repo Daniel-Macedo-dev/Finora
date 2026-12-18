@@ -1,8 +1,12 @@
+/* Dialog: radius 12, a hairline, no shadow. A bottom sheet below 640px.
+   Presence is the one place motion lives (dur-enter, ease). */
+
 .dialog {
-  border: none;
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--elev-overlay);
+  background: var(--bg-surface);
   color: var(--ink-primary);
-  box-shadow: var(--shadow-raised);
   padding: 0;
   width: min(480px, calc(100vw - 2rem));
   /* Dynamic viewport units: on a phone the browser bar must not push the last
@@ -11,15 +15,6 @@
   overflow-y: auto;
   /* A long sheet scrolls on its own; the page behind it does not follow. */
   overscroll-behavior: contain;
-  /* Scroll cue: when the content is taller than the sheet, a soft edge shows on
-     the side that still has more to scroll to. The two "local" layers cover the
-     edge once the end is reached; the two "scroll" layers sit on the edges. */
-  background:
-    linear-gradient(var(--bg-surface) 30%, transparent) top / 100% var(--space-lg) local no-repeat,
-    linear-gradient(transparent, var(--bg-surface) 70%) bottom / 100% var(--space-lg) local no-repeat,
-    linear-gradient(var(--scroll-cue), transparent) top / 100% var(--space-md) scroll no-repeat,
-    linear-gradient(transparent, var(--scroll-cue)) bottom / 100% var(--space-md) scroll no-repeat,
-    var(--bg-surface);
 }
 
 .dialog-wide {
@@ -35,22 +30,87 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
-  padding: var(--space-md) var(--space-md) 0;
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--border);
 }
 
 .dialog-title {
   font-size: var(--fs-title);
+  font-weight: var(--fw-strong);
 }
 
 .dialog-body {
-  /* Room under the last control so it never sits flush against the sheet edge
-     or under the scroll cue. */
-  padding: var(--space-md) var(--space-md) var(--space-lg);
+  padding: var(--space-md);
 }
 
-@media (max-width: 480px) {
+@media (max-width: 639.98px) {
   .dialog,
   .dialog-wide {
-    width: calc(100vw - 1rem);
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 2rem);
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+
+  /* The drag cue of a bottom sheet: a 36x4 pill, decorative (there is no drag). */
+  .dialog[open]::before {
+    content: '';
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 4px;
+    margin: var(--space-sm) auto 0;
+    border-radius: var(--radius-full);
+    background: var(--border-rule);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] {
+    animation: dialog-in var(--dur-enter) var(--ease) both;
+  }
+
+  .dialog[open]::backdrop {
+    animation: dialog-backdrop-in var(--dur-enter) var(--ease) both;
+  }
+
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes dialog-backdrop-in {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (max-width: 639.98px) {
+  .dialog[open] {
+    animation-name: dialog-sheet-in;
+  }
+
+  @keyframes dialog-sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+
+    to {
+      transform: none;
+    }
   }
 }

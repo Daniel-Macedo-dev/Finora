@@ -1,14 +1,14 @@
-import { useState } from 'react'
+import { Fragment, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Plus, Pencil, Trash2, FileUp } from 'lucide-react'
+import { ChevronDown, Ellipsis, FileUp, ListFilter, Plus } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { HorizonteEmBranco, Marco, Regua } from '../../components/signature'
 import { currentMonth } from '../../lib/month'
-import { formatDate } from '../../lib/format'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
@@ -17,6 +17,8 @@ import type { DashboardData } from '../dashboard/types'
 import { useAccounts, useCategories } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type TransactionType } from '../shared/types'
 import TransactionForm from './TransactionForm'
+import { dotColor } from './categoryDot'
+import EmptyLedger from './EmptyLedger'
 import {
   useCreateTransaction,
   useDeleteTransaction,
@@ -64,20 +66,60 @@ function summaryLines(data: DashboardData | undefined): SummaryLine[] {
   }))
 }
 
-/** "Nubank · Pix": the account first, then the method; either may be missing. */
+/** "Nubank, Pix": the account first, then the method; either may be missing. */
 function paymentSummary(transaction: Transaction): string {
   return [
     transaction.account?.name,
     transaction.paymentMethod ? PAYMENT_METHOD_LABELS[transaction.paymentMethod] : null,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
 }
 
-/** "09/12/2026" -> day and month for the phone, with the year kept for assistive tech. */
-function splitDate(isoDate: string): { short: string; year: string } {
-  const full = formatDate(isoDate)
-  return full.length === 10 ? { short: full.slice(0, 5), year: full.slice(5) } : { short: full, year: '' }
+const dayHeading = new Intl.DateTimeFormat('pt-BR', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+})
+
+/** "2026-12-18" as "sex., 18 de dezembro": the date is said once per day. */
+function formatDayHeading(isoDate: string): string {
+  const parsed = new Date(`${isoDate}T00:00:00Z`)
+  return Number.isNaN(parsed.getTime()) ? isoDate : dayHeading.format(parsed)
+}
+
+/** Today's date in the browser's own calendar, as "yyyy-MM-dd". Labels only. */
+function localIso(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** "Hoje" or "Ontem" for the two days people name that way; nothing for the rest. */
+function dayNote(isoDate: string): string | null {
+  const now = new Date()
+  if (isoDate === localIso(now)) return 'Hoje'
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  return isoDate === localIso(yesterday) ? 'Ontem' : null
+}
+
+/** The first rows are the ones that settle in, one after the other; the rest just are. */
+const GLIDE_ROWS = 12
+/** The first day rules draw in one after the other. */
+const SWEEP_DAYS = 4
+
+/** The rows of the page, grouped by consecutive date (the list arrives date-ordered). */
+function groupByDay<T extends { item: Transaction }>(rows: T[]): { date: string; rows: T[] }[] {
+  const groups: { date: string; rows: T[] }[] = []
+  for (const row of rows) {
+    const last = groups[groups.length - 1]
+    if (last && last.date === row.item.date) {
+      last.rows.push(row)
+    } else {
+      groups.push({ date: row.item.date, rows: [row] })
+    }
+  }
+  return groups
 }
 
 export default function TransactionsPage() {
@@ -90,6 +132,12 @@ export default function TransactionsPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Transaction | null>(null)
   const [deleting, setDeleting] = useState<Transaction | null>(null)
+
+  // On a phone the filters and the extra currency lines fold away, so the list
+  // is what the first screen shows.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [summaryOpen, setSummaryOpen] = useState(false)
+  const [menuFor, setMenuFor] = useState<number | null>(null)
 
   // Debounce free-text search so typing doesn't fire one request per key.
   const debouncedSearch = useDebouncedValue(search)
@@ -127,6 +175,7 @@ export default function TransactionsPage() {
   // ones until the debounce catches up, so that value counts too.
   const narrowed = hasFilters || Boolean(debouncedSearch)
   const totals = narrowed || dashboard.isError ? [] : summaryLines(dashboard.data)
+  const activeFilterCount = (type ? 1 : 0) + (categoryId ? 1 : 0)
 
   function clearFilters() {
     setType('')
@@ -143,6 +192,7 @@ export default function TransactionsPage() {
   }
 
   function openEdit(transaction: Transaction) {
+    setMenuFor(null)
     setEditing(transaction)
     createMutation.reset()
     updateMutation.reset()
@@ -165,6 +215,7 @@ export default function TransactionsPage() {
   }
 
   function openDelete(transaction: Transaction) {
+    setMenuFor(null)
     deleteMutation.reset()
     setDeleting(transaction)
   }
@@ -183,6 +234,38 @@ export default function TransactionsPage() {
     deleteMutation.mutate(deleting, {
       onSuccess: () => setDeleting(null),
     })
+  }
+
+  // The row menu closes on Escape and on a press anywhere outside it.
+  useEffect(() => {
+    if (menuFor === null) return
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuFor(null)
+        document.getElementById(`tx-menu-button-${menuFor}`)?.focus()
+      }
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target as Element | null)?.closest('[data-tx-menu]')) setMenuFor(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [menuFor])
+
+  /** Up and down move between the items of the open menu. */
+  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    )
+    const index = items.indexOf(document.activeElement as HTMLElement)
+    const next = event.key === 'ArrowDown' ? index + 1 : index - 1
+    items[(next + items.length) % items.length]?.focus()
   }
 
   const data = transactions.data
@@ -248,22 +331,45 @@ export default function TransactionsPage() {
       }
     },
   )
+  const days = groupByDay(rows)
+  // The running position of each row on the page, for the settle stagger.
+  const glideOf = new Map<number, number>()
+  for (const day of days) {
+    for (const { item } of day.rows) {
+      if (glideOf.size < GLIDE_ROWS) glideOf.set(item.id, glideOf.size)
+    }
+  }
+  // A month with nothing in it and no filter narrowing it: the invitation below
+  // carries the one primary action, so the header does not repeat it.
+  const emptyLedger = Boolean(data) && rows.length === 0 && !hasFilters
+
+  const countText = data
+    ? data.totalPages > 1
+      ? `${rows.length} de ${data.totalElements} transações`
+      : `${rows.length} ${rows.length === 1 ? 'transação' : 'transações'}`
+    : ''
 
   return (
     <>
       <PageHeader
         title="Transações"
-        description="Registre e acompanhe suas receitas e despesas."
         actions={
           <>
-            <Link to="/statement-imports" className="btn btn-secondary">
-              <FileUp size={16} aria-hidden="true" />
-              Importar extrato
+            <Link
+              to="/statement-imports"
+              className="btn btn-secondary tx-import"
+              aria-label="Importar extrato"
+              title="Importar extrato"
+            >
+              <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
+              <span className="tx-import-label">Importar extrato</span>
             </Link>
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} aria-hidden="true" />
-              Nova transação
-            </button>
+            {!emptyLedger && (
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+                Nova transação
+              </button>
+            )}
           </>
         }
       />
@@ -276,240 +382,286 @@ export default function TransactionsPage() {
             resetToFirstPage()
           }}
         />
-        <select
-          className="select tx-filter"
-          aria-label="Filtrar por tipo"
-          value={type}
-          onChange={(event) => {
-            setType(event.target.value as TransactionType | '')
-            resetToFirstPage()
-          }}
+        <button
+          type="button"
+          className="btn btn-secondary tx-filter-toggle"
+          aria-expanded={filtersOpen}
+          aria-controls="tx-filters"
+          onClick={() => setFiltersOpen((value) => !value)}
         >
-          <option value="">Todos os tipos</option>
-          <option value="EXPENSE">Despesas</option>
-          <option value="INCOME">Receitas</option>
-        </select>
-        <select
-          className="select tx-filter"
-          aria-label="Filtrar por categoria"
-          value={categoryId}
-          onChange={(event) => {
-            setCategoryId(event.target.value)
-            resetToFirstPage()
-          }}
-        >
-          <option value="">Todas as categorias</option>
-          {(categories.data ?? []).map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name} ({category.type === 'EXPENSE' ? 'despesa' : 'receita'})
-            </option>
-          ))}
-        </select>
-        <input
-          className="input tx-filter tx-search"
-          type="search"
-          placeholder="Buscar por descrição…"
-          aria-label="Buscar por descrição"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value)
-            resetToFirstPage()
-          }}
-        />
-      </div>
-
-      {data && rows.length > 0 && (
-        <div className="tx-meta">
-          {totals.length > 0 && (
-            <section className="tx-summary" aria-labelledby="tx-summary-title">
-              <h2 className="tx-summary-title" id="tx-summary-title">
-                Resumo do mês
-              </h2>
-              {totals.map((line) => (
-                <dl className="tx-summary-row" key={line.currency}>
-                  <div className="tx-stat">
-                    <dt>Receitas</dt>
-                    <dd>
-                      <Money value={line.income} currency={line.currency} signed />
-                    </dd>
-                  </div>
-                  <div className="tx-stat">
-                    <dt>Despesas</dt>
-                    <dd>
-                      <Money value={line.expense} currency={line.currency} />
-                    </dd>
-                  </div>
-                  <div className="tx-stat">
-                    <dt>Resultado</dt>
-                    <dd>
-                      <Money value={line.result} currency={line.currency} signed />
-                    </dd>
-                  </div>
-                </dl>
-              ))}
-            </section>
-          )}
-          <p className="tx-count">
-            {data.totalPages > 1
-              ? `${rows.length} de ${data.totalElements} transações`
-              : `${rows.length} ${rows.length === 1 ? 'transação' : 'transações'}`}
-          </p>
+          <ListFilter size={16} strokeWidth={1.5} aria-hidden="true" />
+          {activeFilterCount > 0 ? `Filtros: ${activeFilterCount}` : 'Filtros'}
+        </button>
+        <div id="tx-filters" className="tx-filters" data-open={filtersOpen ? 'true' : 'false'}>
+          <input
+            className="input tx-search"
+            type="search"
+            placeholder="Buscar por nome ou loja"
+            aria-label="Buscar por descrição"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              resetToFirstPage()
+            }}
+          />
+          <select
+            className="select tx-filter"
+            aria-label="Filtrar por tipo"
+            value={type}
+            onChange={(event) => {
+              setType(event.target.value as TransactionType | '')
+              resetToFirstPage()
+            }}
+          >
+            <option value="">Entradas e saídas</option>
+            <option value="EXPENSE">Só despesas</option>
+            <option value="INCOME">Só receitas</option>
+          </select>
+          <select
+            className="select tx-filter"
+            aria-label="Filtrar por categoria"
+            value={categoryId}
+            onChange={(event) => {
+              setCategoryId(event.target.value)
+              resetToFirstPage()
+            }}
+          >
+            <option value="">Todas as categorias</option>
+            {(categories.data ?? []).map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name} ({category.type === 'EXPENSE' ? 'despesa' : 'receita'})
+              </option>
+            ))}
+          </select>
         </div>
-      )}
+      </div>
 
       {transactions.isPending ? (
         <LoadingCards variant="table" count={6} />
       ) : transactions.isError ? (
         <ErrorState error={transactions.error} onRetry={() => transactions.refetch()} />
+      ) : emptyLedger ? (
+        <EmptyLedger month={month} onCreate={openCreate} />
       ) : data && rows.length === 0 ? (
-        <EmptyState
-          title="Nenhuma transação encontrada"
-          description={
-            hasFilters
-              ? 'Nenhuma transação corresponde aos filtros selecionados.'
-              : 'Comece registrando sua primeira receita ou despesa deste mês.'
-          }
-          action={
-            hasFilters ? (
-              <button type="button" className="btn btn-secondary" onClick={clearFilters}>
-                Limpar filtros
-              </button>
-            ) : (
-              <button type="button" className="btn btn-primary" onClick={openCreate}>
-                <Plus size={16} aria-hidden="true" />
-                Nova transação
-              </button>
-            )
-          }
-        />
+        <div className="tx-nomatch" role="status">
+          <HorizonteEmBranco />
+          <h2 className="tx-nomatch-title">Nada por aqui com esses filtros</h2>
+          <p className="tx-nomatch-body">
+            Tente outro nome ou outra categoria, ou limpe os filtros para ver o mês inteiro.
+          </p>
+          <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+            Limpar filtros
+          </button>
+        </div>
       ) : data ? (
         <>
           <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
-          <div className="table-wrap sticky tx-ledger">
-            <table className="data reflow tx-table">
-              <thead>
-                <tr>
-                  <th scope="col">Data</th>
-                  <th scope="col">Descrição</th>
-                  <th scope="col">Categoria</th>
-                  <th scope="col">Pagamento</th>
-                  <th scope="col" data-numeric>
-                    Valor
-                  </th>
-                  <th scope="col">
-                    <span className="visually-hidden">Ações</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(({ item: transaction, pending }) => (
-                  <tr key={transaction.id} className={pending ? 'tx-pending' : undefined}>
-                    <td className="tx-date" data-secondary data-label="Data">
-                      <time dateTime={transaction.date}>
-                        {splitDate(transaction.date).short}
-                        <span className="tx-date-year">{splitDate(transaction.date).year}</span>
-                      </time>
-                    </td>
-                    <td className="tx-description" data-label="Descrição">
-                      <div className="tx-description-line">
-                        <span className="tx-description-text" title={transaction.description}>
-                          {transaction.description}
-                        </span>
-                        {pending && <PendingBadge state={pending} />}
-                      </div>
-                    </td>
-                    <td className="tx-category" data-secondary data-label="Categoria">
-                      <span className="tx-tag">{transaction.category.name}</span>
-                    </td>
-                    <td
-                      className="tx-payment"
-                      data-secondary
-                      data-label="Pagamento"
-                      data-empty={
-                        !transaction.legacyCredit &&
-                        !transaction.paymentMethod &&
-                        !transaction.account
-                          ? ''
+          <section
+            className="tx-panel"
+            aria-label="Transações do mês"
+            key={`${month}-${page}`}
+          >
+            <div className="tx-panel-head">
+              {totals.length > 0 && (
+                <section className="tx-summary" aria-label="Resumo do mês">
+                  <button
+                    type="button"
+                    className="tx-summary-toggle"
+                    aria-expanded={summaryOpen}
+                    aria-controls="tx-summary-lines"
+                    onClick={() => setSummaryOpen((value) => !value)}
+                  >
+                    <span>Saldo em {totals[0].currency} (sem conversão)</span>
+                    <span className="tx-summary-glance">
+                      <Money value={totals[0].result} currency={totals[0].currency} signed />
+                    </span>
+                    <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                  <p className="tx-summary-scope">Resumo do mês, por moeda (sem conversão)</p>
+                  <div
+                    id="tx-summary-lines"
+                    className="tx-summary-lines"
+                    data-open={summaryOpen ? 'true' : 'false'}
+                  >
+                    {totals.map((line) => (
+                      <dl className="tx-summary-row" key={line.currency}>
+                        <div className="tx-stat tx-stat-currency">
+                          <dt className="visually-hidden">Moeda</dt>
+                          <dd>{line.currency}</dd>
+                        </div>
+                        <div className="tx-stat">
+                          <dt>Receitas</dt>
+                          <dd>
+                            <Money value={line.income} currency={line.currency} signed />
+                          </dd>
+                        </div>
+                        <div className="tx-stat">
+                          <dt>Despesas</dt>
+                          <dd>
+                            <Money value={line.expense} currency={line.currency} />
+                          </dd>
+                        </div>
+                        <div className="tx-stat">
+                          <dt>Saldo</dt>
+                          <dd>
+                            <Money value={line.result} currency={line.currency} signed />
+                          </dd>
+                        </div>
+                      </dl>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <p className="tx-count">{countText}</p>
+            </div>
+
+            <h2 className="visually-hidden">Lista de transações</h2>
+            {days.map((day, dayIndex) => (
+              <Fragment key={day.date}>
+                <h3 className="tx-day" data-first={dayIndex === 0 ? '' : undefined}>
+                  {dayIndex === 0 && <Marco size="sm" settle delay="80ms" />}
+                  <time dateTime={day.date}>{formatDayHeading(day.date)}</time>
+                  {dayNote(day.date) && <span className="tx-day-note">{dayNote(day.date)}</span>}
+                  <Regua
+                    sweep={dayIndex < SWEEP_DAYS}
+                    delay={dayIndex < SWEEP_DAYS ? `${dayIndex * 60}ms` : undefined}
+                  />
+                </h3>
+                <ul className="tx-list">
+                  {day.rows.map(({ item: transaction, pending }) => (
+                    <li
+                      key={transaction.id}
+                      className={pending ? 'tx-row tx-pending' : 'tx-row'}
+                      data-menu-open={menuFor === transaction.id ? 'true' : undefined}
+                      data-glide={glideOf.has(transaction.id) ? '' : undefined}
+                      style={
+                        glideOf.has(transaction.id)
+                          ? ({ '--glide-index': glideOf.get(transaction.id) } as CSSProperties)
                           : undefined
                       }
                     >
-                      {transaction.legacyCredit && !transaction.financiallyActive ? (
-                        <span
-                          className="badge badge-positive"
-                          title="Este crédito legado foi convertido em uma compra de cartão real; o registro original permanece apenas como histórico."
-                        >
-                          Convertida em compra
+                      <span
+                        className="tx-dot"
+                        data-category-mark=""
+                        style={{ backgroundColor: dotColor(transaction.category.id) }}
+                        aria-hidden="true"
+                      />
+                      <div className="tx-main">
+                        <span className="tx-description" title={transaction.description}>
+                          {transaction.description}
                         </span>
-                      ) : transaction.legacyCredit ? (
-                        <Link
-                          to="/legacy-credit"
-                          className="tx-payment-link"
-                          title="Registro de crédito anterior à área de Cartões. Abra a página de crédito legado para convertê-lo em uma compra real."
-                        >
-                          <span className="badge badge-warning">Crédito legado</span>
-                        </Link>
-                      ) : transaction.paymentMethod || transaction.account ? (
-                        // Account first, then the method: "Nubank · Pix". A quiet
-                        // second line; the phone shows only the badges above.
-                        <span
-                          className="tx-payment-text"
-                          title={paymentSummary(transaction)}
-                        >
-                          {paymentSummary(transaction)}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td data-numeric data-label="Valor">
-                      {/* Only income is tinted: a ledger full of red reads as an
-                          alarm. The sign and the currency carry the meaning. */}
+                        {/* An income says so in words as well as in its sign and tone. */}
+                        {transaction.type === 'INCOME' && (
+                          <span className="tx-kind" data-tone="positive">
+                            Entrada
+                          </span>
+                        )}
+                        {pending && <PendingBadge state={pending} />}
+                      </div>
+                      <span className="tx-category">{transaction.category.name}</span>
+                      <div
+                        className="tx-payment"
+                        data-empty={
+                          !transaction.legacyCredit &&
+                          !transaction.paymentMethod &&
+                          !transaction.account
+                            ? ''
+                            : undefined
+                        }
+                      >
+                        {transaction.legacyCredit && !transaction.financiallyActive ? (
+                          <span
+                            className="badge badge-positive"
+                            title="Este crédito legado foi convertido em uma compra de cartão real; o registro original permanece apenas como histórico."
+                          >
+                            Convertida em compra
+                          </span>
+                        ) : transaction.legacyCredit ? (
+                          <Link
+                            to="/legacy-credit"
+                            className="tx-payment-link"
+                            title="Registro de crédito anterior à área de Cartões. Abra a página de crédito legado para convertê-lo em uma compra real."
+                          >
+                            <span className="badge badge-warning">Crédito legado</span>
+                          </Link>
+                        ) : transaction.paymentMethod || transaction.account ? (
+                          <span className="tx-payment-text" title={paymentSummary(transaction)}>
+                            {paymentSummary(transaction)}
+                          </span>
+                        ) : null}
+                      </div>
                       <Money
+                        className="tx-amount"
                         value={
-                          transaction.type === 'EXPENSE'
-                            ? -transaction.amount
-                            : transaction.amount
+                          transaction.type === 'EXPENSE' ? -transaction.amount : transaction.amount
                         }
                         currency={transaction.currency}
                         signed={transaction.type === 'INCOME'}
+                        plus
                       />
-                    </td>
-                    <td data-actions>
-                      <div className="tx-actions">
-                        {/* A converted source is a protected audit record: the
-                            backend rejects edits and deletion, so the actions
-                            are not offered. */}
-                        {transaction.financiallyActive ? (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-icon"
-                              onClick={() => openEdit(transaction)}
-                              aria-label={`Editar ${transaction.description}`}
-                            >
-                              <Pencil size={16} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-icon"
-                              onClick={() => openDelete(transaction)}
-                              aria-label={`Excluir ${transaction.description}`}
-                            >
-                              <Trash2 size={16} aria-hidden="true" />
-                            </button>
-                          </>
-                        ) : (
-                          <Link className="btn btn-ghost" to="/legacy-credit">
-                            Ver conversão
-                          </Link>
+                      <div className="tx-menu" data-tx-menu="" data-reveal="">
+                        <button
+                          type="button"
+                          id={`tx-menu-button-${transaction.id}`}
+                          className="btn btn-ghost btn-icon tx-menu-button"
+                          aria-haspopup="menu"
+                          aria-expanded={menuFor === transaction.id}
+                          aria-label={`Ações de ${transaction.description}`}
+                          onClick={() =>
+                            setMenuFor((current) => (current === transaction.id ? null : transaction.id))
+                          }
+                        >
+                          <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
+                        </button>
+                        {menuFor === transaction.id && (
+                          <div
+                            className="tx-menu-list"
+                            role="menu"
+                            aria-label={`Ações de ${transaction.description}`}
+                            onKeyDown={onMenuKeyDown}
+                          >
+                            {/* A converted source is a protected audit record: the
+                                backend rejects edits and deletion, so the actions
+                                are not offered. */}
+                            {transaction.financiallyActive ? (
+                              <>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="tx-menu-item"
+                                  autoFocus
+                                  onClick={() => openEdit(transaction)}
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="tx-menu-item"
+                                  onClick={() => openDelete(transaction)}
+                                >
+                                  Excluir
+                                </button>
+                              </>
+                            ) : (
+                              <Link
+                                role="menuitem"
+                                className="tx-menu-item"
+                                to="/legacy-credit"
+                                autoFocus
+                              >
+                                Ver conversão
+                              </Link>
+                            )}
+                          </div>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </li>
+                  ))}
+                </ul>
+              </Fragment>
+            ))}
+          </section>
 
           {data.totalPages > 1 && (
             <nav className="tx-pagination" aria-label="Paginação">

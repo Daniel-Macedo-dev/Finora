@@ -79,7 +79,7 @@ async function goOfflineAndUnlock(context: BrowserContext, page: Page): Promise<
   await page.goto('/transactions')
   await expect(page.getByRole('heading', { name: 'Desbloquear dados offline' })).toBeVisible()
   await unlockIfLocked(page)
-  await expect(page.getByRole('heading', { name: 'Transações' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible({ timeout: 20_000 })
 }
 
 /**
@@ -122,7 +122,7 @@ async function createTransactionOffline(
   queued = 1,
 ): Promise<void> {
   await visit(page, '/transactions')
-  await page.getByRole('button', { name: 'Nova transação' }).first().click()
+  await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
   await page.getByLabel('Descrição', { exact: true }).fill(description)
   await page.getByLabel(/^Valor \(/).fill(amount)
   await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
@@ -406,10 +406,10 @@ test.describe('Moeda base e fila offline', () => {
       // Each keeps its own account's currency, read as the person reads it. The
       // yen has no centavos, so a ",00" there would be a wrong number.
       await visit(page, '/transactions')
-      const dollar = page.getByRole('row').filter({ hasText: 'Hospedagem em dólar' })
+      const dollar = page.getByRole('listitem').filter({ hasText: 'Hospedagem em dólar' })
       await expect(dollar).toContainText(/US\$\s80,00/)
       await expect(dollar).not.toContainText('R$')
-      const yen = page.getByRole('row').filter({ hasText: 'Passagem em iene' })
+      const yen = page.getByRole('listitem').filter({ hasText: 'Passagem em iene' })
       await expect(yen).toContainText(/JP¥\s5\.000/)
       await expect(yen).not.toContainText(/JP¥\s5\.000,/)
       await expect(yen).not.toContainText('R$')

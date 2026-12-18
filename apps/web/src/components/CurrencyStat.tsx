@@ -1,20 +1,13 @@
 import { Link } from 'react-router-dom'
-import {
-  formatMoney,
-  type AppliedRate,
-  type ConvertedTotal,
-  type CurrencyTotals,
-} from '../lib/money'
+import type { AppliedRate, ConvertedTotal, CurrencyTotals } from '../lib/money'
+import Money from './Money'
 
 interface CurrencyStatProps {
   totals: CurrencyTotals
   /** Colors the value by sign, for figures that can legitimately go negative. */
   signed?: boolean
-}
-
-function tone(value: number, signed: boolean): string {
-  if (!signed) return ''
-  return value > 0 ? 'money-positive' : value < 0 ? 'money-negative' : ''
+  /** Only the figure: the conversion notes are shown elsewhere on the page. */
+  compact?: boolean
 }
 
 /** "2026-12-08" as "08/12/2026", without going through a Date (and its time zone). */
@@ -112,24 +105,24 @@ export function MissingRateNotice({ converted }: { converted: ConvertedTotal }) 
  * native presentation is all there is. An unavailable total is never rendered
  * as zero, and never as a bare dash: the reason is written out.
  */
-export default function CurrencyStat({ totals, signed = false }: CurrencyStatProps) {
+export default function CurrencyStat({
+  totals,
+  signed = false,
+  compact = false,
+}: CurrencyStatProps) {
   const converted = totals.converted ?? null
 
   if (totals.baseComplete) {
-    const value = totals.baseTotal ?? 0
-    return (
-      <span className={`money ${tone(value, signed)}`.trim()}>
-        {formatMoney(value, totals.baseCurrency)}
-      </span>
-    )
+    return <Money value={totals.baseTotal ?? 0} currency={totals.baseCurrency} signed={signed} />
   }
 
   if (converted?.status === 'COMPLETE' && converted.amount !== null) {
+    if (compact) {
+      return <Money value={converted.amount} currency={converted.currency} signed={signed} />
+    }
     return (
       <span className="currency-stat-native">
-        <span className={`money ${tone(converted.amount, signed)}`.trim()}>
-          {formatMoney(converted.amount, converted.currency)}
-        </span>
+        <Money value={converted.amount} currency={converted.currency} signed={signed} />
         <ConvertedRateNote converted={converted} />
       </span>
     )
@@ -140,13 +133,11 @@ export default function CurrencyStat({ totals, signed = false }: CurrencyStatPro
     const value = totals.nativeTotal ?? 0
     return (
       <span className="currency-stat-native">
-        <span className={`money ${tone(value, signed)}`.trim()}>
-          {formatMoney(value, currency)}
-        </span>
+        <Money value={value} currency={currency} signed={signed} />
         <span className="currency-stat-note">
           Valor em {currency}, não em {totals.baseCurrency}
         </span>
-        {converted && <MissingRateNotice converted={converted} />}
+        {converted && !compact && <MissingRateNotice converted={converted} />}
       </span>
     )
   }
@@ -157,9 +148,7 @@ export default function CurrencyStat({ totals, signed = false }: CurrencyStatPro
         {totals.byCurrency.map((entry) => (
           <li key={entry.currency}>
             <span className="currency-total-code">{entry.currency}</span>{' '}
-            <span className={`money ${tone(entry.amount, signed)}`.trim()}>
-              {formatMoney(entry.amount, entry.currency)}
-            </span>
+            <Money value={entry.amount} currency={entry.currency} signed={signed} />
           </li>
         ))}
       </ul>

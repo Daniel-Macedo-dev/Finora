@@ -840,7 +840,7 @@ table.data.cc-table td.cc-total-cell {
   align-items: center;
   min-height: var(--target-min);
   color: var(--brand-ink);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -960,7 +960,7 @@ table.data.cc-table td.cc-total-cell {
     position: absolute;
     width: 1px;
     height: 1px;
-    margin: -1px;
+    margin: 0;
     padding: 0;
     overflow: hidden;
     clip: rect(0 0 0 0);
@@ -968,10 +968,15 @@ table.data.cc-table td.cc-total-cell {
     border: 0;
   }
 
+  table.data.cc-table thead th {
+    padding: 0;
+  }
+
   table.data.cc-table tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: var(--space-4);
+    row-gap: var(--space-xs);
     align-items: start;
     height: auto;
     min-height: var(--row-height);
@@ -988,7 +993,7 @@ table.data.cc-table td.cc-total-cell {
     grid-column: 1;
     height: auto;
     min-width: 0;
-    padding: calc(var(--space-1) / 2) 0;
+    padding: 0;
     border: 0;
     text-align: left;
     white-space: normal;
@@ -1022,7 +1027,7 @@ table.data.cc-table td.cc-total-cell {
     text-align: right;
     white-space: nowrap;
     overflow-wrap: normal;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   table.data.cc-table tbody tr td[data-actions] {

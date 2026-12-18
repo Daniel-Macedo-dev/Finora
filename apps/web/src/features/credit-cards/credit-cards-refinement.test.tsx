@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { amount } from '../../test/money'
 import CreditCardDetailPage from './CreditCardDetailPage'
 import CreditCardsPage from './CreditCardsPage'
 import type { CreditCard, InvoiceStatus, InvoiceSummary } from './types'
@@ -287,9 +288,9 @@ describe('card page invoices', () => {
     )
 
     const overdue = within(await screen.findByRole('region', { name: 'Faturas vencidas do cartão' }))
-    expect(overdue.getByText(/R\$\s111,00/)).toBeInTheDocument()
-    expect(overdue.getByText(/R\$\s222,00/)).toBeInTheDocument()
-    expect(screen.queryByText(/R\$\s333,00/)).toBeNull()
+    expect(overdue.getByText(amount(/R\$\s111,00/))).toBeInTheDocument()
+    expect(overdue.getByText(amount(/R\$\s222,00/))).toBeInTheDocument()
+    expect(screen.queryByText(amount(/R\$\s333,00/))).toBeNull()
   })
 
   describe('the future-invoices disclosure across refetches', () => {

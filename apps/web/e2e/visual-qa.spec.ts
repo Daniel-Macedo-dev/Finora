@@ -586,7 +586,7 @@ async function seedOfflineAccount(page: Page): Promise<void> {
   // The copy is a snapshot of this moment, so the row a conflict or a pending
   // deletion will act on has to exist before it is taken.
   await page.goto('/transactions')
-  await page.getByRole('button', { name: 'Nova transação' }).first().click()
+  await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
   await page.getByLabel('Descrição', { exact: true }).fill('Disputada no servidor')
   await page.getByLabel(/^Valor \(/).fill('10,00')
   await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
@@ -604,7 +604,7 @@ async function seedOfflineAccount(page: Page): Promise<void> {
 
 /** Queues one creation from the transactions screen, offline. */
 async function queueTransaction(page: Page, description: string, amount: string): Promise<void> {
-  await page.getByRole('button', { name: 'Nova transação' }).first().click()
+  await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
   await page.getByLabel('Descrição', { exact: true }).fill(description)
   await page.getByLabel(/^Valor \(/).fill(amount)
   await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
@@ -648,7 +648,7 @@ for (const theme of THEMES) {
 
     await context.setOffline(true)
     await visitUnlocked(page, '/transactions')
-    await expect(page.getByRole('heading', { name: 'Transações' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible({ timeout: 20_000 })
 
     // A deliberately long description, so the row, the shell badge and the
     // mobile layout are all exercised at their worst case rather than their
@@ -660,7 +660,8 @@ for (const theme of THEMES) {
     )
     await captureState(page, 'pending-row', theme, page.getByText('Criado offline').first())
 
-    await page.getByRole('button', { name: 'Excluir Disputada no servidor' }).click()
+    await page.getByRole('button', { name: 'Ações de Disputada no servidor' }).click()
+    await page.getByRole('menuitem', { name: 'Excluir' }).click()
     await page
       .getByRole('dialog', { name: 'Excluir transação' })
       .getByRole('button', { name: 'Excluir', exact: true })
@@ -814,7 +815,8 @@ for (const theme of THEMES) {
 
     // Edited offline, on a row the copy already contains.
     await visitUnlocked(page, '/transactions')
-    await page.getByRole('button', { name: 'Editar Disputada no servidor' }).click()
+    await page.getByRole('button', { name: 'Ações de Disputada no servidor' }).click()
+    await page.getByRole('menuitem', { name: 'Editar' }).click()
     await page.getByLabel(/^Valor \(/).fill('25,00')
     await page.getByRole('button', { name: /Salvar/ }).first().click()
     await expect(page.getByText('Pendente').first()).toBeVisible({ timeout: 20_000 })

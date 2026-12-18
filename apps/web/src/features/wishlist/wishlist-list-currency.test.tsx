@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { amount as amountMatcher } from '../../test/money'
+import { screen, within } from '../../test/screen'
 import type { OutboxEntry } from '../../offline/outbox/types'
 import type { WishlistItemSummary } from './types'
 import WishlistPage from './WishlistPage'
@@ -132,7 +134,9 @@ describe('wishlist list — amounts in the item currency', () => {
     renderList([JPY_ITEM])
     const view = await card('Console em ienes')
     for (const text of ['160.000', '130.000']) {
-      const amount = view.getByText(new RegExp(`¥\\s?${text.replace('.', '\\.')}$`))
+      const amount = view.getByText(
+        amountMatcher(new RegExp(`¥\\s?${text.replace('.', '\\.')}$`)),
+      )
       expect(amount).toBeInTheDocument()
       expect(amount.textContent).not.toContain(',00')
     }
@@ -146,7 +150,7 @@ describe('wishlist list — amounts in the item currency', () => {
     const jpy = await card('Console em ienes')
     expect(brl.getByText('R$ 4.900,00')).toBeInTheDocument()
     expect(usd.getByText('US$ 1.300,00')).toBeInTheDocument()
-    expect(jpy.getByText(/¥\s?160\.000$/)).toBeInTheDocument()
+    expect(jpy.getByText(amountMatcher(/¥\s?160\.000$/))).toBeInTheDocument()
     expect(brl.queryByText(/US\$/)).not.toBeInTheDocument()
     expect(usd.queryByText(/R\$/)).not.toBeInTheDocument()
   })
@@ -187,7 +191,7 @@ describe('wishlist list — an item that exists only in the offline queue', () =
     withQueue()
     renderList([], { baseCurrency: 'JPY' })
     const view = await card('Tablet offline')
-    const amount = view.getByText(/¥\s?2\.000$/)
+    const amount = view.getByText(amountMatcher(/¥\s?2\.000$/))
     expect(amount.textContent).not.toContain(',00')
   })
 
@@ -225,7 +229,7 @@ describe('wishlist list — an item that exists only in the offline queue', () =
     }
     renderList([], { baseCurrency: 'BRL' })
     const view = await card('Tablet offline')
-    const amount = view.getByText(/¥\s?2\.000$/)
+    const amount = view.getByText(amountMatcher(/¥\s?2\.000$/))
     expect(amount.textContent).not.toContain(',00')
   })
 

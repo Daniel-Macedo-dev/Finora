@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { amount } from '../../test/money'
 import { previewInstallments } from './allocation'
 import CardUtilization from './CardUtilization'
 import InstallmentPreview from './InstallmentPreview'
@@ -103,6 +104,6 @@ describe('CardUtilization', () => {
     )
     const meter = screen.getByRole('progressbar', { name: 'Utilização do limite' })
     expect(meter).toHaveAttribute('aria-valuenow', '85')
-    expect(screen.getByText('R$ 150,00')).toBeInTheDocument()
+    expect(screen.getByText(amount(/^R\$\s150,00$/))).toBeInTheDocument()
   })
 })

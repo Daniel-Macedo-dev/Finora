@@ -83,13 +83,13 @@ async function goOfflineAndUnlock(context: BrowserContext, page: Page): Promise<
   await page.goto('/transactions')
   await expect(page.getByRole('heading', { name: 'Desbloquear dados offline' })).toBeVisible()
   await unlockIfLocked(page)
-  await expect(page.getByRole('heading', { name: 'Transações' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible({ timeout: 20_000 })
 }
 
 async function createTransactionOffline(page: Page, description: string, amount: string) {
   await visit(page, '/transactions')
   // Header and empty state both offer it; either opens the same form.
-  await page.getByRole('button', { name: 'Nova transação' }).first().click()
+  await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
   // Exact: the filter bar's "Buscar por descrição" also matches loosely.
   await page.getByLabel('Descrição', { exact: true }).fill(description)
   await page.getByLabel(/^Valor \(/).fill(amount)
@@ -185,7 +185,7 @@ test.describe.serial('Fila de mutações offline', () => {
     // The vault was written by the current build, but the unlock path is the
     // same one a V1 record takes: decrypt, migrate in memory, rewrite.
     await goOfflineAndUnlock(context, page)
-    await expect(page.getByRole('heading', { name: 'Transações' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible()
     await context.setOffline(false)
     await visit(page, '/dashboard')
   })
@@ -331,8 +331,9 @@ test.describe.serial('Fila de mutações offline', () => {
     await createTransactionOffline(page, 'Efêmera', '9,00')
     await expect(page.getByText('Efêmera')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Excluir Efêmera' }).click()
-    // Scoped to the confirmation: every row also has an "Excluir <descrição>".
+    await page.getByRole('button', { name: 'Ações de Efêmera' }).click()
+    await page.getByRole('menuitem', { name: 'Excluir' }).click()
+    // Scoped to the confirmation dialog, which has its own "Excluir" button.
     await page
       .getByRole('dialog', { name: 'Excluir transação' })
       .getByRole('button', { name: 'Excluir', exact: true })
@@ -526,7 +527,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     // context in between — the ordinary "two devices" case.
     await visit(page, '/transactions')
     // Header and empty state both offer it; either opens the same form.
-    await page.getByRole('button', { name: 'Nova transação' }).first().click()
+    await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
     await page.getByLabel('Descrição', { exact: true }).fill('Disputada')
     await page.getByLabel(/^Valor \(/).fill('10,00')
     await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })
@@ -538,7 +539,8 @@ test.describe.serial('Conflitos e dependências offline', () => {
 
     await goOfflineAndUnlock(context, page)
     await visit(page, '/transactions')
-    await page.getByRole('button', { name: 'Editar Disputada' }).click()
+    await page.getByRole('button', { name: 'Ações de Disputada' }).click()
+    await page.getByRole('menuitem', { name: 'Editar' }).click()
     await page.getByLabel(/^Valor \(/).fill('25,00')
     await page.getByRole('button', { name: /Salvar/ }).first().click()
     await expect(page.getByText('Pendente').first()).toBeVisible()
@@ -555,10 +557,11 @@ test.describe.serial('Conflitos e dependências offline', () => {
     // is still in flight cancels it and lands back on /login.
     await expect(otherPage.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
     await visit(otherPage, '/transactions')
-    await otherPage.getByRole('button', { name: 'Editar Disputada' }).click()
+    await otherPage.getByRole('button', { name: 'Ações de Disputada' }).click()
+    await otherPage.getByRole('menuitem', { name: 'Editar' }).click()
     await otherPage.getByLabel(/^Valor \(/).fill('80,00')
     await otherPage.getByRole('button', { name: /Salvar/ }).first().click()
-    await expect(otherPage.getByRole('table').getByText('80,00')).toBeVisible()
+    await expect(otherPage.getByRole('listitem').getByText('80,00')).toBeVisible()
     await other.close()
 
     await reconnect(context, page)
@@ -585,7 +588,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await syncNow(page)
 
     await visit(page, '/transactions')
-    await expect(page.getByRole('table').getByText('25,00')).toBeVisible()
+    await expect(page.getByRole('listitem').getByText('25,00')).toBeVisible()
   })
 
   test('manter o valor do servidor descarta a alteração local sem enviá-la', async ({ browser }) => {
@@ -593,7 +596,8 @@ test.describe.serial('Conflitos e dependências offline', () => {
     // opposite way: the server keeps its value and nothing is sent.
     await goOfflineAndUnlock(context, page)
     await visit(page, '/transactions')
-    await page.getByRole('button', { name: 'Editar Disputada' }).click()
+    await page.getByRole('button', { name: 'Ações de Disputada' }).click()
+    await page.getByRole('menuitem', { name: 'Editar' }).click()
     await page.getByLabel(/^Valor \(/).fill('44,00')
     await page.getByRole('button', { name: /Salvar/ }).first().click()
     await expect(page.getByText('Pendente').first()).toBeVisible()
@@ -609,10 +613,11 @@ test.describe.serial('Conflitos e dependências offline', () => {
     // is still in flight cancels it and lands back on /login.
     await expect(otherPage.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
     await visit(otherPage, '/transactions')
-    await otherPage.getByRole('button', { name: 'Editar Disputada' }).click()
+    await otherPage.getByRole('button', { name: 'Ações de Disputada' }).click()
+    await otherPage.getByRole('menuitem', { name: 'Editar' }).click()
     await otherPage.getByLabel(/^Valor \(/).fill('99,00')
     await otherPage.getByRole('button', { name: /Salvar/ }).first().click()
-    await expect(otherPage.getByRole('table').getByText('99,00')).toBeVisible()
+    await expect(otherPage.getByRole('listitem').getByText('99,00')).toBeVisible()
     await other.close()
 
     await reconnect(context, page)
@@ -631,8 +636,8 @@ test.describe.serial('Conflitos e dependências offline', () => {
     page.removeAllListeners('request')
 
     await visit(page, '/transactions')
-    await expect(page.getByRole('table').getByText('99,00')).toBeVisible()
-    await expect(page.getByRole('table').getByText('44,00')).toHaveCount(0)
+    await expect(page.getByRole('listitem').getByText('99,00')).toBeVisible()
+    await expect(page.getByRole('listitem').getByText('44,00')).toHaveCount(0)
   })
 
   test('falha permanente permanece acionável em vez de repetir para sempre', async () => {
@@ -985,7 +990,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     // A row the server already has, to prove at the end that deleting the local
     // copy never touched it.
     await visit(page, '/transactions')
-    await page.getByRole('button', { name: 'Nova transação' }).first().click()
+    await page.getByRole('button', { name: /^(Nova transação|Começar )/ }).first().click()
     await page.getByLabel('Descrição', { exact: true }).fill('Guardada no servidor')
     await page.getByLabel(/^Valor \(/).fill('12,00')
     await page.getByLabel('Categoria', { exact: true }).selectOption({ index: 1 })

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { render, renderHook, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
+import { amount } from '../../test/money'
+import { screen, within } from '../../test/screen'
 import LegacyConversionsPage from './LegacyConversionsPage'
 import LegacyConversionDetail from './LegacyConversionDetail'
 import LegacyBatchConversion from './LegacyBatchConversion'
@@ -205,7 +207,7 @@ describe('LegacyConversionsPage', () => {
 
     expect(await screen.findByText('Elegíveis para conversão')).toBeInTheDocument()
     expect(screen.getByText('Valor histórico pendente')).toBeInTheDocument()
-    expect(screen.getByText(/420,00/)).toBeInTheDocument()
+    expect(screen.getByText(amount(/420,00/))).toBeInTheDocument()
 
     // Rows show friendly labels, never raw enum names.
     const table = screen.getByRole('table')
@@ -292,8 +294,8 @@ describe('LegacyConversionWizard', () => {
 
     // Step 3: the deterministic schedule straight from the preview.
     expect(await screen.findByText('1/3')).toBeInTheDocument()
-    expect(screen.getAllByText(/33,33/).length).toBeGreaterThanOrEqual(2)
-    expect(screen.getByText(/33,34/)).toBeInTheDocument()
+    expect(screen.getAllByText(amount(/33,33/)).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText(amount(/33,34/))).toBeInTheDocument()
     expect(screen.getByText('A despesa muda de mês.')).toBeInTheDocument()
 
     // Step 4: financial impact from the same preview.

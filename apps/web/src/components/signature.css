@@ -1,0 +1,342 @@
+/* The signature system: Marco (brass datum), Régua (calibrated rule), the
+   wordmark and the drafting-line motifs. Tokens only; spacing on the 4 px grid.
+   Every animation lives in prefers-reduced-motion: no-preference, so reduced
+   motion shows the final, drawn state. Properties are always named. */
+
+/* ---------- Marco ---------- */
+
+.marco {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--radius-full);
+  background: var(--brand-halo);
+  pointer-events: none;
+}
+
+.marco-md {
+  width: 22px;
+  height: 22px;
+}
+
+.marco-sm {
+  width: 16px;
+  height: 16px;
+  background: oklch(0.755 0.145 82 / 0.16);
+}
+
+.marco-ring {
+  box-sizing: border-box;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+}
+
+.marco-md .marco-ring {
+  width: 10px;
+  height: 10px;
+  border: 2.5px solid var(--brand);
+}
+
+.marco-sm .marco-ring {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--brand);
+}
+
+/* The louder datum: the open centre is filled with brass (a critical alert). */
+.marco-solid .marco-ring {
+  background: var(--brand);
+}
+
+/* Variant B, the solid core: a 26px halo at 20%, a 16px alabaster ring with a
+   1.5px graphite rim and an 8px solid brass centre. */
+.marco.marco-core {
+  width: 26px;
+  height: 26px;
+  background: oklch(0.755 0.145 82 / 0.2);
+}
+
+.marco.marco-core .marco-ring {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--ink-primary);
+}
+
+.marco.marco-core .marco-ring::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--brand);
+}
+
+/* Placed by the parent (position: relative) with left and top in percent. The
+   individual `translate` property keeps `scale` free for the settle. */
+.marco-at {
+  position: absolute;
+  translate: -50% -50%;
+}
+
+/* The drop stem: a thin vertical line from a datum down to a baseline. */
+.marco-stem {
+  position: absolute;
+  width: 0;
+  border-left: 1px solid var(--ink-muted);
+  transform-origin: top;
+  pointer-events: none;
+}
+
+.marco-stem[data-variant='dashed'] {
+  border-left: 1.5px dashed var(--ink-muted);
+}
+
+/* ---------- Régua ---------- */
+
+.regua {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 6px;
+  background: linear-gradient(var(--border-rule), var(--border-rule)) center / 100% 1px no-repeat;
+  pointer-events: none;
+}
+
+.regua::before,
+.regua::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 6px;
+  background: var(--ink-muted);
+}
+
+.regua::before {
+  left: 0;
+}
+
+.regua::after {
+  right: 0;
+}
+
+.regua[data-variant='dashed'] {
+  background: repeating-linear-gradient(
+      to right,
+      var(--ink-muted) 0 3px,
+      transparent 3px 6px
+    )
+    center / 100% 1.5px no-repeat;
+}
+
+/* ---------- wordmark ---------- */
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--ink-primary);
+}
+
+.wordmark-text {
+  font-size: 1.125rem;
+  font-weight: var(--fw-strong);
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+
+.wordmark-sm .wordmark-text {
+  font-size: 1.0625rem;
+}
+
+.compass-mark {
+  flex: none;
+  display: block;
+}
+
+/* ---------- motifs ---------- */
+
+.horizonte {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.bussola,
+.arco-fechado,
+.mini-card {
+  flex: none;
+  display: block;
+}
+
+.bilhete {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* The back ticket rests fanned; the motion below fans it from straight. */
+.bl-back {
+  transform: rotate(-4deg);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* ---------- motion ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The datum lands: scale(0.6) to 1 with a small overshoot. */
+  .marco[data-settle] {
+    animation: marco-settle 220ms var(--ease-settle) var(--marco-delay, 0ms) both;
+  }
+
+  .marco-stem[data-draw] {
+    animation: stem-drop 180ms var(--ease-out) var(--stem-delay, 0ms) both;
+  }
+
+  .regua[data-sweep] {
+    transform-origin: left center;
+    animation: rule-sweep 280ms var(--ease-out) var(--regua-delay, 0ms) both;
+  }
+
+  @keyframes marco-settle {
+    from {
+      scale: 0.6;
+    }
+
+    to {
+      scale: 1;
+    }
+  }
+
+  @keyframes stem-drop {
+    from {
+      transform: scaleY(0);
+    }
+
+    to {
+      transform: scaleY(1);
+    }
+  }
+
+  @keyframes rule-sweep {
+    from {
+      transform: scaleX(0);
+    }
+
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  /* Horizonte em branco, 460ms: the baseline sweeps (0 to 280), the curve draws
+     (160 to 380), the ring settles (280 to 460). */
+  .hz-rule {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: hz-sweep 280ms var(--ease-out) both;
+  }
+
+  .hz-curve {
+    animation: hz-draw 220ms var(--ease-out) 160ms both;
+  }
+
+  .hz-datum {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hz-settle 180ms var(--ease-settle) 280ms both;
+  }
+
+  /* Variant B's solid core lands from 0.55 instead of 0.6. */
+  .marco.marco-core[data-settle] {
+    animation-name: marco-settle-core;
+    animation-duration: 200ms;
+  }
+
+  @keyframes marco-settle-core {
+    from {
+      scale: 0.55;
+    }
+
+    to {
+      scale: 1;
+    }
+  }
+
+  /* Bilhete de livro-caixa, 480ms: the front ticket settles and the back one
+     fans (0 to 280), the corner badge lands (220 to 480). */
+  .bl-front {
+    animation: bl-settle 280ms var(--ease-out) both;
+  }
+
+  .bl-back {
+    animation: bl-fan 280ms var(--ease-out) both;
+  }
+
+  .bl-badge {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bl-pop 260ms var(--ease-settle) 220ms both;
+  }
+
+  @keyframes bl-settle {
+    from {
+      transform: translateY(6px);
+    }
+
+    to {
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes bl-fan {
+    from {
+      transform: rotate(0deg);
+    }
+
+    to {
+      transform: rotate(-4deg);
+    }
+  }
+
+  @keyframes bl-pop {
+    from {
+      transform: scale(0.6);
+    }
+
+    to {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes hz-sweep {
+    from {
+      transform: scaleX(0);
+    }
+
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes hz-draw {
+    from {
+      clip-path: inset(-3px 100% -3px -3px);
+    }
+
+    to {
+      clip-path: inset(-3px -3px -3px -3px);
+    }
+  }
+
+  @keyframes hz-settle {
+    from {
+      transform: scale(0.65);
+    }
+
+    to {
+      transform: scale(1);
+    }
+  }
+}

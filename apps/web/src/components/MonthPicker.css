@@ -1,19 +1,25 @@
+/* The month stepper: previous, the month in words, next. Flat; the arrows are
+   44px targets and the group sits on a hairline panel. */
 .month-picker {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  /* Concentric: the buttons inside are radius-sm, 4px in from this edge. */
-  padding: var(--space-xs);
+  padding: 0;
+}
+
+.month-picker .btn-icon {
+  border-radius: var(--radius-md);
 }
 
 .month-picker-label {
-  min-width: 10.5rem;
+  min-width: 10rem;
   text-align: center;
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .month-picker-today {

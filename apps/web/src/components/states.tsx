@@ -15,6 +15,10 @@ interface EmptyStateProps {
 export function EmptyState({ title, description, action }: EmptyStateProps) {
   return (
     <div className="state-box state-empty" role="status">
+      {/* A chart with nothing to plot: a flat line. */}
+      <svg className="state-empty-line" viewBox="0 0 320 24" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="0" y1="12" x2="320" y2="12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      </svg>
       <h2 className="state-title">{title}</h2>
       {description && <p className="state-description">{description}</p>}
       {action && <div className="state-action">{action}</div>}

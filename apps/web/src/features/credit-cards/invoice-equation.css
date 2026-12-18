@@ -1,0 +1,544 @@
+/* The invoice as an equation ("Traço Vivo", Selo e Cadência): purchases +
+   adjustments = total; total - paid = outstanding, with the due date and the
+   closing-to-due line in the same panel. What is still owed is the hero: a
+   linen terminus block under a brass crest. A tape on a phone, one row from
+   900px. Tokens only; spacing stays on the 4 px grid. */
+
+.eq {
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.eq-terms {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Phone: operator | name | value, one line each. */
+.eq-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-sm);
+  min-height: 40px;
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.eq-item:last-child {
+  border-bottom: 0;
+}
+
+/* The sum lines are ruled off from the terms above them. */
+.eq-item[data-key='total'] {
+  border-top: 1px solid var(--border-strong);
+}
+
+/* On a phone the term has no box of its own: its label and figure are cells of
+   the item's grid, beside the operator. From 900px it becomes the column that
+   holds the label over the figure (and, for what is owed, the linen block). */
+.eq-term {
+  display: contents;
+}
+
+.eq-op {
+  grid-column: 1;
+  color: var(--ink-muted);
+  font-size: var(--fs-body-lg);
+  line-height: 1.2;
+  text-align: center;
+}
+
+.eq-label {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.eq-item .eq-value {
+  grid-column: 3;
+  font-size: var(--fs-body-lg);
+  line-height: 1.2;
+  text-align: right;
+}
+
+.eq-item[data-emphasis] .eq-label {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.eq-item[data-emphasis]:not([data-key='outstanding']) .eq-value {
+  font-weight: var(--fw-strong);
+}
+
+/* ---------- the climax: what is still owed ----------
+   A recessed linen block with a 2px crest along its top edge: brass while
+   something is owed, emerald (with the closed arc beside the label) when the
+   invoice is settled. The figure is the page's biggest: 28px, 32px from 900. */
+
+.eq-item[data-key='outstanding'] {
+  --fs-hero: 1.75rem;
+  align-items: center;
+  margin-top: var(--space-md);
+  padding: var(--space-md);
+  background: var(--bg-subtle);
+  border: 0;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.eq-item[data-key='outstanding'] .eq-label {
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+}
+
+.eq-item[data-key='outstanding'] .eq-value {
+  font-size: var(--fs-hero);
+  line-height: var(--lh-hero);
+}
+
+.eq-crest {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--brand);
+  transform-origin: left center;
+}
+
+.eq-item[data-owing='false'] .eq-crest {
+  background: var(--positive);
+}
+
+.eq-item[data-owing='false'] .eq-value {
+  color: var(--positive);
+}
+
+/* ---------- due date and status ---------- */
+
+.eq-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.eq-due {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.eq-foot .eq-label {
+  grid-column: auto;
+}
+
+.eq-due time {
+  font-size: var(--fs-body-lg);
+  font-weight: 500;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* The status is a soft pill in the tone of its meaning: overdue is crimson,
+   settled is emerald, closed or partly paid is sienna, open is cobalt. The
+   label says the same in words. */
+.eq-foot .badge {
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border-color: transparent;
+  font-size: var(--fs-label);
+}
+
+.eq-foot .badge[data-tone]::before {
+  background: currentColor;
+}
+
+.eq-foot .badge[data-tone='negative'] {
+  background: var(--negative-soft);
+  color: var(--negative);
+}
+
+.eq-foot .badge[data-tone='positive'] {
+  background: var(--positive-soft);
+  color: var(--positive);
+}
+
+.eq-foot .badge[data-tone='warning'] {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.eq-foot .badge[data-tone='info'] {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+/* ---------- closing-to-due line ---------- */
+
+.eq-timeline {
+  margin-top: var(--space-sm);
+}
+
+.eq-labels {
+  position: relative;
+  height: 20px;
+}
+
+.eq-track {
+  position: relative;
+  height: 28px;
+}
+
+/* The Régua under the whole span, closing to today: a 1px stone rule capped by two
+   ticks. The graphite and crimson runs are drawn over it. */
+.eq-track .eq-regua {
+  position: absolute;
+  top: calc(50% - 3px);
+  right: 0;
+  left: 0;
+  width: auto;
+}
+
+/* Closing to due is a solid graphite run; past the due date it continues as a
+   dashed crimson one, up to today. */
+.eq-line {
+  position: absolute;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: var(--ink-primary);
+  transform-origin: left center;
+}
+
+.eq-line-dashed {
+  height: 0;
+  background: none;
+  border-top: 2px dashed var(--negative);
+}
+
+.eq-tick {
+  position: absolute;
+  top: 50%;
+  width: 1px;
+  height: 8px;
+  background: var(--ink-muted);
+  transform: translate(-0.5px, -50%);
+}
+
+.eq-tl {
+  position: absolute;
+  top: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: 20px;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+.eq-labels-top .eq-tl {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.eq-tl-center {
+  transform: translateX(-50%);
+}
+
+.eq-tl-end {
+  transform: translateX(-100%);
+}
+
+@media (min-width: 900px) {
+  .eq {
+    padding: var(--space-lg);
+  }
+
+  /* One row, every figure on one baseline: the operators are items of the row
+     (the climax's too) and sit on that same line, aligned with each other. The
+     plain flex-end is the fallback where `last baseline` is not understood. */
+  .eq-terms {
+    flex-direction: row;
+    align-items: flex-end;
+    align-items: last baseline;
+    justify-content: space-between;
+  }
+
+  .eq-item,
+  .eq-item[data-key='total'] {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    align-items: last baseline;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .eq-term {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
+  }
+
+  .eq-op {
+    flex: none;
+    width: 40px;
+    font-size: var(--fs-figure);
+    line-height: 1.2;
+  }
+
+  .eq-item .eq-value {
+    font-size: var(--fs-figure);
+    text-align: left;
+  }
+
+  /* The terminus closes the row, its operator beside it in the same spread; the
+     operator stays outside the block, on the row's own line, and the block is the
+     term alone. */
+  .eq-item[data-key='outstanding'] {
+    --fs-hero: 2rem;
+    flex: none;
+    align-items: flex-end;
+    align-items: last baseline;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  .eq-item[data-key='outstanding'] .eq-term {
+    padding: var(--space-3) var(--space-md);
+    background: var(--bg-subtle);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+
+  .eq-item[data-key='outstanding'] .eq-value {
+    font-size: var(--fs-hero);
+  }
+}
+
+/* ---------- motion: "A Equação e o Prazo", 520ms, only when motion is allowed ----------
+   The solid run draws left to right (0 to 280ms), the crimson run extends to
+   today (180 to 360), the brass crest crosses the terminus block (100 to 320)
+   and the Marco snaps onto today (320 to 520, see EndMarker). Reduced motion
+   shows the finished page. */
+
+@media (prefers-reduced-motion: no-preference) {
+  .eq-line:not(.eq-line-dashed) {
+    animation: eq-draw 280ms var(--ease-out) both;
+  }
+
+  .eq-line-dashed {
+    animation: eq-draw 180ms var(--ease-out) 180ms both;
+  }
+
+  .eq-crest {
+    animation: eq-crest 220ms var(--ease-out) 100ms both;
+  }
+
+  @keyframes eq-draw {
+    from {
+      transform: scaleX(0);
+    }
+
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes eq-crest {
+    from {
+      transform: scaleX(0);
+    }
+
+    to {
+      transform: scaleX(1);
+    }
+  }
+}
+
+/* ---------- the rest of the invoice page: flat panels ---------- */
+
+.cc-invoice-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.cc-invoice-page > .page-header {
+  margin-bottom: 0;
+}
+
+.cc-invoice-page .cc-section {
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+@media (min-width: 900px) {
+  .cc-invoice-page .cc-section {
+    padding: var(--space-20);
+  }
+}
+
+.cc-invoice-page .cc-section:last-of-type {
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-invoice-page table.data.cc-table th {
+  background: var(--bg-surface);
+}
+
+/* The card, as an object: the little card and its name under the heading. */
+.cc-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.cc-identity-name {
+  color: var(--ink-primary);
+  font-weight: var(--fw-label);
+  overflow-wrap: anywhere;
+}
+
+.cc-identity-last {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* The fit badge is inline-block (it clips with an ellipsis): centre its text in
+   the 24px chip. */
+.cc-invoice-page .badge.cc-badge-fit {
+  line-height: 22px;
+}
+
+.cc-invoice-page .badge.cc-badge-fit::before {
+  display: inline-block;
+  margin-right: var(--space-xs);
+  vertical-align: middle;
+}
+
+.cc-merchant {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+/* ---------- Lançamentos: the S2 vocabulary ----------
+   The category is the 8px dot and its plain name (as on the transactions
+   list), not a grey chip. Amounts end at the card's own inner edge. */
+
+.cc-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cc-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+}
+
+.cc-cat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-installment {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+table.data.cc-table.cc-lines th.num,
+table.data.cc-table.cc-lines td.num {
+  padding-right: 0;
+}
+
+table.data.cc-table.cc-lines th:first-child,
+table.data.cc-table.cc-lines td:first-child {
+  padding-left: 0;
+}
+
+/* The undo has no box at rest: an ink-muted arrow that gets a tint on hover. */
+.btn.cc-undo-quiet {
+  /* No border at all: a transparent one would still be judged as the control's edge. */
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+}
+
+.btn.cc-undo-quiet:hover:not(:disabled) {
+  background: var(--bg-inset);
+  color: var(--ink-primary);
+}
+
+/* A purchase on a phone is two lines: the name with the amount on the right,
+   then the date, the category dot and name, and the installment, 12px apart. */
+@container cc-host (max-width: 639.98px) {
+  table.data.cc-table.cc-lines tbody tr {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    row-gap: var(--space-xs);
+    min-height: 48px;
+    padding: var(--space-3) 0;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td[data-label='Compra'] {
+    grid-column: 1 / 4;
+    grid-row: 1;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td[data-label='Data da compra'] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td[data-label='Categoria'] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td[data-label='Parcela'] {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  /* An adjustment has no date or installment: its category leads the second line. */
+  table.data.cc-table.cc-lines tbody tr.cc-row-adjustment td[data-label='Categoria'] {
+    grid-column: 1 / 4;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td.num {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+}

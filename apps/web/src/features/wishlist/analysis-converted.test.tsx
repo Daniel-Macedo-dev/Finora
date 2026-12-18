@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AppliedRate } from '../../lib/money'
+import { printed } from '../../test/money'
 import AnalysisPanel from './AnalysisPanel'
 import type {
   AvailablePurchaseAnalysis,
@@ -129,7 +130,7 @@ describe('AnalysisPanel — converted analysis', () => {
     render(<AnalysisPanel analysis={CONVERTED} />)
     const table = screen.getByRole('table')
     // Nominal cost and present value are both item-currency figures.
-    expect(within(table).getAllByText('US$ 1.000,00')).toHaveLength(2)
+    expect(within(table).getAllByText(printed('US$ 1.000,00'))).toHaveLength(2)
     const figure = baseFigure(table, 'R$ 5.432,10')
     expect(figure).toBeInTheDocument()
     // Only the amount is kept on one line; the note is free to wrap.
@@ -138,10 +139,10 @@ describe('AnalysisPanel — converted analysis', () => {
 
   it('formats the cash after the purchase and the assumptions in the base currency', () => {
     render(<AnalysisPanel analysis={CONVERTED} />)
-    expect(screen.getByText('R$ 14.567,90')).toBeInTheDocument()
-    expect(screen.getByText('R$ 20.000,00')).toBeInTheDocument()
-    expect(screen.queryByText('US$ 20.000,00')).not.toBeInTheDocument()
-    expect(screen.queryByText('US$ 14.567,90')).not.toBeInTheDocument()
+    expect(screen.getByText(printed('R$ 14.567,90'))).toBeInTheDocument()
+    expect(screen.getByText(printed('R$ 20.000,00'))).toBeInTheDocument()
+    expect(screen.queryByText(printed('US$ 20.000,00'))).not.toBeInTheDocument()
+    expect(screen.queryByText(printed('US$ 14.567,90'))).not.toBeInTheDocument()
   })
 
   it('says which currency each kind of figure is in', () => {
@@ -284,7 +285,7 @@ describe('AnalysisPanel — converted analysis', () => {
     expect(screen.getByText(merchant)).toBeInTheDocument()
     // The verdict above the table leads with the same cost, so the table is named.
     expect(
-      within(screen.getByRole('table')).getByText('US$ 1.234.567.890,50'),
+      within(screen.getByRole('table')).getByText(printed('US$ 1.234.567.890,50')),
     ).toBeInTheDocument()
     expect(baseFigure(document.body, 'R$ 6.706.543.210,45')).toBeInTheDocument()
   })
@@ -318,10 +319,10 @@ describe('AnalysisPanel — stale rate', () => {
   it('keeps the converted figures visible, in their own currencies', () => {
     renderPanel(STALE)
     const table = screen.getByRole('table')
-    expect(within(table).getAllByText('US$ 1.000,00')).toHaveLength(2)
+    expect(within(table).getAllByText(printed('US$ 1.000,00'))).toHaveLength(2)
     expect(baseFigure(table, 'R$ 5.432,10')).toBeInTheDocument()
-    expect(within(table).getByText('R$ 14.567,90')).toBeInTheDocument()
-    expect(screen.getByText('R$ 20.000,00')).toBeInTheDocument()
+    expect(within(table).getByText(printed('R$ 14.567,90'))).toBeInTheDocument()
+    expect(screen.getByText(printed('R$ 20.000,00'))).toBeInTheDocument()
   })
 
   it('marks the withheld rate in the applied-rates list', () => {

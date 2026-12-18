@@ -1,27 +1,27 @@
-/* The page's own header row: the title in the serif headline tier, an optional
-   sentence under it, and the page's actions. The sync indicator and the bell
-   are not here: the shell floats them to the end of this row, in the flow, so
-   this row is a flex box that simply takes the room that is left. */
+/* The page's own header row: the title, an optional sentence under it, and the
+   page's actions. The sync indicator and the bell are not here: the shell
+   floats them to the end of this row, so this row is a flex box that simply
+   takes the room that is left. */
 
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
+  gap: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-md);
 }
 
 .page-heading {
-  /* A title never gets narrower than 14rem: past that the actions wrap below. */
-  flex: 1 1 14rem;
-  min-width: 0;
+  /* The title takes what the actions leave and never gets narrower than 7rem:
+     past that the actions wrap below it. */
+  flex: 1 1 0;
+  min-width: 7rem;
 }
 
 .page-title {
-  font-family: var(--font-serif);
   font-size: var(--fs-headline);
-  font-weight: var(--fw-serif);
+  font-weight: 500;
   line-height: var(--lh-headline);
   letter-spacing: var(--ls-headline);
   text-wrap: balance;
@@ -39,11 +39,12 @@
 .page-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-sm);
 }
 
 @media (min-width: 640px) {
   .page-header {
-    margin-bottom: var(--space-xl);
+    margin-bottom: var(--space-lg);
   }
 }

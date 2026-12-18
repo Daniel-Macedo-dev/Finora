@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import TransactionsPage from './TransactionsPage'
@@ -67,9 +68,11 @@ function renderPage() {
   )
 }
 
-async function cellsOf(description: string): Promise<HTMLElement[]> {
-  const row = await screen.findByRole('row', { name: new RegExp(description) })
-  return within(row).getAllByRole('cell')
+/** The ledger row (a list item) that carries the description. */
+async function rowOf(description: string): Promise<HTMLElement> {
+  const row = (await screen.findByText(description)).closest('li')
+  expect(row).not.toBeNull()
+  return row as HTMLElement
 }
 
 afterEach(() => {
@@ -89,15 +92,13 @@ describe('linhas de caso extremo na lista de transações', () => {
     ])
     renderPage()
 
-    const cells = await cellsOf('Despesas domésticas')
-    expect(cells.map((cell) => cell.textContent)).toEqual(
-      expect.arrayContaining(['Alimentação e restaurantes', 'Transferência']),
-    )
-    expect(cells.find((cell) => cell.classList.contains('tx-payment'))).toHaveAttribute(
-      'data-label',
-      'Pagamento',
-    )
-    expect(cells.some((cell) => cell.textContent === formatMoney(-12345.67, 'BRL'))).toBe(true)
+    const row = await rowOf('Despesas domésticas')
+    // Each part reaches the page whole, in an element of its own.
+    expect(row.querySelector('.tx-category')).toHaveTextContent('Alimentação e restaurantes')
+    const payment = row.querySelector('.tx-payment-text')
+    expect(payment).toHaveTextContent('Transferência')
+    expect(payment).toHaveAttribute('title', 'Transferência')
+    expect(row.querySelector('.tx-amount')?.textContent).toBe(formatMoney(-12345.67, 'BRL'))
   })
 
   it('mostra o selo de crédito legado como atalho e o de convertida sem ações de edição', async () => {
@@ -119,15 +120,21 @@ describe('linhas de caso extremo na lista de transações', () => {
     ])
     renderPage()
 
-    const legacy = await cellsOf('Compra antiga no crédito')
-    const link = within(legacy[3]).getByRole('link', { name: 'Crédito legado' })
+    const legacy = await rowOf('Compra antiga no crédito')
+    const link = within(legacy).getByRole('link', { name: 'Crédito legado' })
     expect(link).toHaveAttribute('href', '/legacy-credit')
 
-    const converted = await cellsOf('Compra convertida')
-    expect(within(converted[3]).getByText('Convertida em compra')).toBeInTheDocument()
-    expect(within(converted[5]).getByRole('link', { name: 'Ver conversão' })).toBeInTheDocument()
-    expect(
-      within(converted[5]).queryByRole('button', { name: /Editar|Excluir/ }),
-    ).not.toBeInTheDocument()
+    const converted = await rowOf('Compra convertida')
+    expect(within(converted).getByText('Convertida em compra')).toBeInTheDocument()
+    // The row's menu offers the way to the conversion and no edit or delete.
+    await userEvent.click(
+      within(converted).getByRole('button', { name: 'Ações de Compra convertida' }),
+    )
+    const menu = within(converted).getByRole('menu', { name: 'Ações de Compra convertida' })
+    expect(within(menu).getByRole('menuitem', { name: 'Ver conversão' })).toHaveAttribute(
+      'href',
+      '/legacy-credit',
+    )
+    expect(within(menu).queryByRole('menuitem', { name: /Editar|Excluir/ })).not.toBeInTheDocument()
   })
 })

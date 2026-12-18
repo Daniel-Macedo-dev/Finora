@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrencyCode } from '../../lib/money'
 import { migrateQueryToV3 } from '../../offline/dataMigration'
+import { amount } from '../../test/money'
 import type { Account } from '../shared/types'
 import CardSelect from './CardSelect'
 import CardUtilization from './CardUtilization'
@@ -34,9 +35,12 @@ import type {
 
 /* ---------- fixtures ---------- */
 
-/** Matches a formatted amount whatever whitespace Intl chose (it uses NBSP). */
-const usd = (digits: string) => new RegExp(`US\\$\\s${digits}$`)
-const jpy = (digits: string) => new RegExp(`JP¥\\s${digits}$`)
+/**
+ * Matches a formatted amount whatever whitespace Intl chose (it uses NBSP), as a
+ * `Money` element (whole text of the amount) or as plain text.
+ */
+const usd = (digits: string) => amount(new RegExp(`US\\$\\s${digits}$`))
+const jpy = (digits: string) => amount(new RegExp(`JP¥\\s${digits}$`))
 
 function limitOf(currency: CurrencyCode): CardLimit {
   return currency === 'JPY'
@@ -578,7 +582,7 @@ describe('CreditCardsPage with a card cached before multi-currency', () => {
     const tile = await screen.findByRole('link', { name: /Cartão Viagem/ })
     expect(tile.textContent).toMatch(/Usado\s*R\$\s1\.250,50/)
     expect(tile.textContent).toMatch(/Disponível\s*R\$\s3\.749,50/)
-    expect(within(tile).getByText(/^R\$\s5\.000,00$/)).toBeInTheDocument()
+    expect(within(tile).getByText(amount(/^R\$\s5\.000,00$/))).toBeInTheDocument()
     expect(tile.textContent).toMatch(/Próximo vencimento .* · R\$\s200,00/)
   })
 

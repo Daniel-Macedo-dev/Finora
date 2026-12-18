@@ -1,29 +1,43 @@
-import { AlertOctagon, AlertTriangle, CheckCircle2, Info } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
-import { currencyLabel } from '../../lib/money'
+import { Marco } from '../../components/signature'
+import { currencyName } from '../../lib/money'
 import type { AggregateCoverage, Insight, InsightSeverity, InsightsData } from './types'
 
-const INSIGHT_ICONS: Record<InsightSeverity, typeof Info> = {
-  POSITIVE: CheckCircle2,
-  INFO: Info,
-  WARNING: AlertTriangle,
-  CRITICAL: AlertOctagon,
-}
+/** The alerts shown on the overview; the rest are one link away. */
+const VISIBLE_INSIGHTS = 3
 
-const INSIGHT_BADGES: Record<InsightSeverity, string> = {
-  POSITIVE: 'badge-positive',
-  INFO: 'badge-info',
-  WARNING: 'badge-warning',
-  CRITICAL: 'badge-negative',
-}
-
+/** One calm word per severity: it says how much it needs you, not how loud it is. */
 const SEVERITY_LABELS: Record<InsightSeverity, string> = {
   POSITIVE: 'Oportunidade',
   INFO: 'Informação',
   WARNING: 'Atenção',
-  CRITICAL: 'Crítico',
+  CRITICAL: 'Precisa de ação',
+}
+
+/** The semantic tone of the 2px rule and the status word; calm severities stay neutral. */
+const SEVERITY_TONES: Record<InsightSeverity, 'negative' | 'warning' | 'positive' | 'info'> = {
+  POSITIVE: 'positive',
+  INFO: 'info',
+  WARNING: 'warning',
+  CRITICAL: 'negative',
+}
+
+/**
+ * What the figure under an alert is, named in words so a bare amount never
+ * stands alone, in static words around the API's own figure. Only for the alert
+ * types whose amount has one clear meaning; any other alert says "Valor".
+ */
+function amountFrame(insight: Insight): { before: string; after: string } {
+  // BUDGET_EXCEEDED carries the overshoot and BUDGET_NEAR_LIMIT what is left, both
+  // as the API states them: the sentence only frames the figure.
+  if (insight.type === 'BUDGET_EXCEEDED') return { before: 'Passou ', after: ' do limite' }
+  if (insight.type === 'BUDGET_NEAR_LIMIT') return { before: 'Ainda restam ', after: ' no limite' }
+  if (insight.type === 'INVOICE_OVERDUE') return { before: 'Fatura vencida, ', after: ' em aberto' }
+  if (insight.type === 'INVOICE_DUE_SOON') return { before: 'Fatura a vencer, ', after: ' em aberto' }
+  return { before: 'Valor: ', after: '' }
 }
 
 /**
@@ -55,25 +69,28 @@ function coverageGroups(rules: string[]): string[] {
 }
 
 function InsightCard({ insight }: { insight: Insight }) {
-  const Icon = INSIGHT_ICONS[insight.severity]
+  const tone = SEVERITY_TONES[insight.severity]
+  const frame = amountFrame(insight)
   return (
-    <li className="insight-item">
-      <span className={`badge ${INSIGHT_BADGES[insight.severity]}`}>
-        <Icon size={13} aria-hidden="true" />
+    <li className="insight-item" data-tone={tone}>
+      {/* The Marco sits on the rule: a filled datum for what needs action, an open
+          one for the rest. The word beside it carries the meaning, not the shape. */}
+      <Marco size="sm" solid={insight.severity === 'CRITICAL'} className="insight-marco" />
+      <p className="insight-status" data-tone={tone}>
         {SEVERITY_LABELS[insight.severity]}
-      </span>
-      <div>
-        <p className="insight-title">{insight.title}</p>
-        <p className="insight-message">{insight.message}</p>
-        {/* An amount only ever renders with the currency the server sent for
-            it; there is no fallback, because a wrong denomination is a wrong
-            figure. An absent amount renders nothing at all, never a zero. */}
-        {insight.amount !== null && insight.currency !== null && (
-          <p className="insight-amount">
-            <Money value={insight.amount} currency={insight.currency} />
-          </p>
-        )}
-      </div>
+      </p>
+      <p className="insight-title">{insight.title}</p>
+      <p className="insight-message">{insight.message}</p>
+      {/* An amount only ever renders with the currency the server sent for
+          it; there is no fallback, because a wrong denomination is a wrong
+          figure. An absent amount renders nothing at all, never a zero. */}
+      {insight.amount !== null && insight.currency !== null && (
+        <p className="insight-amount">
+          {frame.before}
+          <Money value={insight.amount} currency={insight.currency} />
+          {frame.after}
+        </p>
+      )}
     </li>
   )
 }
@@ -118,7 +135,7 @@ function CoverageNotice({ coverage }: { coverage: AggregateCoverage }) {
       )}
       {coverage.missingCurrencies.length > 0 && (
         <p className="insight-coverage-currencies">
-          Precisaria converter: {coverage.missingCurrencies.map(currencyLabel).join('; ')}
+          Precisaria converter: {coverage.missingCurrencies.map(currencyName).join(', ')}
         </p>
       )}
       {/* The way out is always offered with the notice: both a missing rate and
@@ -161,14 +178,21 @@ export default function InsightsPanel({ data }: { data: InsightsData }) {
     <>
       {ordered.length === 0 ? (
         <p className="dash-empty">
-          Nada digno de nota por enquanto — as observações aparecem conforme os dados evoluem.
+          Nada digno de nota por enquanto. As observações aparecem conforme os dados evoluem.
         </p>
       ) : (
-        <ul className="insight-list">
-          {ordered.map(({ insight, index }) => (
-            <InsightCard key={`${insight.type}-${index}`} insight={insight} />
-          ))}
-        </ul>
+        <>
+          <ul className="insight-list">
+            {ordered.slice(0, VISIBLE_INSIGHTS).map(({ insight, index }) => (
+              <InsightCard key={`${insight.type}-${index}`} insight={insight} />
+            ))}
+          </ul>
+          {ordered.length > VISIBLE_INSIGHTS && (
+            <Link className="dash-link insight-more" to="/notifications">
+              Ver todos os alertas ({ordered.length})
+            </Link>
+          )}
+        </>
       )}
       {!data.aggregateCoverage.complete && <CoverageNotice coverage={data.aggregateCoverage} />}
     </>

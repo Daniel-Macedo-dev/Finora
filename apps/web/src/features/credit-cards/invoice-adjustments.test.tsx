@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrencyCode } from '../../lib/money'
+import { amount } from '../../test/money'
 import CreditCardDetailPage from './CreditCardDetailPage'
 import InvoiceDetailPage from './InvoiceDetailPage'
 import type {
@@ -287,8 +288,8 @@ describe('creating an invoice adjustment', () => {
     expect(await lines.findByRole('row', { name: /Juros de mora/ })).toBeInTheDocument()
     const summary = within(screen.getByRole('region', { name: 'Resumo da fatura' }))
     // 52,50 net and 352,50 total are the server's figures, not a local sum.
-    expect(await summary.findByText(/^\+?R\$\s52,50$/)).toBeInTheDocument()
-    expect(summary.getAllByText(/^R\$\s352,50$/).length).toBeGreaterThan(0)
+    expect(await summary.findByText(amount(/^\+?R\$\s52,50$/))).toBeInTheDocument()
+    expect(summary.getAllByText(amount(/^R\$\s352,50$/)).length).toBeGreaterThan(0)
   })
 
   it('labels the amount with the invoice currency, not reais', async () => {
@@ -484,10 +485,12 @@ describe('the category of an invoice adjustment', () => {
     expect(form.queryByRole('option', { name: 'Salário' })).toBeNull()
     expect(form.queryByRole('option', { name: 'Freelance' })).toBeNull()
 
-    const requests = calls.filter((call) => call.path === '/categories')
-    expect(requests.length).toBeGreaterThan(0)
-    for (const request of requests) {
-      expect(request.search).toBe('?type=EXPENSE')
+    const searches = new Set(calls.filter((call) => call.path === '/categories').map((call) => call.search))
+    // The form asks for expense categories only. The page itself reads the whole
+    // list once, to give each line's category its dot; nothing else is asked.
+    expect(searches.has('?type=EXPENSE')).toBe(true)
+    for (const search of searches) {
+      expect(['?type=EXPENSE', '']).toContain(search)
     }
   })
 

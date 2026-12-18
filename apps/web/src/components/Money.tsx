@@ -1,6 +1,12 @@
-import { formatMoney, type CurrencyCode } from '../lib/money'
+import { formatMoneyParts, type CurrencyCode } from '../lib/money'
 
 interface MoneyProps {
+  /**
+   * `list` (default) is for rows, figures and running text: the symbol and the
+   * cents recede, the integer carries the amount. `hero` is for a headline
+   * figure (28px and up): a heavier integer, a smaller symbol and cents.
+   */
+  variant?: 'list' | 'hero'
   value: number | null | undefined
   /**
    * Currency the value is denominated in.
@@ -9,26 +15,49 @@ interface MoneyProps {
    * and assuming BRL would silently mislabel any foreign amount as reais.
    */
   currency: CurrencyCode
-  /** Colors the value by sign: positive green, negative red. */
+  /** Tints the value by sign: a positive amount reads as a gain, a negative as a loss. */
   signed?: boolean
+  /** Prefixes a positive amount with "+", so an income never rests on colour alone. */
+  plus?: boolean
+  /** Forces the tone, for an amount whose meaning is not its sign (a credit is negative and good). */
+  tone?: 'positive' | 'negative'
   className?: string
 }
 
+/**
+ * One amount, typeset in parts: the sign, the currency symbol, the integer and
+ * the cents. The text content is exactly what `formatMoney` prints. `data-money`
+ * and `data-currency` let tests and tools find every displayed amount; the tone
+ * is `data-tone`, a semantic mark and not a surface.
+ */
 export default function Money({
   value,
   currency,
   signed = false,
+  plus = false,
+  tone: forcedTone,
+  variant = 'list',
   className = '',
 }: MoneyProps) {
+  const known = value !== null && value !== undefined && !Number.isNaN(value)
   const tone =
-    signed && value !== null && value !== undefined
-      ? value > 0
-        ? 'money-positive'
-        : value < 0
-          ? 'money-negative'
-          : ''
-      : ''
+    forcedTone ??
+    (signed && known ? (value > 0 ? 'positive' : value < 0 ? 'negative' : undefined) : undefined)
+  const plusSign = plus && known && value > 0 ? '+' : ''
+  const parts = formatMoneyParts(value, currency)
+  const classes = ['money', variant === 'hero' ? 'money-hero' : '', className].filter(Boolean).join(' ')
   return (
-    <span className={`money ${tone} ${className}`.trim()}>{formatMoney(value, currency)}</span>
+    <span className={classes} data-money="" data-currency={currency} data-tone={tone}>
+      {parts === null ? (
+        '—'
+      ) : (
+        <>
+          {(plusSign || parts.sign) && <span className="money-sign">{plusSign || parts.sign}</span>}
+          <span className="money-sym">{`${parts.symbol}\u00a0`}</span>
+          <span className="money-int">{parts.integer}</span>
+          {parts.decimals && <span className="money-dec">{parts.decimals}</span>}
+        </>
+      )}
+    </span>
   )
 }
