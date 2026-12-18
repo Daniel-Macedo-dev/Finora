@@ -1,55 +1,43 @@
 /* ============================================================
-   Finora design foundation: direction A, "Caderno"
-   Source of truth for the values: docs/design/DESIGN.md.
+   Finora design foundation: direction C, "Traço"
+   Experiment branch: the pencil line on graph paper. Neutral cool-grey
+   surfaces, ink text, one ochre accent used as a fill. Inter only.
    Semantic tokens first; components consume roles, not raw values.
-   Raw colours, radii, shadows and font sizes live only in the token blocks
-   below (:root and :root[data-theme=...]); everything else uses a token.
+   Raw colours, radii and font sizes live only in the token blocks below.
    ============================================================ */
 
 /* ------------------------------------------------------------
    Breakpoint convention
    Three breakpoints, mobile first (min-width):
      640px   small tablet and up (tables stop being rows)
-     900px   desktop layouts (sidebar, two-column pages)
+     900px   desktop layouts (icon rail, two-column pages)
      1280px  wide desktop
    "Below 640" is written as `max-width: 639.98px` so it never overlaps
    `min-width: 640px` on fractional viewports.
    CSS custom properties cannot be used inside media queries, so this is a
-   comment convention, not a token: write the literal values above. Feature
-   stylesheets still carrying other widths migrate to these three in the page
-   cards, not in this shared layer.
+   comment convention, not a token: write the literal values above.
    ------------------------------------------------------------ */
 
-/* Display serif, self-hosted (OFL, upstream Adobe). One variable file covers
-   every weight; lining and tabular figures come from font-variant-numeric. */
-@font-face {
-  font-family: 'Source Serif 4';
-  src: url('/fonts/SourceSerif4Variable-Roman.woff2') format('woff2');
-  font-weight: 200 900;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root {
-  /* Families */
+  /* Families. There is no serif in this direction: --font-serif is kept as an
+     alias so older sheets keep resolving, and it resolves to the sans. */
   --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-serif: 'Source Serif 4', 'Iowan Old Style', Georgia, serif;
+  --font-serif: var(--font-sans);
 
-  /* Type tiers (DESIGN.md "Typography"). Serif: display, headline, title,
-     figure. Sans: body-lg, body-md, label, caption. */
-  --fs-display: clamp(2.75rem, 1.82rem + 3.81vw, 5.25rem);
-  --lh-display: 1;
-  --ls-display: -0.025em;
-  --fs-headline: 2rem;
-  --lh-headline: 1.1;
-  --ls-headline: -0.015em;
-  --fs-title: 1.375rem;
+  /* Type tiers. Weights 400 and 500 only (600 is rare). */
+  --fs-display: 1.75rem;
+  --lh-display: 1.15;
+  --ls-display: -0.01em;
+  --fs-headline: 1.25rem;
+  --lh-headline: 1.2;
+  --ls-headline: -0.01em;
+  --fs-title: 1rem;
   --lh-title: 1.25;
-  --fs-figure: 1.5rem;
-  --lh-figure: 1.15;
-  --fs-body-lg: 1.125rem;
-  --lh-body-lg: 1.55;
-  --fs-body-md: 0.9375rem;
+  --fs-figure: 1.25rem;
+  --lh-figure: 1.2;
+  --fs-body-lg: 1rem;
+  --lh-body-lg: 1.5;
+  --fs-body-md: 0.875rem;
   --lh-body-md: 1.5;
   --fs-label: 0.8125rem;
   --lh-label: 1.4;
@@ -57,17 +45,16 @@
   --lh-caption: 1.4;
   --fw-serif: 500;
 
-  /* Legacy size scale, kept so feature sheets keep resolving. New code uses
-     the tiers above. */
+  /* Legacy size scale, kept so feature sheets keep resolving. */
   --text-xs: var(--fs-caption);
   --text-sm: var(--fs-label);
   --text-base: var(--fs-body-md);
   --text-md: var(--fs-body-lg);
-  --text-lg: 1.25rem;
-  --text-xl: 1.5rem;
-  --text-2xl: 1.875rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
 
-  /* Spacing scale 4/8/16/24/32/48/64 */
+  /* Spacing scale: the 4 px grid */
   --space-xs: 0.25rem;
   --space-sm: 0.5rem;
   --space-md: 1rem;
@@ -76,8 +63,7 @@
   --space-xxl: 3rem;
   --space-section: 4rem;
 
-  /* Legacy numbered spacing. --space-3 (12px) is off the scale: do not use it
-     in new code. */
+  /* Legacy numbered spacing, all on the grid now. */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -86,182 +72,181 @@
   --space-6: 2rem;
   --space-7: 3rem;
 
-  /* Radii: sm controls, md inner areas, lg objects, full chips and bars */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
+  /* Radii by element: 4 controls and chips, 8 panels, 12 sheets and dialogs */
+  --radius-xs: 4px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   --radius-full: 999px;
 
   /* Sizes */
-  --control-height: 48px;
+  --control-height: 44px;
   --target-min: 44px;
-  --row-height: 48px;
+  --row-height: 44px;
   --check-box: 24px;
 
   /* Motion. Every transition and animation sits inside a
-     prefers-reduced-motion: no-preference block. */
-  --ease: cubic-bezier(0.22, 0.8, 0.26, 1);
-  --dur-hover: 160ms;
-  --dur-press: 120ms;
-  --dur-sheet: 240ms;
-  --dur-enter: 600ms;
-  --enter-rise: 10px;
+     prefers-reduced-motion: no-preference block. Properties are always named. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 100ms;
+  --dur-enter: 220ms;
+  --dur-hover: var(--dur-fast);
+  --dur-press: var(--dur-fast);
+  --dur-sheet: var(--dur-enter);
+  --enter-rise: 4px;
   --press-scale: 0.98;
-  /* Legacy names, same timings. */
-  --transition-fast: var(--dur-press) var(--ease);
-  --transition-base: var(--dur-sheet) var(--ease);
+  --transition-fast: var(--dur-fast) var(--ease);
+  --transition-base: var(--dur-enter) var(--ease);
 
   /* Layout */
-  --sidebar-width: 260px;
-  --page-max-width: 1180px;
-  --page-gutter: clamp(1.25rem, 4vw, 3.5rem);
+  --sidebar-width: 80px;
+  --page-max-width: 1280px;
+  --page-gutter: 1rem;
+
+  /* The accent is the pencil: a fill, never body text. Where it is text it is
+     --brand-ink. The probe suite reads --brand from :root. */
+  --brand: #dcbc33;
+  --brand-on: #15171a;
+  --brand-strong: #c9a82b;
+  --brand-ink: #7d6700;
 
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.5;
   font-synthesis: none;
+  font-feature-settings: 'cv11' 1;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 
 @media (min-width: 640px) {
   :root {
-    --fs-headline: 2.5rem;
-    --fs-figure: 2rem;
+    --fs-headline: 1.5rem;
+    --page-gutter: 1.5rem;
+  }
+}
+
+@media (min-width: 1100px) {
+  :root {
+    --page-gutter: 2rem;
   }
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg-page: #f1f4f2;
+  --bg-page: #f5f6f7;
   --bg-surface: #ffffff;
-  --bg-subtle: #e8eeea;
-  --bg-inset: #dfe7e2;
+  --bg-subtle: #eef0f2;
+  --bg-inset: #e4e7ea;
 
-  --ink-primary: #0f1b15;
-  --ink-secondary: #3c4a42;
-  --ink-muted: #4f5e55;
+  --ink-primary: #15171a;
+  --ink-secondary: #3f444b;
+  --ink-muted: #5b6169;
   --ink-inverse: #ffffff;
 
-  --border: #d3dcd6;
-  /* Border of form controls: 3:1 against surface, page, subtle and inset
-     (WCAG 1.4.11). DESIGN.md calls it border-strong; the legacy name
-     --border-strong is kept as an alias. */
-  --control-border: #76867d;
-  --border-strong: #76867d;
-  --border-subtle: #e3e9e5;
-  --surface-subtle: #e8eeea;
+  --border: #dfe2e6;
+  /* Border of form controls: 3:1 against surface and page (WCAG 1.4.11). */
+  --control-border: #80868e;
+  --border-strong: #80868e;
+  --border-subtle: #e9ebee;
+  --surface-subtle: #eef0f2;
 
-  /* Aliases that pages already use. Same values as the roles above. */
-  --accent: #0b5d49;
+  --accent: #7d6700;
   --danger-ink: #b3261e;
 
-  --brand: #0b5d49;
-  --brand-on: #ffffff;
-  --brand-strong: #084838;
-  --brand-soft: #d9eee6;
-  --brand-ink: #0b5d49;
+  --brand-soft: #f6efcf;
 
-  --positive: #09663a;
-  --positive-soft: #dcefe4;
+  --positive: #176b3a;
+  --positive-soft: #e3f0e8;
   --negative: #b3261e;
-  --negative-soft: #fbe5e3;
-  --warning: #855000;
-  --warning-soft: #faecd2;
+  --negative-soft: #f8e6e4;
+  --warning: #7d6700;
+  --warning-soft: #f6efcf;
   --info: #1d5c88;
-  --info-soft: #e0ecf5;
+  --info-soft: #e3edf5;
 
-  /* Charts and categories */
-  --chart-income: #0b7a5b;
-  --chart-expense: #c2410c;
-  --chart-1: #0b7a5b;
-  --chart-2: #2f6ea6;
-  --chart-3: #a86a00;
-  --chart-4: #7a4aa0;
-  --chart-5: #c2410c;
-  --chart-other: #66756c;
-  --chart-grid: #dfe7e2;
-  --chart-axis: #4f5e55;
+  /* Charts: ink line, neutral steps, one ochre accent for the current period. */
+  --chart-income: #80868e;
+  --chart-expense: #15171a;
+  --chart-1: #dcbc33;
+  --chart-2: #3f444b;
+  --chart-3: #80868e;
+  --chart-4: #a7acb2;
+  --chart-5: #c4c8cd;
+  --chart-other: #d4d7db;
+  --chart-grid: #e4e7ea;
+  --chart-axis: #5b6169;
 
-  --focus-ring: #0b5d49;
+  --focus-ring: #15171a;
 
-  /* Elevation: flat by default, raised for objects, overlay behind sheets. */
+  /* No shadows at rest. */
   --shadow-card: none;
-  --shadow-raised:
-    0 1px 1px rgba(15, 27, 21, 0.04), 0 2px 6px rgba(15, 27, 21, 0.05),
-    0 12px 28px -8px rgba(15, 27, 21, 0.1);
-  --backdrop: rgba(10, 18, 14, 0.5);
-  /* Edge of a scrolling sheet, to say there is more below. */
-  --scroll-cue: rgba(15, 27, 21, 0.14);
+  --shadow-raised: none;
+  --backdrop: rgba(21, 23, 26, 0.4);
+  --scroll-cue: transparent;
 
-  --skeleton-shine: rgba(255, 255, 255, 0.65);
-  /* Check and dash marks of the checkbox, drawn in --brand-on (white here). */
-  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  --skeleton-shine: transparent;
+  /* Check and dash marks of the checkbox, drawn in ink on the ochre fill. */
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-page: #0d1411;
-  --bg-surface: #141d19;
-  --bg-subtle: #1b2621;
-  --bg-inset: #243029;
+  --bg-page: #101214;
+  --bg-surface: #17191c;
+  --bg-subtle: #1f2226;
+  --bg-inset: #272a2f;
 
-  --ink-primary: #eaf1ed;
-  --ink-secondary: #b4c1b9;
-  --ink-muted: #97a69d;
-  /* Text on the brand fill: dark, because the brand is light here. */
-  --ink-inverse: #05231a;
+  --ink-primary: #eceef0;
+  --ink-secondary: #bcc1c7;
+  --ink-muted: #9aa0a8;
+  --ink-inverse: #15171a;
 
-  --border: #26332d;
-  --control-border: #70827a;
-  --border-strong: #70827a;
-  --border-subtle: #202b26;
-  --surface-subtle: #1b2621;
+  --border: #2a2d32;
+  --control-border: #7d838b;
+  --border-strong: #7d838b;
+  --border-subtle: #22252a;
+  --surface-subtle: #1f2226;
 
-  --accent: #7fe0be;
+  --accent: #e6c94d;
   --danger-ink: #ff8f86;
 
-  --brand: #5ad3a9;
-  --brand-on: #05231a;
-  --brand-strong: #46bd95;
-  --brand-soft: #173a2e;
-  --brand-ink: #7fe0be;
+  --brand-ink: #e6c94d;
+  --brand-soft: #3a3318;
 
   --positive: #62d68c;
   --positive-soft: #153424;
   --negative: #ff8f86;
   --negative-soft: #3b1d1b;
-  --warning: #f0b44d;
-  --warning-soft: #382b12;
+  --warning: #e6c94d;
+  --warning-soft: #3a3318;
   --info: #80bde8;
   --info-soft: #172c3d;
 
-  --chart-income: #4cc79c;
-  --chart-expense: #ff9a6b;
-  --chart-1: #4cc79c;
-  --chart-2: #6aa8e0;
-  --chart-3: #e0a63a;
-  --chart-4: #b58be0;
-  --chart-5: #ff9a6b;
-  --chart-other: #8d9c93;
-  --chart-grid: #26332d;
-  --chart-axis: #97a69d;
+  --chart-income: #7d838b;
+  --chart-expense: #eceef0;
+  --chart-1: #dcbc33;
+  --chart-2: #bcc1c7;
+  --chart-3: #9aa0a8;
+  --chart-4: #7d838b;
+  --chart-5: #5b6169;
+  --chart-other: #3f444b;
+  --chart-grid: #2a2d32;
+  --chart-axis: #9aa0a8;
 
-  --focus-ring: #7fe0be;
+  --focus-ring: #eceef0;
 
   --shadow-card: none;
-  --shadow-raised: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 30px -10px rgba(0, 0, 0, 0.6);
-  --backdrop: rgba(10, 18, 14, 0.5);
-  --scroll-cue: rgba(0, 0, 0, 0.45);
+  --shadow-raised: none;
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --scroll-cue: transparent;
 
-  --skeleton-shine: rgba(255, 255, 255, 0.07);
-  /* Dark theme: the brand fill is light, so the marks use --brand-on. */
-  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%2305231a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%2305231a' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  --skeleton-shine: transparent;
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 /* ---------- base ---------- */
@@ -269,7 +254,6 @@
 * {
   box-sizing: border-box;
 }
-
 
 body {
   margin: 0;
@@ -280,6 +264,17 @@ body {
   min-width: 320px;
 }
 
+/* Browser default margins are not on the 4 px grid (1em of 14 px is 14). */
+ul,
+ol,
+dl,
+dd,
+figure,
+blockquote,
+fieldset {
+  margin: 0;
+}
+
 h1,
 h2,
 h3,
@@ -288,25 +283,22 @@ h4 {
   text-wrap: balance;
 }
 
-/* Page title and section title are serif; smaller headings stay sans. */
 h1 {
-  font-family: var(--font-serif);
   font-size: var(--fs-headline);
-  font-weight: var(--fw-serif);
+  font-weight: 500;
   line-height: var(--lh-headline);
   letter-spacing: var(--ls-headline);
 }
 
 h2 {
-  font-family: var(--font-serif);
   font-size: var(--fs-title);
-  font-weight: var(--fw-serif);
+  font-weight: 500;
   line-height: var(--lh-title);
 }
 
 h3,
 h4 {
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.3;
 }
 
@@ -316,14 +308,20 @@ p {
 }
 
 a {
-  color: var(--brand-ink);
+  color: var(--ink-primary);
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 4px;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
 }
 
 button {
   font: inherit;
 }
 
-/* One ring everywhere: 2px, 2px away from the element. */
+/* One ring everywhere: 2px ink, 2px away from the element. */
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -345,9 +343,8 @@ button {
 /* ---------- type tiers (utility classes) ---------- */
 
 .t-display {
-  font-family: var(--font-serif);
   font-size: var(--fs-display);
-  font-weight: var(--fw-serif);
+  font-weight: 500;
   line-height: var(--lh-display);
   letter-spacing: var(--ls-display);
   font-variant-numeric: lining-nums tabular-nums;
@@ -355,26 +352,23 @@ button {
 }
 
 .t-headline {
-  font-family: var(--font-serif);
   font-size: var(--fs-headline);
-  font-weight: var(--fw-serif);
+  font-weight: 500;
   line-height: var(--lh-headline);
   letter-spacing: var(--ls-headline);
   text-wrap: balance;
 }
 
 .t-title {
-  font-family: var(--font-serif);
   font-size: var(--fs-title);
-  font-weight: var(--fw-serif);
+  font-weight: 500;
   line-height: var(--lh-title);
   text-wrap: balance;
 }
 
 .t-figure {
-  font-family: var(--font-serif);
   font-size: var(--fs-figure);
-  font-weight: var(--fw-serif);
+  font-weight: 500;
   line-height: var(--lh-figure);
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
@@ -405,8 +399,6 @@ button {
 
 /* ---------- motion utilities ---------- */
 
-/* Press feedback and the one orchestrated entrance. Nothing here runs under
-   prefers-reduced-motion: reduce. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes enter-rise {
     from {
@@ -420,9 +412,9 @@ button {
     }
   }
 
-  /* One per screen: the hero. Everything else answers an action. */
+  /* Dialog and sheet presence only: nothing else enters. */
   .enter {
-    animation: enter-rise var(--dur-enter) var(--ease) both;
+    animation: none;
   }
 
   .press {
@@ -436,7 +428,7 @@ button {
 
 /* ---------- shared primitives ---------- */
 
-/* Flat by default: a hairline, no shadow. Raised only for an object. */
+/* Flat: a hairline, no shadow. */
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -460,13 +452,14 @@ button {
   padding: 0 var(--space-md);
   font-family: inherit;
   font-size: var(--fs-body-md);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.2;
   text-decoration: none;
   /* A label such as "Ver previsão" never breaks over two lines. */
   white-space: nowrap;
   cursor: pointer;
   min-height: var(--control-height);
+  min-width: var(--target-min);
 }
 
 .btn:disabled {
@@ -474,9 +467,12 @@ button {
   cursor: not-allowed;
 }
 
+/* The ochre is a fill; the ink text sits on it and the olive hairline gives the
+   control its 3:1 edge. */
 .btn-primary {
   background: var(--brand);
   color: var(--brand-on);
+  border-color: var(--brand-ink);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -495,23 +491,23 @@ button {
 
 .btn-danger {
   background: var(--negative);
-  /* --brand-on flips with the theme (white on the dark red, dark on the light
-     red), so the one button that destroys data clears AA in both. */
-  color: var(--brand-on);
+  color: var(--ink-inverse);
+  border-color: var(--negative);
 }
 
 .btn-danger:hover:not(:disabled) {
   filter: brightness(0.92);
 }
 
+/* A quiet button still shows its edge: 3:1 against the surface. */
 .btn-ghost {
   background: transparent;
-  color: var(--ink-secondary);
+  border-color: var(--control-border);
+  color: var(--ink-primary);
 }
 
 .btn-ghost:hover:not(:disabled) {
   background: var(--bg-subtle);
-  color: var(--ink-primary);
 }
 
 .btn-icon {
@@ -572,17 +568,25 @@ button {
 .select,
 .textarea {
   font: inherit;
-  font-size: var(--fs-body-md);
+  font-size: 1rem;
   color: var(--ink-primary);
   background: var(--bg-surface);
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
-  padding: 0 0.875rem;
+  padding: 0 var(--space-3);
   min-height: var(--control-height);
   width: 100%;
   /* A flex or grid parent must be able to shrink the control below its intrinsic
      size (the default is about 20 characters). */
   min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .input,
+  .select,
+  .textarea {
+    font-size: var(--fs-body-md);
+  }
 }
 
 .input::placeholder,
@@ -593,12 +597,12 @@ button {
 .textarea {
   resize: vertical;
   min-height: 6rem;
-  padding-block: 0.75rem;
+  padding-block: var(--space-3);
   line-height: var(--lh-body-md);
 }
 
 /* One ring, not two: the control keeps its border and the global outline
-   (2px, offset 2px) is the only ring. No border recolouring on focus. */
+   (2px, offset 2px) is the only ring. */
 .input:focus-visible,
 .select:focus-visible,
 .textarea:focus-visible {
@@ -625,9 +629,7 @@ button {
    The native element is kept (label association, keyboard, :checked, :disabled,
    :indeterminate); only the painting is replaced. The painted box is 24px and
    the target is 44px. --check-hit is the invisible band that makes up the
-   difference: a transparent border, so the visible box and its 1px edge are the
-   padding box (background clipped to it, edge drawn as an inset shadow). The
-   negative margin gives the band back so rows do not move. */
+   difference. */
 input[type='checkbox'],
 input[type='radio'] {
   --check-hit: calc((var(--target-min) - var(--check-box)) / 2);
@@ -659,7 +661,7 @@ input[type='checkbox']:checked,
 input[type='checkbox']:indeterminate,
 input[type='radio']:checked {
   background-color: var(--brand);
-  box-shadow: inset 0 0 0 1px var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand-ink);
 }
 
 input[type='checkbox']:checked {
@@ -690,7 +692,7 @@ input[type='radio']:disabled {
 @media (hover: hover) {
   input[type='checkbox']:not(:disabled, :checked, :indeterminate):hover,
   input[type='radio']:not(:disabled, :checked):hover {
-    box-shadow: inset 0 0 0 1px var(--brand);
+    box-shadow: inset 0 0 0 1px var(--ink-primary);
   }
 }
 
@@ -721,56 +723,70 @@ input[type='radio']:disabled {
   color: var(--ink-muted);
 }
 
-/* badges / status */
+/* badges / status: neutral chips. The tone is a small dot, so the colour is
+   never the only cue and no tinted surface appears. */
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  border-radius: var(--radius-full);
-  padding: 0.125rem 0.625rem;
+  gap: var(--space-xs);
+  min-height: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-sm);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
   font-size: var(--fs-caption);
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1.2;
   white-space: nowrap;
 }
 
-.badge-positive {
-  background: var(--positive-soft);
-  color: var(--positive);
+.badge::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ink-muted);
 }
 
-.badge-negative {
-  background: var(--negative-soft);
-  color: var(--negative);
+.badge-positive::before {
+  background: var(--positive);
 }
 
-.badge-warning {
-  background: var(--warning-soft);
-  color: var(--warning);
+.badge-negative::before {
+  background: var(--negative);
 }
 
-.badge-info {
-  background: var(--info-soft);
-  color: var(--info);
+.badge-warning::before {
+  background: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand-ink);
 }
 
-.badge-neutral {
-  background: var(--bg-subtle);
-  color: var(--ink-secondary);
+.badge-info::before {
+  background: var(--info);
 }
 
-/* money emphasis */
+.badge-neutral::before {
+  background: var(--ink-muted);
+}
+
+/* money emphasis: symbol, integer and cents are one size and one weight. */
 
 .money {
   font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.money-positive {
+.money-positive,
+.money[data-tone='positive'] {
   color: var(--positive);
 }
 
-.money-negative {
+.money-negative,
+.money[data-tone='negative'] {
   color: var(--negative);
 }
 
@@ -779,11 +795,7 @@ input[type='radio']:disabled {
 .table-wrap {
   overflow-x: auto;
   /* Establishes the containing block for the .visually-hidden labels sitting in
-     the header cells. Absolutely positioned descendants are not clipped by an
-     ancestor's overflow unless that ancestor is their containing block, so
-     without this the 1px "Ações" label resolves against the page instead: at
-     390px the table scrolls correctly inside this wrapper while that one span
-     sits 39px past the right edge and drags the whole document sideways. */
+     the header cells (see the contract below). */
   position: relative;
 }
 
@@ -795,25 +807,15 @@ table.data {
 
 /* Table contract
    - Plain:   <div class="table-wrap"><table class="data">…</table></div>
-              Wide tables scroll sideways inside .table-wrap.
    - Numbers: class="num" (or data-numeric) on both the <th> and the <td> of a
-              numeric column: right aligned, lining and tabular figures, never
-              wrapped. Keep .money on the value; the value always carries its
-              currency.
-   - Header:  sticky, clear (surface) background, hairline underneath. It only
-              sticks when the wrapper has a height cap: add .sticky to the
-              wrapper (<div class="table-wrap sticky">).
-   - Rows:    48px, hover on --bg-subtle.
+              numeric column: right aligned, tabular figures, never wrapped.
+   - Header:  sticky, surface background, hairline underneath.
+   - Rows:    44px, hover on --bg-subtle.
    - Reflow:  <table class="data reflow"> (opt-in). Below 640px every row is a
               two-column grid: the text cells stack on the left, the numeric
-              cell (td.num or td[data-numeric]) sits on the right and is never
-              clipped or wrapped; no horizontal scroll. Secondary text (a date,
-              a category) takes data-secondary and is muted and listed after
-              the primary text. A cell with row buttons takes data-actions and
-              gets its own line. Put each cell's content in plain text or ONE
-              element. data-label="<column title>" is read by assistive tech
-              through the (visually hidden) header row; add data-show-label to
-              print it before the value. */
+              cell sits on the right. Secondary text takes data-secondary; a
+              cell with row buttons takes data-actions; data-label is read by
+              assistive tech through the hidden header row. */
 
 table.data th {
   position: sticky;
@@ -821,20 +823,15 @@ table.data th {
   z-index: 1;
   background: var(--bg-surface);
   text-align: left;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-muted);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   padding: var(--space-sm) var(--space-md);
   height: var(--row-height);
-  /* A real border does not travel with a sticky cell in a collapsed table; an
-     inset shadow does. Same 1px line, same colour. */
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
-/* The row carries the minimum height, not the cell: a cell a page turns into a
-   flex box (an actions cell that wraps its buttons) would otherwise be capped at
-   one line and its buttons would overlap. */
 table.data tbody tr {
   height: var(--row-height);
 }
@@ -886,13 +883,11 @@ table.data td .money {
     display: block;
   }
 
-  /* Same clip technique as .visually-hidden: readable by assistive technology,
-     invisible, takes no space. Not display:none. */
   table.data.reflow thead {
     position: absolute;
     width: 1px;
     height: 1px;
-    margin: -1px;
+    margin: 0;
     padding: 0;
     overflow: hidden;
     clip: rect(0 0 0 0);
@@ -900,9 +895,6 @@ table.data td .money {
     border: 0;
   }
 
-  /* Row: text on the left, value on the right. The value column is `auto`, so
-     it is as wide as the number and never clipped; the text column takes the
-     rest and wraps. */
   table.data.reflow tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -924,13 +916,12 @@ table.data td .money {
     grid-column: 1;
     height: auto;
     min-width: 0;
-    padding: 2px 0;
+    padding: var(--space-xs) 0;
     border: 0;
     text-align: left;
     overflow-wrap: anywhere;
   }
 
-  /* Secondary text (date, category) reads after the description. */
   table.data.reflow tbody tr td[data-secondary] {
     order: 1;
     color: var(--ink-muted);
@@ -938,7 +929,6 @@ table.data td .money {
     line-height: var(--lh-label);
   }
 
-  /* The value spans every text row and stays on the first line. */
   table.data.reflow tbody tr td.num,
   table.data.reflow tbody tr td[data-numeric] {
     grid-column: 2;
@@ -947,7 +937,6 @@ table.data td .money {
     text-align: right;
     white-space: nowrap;
     overflow-wrap: normal;
-    font-weight: 600;
   }
 
   table.data.reflow tbody tr td[data-actions] {
@@ -969,40 +958,11 @@ table.data td .money {
   }
 }
 
-/* skeleton loading */
+/* skeleton loading: a still block, no sweep of light. */
 
-/* The placeholder is a still block; the sweep of light only runs when the
-   person has not asked for reduced motion. */
 .skeleton {
   background-color: var(--bg-inset);
   border-radius: var(--radius-sm);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  /* A soft band of light sweeps across the placeholder. The band is a
-     background image three times as wide as the box, so only
-     background-position animates. */
-  .skeleton {
-    background-image: linear-gradient(
-      90deg,
-      transparent 35%,
-      var(--skeleton-shine) 50%,
-      transparent 65%
-    );
-    background-repeat: no-repeat;
-    background-size: 300% 100%;
-    animation: skeleton-shimmer 1.6s linear infinite;
-  }
-
-  @keyframes skeleton-shimmer {
-    from {
-      background-position: 100% 0;
-    }
-
-    to {
-      background-position: 0 0;
-    }
-  }
 }
 
 /* utility */
@@ -1011,7 +971,7 @@ table.data td .money {
   position: absolute;
   width: 1px;
   height: 1px;
-  margin: -1px;
+  margin: 0;
   padding: 0;
   overflow: hidden;
   clip: rect(0 0 0 0);
@@ -1019,9 +979,14 @@ table.data td .money {
   border: 0;
 }
 
-/* shared panel & list utilities — used by lazily loaded feature pages
-   (dashboard, commitments, forecast, credit cards), so they must live in the
-   always-loaded global sheet, never inside one feature's chunk. */
+.visually-hidden th,
+.visually-hidden td {
+  padding: 0;
+}
+
+/* shared panel & list utilities, used by lazily loaded feature pages
+   (dashboard, commitments, forecast, credit cards), so they live in the
+   always-loaded global sheet. */
 
 .stat-footnote {
   color: var(--ink-muted);
@@ -1064,7 +1029,7 @@ table.data td .money {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .mini-list-meta {
@@ -1074,7 +1039,7 @@ table.data td .money {
 }
 
 .mini-list progress {
-  width: 90px;
+  width: 96px;
   accent-color: var(--brand);
 }
 
@@ -1084,7 +1049,7 @@ table.data td .money {
 
 .cc-invoice-link {
   color: inherit;
-  font-weight: 550;
+  font-weight: 500;
   text-decoration: none;
 }
 
@@ -1093,15 +1058,34 @@ table.data td .money {
   text-decoration: underline;
 }
 
-/* ── Multi-currency presentation ─────────────────────────────────────────────
-   A total that cannot be consolidated has to read as an explanation, not as a
-   smaller number. These styles keep the per-currency rows compact enough to sit
-   inside a stat card at 390px without pushing the document sideways. */
+/* The end marker, the signature of this direction: a small ring with a thin
+   vertical drop line at the latest point of a series. It is placed by the
+   parent (position: relative) with left and top in percent. */
+.end-marker-drop {
+  position: absolute;
+  width: 0;
+  border-left: 1px solid var(--ink-muted);
+  pointer-events: none;
+}
+
+.end-marker-ring {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--ink-primary);
+  border-radius: var(--radius-full);
+  background: var(--brand);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* Multi-currency presentation: a total that cannot be consolidated has to read
+   as an explanation, not as a smaller number. */
 
 .currency-total-code {
   font-size: var(--fs-caption);
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-weight: 500;
   color: var(--ink-muted);
 }
 
@@ -1112,7 +1096,7 @@ table.data td .money {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-xs);
 }
 
 .currency-total-grouped {
@@ -1136,20 +1120,18 @@ table.data td .money {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
-  /* Stat values are large; the explanation next to them is not. */
   align-items: flex-start;
 }
 
 .currency-stat-grouped .money,
 .currency-stat-native .money {
-  font-family: var(--font-serif);
   font-size: var(--text-lg);
-  font-weight: var(--fw-serif);
+  font-weight: 500;
 }
 
 .trend-series-title {
   font-size: var(--fs-label);
-  font-weight: 650;
+  font-weight: 500;
   color: var(--ink-secondary);
   margin: var(--space-3) 0 var(--space-xs);
 }

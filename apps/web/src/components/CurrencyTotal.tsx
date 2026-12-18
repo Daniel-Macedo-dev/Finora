@@ -1,5 +1,6 @@
-import { formatMoney, type CurrencyTotals } from '../lib/money'
+import type { CurrencyTotals } from '../lib/money'
 import { ConvertedRateNote, MissingRateNotice } from './CurrencyStat'
+import Money from './Money'
 
 interface CurrencyTotalProps {
   label: string
@@ -14,12 +15,12 @@ interface CurrencyTotalProps {
  * them would put a number in front of the user that they would act on:
  *
  * <ul>
- *   <li>base-complete — one honest figure in the user's own currency;
- *   <li>converted — the figure in the base currency and the quotation used;
- *   <li>homogeneous but foreign, not convertible — one honest figure, explicitly
+ *   <li>base-complete: one honest figure in the user's own currency;
+ *   <li>converted: the figure in the base currency and the quotation used;
+ *   <li>homogeneous but foreign, not convertible: one honest figure, explicitly
  *       labelled as being in that other currency and not a base-currency
  *       conclusion;
- *   <li>mixed, not convertible — each currency on its own, the missing
+ *   <li>mixed, not convertible: each currency on its own, the missing
  *       quotation named and linked.
  * </ul>
  *
@@ -35,7 +36,7 @@ export default function CurrencyTotal({ label, totals, className = '' }: Currenc
   if (totals.baseComplete) {
     return (
       <p className={`stat-footnote ${className}`.trim()}>
-        {label}: {formatMoney(totals.baseTotal, totals.baseCurrency)}
+        {label}: <Money value={totals.baseTotal} currency={totals.baseCurrency} />
       </p>
     )
   }
@@ -44,7 +45,7 @@ export default function CurrencyTotal({ label, totals, className = '' }: Currenc
     return (
       <div className={`stat-footnote currency-total-grouped ${className}`.trim()}>
         <p>
-          {label}: {formatMoney(converted.amount, converted.currency)}
+          {label}: <Money value={converted.amount} currency={converted.currency} />
         </p>
         <ConvertedRateNote converted={converted} />
       </div>
@@ -59,7 +60,7 @@ export default function CurrencyTotal({ label, totals, className = '' }: Currenc
       <div className={`stat-footnote currency-total-grouped ${className}`.trim()}>
         <p>
           {label}: <span className="currency-total-code">{native}</span>{' '}
-          {formatMoney(totals.nativeTotal, native)}
+          <Money value={totals.nativeTotal} currency={native} />
         </p>
         {converted ? (
           <>
@@ -85,7 +86,7 @@ export default function CurrencyTotal({ label, totals, className = '' }: Currenc
         {totals.byCurrency.map((entry) => (
           <li key={entry.currency}>
             <span className="currency-total-code">{entry.currency}</span>{' '}
-            {formatMoney(entry.amount, entry.currency)}
+            <Money value={entry.amount} currency={entry.currency} />
           </li>
         ))}
       </ul>

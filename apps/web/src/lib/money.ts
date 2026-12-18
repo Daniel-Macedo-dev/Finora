@@ -48,7 +48,7 @@ export function isCurrencyCode(value: unknown): value is CurrencyCode {
 
 /** Options for a currency selector, in catalogue order. */
 export const currencyOptions: ReadonlyArray<{ code: CurrencyCode; label: string }> =
-  CURRENCY_CODES.map((code) => ({ code, label: `${code} — ${CURRENCIES[code].label}` }))
+  CURRENCY_CODES.map((code) => ({ code, label: `${CURRENCIES[code].label} (${code})` }))
 
 export function currencyFractionDigits(currency: CurrencyCode): number {
   return CURRENCIES[currency].fractionDigits
@@ -57,6 +57,25 @@ export function currencyFractionDigits(currency: CurrencyCode): number {
 /** "USD — Dólar americano", for labels and accessible descriptions. */
 export function currencyLabel(currency: CurrencyCode): string {
   return `${currency} — ${CURRENCIES[currency].label}`
+}
+
+/** "Dólar americano": the pt-BR name alone, where the code is shown apart. */
+export function currencyName(currency: CurrencyCode): string {
+  return CURRENCIES[currency].label
+}
+
+/**
+ * An axis or label amount in compact pt-BR form ("R$ 13,8 mil"): display only,
+ * for chart labels that carry `data-money-compact`.
+ */
+export function formatMoneyCompact(value: number, currency: CurrencyCode): string {
+  const formatted = new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(value)
+  return /(?:^|[\s ])\$/.test(formatted) ? `${currency} ${formatted}` : formatted
 }
 
 /**

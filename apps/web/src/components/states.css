@@ -1,7 +1,7 @@
 /* State visuals (empty, error, success, loading). Each has its own shape:
-   empty is a sentence and a button between two hairlines, error and success
-   are an icon beside a message, loading is shaped like the content it stands
-   for. Colours come from the roles, never from raw values. */
+   empty is a flat line, one sentence and one action; error and success are an
+   icon beside a message on a hairline panel; loading is shaped like the content
+   it stands for. Colours come from the roles, never from raw values. */
 
 .state-box {
   display: flex;
@@ -12,9 +12,8 @@
 }
 
 .state-title {
-  /* Serif title tier from the global h2; the size is stated once here so a
-     state inside a card keeps the same scale. */
   font-size: var(--fs-title);
+  font-weight: 500;
   text-wrap: balance;
 }
 
@@ -37,10 +36,20 @@
   margin-top: var(--space-sm);
 }
 
-/* Empty: an invitation, set between hairlines like a ruled line in a ledger. */
+/* Empty: the chart with nothing to draw is a flat line. */
 .state-empty {
-  padding: var(--space-xl) 0;
-  border-block: 1px solid var(--border);
+  padding: var(--space-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.state-empty-line {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: 24px;
+  color: var(--ink-muted);
 }
 
 /* Error and success: a small icon beside the message. */
@@ -70,7 +79,7 @@
   width: 24px;
   height: 24px;
   flex: none;
-  margin-top: 2px;
+  margin-top: 0;
 }
 
 .state-error .state-icon,
