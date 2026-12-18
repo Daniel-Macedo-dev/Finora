@@ -1,7 +1,7 @@
-# Finora desktop (spike F-DESK D3)
+# Finora desktop (spike)
 
-Casca Electron, instalador NSIS por usuário (sem assinatura) e teste de
-atualização local. Spike: nada aqui é release.
+Casca Electron, instalador NSIS por usuário (sem assinatura de código) e teste de
+atualização local, com assinatura própria da atualização (Ed25519). Spike: nada aqui é release.
 
 ## Arquitetura
 
@@ -20,7 +20,9 @@ atualização local. Spike: nada aqui é release.
    sobrado de uma parada forçada é encerrado pelo pid de `postmaster.pid`.
 8. Uma instância só (`requestSingleInstanceLock`); a segunda foca a primeira e sai.
 9. Antes de atualizar, cópia fria do `pgdata`; versão mais antiga que a dos dados é recusada.
-10. Atualização: `electron-updater` (`latest.yml` + blockmap), `autoDownload=false`.
+10. Atualização: `electron-updater` (`latest.yml` + blockmap), `autoDownload=false`,
+    `autoInstallOnAppQuit=false`, `allowDowngrade=false`; nada instala sem a assinatura Ed25519
+    do instalador (ver "Update integrity").
 
 Versões fixas (conferidas no npm em 2026-12-18): electron 45.8.2, electron-builder 26.18.0,
 electron-updater 6.8.11, playwright-core 1.66.1 (só dev, anexa por CDP; sem download de navegador).
@@ -61,7 +63,9 @@ binário no `npm install`) e `npm --prefix apps/desktop/shell start` (usa `FINOR
 
 ## Como rodar os testes
 
-Unitários (semver, rotação de cópias, cópia fria): `node --test apps/desktop/shell/test`.
+Unitários (semver, rotação e cópia fria de backup, navegação da janela, assinatura e portão da atualização,
+script de assinatura): `npm --prefix apps/desktop/shell test`. As chaves de teste são geradas na memória; nenhuma
+chave privada vai a disco nem é impressa.
 
 Contra o app **instalado** (`<exe>` = `%LOCALAPPDATA%\Programs\Finora\Finora.exe`; anexa por CDP em
 `FINORA_CDP_PORT`, padrão 9333; registros em `build/test-logs`, capturas em `build/screenshots`):
@@ -71,13 +75,19 @@ node apps/desktop/shell/scripts/flow-pwa.mjs <exe>          # 1ª execução: ca
 node apps/desktop/shell/scripts/flow-relaunch.mjs <exe>     # 2ª execução: dados, cofre e service worker
 node apps/desktop/shell/scripts/second-instance.mjs <exe>   # segunda instância recusada
 node apps/desktop/shell/scripts/measure.mjs <exe> first     # tempo até a janela e memória (JSON)
+npm --prefix apps/desktop/shell run update-test             # usa dist/v0.0.1/Finora-Setup-0.0.1.exe e dist/v0.0.2
 node apps/desktop/shell/scripts/update-test.mjs --v1 apps/desktop/shell/dist/v0.0.1/Finora-Setup-0.0.1.exe --v2dir apps/desktop/shell/dist/v0.0.2
 ```
 
 `update-test.mjs` recusa rodar sobre instalação ou dados existentes (use `--force` por sua conta).
-Passos: servidor de feed em 57801, instalação silenciosa 0.0.1, `flow-pwa`, atualização automática para 0.0.2
-(cópia fria, migração 999), `flow-relaunch`, recusa de downgrade e reinstalação, desinstalação silenciosa
-com dados mantidos. Cada passo imprime `STEP <n> OK ...`; o fim é `UPDATE TEST OK`. O app que o instalador reabre
+Passos: servidor de feed em 57801 (serve também os `.sig`), instalação silenciosa 0.0.1, `flow-pwa`, cinco
+atualizações ruins que precisam ser **recusadas** com a 0.0.1 e os dados intactos (sem `.sig`; instalador adulterado
+com o sha512 do `latest.yml` recalculado; assinada por outra chave K2; instalador 0.0.1 antigo, assinado, oferecido como
+0.0.3; assinada por K1 sem injetar a chave, isto é, contra a lista de chaves do app instalado), `flow-relaunch`,
+atualização automática para 0.0.2 assinada com a chave de teste K1 (cópia fria, migração 999), `flow-relaunch`,
+recusa de downgrade e reinstalação, desinstalação silenciosa com dados mantidos. K1 e K2 nascem na memória do
+teste e K1 chega ao app só por `FINORA_DEV_UPDATE_PUBLIC_KEYS`. Cada passo imprime `STEP <n> OK ...`; o fim é
+`UPDATE TEST OK`. O app que o instalador reabre
 depois da atualização não tem porta de depuração: é fechado por `taskkill` sem `/F` (WM_CLOSE).
 A sessão não sobrevive ao reinício, então `flow-relaunch` entra de novo; `RELAUNCH OK <ms>` conta até o
 primeiro título (Visão geral ou Entrar), e o tempo até o painel após o login sai numa linha à parte.
@@ -87,13 +97,83 @@ primeiro título (Visão geral ou Entrar), e o tempo até o painel após o login
 Silenciosa (`Uninstall Finora.exe /S`) e durante atualização: **os dados ficam**. Interativa fora de atualização:
 pergunta "Remover também os seus dados do Finora…?" (padrão **Não**); Sim apaga `%LOCALAPPDATA%\Finora` e `%APPDATA%\Finora`.
 
-## Confiança na atualização (sem assinatura)
+## Update integrity
 
-Sem certificado, o `electron-updater` confere o **sha512 do instalador em `latest.yml`** e os hashes do
-blockmap, ambos obtidos do mesmo canal HTTPS de onde vem o feed. Não há assinatura de editor: quem escreve no
-feed controla a atualização. O instalador sem assinatura dispara o SmartScreen. Produção: provedor `github`
-(`publish: [{provider: github}]`, releases do repositório); o feed `http://127.0.0.1` do teste só vale para o
-teste, e o shell só aceita `FINORA_DEV_UPDATE_FEED` em loopback.
+Sem certificado de assinatura de código, o `electron-updater` só confere o **sha512 em `latest.yml`**, que vem do
+mesmo canal do instalador: quem consegue trocar o instalador troca o `latest.yml` junto, então o sha512 só pega
+corrupção, não adulteração. Por isso cada atualização carrega uma **assinatura destacada Ed25519**, verificada no
+processo principal com `node:crypto` (sem dependência nova). Produção: provedor `github` (releases do
+repositório); o feed `http://127.0.0.1` do teste só vale para o teste, e o shell só aceita
+`FINORA_DEV_UPDATE_FEED` em loopback.
+
+**Mensagem assinada** (UTF-8): `finora-update-v1\n<versão>\n<sha512 do instalador em base64>`. A versão entra na
+mensagem porque o `latest.yml` não é assinado: sem isso, um instalador antigo e válido poderia ser oferecido com um
+número de versão novo (replay). A assinatura (64 bytes, em base64) fica em `Finora-Setup-<versão>.exe.sig`, ao lado
+do instalador e do `latest.yml`. Código: `src/updateSignature.js` (formato e verificação), `src/updateGate.js`
+(decisão, sem Electron, testável) e `src/updater.js` (ligação ao `electron-updater`).
+
+**Fluxo no app instalado** (`autoDownload=false`, `autoInstallOnAppQuit=false`, `allowDowngrade=false`):
+
+1. `update-available`: baixa o `.sig` (HTTPS no app instalado; `http` só em loopback e só com o feed de teste; teto de
+   1 KB; 15 s; redirecionamento para `http` recusado). Sem chave, sem `.sig`, `.sig` malformado ou versão que não é
+   mais nova que a instalada: recusa **antes de qualquer download**.
+2. Download. `verifyUpdateCodeSignature` roda a mesma conferência no instalador recém-baixado (segundo portão).
+3. `update-downloaded`: recalcula o sha512 de `info.downloadedFile`, exige `info.version` igual à versão cuja
+   assinatura foi capturada e verifica a assinatura com as chaves em uso. Só então chama `quitAndInstall()`.
+   Este é o portão completo: o `electron-updater` **não** chama o `verifyUpdateCodeSignature` para um arquivo que
+   já estava no cache e aceita esse arquivo pelo sha512 do `latest.yml`; a conferência no `update-downloaded` cobre
+   esse caso (arquivo adulterado e plantado no cache).
+
+**Falha fecha.** Qualquer falha (sem chaves, `.sig` ausente, 404, grande demais ou lixo, chave errada, arquivo
+adulterado, versão diferente, offline, arquivo ilegível) apaga o arquivo baixado e a pasta `pending` do cache do
+atualizador, registra `update refused: <motivo>` em `shell.log`, não instala, não derruba o app e não repete: o
+indicador de ocupado é zerado e só a próxima verificação agendada tenta de novo. Fica fora do alcance: um atacante
+local que troque o arquivo entre a verificação e o instalador.
+
+**Chave de produção.** O app embute uma só chave pública (`PUBLIC_KEYS` em `src/updateSignature.js`). Impressão
+digital (sha256 do DER, em base64): `lIKJ7WLfdPgDSrjV4mfK5BPdVNouYxYAcucOhZtgKtg=`. A chave privada fica com o
+mantenedor, fora do repositório (segredo do CI); nunca é commitada, lida de arquivo do repositório nem impressa.
+Rotação: publicar uma versão com duas chaves, assinar com a nova e tirar a antiga numa versão posterior (qualquer uma
+que confira basta).
+
+**Assinar um instalador** (o segredo vem só da variável de ambiente, nunca de arquivo do repositório; sem ela o
+comando sai com erro e nada é escrito; nem em erro a chave é impressa):
+
+```powershell
+$env:FINORA_UPDATE_SIGNING_KEY = '<PEM PKCS8 da chave privada>'
+node apps/desktop/shell/scripts/sign-update.mjs apps/desktop/shell/dist/v0.0.2/Finora-Setup-0.0.2.exe   # [--version 0.0.2]
+```
+
+Gera `Finora-Setup-0.0.2.exe.sig`. A versão sai do nome do arquivo, se não vier em `--version`. Publique o `.exe`, o
+`.sig` e o `latest.yml` juntos.
+
+**Chaves de teste (só no teste local).** `FINORA_DEV_UPDATE_PUBLIC_KEYS` (PEMs de chaves públicas SPKI; `\n` literal
+vale como quebra de linha) soma chaves à lista, **mas só vale com `FINORA_DEV_UPDATE_FEED` aceito** (loopback). Sem o
+feed de teste a variável é ignorada: o app instalado confia só na chave de produção, e uma atualização assinada por
+uma chave de teste é recusada. O `update-test` gera K1 e K2 na memória e passa só as públicas.
+
+**`publisherName` (segundo portão).** O `electron-updater` só chama `verifyUpdateCodeSignature` se o
+`app-update.yml` tiver `publisherName`. No electron-builder 26.18 não existe `win.publisherName` (o campo vive em
+`win.signtoolOptions.publisherName` e em cada entrada de `publish`); o nome fictício `FinoraUpdateSignature` foi posto
+em `publish[0].publisherName` no `electron-builder.yml`, que o electron-builder copia para o `app-update.yml`. **Verificado:** o nome
+chega ao `app-update.yml` do app instalado (`publisherName: - FinoraUpdateSignature`); o `update-test` registra
+`APP-UPDATE.YML publisherName PRESENT` logo após instalar a 0.0.1. Se um dia ficar `ABSENT`, só vale o portão do
+`update-downloaded`, que já é completo.
+
+**Trecho do registro das recusas** (rodada real do `update-test`, com instaladores 0.0.1 e 0.0.2 construídos aqui):
+
+```text
+update refused: signature download failed: HTTP 404                  (sem .sig, antes de baixar)
+update refused: signature does not match the downloaded file         (instalador adulterado, sha512 do latest.yml recalculado)
+update refused: signature does not match the downloaded file         (assinado por outra chave, K2)
+update refused: signature does not match the downloaded file         (instalador 0.0.1 assinado, oferecido como 0.0.3)
+update refused: signature does not match the downloaded file         (K1 sem injeção de chave: só a chave de produção vale)
+UPDATE TEST OK                                                       (0.0.1 -> 0.0.2 assinado com K1 instala e mantém os dados)
+```
+
+**SmartScreen.** A assinatura Ed25519 da atualização não é um certificado Authenticode: o Windows não a conhece e o
+instalador continua disparando o SmartScreen ("O Windows protegeu o computador"; "Mais informações" e depois
+"Executar assim mesmo"). Ela protege a cadeia de atualização do app, não tira esse aviso.
 
 ## Spike results
 
