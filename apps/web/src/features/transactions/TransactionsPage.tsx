@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type KeyboardEvent } from 'react'
+import { Fragment, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ChevronDown, Ellipsis, FileUp, ListFilter, Plus } from 'lucide-react'
@@ -7,6 +7,7 @@ import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { Marco, Regua } from '../../components/signature'
 import { currentMonth } from '../../lib/month'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
@@ -16,6 +17,7 @@ import type { DashboardData } from '../dashboard/types'
 import { useAccounts, useCategories } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type TransactionType } from '../shared/types'
 import TransactionForm from './TransactionForm'
+import { dotColor } from './categoryDot'
 import EmptyLedger from './EmptyLedger'
 import {
   useCreateTransaction,
@@ -85,24 +87,6 @@ const dayHeading = new Intl.DateTimeFormat('pt-BR', {
 function formatDayHeading(isoDate: string): string {
   const parsed = new Date(`${isoDate}T00:00:00Z`)
   return Number.isNaN(parsed.getTime()) ? isoDate : dayHeading.format(parsed)
-}
-
-/**
- * Category dots: a fixed palette picked by the category's id, so a category
- * keeps its colour. The API has no colour for a category; this is only a mark,
- * the name is always printed.
- */
-const DOT_PALETTE = [
-  'var(--chart-1)',
-  'var(--chart-2)',
-  'var(--chart-3)',
-  'var(--chart-4)',
-  'var(--chart-5)',
-  'var(--chart-other)',
-] as const
-
-function dotColor(categoryId: number): string {
-  return DOT_PALETTE[Math.abs(categoryId) % DOT_PALETTE.length]
 }
 
 /** The rows of the page, grouped by consecutive date (the list arrives date-ordered). */
@@ -386,7 +370,7 @@ export default function TransactionsPage() {
           <input
             className="input tx-search"
             type="search"
-            placeholder="Buscar por descrição…"
+            placeholder="Buscar por nome ou loja"
             aria-label="Buscar por descrição"
             value={search}
             onChange={(event) => {
@@ -403,9 +387,9 @@ export default function TransactionsPage() {
               resetToFirstPage()
             }}
           >
-            <option value="">Todos os tipos</option>
-            <option value="EXPENSE">Despesas</option>
-            <option value="INCOME">Receitas</option>
+            <option value="">Entradas e saídas</option>
+            <option value="EXPENSE">Só despesas</option>
+            <option value="INCOME">Só receitas</option>
           </select>
           <select
             className="select tx-filter"
@@ -444,10 +428,14 @@ export default function TransactionsPage() {
       ) : data ? (
         <>
           <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
-          <section className="tx-panel" aria-label="Transações do mês">
+          <section
+            className="tx-panel"
+            aria-label="Transações do mês"
+            key={`${month}-${page}`}
+          >
             <div className="tx-panel-head">
               {totals.length > 0 && (
-                <div className="tx-summary">
+                <section className="tx-summary" aria-label="Resumo do mês">
                   <button
                     type="button"
                     className="tx-summary-toggle"
@@ -455,12 +443,13 @@ export default function TransactionsPage() {
                     aria-controls="tx-summary-lines"
                     onClick={() => setSummaryOpen((value) => !value)}
                   >
-                    <span>Resumo do mês</span>
+                    <span>Saldo em {totals[0].currency} (sem conversão)</span>
                     <span className="tx-summary-glance">
                       <Money value={totals[0].result} currency={totals[0].currency} signed />
                     </span>
-                    <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+                    <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
                   </button>
+                  <p className="tx-summary-scope">Resumo do mês, por moeda (sem conversão)</p>
                   <div
                     id="tx-summary-lines"
                     className="tx-summary-lines"
@@ -468,6 +457,10 @@ export default function TransactionsPage() {
                   >
                     {totals.map((line) => (
                       <dl className="tx-summary-row" key={line.currency}>
+                        <div className="tx-stat tx-stat-currency">
+                          <dt className="visually-hidden">Moeda</dt>
+                          <dd>{line.currency}</dd>
+                        </div>
                         <div className="tx-stat">
                           <dt>Receitas</dt>
                           <dd>
@@ -481,7 +474,7 @@ export default function TransactionsPage() {
                           </dd>
                         </div>
                         <div className="tx-stat">
-                          <dt>Resultado</dt>
+                          <dt>Saldo</dt>
                           <dd>
                             <Money value={line.result} currency={line.currency} signed />
                           </dd>
@@ -489,23 +482,31 @@ export default function TransactionsPage() {
                       </dl>
                     ))}
                   </div>
-                </div>
+                </section>
               )}
               <p className="tx-count">{countText}</p>
             </div>
 
             <h2 className="visually-hidden">Lista de transações</h2>
-            {days.map((day) => (
+            {days.map((day, dayIndex) => (
               <Fragment key={day.date}>
-                <h3 className="tx-day">
+                <h3 className="tx-day" data-first={dayIndex === 0 ? '' : undefined}>
+                  {dayIndex === 0 && <Marco size="sm" settle delay="80ms" />}
                   <time dateTime={day.date}>{formatDayHeading(day.date)}</time>
+                  <Regua sweep={dayIndex === 0} />
                 </h3>
                 <ul className="tx-list">
-                  {day.rows.map(({ item: transaction, pending }) => (
+                  {day.rows.map(({ item: transaction, pending }, rowIndex) => (
                     <li
                       key={transaction.id}
                       className={pending ? 'tx-row tx-pending' : 'tx-row'}
                       data-menu-open={menuFor === transaction.id ? 'true' : undefined}
+                      data-glide={dayIndex === 0 && rowIndex < 6 ? '' : undefined}
+                      style={
+                        dayIndex === 0 && rowIndex < 6
+                          ? ({ '--glide-index': rowIndex } as CSSProperties)
+                          : undefined
+                      }
                     >
                       <span
                         className="tx-dot"

@@ -94,19 +94,28 @@
 
 /* ---------- the empty month: the horizon, one invitation, one action ---------- */
 
+/* The invitation is a parchment card ([data-moment]) holding a dashed drafting
+   frame, the ledger-ticket vignette, one graphite action with a brass thread
+   along its top edge, and a quiet link. */
 .ledger-empty {
+  padding: var(--space-20);
+  background: var(--parchment);
+  border: 1px solid var(--parchment-edge);
+  border-radius: var(--radius-xl);
+  text-align: center;
+}
+
+.ledger-empty-frame {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-sm);
-  padding: var(--space-xl) var(--space-20);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+  padding: var(--space-lg) var(--space-md);
+  border: 1.5px dashed var(--parchment-dash);
   border-radius: var(--radius-lg);
-  text-align: center;
 }
 
-.ledger-empty .horizonte {
+.ledger-empty .bilhete {
   margin-bottom: var(--space-xs);
 }
 
@@ -119,7 +128,7 @@
 
 .ledger-empty-body {
   max-width: 32ch;
-  color: var(--ink-muted);
+  color: var(--ink-secondary);
   font-size: var(--fs-body-md);
   line-height: var(--lh-body-md);
 }
@@ -128,6 +137,7 @@
   width: 100%;
   max-width: 280px;
   margin-top: var(--space-sm);
+  box-shadow: inset 0 2px 0 var(--brand);
 }
 
 /* A quiet text link, still a 44px target. */
@@ -147,46 +157,19 @@
   text-decoration-color: currentColor;
 }
 
-/* Variant B: the invitation is a parchment card ([data-moment]) holding a dashed
-   drafting frame, the ledger-ticket vignette, one graphite action with a brass
-   thread along its top edge, and a quiet link. */
-
-.ledger-empty[data-sig='B'] {
-  display: block;
-  padding: var(--space-20);
-  background: var(--parchment);
-  border-color: var(--parchment-edge);
-  border-radius: 16px;
-}
-
-.ledger-empty-frame {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-lg) var(--space-md);
-  border: 1.5px dashed var(--parchment-dash);
-  border-radius: var(--radius-lg);
-}
-
-.ledger-empty[data-sig='B'] .bilhete {
-  margin-bottom: var(--space-xs);
-}
-
-.ledger-empty[data-sig='B'] .ledger-empty-body {
-  color: var(--ink-secondary);
-}
-
-.ledger-empty[data-sig='B'] .ledger-empty-cta {
-  box-shadow: inset 0 2px 0 var(--brand);
-}
-
 /* ---------- panel and its head: the month's totals and the count ---------- */
 
 .tx-panel {
+  --tx-pad: var(--space-md);
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+}
+
+@media (min-width: 900px) {
+  .tx-panel {
+    --tx-pad: var(--space-20);
+  }
 }
 
 .tx-panel-head {
@@ -195,13 +178,25 @@
   align-items: center;
   justify-content: space-between;
   gap: 0 var(--space-md);
-  padding: 0 var(--space-md);
+  padding: 0 var(--tx-pad);
   border-bottom: 1px solid var(--border);
 }
 
 .tx-summary {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* The scope of the figures, said before them: they are the month's rows per
+   currency, as the API states them, never converted. From 640px it is the
+   heading of the table below; on a phone the toggle says it instead. */
+.tx-summary-scope {
+  display: none;
+  padding-top: var(--space-md);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  line-height: var(--lh-label);
 }
 
 /* Phone: one line, "Resumo do mês" and the result, folding out to every
@@ -265,6 +260,13 @@
   white-space: nowrap;
 }
 
+/* The currency code leads each line, a small stone tag, not a figure. */
+.tx-stat-currency dd {
+  color: var(--ink-secondary);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-label);
+}
+
 .tx-count {
   margin: 0;
   padding: var(--space-xs) 0;
@@ -279,32 +281,66 @@
     display: none;
   }
 
+  .tx-summary-scope {
+    display: block;
+  }
+
   .tx-summary-lines,
   .tx-summary-lines[data-open='false'] {
     display: block;
-    padding: var(--space-sm) 0;
+    padding: var(--space-sm) 0 var(--space-md);
   }
 
   .tx-summary-row + .tx-summary-row {
     border-top: 1px solid var(--border);
   }
+
+  /* One tabular grid made of equal flex cells: the currency, then income,
+     expense and balance, each label above its figure, aligned from line to
+     line. The cells are as wide as their figure and never narrower. */
+  .tx-stat {
+    flex: 1 1 8rem;
+    flex-direction: column;
+    gap: 0;
+    min-width: max-content;
+  }
+
+  .tx-stat-currency {
+    flex: 0 0 3rem;
+    justify-content: flex-end;
+    min-width: 3rem;
+  }
 }
 
 /* ---------- ledger: day headers and rows ---------- */
 
-/* The date, once per day. */
+/* The date, once per day, on a linen band 32px tall: the label, then a
+   calibrated rule (Régua) running to the right edge. The latest day carries the
+   Marco ahead of its label. */
 .tx-day {
   display: flex;
   align-items: center;
-  min-height: 28px;
+  gap: var(--space-sm);
+  min-height: 32px;
   margin: 0;
-  padding: var(--space-xs) var(--space-md);
+  padding: 0 var(--tx-pad);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border);
   color: var(--ink-secondary);
   font-size: var(--fs-caption);
   font-weight: 500;
   line-height: var(--lh-caption);
+}
+
+.tx-day time {
+  flex: none;
+}
+
+.tx-day .regua {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: var(--space-lg);
+  margin-left: var(--space-xs);
 }
 
 .tx-panel-head + .visually-hidden + .tx-day {
@@ -328,8 +364,8 @@
     'dot cat amount menu';
   align-items: center;
   column-gap: var(--space-3);
-  min-height: var(--row-height);
-  padding: 0 0 0 var(--space-md);
+  min-height: 48px;
+  padding: 0 0 0 var(--tx-pad);
   border-bottom: 1px solid var(--border);
 }
 
@@ -424,9 +460,20 @@
   grid-row: 1 / span 2;
 }
 
-.tx-menu-button {
+/* No box at rest: the three dots are an ink-muted mark on the row, and only the
+   hover or focus gives them a tint. (An icon reads at 3:1; 6:1 here.) */
+.btn.tx-menu-button {
   width: var(--target-min);
   height: var(--target-min);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-muted);
+}
+
+.btn.tx-menu-button:hover:not(:disabled),
+.btn.tx-menu-button[aria-expanded='true'] {
+  background: var(--bg-inset);
+  color: var(--ink-primary);
 }
 
 .tx-menu-list {
@@ -484,18 +531,53 @@
   .tx-row {
     transition: background-color var(--dur-fast) var(--ease);
   }
+
+  /* "Chegada por Dia": the latest day's rule sweeps (see Régua), its Marco
+     settles (80ms delay), and the top rows glide 4px into place, 20ms apart.
+     Only a transform: a row is never invisible, and the end state is the page
+     as it is. */
+  .tx-row[data-glide] {
+    animation: tx-glide 180ms var(--ease-out) calc(var(--glide-index, 0) * 20ms) both;
+  }
+
+  @keyframes tx-glide {
+    from {
+      transform: translateY(var(--enter-rise));
+    }
+
+    to {
+      transform: none;
+    }
+  }
+
+  /* "Folha em Foco": the Marco slides to the chosen side of the mode switch. */
+  .tx-mode-marco {
+    transition: left 180ms var(--ease-settle);
+  }
+
+  .tx-segment-option {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      border-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease);
+  }
+
+  .tx-segment-dot {
+    transition: background-color var(--dur-fast) var(--ease);
+  }
 }
 
 @media (min-width: 640px) {
   .tx-row {
     grid-template-columns: 8px minmax(0, 2fr) minmax(0, 1fr) auto var(--target-min);
     grid-template-areas: 'dot main cat amount menu';
+    min-height: var(--row-height);
   }
 
   .tx-dot,
   .tx-row .tx-amount,
   .tx-menu {
-    grid-row: auto;
+    grid-row: 1;
   }
 
   .tx-main {
@@ -510,9 +592,20 @@
 }
 
 @media (min-width: 900px) {
+  /* The menu sits left of the amount and shows on hover, so the amount always
+     ends at the card's inner edge (20px), with or without the menu. */
   .tx-row {
-    grid-template-columns: 8px minmax(0, 3fr) minmax(0, 1.4fr) minmax(0, 1.6fr) auto var(--target-min);
-    grid-template-areas: 'dot main cat pay amount menu';
+    grid-template-columns:
+      8px minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr) 36px minmax(7.5rem, auto);
+    grid-template-areas: 'dot main cat pay menu amount';
+    padding-right: var(--tx-pad);
+  }
+
+  .btn.tx-menu-button {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .tx-payment:not([data-empty]) {
@@ -559,11 +652,21 @@
 }
 
 /* The form sheet: header on top, actions at the bottom, and only the fields in
-   between scroll, so the primary action is always in view. */
+   between scroll, so the primary action is always in view. A 540px modal on a
+   desktop, a bottom sheet up to 92% of the screen on a phone. */
 .dialog[open]:has(.tx-form) {
   display: flex;
   flex-direction: column;
+  width: min(540px, calc(100vw - 2rem));
+  max-height: min(calc(100dvh - 4rem), 86vh);
   overflow: hidden;
+}
+
+@media (max-width: 639.98px) {
+  .dialog[open]:has(.tx-form) {
+    width: 100%;
+    max-height: 92dvh;
+  }
 }
 
 .dialog:has(.tx-form) .dialog-header {
@@ -593,21 +696,63 @@
   overscroll-behavior: contain;
 }
 
-/* Related fields share a row: type and date, amount and currency, account and
-   payment method. One column on a narrow sheet. */
+/* The required fields come first, in the order a person thinks of them: the kind
+   of entry, the amount, what it was, its category, its date. A 20-column grid
+   gives the 60/40 and 65/35 splits of the wide sheet; on a phone every field
+   takes its own row (the amount keeps the currency beside it). */
 .tx-form-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-md);
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: var(--space-md) var(--space-md);
+}
+
+.tx-form-grid > * {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .tx-span {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 35.99rem) {
-  .tx-form-grid {
-    grid-template-columns: minmax(0, 1fr);
+/* Phone: the amount takes the row with a compact currency picker beside it;
+   the date follows the category. */
+.tx-col-amount {
+  grid-column: span 13;
+}
+
+.tx-col-currency {
+  grid-column: span 7;
+}
+
+.tx-col-amount.tx-col-wide {
+  grid-column: 1 / -1;
+}
+
+.tx-col-date {
+  order: 1;
+}
+
+.tx-optional {
+  order: 2;
+}
+
+@media (min-width: 36rem) {
+  .tx-col-mode {
+    grid-column: span 12;
+  }
+
+  .tx-col-date {
+    grid-column: span 8;
+    order: 0;
+  }
+
+  .tx-col-amount {
+    grid-column: span 11;
+  }
+
+  .tx-col-currency {
+    grid-column: span 9;
   }
 }
 
@@ -627,8 +772,9 @@
   background: var(--bg-surface);
 }
 
-/* Expense / income: a two-way switch that reads as a choice. The selected side
-   is the ochre fill. */
+/* Expense / income: a neutral linen track with an alabaster pill for the chosen
+   side, a hairline edge and a 6px dot that says which one (crimson for what goes
+   out, emerald for what comes in). Not a coloured slab. */
 .tx-type-label {
   color: var(--ink-secondary);
   font-size: var(--fs-label);
@@ -639,27 +785,228 @@
 .tx-segment {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm);
-}
-
-.tx-segment .btn[aria-pressed='true'],
-.tx-segment .btn[aria-pressed='true']:hover:not(:disabled) {
-  background: var(--brand);
-  border-color: var(--brand-ink);
-  color: var(--brand-on);
-}
-
-.tx-credit-hint {
-  margin: 0;
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-secondary);
+  gap: var(--space-xs);
+  padding: var(--space-xs);
   background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.tx-segment-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  padding: var(--space-sm) var(--space-3);
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  cursor: pointer;
+}
+
+.tx-segment-option:hover {
+  color: var(--ink-primary);
+}
+
+.tx-segment-option[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.tx-segment-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ink-muted);
+}
+
+.tx-segment-option[aria-pressed='true'] .tx-segment-dot[data-tone='negative'] {
+  background: var(--negative);
+}
+
+.tx-segment-option[aria-pressed='true'] .tx-segment-dot[data-tone='positive'] {
+  background: var(--positive);
+}
+
+/* The calibrated rule under the switch carries the Marco, and the Marco sits
+   under whichever side is chosen. */
+.tx-mode-rule {
+  position: relative;
+  margin-top: var(--space-sm);
+}
+
+.tx-mode-marco {
+  position: absolute;
+  top: 50%;
+  left: 25%;
+  translate: -50% -50%;
+}
+
+.tx-form[data-type='income'] .tx-mode-marco {
+  left: 75%;
+}
+
+/* The hero amount: 56px tall, the sign and the symbol in front, the figure in
+   24px DM Sans 600 with tabular numerals. The row wears the control's own edge
+   and ring, so the whole row is the field. */
+.tx-amount-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 56px;
+  padding: 0 var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+}
+
+.tx-amount-field:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tx-amount-field[data-invalid] {
+  border-color: var(--negative);
+}
+
+.tx-amount-field[data-invalid]:focus-within {
+  outline-color: var(--negative);
+}
+
+.tx-amount-prefix {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  flex: none;
+  color: var(--ink-muted);
+  font-size: 1.125rem;
+  font-weight: var(--fw-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.tx-amount-sign {
+  color: var(--ink-primary);
+  font-weight: var(--fw-strong);
+}
+
+.tx-form[data-type='income'] .tx-amount-sign {
+  color: var(--positive);
+}
+
+.tx-amount-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: var(--fw-strong);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.02em;
+  outline: none;
+}
+
+/* The ring belongs to the whole row (see .tx-amount-field:focus-within). */
+.tx-amount-input:focus-visible {
+  outline: none;
+}
+
+.tx-amount-input::placeholder {
+  color: var(--ink-muted);
+  font-weight: var(--fw-label);
+}
+
+/* The currency picker sits on the amount's baseline row and is as tall as it. */
+.tx-select-tall {
+  min-height: 56px;
+}
+
+/* A chosen category shows its own dot inside the control, in the same colour as
+   the list rows. */
+.select[data-dot] {
+  padding-left: 2rem;
+  background-image:
+    radial-gradient(circle at 1rem 50%, var(--select-dot, transparent) 0 4px, transparent 4.5px),
+    var(--select-chevron);
+  background-position:
+    0 0,
+    right var(--space-3) center;
+  background-size:
+    100% 100%,
+    16px 16px;
+}
+
+/* The optional zone: a rule with its name, then a recessed linen tray. */
+.tx-optional {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
+.tx-optional-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  line-height: var(--lh-label);
+}
+
+.tx-optional-head .regua {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.tx-optional-tray {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  padding: var(--space-md);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.tx-optional-tray .input,
+.tx-optional-tray .select,
+.tx-optional-tray .textarea {
+  background-color: var(--bg-surface);
+}
+
+@media (max-width: 35.99rem) {
+  .tx-optional-tray {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* One calm line under the payment method, not a box. The link is still a 44px
+   target. */
+.tx-credit-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-xs);
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 
 .tx-credit-hint a {
-  color: var(--ink-primary);
-  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--brand-ink);
+  font-weight: var(--fw-label);
+  text-decoration-color: var(--brand-soft-edge);
 }
