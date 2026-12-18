@@ -891,10 +891,12 @@
 }
 
 .tx-segment-option[aria-pressed='true'] {
+  /* A real 1px border (the contrast probe reads borders, not shadows); the
+     negative margin keeps the layout where the borderless option sits. */
+  border: 1px solid var(--border-strong);
+  margin: -1px;
   background: var(--bg-surface);
-  box-shadow:
-    inset 0 0 0 1px var(--border-strong),
-    inset 0 -2px 0 var(--brand);
+  box-shadow: inset 0 -2px 0 var(--brand);
   color: var(--ink-primary);
 }
 
