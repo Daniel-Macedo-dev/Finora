@@ -1,7 +1,14 @@
+import type { ReactElement } from 'react'
 import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render as renderBare, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import InsightsPanel from './InsightsPanel'
 import type { AggregateCoverage, Insight, InsightsData } from './types'
+
+/** The notice links to the exchange-rate page, so the panel needs a router. */
+function render(ui: ReactElement) {
+  return renderBare(<MemoryRouter>{ui}</MemoryRouter>)
+}
 
 const COMPLETE: AggregateCoverage = {
   complete: true,
@@ -155,5 +162,100 @@ describe('InsightsPanel — cobertura', () => {
     render(<InsightsPanel data={data({ insights: [] })} />)
     expect(screen.queryByText(/análises consolidadas ficaram de fora/)).not.toBeInTheDocument()
     expect(screen.getByText(/Nada digno de nota por enquanto/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Câmbio/ })).not.toBeInTheDocument()
+  })
+
+  it('sem cotação, mantém a frase de sempre e não fala de cotação antiga', () => {
+    render(<InsightsPanel data={MIXED} />)
+    expect(screen.getByText(/Existem valores em moedas que o Finora ainda não pode converter/))
+      .toBeInTheDocument()
+    expect(screen.queryByText(/Cotação com mais de 30 dias/)).not.toBeInTheDocument()
+  })
+
+  it('oferece o caminho para o Câmbio junto do aviso', () => {
+    render(<InsightsPanel data={MIXED} />)
+    const link = within(screen.getByRole('group', { name: /análises consolidadas/ })).getByRole(
+      'link',
+      { name: /Câmbio/ },
+    )
+    expect(link).toHaveAttribute('href', '/exchange-rates')
+    expect(link).toHaveTextContent('Câmbio')
+  })
+})
+
+describe('InsightsPanel — cotação com mais de 30 dias', () => {
+  const STALE: InsightsData = data({
+    insights: [],
+    aggregateCoverage: {
+      complete: false,
+      missingCurrencies: [],
+      unavailableRules: ['EXPENSE_INCREASE', 'WISHLIST_AFFORDABLE'],
+      staleRules: ['EXPENSE_INCREASE', 'WISHLIST_AFFORDABLE'],
+    },
+  })
+
+  it('explica a cotação antiga e como resolver, sem citar os códigos', () => {
+    const { container } = render(<InsightsPanel data={STALE} />)
+    expect(
+      screen.getByText(
+        /Cotação com mais de 30 dias: a comparação de gastos do mês, a viabilidade das compras planejadas\. Atualize o câmbio para ver essas análises\./,
+      ),
+    ).toBeInTheDocument()
+    for (const code of ['EXPENSE_INCREASE', 'WISHLIST_AFFORDABLE', 'staleRules']) {
+      expect(container.textContent).not.toContain(code)
+    }
+  })
+
+  it('não acusa falta de conversão quando só há cotação antiga', () => {
+    render(<InsightsPanel data={STALE} />)
+    expect(screen.queryByText(/ainda não pode converter com segurança/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Precisaria converter/)).not.toBeInTheDocument()
+  })
+
+  it('mantém o link para o Câmbio', () => {
+    render(<InsightsPanel data={STALE} />)
+    expect(screen.getByRole('link', { name: /Câmbio/ })).toHaveAttribute('href', '/exchange-rates')
+  })
+
+  it('explica cada regra uma vez quando há cotação faltando e cotação antiga', () => {
+    render(
+      <InsightsPanel
+        data={data({
+          insights: [],
+          aggregateCoverage: {
+            complete: false,
+            missingCurrencies: ['EUR'],
+            unavailableRules: ['COMMITMENT_SHARE_HIGH', 'GOAL_OFF_PACE'],
+            staleRules: ['GOAL_OFF_PACE'],
+          },
+        })}
+      />,
+    )
+    expect(
+      screen.getByText(/Ficaram de fora: o peso dos compromissos e parcelas na renda\./),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Cotação com mais de 30 dias: o ritmo das metas\./),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/EUR — Euro/)).toBeInTheDocument()
+  })
+
+  it('aceita um payload antigo, sem staleRules', () => {
+    // A vault entry written before the field existed has no such key.
+    const legacy = {
+      complete: false,
+      missingCurrencies: ['USD'],
+      unavailableRules: ['EXPENSE_INCREASE'],
+    } satisfies AggregateCoverage
+    render(<InsightsPanel data={data({ insights: [], aggregateCoverage: legacy })} />)
+    expect(screen.getByText(/Ficaram de fora: a comparação de gastos do mês\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Cotação com mais de 30 dias/)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Câmbio/ })).toBeInTheDocument()
+  })
+
+  it('não é um alerta nem uma região viva', () => {
+    render(<InsightsPanel data={STALE} />)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 })

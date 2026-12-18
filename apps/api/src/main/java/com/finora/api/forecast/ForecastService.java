@@ -12,6 +12,7 @@ import com.finora.api.commitment.occurrence.CommitmentOccurrenceRepository;
 import com.finora.api.commitment.occurrence.OccurrenceStatus;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.format.PtBrFormat;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.settings.SettingsService;
@@ -269,7 +270,7 @@ public class ForecastService {
             events.add(new ForecastDtos.ForecastEvent(
                     date,
                     "Fatura %s · %s".formatted(card.getName(),
-                            YearMonth.from(invoice.getReferenceMonth())),
+                            PtBrFormat.month(YearMonth.from(invoice.getReferenceMonth()))),
                     MoneyRules.normalize(outstanding.negate(), card.getCurrency()),
                     // The card is the authority for everything it bills, and its
                     // default payment account is constrained to the same currency.
