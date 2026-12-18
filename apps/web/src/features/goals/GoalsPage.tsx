@@ -8,6 +8,7 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate, formatPercent } from '../../lib/format'
+import { todayIso } from '../../lib/month'
 import {
   currencyFractionDigits,
   currencyOptions,
@@ -21,6 +22,7 @@ import { UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
 import { useBaseCurrency } from '../commitments/api'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, useUpdateGoal } from './api'
+import { brToIso, isoToBr, maskDate, untilTargetDate } from './goal-dates'
 import type { Goal, GoalRequest } from './types'
 import './goals.css'
 
@@ -45,7 +47,11 @@ const EMPTY_FORM: FormState = {
  * no server currency yet and, with no cached settings either, none is invented:
  * `null` is a state the screen renders explicitly.
  */
-type GoalRow = Omit<Goal, 'currency'> & { currency: CurrencyCode | null }
+type GoalRow = Omit<Goal, 'currency' | 'percentAchieved'> & {
+  currency: CurrencyCode | null
+  /** The server's figure; null while a queued change waits to be applied. */
+  percentAchieved: number | null
+}
 
 const plainAmount = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
@@ -138,7 +144,7 @@ export default function GoalsPage() {
       name: goal.name,
       target: amountInputValue(goal.targetAmount, goal.currency ?? fallbackCurrency),
       current: amountInputValue(goal.currentAmount, goal.currency ?? fallbackCurrency),
-      targetDate: goal.targetDate ?? '',
+      targetDate: isoToBr(goal.targetDate),
       archived: goal.status === 'ARCHIVED',
     })
     setFormError(null)
@@ -198,6 +204,12 @@ export default function GoalsPage() {
       )
       return
     }
+    // The field is typed as dd/mm/aaaa; the API gets yyyy-MM-dd.
+    const targetDate = form.targetDate.trim() ? brToIso(form.targetDate) : null
+    if (form.targetDate.trim() && targetDate === null) {
+      setFormError('Informe a data alvo como dia/mês/ano, por exemplo 15/06/2028.')
+      return
+    }
     setFormError(null)
     const request: GoalRequest = {
       name: form.name.trim(),
@@ -205,7 +217,7 @@ export default function GoalsPage() {
       ...(!editing && resolvedCurrency ? { currency: resolvedCurrency } : {}),
       targetAmount: target,
       currentAmount: current,
-      targetDate: form.targetDate || null,
+      targetDate,
       archived: form.archived,
     }
     const onSuccess = () => setFormOpen(false)
@@ -244,11 +256,12 @@ export default function GoalsPage() {
   /**
    * The server's goals with the queue laid over them.
    *
-   * Remaining and percentage are recomputed here, which is safe because both
-   * come from the two numbers the user just typed into the form — not from any
-   * other financial record. The suggested monthly contribution is dropped
-   * instead: that one depends on server-side date rules, and inventing it
-   * locally would put a number on screen the server never agreed to.
+   * Remaining is recomputed here from the two numbers the user just typed into
+   * the form — not from any other financial record. The percentage is not: it
+   * is the server's figure, so a queued row says it is unavailable until the
+   * queue drains instead of drawing one of its own. The suggested monthly
+   * contribution is dropped too: it depends on server-side date rules, and
+   * inventing it locally would put a number on screen the server never agreed to.
    *
    * Currency: a row with a server base keeps the base's own. A goal created
    * offline takes the user's cached base currency (FIN3-D8), read from the
@@ -268,7 +281,6 @@ export default function GoalsPage() {
       const targetAmount = Number(payload.targetAmount ?? base?.targetAmount ?? 0)
       const currentAmount = Number(payload.currentAmount ?? base?.currentAmount ?? 0)
       const remainingAmount = Math.max(targetAmount - currentAmount, 0)
-      const percentAchieved = targetAmount > 0 ? (currentAmount / targetAmount) * 100 : 0
       const archived = payload.archived ?? base?.status === 'ARCHIVED'
       return {
         id: base?.id ?? localId(entry.clientResourceId),
@@ -278,7 +290,7 @@ export default function GoalsPage() {
         targetAmount,
         currentAmount,
         remainingAmount,
-        percentAchieved,
+        percentAchieved: null,
         targetDate: payload.targetDate ?? base?.targetDate ?? null,
         status: archived ? ('ARCHIVED' as const) : ('IN_PROGRESS' as const),
         suggestedMonthlyContribution: null,
@@ -287,11 +299,16 @@ export default function GoalsPage() {
     },
   )
 
+  const today = todayIso()
   const inProgress = rows.filter(({ item }) => item.status === 'IN_PROGRESS')
   const activeCount = inProgress.length
   // The goal with the highest returned percentage; a plain pick, no arithmetic.
-  const closest = inProgress.reduce<GoalRow | null>(
-    (best, { item }) => (best === null || item.percentAchieved > best.percentAchieved ? item : best),
+  // A goal with no percentage from the server (still queued) is not a candidate.
+  const closest = inProgress.reduce<(GoalRow & { percentAchieved: number }) | null>(
+    (best, { item }) =>
+      item.percentAchieved !== null && (best === null || item.percentAchieved > best.percentAchieved)
+        ? { ...item, percentAchieved: item.percentAchieved }
+        : best,
     null,
   )
 
@@ -329,15 +346,14 @@ export default function GoalsPage() {
               that may itself be waiting in the queue, so the percentage belongs
               to neither state until the queue drains. */}
           <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
-          <section className="goal-hero enter" aria-label="Resumo das metas">
-            <p className="goal-hero-label">Suas metas</p>
-            <p className="t-headline goal-hero-lead">
+          <section className="goal-summary enter" aria-label="Resumo das metas">
+            <p className="goal-summary-lead">
               {activeCount === 0
                 ? 'Nenhuma meta em andamento'
                 : `${activeCount} ${activeCount === 1 ? 'meta em andamento' : 'metas em andamento'}`}
             </p>
             {closest && closest.percentAchieved > 0 && (
-              <p className="goal-hero-sentence">
+              <p className="goal-summary-sentence">
                 Mais perto de concluir: <strong>{closest.name}</strong>, com{' '}
                 {formatPercent(closest.percentAchieved)} alcançado.
               </p>
@@ -360,28 +376,35 @@ export default function GoalsPage() {
                 </h2>
                 <ul className="goal-list">
                   {groupRows.map(({ item: goal, pending }) => {
-                    // Presentation only: the bar is the returned percent, held inside the track.
-                    const barWidth = Math.min(Math.max(goal.percentAchieved, 0), 100)
+                    // Presentation only: the bar is the returned percent, held inside the
+                    // track. With no percent from the server there is no bar to draw.
+                    const percent = goal.percentAchieved
+                    const barWidth = percent === null ? null : Math.min(Math.max(percent, 0), 100)
+                    // Calendar words for the target date; only while the goal is open.
+                    const untilHint =
+                      goal.targetDate && goal.status === 'IN_PROGRESS'
+                        ? untilTargetDate(goal.targetDate, today)
+                        : null
                     return (
                       <li
                         key={goal.id}
                         className={`goal-row${goal.status === 'ARCHIVED' ? ' goal-row-archived' : ''}`}
                       >
-                        <div className="goal-main">
-                          <div className="goal-head">
-                            <h3 className="goal-name">{goal.name}</h3>
-                            {pending && <PendingBadge state={pending} />}
-                            {!pending && goal.status === 'COMPLETED' && (
-                              <span className="badge badge-positive">
-                                <CheckCircle2 size={13} aria-hidden="true" /> Concluída
-                              </span>
-                            )}
-                            {!pending && goal.status === 'ARCHIVED' && (
-                              <span className="badge badge-neutral">
-                                <Archive size={13} aria-hidden="true" /> Arquivada
-                              </span>
-                            )}
-                          </div>
+                        <div className="goal-head">
+                          <h3 className="goal-name">{goal.name}</h3>
+                          {pending && <PendingBadge state={pending} />}
+                          {!pending && goal.status === 'COMPLETED' && (
+                            <span className="badge badge-positive">
+                              <CheckCircle2 size={13} aria-hidden="true" /> Concluída
+                            </span>
+                          )}
+                          {!pending && goal.status === 'ARCHIVED' && (
+                            <span className="badge badge-neutral">
+                              <Archive size={13} aria-hidden="true" /> Arquivada
+                            </span>
+                          )}
+                        </div>
+                        <div className="goal-figures">
                           <p className="goal-amounts">
                             <span className="goal-current">
                               <GoalAmount value={goal.currentAmount} currency={goal.currency} />
@@ -390,62 +413,83 @@ export default function GoalsPage() {
                               de <GoalAmount value={goal.targetAmount} currency={goal.currency} />
                             </span>
                           </p>
+                          <p className="goal-percent">
+                            {percent === null ? (
+                              'Percentual depois de sincronizar'
+                            ) : (
+                              <>
+                                <strong>{formatPercent(percent)}</strong>
+                                <span className="goal-percent-word"> alcançado</span>
+                              </>
+                            )}
+                          </p>
+                        </div>
+                        {/* An image whose name states the value, like the budget bars. */}
+                        {barWidth === null ? (
+                          <div
+                            className="goal-track goal-track-unknown"
+                            role="img"
+                            aria-label={`${goal.name}: percentual indisponível`}
+                          />
+                        ) : (
                           <div
                             className="goal-track"
-                            role="progressbar"
-                            aria-label={`Progresso da meta ${goal.name}`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={barWidth}
-                            aria-valuetext={`${formatPercent(goal.percentAchieved)} alcançado`}
+                            role="img"
+                            aria-label={`${goal.name}: ${formatPercent(percent)} da meta`}
                           >
                             <div className="goal-fill" style={{ width: `${barWidth}%` }} />
                           </div>
-                          <p className="goal-progress">
-                            <span>{formatPercent(goal.percentAchieved)} alcançado</span>
+                        )}
+                        {(goal.status !== 'COMPLETED' || goal.targetDate) && (
+                          <div className="goal-meta">
                             {goal.status !== 'COMPLETED' && (
                               <span>
                                 Faltam{' '}
                                 <GoalAmount value={goal.remainingAmount} currency={goal.currency} />
                               </span>
                             )}
+                            {goal.targetDate && (
+                              <span className="goal-when">
+                                Data alvo: {formatDate(goal.targetDate)}
+                                {untilHint && <> · {untilHint}</>}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {goal.suggestedMonthlyContribution !== null && (
+                          <p className="goal-suggest">
+                            Guarde{' '}
+                            <GoalAmount
+                              value={goal.suggestedMonthlyContribution}
+                              currency={goal.currency}
+                            />
+                            /mês
                           </p>
-                          {(goal.targetDate || goal.suggestedMonthlyContribution !== null) && (
-                            <p className="goal-details">
-                              {goal.targetDate && <>Data alvo: {formatDate(goal.targetDate)}</>}
-                              {goal.targetDate && goal.suggestedMonthlyContribution !== null && ' · '}
-                              {goal.suggestedMonthlyContribution !== null && (
-                                <>
-                                  Sugestão:{' '}
-                                  <GoalAmount
-                                    value={goal.suggestedMonthlyContribution}
-                                    currency={goal.currency}
-                                  />
-                                  /mês
-                                </>
-                              )}
-                            </p>
-                          )}
-                          {goal.currency === null && (
-                            <p className="goal-details">Moeda definida ao sincronizar.</p>
-                          )}
-                        </div>
+                        )}
+                        {goal.currency === null && (
+                          <p className="goal-details">Moeda definida ao sincronizar.</p>
+                        )}
                         <div className="goal-actions">
                           {/* A contribution is a delta against the balance at the
-                              moment it runs, so it cannot be replayed from a queue. */}
+                              moment it runs, so it cannot be replayed from a queue.
+                              Once the goal is no longer in progress it steps back to a
+                              ghost button: still there, no longer the page's loudest. */}
                           <button
                             type="button"
-                            className="btn btn-secondary"
+                            className={`btn goal-contribute ${
+                              goal.status === 'IN_PROGRESS' ? 'btn-secondary' : 'btn-ghost'
+                            }`}
                             data-offline-blocked="true"
                             // A goal that only exists in the queue has no server id to
                             // contribute against, so the control stays out of reach until
                             // the creation has actually been applied.
                             disabled={goal.id < 0}
+                            aria-label={`Registrar aporte em ${goal.name}`}
                             title={goal.id < 0 ? UNSUPPORTED_OFFLINE_MESSAGE : undefined}
                             onClick={() => openContribute(goal)}
                           >
-                            <PiggyBank size={15} aria-hidden="true" />
-                            Registrar aporte
+                            <PiggyBank size={16} aria-hidden="true" />
+                            <span className="goal-contribute-label">Registrar aporte</span>
                           </button>
                           <span className="goal-icon-actions">
                             <button
@@ -481,7 +525,7 @@ export default function GoalsPage() {
         title={editing ? 'Editar meta' : 'Nova meta'}
         onClose={() => setFormOpen(false)}
       >
-        <form onSubmit={handleSubmit} noValidate>
+        <form onSubmit={handleSubmit} noValidate className="goal-dialog">
           <div className="form-grid">
             <FormField label="Nome da meta">
               <input
@@ -533,13 +577,19 @@ export default function GoalsPage() {
                 }
               />
             </FormField>
-            <FormField label="Data alvo (opcional)">
+            {/* Typed as dd/mm/aaaa: the native date input follows the browser's own
+                language, which is not always the one this page is written in. */}
+            <FormField label="Data alvo (opcional)" hint="Dia, mês e ano: dd/mm/aaaa.">
               <input
                 className="input"
-                type="date"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="dd/mm/aaaa"
+                maxLength={10}
                 value={form.targetDate}
                 onChange={(event) =>
-                  setForm((state) => ({ ...state, targetDate: event.target.value }))
+                  setForm((state) => ({ ...state, targetDate: maskDate(event.target.value) }))
                 }
               />
             </FormField>
@@ -574,7 +624,7 @@ export default function GoalsPage() {
         title={`Registrar aporte — ${contributing?.name ?? ''}`}
         onClose={() => setContributing(null)}
       >
-        <form onSubmit={handleContribute} noValidate>
+        <form onSubmit={handleContribute} noValidate className="goal-dialog">
           <div className="form-grid">
             <FormField
               label={`Valor do aporte (${contributionCurrency})`}
@@ -605,11 +655,11 @@ export default function GoalsPage() {
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
       <Dialog open={deleting !== null} title="Excluir meta" onClose={closeDelete}>
-        <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
+        <p className="goal-dialog goal-dialog-text">
           {`Excluir a meta "${deleting?.name}"? O histórico de progresso será perdido.`}
         </p>
         {deleteMutation.isError && (
-          <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
+          <div role="alert" className="field-error goal-dialog-text">
             {errorMessage(deleteMutation.error)}
           </div>
         )}

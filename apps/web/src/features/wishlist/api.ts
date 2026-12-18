@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
-import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
+import {
+  currencyFractionDigits,
+  isCurrencyCode,
+  parseMoneyInput,
+  type CurrencyCode,
+} from '../../lib/money'
 import { localId } from '../../offline/outbox/projection'
 import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
@@ -20,6 +25,40 @@ import type {
   WishlistItemRequest,
   WishlistItemSummary,
 } from './types'
+
+/**
+ * Money-input helpers shared by the item form and the purchase option form.
+ * They live here, not in a form file, so neither form imports the other and the
+ * component files keep exporting only components.
+ */
+
+/** Shown when a zero-decimal currency receives centavos. */
+export const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
+
+/**
+ * A stored amount as the user types it: the currency's own digits, decimal comma.
+ * A zero-decimal currency holding a fractional value (legacy data) keeps its two
+ * digits, so the value stays visibly wrong and is refused on save instead of being
+ * rounded behind the user's back. Without a known currency it shows two digits.
+ */
+export function amountInput(
+  value: number | null | undefined,
+  currency: CurrencyCode | undefined,
+): string {
+  if (value == null) return ''
+  const digits = currency === undefined ? 2 : currencyFractionDigits(currency)
+  const shown = digits === 0 && !Number.isInteger(value) ? 2 : digits
+  return value.toFixed(shown).replace('.', ',')
+}
+
+/** True when `raw` is a valid number that only fails because the currency has no centavos. */
+export function isFractionOfWholeCurrency(raw: string, currency: CurrencyCode): boolean {
+  return (
+    currencyFractionDigits(currency) === 0 &&
+    parseMoneyInput(raw, currency) === null &&
+    parseMoneyInput(raw, 'USD') !== null
+  )
+}
 
 export function useWishlist() {
   return useQuery({
@@ -290,12 +329,18 @@ function itemPayload(request: WishlistItemRequest): Record<string, unknown> {
   }
 }
 
+/**
+ * The create request may name the item's currency. Offline, the queued entry is
+ * then stamped with that currency instead of the cached settings base, so it
+ * replays as the currency the user chose even after the base changed. Without a
+ * chosen currency the payload carries none and the queue's default stamp stays.
+ */
 export function useCreateWishlistItem() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
   return useMutation({
     mutationFn: async (
-      request: WishlistItemRequest,
+      request: WishlistItemRequest & { currency?: CurrencyCode },
     ): Promise<WishlistItemDetail | QueuedMutation> => {
       if (outbox.enabled) {
         return outbox.enqueue({
@@ -303,7 +348,11 @@ export function useCreateWishlistItem() {
           operation: 'CREATE',
           clientResourceId: outbox.newResourceId(),
           baseVersion: null,
-          payload: itemPayload(request),
+          ...(request.currency ? { baseCurrency: request.currency } : {}),
+          payload: {
+            ...itemPayload(request),
+            ...(request.currency ? { currency: request.currency } : {}),
+          },
           label: request.name,
         })
       }
@@ -316,6 +365,7 @@ export function useCreateWishlistItem() {
 export function useUpdateWishlistItem() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const entries = useOptionalVault()?.entries
   return useMutation({
     mutationFn: async ({
       id,
@@ -328,13 +378,28 @@ export function useUpdateWishlistItem() {
     }): Promise<WishlistItemDetail | QueuedMutation> => {
       if (outbox.enabled) {
         const local = outbox.localResourceId(id)
+        // An edit of an item still waiting in the queue folds into its CREATE
+        // and replaces that payload. The CREATE's chosen currency would be
+        // lost, leaving a base-sensitive create the server may refuse, so the
+        // edit carries it forward. A server item's UPDATE never names one.
+        const queuedCurrency = local
+          ? (entries ?? []).find(
+              (entry) =>
+                entry.resourceType === 'WISHLIST_ITEM' &&
+                entry.operation === 'CREATE' &&
+                entry.clientResourceId === local,
+            )?.payload.currency
+          : undefined
         return outbox.enqueue({
           resourceType: 'WISHLIST_ITEM',
           operation: 'UPDATE',
           clientResourceId: local ?? String(id),
           ...(local ? {} : { serverId: id }),
           baseVersion: local ? null : (version ?? 0),
-          payload: itemPayload(request),
+          payload: {
+            ...itemPayload(request),
+            ...(isCurrencyCode(queuedCurrency) ? { currency: queuedCurrency } : {}),
+          },
           label: request.name,
         })
       }

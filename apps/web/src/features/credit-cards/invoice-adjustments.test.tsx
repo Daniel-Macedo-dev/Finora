@@ -763,8 +763,10 @@ describe('deleting a credit card', () => {
     return calls
   }
 
+  /** "Excluir cartão" now lives in the "Mais ações" menu, as a menu item. */
   async function askToDelete() {
-    await userEvent.click(await screen.findByRole('button', { name: 'Excluir cartão' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Mais ações' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Excluir cartão' }))
     return within(screen.getByRole('dialog', { name: 'Excluir cartão' }))
   }
 
@@ -836,6 +838,7 @@ describe('deleting a credit card', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Voltar' }))
     // Back lands on the entry below the card page: still the list, not the card.
     expect(screen.getByText('Lista de cartões')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Excluir cartão' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Mais ações' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Excluir cartão' })).toBeNull()
   })
 })

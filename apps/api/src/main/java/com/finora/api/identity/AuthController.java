@@ -1,5 +1,8 @@
 package com.finora.api.identity;
 
+import com.finora.api.common.error.BusinessRuleException;
+import com.finora.api.common.error.TooManyAttemptsException;
+import com.finora.api.common.web.LoginThrottle;
 import com.finora.api.identity.AuthDtos.ClaimLegacyRequest;
 import com.finora.api.identity.AuthDtos.LoginRequest;
 import com.finora.api.identity.AuthDtos.RegisterRequest;
@@ -13,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -37,19 +41,22 @@ public class AuthController {
     private final LegacyClaimService legacyClaimService;
     private final UserRepository users;
     private final CurrentUserProvider currentUser;
+    private final LoginThrottle loginThrottle;
 
     public AuthController(AuthenticationManager authenticationManager,
                           SecurityContextRepository securityContextRepository,
                           RegistrationService registrationService,
                           LegacyClaimService legacyClaimService,
                           UserRepository users,
-                          CurrentUserProvider currentUser) {
+                          CurrentUserProvider currentUser,
+                          LoginThrottle loginThrottle) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.registrationService = registrationService;
         this.legacyClaimService = legacyClaimService;
         this.users = users;
         this.currentUser = currentUser;
+        this.loginThrottle = loginThrottle;
     }
 
     @PostMapping("/register")
@@ -65,9 +72,25 @@ public class AuthController {
     public UserResponse login(@Valid @RequestBody LoginRequest body,
                               HttpServletRequest request,
                               HttpServletResponse response) {
-        Authentication authentication = authenticationManager.authenticate(
-                UsernamePasswordAuthenticationToken.unauthenticated(
-                        User.normalizeEmail(body.email()), body.password()));
+        String email = User.normalizeEmail(body.email());
+        String address = request.getRemoteAddr();
+        // Before the password hash is verified: a blocked key answers 429 even
+        // when the password is right.
+        loginThrottle.loginBlockedFor(email, address).ifPresent(retryAfter -> {
+            throw new TooManyAttemptsException(retryAfter);
+        });
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    UsernamePasswordAuthenticationToken.unauthenticated(email, body.password()));
+        } catch (InternalAuthenticationServiceException ex) {
+            // A server-side fault is not a guess: not counted.
+            throw ex;
+        } catch (AuthenticationException ex) {
+            loginThrottle.recordLoginFailure(email, address);
+            throw ex;
+        }
+        loginThrottle.recordLoginSuccess(email);
         persistAuthentication(authentication, request, response);
         AuthenticatedUser principal = (AuthenticatedUser) authentication.getPrincipal();
         User user = users.findById(principal.getId()).orElseThrow();
@@ -105,8 +128,20 @@ public class AuthController {
     public UserResponse claimLegacy(@Valid @RequestBody ClaimLegacyRequest body,
                                     HttpServletRequest request,
                                     HttpServletResponse response) {
-        User user = legacyClaimService.claim(
-                body.token(), body.displayName(), body.email(), body.password());
+        String address = request.getRemoteAddr();
+        loginThrottle.claimBlockedFor(address).ifPresent(retryAfter -> {
+            throw new TooManyAttemptsException(retryAfter);
+        });
+        User user;
+        try {
+            user = legacyClaimService.claim(
+                    body.token(), body.displayName(), body.email(), body.password());
+        } catch (BusinessRuleException ex) {
+            if (LegacyClaimService.INVALID_TOKEN_CODE.equals(ex.getCode())) {
+                loginThrottle.recordClaimFailure(address);
+            }
+            throw ex;
+        }
         establishSession(user, request, response);
         return UserResponse.from(user);
     }

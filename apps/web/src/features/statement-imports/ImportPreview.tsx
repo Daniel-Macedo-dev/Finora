@@ -11,9 +11,9 @@ import CategoryRuleManager from './CategoryRuleManager'
 import ConfirmImportSection from './ConfirmImportSection'
 import DuplicateReview from './DuplicateReview'
 import ImportItemEditor from './ImportItemEditor'
+import { itemDisplayState, isUncategorized } from './item-state'
 import {
   DUPLICATE_STATUS_LABELS,
-  ITEM_STATUS_LABELS,
   RULE_CONFIDENCE_LABELS,
   type BatchDetail,
   type StatementItem,
@@ -25,40 +25,29 @@ interface ImportPreviewProps {
 
 type ItemFilter =
   | 'ALL'
-  | 'PENDING'
-  | 'INVALID'
+  | 'READY'
+  | 'UNCATEGORIZED'
   | 'DUPLICATE'
   | 'EXCLUDED'
+  | 'INVALID'
   | 'IMPORTED'
   | 'FAILED'
   | 'UNDONE'
-
-const FILTER_LABELS: Record<ItemFilter, string> = {
-  ALL: 'Todos',
-  PENDING: 'Pendentes',
-  INVALID: 'Inválidos',
-  DUPLICATE: 'Duplicatas',
-  EXCLUDED: 'Excluídos',
-  IMPORTED: 'Importados',
-  FAILED: 'Com falha',
-  UNDONE: 'Desfeitos',
-}
 
 function matchesFilter(item: StatementItem, filter: ItemFilter): boolean {
   switch (filter) {
     case 'ALL':
       return true
-    case 'PENDING':
-      return (
-        item.included &&
-        (item.status === 'READY' || item.status === 'FAILED' || item.status === 'SKIPPED')
-      )
-    case 'INVALID':
-      return item.status === 'INVALID'
+    case 'READY':
+      return item.importable
+    case 'UNCATEGORIZED':
+      return isUncategorized(item)
     case 'DUPLICATE':
       return item.duplicateStatus !== 'UNIQUE'
     case 'EXCLUDED':
-      return !item.included
+      return itemDisplayState(item).key === 'EXCLUDED'
+    case 'INVALID':
+      return item.status === 'INVALID'
     case 'IMPORTED':
       return item.status === 'IMPORTED'
     case 'FAILED':
@@ -66,6 +55,15 @@ function matchesFilter(item: StatementItem, filter: ItemFilter): boolean {
     case 'UNDONE':
       return item.status === 'UNDONE'
   }
+}
+
+interface FilterChip {
+  filter: ItemFilter
+  count: number
+  one: string
+  many: string
+  /** Always shown, even at zero: "0 prontos" is information. */
+  always?: boolean
 }
 
 /** Whether the row still accepts pre-confirmation edits. */
@@ -111,6 +109,33 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
 
   const bulkTargets = filtered.filter((item) => editable(batch, item))
 
+  // Counts come from the backend's totals; the row pills are read from the same
+  // item fields those totals are built from, so the two always agree.
+  const chips: FilterChip[] = [
+    { filter: 'ALL', count: totals.totalRows, one: 'lançamento', many: 'lançamentos', always: true },
+    { filter: 'READY', count: totals.includedPendingCount, one: 'pronto', many: 'prontos', always: true },
+    {
+      filter: 'UNCATEGORIZED',
+      count: totals.unmappedCategoryCount,
+      one: 'sem categoria',
+      many: 'sem categoria',
+      always: true,
+    },
+    {
+      filter: 'DUPLICATE',
+      count:
+        totals.exactDuplicateCount + totals.possibleDuplicateCount + totals.withinFileDuplicateCount,
+      one: 'duplicata',
+      many: 'duplicatas',
+      always: true,
+    },
+    { filter: 'EXCLUDED', count: totals.excludedCount, one: 'excluído', many: 'excluídos', always: true },
+    { filter: 'INVALID', count: totals.invalidCount, one: 'inválido', many: 'inválidos' },
+    { filter: 'IMPORTED', count: totals.importedCount, one: 'importado', many: 'importados' },
+    { filter: 'FAILED', count: totals.failedCount, one: 'com falha', many: 'com falha' },
+    { filter: 'UNDONE', count: totals.undoneCount, one: 'desfeito', many: 'desfeitos' },
+  ]
+
   async function setIncludedForFiltered(included: boolean) {
     // Sequential on purpose: bounded row count and honest error surfacing.
     for (const item of bulkTargets) {
@@ -131,7 +156,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
     return (
       <div className="si-category-cell">
         <select
-          className="select si-category-select"
+          className={`select si-select si-category-select${isUncategorized(item) ? ' is-missing' : ''}`}
           aria-label={`Categoria de ${item.description ?? `linha ${item.sourceIndex}`}`}
           value={item.selectedCategoryId !== null ? String(item.selectedCategoryId) : ''}
           onChange={(event) =>
@@ -143,7 +168,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
           }
         >
           <option value="" disabled>
-            Escolha…
+            Escolher categoria
           </option>
           {categoriesFor(item)
             .filter((category) => category.active)
@@ -166,7 +191,8 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
 
   function renderDuplicateCell(item: StatementItem) {
     if (item.duplicateStatus === 'UNIQUE') {
-      return <span className="badge badge-neutral">Único</span>
+      // Nothing to decide: plain muted text, not a pill competing with the status.
+      return <span className="si-unique">{DUPLICATE_STATUS_LABELS.UNIQUE}</span>
     }
     const badgeClass =
       item.duplicateStatus === 'POSSIBLE_DUPLICATE' ? 'badge-warning' : 'badge-negative'
@@ -185,18 +211,12 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
   }
 
   function renderStatusCell(item: StatementItem) {
-    const badge =
-      item.status === 'IMPORTED'
-        ? 'badge-positive'
-        : item.status === 'INVALID' || item.status === 'FAILED'
-          ? 'badge-negative'
-          : item.status === 'READY'
-            ? 'badge-info'
-            : 'badge-neutral'
+    // The pill is what the API says about this row, never a default "Pronto".
+    const state = itemDisplayState(item)
     const message = item.validationMessage ?? item.resultMessage
     return (
       <div className="si-status-cell">
-        <span className={`badge ${badge}`}>{ITEM_STATUS_LABELS[item.status]}</span>
+        <span className={`badge ${state.badge}`}>{state.label}</span>
         {message && item.status !== 'IMPORTED' && (
           <span className="si-status-message">{message}</span>
         )}
@@ -254,43 +274,54 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
       </div>
 
       <div className="si-toolbar">
-        <select
-          className="select si-filter"
-          aria-label="Filtrar lançamentos por situação"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value as ItemFilter)}
-        >
-          {Object.entries(FILTER_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <input
-          className="input si-filter"
-          type="search"
-          placeholder="Buscar descrição…"
-          aria-label="Buscar por descrição"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        <div className="si-toolbar-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={patchItem.isPending || bulkTargets.length === 0}
-            onClick={() => void setIncludedForFiltered(true)}
-          >
-            Incluir visíveis
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={patchItem.isPending || bulkTargets.length === 0}
-            onClick={() => void setIncludedForFiltered(false)}
-          >
-            Excluir visíveis
-          </button>
+        {/* The situation filters double as the labelled counts: each says how
+            many rows are in that state, in the same words as the row pills. */}
+        <div className="si-chips" role="group" aria-label="Filtrar lançamentos por situação">
+          {chips
+            .filter((chip) => chip.always || chip.count > 0)
+            .map((chip) => (
+              <button
+                key={chip.filter}
+                type="button"
+                className={`si-chip si-chip-${chip.filter.toLowerCase()}`}
+                aria-pressed={filter === chip.filter}
+                data-attention={chip.filter === 'UNCATEGORIZED' && chip.count > 0 ? '' : undefined}
+                onClick={() => setFilter(chip.filter)}
+              >
+                <span className="si-chip-n">{chip.count}</span>{' '}
+                {chip.count === 1 ? chip.one : chip.many}
+              </button>
+            ))}
+        </div>
+        <div className="si-tools">
+          <input
+            className="input si-search"
+            type="search"
+            placeholder="Buscar descrição…"
+            aria-label="Buscar por descrição"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          {/* Inclusion is one decision with two outcomes, so it is one joined
+              control; the category rules are a different job and stand apart. */}
+          <div className="si-bulk" role="group" aria-label="Aplicar aos lançamentos visíveis">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={patchItem.isPending || bulkTargets.length === 0}
+              onClick={() => void setIncludedForFiltered(true)}
+            >
+              Incluir visíveis
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={patchItem.isPending || bulkTargets.length === 0}
+              onClick={() => void setIncludedForFiltered(false)}
+            >
+              Excluir visíveis
+            </button>
+          </div>
           <button type="button" className="btn btn-secondary" onClick={() => setRulesOpen(true)}>
             <Settings2 size={16} aria-hidden="true" />
             Regras de categoria
@@ -357,7 +388,12 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
                   />
                 </td>
                 <td className="si-c-category">{renderCategoryCell(item)}</td>
-                <td className="si-c-duplicate">{renderDuplicateCell(item)}</td>
+                <td
+                  className="si-c-duplicate"
+                  data-unique={item.duplicateStatus === 'UNIQUE' ? '' : undefined}
+                >
+                  {renderDuplicateCell(item)}
+                </td>
                 <td className="si-c-status">{renderStatusCell(item)}</td>
                 <td data-actions>
                   <div className="si-actions">

@@ -207,6 +207,41 @@ describe('wishlist list — an item that exists only in the offline queue', () =
     expect(view.getByText('R$ 2.000,00')).toBeInTheDocument()
   })
 
+  it('is shown in the currency it was created with, not the cached base', async () => {
+    vault.current = {
+      entries: [{ ...queued, payload: { ...queued.payload, currency: 'USD' } }],
+      mappings: [],
+      state: 'UNLOCKED_OFFLINE',
+    }
+    renderList([], { baseCurrency: 'BRL' })
+    const view = await card('Tablet offline')
+    expect(view.getByText('US$ 2.000,00')).toBeInTheDocument()
+    expect(screen.queryByText(/R\$/)).not.toBeInTheDocument()
+  })
+
+  it('is shown in yen without cents when it was created in JPY under a BRL base', async () => {
+    vault.current = {
+      entries: [{ ...queued, payload: { ...queued.payload, currency: 'JPY' } }],
+      mappings: [],
+      state: 'UNLOCKED_OFFLINE',
+    }
+    renderList([], { baseCurrency: 'BRL' })
+    const view = await card('Tablet offline')
+    const amount = view.getByText(/¥\s?2\.000$/)
+    expect(amount.textContent).not.toContain(',00')
+  })
+
+  it('keeps the base for a queued item whose created currency is not a known one', async () => {
+    vault.current = {
+      entries: [{ ...queued, payload: { ...queued.payload, currency: 'XXX' } }],
+      mappings: [],
+      state: 'UNLOCKED_OFFLINE',
+    }
+    renderList([], { baseCurrency: 'USD' })
+    const view = await card('Tablet offline')
+    expect(view.getByText('US$ 2.000,00')).toBeInTheDocument()
+  })
+
   it('keeps the currency of the server row when an edit is queued over it', async () => {
     const edit: OutboxEntry = {
       ...queued,

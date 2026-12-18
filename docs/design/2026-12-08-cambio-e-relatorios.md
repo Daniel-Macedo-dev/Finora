@@ -485,9 +485,13 @@ exchange_rates
      como `baseAverage` nulo hoje.
    - **Resultado do mês** (`Dashboard.monthResult`, `dashboard/DashboardService.java:132`):
      `converted.result = converted.income − converted.expense`, a diferença dos
-     dois totais já arredondados, e o `status` é o pior dos dois. Não se converte
+     dois totais já arredondados. No dashboard, o `status` vem de `ConvertedTotal.of`
+     (união do que se sabe e do que falta nos dois lados; `docs/converted-totals.md`,
+     regra 5), que pode diferir do pior dos dois. Não se converte
      o líquido por grupo: uma receita e uma despesa no mesmo dia e moeda poderiam
-     divergir em 1 unidade da menor casa. O relatório anual usa a mesma regra.
+     divergir em 1 unidade da menor casa. Cada mês do relatório anual usa a mesma
+     regra; só os agregados do relatório (categoria e `yearTotals`,
+     `report/ConvertedSums`) usam o pior `status` das partes.
    - **Meta em moeda estrangeira** (`InsightService.goalPace`,
      `insight/InsightService.java:442-470`, hoje retida quando a moeda da meta
      difere da base): a contribuição mensal sugerida da meta é convertida para a
@@ -773,8 +777,9 @@ yearTotals: mesma forma de totals
   a regra extraindo-a para um componente compartilhado em vez de duplicá-la
   (`dashboard/MonthlyFlowsReader.java`, criado em FX-S5 e consumido por FX-S9; ver seção 9).
 - Quando uma célula tem `PARTIAL` ou `RATE_MISSING`, a tela mostra os nativos e
-  a lista de pares sem cotação; o total anual convertido é `PARTIAL` e nunca
-  esconde o buraco.
+  a lista de pares sem cotação; o total anual convertido não tem valor e leva o
+  pior `status` dos meses (`RATE_MISSING` se algum mês não converteu nada), com a
+  lista dos pares sem cotação, e nunca esconde o buraco.
 - **Despesa sem categoria.** `InvoiceAdjustment.category` é anulável
   (`creditcard/adjustment/InvoiceAdjustment.java:40-43`), então um ajuste de
   crédito do cartão pode não ter categoria. `byCategory` ganha um balde fixo

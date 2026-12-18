@@ -12,6 +12,7 @@ import './settings.css'
 import NotificationPreferences from '../notifications/NotificationPreferences'
 import BaseCurrencySetting, { type SettingsData as Settings } from './BaseCurrencySetting'
 import CategoryManager from './CategoryManager'
+import DataExportSettings from './DataExportSettings'
 import OfflineSettings from './OfflineSettings'
 import SettingsSection from './SettingsSection'
 import { hasLocalCopy } from './hasLocalCopy'
@@ -37,6 +38,7 @@ const SECTION_IDS = {
   categories: 'settings-categorias',
   assumptions: 'settings-premissas',
   notifications: 'settings-notificacoes',
+  dataExport: 'settings-exportar',
   offline: 'settings-offline',
   danger: 'settings-risco',
 } as const
@@ -79,6 +81,7 @@ export default function SettingsPage() {
     { id: SECTION_IDS.categories, label: 'Categorias' },
     { id: SECTION_IDS.assumptions, label: 'Premissas' },
     { id: SECTION_IDS.notifications, label: 'Notificações' },
+    { id: SECTION_IDS.dataExport, label: 'Exportar dados' },
     { id: SECTION_IDS.offline, label: 'Aplicativo e acesso offline' },
     ...(showDanger ? [{ id: SECTION_IDS.danger, label: 'Zona de risco' }] : []),
   ]
@@ -352,6 +355,14 @@ export default function SettingsPage() {
               <div className="settings-notifications">
                 <NotificationPreferences />
               </div>
+            </SettingsSection>
+
+            <SettingsSection
+              id={SECTION_IDS.dataExport}
+              title="Exportar dados"
+              lead="Baixe uma cópia dos seus dados em arquivos que abrem em planilhas ou em outros programas. O arquivo é gerado na hora, só com os seus dados."
+            >
+              <DataExportSettings />
             </SettingsSection>
 
             <SettingsSection

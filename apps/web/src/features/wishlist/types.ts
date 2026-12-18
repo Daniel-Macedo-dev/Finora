@@ -1,4 +1,4 @@
-import type { CurrencyCode } from '../../lib/money'
+import type { AppliedRate, CurrencyCode } from '../../lib/money'
 import type { TransactionType } from '../shared/types'
 
 export type WishlistStatus =
@@ -214,15 +214,27 @@ export interface CardAnalysis {
   limitSufficient: boolean
 }
 
+/**
+ * One option's figures, each in the currency its name says: `nominalCost`,
+ * `presentValue`, `upfrontCost` and `monthlyBurden` in `currency` (the item's);
+ * `nominalCostBase`, `upfrontCostBase` and `cashAfterPurchase` in the analysis'
+ * `baseCurrency`. They are never added to each other.
+ */
 export interface OptionAnalysis {
   optionId: number
   merchant: string
   kind: PurchaseOptionKind
+  /** The item's currency: the unit of the native figures below. */
+  currency: CurrencyCode
   nominalCost: number
   presentValue: number
   upfrontCost: number
   monthlyBurden: number | null
   installmentCount: number | null
+  /** The nominal cost converted into the base currency. */
+  nominalCostBase: number
+  /** The upfront cost converted into the base currency. */
+  upfrontCostBase: number
   cashAfterPurchase: number
   card: CardAnalysis | null
   safe: boolean
@@ -260,10 +272,12 @@ export interface UnavailableReason {
 }
 
 /**
- * The complete analysis: every operand was denominated in one currency.
+ * The complete analysis: every operand has a base-currency reading.
  *
- * `itemCurrency` always equals `baseCurrency` here — that equality is one of
- * the conditions for the analysis to be available at all.
+ * `itemCurrency` may differ from `baseCurrency` once the item was converted at
+ * a quotation; `appliedRates` then says which one, and the item-side figures of
+ * each option stay in `itemCurrency` while `assumptions` are in `baseCurrency`.
+ * Empty `appliedRates` means nothing had to be converted.
  */
 export interface AvailablePurchaseAnalysis {
   availability: 'AVAILABLE'
@@ -274,6 +288,26 @@ export interface AvailablePurchaseAnalysis {
   assumptions: AnalysisAssumptions
   options: OptionAnalysis[]
   recommendation: Recommendation
+  appliedRates: AppliedRate[]
+}
+
+/**
+ * Every figure converted and visible, but no verdict: the oldest quotation used
+ * is older than the withhold threshold. `recommendation` does not exist on this
+ * variant at all, so a `BUY_*` or `WAIT` cannot slip through the type checker.
+ * `unavailableReasons` holds exactly one `RATE_STALE` reason, with the date and
+ * age the server computed.
+ */
+export interface StaleRatePurchaseAnalysis {
+  availability: 'RATE_STALE'
+  itemId: number
+  itemName: string
+  baseCurrency: CurrencyCode
+  itemCurrency: CurrencyCode
+  unavailableReasons: UnavailableReason[]
+  assumptions: AnalysisAssumptions
+  options: OptionAnalysis[]
+  appliedRates: AppliedRate[]
 }
 
 /**
@@ -295,7 +329,10 @@ export interface UnavailablePurchaseAnalysis {
   unavailableReasons: UnavailableReason[]
 }
 
-export type PurchaseAnalysis = AvailablePurchaseAnalysis | UnavailablePurchaseAnalysis
+export type PurchaseAnalysis =
+  | AvailablePurchaseAnalysis
+  | UnavailablePurchaseAnalysis
+  | StaleRatePurchaseAnalysis
 
 export const STATUS_LABELS: Record<WishlistStatus, string> = {
   PLANNING: 'Planejando',

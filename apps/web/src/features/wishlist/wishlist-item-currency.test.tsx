@@ -208,13 +208,13 @@ describe('wishlist item page — JPY item', () => {
       }),
       '/wishlist/7',
     )
-    await screen.findByText(/¥\s?150\.000$/, { selector: 'p' })
+    await screen.findByText(/¥\s?150\.000$/, { selector: '.wishlist-detail-facts .money' })
   }
 
   it('shows the reference and target price without invented cents', async () => {
     await renderJpy()
-    const reference = screen.getByText(/¥\s?150\.000$/, { selector: 'p' })
-    const target = screen.getByText(/¥\s?120\.000$/, { selector: 'p' })
+    const reference = screen.getByText(/¥\s?150\.000$/, { selector: '.wishlist-detail-facts .money' })
+    const target = screen.getByText(/¥\s?120\.000$/, { selector: '.wishlist-detail-facts .money' })
     expect(reference.textContent).not.toContain(',00')
     expect(target.textContent).not.toContain(',00')
   })
@@ -244,7 +244,7 @@ describe('wishlist item page — the currency reaches the children', () => {
 
   it('hands the item currency to the capture dialog', async () => {
     renderItemPage(detail({ currency: 'JPY' }), '/wishlist/7')
-    await screen.findByText(/¥\s?1\.500$/, { selector: 'p' })
+    await screen.findByText(/¥\s?1\.500$/, { selector: '.wishlist-detail-facts .money' })
     expect(lastOf(childProps.capture)?.currency).toBe('JPY')
   })
 
@@ -303,7 +303,7 @@ describe('wishlist item page — an item that exists only in the offline queue',
 
   it('hands the cached base currency to the local price history', async () => {
     renderQueued({ baseCurrency: 'JPY' })
-    await screen.findByText(/¥\s?2\.500$/, { selector: 'p' })
+    await screen.findByText(/¥\s?2\.500$/, { selector: '.wishlist-detail-facts .money' })
     expect(lastOf(childProps.localPriceHistory)?.currency).toBe('JPY')
     expect(lastOf(childProps.capture)?.currency).toBe('JPY')
   })

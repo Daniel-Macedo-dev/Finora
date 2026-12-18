@@ -18,8 +18,10 @@ import com.finora.api.common.money.MissingRate;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
+import com.finora.api.exchangerate.AppliedRates;
 import com.finora.api.exchangerate.ConversionResult.Converted;
 import com.finora.api.exchangerate.ConversionResult.RateMissing;
+import com.finora.api.exchangerate.ConvertedAmounts;
 import com.finora.api.exchangerate.CurrencyConverter;
 import com.finora.api.exchangerate.RateBook;
 import com.finora.api.exchangerate.RateBookLoader;
@@ -119,23 +121,8 @@ public class BudgetService {
             }
             // The groups were already rounded to the base's own places by the
             // converter; normalizing again would widen a yen to "2833.00".
-            return ConvertedTotal.of(base, sum.setScale(base.getFractionDigits(),
-                    MoneyRules.ROUNDING), applied, missing);
+            return ConvertedTotal.of(base, ConvertedAmounts.round(sum, base), applied, missing);
         }
-    }
-
-    /** The identity of a quotation, whatever day it was read on. */
-    private record RateKey(CurrencyCode from, CurrencyCode to, LocalDate rateDate) {
-
-        static RateKey of(AppliedRate rate) {
-            return new RateKey(rate.from(), rate.to(), rate.rateDate());
-        }
-    }
-
-    /** One entry per quotation; read on several days it keeps the oldest age. */
-    private static void keepOldest(Map<RateKey, AppliedRate> applied, AppliedRate rate) {
-        applied.merge(RateKey.of(rate), rate,
-                (kept, other) -> other.ageDays() > kept.ageDays() ? other : kept);
     }
 
     private final BudgetRepository budgets;
@@ -213,7 +200,7 @@ public class BudgetService {
         for (List<Flow> flows : consumption.values()) {
             everything.addAll(entries(flows));
         }
-        CurrencyTotals consumedTotals = CurrencyTotals.of(everything, base)
+        CurrencyTotals consumedTotals = forResponse(CurrencyTotals.of(everything, base))
                 .withConverted(combine(conversions.values()).total(base));
 
         int incompleteCount = count(items, BudgetStatus.INCOMPLETE);
@@ -225,16 +212,40 @@ public class BudgetService {
         return new BudgetSummaryResponse(
                 month,
                 base.name(),
-                MoneyRules.normalize(totalLimit, base),
-                MoneyRules.normalize(totalConsumed, base),
+                ConvertedAmounts.round(totalLimit, base),
+                ConvertedAmounts.round(totalConsumed, base),
                 consumedTotals,
-                complete ? MoneyRules.normalize(totalLimit.subtract(totalConsumed), base) : null,
+                complete ? ConvertedAmounts.round(totalLimit.subtract(totalConsumed), base) : null,
                 complete ? percent(totalConsumed, totalLimit) : null,
                 count(items, BudgetStatus.EXCEEDED),
                 count(items, BudgetStatus.WARNING),
                 incompleteCount,
                 staleCount,
                 items);
+    }
+
+    /**
+     * The totals as the response states them: {@code CurrencyTotals.of} aligns
+     * every amount to the storage scale (2), so each one is rescaled here to the
+     * fraction digits of its own currency. Nothing else changes, and the
+     * {@code converted} total is carried over untouched.
+     */
+    private static CurrencyTotals forResponse(CurrencyTotals totals) {
+        List<CurrencyTotals.CurrencyAmount> byCurrency = totals.byCurrency().stream()
+                .map(entry -> new CurrencyTotals.CurrencyAmount(
+                        ConvertedAmounts.round(entry.amount(),
+                                CurrencyCode.valueOf(entry.currency())),
+                        entry.currency()))
+                .toList();
+        BigDecimal nativeTotal = totals.nativeTotal() == null ? null
+                : ConvertedAmounts.round(totals.nativeTotal(),
+                        CurrencyCode.valueOf(totals.homogeneousCurrency()));
+        BigDecimal baseTotal = totals.baseTotal() == null ? null
+                : ConvertedAmounts.round(totals.baseTotal(),
+                        CurrencyCode.valueOf(totals.baseCurrency()));
+        return new CurrencyTotals(totals.baseCurrency(), byCurrency, totals.homogeneous(),
+                totals.homogeneousCurrency(), nativeTotal, totals.baseComplete(), baseTotal,
+                totals.unconvertedCurrencies(), totals.converted());
     }
 
     private static int count(List<BudgetResponse> items, BudgetStatus status) {
@@ -408,7 +419,7 @@ public class BudgetService {
         BigDecimal sum = BigDecimal.ZERO;
         BigDecimal baseOnly = BigDecimal.ZERO;
         boolean foreign = false;
-        Map<RateKey, AppliedRate> applied = new LinkedHashMap<>();
+        Map<AppliedRates.RateKey, AppliedRate> applied = new LinkedHashMap<>();
         Map<CurrencyCode, MissingRate> missing = new EnumMap<>(CurrencyCode.class);
 
         for (Map.Entry<Group, BigDecimal> group : groups.entrySet()) {
@@ -424,9 +435,7 @@ public class BudgetService {
             switch (converter.convert(book, amount, currency, base, date)) {
                 case Converted converted -> {
                     sum = sum.add(converted.amount());
-                    if (converted.rate() != null) {
-                        keepOldest(applied, converted.rate());
-                    }
+                    AppliedRates.keepOldest(applied, converted.rate());
                 }
                 case RateMissing gap -> missing.merge(currency,
                         MissingRate.on(currency, base, date), BudgetService::widen);
@@ -441,13 +450,13 @@ public class BudgetService {
         BigDecimal sum = BigDecimal.ZERO;
         BigDecimal baseOnly = BigDecimal.ZERO;
         boolean foreign = false;
-        Map<RateKey, AppliedRate> applied = new LinkedHashMap<>();
+        Map<AppliedRates.RateKey, AppliedRate> applied = new LinkedHashMap<>();
         Map<CurrencyCode, MissingRate> missing = new EnumMap<>(CurrencyCode.class);
         for (Conversion conversion : all) {
             sum = sum.add(conversion.sum());
             baseOnly = baseOnly.add(conversion.baseOnly());
             foreign |= conversion.foreign();
-            conversion.applied().forEach(rate -> keepOldest(applied, rate));
+            conversion.applied().forEach(rate -> AppliedRates.keepOldest(applied, rate));
             conversion.missing().forEach(gap -> missing.merge(gap.from(), gap, BudgetService::widen));
         }
         return new Conversion(sum, baseOnly, List.copyOf(applied.values()),
@@ -466,12 +475,14 @@ public class BudgetService {
                                       Conversion conversion,
                                       CurrencyCode base,
                                       BigDecimal warningThreshold) {
-        CurrencyTotals consumedTotals = CurrencyTotals.of(entries(flows), base)
+        CurrencyTotals consumedTotals = forResponse(CurrencyTotals.of(entries(flows), base))
                 .withConverted(conversion.total(base));
         // When a rate is missing, the base-currency portion is still known, and
         // reporting it is what keeps INCOMPLETE from reading as "no data".
-        BigDecimal consumed = MoneyRules.normalize(conversion.consumed(), base);
-        BigDecimal limit = MoneyRules.normalize(budget.getLimitAmount(), base);
+        // The response scale is the currency's fraction digits (a yen is "2833"),
+        // while storage keeps its own scale: only what is returned is aligned here.
+        BigDecimal consumed = ConvertedAmounts.round(conversion.consumed(), base);
+        BigDecimal limit = ConvertedAmounts.round(budget.getLimitAmount(), base);
         boolean complete = conversion.complete();
 
         BudgetStatus status;
@@ -494,7 +505,7 @@ public class BudgetService {
                 base.name(),
                 consumed,
                 consumedTotals,
-                complete ? MoneyRules.normalize(limit.subtract(consumed), base) : null,
+                complete ? ConvertedAmounts.round(limit.subtract(consumed), base) : null,
                 complete ? percent(consumed, limit) : null,
                 status,
                 budget.getVersion());

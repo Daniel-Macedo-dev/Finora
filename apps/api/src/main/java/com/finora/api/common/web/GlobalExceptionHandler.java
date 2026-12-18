@@ -3,9 +3,13 @@ package com.finora.api.common.web;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.ConflictException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.error.TooManyAttemptsException;
 import com.finora.api.exchangerate.ExchangeRate;
 import java.net.URI;
+import java.sql.SQLException;
 import java.util.List;
+import org.hibernate.JDBCException;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -109,14 +113,83 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).headers(headers).body(problem);
     }
 
+    /**
+     * Failed credential attempts over the limit. The wait comes back as
+     * {@code Retry-After} in whole seconds, and as a property for clients that
+     * show it.
+     */
+    @ExceptionHandler(TooManyAttemptsException.class)
+    ResponseEntity<ProblemDetail> handleTooManyAttempts(TooManyAttemptsException ex) {
+        long seconds = Math.max(1, ex.getRetryAfter().getSeconds());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS,
+                "Muitas tentativas de acesso. Tente novamente mais tarde.");
+        problem.setTitle("Muitas tentativas");
+        problem.setType(URI.create("https://finora.app/errors/too-many-attempts"));
+        problem.setProperty("code", "AUTH_TOO_MANY_ATTEMPTS");
+        problem.setProperty("retryAfterSeconds", seconds);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(seconds))
+                .body(problem);
+    }
+
+    /**
+     * The driver message of a constraint violation carries the offending
+     * values (e-mails, amounts), so only the constraint name and the SQLState
+     * are logged, and the exception itself is not passed to the logger.
+     */
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail handleIntegrity(DataIntegrityViolationException ex) {
-        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        String constraint = null;
+        String sqlState = null;
+        Throwable cause = ex;
+        for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
+            if (constraint == null) {
+                constraint = constraintNameOf(cause);
+            }
+            if (sqlState == null && cause instanceof JDBCException jdbc) {
+                sqlState = jdbc.getSQLState();
+            }
+            if (sqlState == null && cause instanceof SQLException sql) {
+                sqlState = sql.getSQLState();
+            }
+            cause = cause.getCause();
+        }
+        log.warn("Data integrity violation: constraint={}, sqlState={}", constraint, sqlState);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.CONFLICT, "A operação conflita com dados existentes.");
         problem.setTitle("Conflito de dados");
         problem.setType(URI.create("https://finora.app/errors/conflict"));
         return problem;
+    }
+
+    private static final int MAX_CAUSE_DEPTH = 10;
+    private static final String POSTGRES_EXCEPTION = "org.postgresql.util.PSQLException";
+
+    private static String constraintNameOf(Throwable cause) {
+        if (cause instanceof ConstraintViolationException hibernate) {
+            return hibernate.getConstraintName();
+        }
+        if (POSTGRES_EXCEPTION.equals(cause.getClass().getName())) {
+            return postgresConstraintName(cause);
+        }
+        return null;
+    }
+
+    /**
+     * {@code PSQLException#getServerErrorMessage().getConstraint()}, read
+     * reflectively because the PostgreSQL driver is a runtime-only dependency.
+     */
+    private static String postgresConstraintName(Throwable psql) {
+        try {
+            Object serverMessage = psql.getClass().getMethod("getServerErrorMessage").invoke(psql);
+            if (serverMessage == null) {
+                return null;
+            }
+            Object constraint = serverMessage.getClass().getMethod("getConstraint").invoke(serverMessage);
+            return constraint instanceof String name ? name : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
     }
 
     private static FieldValidationError toFieldError(FieldError error) {

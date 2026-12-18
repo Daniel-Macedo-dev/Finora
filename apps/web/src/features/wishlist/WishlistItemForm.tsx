@@ -13,6 +13,7 @@ import {
   type CurrencyCode,
 } from '../../lib/money'
 import { useCategories } from '../shared/api'
+import { amountInput, isFractionOfWholeCurrency, NO_CENTS_MESSAGE } from './api'
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -34,46 +35,6 @@ interface WishlistItemFormProps {
   submitError: unknown
   onSubmit: (request: WishlistItemFormRequest) => void
   onCancel: () => void
-}
-
-const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
-
-/**
- * A stored amount as the user types it: the currency's own digits, decimal comma.
- * A zero-decimal currency holding a fractional value (legacy data) keeps its two
- * digits, so the value stays visibly wrong and is refused on save instead of being
- * rounded behind the user's back.
- */
-function amountInput(value: number | null | undefined, currency: CurrencyCode): string {
-  if (value == null) return ''
-  const digits = currencyFractionDigits(currency)
-  const shown = digits === 0 && !Number.isInteger(value) ? 2 : digits
-  return value.toFixed(shown).replace('.', ',')
-}
-
-/**
- * Parses what the user typed in the item's currency.
- *
- * `parseMoneyInput` reads a bare dot as a decimal point ("1.500" is 1,5). A
- * zero-decimal currency has no decimals to mistake it for, so there a dot
- * followed by exactly three digits is the pt-BR thousands separator: "1.500" is
- * 1500 yen. Anything else is left to `parseMoneyInput`, which refuses a
- * fractional yen amount rather than rounding it.
- */
-function parseAmount(raw: string, currency: CurrencyCode): number | null {
-  const text = raw.trim()
-  // A thousands group never starts with a zero: "0.500" is half a yen, not 500.
-  const grouped = currencyFractionDigits(currency) === 0 && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(text)
-  return parseMoneyInput(grouped ? text.replace(/\./g, '') : text, currency)
-}
-
-/** True when `raw` is a valid number that only fails because the currency has no centavos. */
-function isFractionOfWholeCurrency(raw: string, currency: CurrencyCode): boolean {
-  return (
-    currencyFractionDigits(currency) === 0 &&
-    parseAmount(raw, currency) === null &&
-    parseMoneyInput(raw, 'USD') !== null
-  )
 }
 
 export default function WishlistItemForm({
@@ -130,8 +91,8 @@ export default function WishlistItemForm({
       setFormError('Escolha a moeda do item.')
       return
     }
-    const reference = referencePrice ? parseAmount(referencePrice, currency) : null
-    const target = targetPrice ? parseAmount(targetPrice, currency) : null
+    const reference = referencePrice ? parseMoneyInput(referencePrice, currency) : null
+    const target = targetPrice ? parseMoneyInput(targetPrice, currency) : null
     if (referencePrice && (reference === null || reference < 0)) {
       setFormError(
         isFractionOfWholeCurrency(referencePrice, currency)

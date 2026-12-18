@@ -8,6 +8,7 @@ import com.finora.api.commitment.occurrence.CommitmentOccurrence;
 import com.finora.api.commitment.occurrence.CommitmentOccurrenceRepository;
 import com.finora.api.commitment.occurrence.OccurrenceStatus;
 import com.finora.api.common.error.BusinessRuleException;
+import com.finora.api.common.format.PtBrFormat;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.CreditCardRepository;
@@ -250,7 +251,8 @@ public class DueEventService {
                     // even when the user asked for amounts to stay hidden, and
                     // naming the denomination there would disclose the one
                     // thing the hidden amount was supposed to keep private.
-                    "Saldo projetado fica negativo em %s".formatted(summary.firstNegativeDate()),
+                    "Saldo projetado fica negativo em %s".formatted(
+                            PtBrFormat.date(summary.firstNegativeDate())),
                     summary.lowestBalance(),
                     currency,
                     "FORECAST",

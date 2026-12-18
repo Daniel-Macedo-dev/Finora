@@ -137,6 +137,164 @@
   font-weight: 400;
 }
 
+/* A select shows its option on one line. The arrow sits inside the padding, so
+   a long account name ends in an ellipsis before it instead of running under
+   the arrow; the full text is on the control's title. */
+.select.si-select {
+  padding-inline-end: var(--space-xl);
+  text-overflow: ellipsis;
+}
+
+/* ── Upload dialog ──────────────────────────────────────────────────────── */
+
+.si-upload-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.si-upload-form .field {
+  gap: var(--space-sm);
+}
+
+.si-upload-form .si-note {
+  margin: 0;
+}
+
+/* The drop zone paints the surface; the real <input type="file"> lies over it
+   without any paint of its own, so it is the click, Enter/Space and drop target
+   and keeps its label for assistive technology. */
+.si-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: 6rem;
+  padding: var(--space-md);
+  border: 2px dashed var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.si-drop-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.si-drop-input::file-selector-button {
+  cursor: pointer;
+}
+
+.si-drop:has(.si-drop-input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.si-drop.is-dragging {
+  border-style: solid;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.si-drop.has-file {
+  border-style: solid;
+  border-color: var(--border-strong);
+}
+
+.si-drop.is-invalid {
+  border-color: var(--negative);
+}
+
+@media (hover: hover) {
+  .si-drop:not(.is-dragging, .has-file):hover {
+    border-color: var(--brand);
+  }
+}
+
+.si-drop-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--target-min);
+  height: var(--target-min);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--brand-ink);
+}
+
+.si-drop.is-dragging .si-drop-icon {
+  background: var(--bg-surface);
+}
+
+.si-drop-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.si-drop-title {
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.si-drop-link {
+  color: var(--brand-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.si-drop-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.si-drop-meta,
+.si-drop-hint {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Above the input, so it takes its own click instead of the whole surface. */
+.si-drop-change {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+
+@media (max-width: 479.98px) {
+  .si-drop.has-file {
+    flex-wrap: wrap;
+  }
+
+  .si-drop.has-file .si-drop-body {
+    flex-basis: calc(100% - var(--target-min) - var(--space-md));
+  }
+
+  .si-drop-change {
+    flex: 1 1 100%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .si-drop {
+    transition:
+      border-color var(--dur-hover) var(--ease),
+      background-color var(--dur-hover) var(--ease);
+  }
+}
+
 /* ── History ────────────────────────────────────────────────────────────── */
 
 .si-filters,
@@ -153,19 +311,326 @@
   max-width: 20rem;
 }
 
+.si-history-file,
+.si-history-account {
+  display: block;
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .si-history-file {
   font-weight: 600;
 }
 
-.si-history-currency {
+.si-history-sub {
   display: block;
   color: var(--ink-muted);
   font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.si-progress-count {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .si-failed-note {
+  display: block;
   color: var(--negative);
   font-size: var(--fs-label);
+}
+
+/* One chip, one line, in every width. */
+.si-h-status .badge {
+  white-space: nowrap;
+}
+
+/* The ledger is a table from 1400px up (the content column is then about
+   1000px, what its five columns need); below it each import is one
+   row-card: name and action on top, account, then progress and the one status
+   chip. Same breakpoint as the items table, same technique (the shared reflow
+   contract only starts under 640). */
+@media (max-width: 1399.98px) {
+  .table-wrap.sticky.si-ledger {
+    max-height: none;
+    overflow: hidden;
+  }
+
+  .si-ledger table.data.reflow.si-history,
+  .si-ledger table.data.reflow.si-history tbody {
+    display: block;
+  }
+
+  .si-ledger table.data.reflow.si-history thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'file action'
+      'account account'
+      'progress status';
+    align-items: center;
+    gap: var(--space-xs) var(--space-md);
+    height: auto;
+    min-height: 0;
+    padding: var(--space-md);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  /* One fill per row: the chip is the only tinted thing. The shared hover tint
+     paints cell by cell, which on a grid row leaves stepped seams. */
+  .si-ledger table.data.reflow.si-history tbody tr td {
+    display: block;
+    grid-column: auto;
+    grid-row: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr:hover td {
+    background: transparent;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-file {
+    grid-area: file;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-account {
+    grid-area: account;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-sm);
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-progress {
+    grid-area: progress;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-status {
+    grid-area: status;
+    justify-self: end;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-action {
+    grid-area: action;
+    justify-self: end;
+    padding: 0;
+  }
+
+  .si-history-file,
+  .si-history-account {
+    max-width: 100%;
+  }
+
+  .si-history-account {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1399.98px) {
+  .si-ledger table.data.reflow.si-history tbody tr {
+    /* The action track has a fixed width, so the account column starts at the
+       same x on every row. */
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 10rem;
+    grid-template-areas:
+      'file account action'
+      'progress status action';
+    align-items: center;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-status {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 639.98px) {
+  /* The name gets the whole line; progress and chip sit beside the one action. */
+  .si-ledger table.data.reflow.si-history tbody tr {
+    grid-template-areas:
+      'file file'
+      'account account'
+      'progress action'
+      'status action';
+    row-gap: var(--space-xs);
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-status {
+    justify-self: start;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-action {
+    align-self: end;
+  }
+
+  /* A CSV waiting for its columns has no progress to report; the chip and the
+     "Mapear colunas" button already say it. */
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-progress.is-waiting {
+    display: none;
+  }
+
+  /* The currency stays on the account line; how it was learnt is in the open
+     import. */
+  .si-h-account .si-history-sub {
+    flex: none;
+  }
+
+  .si-declared {
+    display: none;
+  }
+}
+
+/* ── How it works / nothing yet ─────────────────────────────────────────── */
+
+.si-how {
+  margin-top: var(--space-xl);
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--border);
+}
+
+.si-how-title {
+  margin-bottom: var(--space-md);
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+
+.si-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.si-step {
+  display: grid;
+  align-content: start;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  column-gap: var(--space-sm);
+  padding: var(--space-md) 0;
+  border-top: 1px solid var(--border);
+}
+
+.si-step:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.si-step-n {
+  grid-row: 1 / span 2;
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
+  color: var(--brand-ink);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.si-step-title {
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+}
+
+.si-step-text {
+  margin: 0;
+  max-width: 34ch;
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  text-wrap: pretty;
+}
+
+@media (min-width: 640px) {
+  .si-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .si-step {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 var(--space-lg);
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+
+  .si-step:first-child {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .si-step-n {
+    grid-row: auto;
+    margin-bottom: var(--space-xs);
+  }
+}
+
+/* No imports yet: one sentence and the action, with the page itself as the
+   place to drop a file. Left aligned, no illustration. */
+.si-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-xl) var(--space-lg);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.si-empty.is-dragging {
+  border-style: solid;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.si-empty-title {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+
+.si-empty-text {
+  margin: 0;
+  max-width: 52ch;
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+
+.si-empty-hint {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .si-empty {
+    transition:
+      border-color var(--dur-hover) var(--ease),
+      background-color var(--dur-hover) var(--ease);
+  }
 }
 
 /* ── Batch header ───────────────────────────────────────────────────────── */
@@ -177,6 +642,10 @@
 }
 
 .si-batch-header {
+  /* A flex box sits beside the shell's floating bell and would shrink to fit
+     it; clearing the float gives the header (and its rule) the full column,
+     the same width as the summary below. */
+  clear: both;
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -215,18 +684,29 @@
   overflow-wrap: anywhere;
 }
 
+.si-batch-meta > * {
+  min-width: 0;
+}
+
 .si-destination-field {
   min-width: 0;
+}
+
+.si-destination-field dt {
+  margin-bottom: var(--space-xs);
 }
 
 .si-destination-field dd {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
+  min-width: 0;
 }
 
 .si-destination-field select {
+  width: 100%;
   max-width: 100%;
+  min-width: 0;
   font-weight: 400;
 }
 
@@ -237,11 +717,23 @@
   overflow-wrap: anywhere;
 }
 
+/* The option text carries account, type and currency, so the destination gets
+   its own line; the short facts share the one below it. */
+.si-destination-field {
+  grid-column: 1 / -1;
+}
+
 @media (min-width: 640px) {
-  /* Wider than a plain fact: the option text carries account, type and
-     currency. Only where a second track exists, so it never forces a scroll. */
-  .si-destination-field {
-    grid-column: span 2;
+  .si-destination-field select {
+    max-width: 40rem;
+  }
+}
+
+@media (max-width: 639.98px) {
+  /* Three short facts in two columns instead of three stacked rows. */
+  .si-batch-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-sm) var(--space-md);
   }
 }
 
@@ -318,11 +810,127 @@
 
 /* ── Toolbar ────────────────────────────────────────────────────────────── */
 
-.si-toolbar-actions {
+.si-toolbar {
+  align-items: stretch;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* Situation filters that are also the labelled counts. */
+.si-chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
-  margin-left: auto;
+}
+
+.si-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.si-chip-n {
+  color: var(--ink-primary);
+  font-weight: 700;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+@media (hover: hover) {
+  .si-chip:hover {
+    background: var(--bg-subtle);
+  }
+}
+
+/* Selected is a fill and a bolder edge, not colour alone: the number and the
+   words stay, and aria-pressed carries it for assistive technology. */
+.si-chip[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+.si-chip[aria-pressed='true'] .si-chip-n {
+  color: var(--brand-ink);
+}
+
+/* Rows waiting on a category are the one thing to do first. */
+.si-chip[data-attention]:not([aria-pressed='true']) {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--ink-primary);
+}
+
+.si-chip[data-attention]:not([aria-pressed='true']) .si-chip-n {
+  color: var(--warning);
+}
+
+.si-chip:focus-visible,
+.si-bulk .btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.si-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.si-search {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+}
+
+/* Include / exclude is one joined control (outer radius = inner radius + the
+   1px edge), so it reads as one decision beside the stand-alone rules button. */
+.si-bulk {
+  display: inline-flex;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+}
+
+.si-bulk .btn {
+  min-height: calc(var(--control-height) - 2px);
+  border-radius: calc(var(--radius-sm) - 1px);
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.si-bulk .btn + .btn {
+  border-left: 1px solid var(--border);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.si-bulk .btn:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.si-unique {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+/* The control that unlocks the import: its edge says "to do". */
+.select.si-category-select.is-missing {
+  border-color: var(--warning);
+  box-shadow: inset 0 0 0 1px var(--warning);
 }
 
 /* ── Items and every other table ────────────────────────────────────────── */
@@ -357,11 +965,16 @@
 }
 
 .si-category-cell {
-  min-width: 11rem;
+  min-width: 13.5rem;
 }
 
 .si-status-cell {
   max-width: 14rem;
+}
+
+/* A status pill is one line; its words are short on purpose. */
+.si-ledger .si-status-cell .badge {
+  white-space: nowrap;
 }
 
 /* The button is the 44px target; the badge inside is only how it looks. */
@@ -437,17 +1050,64 @@
 
 .si-mapping-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  /* min(): a track never asks for more than the screen has. */
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
   gap: var(--space-md) var(--space-lg);
   margin-bottom: var(--space-lg);
+}
+
+/* A grid item can not shrink below its content unless it says so, and a select
+   or fieldset brings an intrinsic width of its own. */
+.si-mapping-grid > * {
+  min-width: 0;
+}
+
+.si-mapping-grid select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .si-amount-mode {
   display: flex;
   flex-direction: column;
+  min-inline-size: 0;
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* A table that is wider than the column scrolls inside its own labelled
+   region, never the page; the soft edges say there is more to the side. */
+.si-scroll {
+  background:
+    linear-gradient(to right, var(--bg-surface) 30%, transparent) left / var(--space-lg) 100% local no-repeat,
+    linear-gradient(to left, var(--bg-surface) 30%, transparent) right / var(--space-lg) 100% local no-repeat,
+    linear-gradient(to right, var(--scroll-cue), transparent) left / var(--space-md) 100% scroll no-repeat,
+    linear-gradient(to left, var(--scroll-cue), transparent) right / var(--space-md) 100% scroll no-repeat,
+    var(--bg-surface);
+  max-width: 100%;
+}
+
+.si-scroll:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Only where a wide table can run out of room: below 640 it stacks, and from
+   about 1100 the column is wide enough. */
+.si-scroll-hint {
+  display: none;
+  margin: 0 0 var(--space-xs);
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+@media (min-width: 640px) and (max-width: 1099.98px) {
+  .si-scroll-hint {
+    display: block;
+  }
 }
 
 .si-amount-mode legend {
@@ -601,20 +1261,22 @@
     padding: var(--space-lg) 0;
   }
 
-  .si-filter,
-  .si-toolbar-actions {
+  .si-filter {
     flex-basis: 100%;
     max-width: none;
   }
 
-  .si-toolbar-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-left: 0;
+  /* Search, the joined include/exclude control and the rules button each take
+     a full line, so none of them is cramped and each is a 48px target. */
+  .si-search,
+  .si-bulk,
+  .si-tools > .btn {
+    flex: 1 1 100%;
+    max-width: none;
   }
 
-  .si-toolbar-actions .btn:last-child {
-    grid-column: 1 / -1;
+  .si-bulk .btn {
+    flex: 1 1 0;
   }
 
   /* Raw file rows: each cell says which column it is. */
@@ -636,12 +1298,12 @@
   }
 }
 
-/* ── Items: the eight columns need about 1100px of content, so the table only
-   shows above 1200px. Below it every row is a card whose controls are all on
-   screen (the shared contract only reflows under 640, so its rules are
-   restated here for the wider range). ────────────────────────────────────── */
+/* ── Items: the eight columns need about 1000px of content, which the page
+   only has from a 1400px window up. Below it every row is a card whose
+   controls are all on screen (the shared contract only reflows under 640, so
+   its rules are restated here for the wider range). ───────────────────────── */
 
-@media (max-width: 1199.98px) {
+@media (max-width: 1399.98px) {
   .table-wrap.sticky.si-items {
     max-height: none;
     overflow: hidden;
@@ -725,19 +1387,32 @@
     padding-top: 0;
   }
 
-  .si-items table.data.reflow tbody tr td.si-c-category {
+  /* The status pill reads first, then the control that changes it. */
+  .si-items table.data.reflow tbody tr td.si-c-status {
     grid-column: 2 / -1;
     grid-row: 3;
   }
 
-  .si-items table.data.reflow tbody tr td.si-c-duplicate {
+  .si-items table.data.reflow tbody tr td.si-c-category {
     grid-column: 2 / -1;
     grid-row: 4;
+    padding-top: var(--space-xs);
   }
 
-  .si-items table.data.reflow tbody tr td.si-c-status {
+  .si-items table.data.reflow tbody tr td.si-c-duplicate {
     grid-column: 2 / -1;
     grid-row: 5;
+  }
+
+  /* Nothing to decide: no row for it. */
+  .si-items table.data.reflow tbody tr td.si-c-duplicate[data-unique] {
+    display: none;
+  }
+
+  /* One fill per row: the shared hover tint paints cell by cell and leaves
+     stepped seams on a grid row. */
+  .si-items table.data.reflow tbody tr:hover td {
+    background: transparent;
   }
 
   .si-items table.data.reflow tbody tr td.si-empty-row {

@@ -36,23 +36,52 @@
   flex-direction: column;
   gap: var(--space-xs);
   min-width: 0;
+  flex: 1 1 0;
+  max-width: 35rem;
 }
 
 .profile-name {
   overflow-wrap: anywhere;
 }
 
-.profile-email {
-  color: var(--ink-secondary);
-  font-size: var(--fs-body-lg);
-  line-height: var(--lh-body-lg);
-  overflow-wrap: anywhere;
+/* Facts as a small ruled ledger: label over value, a hairline under each. At
+   a wider column the label sits left and the value right (see below). Nothing
+   here is computed: these are the API's own fields. */
+.profile-facts {
+  --facts-label: 9rem;
+  display: grid;
+  margin: var(--space-xs) 0 0;
+  border-top: 1px solid var(--border);
 }
 
-.profile-since {
+.profile-fact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Room for label and value side by side: a ruled two-column list. */
+@media (min-width: 640px) {
+  .profile-fact {
+    grid-template-columns: var(--facts-label) minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+
+.profile-fact dt {
   color: var(--ink-muted);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
+}
+
+.profile-fact dd {
+  margin: 0;
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  overflow-wrap: anywhere;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* ---------- sections ---------- */
@@ -76,8 +105,10 @@
   align-content: start;
 }
 
+/* The section text takes the whole column on a phone (about 45 characters per
+   line there); the 36ch cap only applies once it is the narrow title column. */
 .profile-note {
-  max-width: 36ch;
+  max-width: 60ch;
   color: var(--ink-secondary);
   font-size: var(--fs-body-md);
   line-height: var(--lh-body-md);
@@ -97,6 +128,40 @@
 
 .profile-status {
   min-width: 0;
+}
+
+/* Same 13px helper size and the same reserved message line as the auth forms:
+   a field with no hint or error keeps the room a one-line message would take,
+   so showing or clearing it moves nothing. No height animation; the message
+   only fades in (not under reduced motion). */
+.profile-form .field-hint,
+.profile-form .field-error {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.profile-form .field:not(:has(.field-hint, .field-error)) {
+  padding-bottom: calc(var(--space-xs) + var(--fs-label) * var(--lh-label));
+}
+
+.profile-form .field-error {
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes profile-message-fade {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  .profile-form .field-error {
+    animation: profile-message-fade var(--dur-hover) var(--ease);
+  }
 }
 
 .profile-saved,
@@ -154,5 +219,9 @@
   .profile-section {
     grid-template-columns: minmax(14rem, 1fr) minmax(0, 35rem);
     column-gap: var(--space-xxl);
+  }
+
+  .profile-note {
+    max-width: 36ch;
   }
 }

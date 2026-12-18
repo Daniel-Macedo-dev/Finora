@@ -112,7 +112,12 @@ export default function LegacyConversionsPage() {
       />
 
       {inventory.isPending ? (
-        <LoadingCards count={4} height={90} />
+        <div className="lc-loading">
+          <div aria-hidden="true">
+            <LoadingCards variant="stat" count={4} />
+          </div>
+          <LoadingCards variant="table" count={4} />
+        </div>
       ) : inventory.isError ? (
         <ErrorState error={inventory.error} onRetry={() => inventory.refetch()} />
       ) : data ? (
@@ -155,95 +160,99 @@ export default function LegacyConversionsPage() {
             )}
           </div>
 
-          <div className="lc-filters">
-            <input
-              className="input lc-filter"
-              type="month"
-              aria-label="Filtrar por mês"
-              value={month}
-              onChange={(event) => {
-                setMonth(event.target.value)
-                resetToFirstPage()
-              }}
-            />
-            <input
-              className="input lc-filter"
-              type="date"
-              aria-label="Filtrar a partir da data"
-              value={from}
-              onChange={(event) => {
-                setFrom(event.target.value)
-                resetToFirstPage()
-              }}
-            />
-            <input
-              className="input lc-filter"
-              type="date"
-              aria-label="Filtrar até a data"
-              value={to}
-              onChange={(event) => {
-                setTo(event.target.value)
-                resetToFirstPage()
-              }}
-            />
-            <select
-              className="select lc-filter"
-              aria-label="Filtrar por categoria"
-              value={categoryId}
-              onChange={(event) => {
-                setCategoryId(event.target.value)
-                resetToFirstPage()
-              }}
-            >
-              <option value="">Todas as categorias</option>
-              {(categories.data ?? []).map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-            <input
-              className="input lc-filter-amount"
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="Valor mín."
-              aria-label="Valor mínimo"
-              value={minAmount}
-              onChange={(event) => {
-                setMinAmount(event.target.value)
-                resetToFirstPage()
-              }}
-            />
-            <input
-              className="input lc-filter-amount"
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="Valor máx."
-              aria-label="Valor máximo"
-              value={maxAmount}
-              onChange={(event) => {
-                setMaxAmount(event.target.value)
-                resetToFirstPage()
-              }}
-            />
-            <select
-              className="select lc-filter"
-              aria-label="Filtrar por estado da conversão"
-              value={state}
-              onChange={(event) => {
-                setState(event.target.value as ConversionInventoryState | '')
-                resetToFirstPage()
-              }}
-            >
-              <option value="">Todos os estados</option>
-              {Object.entries(INVENTORY_STATE_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+          {/* The host is a size container: the filter bar follows the room the page
+              has (the sidebar eats ~260px of the viewport), not the viewport. */}
+          <div className="lc-filters-host">
+            <div className="lc-filters">
+              <input
+                className="input lc-filter"
+                type="month"
+                aria-label="Filtrar por mês"
+                value={month}
+                onChange={(event) => {
+                  setMonth(event.target.value)
+                  resetToFirstPage()
+                }}
+              />
+              <input
+                className="input lc-filter"
+                type="date"
+                aria-label="Filtrar a partir da data"
+                value={from}
+                onChange={(event) => {
+                  setFrom(event.target.value)
+                  resetToFirstPage()
+                }}
+              />
+              <input
+                className="input lc-filter"
+                type="date"
+                aria-label="Filtrar até a data"
+                value={to}
+                onChange={(event) => {
+                  setTo(event.target.value)
+                  resetToFirstPage()
+                }}
+              />
+              <select
+                className="select lc-filter"
+                aria-label="Filtrar por categoria"
+                value={categoryId}
+                onChange={(event) => {
+                  setCategoryId(event.target.value)
+                  resetToFirstPage()
+                }}
+              >
+                <option value="">Todas as categorias</option>
+                {(categories.data ?? []).map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="input lc-filter-amount"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Valor mín."
+                aria-label="Valor mínimo"
+                value={minAmount}
+                onChange={(event) => {
+                  setMinAmount(event.target.value)
+                  resetToFirstPage()
+                }}
+              />
+              <input
+                className="input lc-filter-amount"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Valor máx."
+                aria-label="Valor máximo"
+                value={maxAmount}
+                onChange={(event) => {
+                  setMaxAmount(event.target.value)
+                  resetToFirstPage()
+                }}
+              />
+              <select
+                className="select lc-filter"
+                aria-label="Filtrar por estado da conversão"
+                value={state}
+                onChange={(event) => {
+                  setState(event.target.value as ConversionInventoryState | '')
+                  resetToFirstPage()
+                }}
+              >
+                <option value="">Todos os estados</option>
+                {Object.entries(INVENTORY_STATE_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {selected.size > 0 && (
@@ -254,7 +263,7 @@ export default function LegacyConversionsPage() {
                   : `${selected.size} transações selecionadas`}
                 {selected.size >= MAX_BATCH_SIZE && ` (máximo de ${MAX_BATCH_SIZE} por lote)`}
               </span>
-              <span style={{ display: 'inline-flex', gap: 'var(--space-2)' }}>
+              <span className="lc-selection-actions">
                 <button
                   type="button"
                   className="btn btn-ghost"
@@ -285,25 +294,36 @@ export default function LegacyConversionsPage() {
             />
           ) : (
             <>
-              <div className="card table-wrap" style={{ padding: 0 }}>
-                <table className="data">
+              {/* The host is both the size container and the `.table-wrap`: the table
+                  stacks below 640px and otherwise scrolls inside it, never the page. */}
+              <div
+                className="lc-table-host table-wrap"
+                role="region"
+                tabIndex={0}
+                aria-label="Compras antigas no crédito"
+              >
+                <table className="data lc-table lc-selectable">
+                  <caption className="visually-hidden">Compras antigas no crédito</caption>
                   <thead>
                     <tr>
                       <th scope="col">
-                        <input
-                          type="checkbox"
-                          aria-label="Selecionar todas as elegíveis da página"
-                          checked={allOnPageSelected}
-                          disabled={convertibleOnPage.length === 0}
-                          onChange={toggleAllOnPage}
-                        />
+                        <label className="lc-select-all">
+                          <input
+                            type="checkbox"
+                            aria-label="Selecionar todas as elegíveis da página"
+                            checked={allOnPageSelected}
+                            disabled={convertibleOnPage.length === 0}
+                            onChange={toggleAllOnPage}
+                          />
+                          <span className="lc-select-all-text" aria-hidden="true">
+                            Selecionar todas
+                          </span>
+                        </label>
                       </th>
                       <th scope="col">Data</th>
                       <th scope="col">Descrição</th>
-                      <th scope="col" className="lc-col-optional">
-                        Categoria
-                      </th>
-                      <th scope="col" style={{ textAlign: 'right' }}>
+                      <th scope="col">Categoria</th>
+                      <th scope="col" className="num">
                         Valor
                       </th>
                       <th scope="col">Estado</th>
@@ -315,7 +335,7 @@ export default function LegacyConversionsPage() {
                   <tbody>
                     {pageItems.map((item) => (
                       <tr key={item.transactionId}>
-                        <td>
+                        <td data-select>
                           <input
                             type="checkbox"
                             aria-label={`Selecionar ${item.description}`}
@@ -328,20 +348,31 @@ export default function LegacyConversionsPage() {
                             onChange={() => toggleSelected(item)}
                           />
                         </td>
-                        <td>{formatDate(item.date)}</td>
-                        <td className="lc-description" title={item.description}>
+                        <td data-secondary data-label="Data">
+                          {formatDate(item.date)}
+                        </td>
+                        <td className="lc-description" data-label="Descrição" title={item.description}>
                           {item.description}
                         </td>
-                        <td className="lc-col-optional">
-                          <span className="badge badge-neutral">{item.category.name}</span>
+                        <td data-secondary data-label="Categoria">
+                          <span
+                            className="badge badge-neutral lc-badge-fit"
+                            title={item.category.name}
+                          >
+                            {item.category.name}
+                          </span>
                         </td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td className="num" data-label="Valor">
                           <Money value={-item.amount} currency={item.currency} signed />
                         </td>
-                        <td>
+                        <td data-secondary data-label="Estado">
                           <span
-                            className={`badge ${STATE_BADGES[item.state]}`}
-                            title={item.stateMessage ?? undefined}
+                            className={`badge lc-badge-fit ${STATE_BADGES[item.state]}`}
+                            title={
+                              item.stateMessage
+                                ? `${INVENTORY_STATE_LABELS[item.state]}. ${item.stateMessage}`
+                                : INVENTORY_STATE_LABELS[item.state]
+                            }
                           >
                             {INVENTORY_STATE_LABELS[item.state]}
                             {item.stateMessage && (
@@ -349,7 +380,7 @@ export default function LegacyConversionsPage() {
                             )}
                           </span>
                         </td>
-                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <td data-actions>
                           {isConvertible(item) && (
                             <button
                               type="button"
@@ -385,7 +416,7 @@ export default function LegacyConversionsPage() {
                   >
                     Anterior
                   </button>
-                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
+                  <span className="lc-pagination-info">
                     Página {data.page.page + 1} de {data.page.totalPages}
                   </span>
                   <button
