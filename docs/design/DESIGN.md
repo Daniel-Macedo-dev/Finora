@@ -223,7 +223,7 @@ Todo texto passa de 4,5:1 e todo controle e série de gráfico passa de 3:1 nos 
 
 Regras de uso:
 
-- Cor nunca é o único sinal. Despesa e receita levam sinal e rótulo; orçamento estourado leva texto "Excedeu em R$ x" além do vermelho; a série de despesas do gráfico é tracejada e a de receitas é contínua.
+- Cor nunca é o único sinal. Despesa e receita levam sinal e rótulo; orçamento estourado leva texto "Excedeu em R$ x" além do vermelho; no gráfico de evolução a barra de despesas é listrada e a de receitas é cheia.
 - Gráficos usam `chart-income`/`chart-expense` para o par receita/despesa e `cat-1`…`cat-5` mais `cat-other` para categorias, sempre com a legenda ou o rótulo direto ao lado.
 - Estados de erro, aviso e sucesso usam `negative`, `warning`, `positive` como cor de texto sobre `surface`, nunca sobre fundos que não tenham sido medidos.
 
@@ -276,7 +276,7 @@ Raios concêntricos: um elemento interno tem o raio do externo menos o respiro e
 
 - **Saldo herói (`hero-balance`)**: um número `display` por tela, em reais, com o rótulo acima e a frase explicativa abaixo. Outras moedas ficam ao lado, em lista com um valor por moeda e rótulo da conta; a fatura em ienes aparece como saldo negativo em `JP¥`, sem centavos.
 - **Linha de resumo (`stat-row`)**: três números `figure` separados por filete vertical (empilhados com rótulo à esquerda e valor à direita no celular). Não são cartões.
-- **Gráfico de evolução**: linhas de receitas (contínua, `chart-income`, com área a 12%) e despesas (tracejada, `chart-expense`) em 6 meses, grade `chart-grid`, rótulos de mês em HTML; legenda explícita; nome acessível descrevendo o conteúdo.
+- **Gráfico de evolução**: um livro-caixa em linhas de mês, não um gráfico de linha. Cada mês tem duas barras rotuladas: receitas (cheia, `chart-income`) e despesas (listrada, `chart-expense`), com o valor e a moeda impressos na mesma linha da barra e o rótulo do mês em HTML. Um gráfico por moeda, cada um com a sua escala, que sempre contém o zero; legenda explícita ("barra cheia", "barra listrada"); nome acessível descrevendo o conteúdo e uma tabela equivalente para quem não vê as barras.
 - **Categorias**: lista com amostra de cor, nome, valor com moeda e participação percentual; sem gráfico de pizza.
 - **Orçamento**: nome, "gasto de limite", barra de 8 px com `role="progressbar"`, percentual e texto de situação. Barra âmbar a partir de 80 % e vermelha acima de 100 %, sempre com o texto.
 - **Cartão de crédito (`card-credit`)**: refina o tile existente sem acrescentar dados: valor usado na serifa, "de" limite, barra de uso, percentual e disponível, linha tracejada com fechamento e vencimento. Cada cartão na moeda dele.

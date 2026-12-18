@@ -9,6 +9,11 @@ financeiro pertencente a um usuário autenticado e isolamento completo entre con
 
 Interface em português do Brasil; código, banco e API em inglês.
 
+**Estado atual: versão estável.** Multi-moeda com câmbio (razão de cotações, totais
+convertidos, relatório anual e exportação dos dados) e a linguagem visual
+"Caderno" estão concluídos. O que vem depois está em
+[`docs/roadmap.md`](docs/roadmap.md).
+
 ## O que o Finora faz
 
 - **Identidade e conta** — registro, login, logout, sessão server-side persistida,
@@ -65,10 +70,32 @@ Interface em português do Brasil; código, banco e API em inglês.
   (reserva mínima de caixa), pressão de parcelas sobre a sobra e a renda médias, e
   recomendação explicada (comprar à vista, parcelar ou aguardar — com estimativa de
   quantos meses faltam). Sem IA, sem score mágico: aritmética auditável e testada.
-- **Dashboard** — totais do mês, taxa de poupança, tendência de 6 meses, principais
-  categorias, alertas de orçamento, próximos compromissos, metas e transações recentes.
+- **Multi-moeda e câmbio** — catálogo fechado de oito moedas (BRL, USD, EUR, GBP,
+  CAD, AUD, CHF e JPY, este sem centavos); cada conta, cartão, meta e item da lista
+  tem a sua moeda, e moedas diferentes nunca se somam. Um **razão de cotações** por
+  usuário (digitadas ou importadas de CSV) alimenta um conversor determinístico, e
+  os **totais convertidos** aparecem no painel, nos saldos, nos orçamentos, na
+  análise de compra e nos insights, sempre citando a taxa e a data usadas. Sem
+  cotação, o valor original continua visível e nada é convertido às escondidas;
+  cotação com mais de 7 dias gera aviso e com mais de 30 retém o veredito. Nenhum
+  valor convertido é gravado. Ver [docs/exchange-rates.md](docs/exchange-rates.md),
+  [docs/exchange-rate-conversion.md](docs/exchange-rate-conversion.md) e
+  [docs/converted-totals.md](docs/converted-totals.md).
+- **Relatório anual** — doze meses por categoria e moeda, com o valor convertido e
+  a exportação em CSV. Ver [docs/annual-report.md](docs/annual-report.md).
+- **Exportação dos dados** — seis conjuntos em CSV (lançamentos, contas, categorias,
+  cartões, metas e lista de desejos) e um JSON completo com as cotações e a moeda
+  base, gerados em fluxo, só para o dono e só online. O arquivo **não é
+  criptografado**, e a tela avisa isso. Ver [docs/data-export.md](docs/data-export.md).
+- **Dashboard** — totais do mês, taxa de poupança, evolução dos últimos seis meses
+  (um livro-caixa com duas barras rotuladas por mês, receita cheia e despesa
+  listrada, e um gráfico por moeda), principais categorias, alertas de orçamento,
+  próximos compromissos, metas e transações recentes.
 - **Insights determinísticos** — regras como "gastos 20% acima do mês anterior",
   "categoria dominante", "orçamento estourado", "compra da lista de desejos viável".
+- **Linguagem visual "Caderno"** — um livro-caixa moderno: o dinheiro é tratado como
+  texto, com um número grande no topo e uma frase que o explica; séries nunca se
+  distinguem só pela cor. Ver [docs/design/DESIGN.md](docs/design/DESIGN.md).
 - **Tema claro / escuro / sistema**, layout responsivo (desktop → 360px) e
   acessibilidade prática (WCAG 2.2 AA nos fluxos principais).
 - **PWA instalável e acesso offline seguro** — shell estático offline, atualização
@@ -178,6 +205,9 @@ Endpoints principais (JSON, erros em RFC 9457 Problem Details):
 | Dashboard | `GET /api/dashboard?month=YYYY-MM` |
 | Insights | `GET /api/insights?month=YYYY-MM` |
 | Configurações | `GET/PUT /api/settings` |
+| Câmbio | `GET/POST /api/exchange-rates`, `GET/PUT/DELETE /{id}`, `POST /import/preview`, `POST /import`, `GET /api/exchange-rates/convert` |
+| Relatório anual | `GET /api/reports/annual`, `GET /api/reports/annual.csv` |
+| Exportação | `POST /api/exports/{conjunto}.csv` (seis conjuntos) e `POST /api/exports/all.json` |
 
 Todas as rotas de dados exigem autenticação (sessão via cookie + CSRF). Detalhes de
 contratos e invariantes em [`docs/domain-model.md`](docs/domain-model.md); cartões,
@@ -200,7 +230,8 @@ modelo de segurança e posse em [`docs/security.md`](docs/security.md).
 
 ## Status e limitações
 
-Segunda release: multiusuário com autenticação por sessão. Ainda de uso local:
+Versão estável: multiusuário com autenticação por sessão, multi-moeda com câmbio e a
+linguagem visual "Caderno". Ainda de uso local:
 
 - **Sem verificação de e-mail, recuperação de senha, MFA ou OAuth.**
 - **Sem integração bancária ao vivo (Open Finance), com emissor de cartão ou

@@ -145,20 +145,41 @@ memória:
   `commitment_occurrences`, `category_mapping_rules`, compras, parcelas, faturas,
   pagamentos e ajustes de cartão, conversões de crédito legado, opções de compra,
   histórico de preço da lista de desejos, preferências de notificação e as demais
-  chaves de `app_settings`. Elas dependem da decisão de Daniel sobre o razão
-  completo; se aceita, entra a fatia FX-S14 (leitores novos em `dataexport/`,
-  `DataExportFull*Test`), que move nomes de `ExportPolicy.NOT_COVERED_SETS` para a
-  lista coberta sem mudar o `schemaVersion` dos conjuntos que já existem.
+  chaves de `app_settings`. Cobrir o razão completo é uma opção futura, não
+  uma promessa; se o mantenedor a pedir, entra a fatia FX-S14 (leitores novos em
+  `dataexport/`, `DataExportFull*Test`), que move nomes de
+  `ExportPolicy.NOT_COVERED_SETS` para a lista coberta sem mudar o `schemaVersion`
+  dos conjuntos que já existem.
+
+## Padrões em vigor
+
+Os pontos que o desenho deixou como perguntas são hoje os **padrões do produto**.
+Cada um tem um único lugar no código e pode mudar depois:
+
+- **P-02, arquivo sem criptografia e aviso na tela.** O arquivo baixado não é
+  cifrado, e a tela de exportação (`DataExportSettings`) avisa isso: "O arquivo
+  baixado não é criptografado."
+- **P-03, seis conjuntos com cobertura declarada.** `ExportDataset` lista os seis
+  conjuntos de CSV; `ExportPolicy.EXTRA_JSON_SETS` acrescenta `exchangeRates` e
+  `settings`, que só o `all.json` leva; `ExportPolicy.NOT_COVERED_SETS` diz o que o
+  arquivo deixa de fora; tudo sob `ExportPolicy.SCHEMA_VERSION` (hoje `1`).
+- **P-04, `POST` com CSRF e sem pedir a senha de novo.** Os `@PostMapping` de
+  `DataExportController`.
+- **P-05, idade da cotação.** Não é desta fatia (a exportação não converte nada),
+  mas é o padrão dos consumidores que convertem: `RatePolicy.STALE_WARN_DAYS` = 7
+  (aviso) e `RatePolicy.STALE_WITHHOLD_DAYS` = 30 (veredito acionável retido). Ver
+  [multi-currency-core.md](multi-currency-core.md).
 
 ## Os pontos de decisão, num lugar só
 
 | Decisão | Onde está |
 | --- | --- |
+| P-02, aviso de arquivo sem criptografia | `DataExportSettings` (a tela de exportação) |
 | P-03, amplitude | `ExportDataset` (os seis conjuntos), `ExportPolicy.EXTRA_JSON_SETS` e `ExportPolicy.NOT_COVERED_SETS` |
 | P-04, método e senha | os `@PostMapping` de `DataExportController`; sem reautenticação |
 | Versão do JSON | `ExportPolicy.SCHEMA_VERSION` |
 | Tamanho do lote | `ExportPolicy.BATCH_SIZE` |
-| P-05, idade da cotação | não é desta fatia: a exportação não converte nada |
+| P-05, idade da cotação | `RatePolicy.STALE_WARN_DAYS` e `RatePolicy.STALE_WITHHOLD_DAYS`; a exportação não converte nada |
 
 ## Testes
 
