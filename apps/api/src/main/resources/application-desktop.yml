@@ -19,8 +19,11 @@ spring:
 
 finora:
   cors:
-    # Placeholder: the origins the desktop shell's webview will use.
-    allowed-origins: ${FINORA_CORS_ALLOWED_ORIGINS:http://localhost:1420,http://tauri.localhost,https://tauri.localhost,app://finora}
+    # Empty on purpose: the shell's window is same-origin (this process serves the
+    # web build), so no foreign origin gets a CORS grant. Credentials are allowed
+    # for listed origins, so a default list would let them read the API with the
+    # user's session cookie. FINORA_CORS_ALLOWED_ORIGINS can still set one (dev).
+    allowed-origins: ${FINORA_CORS_ALLOWED_ORIGINS:}
   desktop:
     # Secret the shell sends in X-Finora-Shell-Token to POST /desktop/shutdown.
     # Blank = the endpoint is off (404). Never logged.
