@@ -1,0 +1,30 @@
+# Desktop sidecar profile: the API as a local, single-user process on Windows.
+# Only what differs from application.yml lives here.
+server:
+  # Loopback only: the desktop shell is the sole client.
+  address: 127.0.0.1
+  # FIXED port. The web build is served by this process, so its origin
+  # (http://127.0.0.1:<port>) is the key of the offline vault (IndexedDB) and
+  # of the service worker: a port that changes is a vault that looks empty.
+  # A busy port makes the start fail on purpose; there is no fallback port.
+  # The chosen port is still announced in <data dir>/api.port and as
+  # "FINORA_API_PORT=<n>" on stdout (tests set FINORA_DESKTOP_PORT=0).
+  port: ${FINORA_DESKTOP_PORT:57431}
+
+spring:
+  web:
+    resources:
+      # DesktopWebConfig is the only static handler (classpath:/static/ + SPA fallback).
+      add-mappings: false
+
+finora:
+  cors:
+    # Empty on purpose: the shell's window is same-origin (this process serves the
+    # web build), so no foreign origin gets a CORS grant. Credentials are allowed
+    # for listed origins, so a default list would let them read the API with the
+    # user's session cookie. FINORA_CORS_ALLOWED_ORIGINS can still set one (dev).
+    allowed-origins: ${FINORA_CORS_ALLOWED_ORIGINS:}
+  desktop:
+    # Secret the shell sends in X-Finora-Shell-Token to POST /desktop/shutdown.
+    # Blank = the endpoint is off (404). Never logged.
+    shutdown-token: ${FINORA_DESKTOP_SHUTDOWN_TOKEN:}

@@ -64,6 +64,25 @@
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- Desktop profile: embedded PostgreSQL 16 (Windows x64 binaries only).
+		     The library drags in the darwin/linux 14.x binaries; the sidecar
+		     only ships the Windows 16.x ones declared below. -->
+		<dependency>
+			<groupId>io.zonky.test</groupId>
+			<artifactId>embedded-postgres</artifactId>
+			<version>2.2.3</version>
+			<exclusions>
+				<exclusion>
+					<groupId>io.zonky.test.postgres</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>io.zonky.test.postgres</groupId>
+			<artifactId>embedded-postgres-binaries-windows-amd64</artifactId>
+			<version>16.16.0</version>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa-test</artifactId>
@@ -114,5 +133,68 @@
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<!-- Desktop sidecar: bundles the web build into the jar, served from
+		     classpath:/static by the "desktop" Spring profile. Off by default, so the
+		     plain jar is unchanged. Build the web first (run the "build" script of apps/web). -->
+		<profile>
+			<id>desktop-web</id>
+			<properties>
+				<desktop.web.dist>${project.basedir}/../web/dist</desktop.web.dist>
+			</properties>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-enforcer-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>require-web-dist</id>
+								<phase>validate</phase>
+								<goals>
+									<goal>enforce</goal>
+								</goals>
+								<configuration>
+									<rules>
+										<requireFilesExist>
+											<files>
+												<file>${desktop.web.dist}/index.html</file>
+											</files>
+											<message>apps/web/dist/index.html is missing. Build the web first (npm ci, then npm run build, inside apps/web).</message>
+										</requireFilesExist>
+									</rules>
+									<fail>true</fail>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-resources-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>copy-desktop-web</id>
+								<phase>process-resources</phase>
+								<goals>
+									<goal>copy-resources</goal>
+								</goals>
+								<configuration>
+									<outputDirectory>${project.build.outputDirectory}/static</outputDirectory>
+									<resources>
+										<resource>
+											<directory>${desktop.web.dist}</directory>
+											<filtering>false</filtering>
+										</resource>
+									</resources>
+									<failOnError>true</failOnError>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

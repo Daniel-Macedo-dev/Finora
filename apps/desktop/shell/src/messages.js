@@ -1,0 +1,53 @@
+'use strict'
+
+// Every sentence the user can read in the shell (the web app has its own).
+
+module.exports = {
+  loading: 'Abrindo o Finora…',
+
+  portBusy: (port) =>
+    `A porta ${port} já está em uso. Feche o outro programa que a usa e abra o Finora de novo. ` +
+    'O Finora precisa dessa porta fixa para guardar seus dados offline.',
+
+  startFailed: (logsDir) => `O Finora não conseguiu iniciar. Veja os registros em ${logsDir}.`,
+
+  crashed: (logsDir) =>
+    'O Finora parou inesperadamente. Feche esta janela e abra o Finora de novo. ' +
+    `Se acontecer outra vez, veja os registros em ${logsDir}.`,
+
+  downgrade: (current, last) =>
+    `Esta versão do Finora (${current}) é mais antiga que a versão que usou seus dados (${last}). ` +
+    `Instale a versão ${last} ou mais nova. Seus dados não foram alterados.`,
+
+  loadFailed: (logsDir) =>
+    'O Finora não conseguiu abrir a própria janela. Feche esta janela e abra o Finora de novo. ' +
+    `Se acontecer outra vez, veja os registros em ${logsDir}.`,
+
+  backupFailed: (logsDir) =>
+    'Não foi possível guardar a cópia de segurança dos seus dados antes de atualizar. ' +
+    `Nada foi alterado. Libere espaço em disco e abra o Finora de novo. Veja os registros em ${logsDir}.`,
+
+  closeToExit: 'Feche esta janela para sair.',
+
+  update: {
+    available: (version) => `Há uma nova versão (${version}). Baixar e instalar agora?`,
+    install: 'Baixar e instalar',
+    later: 'Depois',
+    upToDate: (version) => `Você já está na versão mais recente do Finora (${version}).`,
+    failed: 'Não foi possível verificar as atualizações agora. Veja os registros para os detalhes.',
+    busy: 'Já existe uma verificação ou um download de atualização em andamento.',
+    notInstalled: 'As atualizações só funcionam no Finora instalado.',
+    refused:
+      'A atualização foi recusada porque não passou na verificação de integridade. ' +
+      'Nada foi instalado e o Finora continua como está. Veja os registros para os detalhes.',
+  },
+
+  menu: {
+    file: 'Arquivo',
+    quit: 'Sair',
+    help: 'Ajuda',
+    checkUpdates: 'Verificar atualizações…',
+    openLogs: 'Abrir pasta de registros',
+    version: (version) => `Finora ${version}`,
+  },
+}
