@@ -7,7 +7,8 @@ import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, errorMessage } from '../../components/states'
 import { MiniCard } from '../../components/signature'
-import { dotColorForName } from '../transactions/categoryDot'
+import { useCategories } from '../shared/api'
+import { dotColorByName } from '../transactions/categoryDot'
 import { formatDate, formatMonth } from '../../lib/format'
 import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
@@ -38,6 +39,7 @@ export default function InvoiceDetailPage() {
 
   const card = useCreditCard(cardId)
   const detail = useInvoiceDetail(cardId, invoiceId)
+  const categories = useCategories()
   const payMutation = usePayInvoice(cardId, invoiceId)
   const reverseMutation = useReversePayment(cardId, invoiceId)
   const adjustMutation = useCreateAdjustment(cardId, invoiceId)
@@ -187,7 +189,7 @@ export default function InvoiceDetailPage() {
                           <span
                             className="cc-dot"
                             data-category-mark=""
-                            style={{ backgroundColor: dotColorForName(line.categoryName) }}
+                            style={{ backgroundColor: dotColorByName(line.categoryName, categories.data) }}
                             aria-hidden="true"
                           />
                           <span className="cc-cat-name">{line.categoryName}</span>
@@ -250,7 +252,7 @@ export default function InvoiceDetailPage() {
                           className="cc-dot"
                           data-category-mark=""
                           style={{
-                            backgroundColor: dotColorForName(line.categoryName ?? 'Ajuste'),
+                            backgroundColor: dotColorByName(line.categoryName ?? 'Ajuste', categories.data),
                           }}
                           aria-hidden="true"
                         />

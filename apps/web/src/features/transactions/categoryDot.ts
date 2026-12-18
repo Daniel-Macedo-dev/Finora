@@ -17,13 +17,14 @@ export function dotColor(categoryId: number): string {
 }
 
 /**
- * The same mark for a category known only by name (the invoice lines carry a
- * name, not an id): a stable pick from the text, so one name is one colour.
+ * The mark for a category known only by name (the invoice lines carry a name,
+ * not an id): the same colour its id gets everywhere else, or the neutral mark
+ * when the name is not in the list.
  */
-export function dotColorForName(name: string): string {
-  let hash = 0
-  for (const character of name) {
-    hash = (hash * 31 + character.charCodeAt(0)) % 997
-  }
-  return dotColor(hash)
+export function dotColorByName(
+  name: string,
+  categories: ReadonlyArray<{ id: number; name: string }> | undefined,
+): string {
+  const found = categories?.find((category) => category.name === name)
+  return found ? dotColor(found.id) : 'var(--chart-other)'
 }

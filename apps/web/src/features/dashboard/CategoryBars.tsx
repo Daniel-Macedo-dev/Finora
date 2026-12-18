@@ -1,28 +1,26 @@
 import Money from '../../components/Money'
 import { formatPercent } from '../../lib/format'
 import type { CurrencyCode } from '../../lib/money'
+import { dotColor } from '../transactions/categoryDot'
 import type { CategoryShare } from './types'
 import './CategoryBars.css'
 
-/** Mark roles in order: the first is the brass, the rest are the architectural pigments. */
-const FILLS = ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5'] as const
-
 function CategoryRow({
   category,
-  fill,
   showShare = true,
 }: {
   category: CategoryShare
-  fill: string
   showShare?: boolean
 }) {
   const percent = category.percentOfTotal
+  const color = dotColor(category.categoryId)
   return (
     <li className="category-row">
       <span className="category-name">
         <span
-          className={`category-dot category-fill-${fill}`}
+          className="category-dot"
           data-category-mark=""
+          style={{ backgroundColor: color }}
           aria-hidden="true"
         />
         <span className="category-name-text">{category.categoryName}</span>
@@ -44,9 +42,12 @@ function CategoryRow({
       <span className="category-bar" aria-hidden="true">
         {percent !== null && (
           <span
-            className={`category-bar-fill category-fill-${fill}`}
+            className="category-bar-fill"
             data-category-mark=""
-            style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }}
+            style={{
+              width: `${Math.min(Math.max(percent, 0), 100)}%`,
+              backgroundColor: color,
+            }}
           />
         )}
       </span>
@@ -82,8 +83,6 @@ export default function CategoryBars({
     (category) => baseCurrency !== undefined && category.currency !== baseCurrency,
   )
   const currencies = [...new Set(others.map((category) => category.currency))]
-  let index = 0
-  const nextFill = () => FILLS[index++] ?? 'chart-other'
 
   return (
     <div className="category-groups">
@@ -93,7 +92,6 @@ export default function CategoryBars({
             <CategoryRow
               key={`${category.categoryId}-${category.currency}`}
               category={category}
-              fill={nextFill()}
             />
           ))}
         </ul>
@@ -111,8 +109,7 @@ export default function CategoryBars({
                 <CategoryRow
                   key={`${category.categoryId}-${category.currency}`}
                   category={category}
-                  fill={nextFill()}
-                  showShare={only === null || only.percentOfTotal === null}
+                      showShare={only === null || only.percentOfTotal === null}
                 />
               ))}
             </ul>
