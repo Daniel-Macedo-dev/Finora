@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
@@ -140,12 +141,37 @@ class StatementConfirmationLoggingTest extends AbstractIntegrationTest {
     }
 
     private String loggedText() {
-        return appender.list.stream()
+        return renderedText(appender);
+    }
+
+    /**
+     * The whole captured event: formatted message plus the full throwable
+     * (stack trace and every nested cause message), so a leaked driver message
+     * anywhere in the cause chain is visible to the assertions.
+     */
+    private static String renderedText(ListAppender<ILoggingEvent> source) {
+        return source.list.stream()
                 .map(event -> event.getFormattedMessage() + " "
                         + (event.getThrowableProxy() == null
                                 ? ""
-                                : event.getThrowableProxy().getMessage()))
+                                : ThrowableProxyUtil.asString(event.getThrowableProxy())))
                 .collect(Collectors.joining("\n"));
+    }
+
+    private void assertFailedWithoutRowData(JsonNode response) {
+        JsonNode result = response.get("results").get(0);
+        assertThat(result.get("result").asString()).isEqualTo("FAILED");
+        assertThat(result.get("code").asString()).isEqualTo("STATEMENT_ITEM_FAILED");
+        assertThat(result.get("message").asString())
+                .isEqualTo("Não foi possível importar este lançamento.");
+    }
+
+    private static SQLException driverErrorWithRowValues() {
+        return new SQLException(
+                "ERROR: duplicate key value violates unique constraint \"" + CONSTRAINT + "\"\n"
+                        + "  Detail: Key (description, amount)=(" + ROW_VALUE_DESCRIPTION + ", "
+                        + ROW_VALUE_AMOUNT + ") already exists.",
+                SQL_STATE);
     }
 
     private void assertConflictAnsweredWithoutRowData(JsonNode response) {
@@ -210,6 +236,85 @@ class StatementConfirmationLoggingTest extends AbstractIntegrationTest {
         String logs = loggedText();
         assertThat(logs).doesNotContain(ROW_VALUE_DESCRIPTION).doesNotContain(ROW_VALUE_AMOUNT);
         assertThat(logs).contains(SQL_STATE);
+    }
+
+    @Test
+    void unexpectedExceptionWrappingDriverErrorLogsNoRowValuesAndNoThrowable() throws Exception {
+        doThrow(new IllegalStateException("unexpected failure", driverErrorWithRowValues()))
+                .when(materialization).materialize(anyLong(), anyLong(), anyLong());
+
+        JsonNode response = confirm(uploadReadyBatch());
+
+        assertFailedWithoutRowData(response);
+        String logs = loggedText();
+        assertThat(logs).doesNotContain(ROW_VALUE_DESCRIPTION).doesNotContain(ROW_VALUE_AMOUNT);
+        assertThat(logs)
+                .contains(SQL_STATE)
+                .contains(IllegalStateException.class.getName());
+        assertThat(appender.list).isNotEmpty()
+                .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+    }
+
+    @Test
+    void unexpectedExceptionWrappingConstraintViolationLogsConstraintAndSqlState()
+            throws Exception {
+        doThrow(new IllegalStateException("unexpected failure",
+                new ConstraintViolationException("could not execute statement",
+                        driverErrorWithRowValues(), CONSTRAINT)))
+                .when(materialization).materialize(anyLong(), anyLong(), anyLong());
+
+        JsonNode response = confirm(uploadReadyBatch());
+
+        assertFailedWithoutRowData(response);
+        String logs = loggedText();
+        assertThat(logs).doesNotContain(ROW_VALUE_DESCRIPTION).doesNotContain(ROW_VALUE_AMOUNT);
+        assertThat(logs)
+                .contains("restrição=" + CONSTRAINT)
+                .contains("sqlState=" + SQL_STATE)
+                .contains(IllegalStateException.class.getName());
+        assertThat(appender.list).isNotEmpty()
+                .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+    }
+
+    @Test
+    void undoFailureWrappingDriverErrorLogsNoRowValuesAndNoThrowable() throws Exception {
+        Logger undoLogger = (Logger) LoggerFactory.getLogger(StatementUndoService.class);
+        Level undoPreviousLevel = undoLogger.getLevel();
+        ListAppender<ILoggingEvent> undoAppender = new ListAppender<>();
+        undoLogger.setLevel(Level.ALL);
+        undoAppender.start();
+        undoLogger.addAppender(undoAppender);
+        try {
+            long batchId = uploadReadyBatch();
+            confirm(batchId);
+            doThrow(new IllegalStateException("unexpected failure", driverErrorWithRowValues()))
+                    .when(materialization).undo(anyLong(), anyLong(), anyLong());
+
+            MvcResult result = mockMvc.perform(post("/api/statement-imports/%d/undo"
+                            .formatted(batchId))
+                            .cookie(user.session()).with(csrf()))
+                    .andExpect(status().isOk())
+                    .andReturn();
+
+            JsonNode item = json(result).get("results").get(0);
+            assertThat(item.get("result").asString()).isEqualTo("FAILED");
+            assertThat(item.get("code").asString()).isEqualTo("STATEMENT_UNDO_FAILED");
+            assertThat(item.get("message").asString())
+                    .isEqualTo("Não foi possível desfazer este lançamento.");
+            String logs = renderedText(undoAppender);
+            assertThat(logs)
+                    .doesNotContain(ROW_VALUE_DESCRIPTION)
+                    .doesNotContain(ROW_VALUE_AMOUNT);
+            assertThat(logs)
+                    .contains(SQL_STATE)
+                    .contains(IllegalStateException.class.getName());
+            assertThat(undoAppender.list).isNotEmpty()
+                    .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+        } finally {
+            undoLogger.detachAppender(undoAppender);
+            undoLogger.setLevel(undoPreviousLevel);
+            undoAppender.stop();
+        }
     }
 
     @Test

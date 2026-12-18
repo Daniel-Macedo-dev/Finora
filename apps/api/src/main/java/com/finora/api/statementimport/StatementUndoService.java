@@ -6,6 +6,7 @@ import com.finora.api.statementimport.StatementImportDtos.ItemResult;
 import com.finora.api.statementimport.StatementImportDtos.ItemResultCode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -68,7 +69,13 @@ public class StatementUndoService {
         try {
             return worker.undo(userId, batchId, itemId);
         } catch (RuntimeException e) {
-            log.error("Falha ao desfazer item {}", itemId, e);
+            // No throwable is logged: a nested driver message would quote row
+            // values. Error id, exception class, constraint and SQLState only.
+            StatementConfirmationService.ConstraintDiagnostics diagnostics =
+                    StatementConfirmationService.diagnose(e);
+            log.error("Falha ao desfazer item {} (erro={}, tipo={}, restrição={}, sqlState={})",
+                    itemId, UUID.randomUUID().toString(), e.getClass().getName(),
+                    diagnostics.constraint(), diagnostics.sqlState());
             return new ItemResult(itemId, ItemResultCode.FAILED, null,
                     "STATEMENT_UNDO_FAILED", "Não foi possível desfazer este lançamento.");
         }
