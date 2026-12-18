@@ -129,7 +129,7 @@ export default function InvoiceAdjustmentForm({
   const serverFieldErrors = submitError instanceof ApiError ? submitError.fieldErrors : []
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form onSubmit={handleSubmit} noValidate className="cc-form">
       <div className="form-grid">
         <p className="cc-payment-note">
           Tarifas, juros e outros débitos aumentam o total da fatura; créditos e estornos da loja
