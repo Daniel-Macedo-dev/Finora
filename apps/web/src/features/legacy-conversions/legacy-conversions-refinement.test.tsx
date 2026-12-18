@@ -210,6 +210,60 @@ describe('legacy credit filter bar', () => {
     await waitFor(() => expect(urls.some((url) => url.includes('from=2025-03-15'))).toBe(true))
   })
 
+  it('keeps the filter bar, the typed text and the focus while the next inventory page loads', async () => {
+    // The query for "state only" is the one held back: it is a key not seen before,
+    // reached when the Mês text turns partial and its value goes back to ''.
+    let release: (response: Response) => void = () => {}
+    const held = new Promise<Response>((resolve) => {
+      release = resolve
+    })
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        urls.push(url)
+        if (url.includes('/legacy-conversions')) {
+          if (url.includes('state=ELIGIBLE') && !url.includes('month=')) {
+            return held
+          }
+          return json(INVENTORY)
+        }
+        return json([])
+      }),
+    )
+    renderPage()
+    await screen.findByRole('table')
+
+    const month = screen.getByLabelText('Filtrar por mês')
+    await userEvent.type(month, '10/2025')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado da conversão'), 'ELIGIBLE')
+    await waitFor(() =>
+      expect(urls.some((url) => url.includes('month=2025-10') && url.includes('state=ELIGIBLE'))).toBe(
+        true,
+      ),
+    )
+    await screen.findByRole('table')
+
+    // One digit less: the month is partial, its filter value is '' and a new query starts.
+    await userEvent.type(month, '{Backspace}')
+    await waitFor(() =>
+      expect(urls.some((url) => url.includes('state=ELIGIBLE') && !url.includes('month='))).toBe(true),
+    )
+
+    expect(month).toBeInTheDocument()
+    expect(screen.getByLabelText('Filtrar por mês')).toBe(month)
+    expect(month).toHaveValue('10/202')
+    expect(month).toHaveFocus()
+    expect(document.activeElement).toBe(month)
+    expect(document.querySelector('.lc-loading')).toBeNull()
+    expect(screen.getByRole('group', { name: 'Filtros do crédito legado' })).toBeInTheDocument()
+
+    release(json(INVENTORY))
+    await waitFor(() => expect(month).toHaveValue('10/202'))
+    expect(month).toHaveFocus()
+  })
+
   it('says how to write a date once the field is left unreadable', async () => {
     stubApi()
     renderPage()

@@ -52,7 +52,6 @@ export default function DateTextInput({
         {...rest}
         className={className}
         type="text"
-        inputMode="numeric"
         autoComplete="off"
         maxLength={10}
         placeholder={DATE_TEXT_PLACEHOLDERS[kind]}

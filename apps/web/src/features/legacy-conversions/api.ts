@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryString } from '../../lib/api'
 import type {
   BatchConversionResponse,
@@ -30,6 +30,9 @@ export function useConversionInventory(filters: InventoryFilters) {
           size: PAGE_SIZE,
         })}`,
       ),
+    // A filter change keeps the previous page on screen while the next one
+    // loads, so the filter bar (and the text being typed in it) stays mounted.
+    placeholderData: keepPreviousData,
   })
 }
 
