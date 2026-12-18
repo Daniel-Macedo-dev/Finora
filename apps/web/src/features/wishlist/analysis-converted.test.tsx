@@ -19,6 +19,18 @@ import type {
 
 afterEach(cleanup)
 
+/**
+ * The base-currency figure under a nominal cost: the amount sits in its own
+ * span (it never breaks) and the note after it wraps. Found by the whole line.
+ */
+function baseFigure(scope: HTMLElement, amount: string) {
+  return within(scope).getByText(
+    (_content, element) =>
+      element?.classList.contains('analysis-base-figure') === true &&
+      (element.textContent ?? '').replace(/\s/g, ' ') === `${amount} na moeda base`,
+  )
+}
+
 /** The stale block links to the exchange-rate screen, so it needs a router. */
 function renderPanel(analysis: StaleRatePurchaseAnalysis | AvailablePurchaseAnalysis) {
   return render(
@@ -118,7 +130,10 @@ describe('AnalysisPanel — converted analysis', () => {
     const table = screen.getByRole('table')
     // Nominal cost and present value are both item-currency figures.
     expect(within(table).getAllByText('US$ 1.000,00')).toHaveLength(2)
-    expect(within(table).getByText('R$ 5.432,10 na moeda base')).toBeInTheDocument()
+    const figure = baseFigure(table, 'R$ 5.432,10')
+    expect(figure).toBeInTheDocument()
+    // Only the amount is kept on one line; the note is free to wrap.
+    expect(figure.querySelector('.analysis-base-amount')).toHaveTextContent('R$ 5.432,10')
   })
 
   it('formats the cash after the purchase and the assumptions in the base currency', () => {
@@ -268,7 +283,7 @@ describe('AnalysisPanel — converted analysis', () => {
     )
     expect(screen.getByText(merchant)).toBeInTheDocument()
     expect(screen.getByText('US$ 1.234.567.890,50')).toBeInTheDocument()
-    expect(screen.getByText('R$ 6.706.543.210,45 na moeda base')).toBeInTheDocument()
+    expect(baseFigure(document.body, 'R$ 6.706.543.210,45')).toBeInTheDocument()
   })
 })
 
@@ -301,7 +316,7 @@ describe('AnalysisPanel — stale rate', () => {
     renderPanel(STALE)
     const table = screen.getByRole('table')
     expect(within(table).getAllByText('US$ 1.000,00')).toHaveLength(2)
-    expect(within(table).getByText('R$ 5.432,10 na moeda base')).toBeInTheDocument()
+    expect(baseFigure(table, 'R$ 5.432,10')).toBeInTheDocument()
     expect(within(table).getByText('R$ 14.567,90')).toBeInTheDocument()
     expect(screen.getByText('R$ 20.000,00')).toBeInTheDocument()
   })

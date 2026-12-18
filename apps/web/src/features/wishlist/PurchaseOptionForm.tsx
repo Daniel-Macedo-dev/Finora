@@ -189,21 +189,10 @@ export default function PurchaseOptionForm({
         </FormField>
 
         <div className="field">
-          <span
-            id="option-kind-label"
-            style={{
-              fontSize: 'var(--text-sm)',
-              fontWeight: 550,
-              color: 'var(--ink-secondary)',
-            }}
-          >
+          <span id="option-kind-label" className="option-kind-label">
             Forma de pagamento
           </span>
-          <div
-            role="group"
-            aria-labelledby="option-kind-label"
-            style={{ display: 'flex', gap: 'var(--space-2)' }}
-          >
+          <div role="group" aria-labelledby="option-kind-label" className="option-kind-group">
             <button
               type="button"
               aria-pressed={kind === 'CASH'}

@@ -72,11 +72,15 @@ export default function LocalPriceHistory({
     })
 
   return (
-    <section className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
+    <section
+      id="historico-de-precos"
+      className="wishlist-detail-section price-history"
+      aria-labelledby="price-history-title"
+    >
       <div className="wishlist-detail-section-header">
         <div>
           <h2 id="price-history-title">Histórico de preços</h2>
-          <p className="stat-footnote">
+          <p className="price-lede">
             Este item ainda não foi enviado ao servidor, então só aparecem aqui as observações
             registradas offline.
           </p>
@@ -93,24 +97,27 @@ export default function LocalPriceHistory({
         />
       ) : (
         <div className="price-table-wrap">
-          <table className="price-table">
-            <thead>
-              <tr>
-                <th scope="col">Data</th>
-                <th scope="col">Loja</th>
-                <th scope="col">Pagamento</th>
-                <th scope="col">Total</th>
-                <th scope="col">Situação</th>
+          {/* The CSS turns the table parts into blocks and grids below the wide
+              column, so the table roles are spelled out to keep them in the
+              accessibility tree; the header row is only clipped there. */}
+          <table className="price-table" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Data</th>
+                <th scope="col" role="columnheader">Loja</th>
+                <th scope="col" role="columnheader">Pagamento</th>
+                <th scope="col" role="columnheader">Total</th>
+                <th scope="col" role="columnheader">Situação</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {observations.map((observation) => (
-                <tr key={observation.key}>
-                  <td>{formatDate(observation.observedOn)}</td>
-                  <td>{observation.merchant}</td>
-                  <td>{observation.paymentKind}</td>
-                  <td>{formatMoney(observation.nominalCost, currency)}</td>
-                  <td>
+                <tr key={observation.key} role="row">
+                  <td role="cell" className="price-col-date">{formatDate(observation.observedOn)}</td>
+                  <td role="cell" className="price-col-merchant">{observation.merchant}</td>
+                  <td role="cell" className="price-col-payment">{observation.paymentKind}</td>
+                  <td role="cell" className="price-col-total">{formatMoney(observation.nominalCost, currency)}</td>
+                  <td role="cell" className="price-col-offer">
                     <PendingBadge state="CREATED" />
                   </td>
                 </tr>
