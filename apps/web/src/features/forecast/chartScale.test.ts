@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   balanceAxisTicks,
   compactMoney,
+  crossingStepX,
   dateTickLabel,
+  endLabelAnchor,
   endLabelSide,
+  estimateLabelWidth,
+  lowestMergesWithEnd,
   niceTicks,
   toTime,
   zeroLabelPosition,
@@ -36,17 +40,170 @@ describe('endLabelSide', () => {
 })
 
 describe('zeroLabelPosition', () => {
+  // On a horizontal Recharts ReferenceLine `insideTop*` draws the label BELOW the
+  // line and `insideBottom*` ABOVE it. The label belongs on the side of the zero
+  // line away from the balance line.
   it('sits at the right end, above the zero line, when the line ends below zero', () => {
-    expect(zeroLabelPosition(120, -125)).toBe('insideTopRight')
+    expect(zeroLabelPosition(120, -125)).toBe('insideBottomRight')
   })
 
   it('sits at the left end when that end is the one further below zero', () => {
-    expect(zeroLabelPosition(-300, -125)).toBe('insideTopLeft')
+    expect(zeroLabelPosition(-300, -125)).toBe('insideBottomLeft')
   })
 
   it('goes under the zero line at an end where the line is above zero', () => {
-    expect(zeroLabelPosition(900, 20)).toBe('insideBottomLeft')
-    expect(zeroLabelPosition(20, 900)).toBe('insideBottomRight')
+    expect(zeroLabelPosition(900, 20)).toBe('insideTopLeft')
+    expect(zeroLabelPosition(20, 900)).toBe('insideTopRight')
+  })
+})
+
+describe('lowestMergesWithEnd', () => {
+  const t0 = toTime('2026-12-09')
+  const t1 = toTime('2027-03-09')
+  const at = (fraction: number) => t0 + Math.round((t1 - t0) * fraction)
+
+  it('merges when the lowest point is the last day with the closing balance', () => {
+    expect(
+      lowestMergesWithEnd({ lowestT: t1, t0, t1, lowestBalance: -50, closingBalance: -50 }),
+    ).toBe(true)
+  })
+
+  it('merges when the lowest date is not a date', () => {
+    expect(
+      lowestMergesWithEnd({ lowestT: Number.NaN, t0, t1, lowestBalance: -50, closingBalance: 10 }),
+    ).toBe(true)
+  })
+
+  it('merges when the balance stays flat from a lowest point in the last 30% of the horizon', () => {
+    for (const fraction of [0.7, 0.8, 0.97]) {
+      expect(
+        lowestMergesWithEnd({
+          lowestT: at(fraction),
+          t0,
+          t1,
+          lowestBalance: -124_669.36,
+          closingBalance: -124_669.36,
+        }),
+      ).toBe(true)
+    }
+  })
+
+  it('keeps its own label when the lowest point is early, even with the same balance', () => {
+    expect(
+      lowestMergesWithEnd({ lowestT: at(0.4), t0, t1, lowestBalance: -90, closingBalance: -90 }),
+    ).toBe(false)
+  })
+
+  it('keeps its own label when a late lowest point differs from the closing balance', () => {
+    expect(
+      lowestMergesWithEnd({
+        lowestT: at(0.9),
+        t0,
+        t1,
+        lowestBalance: -131_169.36,
+        closingBalance: -124_669.36,
+      }),
+    ).toBe(false)
+    expect(
+      lowestMergesWithEnd({
+        lowestT: t1,
+        t0,
+        t1,
+        lowestBalance: -131_169.36,
+        closingBalance: -124_669.36,
+      }),
+    ).toBe(false)
+  })
+})
+
+describe('crossingStepX', () => {
+  const endX = 300
+  const endY = 100
+
+  it('finds the nearest earlier step that reaches the band above the end dot', () => {
+    // A drop from far above to below the end level, then a small rise up to it.
+    const edges = [
+      { x: 120, yFrom: 40, yTo: 90 },
+      { x: 222, yFrom: 90, yTo: 140 },
+      { x: 285, yFrom: 104, yTo: 100 },
+    ]
+    expect(crossingStepX(edges, endX, endY, 'above')).toBe(222)
+  })
+
+  it('ignores a step that stays on the other side of the end level', () => {
+    const edges = [{ x: 285, yFrom: 104, yTo: 100 }]
+    expect(crossingStepX(edges, endX, endY, 'above')).toBeUndefined()
+    expect(crossingStepX(edges, endX, endY, 'below')).toBeUndefined()
+  })
+
+  it('looks at the band below the dot when the label goes below', () => {
+    const edges = [{ x: 240, yFrom: 100, yTo: 160 }]
+    expect(crossingStepX(edges, endX, endY, 'below')).toBe(240)
+    expect(crossingStepX(edges, endX, endY, 'above')).toBeUndefined()
+  })
+
+  it('ignores steps at or after the end x', () => {
+    expect(crossingStepX([{ x: endX, yFrom: 0, yTo: 100 }], endX, endY, 'above')).toBeUndefined()
+  })
+})
+
+describe('endLabelAnchor', () => {
+  const labelWidth = estimateLabelWidth('-R$ 124.669,36')
+
+  // The end label ends at the end dot by default. On a narrow plot the step before
+  // it can fall inside that span: the label then moves clear of the step's x.
+  const spanOf = (layout: { anchor: 'start' | 'end'; dx: number }, endX: number) => {
+    const x = endX + layout.dx
+    return layout.anchor === 'end' ? [x - labelWidth, x] : [x, x + labelWidth]
+  }
+
+  it('estimates the width from the character count', () => {
+    expect(labelWidth).toBe(14 * 7)
+  })
+
+  it('does not move the label on a wide plot', () => {
+    expect(
+      endLabelAnchor({ endX: 900, previousStepX: 760, plotWidth: 860, labelWidth, rightRoom: 24 }),
+    ).toEqual({ anchor: 'end', dx: 0 })
+  })
+
+  it('does not move the label when there is no step before it', () => {
+    expect(
+      endLabelAnchor({
+        endX: 300,
+        previousStepX: undefined,
+        plotWidth: 260,
+        labelWidth,
+        rightRoom: 24,
+      }),
+    ).toEqual({ anchor: 'end', dx: 0 })
+  })
+
+  it('keeps the previous step x out of the label span on a narrow plot', () => {
+    const endX = 300
+    const previousStepX = 222
+    const layout = endLabelAnchor({ endX, previousStepX, plotWidth: 260, labelWidth, rightRoom: 24 })
+    const [from, to] = spanOf(layout, endX)
+    expect(previousStepX < from || previousStepX > to).toBe(true)
+    expect(layout).not.toEqual({ anchor: 'end', dx: 0 })
+  })
+
+  it('stays inside the plot and its right margin', () => {
+    const endX = 300
+    const plotWidth = 260
+    const layout = endLabelAnchor({ endX, previousStepX: 222, plotWidth, labelWidth, rightRoom: 24 })
+    const [from, to] = spanOf(layout, endX)
+    expect(from).toBeGreaterThanOrEqual(endX - plotWidth)
+    expect(to).toBeLessThanOrEqual(endX + 24)
+  })
+
+  it('goes to the left of the step when the right side has no room', () => {
+    const endX = 300
+    const previousStepX = 270
+    const layout = endLabelAnchor({ endX, previousStepX, plotWidth: 280, labelWidth, rightRoom: 8 })
+    const [from, to] = spanOf(layout, endX)
+    expect(previousStepX < from || previousStepX > to).toBe(true)
+    expect(from).toBeGreaterThanOrEqual(endX - 280)
   })
 })
 
