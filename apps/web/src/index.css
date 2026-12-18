@@ -247,6 +247,8 @@
   --scroll-cue: transparent;
 
   --skeleton-shine: transparent;
+  /* The select's own chevron (a 16px Lucide ChevronDown, stroke 1.75, pencil charcoal). */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23433f38' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   /* Check and dash marks of the checkbox, drawn in ink on the brass fill. */
   --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%231a1815' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%231a1815' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
@@ -321,6 +323,7 @@
   --scroll-cue: transparent;
 
   --skeleton-shine: transparent;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bcc1c7' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
@@ -671,6 +674,33 @@ button {
   color: var(--ink-muted);
 }
 
+/* A styled select, still the native element (keyboard, mobile pickers, labels):
+   the platform arrow is replaced by the same 16px chevron as the rest of the
+   icon set. */
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.5rem;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right var(--space-3) center;
+  background-size: 16px 16px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.select:disabled {
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .input:not(:disabled, [aria-invalid='true']):hover,
+  .select:not(:disabled, [aria-invalid='true']):hover,
+  .textarea:not(:disabled, [aria-invalid='true']):hover {
+    border-color: var(--ink-primary);
+  }
+}
+
 .textarea {
   resize: vertical;
   min-height: 6rem;
@@ -695,11 +725,18 @@ button {
   cursor: not-allowed;
 }
 
-/* After the focus rule on purpose: an invalid field keeps its red border. */
+/* After the focus rule on purpose: an invalid field keeps its red border, and
+   its focus ring is the same red (never a red border under a graphite ring). */
 .input[aria-invalid='true'],
 .select[aria-invalid='true'],
 .textarea[aria-invalid='true'] {
   border-color: var(--negative);
+}
+
+.input[aria-invalid='true']:focus-visible,
+.select[aria-invalid='true']:focus-visible,
+.textarea[aria-invalid='true']:focus-visible {
+  outline-color: var(--negative);
 }
 
 /* checkbox and radio
@@ -789,8 +826,9 @@ input[type='radio']:disabled {
 }
 
 .field-error {
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  line-height: var(--lh-label);
   color: var(--negative);
 }
 

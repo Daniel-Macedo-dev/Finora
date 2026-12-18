@@ -240,6 +240,43 @@ export function BilheteDeLivroCaixa({ className = '' }: { className?: string }) 
   )
 }
 
+/* -------------------------------------------------------------- Mini cartão */
+
+/**
+ * The card as an object, 40x26: a graphite rounded rectangle with a thin brass
+ * chip and two overlapping circles, the way a card reads at a glance. It sits
+ * beside the card's name on the invoice so the page is about something you can
+ * hold. A mark only: the name is always printed next to it.
+ */
+export function MiniCard() {
+  return (
+    <svg
+      className="mini-card"
+      width="40"
+      height="26"
+      viewBox="0 0 40 26"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="0.5" y="0.5" width="39" height="25" rx="4" fill="var(--ink-primary)" />
+      <rect
+        x="5.5"
+        y="6.5"
+        width="9"
+        height="7"
+        rx="1.5"
+        fill="none"
+        stroke="var(--brand)"
+        strokeWidth="1"
+      />
+      <path d="M5.5 10 H14.5 M10 6.5 V13.5" stroke="var(--brand)" strokeWidth="0.75" />
+      <circle cx="28" cy="18" r="4.5" fill="var(--brand)" fillOpacity="0.9" />
+      <circle cx="33" cy="18" r="4.5" fill="var(--bg-surface)" fillOpacity="0.55" />
+    </svg>
+  )
+}
+
 /* ------------------------------------------------------ Bússola de partida */
 
 /**

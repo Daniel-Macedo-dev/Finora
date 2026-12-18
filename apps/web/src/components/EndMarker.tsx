@@ -12,7 +12,7 @@ interface EndMarkerProps {
   delay?: string
   /** A dashed stem is the drop line of a timeline; the solid one is the quiet default. */
   stem?: 'solid' | 'dashed'
-  /** The datum's drawing: the open ring (variant A) or the solid core (variant B). */
+  /** The datum's drawing: the solid core (default) or the open ring. */
   kind?: 'ring' | 'core'
 }
 
@@ -28,7 +28,7 @@ export default function EndMarker({
   dropTo = 100,
   delay,
   stem = 'solid',
-  kind = 'ring',
+  kind = 'core',
 }: EndMarkerProps) {
   const timing = delay ? { '--marco-delay': delay, '--stem-delay': delay } : {}
   return (

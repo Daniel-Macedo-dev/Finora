@@ -36,7 +36,7 @@
 
 .dialog-title {
   font-size: var(--fs-title);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .dialog-body {
@@ -52,6 +52,18 @@
     margin: auto 0 0;
     border-width: 1px 0 0;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+
+  /* The drag cue of a bottom sheet: a 36x4 pill, decorative (there is no drag). */
+  .dialog[open]::before {
+    content: '';
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 4px;
+    margin: var(--space-sm) auto 0;
+    border-radius: var(--radius-full);
+    background: var(--border-rule);
   }
 }
 

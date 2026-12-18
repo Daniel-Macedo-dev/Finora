@@ -159,7 +159,8 @@
 }
 
 .bussola,
-.arco-fechado {
+.arco-fechado,
+.mini-card {
   flex: none;
   display: block;
 }
