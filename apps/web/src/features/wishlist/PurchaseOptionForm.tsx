@@ -11,8 +11,10 @@ import {
   parseMoneyInput,
   type CurrencyCode,
 } from '../../lib/money'
+import { useOptionalVault } from '../../offline/VaultProvider'
 import { useCreditCards } from '../credit-cards/api'
-import { useWishlistItem } from './api'
+import { amountInput, isFractionOfWholeCurrency, NO_CENTS_MESSAGE, useWishlistItem } from './api'
+import { findLocalItemEntry, queuedItemCurrency } from './offlineDetail'
 import type { PurchaseOption, PurchaseOptionKind, PurchaseOptionRequest } from './types'
 
 interface PurchaseOptionFormProps {
@@ -31,45 +33,7 @@ interface PurchaseOptionFormProps {
 
 type AmountField = 'basePrice' | 'shipping' | 'fees' | 'installmentAmount'
 
-const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
 const NO_CURRENCY_MESSAGE = 'Moeda do item indisponível. Tente novamente.'
-
-/**
- * A stored amount as the user types it: the currency's own digits, decimal comma.
- * A zero-decimal currency holding a fractional value (legacy data) keeps its two
- * digits, so the value stays visibly wrong and is refused on save instead of being
- * rounded behind the user's back.
- */
-function amountInput(value: number, currency: CurrencyCode | undefined): string {
-  const digits = currency === undefined ? 2 : currencyFractionDigits(currency)
-  const shown = digits === 0 && !Number.isInteger(value) ? 2 : digits
-  return value.toFixed(shown).replace('.', ',')
-}
-
-/**
- * Parses what the user typed in the item's currency.
- *
- * `parseMoneyInput` reads a bare dot as a decimal point ("1.500" is 1,5). A
- * zero-decimal currency has no decimals to mistake it for, so there a dot
- * followed by exactly three digits is the pt-BR thousands separator: "1.500" is
- * 1500 yen. Anything else is left to `parseMoneyInput`, which refuses a
- * fractional yen amount rather than rounding it.
- */
-function parseAmount(raw: string, currency: CurrencyCode): number | null {
-  const text = raw.trim()
-  // A thousands group never starts with a zero: "0.500" is half a yen, not 500.
-  const grouped = currencyFractionDigits(currency) === 0 && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(text)
-  return parseMoneyInput(grouped ? text.replace(/\./g, '') : text, currency)
-}
-
-/** True when `raw` is a valid number that only fails because the currency has no centavos. */
-function isFractionOfWholeCurrency(raw: string, currency: CurrencyCode): boolean {
-  return (
-    currencyFractionDigits(currency) === 0 &&
-    parseAmount(raw, currency) === null &&
-    parseMoneyInput(raw, 'USD') !== null
-  )
-}
 
 export default function PurchaseOptionForm({
   initial,
@@ -89,14 +53,21 @@ export default function PurchaseOptionForm({
   const routeItemId = Number(id)
   const hasServerItem = Number.isInteger(routeItemId) && routeItemId > 0
   const item = useWishlistItem(hasServerItem ? routeItemId : 0, hasServerItem && !currencyProp)
+  // An item queued offline carries the currency it was created with; the option
+  // is stamped with it on replay, so it is also what the form must parse in.
+  const queuedEntry = findLocalItemEntry(useOptionalVault()?.entries ?? [], routeItemId)
+  const queuedChosen = (queuedEntry?.payload as { currency?: unknown } | undefined)?.currency
+  const queuedCurrency = isCurrencyCode(queuedChosen) ? queuedChosen : undefined
   const settings = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
-    enabled: !currencyProp && !hasServerItem,
+    enabled: !currencyProp && !hasServerItem && !queuedCurrency,
   })
   const itemCurrency = item.data?.currency
   const settingsCurrency = settings.data?.baseCurrency
-  const fallbackCurrency = isCurrencyCode(settingsCurrency) ? settingsCurrency : undefined
+  const fallbackCurrency = isCurrencyCode(settingsCurrency)
+    ? queuedItemCurrency(queuedEntry, settingsCurrency)
+    : queuedCurrency
   const currency: CurrencyCode | undefined =
     currencyProp ??
     (hasServerItem ? (isCurrencyCode(itemCurrency) ? itemCurrency : undefined) : fallbackCurrency)
@@ -151,7 +122,7 @@ export default function PurchaseOptionForm({
       setFormError(NO_CURRENCY_MESSAGE)
       return
     }
-    const price = parseAmount(basePrice, currency)
+    const price = parseMoneyInput(basePrice, currency)
     if (price === null || price <= 0) {
       setFormError(
         isFractionOfWholeCurrency(basePrice, currency)
@@ -162,8 +133,8 @@ export default function PurchaseOptionForm({
       )
       return
     }
-    const shippingValue = shipping ? parseAmount(shipping, currency) : 0
-    const feesValue = fees ? parseAmount(fees, currency) : 0
+    const shippingValue = shipping ? parseMoneyInput(shipping, currency) : 0
+    const feesValue = fees ? parseMoneyInput(fees, currency) : 0
     if (shippingValue === null || shippingValue < 0 || feesValue === null || feesValue < 0) {
       setFormError(
         (shipping && isFractionOfWholeCurrency(shipping, currency)) ||
@@ -177,7 +148,7 @@ export default function PurchaseOptionForm({
     let amount: number | null = null
     if (kind === 'INSTALLMENT') {
       count = installmentCount ? Number(installmentCount) : null
-      amount = installmentAmount ? parseAmount(installmentAmount, currency) : null
+      amount = installmentAmount ? parseMoneyInput(installmentAmount, currency) : null
       if (!count || count < 1 || !Number.isInteger(count)) {
         setFormError('Informe o número de parcelas.')
         return

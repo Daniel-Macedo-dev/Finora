@@ -12,7 +12,7 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { useCreateWishlistItem, useWishlist } from './api'
-import { settingsBaseCurrency } from './offlineDetail'
+import { queuedItemCurrency, settingsBaseCurrency } from './offlineDetail'
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -43,9 +43,9 @@ export default function WishlistPage() {
   const createMutation = useCreateWishlistItem()
   const vault = useOptionalVault()
   const queryClient = useQueryClient()
-  // A queued item has no currency of its own yet; the server will give it the
-  // base currency, which is what the cached settings say.
-  const queuedCurrency = settingsBaseCurrency(queryClient.getQueryData(['settings']))
+  // A queued item shows the currency it was created with; one created without
+  // a pick gets the base currency from the server, which the cached settings say.
+  const queuedBase = settingsBaseCurrency(queryClient.getQueryData(['settings']))
 
   function handleCreate(request: WishlistItemRequest) {
     createMutation.mutate(request, { onSuccess: () => setFormOpen(false) })
@@ -82,7 +82,7 @@ export default function WishlistPage() {
         name: String(payload.name ?? entry.label),
         notes: payload.notes ?? null,
         category: null,
-        currency: queuedCurrency,
+        currency: queuedItemCurrency(entry, queuedBase),
         referencePrice: payload.referencePrice ?? null,
         targetPrice: payload.targetPrice ?? null,
         priority: payload.priority ?? 'MEDIUM',

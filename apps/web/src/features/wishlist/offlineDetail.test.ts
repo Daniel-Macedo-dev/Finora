@@ -90,6 +90,24 @@ describe('offline wishlist item detail', () => {
     expect(localItemDetail([entry()], entry(), currency).currency).toBe(currency)
   })
 
+  it('shows a queued item in the currency it was created with, not the base', () => {
+    const queued = entry({ payload: { name: 'Camera', priority: 'HIGH', currency: 'USD' } })
+    expect(localItemDetail([queued], queued, 'BRL').currency).toBe('USD')
+    const yen = entry({ payload: { name: 'Console', priority: 'HIGH', currency: 'JPY' } })
+    expect(localItemDetail([yen], yen, 'BRL').currency).toBe('JPY')
+  })
+
+  it('keeps the base for a queued item created without a chosen currency', () => {
+    expect(localItemDetail([entry()], entry(), 'EUR').currency).toBe('EUR')
+  })
+
+  it('falls back to the base when the queued currency is not a known one', () => {
+    const queued = entry({ payload: { name: 'Camera', priority: 'HIGH', currency: 'XXX' } })
+    expect(localItemDetail([queued], queued, 'BRL').currency).toBe('BRL')
+    const numeric = entry({ payload: { name: 'Camera', priority: 'HIGH', currency: 5 } })
+    expect(localItemDetail([numeric], numeric, 'BRL').currency).toBe('BRL')
+  })
+
   it('attaches options queued against the item client id', () => {
     const detail = localItemDetail([entry(), optionEntry], entry(), 'BRL')
     expect(detail.options).toHaveLength(1)
