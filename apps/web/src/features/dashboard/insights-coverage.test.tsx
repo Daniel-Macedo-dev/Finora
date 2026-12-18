@@ -145,6 +145,33 @@ describe('InsightsPanel — cobertura', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(1)
   })
 
+  it('os alertas vêm antes da ressalva, e o mais urgente vem primeiro', () => {
+    const { container } = render(
+      <InsightsPanel
+        data={{
+          ...MIXED,
+          insights: [
+            insight({ type: 'CATEGORY_DOMINANT', severity: 'INFO', title: 'Uma categoria concentra os gastos' }),
+            insight({ type: 'BUDGET_STATUS', severity: 'CRITICAL', title: 'Orçamento estourado: Alimentação' }),
+            insight({ type: 'GOAL_OFF_PACE', severity: 'WARNING', title: 'Meta fora do ritmo' }),
+          ],
+        }}
+      />,
+    )
+    const titles = [...container.querySelectorAll('.insight-title')].map((node) => node.textContent)
+    expect(titles).toEqual([
+      'Orçamento estourado: Alimentação',
+      'Meta fora do ritmo',
+      'Uma categoria concentra os gastos',
+    ])
+    // The standing limitation comes after every alert, never between the reader and them.
+    const list = container.querySelector('.insight-list')
+    const notice = container.querySelector('.insight-coverage')
+    expect(list).not.toBeNull()
+    expect(notice).not.toBeNull()
+    expect(list!.compareDocumentPosition(notice!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('não é um alerta: nada falhou', () => {
     render(<InsightsPanel data={MIXED} />)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
