@@ -58,9 +58,26 @@ promessa de implementação — é direção.
 > execução de compra e captura de preço — continuam exigindo conexão **por
 > decisão**, não por omissão. Ver [offline-sync.md](offline-sync.md).
 
-## Etapa em andamento
+## Estado atual: versão estável
 
-**Multi-moeda — núcleo nativo.** Em andamento; **não concluída**. Ver
+A versão estável do Finora está **entregue**. Duas etapas que estiveram em
+andamento foram **concluídas**:
+
+- **Multi-moeda e câmbio.** O núcleo nativo (descrito abaixo) e a etapa de câmbio
+  (critérios RF-01 a RF-20: razão de cotações, conversão determinística, totais
+  convertidos, relatório anual, exportação dos dados e política de cotação
+  antiga), com o E2E e o QA visual de fechamento feitos. Ver
+  [multi-currency-core.md](multi-currency-core.md) e o fim desta seção.
+- **Passe visual "Caderno".** A linguagem visual redesenhada (um livro-caixa
+  moderno: números como texto, filetes, barras rotuladas no lugar de cores soltas)
+  foi aplicada à navegação, às telas de acesso, ao painel, aos orçamentos, aos
+  cartões e ao relatório anual, com a inspeção visual de fechamento feita. Ver
+  [design/DESIGN.md](design/DESIGN.md).
+
+O histórico das fases do núcleo multi-moeda segue abaixo, na ordem em que foram
+fechadas.
+
+**Multi-moeda — núcleo nativo.** Concluído. Ver
 [multi-currency-core.md](multi-currency-core.md).
 
 Pronto e validado: catálogo fechado de oito moedas com regra de casas decimais
@@ -120,7 +137,7 @@ estrangeiro, ou um contexto incompleto em moeda base, devolve
 `WAIT`. Um usuário sem histórico nenhum continua recebendo a análise de caixa de
 sempre; um cujo histórico existe só em outra moeda não, porque isso não é
 ausência. `FinancialContext` continua existindo apenas para `InsightService`,
-cuja migração é a próxima tarefa.
+cuja migração veio logo depois (ver "Insights cientes de cobertura", abaixo).
 
 **Segurança de moeda e disponibilidade da análise de compra — concluída.** O QA
 que faltava fechou a fatia: 11 jornadas Playwright dedicadas
@@ -143,13 +160,12 @@ teste de disponibilidade enviava uma `referenceDate` que o endpoint ignora — o
 cenários estavam presos a meses fixos de 2026 contra o relógio real e teriam
 passado pelo motivo errado antes de falhar por data.
 
-Ainda em aberto nesta etapa: interface completa de moeda (seletores,
-formulários, tela de moeda base) — o QA visual
-mostrou o efeito concreto disso: na página de um item em USD os preços fora do
-painel de análise ainda saem com `R$` — e o E2E e o QA visual de fechamento da
-etapa multi-moeda inteira. A importação CSV/OFX com `CURDEF` e a moeda nas
-notificações fecharam depois deste parágrafo ter sido escrito; ver as duas
-seções abaixo.
+Estava em aberto neste ponto, e foi concluído depois: a interface completa de
+moeda (seletores, formulários, tela de moeda base) — o QA visual mostrou o efeito
+concreto da lacuna: na página de um item em USD os preços fora do painel de
+análise ainda saíam com `R$` — e o E2E e o QA visual de fechamento da etapa
+multi-moeda inteira. A importação CSV/OFX com `CURDEF` e a moeda nas notificações
+fecharam logo em seguida; ver as duas seções abaixo.
 
 O fechamento da fila offline resolveu as duas pendências que a mantinham aberta.
 
@@ -278,12 +294,12 @@ PostgreSQL real a partir de um V16 populado. As revisões acharam seis defeitos
 reais no plano e na implementação, todos corrigidos — entre eles o vazamento da
 moeda pela `tag` do navegador e o laço infinito de re-notificação.
 
-**Próxima tarefa desta etapa:** interface completa de moeda — seletores,
-formulários e a tela de moeda base. Os fallbacks em BRL fixo já foram removidos:
-`formatBRL` não existe mais, `<Money>` exige `currency` e as guardas dos testes
-impedem a volta (ver [multi-currency-fallbacks.md](multi-currency-fallbacks.md)).
-Continua em aberto o QA visual de fechamento da etapa multi-moeda inteira; o E2E
-de fechamento do câmbio é o `fx-closing.spec.ts`.
+**Interface completa de moeda: concluída.** Seletores de moeda nos formulários
+(conta, lançamento, cartão, compromisso e item da lista) e a tela de moeda base.
+Os fallbacks em BRL fixo foram removidos: `formatBRL` não existe mais, `<Money>`
+exige `currency` e as guardas dos testes impedem a volta (ver
+[multi-currency-fallbacks.md](multi-currency-fallbacks.md)). O E2E de fechamento
+do câmbio é o `fx-closing.spec.ts`, e o QA visual de fechamento foi feito.
 
 **Proteção da troca de moeda base: entregue.** A troca trava a linha de
 configurações do dono e todo caminho de escrita que lê a base como fallback a lê
@@ -299,17 +315,33 @@ determinístico, totais convertidos no painel, nos saldos de contas, nos orçame
 na análise de compra e nos insights, relatório anual (tela e CSV), exportação dos
 dados do dono e a política de cotação antiga. O mapa de cada critério RF-01 a RF-20
 para o teste que o prova e a jornada de fechamento (`fx-closing.spec.ts`) estão em
-[testing.md](testing.md); o QA visual de fechamento segue em aberto. Três padrões
-adotados que ainda são **perguntas abertas ao mantenedor**: **P-04**, exportação por
-`POST` com CSRF e sem pedir a senha de novo; **P-05**, `STALE_WARN_DAYS = 7` (aviso)
-e `STALE_WITHHOLD_DAYS = 30` (veredito acionável retido, valores visíveis), duas
-constantes em `RatePolicy`; **P-03**, o JSON de exportação cobre só os seis
-conjuntos raiz, `exchangeRates` e `settings.baseCurrency`, sob `schemaVersion: 1`
-(a exportação do razão completo é a FX-S14, só se o mantenedor aceitar).
+[testing.md](testing.md); o QA visual de fechamento foi feito.
+
+**Padrões em vigor (antes P-02 a P-05).** Quatro pontos que o desenho deixou como
+perguntas ao mantenedor são hoje os **padrões do produto**, não perguntas abertas.
+Cada um tem um único lugar no código, e qualquer um pode mudar depois:
+
+- **P-02**, o arquivo exportado não é criptografado e a tela de exportação avisa
+  isso na hora (`DataExportSettings`: "O arquivo baixado não é criptografado.").
+- **P-03**, o JSON de exportação cobre os seis conjuntos raiz (`ExportDataset`),
+  `exchangeRates` e `settings.baseCurrency` (`ExportPolicy.EXTRA_JSON_SETS`), e
+  declara o que fica de fora em `notCoveredSets` (`ExportPolicy.NOT_COVERED_SETS`),
+  sob `schemaVersion: 1` (`ExportPolicy.SCHEMA_VERSION`).
+- **P-04**, a exportação é um `POST` sob a proteção CSRF de sempre e não pede a
+  senha de novo (os `@PostMapping` de `DataExportController`).
+- **P-05**, a política de cotação antiga: `RatePolicy.STALE_WARN_DAYS = 7` (aviso)
+  e `RatePolicy.STALE_WITHHOLD_DAYS = 30` (veredito acionável retido, valores
+  visíveis).
+
+Ver [data-export.md](data-export.md) e [multi-currency-core.md](multi-currency-core.md).
 
 ## Próxima grande etapa
 
-**Exportação do razão completo (FX-S14).** Só entra se a pergunta P-03 for aceita.
+A versão estável está entregue; não há etapa grande em andamento. A **exportação do
+razão completo (FX-S14)** — orçamentos, recorrentes, faturas e demais conjuntos de
+`ExportPolicy.NOT_COVERED_SETS` — continua sendo uma opção futura, **não uma
+promessa**: só entra se o mantenedor a pedir, e moveria nomes da lista não coberta
+para a coberta sem mudar o `schemaVersion` dos conjuntos que já existem.
 
 ## Depois disso
 
