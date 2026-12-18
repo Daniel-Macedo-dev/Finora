@@ -309,6 +309,17 @@ usa do conversor.
   texto a cita ("taxa X de DD/MM/AAAA").
 - Meta e item de desejo em outra moeda são convertidos na data de hoje, pelo
   `Clock` injetado em `InsightController` e `GoalService`.
+- **Histórico (média de receita, despesa e sobra).** `buildConverted` converte a
+  janela de 3 meses sempre que **qualquer** operando do histórico é estrangeiro,
+  receita ou despesa (`anyHistory` e `!baseComplete` de um dos dois lados). Quem
+  tem receita só em reais e despesa em dólar também recebe `averageSurplus.converted`;
+  quem tem tudo na base segue sem `converted`, com os mesmos números de antes. Um
+  histórico estrangeiro que soma zero (receita e despesa iguais na mesma moeda,
+  sem histórico na base) é uma sobra convertida de zero, não uma ausência: a meta
+  que exige aporte positivo sai como `GOAL_OFF_PACE`, seja ela na base ou em outra
+  moeda. Um operando usável sem valor (média nula de um histórico que soma zero) também vale
+  zero em `goalPace`, nunca um retorno silencioso. Só a ausência real de histórico
+  (`anyHistory == false`) é silêncio comum.
 - `budgetAlerts` não mudou: `RATE_STALE` segue retido como `BUDGET_STATUS`, fora de
   `staleRules`.
 - Contrato: `aggregateCoverage.staleRules` é aditivo. O web o trata como lista
