@@ -244,7 +244,7 @@ describe('2. the pay dialog keeps every child inside the dialog', () => {
   })
 
   it('collapses to one column and stacks the options and the buttons at phone width', () => {
-    const phone = blockOf(css, '@media (max-width: 40rem)')
+    const phone = blockOf(css, '@media (max-width: 639.98px)')
     expect(blockOf(phone, '.cc-form .form-columns')).toMatch(
       /grid-template-columns:\s*minmax\(0,\s*1fr\)/,
     )
@@ -351,14 +351,14 @@ describe('5. the undo sits on the adjustment title line', () => {
 })
 
 describe('6. dates say which order they are in', () => {
-  it('previews the payment date as dd/mm/aaaa under the field', async () => {
+  it('spells the payment date out under the field without naming an order', async () => {
     await renderInvoice()
     await userEvent.click(screen.getByRole('button', { name: 'Pagar fatura' }))
     const field = screen.getByLabelText('Data do pagamento')
     const hintId = field.getAttribute('aria-describedby')
     expect(hintId).toBeTruthy()
     const hint = document.getElementById(hintId as string) as HTMLElement
-    expect(hint.textContent).toMatch(/dd\/mm\/aaaa/)
-    expect(hint.textContent).toMatch(/\d{2}\/\d{2}\/\d{4}/)
+    expect(hint.textContent).toMatch(/^Dia escolhido: \d{1,2} de [a-zç]+ de \d{4}$/)
+    expect(hint.textContent).not.toMatch(/dd\/mm|aaaa/)
   })
 })

@@ -103,7 +103,7 @@ export default function CreditPurchaseForm({
     !initial && parsedAmount !== null && parsedAmount > card.limit.availableLimit
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form onSubmit={handleSubmit} noValidate className="cc-form">
       <div className="form-grid">
         <FormField label="Descrição" error={errors.description}>
           <input
