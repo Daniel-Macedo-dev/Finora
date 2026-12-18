@@ -310,6 +310,11 @@ export default function LegacyConversionsPage() {
             />
           ) : (
             <>
+              {inventory.isPlaceholderData && (
+                <p role="status" className="muted">
+                  Atualizando…
+                </p>
+              )}
               {/* The host is both the size container and the `.table-wrap`: the table
                   stacks below 640px and otherwise scrolls inside it, never the page. */}
               <div
@@ -317,6 +322,7 @@ export default function LegacyConversionsPage() {
                 role="region"
                 tabIndex={0}
                 aria-label="Compras antigas no crédito"
+                aria-busy={inventory.isPlaceholderData}
               >
                 <table className="data lc-table lc-selectable">
                   <caption className="visually-hidden">Compras antigas no crédito</caption>
@@ -328,7 +334,7 @@ export default function LegacyConversionsPage() {
                             type="checkbox"
                             aria-label="Selecionar todas as elegíveis da página"
                             checked={allOnPageSelected}
-                            disabled={convertibleOnPage.length === 0}
+                            disabled={convertibleOnPage.length === 0 || inventory.isPlaceholderData}
                             onChange={toggleAllOnPage}
                           />
                           <span className="lc-select-all-text" aria-hidden="true">
@@ -357,6 +363,7 @@ export default function LegacyConversionsPage() {
                             aria-label={`Selecionar ${item.description}`}
                             checked={selected.has(item.transactionId)}
                             disabled={
+                              inventory.isPlaceholderData ||
                               !isConvertible(item) ||
                               (!selected.has(item.transactionId) &&
                                 selected.size >= MAX_BATCH_SIZE)
@@ -408,6 +415,7 @@ export default function LegacyConversionsPage() {
                             <button
                               type="button"
                               className="btn btn-ghost lc-row-action"
+                              disabled={inventory.isPlaceholderData}
                               aria-describedby={`lc-description-${item.transactionId}`}
                               onClick={() => setConverting(item)}
                             >
@@ -418,6 +426,7 @@ export default function LegacyConversionsPage() {
                             <button
                               type="button"
                               className="btn btn-ghost lc-row-action lc-row-action-neutral"
+                              disabled={inventory.isPlaceholderData}
                               aria-describedby={`lc-description-${item.transactionId}`}
                               onClick={() => setInspectingId(item.conversionId)}
                             >
@@ -436,7 +445,7 @@ export default function LegacyConversionsPage() {
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    disabled={page === 0}
+                    disabled={page === 0 || inventory.isPlaceholderData}
                     onClick={() => setPage((value) => value - 1)}
                   >
                     Anterior
@@ -447,7 +456,7 @@ export default function LegacyConversionsPage() {
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    disabled={data.page.page + 1 >= data.page.totalPages}
+                    disabled={inventory.isPlaceholderData || data.page.page + 1 >= data.page.totalPages}
                     onClick={() => setPage((value) => value + 1)}
                   >
                     Próxima

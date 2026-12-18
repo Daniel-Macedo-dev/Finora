@@ -264,6 +264,46 @@ describe('legacy credit filter bar', () => {
     expect(month).toHaveFocus()
   })
 
+  it('freezes pagination and row actions while the next page loads', async () => {
+    let release: (response: Response) => void = () => {}
+    const held = new Promise<Response>((resolve) => {
+      release = resolve
+    })
+    const twoPages = {
+      ...INVENTORY,
+      page: { ...INVENTORY.page, totalElements: 2, totalPages: 2 },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/legacy-conversions')) {
+          return url.includes('page=1') ? held : json(twoPages)
+        }
+        return json([])
+      }),
+    )
+    renderPage()
+    await screen.findByRole('table')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Próxima' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Atualizando…')
+    expect(screen.getByRole('button', { name: 'Próxima' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Converter' })).toBeDisabled()
+    expect(screen.getByLabelText('Selecionar todas as elegíveis da página')).toBeDisabled()
+    expect(screen.getByLabelText('Selecionar Compra antiga no crédito')).toBeDisabled()
+    expect(screen.getByRole('region', { name: 'Compras antigas no crédito' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    )
+
+    release(json({ ...twoPages, page: { ...twoPages.page, page: 1 } }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Anterior' })).toBeEnabled())
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('says how to write a date once the field is left unreadable', async () => {
     stubApi()
     renderPage()
