@@ -74,9 +74,9 @@ test.describe('Cenário — Conversão assistida de crédito legado', () => {
     await expect(page.getByText('Compra antiga de 300')).toBeVisible()
 
     // Filters narrow by month.
-    await page.getByLabel('Filtrar por mês').fill('2025-10')
+    await page.getByLabel('Filtrar por mês').fill('10/2025')
     await expect(page.getByText('Nenhum crédito legado encontrado')).toBeVisible()
-    await page.getByLabel('Filtrar por mês').fill('2025-11')
+    await page.getByLabel('Filtrar por mês').fill('11/2025')
     await expect(page.getByText('Compra antiga de 300')).toBeVisible()
 
     // Wizard: source facts → parameters → deterministic schedule → impact →
