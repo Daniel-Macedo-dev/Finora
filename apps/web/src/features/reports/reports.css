@@ -133,7 +133,8 @@
   color: var(--ink-muted);
 }
 
-.report-ledger-figure {
+/* td.: the figure must outrank `.report-ledger td { text-align: left }` above. */
+.report-ledger td.report-ledger-figure {
   text-align: right;
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
@@ -209,8 +210,13 @@
     padding-inline-end: 0;
   }
 
+  /* Rows keep their own height: the Receitas rows do not stretch to the tallest block. */
+  .report-ledger .report-ledger-group {
+    align-content: start;
+  }
+
   .report-ledger th {
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .report-ledger .report-ledger-lead .report-ledger-figure .money {
@@ -225,8 +231,9 @@
     grid-column: 2;
   }
 
-  .report-ledger .report-ledger-lead .report-ledger-figure {
+  .report-ledger .report-ledger-lead td.report-ledger-figure {
     grid-column: 3;
+    text-align: right;
   }
 
   .report-note {
@@ -361,6 +368,7 @@ button.report-strip-cell:hover {
 .report-bar[data-state='zero'] {
   min-height: 0;
   height: 0;
+  border: 0;
 }
 
 .report-bar-income {
@@ -781,7 +789,8 @@ table.data.report-table tfoot td,
 
   table.data.report-table tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    /* The name keeps a readable width; a long notice wraps inside the value cell. */
+    grid-template-columns: minmax(7rem, 1fr) minmax(0, auto);
     align-items: start;
     column-gap: var(--space-md);
     height: auto;

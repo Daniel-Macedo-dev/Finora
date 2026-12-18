@@ -92,8 +92,13 @@ export function collectRates(
   for (const conversion of conversions) {
     for (const rate of conversion?.appliedRates ?? []) {
       const key = `${rate.from}>${rate.to}|${rate.rateDate}|${rate.rate}`
-      // Listed once; if any copy of it is flagged stale by the API, that is the one kept.
-      if (!seen.has(key) || (rate.stale && !seen.get(key)?.stale)) {
+      // Listed once; a stale copy wins over a fresh one, and among stale copies the oldest.
+      const kept = seen.get(key)
+      if (
+        !kept ||
+        (rate.stale && !kept.stale) ||
+        (rate.stale && kept.stale && rate.ageDays > kept.ageDays)
+      ) {
         seen.set(key, rate)
       }
     }
@@ -107,32 +112,23 @@ export function collectRates(
 }
 
 /**
- * One notice for several totals: the missing pairs of every total that has no
- * base figure, each pair once, behind a single status. Null when every total
- * converted, or when the ones that did not carry no `converted` (an old payload).
+ * The one conversion the year notice explains. The API already merges the gaps
+ * of income and expense into the result's `converted`, so that is the answer
+ * when the result has no base figure; nothing is merged or recomputed here.
+ * Pass the totals in priority order (result first): when the result is fine but
+ * another total is not, the first incomplete `converted` among them is used as
+ * the API sent it. Null when every total has a base figure or none explains why.
  */
-export function mergeMissing(totals: ReadonlyArray<CurrencyTotals>): ConvertedTotal | null {
-  const conversions = totals
-    .filter((entry) => baseFigure(entry) === null)
-    .map((entry) => entry.converted)
-    .filter((entry): entry is ConvertedTotal => Boolean(entry))
-  const [first] = conversions
-  if (!first) {
-    return null
-  }
-  const missing = new Map<string, ConvertedTotal['missing'][number]>()
-  for (const conversion of conversions) {
-    for (const gap of conversion.missing) {
-      missing.set(`${gap.from}>${gap.to}|${gap.fromDate}|${gap.toDate}`, gap)
+export function incompleteConversion(
+  totals: ReadonlyArray<CurrencyTotals>,
+): ConvertedTotal | null {
+  for (const entry of totals) {
+    const converted = entry.converted
+    if (baseFigure(entry) === null && converted && converted.status !== 'COMPLETE') {
+      return converted
     }
   }
-  return {
-    currency: first.currency,
-    amount: null,
-    status: conversions.some((entry) => entry.status === 'PARTIAL') ? 'PARTIAL' : 'RATE_MISSING',
-    appliedRates: [],
-    missing: [...missing.values()],
-  }
+  return null
 }
 
 /** True when a total has no base figure and no conversion to explain why (a cached payload). */

@@ -466,6 +466,67 @@ describe('relatório anual: resumo do ano', () => {
     expect(within(summary).getAllByRole('link', { name: /Cadastrar cotações/ })).toHaveLength(1)
     expect(within(summary).getAllByText('Total incompleto')).toHaveLength(3)
   })
+
+  it('usa o `converted` do resultado como única fonte do aviso, sem juntar as lacunas de receitas e despesas', async () => {
+    const year = convertedYear()
+    const mixed = (converted: ConvertedTotal) =>
+      totalsOf(
+        [
+          { currency: 'BRL', amount: 190 },
+          { currency: 'USD', amount: 120 },
+        ],
+        converted,
+      )
+    const gap = (fromDate: string, toDate = fromDate): MissingRate => ({
+      from: 'USD',
+      to: 'BRL',
+      fromDate,
+      toDate,
+    })
+    const missing = (...gaps: MissingRate[]): ConvertedTotal => ({
+      currency: 'BRL',
+      amount: null,
+      status: 'RATE_MISSING',
+      appliedRates: [],
+      missing: gaps,
+    })
+    // USD missing on 10/01 (income) and 15/02 (expense); the API answers for the result with one span.
+    year.yearTotals = {
+      income: mixed(missing(gap(`${YEAR}-01-10`))),
+      expense: mixed(missing(gap(`${YEAR}-02-15`))),
+      monthResult: mixed(missing(gap(`${YEAR}-01-10`, `${YEAR}-02-15`))),
+    }
+    serve(year)
+    renderPage()
+
+    const summary = (await screen.findByRole('heading', { name: `Resumo de ${YEAR}` })).closest('section')!
+    const notices = within(summary).getAllByText(/Sem total convertido: falta cotação de/)
+    expect(notices).toHaveLength(1)
+    expect(notices[0].textContent).toBe(
+      `Sem total convertido: falta cotação de USD para BRL de 10/01/${YEAR} a 15/02/${YEAR}.`,
+    )
+  })
+
+  it('com o resultado convertido e outro total incompleto, mostra o `converted` incompleto como a API mandou', async () => {
+    const year = convertedYear()
+    year.yearTotals = {
+      income: totalsOf([{ currency: 'BRL', amount: 1000 }], complete(1000)),
+      expense: totalsOf(
+        [
+          { currency: 'BRL', amount: 190 },
+          { currency: 'USD', amount: 120 },
+        ],
+        rateMissing(),
+      ),
+      monthResult: totalsOf([{ currency: 'BRL', amount: 810 }], complete(810)),
+    }
+    serve(year)
+    renderPage()
+
+    const summary = (await screen.findByRole('heading', { name: `Resumo de ${YEAR}` })).closest('section')!
+    expect(within(summary).getAllByText(/Sem total convertido: falta cotação de/)).toHaveLength(1)
+    expect(summary).toHaveTextContent(`USD para BRL em 03/03/${YEAR}.`)
+  })
 })
 
 describe('relatório anual: cotação defasada', () => {

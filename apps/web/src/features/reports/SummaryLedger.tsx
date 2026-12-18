@@ -6,8 +6,8 @@ import {
   collectRates,
   currencyName,
   foreignLines,
+  incompleteConversion,
   lacksConversion,
-  mergeMissing,
 } from './figures'
 import RatesUsed from './RatesUsed'
 import type { AnnualReport } from './types'
@@ -39,7 +39,9 @@ export default function SummaryLedger({ data }: { data: AnnualReport }) {
     return { ...block, totals, base: baseFigure(totals), lines: foreignLines(totals) }
   })
   const allTotals = blocks.map((block) => block.totals)
-  const missing = mergeMissing(allTotals)
+  // The result's `converted` is the API's merged answer for income and expense.
+  const { monthResult, income, expense } = data.yearTotals
+  const missing = incompleteConversion([monthResult, income, expense])
   const rates = collectRates(allTotals.map((totals) => totals.converted))
 
   return (
