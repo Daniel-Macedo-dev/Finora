@@ -97,10 +97,60 @@ teste, e o shell só aceita `FINORA_DEV_UPDATE_FEED` em loopback.
 
 ## Spike results
 
-*(a preencher pelo condutor; sem números inventados)*
+Rodado em 18/12/2026 neste host (Windows 11, sem administrador, só Node + JDK 21), com o instalador real
+`Finora-Setup-0.0.1.exe`/`0.0.2.exe`, sem assinatura. Horários dos logs em UTC (BRT = UTC-3). Logs completos
+copiados para uma pasta mantida fora do repositório.
 
 ### Passos
 
+Do `scripts/update-test.mjs` (`UPDATE TEST OK`), do `shell.log` e dos scripts avulsos:
+
+- **Build** (sem admin): `npm --prefix apps/desktop/shell run dist` -> `DIST OK 0.0.1 224.9 MB` e `DIST OK 0.0.2 224.9 MB`
+  em 1 min 55 s (com o Electron e o NSIS baixados pelo electron-builder no próprio usuário).
+- **Instalar** (per-user, `/S /currentuser`): `2026-12-18T20:32:55Z STEP 2 OK silent install 0.0.1 16.1` (s);
+  pasta `%LOCALAPPDATA%\Programs\Finora`.
+- **Abrir**: `2026-12-18T20:33:16Z MAIN WINDOW after 20979 ms at http://127.0.0.1:57431/`.
+- **PWA no shell**: `PWA OK origin http://127.0.0.1:57431`, `PWA OK service worker active, scope http://127.0.0.1:57431/`,
+  `PWA OK indexedDB ["finora-offline-vault"]`, `PWA OK cache storage 103 entries, none under /api`
+  (`/api` fica NetworkOnly). Conta e lançamento criados pela interface:
+  `DATA account "Conta Desktop ..." created`, `DATA transaction "Compra Desktop ..." created`.
+- **Fechar**: `CLOSED gracefully in 2509 ms` (`POST /desktop/shutdown`, o PostgreSQL para por `pg_ctl stop`).
+- **Reabrir**: `2026-12-18T20:34:43Z DATA still there` (após a atualização, ver abaixo): conta, lançamento, cofre
+  `finora-offline-vault` e service worker continuam; login pela interface (a sessão não sobrevive ao fechar).
+- **Segunda instância recusada**: `second instance exited with 0` e `SECOND INSTANCE REFUSED` (só uma árvore de
+  `Finora.exe` e uma da API).
+- **Atualização 0.0.1 -> 0.0.2 por dentro do app** (feed local `http://127.0.0.1:57801`, só para teste):
+  `UPDATE available 0.0.2` -> `UPDATER File has 3664 changed blocks` / `To download: 75,908.13 KB (33%)` ->
+  `UPDATE downloaded 0.0.2` -> `UPDATE installing 0.0.2` (silencioso, `--updated /S --force-run`) ->
+  `BACKUP OK ...\Finora\backups\pgdata-0.0.1-20261218T203406` -> `flyway version 999 applied` ->
+  `STEP 4 OK update 0.0.1 -> 0.0.2 through electron-updater 65.4` (s).
+- **Dados mantidos após a atualização**: `STEP 5 OK flow-relaunch on 0.0.2 (data, vault, service worker) 17.5`.
+- **Downgrade recusado**: instalador 0.0.1 por cima do 0.0.2, `STARTUP verdict=downgrade lastRunVersion=0.0.2`,
+  `DOWNGRADE REFUSED running=0.0.1 lastRunVersion=0.0.2` (janela de erro pt-BR, a API nem sobe; porta 57431
+  livre); `STEP 6 OK downgrade refused (0.0.1 installer over 0.0.2) 72.3` e reinstalar o 0.0.2 devolveu os dados.
+- **Desinstalar** (silencioso): `STEP 7 OK silent uninstall keeps the data 12.7`; pasta de instalação removida,
+  `%LOCALAPPDATA%\Finora\pgdata` e `%APPDATA%\Finora` ficaram. (O teste apagou essas pastas no fim, depois
+  de copiar os logs; a pergunta interativa Sim/Não do desinstalador **não foi exercida** por automação.)
+
 ### Medidas
 
+| Medida | Valor |
+|---|---|
+| Instalador 0.0.1 / 0.0.2 | 235.812.786 B (224,9 MB) cada |
+| Instalado (`%LOCALAPPDATA%\Programs\Finora`) | 493,8 MB (Electron + app-image da API de 134 MB) |
+| Instalação silenciosa | 16,1 s (update-test) e 20 s (instalação avulsa) |
+| Primeira abertura até janela usável (dados novos, initdb) | 21,0 s (primeira, no teste) e 33,8 s (após reinstalar, arquivos recém-gravados) |
+| Aberturas seguintes | 14,5 s, 14,5 s, 22,2 s (a última logo depois de reinstalar o 0.0.2) |
+| Memória (working set, 15 s após abrir) | Electron 378-396 MB (4 processos) + API 416-418 MB + PostgreSQL 255-279 MB (16 processos) = 1050-1091 MB (a memória compartilhada é contada em cada processo: soma superestima) |
+| Atualização 0.0.1 -> 0.0.2 | 62,8 s no total (download diferencial 24,3 s; instalador + cópia fria do pgdata + migração 38,5 s) |
+| Fechar | 1,0-2,8 s |
+| Cópia fria do pgdata antes da migração | pgdata de 51 MB |
+
 ### Capturas de tela
+
+Copiadas para uma pasta mantida fora do repositório:
+
+- `pwa-loading.png`: janela "Abrindo o Finora…".
+- `pwa-dashboard.png`: "Visão geral" (pt-BR) na janela instalada, com a conta e o lançamento criados.
+- `relaunch-loading.png`, `relaunch-transactions.png`: segunda abertura e lançamentos mantidos.
+- `downgrade-refused.png`: janela de erro de downgrade.

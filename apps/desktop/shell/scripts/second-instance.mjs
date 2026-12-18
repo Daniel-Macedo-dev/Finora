@@ -12,6 +12,9 @@ await runMain('second-instance', async () => {
   const browser = await connectCdp(app.port)
   await waitForMain(browser)
 
+  // The jpackage launcher forks the JVM under the same image name: 2 processes are one API.
+  const apiCount = (all) => treeOf(app.pid, all).filter((p) => /^FinoraApi.*\.exe$/i.test(p.name)).length
+  const apisBefore = apiCount(listProcesses())
   const second = spawn(exe, [], { stdio: 'ignore' })
   const exited = await Promise.race([
     new Promise((resolve) => second.once('exit', (code) => resolve(code))),
@@ -25,9 +28,9 @@ await runMain('second-instance', async () => {
 
   const all = listProcesses()
   const mains = all.filter((p) => isMainProcess(p, exe))
-  const apis = treeOf(app.pid, all).filter((p) => /^FinoraApi.*\.exe$/i.test(p.name))
+  const apisAfter = apiCount(all)
   if (mains.length !== 1) throw new Error(`expected 1 main Finora.exe, found ${mains.length}`)
-  if (apis.length !== 1) throw new Error(`expected 1 API launcher, found ${apis.length}`)
+  if (apisBefore < 1 || apisAfter !== apisBefore) throw new Error(`API processes before ${apisBefore}, after ${apisAfter}`)
   log('SECOND INSTANCE REFUSED')
 
   await closeApp(app, browser)
