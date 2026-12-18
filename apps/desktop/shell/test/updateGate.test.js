@@ -9,6 +9,7 @@ const path = require('node:path')
 
 const { PUBLIC_KEYS, buildMessage } = require('../src/updateSignature')
 const {
+  configureAutoUpdater,
   createUpdateGate,
   fetchSignature,
   hashFileBase64,
@@ -188,6 +189,23 @@ test('the version that was verified must be the version that was downloaded', as
   assert.match(refusals(lines)[0], /version mismatch/)
 })
 
+test('a download event without a string version is refused, deleted and never installed (fail closed)', async () => {
+  for (const version of [undefined, null, 2, {}, ['0.0.2'], '']) {
+    const { gate, calls, lines } = makeGate({ signature: goodSignature() })
+    assert.equal(await gate.prepare({ version: '0.0.2', sigUrl: SIG_URL }), true)
+    assert.equal(await gate.onDownloaded({ version, downloadedFile: FILE }), false, String(version))
+    assert.equal(calls.installed, 0, String(version))
+    assert.deepEqual(calls.removed, [FILE], String(version))
+    assert.equal(refusals(lines).length, 1, String(version))
+    assert.match(refusals(lines)[0], /version/, String(version))
+  }
+  // no event details at all
+  const { gate, calls } = makeGate({ signature: goodSignature() })
+  await gate.prepare({ version: '0.0.2', sigUrl: SIG_URL })
+  assert.equal(await gate.onDownloaded(undefined), false)
+  assert.equal(calls.installed, 0)
+})
+
 test('a version that is not newer than the installed one is refused (no downgrade, no reinstall)', async () => {
   for (const version of ['0.0.1', '0.0.0']) {
     const { gate, calls, lines } = makeGate({ signature: goodSignature(K1.privateKey, version), currentVersion: '0.0.1' })
@@ -292,6 +310,43 @@ test('checkInstaller does not consume the capture: the downloaded event still ve
   assert.equal(calls.installed, 1)
 })
 
+test('the hook remembers its refusal once, so a manual check can tell the user', async () => {
+  const bad = makeGate({ signature: goodSignature(), files: { [FILE]: 'other bytes' } })
+  await bad.gate.prepare({ version: '0.0.2', sigUrl: SIG_URL })
+  assert.equal(bad.gate.consumeInstallerRefusal(), null)
+  const reason = await bad.gate.checkInstaller(FILE)
+  assert.equal(bad.gate.consumeInstallerRefusal(), reason)
+  assert.equal(bad.gate.consumeInstallerRefusal(), null, 'consumed')
+
+  const good = makeGate({ signature: goodSignature() })
+  await good.gate.prepare({ version: '0.0.2', sigUrl: SIG_URL })
+  assert.equal(await good.gate.checkInstaller(FILE), null)
+  assert.equal(good.gate.consumeInstallerRefusal(), null)
+})
+
+test('a stale hook refusal does not leak into the next update, and other refusals do not set it', async () => {
+  const { gate } = makeGate({ signature: goodSignature(), files: { [FILE]: 'other bytes' } })
+  await gate.prepare({ version: '0.0.2', sigUrl: SIG_URL })
+  await gate.checkInstaller(FILE)
+  await gate.prepare({ version: '0.0.2', sigUrl: SIG_URL }) // a new check starts clean
+  assert.equal(gate.consumeInstallerRefusal(), null)
+  await gate.onDownloaded({ version: '0.0.2', downloadedFile: FILE }) // refused by the event gate: the caller already knows
+  assert.equal(gate.consumeInstallerRefusal(), null)
+})
+
+/* ---------- electron-updater options ---------- */
+
+test('configureAutoUpdater sets the fail-safe options (no auto download or install, no downgrade, no web installer)', () => {
+  const fake = { autoDownload: true, autoInstallOnAppQuit: true, allowDowngrade: true, disableWebInstaller: false }
+  const logger = { info() {} }
+  assert.equal(configureAutoUpdater(fake, logger), fake)
+  assert.equal(fake.autoDownload, false)
+  assert.equal(fake.autoInstallOnAppQuit, false)
+  assert.equal(fake.allowDowngrade, false)
+  assert.equal(fake.disableWebInstaller, true)
+  assert.equal(fake.logger, logger)
+})
+
 /* ---------- key list in use ---------- */
 
 test('resolvePublicKeys: the packaged default is the production key only, even if the variable is set', () => {
@@ -385,6 +440,44 @@ test('fetchSignature caps the body at 1 KB, by header and by bytes actually read
   assert.equal((await fetchSignature(SIG_URL, { fetchImpl: fetching(response({ body: 'x'.repeat(1024) })) })).length, 1024)
 })
 
+test('fetchSignature refuses an http hop in the middle of a redirect chain, not only the landing page', async () => {
+  const hop = 'http://hop.example.invalid/x.sig'
+  const seen = []
+  const steps = [
+    new Response(null, { status: 302, headers: { location: hop } }),
+    response({ url: SIG_URL, body: 'x' }), // would be fine, but must never be asked for
+  ]
+  const fetchImpl = async (url) => {
+    seen.push(String(url))
+    return steps.shift()
+  }
+  await assert.rejects(fetchSignature(SIG_URL, { fetchImpl }), /not allowed/)
+  assert.deepEqual(seen, [SIG_URL])
+})
+
+test('fetchSignature follows https redirects (relative too), up to a few hops', async () => {
+  const seen = []
+  const steps = [
+    new Response(null, { status: 302, headers: { location: '/moved/x.sig' } }),
+    new Response(null, { status: 301, headers: { location: 'https://cdn.example.invalid/x.sig' } }),
+    response({ url: 'https://cdn.example.invalid/x.sig', body: ' c2ln ' }),
+  ]
+  const fetchImpl = async (url, options) => {
+    seen.push([String(url), options.redirect])
+    return steps.shift()
+  }
+  assert.equal(await fetchSignature(SIG_URL, { fetchImpl }), 'c2ln')
+  assert.deepEqual(seen, [
+    [SIG_URL, 'manual'],
+    ['https://example.invalid/moved/x.sig', 'manual'],
+    ['https://cdn.example.invalid/x.sig', 'manual'],
+  ])
+  const loop = async () => new Response(null, { status: 302, headers: { location: SIG_URL } })
+  await assert.rejects(fetchSignature(SIG_URL, { fetchImpl: loop }), /too many redirects/)
+  const noLocation = async () => new Response(null, { status: 302 })
+  await assert.rejects(fetchSignature(SIG_URL, { fetchImpl: noLocation }), /redirect/)
+})
+
 /* ---------- the real file helpers ---------- */
 
 function scratch() {
@@ -413,6 +506,20 @@ test('removeUpdateFiles empties the pending cache folder (installer, update-info
   await removeUpdateFiles(file)
   assert.deepEqual(fs.existsSync(pending) ? fs.readdirSync(pending) : [], [])
   assert.ok(fs.existsSync(path.join(cache, 'current.blockmap')))
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('removeUpdateFiles empties a folder called pending only inside an updater cache folder', async () => {
+  const dir = scratch()
+  const pending = path.join(dir, 'Downloads', 'pending') // not <name>-updater/pending: not ours to empty
+  fs.mkdirSync(pending, { recursive: true })
+  const file = path.join(pending, 'Finora-Setup-0.0.2.exe')
+  const neighbour = path.join(pending, 'precious.docx')
+  fs.writeFileSync(file, 'x')
+  fs.writeFileSync(neighbour, 'y')
+  await removeUpdateFiles(file)
+  assert.equal(fs.existsSync(file), false)
+  assert.equal(fs.existsSync(neighbour), true)
   fs.rmSync(dir, { recursive: true, force: true })
 })
 

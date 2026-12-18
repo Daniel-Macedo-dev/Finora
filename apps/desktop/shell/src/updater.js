@@ -6,6 +6,7 @@ const config = require('./config')
 const messages = require('./messages')
 const { PUBLIC_KEYS } = require('./updateSignature')
 const {
+  configureAutoUpdater,
   createUpdateGate,
   fetchSignature,
   hashFileBase64,
@@ -96,15 +97,12 @@ function createUpdater({ log, getWindow, beforeInstall }) {
       return
     }
     ;({ autoUpdater } = require('electron-updater'))
-    autoUpdater.autoDownload = false
-    autoUpdater.allowDowngrade = false
-    autoUpdater.autoInstallOnAppQuit = false
-    autoUpdater.logger = {
+    configureAutoUpdater(autoUpdater, {
       info: (line) => log(`UPDATER ${line}`),
       warn: (line) => log(`UPDATER WARN ${line}`),
       error: (line) => log(`UPDATER ERROR ${line}`),
       debug: () => {},
-    }
+    })
     if (feed) {
       autoUpdater.setFeedURL({ provider: 'generic', url: feed })
       log(`UPDATE dev feed ${feed} autoAccept=${autoAccept}`)
@@ -191,10 +189,14 @@ function createUpdater({ log, getWindow, beforeInstall }) {
       busy = false
       return
     }
-    autoUpdater.downloadUpdate().catch((error) => {
+    autoUpdater.downloadUpdate().catch(async (error) => {
       log(`UPDATE download failed ${error.message}`)
+      // The second gate (verifyUpdateCodeSignature) refused a fresh download: electron-updater
+      // only reports a generic error, so ask the gate whether the refusal was ours.
+      const refusedByGate = gate.consumeInstallerRefusal() !== null
       gate.reset()
       busy = false
+      if (refusedByGate) await tellRefused().catch((dialogError) => log(`UPDATE dialog failed ${dialogError.message}`))
     })
   }
 

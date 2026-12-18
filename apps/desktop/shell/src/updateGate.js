@@ -25,6 +25,7 @@ const {
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost'])
 const PEM_BLOCK = /-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g
+const MAX_REDIRECTS = 3
 
 /* ---------- where the signature lives, and how it is fetched ---------- */
 
@@ -70,11 +71,30 @@ async function fetchSignature(
   }
   if (!urlAllowed(url, allowLoopbackHttp)) throw notAllowed(url)
 
+  // Redirects are followed by hand, so every hop is checked, not only the landing page: an
+  // https -> http -> https chain would otherwise expose the request on the plain-http hop.
+  const signal = AbortSignal.timeout(timeoutMs)
   let response
-  try {
-    response = await fetchImpl(url.href, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) })
-  } catch (error) {
-    throw new Error(`signature download failed: ${error && error.message ? error.message : error}`)
+  let current = url
+  for (let hop = 0; ; hop += 1) {
+    try {
+      response = await fetchImpl(current.href, { redirect: 'manual', signal })
+    } catch (error) {
+      throw new Error(`signature download failed: ${error && error.message ? error.message : error}`)
+    }
+    if (response.status < 300 || response.status >= 400) break
+    await response.body?.cancel().catch(() => {})
+    if (hop >= MAX_REDIRECTS) throw new Error('signature download failed: too many redirects')
+    const location = response.headers && response.headers.get('location')
+    if (!location) throw new Error(`signature download failed: redirect (HTTP ${response.status}) without a location`)
+    let next
+    try {
+      next = new URL(location, current)
+    } catch {
+      throw new Error('signature url not allowed (unreadable redirect)')
+    }
+    if (!urlAllowed(next, allowLoopbackHttp)) throw notAllowed(next)
+    current = next
   }
   if (response.url) {
     let landed
@@ -147,15 +167,17 @@ function hashFileBase64(file) {
 }
 
 /**
- * Deletes the downloaded installer and, when it sits in electron-updater's `pending` cache
- * folder, everything else in that folder (update-info.json, half-written temp files), so
- * nothing refused can be picked up again as "already downloaded". The folders above stay.
+ * Deletes the downloaded installer and, when it sits in electron-updater's own cache
+ * (`<name>-updater/pending`), everything else in that folder (update-info.json, half-written
+ * temp files), so nothing refused can be picked up again as "already downloaded". A folder that
+ * merely happens to be called `pending` elsewhere is not emptied. The folders above stay.
  */
 async function removeUpdateFiles(file) {
   if (!file) return
   await fsp.rm(file, { force: true })
   const dir = path.dirname(file)
-  if (path.basename(dir).toLowerCase() !== 'pending') return
+  const inUpdaterCache = /-updater$/i.test(path.basename(path.dirname(dir)))
+  if (path.basename(dir).toLowerCase() !== 'pending' || !inUpdaterCache) return
   let names
   try {
     names = await fsp.readdir(dir)
@@ -163,6 +185,22 @@ async function removeUpdateFiles(file) {
     return
   }
   for (const name of names) await fsp.rm(path.join(dir, name), { recursive: true, force: true })
+}
+
+/* ---------- electron-updater options ---------- */
+
+/**
+ * The fail-safe options, in one place so a test can pin them: nothing downloads or installs
+ * on its own, no downgrade, and no web installer (a stub that fetches the real payload later,
+ * outside the signed file).
+ */
+function configureAutoUpdater(autoUpdater, logger) {
+  autoUpdater.autoDownload = false
+  autoUpdater.autoInstallOnAppQuit = false
+  autoUpdater.allowDowngrade = false
+  autoUpdater.disableWebInstaller = true
+  if (logger) autoUpdater.logger = logger
+  return autoUpdater
 }
 
 /* ---------- the gate ---------- */
@@ -180,6 +218,7 @@ async function removeUpdateFiles(file) {
 function createUpdateGate({ publicKeys, currentVersion, fetchSignature: fetchText, hashFile, removeUpdate, install, log }) {
   const keys = Array.isArray(publicKeys) ? publicKeys : []
   let pending = null // { version, signatureB64 } captured at update-available
+  let installerRefusal = null // reason of the last refusal by the verifyUpdateCodeSignature hook
 
   function refuse(reason) {
     log(`update refused: ${reason}`)
@@ -188,6 +227,7 @@ function createUpdateGate({ publicKeys, currentVersion, fetchSignature: fetchTex
   /** The version and signature of the update being offered. false = refused (nothing to download). */
   async function prepare({ version, sigUrl }) {
     pending = null
+    installerRefusal = null // a new check starts clean
     if (keys.length === 0) return refuse('no public keys configured'), false
     if (!isValidVersion(version)) return refuse(`version is not a semantic version (${String(version).slice(0, 40)})`), false
     if (compareSemver(version, currentVersion) <= 0) {
@@ -206,10 +246,15 @@ function createUpdateGate({ publicKeys, currentVersion, fetchSignature: fetchTex
     return true
   }
 
-  /** null when `file` is the signed installer of the captured update; otherwise the reason. */
-  async function evaluate(file, version) {
+  /**
+   * null when `file` is the signed installer of the captured update; otherwise the reason.
+   * `requireVersion`: the caller has a version to compare (the download event), so a missing or
+   * non-string one is a refusal, never a pass. Only the signature hook has no version to give.
+   */
+  async function evaluate(file, version, requireVersion) {
     if (pending === null) return 'no signature was captured for this update'
-    if (version !== undefined && version !== pending.version) {
+    if (requireVersion && typeof version !== 'string') return 'version missing in the download event'
+    if (requireVersion && version !== pending.version) {
       return `version mismatch (verified ${pending.version}, downloaded ${version})`
     }
     let sha512b64
@@ -225,7 +270,7 @@ function createUpdateGate({ publicKeys, currentVersion, fetchSignature: fetchTex
   /** `update-downloaded`: install only a verified file; otherwise delete it and forget the update. */
   async function onDownloaded(info) {
     const file = info && info.downloadedFile
-    const reason = await evaluate(file, info ? info.version : undefined)
+    const reason = await evaluate(file, info ? info.version : undefined, true)
     if (reason !== null) {
       pending = null
       refuse(reason)
@@ -246,8 +291,22 @@ function createUpdateGate({ publicKeys, currentVersion, fetchSignature: fetchTex
    * null accepts, a string aborts the download with that reason. It only reads the capture.
    */
   async function checkInstaller(file) {
-    const reason = await evaluate(file, undefined)
-    if (reason !== null) refuse(reason)
+    const reason = await evaluate(file, undefined, false)
+    if (reason !== null) {
+      installerRefusal = reason
+      refuse(reason)
+    }
+    return reason
+  }
+
+  /**
+   * The reason the hook refused the last fresh download, once (null if it did not). The download
+   * promise only rejects with a generic electron-updater error, so the caller asks this to know
+   * the refusal was ours and to tell the user. Other refusals are reported by their own callers.
+   */
+  function consumeInstallerRefusal() {
+    const reason = installerRefusal
+    installerRefusal = null
     return reason
   }
 
@@ -255,10 +314,11 @@ function createUpdateGate({ publicKeys, currentVersion, fetchSignature: fetchTex
     pending = null
   }
 
-  return { prepare, onDownloaded, checkInstaller, reset }
+  return { prepare, onDownloaded, checkInstaller, consumeInstallerRefusal, reset }
 }
 
 module.exports = {
+  configureAutoUpdater,
   createUpdateGate,
   fetchSignature,
   hashFileBase64,
