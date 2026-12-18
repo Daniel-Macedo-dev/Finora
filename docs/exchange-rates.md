@@ -85,9 +85,15 @@ Todas as rotas ficam sob `/api/exchange-rates`, exigem sessão e, nas mutações
 | `POST /api/exchange-rates/import` | relê o mesmo arquivo e grava; parâmetros `format` e `onDuplicate=SKIP\|OVERWRITE` (padrão `SKIP`) |
 
 A resposta de uma cotação é `{id, from, to, rateDate, rate, source, version,
-createdAt, updatedAt}`. `rate` é **string decimal com 10 casas** (`"5.4321000000"`),
+ageDays, freshness, createdAt, updatedAt}`. `rate` é **string decimal com 10 casas** (`"5.4321000000"`),
 porque um número JSON perderia precisão; no pedido, `rate` pode ser número ou
 string. Nenhum valor convertido é gravado em lugar nenhum.
+
+`ageDays` é a data de hoje pelo relógio da aplicação (`Clock` injetado) menos
+`rateDate`, em dias, com mínimo 0 para uma linha com data futura. `freshness`
+sai de `RatePolicy` sobre `ageDays`: `FRESH` até 7 dias, `STALE` de 8 a 30 e
+`WITHHELD` acima de 30. Os dois campos vêm em toda rota que devolve uma cotação
+(lista, leitura, criação e alteração). A tela "Câmbio" ainda não os exibe.
 
 ### Erros (RFC 9457)
 
