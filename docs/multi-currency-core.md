@@ -248,24 +248,43 @@ campo pelo mesmo motivo.
   ao banco.
 - Nunca se confia na moeda vinda do cliente quando ela pode ser derivada de um
   recurso do dono.
-- Sem conversão, sem provedor externo, sem segredo novo.
+- Sem provedor externo de cotação (o câmbio é digitado ou importado de arquivo),
+  sem segredo novo.
 - Nenhum payload financeiro é registrado em log.
 
 ## Limitações conhecidas
 
-- **Não existe cotação.** Nenhuma conversão, nenhum total consolidado entre
-  moedas, nenhuma análise de compra em moeda estrangeira.
-- Pagamento de fatura entre moedas é recusado, não convertido.
-- Não há ganho/perda cambial, spread, taxa ou reavaliação.
+- **Cotação existe, mas só onde o usuário a registrou.** O razão de cotações
+  (digitadas ou importadas de CSV, sem rede) e o conversor determinístico estão em
+  [exchange-rates.md](exchange-rates.md) e
+  [exchange-rate-conversion.md](exchange-rate-conversion.md). Sem cotação aplicável
+  a conversão devolve `RATE_MISSING`: o total convertido não tem valor, nunca é 1:1
+  nem zero, e os totais por moeda continuam visíveis.
+- **A conversão é só de leitura.** Nenhum valor convertido é gravado em tabela
+  financeira: tudo continua na moeda original e o total convertido é calculado ao
+  ler (ver [converted-totals.md](converted-totals.md)). A moeda base continua sem
+  poder mudar depois que existe dado financeiro.
+- **Cotação com mais de 30 dias retém o veredito acionável.** Os valores
+  convertidos seguem visíveis, mas a análise de compra, o status de orçamento e os
+  insights agregados saem retidos (`RATE_STALE`); com mais de 7 dias só há aviso.
+  Os limites são as constantes de `RatePolicy`.
+- Pagamento de fatura entre moedas é recusado (`INVOICE_PAYMENT_CURRENCY_MISMATCH`),
+  não convertido.
+- Não há ganho/perda cambial, spread, taxa ou reavaliação de saldo.
+- A previsão continua uma corrida independente por moeda, sem consolidação: ela
+  exigiria cotação futura.
+- A exportação cobre só os conjuntos que declara (`coveredSets` do JSON): o razão
+  completo não sai. Ver [data-export.md](data-export.md).
 - **Análise de compra** — o contexto de compra é ciente de moeda e a análise tem
   disponibilidade tipada: um item estrangeiro ou um contexto incompleto em moeda
-  base devolve `EXCHANGE_RATE_REQUIRED` em vez de `BUY`/`WAIT`, e as mensagens de
-  uma análise disponível são formatadas na moeda base real, não em BRL. Ver
+  base sem cotação devolve `EXCHANGE_RATE_REQUIRED` em vez de `BUY`/`WAIT`; com
+  cotação ela é convertida e cita a taxa e a data, e as mensagens de uma análise
+  disponível são formatadas na moeda base real, não em BRL. Ver
   [purchase-analysis.md](purchase-analysis.md).
 - **Insights** — regras nativas de cartão continuam visíveis e na moeda do
-  cartão sob qualquer razão misto; regras agregadas só rodam com operandos
-  completos em moeda base e, quando retidas, aparecem em `aggregateCoverage`.
-  Ver [insights.md](insights.md).
+  cartão sob qualquer razão misto; regras agregadas rodam quando os operandos estão
+  convertidos por completo e, quando retidas (cotação ausente, parcial ou antiga),
+  aparecem em `aggregateCoverage`. Ver [insights.md](insights.md).
 - **Importação de extratos** — moeda por lote, `CURDEF` do OFX, confirmação da
   suposição, precisão por moeda e denominação explícita na materialização. Ver
   [statement-import.md](statement-import.md).
@@ -283,5 +302,6 @@ Fechamento da interface de moeda (seletores, formulários, tela de moeda base) e
 remoção dos últimos fallbacks em BRL fixo — ver
 [multi-currency-fallbacks.md](multi-currency-fallbacks.md).
 
-O núcleo multi-moeda **segue em andamento**. Razão histórico de câmbio, conversão
-determinística e analytics em moeda base só começam depois que ele fechar.
+O núcleo multi-moeda **segue em andamento**. A etapa de câmbio (razão de cotações,
+conversão determinística, totais convertidos, relatório anual e exportação) foi
+entregue e fechada à parte; ver o roadmap.
