@@ -211,6 +211,13 @@ vem do `Clock` injetado.
   recusada e a falha dela não é registrada (o mapa nunca passa de `max-entries`).
   A chave global do claim fica fora desse mapa e só sai quando a janela vence. Um
   login bem-sucedido não libera um e-mail que já está bloqueado.
+- **Memória limitada em bytes, não só em chaves.** O e-mail do login aceita no
+  máximo 255 caracteres (`LoginRequest`; acima disso a rota responde 400 antes de
+  tocar o limite) e a chave do e-mail guarda o **digest SHA-256** (hex, tamanho
+  fixo) do e-mail normalizado, nunca o texto recebido. As demais chaves também têm
+  tamanho fixo: o endereço remoto vem do servlet (literal de IP) e a chave global do
+  claim é constante. Nenhuma string controlada pela requisição fica retida depois
+  dela.
 - **Checar e registrar não é atômico.** Com requisições concorrentes o limite pode
   ser ultrapassado por uma pequena folga (no máximo as requisições já em andamento
   quando o limite é atingido). Aceito.

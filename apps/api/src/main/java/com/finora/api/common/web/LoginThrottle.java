@@ -1,10 +1,14 @@
 package com.finora.api.common.web;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,8 +28,8 @@ import org.springframework.stereotype.Component;
  * does not extend the window, so a blocked caller cannot keep itself (or the
  * owner of the e-mail) locked out beyond one window. Keys:
  * <ul>
- *   <li>login: the normalized e-mail and the remote address, counted
- *       separately;</li>
+ *   <li>login: the SHA-256 digest of the normalized e-mail and the remote
+ *       address, counted separately;</li>
  *   <li>claim: one global key (there is a single pending legacy account and
  *       no authenticated user) and the remote address.</li>
  * </ul>
@@ -132,16 +136,38 @@ public class LoginThrottle {
         return windows.size();
     }
 
-    private static String emailKey(String normalizedEmail) {
-        return "login:email:" + normalizedEmail;
+    /** Snapshot of the stored keys, for tests that check what the map retains. */
+    java.util.Set<String> keys() {
+        return java.util.Set.copyOf(windows.keySet());
     }
 
+    /**
+     * Fixed-size key: the SHA-256 (hex) of the normalized e-mail, never the
+     * e-mail itself, so what the map retains does not depend on request size.
+     */
+    private static String emailKey(String normalizedEmail) {
+        return "login:email:" + sha256Hex(normalizedEmail);
+    }
+
+    // The remote address comes from the servlet (an IP literal, at most 45
+    // chars), not from a header or the body: bounded, kept as is.
     private static String loginAddressKey(String remoteAddress) {
         return "login:address:" + addressOrUnknown(remoteAddress);
     }
 
     private static String claimAddressKey(String remoteAddress) {
         return "claim:address:" + addressOrUnknown(remoteAddress);
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            // Every Java platform ships SHA-256.
+            throw new IllegalStateException(ex);
+        }
     }
 
     private static String addressOrUnknown(String remoteAddress) {
@@ -200,9 +226,10 @@ public class LoginThrottle {
     }
 
     private void recordFailure(String key, int limit) {
-        if (windows.containsKey(key)) {
-            Instant now = clock.instant();
-            windows.compute(key, (k, current) -> bumped(current, limit, now));
+        Instant fastNow = clock.instant();
+        // Only an existing key is bumped here, atomically: a key removed in
+        // between is not re-inserted without the cap check below.
+        if (windows.computeIfPresent(key, (k, current) -> bumped(current, limit, fastNow)) != null) {
             return;
         }
         // A new key takes a slot: make the room and take it under one lock, so

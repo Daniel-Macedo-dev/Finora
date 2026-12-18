@@ -337,6 +337,42 @@ class LoginThrottleTest {
     }
 
     @Test
+    void everyStoredKeyIsFixedSizeWhateverTheEmailLength() {
+        String shortEmail = "a".repeat(10);
+        String longEmail = "b".repeat(100_000);
+
+        throttle.recordLoginFailure(shortEmail, "10.0.0.1");
+        throttle.recordLoginFailure(longEmail, "10.0.0.1");
+        throttle.recordLoginFailure(longEmail + "c", "10.0.0.1");
+
+        java.util.Set<String> emailKeys = throttle.keys().stream()
+                .filter(key -> key.startsWith("login:email:"))
+                .collect(java.util.stream.Collectors.toSet());
+        assertThat(emailKeys).hasSize(3);
+        // "login:email:" + SHA-256 in hex; lengths and flags only, so a
+        // failure never prints a 100 KB key.
+        assertThat(emailKeys.stream().map(String::length).distinct().toList())
+                .containsExactly("login:email:".length() + 64);
+        assertThat(emailKeys.stream().anyMatch(key -> key.contains(shortEmail))).isFalse();
+        assertThat(emailKeys.stream().anyMatch(key -> key.contains("bbbbbbbb"))).isFalse();
+    }
+
+    @Test
+    void blockingAndResetStillWorkWithDigestKeysForLongEmails() {
+        String longEmail = "c".repeat(100_000);
+        failLogins(longEmail, "10.0.0.1", 10);
+
+        assertThat(throttle.loginBlockedFor(longEmail, "10.0.0.2")).isPresent();
+        assertThat(throttle.loginBlockedFor(longEmail + "d", "10.0.0.2")).isEmpty();
+
+        String other = "d".repeat(5_000);
+        failLogins(other, "10.0.0.3", 9);
+        throttle.recordLoginSuccess(other);
+        failLogins(other, "10.0.0.3", 9);
+        assertThat(throttle.loginBlockedFor(other, "10.0.0.4")).isEmpty();
+    }
+
+    @Test
     void concurrentFailuresAreAllCounted() throws Exception {
         int threads = 8;
         int perThread = 6; // 48 failures in total on one address
