@@ -4,7 +4,10 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 
 const { backupDirName, hasBackupFor, selectBackupsToPrune } = require('./guard')
-const { killPostgresFromPidFile } = require('./processes')
+const { requirePostgresStopped } = require('./processes')
+
+// Strict on purpose: a live postgres that cannot be stopped aborts the backup (no hot copy).
+const defaultKillPostgres = requirePostgresStopped
 
 const PARTIAL_SUFFIX = '.partial'
 
@@ -30,6 +33,7 @@ async function listNames(dir) {
  * - "Cold" is enforced here, not assumed: a postgres.exe orphaned by a hard
  *   kill of an old version (its postmaster.pid still names a live postgres)
  *   is stopped first, so the copy is never taken from a running database.
+ *   If that postgres cannot be stopped, the stop throws and nothing is copied.
  *   `killPostgres(pgdata, log)` is injectable for tests.
  *
  * Returns the backup path, or null when skipped. Throws when the copy fails.
@@ -41,7 +45,7 @@ async function coldBackup({
   now = new Date(),
   keep = 3,
   log,
-  killPostgres = killPostgresFromPidFile,
+  killPostgres = defaultKillPostgres,
 }) {
   await fs.access(pgdata)
   killPostgres(pgdata, log)
@@ -76,4 +80,4 @@ async function coldBackup({
   return target
 }
 
-module.exports = { coldBackup }
+module.exports = { coldBackup, defaultKillPostgres }

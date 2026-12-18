@@ -101,6 +101,48 @@ test('coldBackup stops an orphaned postgres before it copies (never a hot copy)'
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test('coldBackup aborts without any copy when a live postgres cannot be stopped', async () => {
+  const { dir, pgdata, backupsDir } = scratch()
+  const lines = []
+  await assert.rejects(
+    coldBackup({
+      pgdata,
+      backupsDir,
+      oldVersion: '0.0.1',
+      now: at(9),
+      log: (line) => lines.push(line),
+      killPostgres: () => {
+        throw new Error('PostgreSQL (pid 4242) is still running and could not be stopped')
+      },
+    }),
+    /still running/,
+  )
+  assert.deepEqual(fs.existsSync(backupsDir) ? fs.readdirSync(backupsDir) : [], [])
+  assert.equal(lines.some((line) => /^BACKUP OK/.test(line)), false)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('coldBackup still copies when the stop succeeds (true or false: both mean "not running now")', async () => {
+  for (const [index, result] of [true, false].entries()) {
+    const { dir, pgdata, backupsDir } = scratch()
+    const target = await coldBackup({
+      pgdata,
+      backupsDir,
+      oldVersion: '0.0.1',
+      now: at(10 + index),
+      log: () => {},
+      killPostgres: () => result,
+    })
+    assert.ok(fs.existsSync(path.join(target, 'PG_VERSION')))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('coldBackup uses the strict stop by default (a hot copy is never an option)', () => {
+  const { defaultKillPostgres } = require('../src/backup')
+  assert.equal(defaultKillPostgres, require('../src/processes').requirePostgresStopped)
+})
+
 test('coldBackup does not copy when stopping postgres throws', async () => {
   const { dir, pgdata, backupsDir } = scratch()
   await assert.rejects(
