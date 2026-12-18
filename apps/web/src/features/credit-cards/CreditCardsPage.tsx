@@ -6,7 +6,6 @@ import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
-import type { CurrencyCode } from '../../lib/money'
 import CardUtilization, { CardMark } from './CardUtilization'
 import { CardTilesLoading } from './CreditCardLoading'
 import CreditCardForm from './CreditCardForm'
@@ -16,33 +15,13 @@ import { CARD_BRAND_LABELS, type CreditCard, type CreditCardRequest } from './ty
 import './credit-cards.css'
 
 /**
- * Display-only grouping of what the API sent. Nothing here decides a status or
- * a date: the overdue count reads `nextDueInvoice.status`, and amounts are only
- * added up inside one currency (currencies never mix).
+ * Counts only, read from fields the API sent: `archived` for the closed cards
+ * and `nextDueInvoice.status` for the overdue ones. No amount is added up here.
  */
-interface LimitTotals {
-  currency: CurrencyCode
-  used: number
-  limit: number
-}
-
 function summarizeCards(cards: CreditCard[]) {
-  const totals = new Map<CurrencyCode, LimitTotals>()
-  for (const card of cards) {
-    // A closed card has no limit left to use: it stays out of the limit line.
-    if (card.archived) {
-      continue
-    }
-    const entry = totals.get(card.currency) ?? { currency: card.currency, used: 0, limit: 0 }
-    // Cents are whole numbers, so rounding after each step keeps the sum exact.
-    entry.used = Math.round((entry.used + card.limit.usedLimit) * 100) / 100
-    entry.limit = Math.round((entry.limit + card.limit.creditLimit) * 100) / 100
-    totals.set(card.currency, entry)
-  }
   return {
     cardCount: cards.length,
     closedCount: cards.filter((card) => card.archived).length,
-    limits: [...totals.values()],
     overdueCards: cards.filter((card) => card.nextDueInvoice?.status === 'OVERDUE').length,
   }
 }
@@ -62,8 +41,8 @@ function plural(count: number, one: string, many: string) {
 }
 
 /**
- * One line of context above the grid: how many cards, how much of the limit is
- * in use per currency, and how many cards owe an overdue invoice.
+ * One line of context above the grid: how many cards, how many are closed, and
+ * how many cards owe an overdue invoice. Counts only, never a money total.
  */
 function CardsSummary({ cards }: { cards: CreditCard[] }) {
   const summary = summarizeCards(cards)
@@ -82,20 +61,6 @@ function CardsSummary({ cards }: { cards: CreditCard[] }) {
             )}
           </dd>
         </div>
-        {summary.limits.length > 0 && (
-          <div className="cc-summary-item cc-summary-limit">
-            <dt>Limite em uso</dt>
-            {summary.limits.map((entry) => (
-              <dd key={entry.currency}>
-                <Money value={entry.used} currency={entry.currency} />
-                <span className="cc-summary-sub">
-                  {' '}
-                  de <Money value={entry.limit} currency={entry.currency} />
-                </span>
-              </dd>
-            ))}
-          </div>
-        )}
         <div className="cc-summary-item">
           <dt>Faturas vencidas</dt>
           <dd className={summary.overdueCards > 0 ? 'cc-summary-alert' : 'cc-summary-calm'}>

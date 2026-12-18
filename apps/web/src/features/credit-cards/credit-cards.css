@@ -140,9 +140,9 @@
 
 /* ---------- list summary ---------- */
 
-/* One line of context above the grid: cards, limit in use per currency, and the
-   cards that owe an overdue invoice. Two columns on a phone (the limit takes the
-   second row), one ruled row from 640. */
+/* One line of context above the grid: how many cards, how many are closed, and
+   how many owe an overdue invoice (counts only). Two columns on a phone, one
+   ruled row from 640. */
 .cc-summary {
   margin-bottom: var(--space-lg);
   padding-block: var(--space-md);
@@ -163,11 +163,6 @@
   min-width: 0;
 }
 
-.cc-summary-limit {
-  grid-column: 1 / -1;
-  order: 3;
-}
-
 .cc-summary-item dt {
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
@@ -182,6 +177,7 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+/* The secondary words after a count ("· 1 encerrado"). */
 .cc-summary-sub {
   font-size: var(--fs-body-md);
   font-weight: 400;
@@ -202,10 +198,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-md) var(--space-xl);
-  }
-
-  .cc-summary-limit {
-    order: 0;
   }
 
   .cc-summary-item + .cc-summary-item {
@@ -606,14 +598,6 @@
   min-width: 0;
 }
 
-.cc-group-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-xs) var(--space-md);
-}
-
 .cc-group-title {
   margin: 0;
   font-family: var(--font-serif);
@@ -622,14 +606,8 @@
   line-height: var(--lh-body-lg);
 }
 
-.cc-group-total {
-  margin: 0;
-  font-size: var(--fs-label);
-  color: var(--ink-secondary);
-}
-
-/* What is owed on an overdue invoice: the danger ink, with the word "Vencidas"
-   and the date beside it. */
+/* What is owed on an overdue invoice's row: the danger ink, under the heading
+   "Vencidas" and beside the due date. */
 .money.cc-owed {
   color: var(--negative);
   font-weight: 600;

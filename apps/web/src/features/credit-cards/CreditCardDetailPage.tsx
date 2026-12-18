@@ -1,5 +1,4 @@
 import {
-  Fragment,
   useId,
   useLayoutEffect,
   useRef,
@@ -25,7 +24,6 @@ import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
-import type { CurrencyCode } from '../../lib/money'
 import CardUtilization, { CardMark } from './CardUtilization'
 import { CardPageLoading } from './CreditCardLoading'
 import CreditCardForm from './CreditCardForm'
@@ -267,8 +265,8 @@ function CardActionsMenu({
 
 /**
  * Display-only grouping of what the API sent: the group an invoice falls in
- * follows its `status`, and the overdue total only adds amounts inside one
- * currency (currencies never mix).
+ * follows its `status`. No amount is added up here; every row shows the
+ * outstanding amount the API gave for that invoice.
  */
 function groupInvoices(invoices: InvoiceSummary[]) {
   const featured =
@@ -282,18 +280,6 @@ function groupInvoices(invoices: InvoiceSummary[]) {
     upcoming: rest.filter((invoice) => invoice.status === 'UPCOMING'),
     history: rest.filter((invoice) => invoice.status !== 'OVERDUE' && invoice.status !== 'UPCOMING'),
   }
-}
-
-function outstandingByCurrency(invoices: InvoiceSummary[]) {
-  const totals = new Map<CurrencyCode, number>()
-  for (const invoice of invoices) {
-    // Cents are whole numbers, so rounding after each step keeps the sum exact.
-    totals.set(
-      invoice.currency,
-      Math.round(((totals.get(invoice.currency) ?? 0) + invoice.outstandingAmount) * 100) / 100,
-    )
-  }
-  return [...totals]
 }
 
 type InvoiceTableKind = 'history' | 'overdue' | 'future'
@@ -428,9 +414,10 @@ function CardInvoices({ cardId, invoices }: { cardId: number; invoices: InvoiceS
   const futureId = useId()
   const onlyFuture =
     !groups.featured && groups.overdue.length === 0 && groups.history.length === 0
-  const [futureChoice, setFutureChoice] = useState<boolean | null>(null)
-  const futureOpen = futureChoice ?? onlyFuture
-  const owed = outstandingByCurrency(groups.overdue)
+  // The default is decided once, from the first list this block is shown with,
+  // and never re-derived: a refetch that brings a paid invoice must not fold the
+  // disclosure under the reader (or make the page jump). Only a click toggles it.
+  const [futureOpen, setFutureOpen] = useState(onlyFuture)
   const hasOthers =
     groups.featured !== null || groups.overdue.length > 0 || groups.upcoming.length > 0
 
@@ -440,18 +427,7 @@ function CardInvoices({ cardId, invoices }: { cardId: number; invoices: InvoiceS
 
       {groups.overdue.length > 0 && (
         <div className="cc-group">
-          <div className="cc-group-head">
-            <h3 className="cc-group-title">Vencidas ({groups.overdue.length})</h3>
-            <p className="cc-group-total">
-              Em aberto{' '}
-              {owed.map(([currency, amount], index) => (
-                <Fragment key={currency}>
-                  {index > 0 && ' · '}
-                  <Money value={amount} currency={currency} className="cc-owed" />
-                </Fragment>
-              ))}
-            </p>
-          </div>
+          <h3 className="cc-group-title">Vencidas ({groups.overdue.length})</h3>
           <InvoiceTable
             cardId={cardId}
             invoices={groups.overdue}
@@ -481,7 +457,7 @@ function CardInvoices({ cardId, invoices }: { cardId: number; invoices: InvoiceS
               className="cc-disclosure"
               aria-expanded={futureOpen}
               aria-controls={futureOpen ? futureId : undefined}
-              onClick={() => setFutureChoice(!futureOpen)}
+              onClick={() => setFutureOpen((open) => !open)}
             >
               <ChevronDown size={16} aria-hidden="true" className="cc-disclosure-chevron" />
               Faturas futuras ({groups.upcoming.length})
@@ -689,7 +665,7 @@ export default function CreditCardDetailPage() {
             description="A primeira compra cria a fatura do ciclo correspondente."
           />
         ) : (
-          <CardInvoices cardId={cardId} invoices={invoiceList} />
+          <CardInvoices key={cardId} cardId={cardId} invoices={invoiceList} />
         )}
       </section>
 
