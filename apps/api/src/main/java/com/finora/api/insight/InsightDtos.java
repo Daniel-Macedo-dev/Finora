@@ -83,15 +83,35 @@ public final class InsightDtos {
      *     rule above, deduplicated and in catalogue order — not every foreign
      *     currency the user happens to own
      * @param unavailableRules stable rule identifiers, never prose
+     * @param staleRules the subset of {@code unavailableRules} withheld only
+     *     because a quotation they needed was older than
+     *     {@link com.finora.api.exchangerate.RatePolicy#STALE_WITHHOLD_DAYS}
+     *     (RF-18): the rate exists, so no currency is missing, and registering
+     *     a fresh one releases the rule. A rule that was also held back for a
+     *     missing rate is not listed here, because a fresh quotation alone would
+     *     not release it
      */
     public record AggregateCoverage(
             boolean complete,
             List<String> missingCurrencies,
-            List<String> unavailableRules) {
+            List<String> unavailableRules,
+            List<String> staleRules) {
+
+        /** The shape before the stale motive existed: {@code staleRules} empty. */
+        public AggregateCoverage(
+                boolean complete,
+                List<String> missingCurrencies,
+                List<String> unavailableRules) {
+            this(complete, missingCurrencies, unavailableRules, List.of());
+        }
+
+        public AggregateCoverage {
+            staleRules = staleRules == null ? List.of() : List.copyOf(staleRules);
+        }
 
         /** Every aggregate rule ran on comparable operands. */
         public static AggregateCoverage nothingWithheld() {
-            return new AggregateCoverage(true, List.of(), List.of());
+            return new AggregateCoverage(true, List.of(), List.of(), List.of());
         }
     }
 

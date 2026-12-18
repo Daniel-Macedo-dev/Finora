@@ -12,6 +12,7 @@ import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.settings.SettingsService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
@@ -26,12 +27,14 @@ public class GoalService {
     private final GoalRepository goals;
     private final CurrentUserProvider currentUser;
     private final SettingsService settings;
+    private final Clock clock;
 
     public GoalService(GoalRepository goals, CurrentUserProvider currentUser,
-            SettingsService settings) {
+            SettingsService settings, Clock clock) {
         this.goals = goals;
         this.currentUser = currentUser;
         this.settings = settings;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -42,7 +45,7 @@ public class GoalService {
     /** Owner-explicit variant used by the dashboard aggregation. */
     @Transactional(readOnly = true)
     public List<GoalResponse> listForUser(Long userId) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         return goals.findAllByUserIdOrderByArchivedAscNameAsc(userId).stream()
                 .map(goal -> toResponse(goal, today))
                 .toList();
@@ -50,7 +53,7 @@ public class GoalService {
 
     @Transactional(readOnly = true)
     public GoalResponse get(Long id) {
-        return toResponse(find(id), LocalDate.now());
+        return toResponse(find(id), LocalDate.now(clock));
     }
 
     public GoalResponse create(GoalRequest request) {
@@ -82,7 +85,7 @@ public class GoalService {
             goal.setArchived(request.archived());
         }
         goal.setClientResourceId(clientResourceId);
-        return toResponse(goals.save(goal), LocalDate.now());
+        return toResponse(goals.save(goal), LocalDate.now(clock));
     }
 
     public GoalResponse update(Long id, GoalRequest request) {
@@ -100,7 +103,7 @@ public class GoalService {
         if (request.archived() != null) {
             goal.setArchived(request.archived());
         }
-        return toResponse(goal, LocalDate.now());
+        return toResponse(goal, LocalDate.now(clock));
     }
 
     /** Adds (or, with a negative amount, withdraws) a contribution to the goal. */
@@ -119,7 +122,7 @@ public class GoalService {
                     "A retirada deixaria a meta com valor negativo.");
         }
         goal.setCurrentAmount(MoneyRules.normalize(updated, goal.getCurrency()));
-        return toResponse(goal, LocalDate.now());
+        return toResponse(goal, LocalDate.now(clock));
     }
 
     public void delete(Long id) {

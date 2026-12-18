@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/api'
 import { currencyFractionDigits, formatMoney, parseMoneyInput } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useAccounts } from '../shared/api'
+import { dateHint } from './date-hint'
 import { refusedAmountMessage } from './money-input'
 import type { InvoiceSummary, PaymentRequest } from './types'
 
@@ -95,7 +96,7 @@ export default function InvoicePaymentForm({
   const serverFieldErrors = submitError instanceof ApiError ? submitError.fieldErrors : []
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form onSubmit={handleSubmit} noValidate className="cc-form">
       <div className="form-grid">
         <p className="cc-payment-note">
           O pagamento reduz o saldo da conta, mas não registra uma nova despesa — as parcelas
@@ -124,7 +125,11 @@ export default function InvoicePaymentForm({
             </select>
           </FormField>
 
-          <FormField label="Data do pagamento" error={errors.paidOn}>
+          <FormField
+            label="Data do pagamento"
+            error={errors.paidOn}
+            hint={dateHint(paidOn)}
+          >
             <input
               className="input"
               type="date"
@@ -138,11 +143,7 @@ export default function InvoicePaymentForm({
           <span className="cc-mode-label" id="payment-mode-label">
             Valor do pagamento
           </span>
-          <div
-            role="group"
-            aria-labelledby="payment-mode-label"
-            style={{ display: 'flex', gap: 'var(--space-2)' }}
-          >
+          <div role="group" aria-labelledby="payment-mode-label" className="cc-amount-options">
             <button
               type="button"
               aria-pressed={mode === 'full'}

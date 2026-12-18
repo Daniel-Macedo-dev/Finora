@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import { ApiError } from '../../lib/api'
@@ -7,12 +7,15 @@ import { currencyLabel } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS } from '../shared/types'
 import { useAccounts } from '../shared/api'
 import { useUploadStatement } from './api'
+import FileDropZone from './FileDropZone'
 import { MAX_UPLOAD_BYTES, type BatchDetail } from './types'
 
 interface StatementUploadDialogProps {
   open: boolean
   onClose: () => void
   onUploaded: (batch: BatchDetail) => void
+  /** A file dropped on the page before the dialog opened; read once on mount. */
+  initialFile?: File | null
 }
 
 const ACCEPTED_EXTENSIONS = ['.csv', '.ofx']
@@ -24,6 +27,18 @@ function formatSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
+/** Local rule only (extension and size); the backend does the real parsing. */
+function fileProblem(selected: File): string | null {
+  const name = selected.name.toLowerCase()
+  if (!ACCEPTED_EXTENSIONS.some((extension) => name.endsWith(extension))) {
+    return 'Envie um arquivo CSV ou OFX exportado pelo seu banco.'
+  }
+  if (selected.size > MAX_UPLOAD_BYTES) {
+    return `O arquivo excede o limite de ${formatSize(MAX_UPLOAD_BYTES)}.`
+  }
+  return null
+}
+
 /**
  * Upload step: explicit destination account, file selection with local
  * size/extension validation, and the privacy explanation. The backend does
@@ -33,13 +48,19 @@ export default function StatementUploadDialog({
   open,
   onClose,
   onUploaded,
+  initialFile = null,
 }: StatementUploadDialogProps) {
   const accounts = useAccounts()
   const upload = useUploadStatement()
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const [accountId, setAccountId] = useState('')
-  const [file, setFile] = useState<File | null>(null)
-  const [localError, setLocalError] = useState<string | null>(null)
+  // A file that arrived by dropping on the page goes through the same checks as
+  // one picked here.
+  const [file, setFile] = useState<File | null>(() =>
+    initialFile && !fileProblem(initialFile) ? initialFile : null,
+  )
+  const [localError, setLocalError] = useState<string | null>(() =>
+    initialFile ? fileProblem(initialFile) : null,
+  )
 
   // Statement import targets bank accounts only; card statements belong to
   // the Cartões area and are blocked by the backend.
@@ -50,25 +71,16 @@ export default function StatementUploadDialog({
       ),
     [accounts.data],
   )
+  const chosenAccount = eligibleAccounts.find((account) => String(account.id) === accountId)
 
   function handleFileChange(selected: File | null) {
-    setLocalError(null)
     if (!selected) {
       setFile(null)
       return
     }
-    const name = selected.name.toLowerCase()
-    if (!ACCEPTED_EXTENSIONS.some((extension) => name.endsWith(extension))) {
-      setFile(null)
-      setLocalError('Envie um arquivo CSV ou OFX exportado pelo seu banco.')
-      return
-    }
-    if (selected.size > MAX_UPLOAD_BYTES) {
-      setFile(null)
-      setLocalError(`O arquivo excede o limite de ${formatSize(MAX_UPLOAD_BYTES)}.`)
-      return
-    }
-    setFile(selected)
+    const problem = fileProblem(selected)
+    setLocalError(problem)
+    setFile(problem ? null : selected)
   }
 
   function handleSubmit(event: FormEvent) {
@@ -94,14 +106,23 @@ export default function StatementUploadDialog({
 
   return (
     <Dialog open={open} title="Importar extrato bancário" onClose={onClose}>
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={handleSubmit} noValidate className="si-upload-form">
         <FormField
           label="Conta de destino"
-          hint="Somente contas correntes e poupanças recebem extratos. A moeda da conta é a moeda em que o extrato será lido — nada é convertido."
+          hint={
+            chosenAccount
+              ? `${chosenAccount.name}: o extrato será lido em ${currencyLabel(chosenAccount.currency)}. Nada é convertido.`
+              : 'Somente contas correntes e poupanças recebem extratos. A moeda da conta é a moeda em que o extrato será lido — nada é convertido.'
+          }
         >
           <select
-            className="select"
+            className="select si-select"
             value={accountId}
+            title={
+              chosenAccount
+                ? `${chosenAccount.name} • ${ACCOUNT_TYPE_LABELS[chosenAccount.type]} • ${currencyLabel(chosenAccount.currency)}`
+                : undefined
+            }
             onChange={(event) => setAccountId(event.target.value)}
             required
           >
@@ -114,26 +135,15 @@ export default function StatementUploadDialog({
           </select>
         </FormField>
 
-        <FormField
-          label="Arquivo do extrato"
-          hint={`Formatos aceitos: CSV e OFX. Tamanho máximo: ${formatSize(MAX_UPLOAD_BYTES)}.`}
-          error={localError ?? undefined}
-        >
-          <input
-            ref={fileInputRef}
-            className="input"
-            type="file"
+        <FormField label="Arquivo do extrato" error={localError ?? undefined}>
+          <FileDropZone
+            file={file}
+            onSelect={handleFileChange}
             accept=".csv,.ofx"
-            onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)}
+            hint={`Formatos aceitos: CSV e OFX. Tamanho máximo: ${formatSize(MAX_UPLOAD_BYTES)}.`}
+            formatSize={formatSize}
           />
         </FormField>
-
-        {file && (
-          <p className="si-file-meta" aria-live="polite">
-            Selecionado: <strong className="si-filename">{file.name}</strong> (
-            {formatSize(file.size)})
-          </p>
-        )}
 
         <p className="si-note">
           O arquivo é lido apenas para gerar a pré-visualização e{' '}

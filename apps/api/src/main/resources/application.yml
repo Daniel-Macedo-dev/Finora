@@ -23,6 +23,13 @@ spring:
       initialize-schema: never
     timeout: ${FINORA_SESSION_TIMEOUT:12h}
 
+logging:
+  level:
+    # Hibernate's SQL error logger writes the driver message at WARN, which
+    # carries the offending row values (e-mails). GlobalExceptionHandler logs
+    # the sanitized record (constraint name + SQLState) instead.
+    org.hibernate.orm.jdbc.error: ERROR
+
 server:
   port: ${FINORA_API_PORT:8080}
   servlet:
@@ -40,6 +47,13 @@ finora:
   security:
     # Adaptive one-way hashing: BCrypt. Tests lower the cost for speed.
     bcrypt-strength: ${FINORA_BCRYPT_STRENGTH:10}
+    # In-memory throttle of FAILED login / claim-legacy attempts (per instance).
+    login-throttle:
+      max-failures-per-email: 10
+      max-failures-per-address: 50
+      claim-max-failures: 10
+      window: PT15M
+      max-entries: 10000
   legacy-claim:
     # One-time secret that enables claiming pre-multiuser data. Empty = disabled.
     token: ${FINORA_LEGACY_CLAIM_TOKEN:}
