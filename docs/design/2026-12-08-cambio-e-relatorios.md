@@ -780,8 +780,9 @@ yearTotals: mesma forma de totals
   a regra extraindo-a para um componente compartilhado em vez de duplicá-la
   (`dashboard/MonthlyFlowsReader.java`, criado em FX-S5 e consumido por FX-S9; ver seção 9).
 - Quando uma célula tem `PARTIAL` ou `RATE_MISSING`, a tela mostra os nativos e
-  a lista de pares sem cotação; o total anual convertido é `PARTIAL` e nunca
-  esconde o buraco.
+  a lista de pares sem cotação; o total anual convertido não tem valor e leva o
+  pior `status` dos meses (`RATE_MISSING` se algum mês não converteu nada), com a
+  lista dos pares sem cotação, e nunca esconde o buraco.
 - **Despesa sem categoria.** `InvoiceAdjustment.category` é anulável
   (`creditcard/adjustment/InvoiceAdjustment.java:40-43`), então um ajuste de
   crédito do cartão pode não ter categoria. `byCategory` ganha um balde fixo

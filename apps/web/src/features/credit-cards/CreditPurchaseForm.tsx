@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/api'
 import { currencyFractionDigits, formatMoney, parseMoneyInput } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
+import { dateHint } from './date-hint'
 import InstallmentPreview from './InstallmentPreview'
 import { amountInputValue, refusedAmountMessage } from './money-input'
 import type { CardPurchase, CreditCard, PurchaseRequest } from './types'
@@ -102,7 +103,7 @@ export default function CreditPurchaseForm({
     !initial && parsedAmount !== null && parsedAmount > card.limit.availableLimit
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form onSubmit={handleSubmit} noValidate className="cc-form">
       <div className="form-grid">
         <FormField label="Descrição" error={errors.description}>
           <input
@@ -139,7 +140,11 @@ export default function CreditPurchaseForm({
             </select>
           </FormField>
 
-          <FormField label="Data da compra" error={errors.purchaseDate}>
+          <FormField
+            label="Data da compra"
+            error={errors.purchaseDate}
+            hint={dateHint(purchaseDate)}
+          >
             <input
               className="input"
               type="date"

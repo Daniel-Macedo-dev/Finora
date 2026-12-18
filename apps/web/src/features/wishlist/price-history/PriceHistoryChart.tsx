@@ -5,7 +5,7 @@ import type { PriceChartResponse } from '../types'
 
 export default function PriceHistoryChart({ data, currency }: { data: PriceChartResponse; currency: CurrencyCode }) {
   return <>
-    <p className="sr-only">Gráfico com {data.points.length} dias, de {formatDate(data.points[0].observedOn)} a {formatDate(data.points.at(-1)!.observedOn)}.</p>
+    <p className="visually-hidden">Gráfico com {data.points.length} dias, de {formatDate(data.points[0].observedOn)} a {formatDate(data.points.at(-1)!.observedOn)}.</p>
     <div className="price-chart" role="img" aria-label="Linha da evolução dos preços observados">
       <ResponsiveContainer width="100%" height="100%"><LineChart data={data.points} margin={{ top: 8, right: 16, bottom: 4, left: 8 }}>
         <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="observedOn" tickFormatter={formatDate} />

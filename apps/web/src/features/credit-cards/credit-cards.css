@@ -415,6 +415,12 @@ table.data.cc-table td.cc-total-cell {
   }
 }
 
+/* A credit or store refund is green, a charge keeps the neutral ink. The sign
+   and the kind badge say the same in words. */
+.money.cc-credit {
+  color: var(--positive);
+}
+
 /* A cancelled or reversed row stays at full contrast: muted ink, struck
    through, and its badge says so. Only the description is struck, never the
    badge that names the state. */
@@ -563,52 +569,224 @@ table.data.cc-table td.cc-total-cell {
 
 /* ---------- invoice summary ---------- */
 
-/* Under 640px: one ruled row per figure, label left and value right. From 640:
-   two columns of label-over-value; from 1180, three. */
+/* The hero is what is still owed, with the invoice's status beside its label.
+   The label, the status and the figure share one parent. */
+.cc-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.cc-hero .badge {
+  justify-self: start;
+}
+
+/* The page header already leaves its own gap above the hero. */
+.cc-section.cc-invoice-summary {
+  padding-top: var(--space-sm);
+}
+
+.cc-hero-figure {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: min(var(--fs-display), 3.5rem);
+  font-weight: var(--fw-serif);
+  line-height: 1.05;
+  letter-spacing: var(--ls-display);
+}
+
+/* The rest is a quieter row of body-size figures under a hairline: two by two
+   on a phone, four across from 640. */
 .cc-invoice-figures {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md) var(--space-lg);
+  margin: var(--space-md) 0 0;
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
 }
 
 .cc-invoice-figures > div {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--border-subtle);
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
 }
 
-.cc-invoice-figures > div:last-child {
-  border-bottom: none;
+.cc-invoice-figures dd {
+  margin: 0;
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-body-lg);
 }
 
 .cc-figure-label {
+  margin: 0;
   font-size: var(--fs-label);
   color: var(--ink-muted);
 }
 
 @media (min-width: 640px) {
   .cc-invoice-figures {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-5) var(--space-6);
-  }
-
-  .cc-invoice-figures > div,
-  .cc-invoice-figures > div:last-child {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: flex-start;
-    gap: var(--space-1);
-    padding: 0;
-    border-bottom: none;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 1180px) {
-  .cc-invoice-figures {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+/* ---------- breadcrumb above the title ---------- */
+
+/* Cartões › card › Fatura. Only the card name gives way: it ellipsizes (title
+   and accessible name keep the whole text), so no name widens the page. */
+.cc-breadcrumb-nav {
+  min-width: 0;
+  margin-bottom: var(--space-xs);
+}
+
+.cc-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-label);
+  color: var(--ink-muted);
+}
+
+.cc-crumb-fixed {
+  flex: none;
+}
+
+.cc-crumb-sep {
+  flex: none;
+}
+
+.cc-crumb-current {
+  color: var(--ink-secondary);
+}
+
+.cc-crumb-name-item {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.cc-crumb-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--brand-ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cc-crumb-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+.cc-crumb-name {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--target-min);
+}
+
+/* ---------- forms in a dialog ---------- */
+
+/* Every child stays inside the dialog: grid tracks and fields may shrink below
+   their content, controls take the column (a long account name ellipsizes in
+   the closed select), notices and server errors wrap. */
+.cc-form .form-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cc-form .field {
+  min-width: 0;
+}
+
+.cc-form :is(.select, .input, .textarea) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.cc-form :is(.cc-payment-note, .field-error) {
+  overflow-wrap: anywhere;
+}
+
+.cc-form .form-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cc-amount-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* Phone: one column, the two amount options and the two buttons stacked, each
+   the full width and free to wrap its label. */
+@media (max-width: 639.98px) {
+  .cc-form .form-columns {
+    grid-template-columns: minmax(0, 1fr);
   }
+
+  .cc-amount-options {
+    flex-direction: column;
+  }
+
+  .cc-form .cc-amount-options .btn {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .cc-form .form-footer {
+    flex-direction: column;
+  }
+
+  .cc-form .form-footer .btn {
+    width: 100%;
+  }
+}
+
+/* ---------- adjustment lines ---------- */
+
+/* The undo sits on the title line, right after the text. Its box is the 44px
+   target; the negative margin gives back what the line does not need, so the
+   row keeps the height of its text. */
+.cc-desc.cc-desc-with-action {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto;
+  justify-content: start;
+  align-items: start;
+  column-gap: var(--space-xs);
+}
+
+.cc-desc-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
+}
+
+.btn.cc-undo {
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  margin-block: calc((var(--target-min) - 1.5rem) / -2);
+}
+
+/* The lines table keeps its actions column for its shape; the undo moved to
+   the description, so the column takes no room. */
+table.data.cc-table .cc-col-collapsed {
+  width: 0;
+  padding-inline: 0;
 }
 
 /* ---------- installment preview ---------- */
@@ -658,4 +836,8 @@ table.data.cc-table td.cc-total-cell {
 .cc-preview-note {
   font-size: var(--fs-caption);
   color: var(--ink-muted);
+}
+
+.btn.cc-undo:focus-visible {
+  outline-offset: -2px;
 }
