@@ -214,7 +214,7 @@ async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Pr
       await expect(panel.getByText(/R\$/), `símbolo de real em ${where}`).toHaveCount(0)
     }
     // An absent amount must render nothing at all, never a zero.
-    await expect(panel.locator('.insight-amount').getByText(/^(R\$|US\$|JP¥) 0(,00)?$/), where)
+    await expect(panel.locator('.insight-amount').getByText(/^(R\$|US\$|JP¥)\s0(,00)?$/), where)
       .toHaveCount(0)
 
     const layout = await page.evaluate(() => {

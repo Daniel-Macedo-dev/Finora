@@ -1,4 +1,6 @@
 import { AlertOctagon, AlertTriangle, CheckCircle2, Info } from 'lucide-react'
+import { useId } from 'react'
+import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
 import { currencyLabel } from '../../lib/money'
 import type { AggregateCoverage, Insight, InsightSeverity, InsightsData } from './types'
@@ -85,23 +87,51 @@ function InsightCard({ insight }: { insight: Insight }) {
  * were withheld, and the insights that could be produced stay listed beside it.
  */
 function CoverageNotice({ coverage }: { coverage: AggregateCoverage }) {
-  const groups = coverageGroups(coverage.unavailableRules)
+  const titleId = useId()
+  // `staleRules` is absent from a payload kept before the field existed.
+  const staleRules = coverage.staleRules ?? []
+  const hasStale = staleRules.length > 0
+  // A rule is explained once: held back for an old rate, or for a missing one.
+  const missingRules = coverage.unavailableRules.filter((rule) => !staleRules.includes(rule))
+  const missingGroups = coverageGroups(missingRules)
+  const staleGroups = coverageGroups(staleRules)
+  const showMissing = missingRules.length > 0 || !hasStale
   return (
-    <div className="insight-coverage">
-      <p className="insight-coverage-title">
+    <div className="insight-coverage" role="group" aria-labelledby={titleId}>
+      <p className="insight-coverage-title" id={titleId}>
         <Info size={15} aria-hidden="true" /> Algumas análises consolidadas ficaram de fora
       </p>
       {/* Two sentences rather than one: the list of groups can hold one item or
           four, and a single clause would have to agree with both. */}
-      <p className="insight-coverage-message">
-        Existem valores em moedas que o Finora ainda não pode converter com segurança. Ficaram de
-        fora: {groups.length > 0 ? groups.join(', ') : 'parte das análises consolidadas'}.
-      </p>
+      {showMissing && (
+        <p className="insight-coverage-message">
+          Existem valores em moedas que o Finora ainda não pode converter com segurança. Ficaram de
+          fora: {missingGroups.length > 0 ? missingGroups.join(', ') : 'parte das análises consolidadas'}.
+        </p>
+      )}
+      {hasStale && (
+        <p className="insight-coverage-message">
+          Cotação com mais de 30 dias:{' '}
+          {staleGroups.length > 0 ? staleGroups.join(', ') : 'parte das análises consolidadas'}.
+          Atualize o câmbio para ver essas análises.
+        </p>
+      )}
       {coverage.missingCurrencies.length > 0 && (
         <p className="insight-coverage-currencies">
           Precisaria converter: {coverage.missingCurrencies.map(currencyLabel).join('; ')}
         </p>
       )}
+      {/* The way out is always offered with the notice: both a missing rate and
+          an old one are fixed on the exchange-rate page. */}
+      <p className="insight-coverage-currencies">
+        <Link
+          to="/exchange-rates"
+          className="currency-missing-link"
+          aria-label="Câmbio: atualizar as cotações"
+        >
+          Câmbio
+        </Link>
+      </p>
     </div>
   )
 }
