@@ -8,6 +8,7 @@ import { formatDate, formatMonth } from '../../lib/format'
 import { useCreditCards } from '../credit-cards/api'
 import CardSelect from '../credit-cards/CardSelect'
 import { useBatchConvert } from './api'
+import DateTextInput from './DateTextInput'
 import {
   BATCH_ITEM_STATUS_LABELS,
   type BatchItemResult,
@@ -203,14 +204,11 @@ export default function LegacyBatchConversion({
                     />
                   </FormField>
                   <FormField label="Data efetiva">
-                    <input
-                      className="input"
-                      type="date"
+                    <DateTextInput
+                      kind="date"
                       value={item.effectiveDate}
-                      onChange={(event) =>
-                        updateItem(item.source.transactionId, {
-                          effectiveDate: event.target.value,
-                        })
+                      onChange={(effectiveDate) =>
+                        updateItem(item.source.transactionId, { effectiveDate })
                       }
                     />
                   </FormField>
