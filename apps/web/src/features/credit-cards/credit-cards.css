@@ -23,16 +23,23 @@
   color: inherit;
 }
 
+/* The monogram, then the name over its brand and last digits. */
 .cc-card-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+.cc-card-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .cc-card-name {
-  flex: 1 1 12rem;
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
@@ -45,23 +52,180 @@
 .cc-card-meta {
   color: var(--ink-muted);
   font-size: var(--fs-label);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
+/* `position: relative` keeps the visually hidden words inside the badge. */
 .cc-card-badge {
-  align-self: flex-start;
+  position: relative;
 }
 
-/* An archived card is a quieter surface with a badge, never a faded one: the
-   text keeps its full contrast. */
+/* ---------- identity: the card's monogram ---------- */
+
+/* A rounded letter of the issuer, ringed and washed in one of the five Caderno
+   category hues (picked from the name), the letter always in full-contrast ink.
+   A closed card takes the neutral hue. */
+.cc-mark {
+  --cc-tone: var(--chart-other);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--target-min);
+  block-size: var(--target-min);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--cc-tone) 14%, var(--bg-surface));
+  box-shadow: inset 0 0 0 2px var(--cc-tone);
+  color: var(--ink-primary);
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: 1;
+}
+
+.cc-mark[data-tone='1'] {
+  --cc-tone: var(--chart-1);
+}
+
+.cc-mark[data-tone='2'] {
+  --cc-tone: var(--chart-2);
+}
+
+.cc-mark[data-tone='3'] {
+  --cc-tone: var(--chart-3);
+}
+
+.cc-mark[data-tone='4'] {
+  --cc-tone: var(--chart-4);
+}
+
+.cc-mark[data-tone='5'] {
+  --cc-tone: var(--chart-5);
+}
+
+.cc-mark[data-tone='muted'] {
+  --cc-tone: var(--chart-other);
+}
+
+/* ---------- overdue: the first accent of a tile ---------- */
+
+/* The tile with an overdue invoice leads with one line in the danger tone (text
+   and icon, never colour alone) and a warmer hairline. The inner radius is the
+   control tier: the tile's padding is as wide as its own radius. */
+.cc-card-overdue {
+  border-color: color-mix(in srgb, var(--negative) 30%, var(--border));
+}
+
+.cc-card-overdue-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-sm);
+  background: var(--negative-soft);
+  color: var(--negative);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: var(--lh-label);
+}
+
+.cc-card-overdue-line svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.cc-card-overdue-line .money {
+  color: inherit;
+}
+
+/* ---------- list summary ---------- */
+
+/* One line of context above the grid: cards, limit in use per currency, and the
+   cards that owe an overdue invoice. Two columns on a phone (the limit takes the
+   second row), one ruled row from 640. */
+.cc-summary {
+  margin-bottom: var(--space-lg);
+  padding-block: var(--space-md);
+  border-block: 1px solid var(--border);
+}
+
+.cc-summary-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin: 0;
+}
+
+.cc-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.cc-summary-limit {
+  grid-column: 1 / -1;
+  order: 3;
+}
+
+.cc-summary-item dt {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--ink-muted);
+}
+
+.cc-summary-item dd {
+  margin: 0;
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-body-lg);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.cc-summary-sub {
+  font-size: var(--fs-body-md);
+  font-weight: 400;
+  color: var(--ink-secondary);
+}
+
+.cc-summary-alert {
+  color: var(--negative);
+}
+
+.cc-summary-calm {
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+@media (min-width: 640px) {
+  .cc-summary-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-md) var(--space-xl);
+  }
+
+  .cc-summary-limit {
+    order: 0;
+  }
+
+  .cc-summary-item + .cc-summary-item {
+    padding-inline-start: var(--space-xl);
+    border-inline-start: 1px solid var(--border);
+  }
+}
+
+/* A closed card is a quieter surface with a badge and a neutral monogram, never
+   a faded one: the text keeps its full contrast. */
 .cc-card-archived {
   background: var(--bg-subtle);
   box-shadow: none;
   color: var(--ink-secondary);
 }
 
-/* The cycle: a dashed rule, then closing and the next invoice due. */
+/* The cycle: a dashed rule, then closing and the next invoice due. It sits at
+   the bottom of the tile, so the rule lines up across a row of tiles. */
 .cc-card-cycle {
+  margin-top: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -244,15 +408,359 @@
 
 /* ---------- card and invoice pages ---------- */
 
+/* A short way back, above the title, so the header row is free for the title and
+   its two actions. */
+.cc-back {
+  margin: 0 0 var(--space-xs);
+}
+
+.cc-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--target-min);
+  padding-inline-end: var(--space-sm);
+  color: var(--brand-ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cc-back-link:hover {
+  text-decoration-thickness: 2px;
+}
+
 .cc-detail-actions {
   display: flex;
-  gap: var(--space-2);
+  align-items: flex-start;
+  gap: var(--space-sm);
   flex-wrap: wrap;
 }
 
-/* Destructive but not the page's primary action: outlined, red text. */
-.btn.cc-btn-danger-outline {
+/* ---------- "Mais ações" menu ---------- */
+
+.cc-menu {
+  position: relative;
+}
+
+.cc-menu-trigger {
+  gap: var(--space-xs);
+}
+
+.cc-menu-trigger[aria-expanded='true'] {
+  background: var(--bg-subtle);
+}
+
+.cc-menu-chevron {
+  flex: none;
+}
+
+.cc-menu-trigger[aria-expanded='true'] .cc-menu-chevron {
+  transform: rotate(180deg);
+}
+
+/* Raised object: a hairline, three soft layers of shadow, concentric corners
+   (12px menu around 8px items with 4px between). It hangs from the trigger's
+   right edge, or its left edge when the trigger sits at the start of a row. */
+.cc-menu-list {
+  position: absolute;
+  /* Above the phone tab bar (40), under the sticky page header (50). */
+  z-index: 45;
+  top: calc(100% + var(--space-xs));
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 12.5rem;
+  max-width: calc(100vw - 2 * var(--space-md));
+  padding: var(--space-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+}
+
+.cc-menu-list[data-align='start'] {
+  right: auto;
+  left: 0;
+}
+
+.cc-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+  line-height: var(--lh-body-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cc-menu-item svg {
+  flex: none;
+}
+
+.cc-menu-item:hover {
+  background: var(--bg-subtle);
+}
+
+/* The ring goes inside the item so the menu border never clips it. */
+.cc-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The destructive item sits apart under a hairline and in the error colour
+   (6.5:1 on the menu surface in light, 7.8:1 in dark). */
+.cc-menu-item-danger {
+  margin-top: var(--space-sm);
   color: var(--negative);
+}
+
+.cc-menu-item-danger::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-xs) - 1px);
+  inset-inline: var(--space-sm);
+  height: 1px;
+  background: var(--border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cc-menu-item {
+    transition: background-color var(--dur-hover) var(--ease);
+  }
+
+  .cc-menu-chevron {
+    transition: transform var(--dur-hover) var(--ease);
+  }
+}
+
+/* ---------- limit block with the card's identity ---------- */
+
+.cc-limit-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.cc-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.cc-identity-text {
+  min-width: 0;
+}
+
+.cc-identity-name,
+.cc-identity-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cc-identity-name {
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  line-height: var(--lh-body-md);
+}
+
+.cc-identity-meta {
+  font-size: var(--fs-label);
+  color: var(--ink-muted);
+}
+
+/* Wide enough: the identity on the left, the limit sentence beside it. */
+@container cc-host (min-width: 44rem) {
+  .cc-limit-body {
+    display: grid;
+    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-xl);
+  }
+}
+
+/* ---------- invoices: featured, groups, disclosure ---------- */
+
+.cc-invoices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+.cc-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.cc-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.cc-group-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-body-lg);
+}
+
+.cc-group-total {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+/* What is owed on an overdue invoice: the danger ink, with the word "Vencidas"
+   and the date beside it. */
+.money.cc-owed {
+  color: var(--negative);
+  font-weight: 600;
+}
+
+/* The invoice to act on: the one raised thing in the section. Month and status
+   on the left, what is still owed on the right (it stacks in a narrow section). */
+.cc-featured {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-md) var(--space-lg);
+  padding: var(--space-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-raised);
+}
+
+.cc-featured-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.cc-featured-kicker,
+.cc-featured-dates,
+.cc-featured-total {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+}
+
+.cc-featured-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-title);
+}
+
+.cc-featured-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--target-min);
+  color: var(--ink-primary);
+  text-decoration: none;
+}
+
+.cc-featured-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cc-featured-link svg {
+  flex: none;
+  color: var(--brand-ink);
+}
+
+.cc-featured-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-xs);
+  min-width: 0;
+  text-align: right;
+}
+
+.cc-featured-amount .cc-figure-label {
+  line-height: var(--lh-label);
+}
+
+.cc-featured .cc-featured-figure {
+  font-size: var(--fs-headline);
+  line-height: var(--lh-headline);
+  letter-spacing: var(--ls-headline);
+}
+
+@container cc-host (max-width: 36rem) {
+  .cc-featured {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-md);
+  }
+
+  .cc-featured-amount {
+    align-items: flex-start;
+    text-align: left;
+  }
+}
+
+/* "Faturas futuras (N)": a heading that is also the button that opens it. */
+.cc-disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  margin-inline-start: calc(-1 * var(--space-sm));
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cc-disclosure:hover {
+  background: var(--bg-subtle);
+}
+
+.cc-disclosure[aria-expanded='false'] .cc-disclosure-chevron {
+  transform: rotate(-90deg);
+}
+
+.cc-disclosure-chevron {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cc-disclosure {
+    transition: background-color var(--dur-hover) var(--ease);
+  }
+
+  .cc-disclosure-chevron {
+    transition: transform var(--dur-hover) var(--ease);
+  }
 }
 
 .cc-section {
@@ -303,6 +811,14 @@
   border-radius: var(--radius-md);
   font-size: var(--fs-label);
   color: var(--ink-secondary);
+}
+
+/* On a muted (subtle) surface the neutral badge would vanish into it: it gets a
+   surface fill and a control-strength hairline instead. */
+.cc-card-archived .cc-card-badge,
+.cc-archived-note .badge {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
 }
 
 .cc-payment-note {
