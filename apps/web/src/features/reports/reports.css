@@ -76,14 +76,27 @@
   border-bottom: 1px solid var(--border);
 }
 
-.report-ledger,
-.report-ledger tbody {
-  display: block;
+.report-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.75rem max-content;
+  column-gap: var(--space-sm);
   width: 100%;
+  border-collapse: collapse;
 }
 
-.report-ledger {
-  border-collapse: collapse;
+.report-ledger thead,
+.report-ledger caption {
+  grid-column: 1 / -1;
+}
+
+/* One column template for every row of the ledger: each group is a subgrid of
+   the table and its rows dissolve into it, so codes and figures share edges. */
+.report-ledger tbody {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  row-gap: var(--space-xs);
 }
 
 .report-ledger-group {
@@ -96,11 +109,8 @@
   padding-top: 0;
 }
 
-.report-ledger tr {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.75rem auto;
-  align-items: baseline;
-  column-gap: var(--space-sm);
+.report-ledger tbody tr {
+  display: contents;
 }
 
 .report-ledger th,
@@ -141,10 +151,6 @@
   line-height: var(--lh-figure);
 }
 
-.report-ledger-sub {
-  padding-block: 2px;
-}
-
 .report-ledger-sub .report-ledger-figure {
   font-size: var(--fs-body-md);
 }
@@ -176,9 +182,15 @@
    the currencies without wrapping. */
 @media (min-width: 1360px) {
   .report-ledger {
-    display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 0;
     max-width: none;
+  }
+
+  .report-ledger .report-ledger-group {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr) 2.75rem max-content;
+    column-gap: var(--space-sm);
   }
 
   .report-ledger .report-ledger-group {
@@ -197,12 +209,12 @@
     padding-inline-end: 0;
   }
 
-  .report-ledger .report-ledger-lead {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: var(--space-sm);
-    row-gap: var(--space-xs);
-    margin-bottom: var(--space-sm);
+  .report-ledger th {
+    white-space: nowrap;
+  }
+
+  .report-ledger .report-ledger-lead .report-ledger-figure .money {
+    font-size: var(--fs-title);
   }
 
   .report-ledger .report-ledger-lead th {
@@ -210,14 +222,11 @@
   }
 
   .report-ledger .report-ledger-lead .report-ledger-code {
-    grid-column: 1;
-    grid-row: 2;
+    grid-column: 2;
   }
 
   .report-ledger .report-ledger-lead .report-ledger-figure {
-    grid-column: 2;
-    grid-row: 2;
-    text-align: left;
+    grid-column: 3;
   }
 
   .report-note {
