@@ -74,7 +74,8 @@ describe('AppShell navigation', () => {
     for (const group of ['Movimento', 'Crédito', 'Planejamento', 'Conta']) {
       expect(within(sidebar).getByText(group)).toBeVisible()
     }
-    expect(within(sidebar).getAllByRole('link')).toHaveLength(14) // 13 destinations + profile
+    expect(within(sidebar).getAllByRole('link')).toHaveLength(15) // 14 destinations + profile
+    expect(within(sidebar).getByRole('link', { name: 'Relatório anual' })).toHaveAttribute('href', '/reports')
     expect(within(sidebar).getByRole('link', { name: 'Contas' })).toHaveAttribute('href', '/accounts')
     expect(within(sidebar).getByRole('link', { name: 'Orçamentos' })).toHaveAttribute('aria-current', 'page')
     expect(within(sidebar).getByRole('link', { name: 'Metas' })).not.toHaveAttribute('aria-current')

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, HandCoins, PlusCircle, Undo2 } from 'lucide-react'
+import { useParams } from 'react-router-dom'
+import { HandCoins, PlusCircle, Undo2 } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, errorMessage } from '../../components/states'
 import { formatDate, formatMonth } from '../../lib/format'
 import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
+import InvoiceBreadcrumb from './InvoiceBreadcrumb'
 import InvoicePaymentForm from './InvoicePaymentForm'
 import InvoiceStatusBadge from './InvoiceStatusBadge'
 import {
@@ -50,15 +51,8 @@ export default function InvoiceDetailPage() {
   if (detail.isPending || detail.isError) {
     return (
       <>
-        <PageHeader
-          title="Fatura"
-          actions={
-            <Link to={`/credit-cards/${cardId}`} className="btn btn-secondary">
-              <ArrowLeft size={16} aria-hidden="true" />
-              {card.data?.name ?? 'Cartão'}
-            </Link>
-          }
-        />
+        <InvoiceBreadcrumb cardId={cardId} cardName={card.data?.name ?? 'Cartão'} />
+        <PageHeader title="Fatura" />
         {detail.isError ? (
           <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
         ) : (
@@ -93,15 +87,12 @@ export default function InvoiceDetailPage() {
 
   return (
     <>
+      <InvoiceBreadcrumb cardId={cardId} cardName={cardName} />
       <PageHeader
         title={`Fatura de ${formatMonth(invoice.referenceMonth)}`}
-        description={`${cardName} · fecha em ${formatDate(invoice.closingDate)} · vence em ${formatDate(invoice.dueDate)}`}
+        description={`Fecha em ${formatDate(invoice.closingDate)} · vence em ${formatDate(invoice.dueDate)}`}
         actions={
           <div className="cc-detail-actions">
-            <Link to={`/credit-cards/${cardId}`} className="btn btn-secondary">
-              <ArrowLeft size={16} aria-hidden="true" />
-              {cardName}
-            </Link>
             <button
               type="button"
               className="btn btn-secondary"
@@ -134,32 +125,41 @@ export default function InvoiceDetailPage() {
         <h2 id="cc-invoice-heading" className="visually-hidden">
           Resumo da fatura
         </h2>
-        <div className="cc-invoice-figures">
-          <div>
-            <span className="cc-figure-label">Status</span>
-            <InvoiceStatusBadge status={invoice.status} />
-          </div>
-          <div>
-            <span className="cc-figure-label">Compras</span>
-            <Money value={invoice.purchaseTotal} currency={currency} />
-          </div>
-          <div>
-            <span className="cc-figure-label">Ajustes</span>
-            <Money value={invoice.adjustmentsNet} currency={currency} signed />
-          </div>
-          <div className="cc-figure-main">
-            <span className="cc-figure-label">Total da fatura</span>
-            <Money value={invoice.invoiceTotal} currency={currency} className="t-figure" />
-          </div>
-          <div>
-            <span className="cc-figure-label">Pago</span>
-            <Money value={invoice.amountPaid} currency={currency} />
-          </div>
-          <div className="cc-figure-main">
-            <span className="cc-figure-label">Em aberto</span>
-            <Money value={invoice.outstandingAmount} currency={currency} className="t-figure" />
-          </div>
+        <div className="cc-hero">
+          <span className="cc-figure-label">Em aberto</span>
+          <InvoiceStatusBadge status={invoice.status} />
+          <Money
+            value={invoice.outstandingAmount}
+            currency={currency}
+            className="cc-hero-figure"
+          />
         </div>
+        <dl className="cc-invoice-figures">
+          <div>
+            <dt className="cc-figure-label">Compras</dt>
+            <dd>
+              <Money value={invoice.purchaseTotal} currency={currency} />
+            </dd>
+          </div>
+          <div>
+            <dt className="cc-figure-label">Ajustes</dt>
+            <dd>
+              <Money value={invoice.adjustmentsNet} currency={currency} />
+            </dd>
+          </div>
+          <div>
+            <dt className="cc-figure-label">Total da fatura</dt>
+            <dd>
+              <Money value={invoice.invoiceTotal} currency={currency} />
+            </dd>
+          </div>
+          <div>
+            <dt className="cc-figure-label">Pago</dt>
+            <dd>
+              <Money value={invoice.amountPaid} currency={currency} />
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <section className="cc-section" aria-labelledby="cc-lines-heading">
@@ -181,7 +181,9 @@ export default function InvoiceDetailPage() {
                   <th scope="col" className="num">
                     Valor
                   </th>
-                  <th scope="col">
+                  {/* The undo lives on the adjustment's title line; the column
+                      stays for the table's shape and takes no room. */}
+                  <th scope="col" className="cc-col-collapsed">
                     <span className="visually-hidden">Ações</span>
                   </th>
                 </tr>
@@ -221,7 +223,7 @@ export default function InvoiceDetailPage() {
                       <td className="num" data-label="Valor">
                         <Money value={line.amount} currency={currency} />
                       </td>
-                      <td data-actions />
+                      <td data-actions className="cc-col-collapsed" />
                     </tr>
                   )
                 })}
@@ -231,18 +233,33 @@ export default function InvoiceDetailPage() {
                     className={line.status === 'REVERSED' ? 'cc-row-cancelled' : ''}
                   >
                     <td data-label="Compra">
-                      <div className="cc-desc">
-                        <span className="cc-desc-text">{line.description}</span>
-                        <span
-                          className="badge badge-neutral cc-badge-fit"
-                          title={ADJUSTMENT_KIND_LABELS[line.kind]}
-                        >
-                          {ADJUSTMENT_KIND_LABELS[line.kind]}
-                        </span>
-                        {line.status === 'REVERSED' && (
-                          <span className="badge badge-neutral cc-badge-fit" title="Estornado">
-                            Estornado
+                      <div className="cc-desc cc-desc-with-action">
+                        <div className="cc-desc-main">
+                          <span className="cc-desc-text">{line.description}</span>
+                          <span
+                            className="badge badge-neutral cc-badge-fit"
+                            title={ADJUSTMENT_KIND_LABELS[line.kind]}
+                          >
+                            {ADJUSTMENT_KIND_LABELS[line.kind]}
                           </span>
+                          {line.status === 'REVERSED' && (
+                            <span className="badge badge-neutral cc-badge-fit" title="Estornado">
+                              Estornado
+                            </span>
+                          )}
+                        </div>
+                        {line.status === 'ACTIVE' && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon cc-undo"
+                            onClick={() => {
+                              reverseAdjustment.reset()
+                              setReversingAdjustment(line)
+                            }}
+                            aria-label={`Estornar ajuste ${line.description}`}
+                          >
+                            <Undo2 size={16} aria-hidden="true" />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -269,6 +286,8 @@ export default function InvoiceDetailPage() {
                       —
                     </td>
                     <td className="num" data-label="Valor">
+                      {/* The tone follows the kind the API returns: a credit or a
+                          store refund is green, every charge stays neutral. */}
                       <Money
                         value={
                           line.kind === 'CREDIT' || line.kind === 'REFUND'
@@ -276,24 +295,13 @@ export default function InvoiceDetailPage() {
                             : line.amount
                         }
                         currency={currency}
-                        signed
+                        className={
+                          line.kind === 'CREDIT' || line.kind === 'REFUND' ? 'cc-credit' : ''
+                        }
                       />
                     </td>
-                    <td data-actions>
-                      {line.status === 'ACTIVE' && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon"
-                          onClick={() => {
-                            reverseAdjustment.reset()
-                            setReversingAdjustment(line)
-                          }}
-                          aria-label={`Estornar ajuste ${line.description}`}
-                        >
-                          <Undo2 size={16} aria-hidden="true" />
-                        </button>
-                      )}
-                    </td>
+                    <td data-actions className="cc-col-collapsed" />
+
                   </tr>
                 ))}
               </tbody>

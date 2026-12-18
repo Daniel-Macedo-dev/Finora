@@ -449,6 +449,123 @@ class BudgetConvertedApiTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aYenBaseSerializesTheWholeBudgetTripletAndTheSummaryWithoutCents() throws Exception {
+        setBaseCurrency(user, CurrencyCode.JPY);
+        createBudget(user, foodId, "2833");
+        expense(user, foodId, "1000", day(3), "JPY");
+        expense(user, foodId, "20.00", day(5), "USD");
+        // 20 x 141.65 = 2833 yen on top of the 1000 spent in yen.
+        rate(user, CurrencyCode.USD, CurrencyCode.JPY, day(5), "141.65");
+
+        String raw = summary(user).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        // The response scale is the currency's fraction digits: yen has none.
+        assertRawNumber(raw, "limitAmount", "2833");
+        assertRawNumber(raw, "consumedAmount", "3833");
+        assertRawNumber(raw, "remainingAmount", "-1000");
+        assertRawNumber(raw, "totalLimit", "2833");
+        assertRawNumber(raw, "totalConsumed", "3833");
+        assertRawNumber(raw, "totalRemaining", "-1000");
+    }
+
+    @Test
+    void aBrlBaseKeepsTwoDigitsOnTheWholeBudgetTripletAndTheSummary() throws Exception {
+        createBudget(user, foodId, "1000.00");
+        expense(user, foodId, "250.00", day(3), "BRL");
+
+        String raw = summary(user).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        assertRawNumber(raw, "limitAmount", "1000.00");
+        assertRawNumber(raw, "consumedAmount", "250.00");
+        assertRawNumber(raw, "remainingAmount", "750.00");
+        assertRawNumber(raw, "totalLimit", "1000.00");
+        assertRawNumber(raw, "totalConsumed", "250.00");
+        assertRawNumber(raw, "totalRemaining", "750.00");
+    }
+
+    @Test
+    void aYenOnlySpendKeepsTheNestedConsumedTotalsWithoutCents() throws Exception {
+        setBaseCurrency(user, CurrencyCode.JPY);
+        createBudget(user, foodId, "5000");
+        expense(user, foodId, "1000", day(3), "JPY");
+
+        String raw = summary(user).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        for (String totals : consumedTotalsOfSummaryAndFirstBudget(raw)) {
+            assertEquals("1000", rawAmountOf(totals, "JPY"), totals);
+            assertRawNumber(totals, "nativeTotal", "1000");
+            assertRawNumber(totals, "baseTotal", "1000");
+        }
+    }
+
+    @Test
+    void aMixedYenAndDollarSpendScalesEachNestedAmountToItsOwnCurrency() throws Exception {
+        setBaseCurrency(user, CurrencyCode.JPY);
+        createBudget(user, foodId, "5000");
+        expense(user, foodId, "1000", day(3), "JPY");
+        expense(user, foodId, "20.00", day(5), "USD");
+        rate(user, CurrencyCode.USD, CurrencyCode.JPY, day(5), "141.65");
+
+        String raw = summary(user).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        for (String totals : consumedTotalsOfSummaryAndFirstBudget(raw)) {
+            assertEquals("1000", rawAmountOf(totals, "JPY"), totals);
+            assertEquals("20.00", rawAmountOf(totals, "USD"), totals);
+        }
+    }
+
+    @Test
+    void aBrlSpendKeepsTwoDigitsOnTheNestedConsumedTotals() throws Exception {
+        createBudget(user, foodId, "1000.00");
+        expense(user, foodId, "250.00", day(3), "BRL");
+
+        String raw = summary(user).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        for (String totals : consumedTotalsOfSummaryAndFirstBudget(raw)) {
+            assertEquals("250.00", rawAmountOf(totals, "BRL"), totals);
+            assertRawNumber(totals, "nativeTotal", "250.00");
+            assertRawNumber(totals, "baseTotal", "250.00");
+        }
+    }
+
+    /** The raw text of the summary's {@code consumedTotals} and of the first budget's. */
+    private static java.util.List<String> consumedTotalsOfSummaryAndFirstBudget(String body) {
+        int budgets = body.indexOf("\"budgets\":[");
+        assertTrue(budgets > 0, "budgets present in " + body);
+        return java.util.List.of(
+                consumedTotalsIn(body.substring(0, budgets)),
+                consumedTotalsIn(body.substring(budgets)));
+    }
+
+    private static String consumedTotalsIn(String part) {
+        int start = part.indexOf("\"consumedTotals\":{");
+        assertTrue(start >= 0, "consumedTotals present in " + part);
+        int end = part.indexOf("\"converted\"", start);
+        return part.substring(start, end < 0 ? part.length() : end);
+    }
+
+    private static String rawAmountOf(String totals, String currency) {
+        java.util.regex.Matcher found = java.util.regex.Pattern
+                .compile("\\{\"amount\":(-?[0-9.]+),\"currency\":\"" + currency + "\"\\}")
+                .matcher(totals);
+        assertTrue(found.find(), currency + " entry is present in " + totals);
+        return found.group(1);
+    }
+
+    /** The field's raw JSON number text, so a scale that numeric equality ignores still fails. */
+    private static void assertRawNumber(String body, String field, String expected) {
+        java.util.regex.Matcher found = java.util.regex.Pattern
+                .compile("\"" + field + "\":(-?[0-9.]+)").matcher(body);
+        assertTrue(found.find(), field + " is present in " + body);
+        assertEquals(expected, found.group(1), field + " raw JSON number in " + body);
+    }
+
+    @Test
     void oneQuotationServingSeveralSpendDaysIsListedOnceWithItsOldestAge() throws Exception {
         createBudget(user, foodId, "1000.00");
         expense(user, foodId, "10.00", day(20), "USD");

@@ -5,9 +5,11 @@ import com.finora.api.common.error.NotFoundException;
 import com.finora.api.statementimport.StatementImportDtos.ConfirmRequest;
 import com.finora.api.statementimport.StatementImportDtos.ConfirmResponse;
 import com.finora.api.statementimport.StatementImportDtos.ItemResult;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -156,17 +158,76 @@ public class StatementConfirmationService {
             if (raced != null) {
                 return raced;
             }
-            log.warn("Conflito de integridade ao importar item {}: {}", itemId,
-                    e.getMostSpecificCause().getMessage());
+            // Never log the driver message: PostgreSQL quotes the offending row
+            // values in it. The constraint name and SQLState identify the cause.
+            ConstraintDiagnostics diagnostics = diagnose(e);
+            log.warn("Conflito de integridade ao importar item {} (restrição={}, sqlState={})",
+                    itemId, diagnostics.constraint(), diagnostics.sqlState());
             return materialization.markFailed(userId, itemId, "STATEMENT_ITEM_CONFLICT",
                     "O lançamento conflita com dados existentes.");
         } catch (RuntimeException e) {
             // The item's own transaction already rolled back — no orphan
-            // transaction exists. Record the failure without internals.
-            log.error("Falha ao importar item {}", itemId, e);
+            // transaction exists. Record the failure without internals. No
+            // throwable is handed to the logger: a nested driver message would
+            // quote the row values. The error id, exception class, constraint
+            // name and SQLState are enough to correlate and diagnose.
+            ConstraintDiagnostics diagnostics = diagnose(e);
+            log.error("Falha ao importar item {} (erro={}, tipo={}, restrição={}, sqlState={})",
+                    itemId, UUID.randomUUID().toString(), e.getClass().getName(),
+                    diagnostics.constraint(), diagnostics.sqlState());
             return materialization.markFailed(userId, itemId, "STATEMENT_ITEM_FAILED",
                     "Não foi possível importar este lançamento.");
         }
+    }
+
+    /** The only two fields of a constraint violation that are safe to log. */
+    record ConstraintDiagnostics(String constraint, String sqlState) {
+    }
+
+    private static final int MAX_CAUSE_DEPTH = 20;
+
+    /**
+     * Walks the cause chain for the violated constraint's name (Hibernate's
+     * {@code ConstraintViolationException}, or the PostgreSQL driver's server
+     * error message) and the SQLState. Reads no exception message, and is
+     * null-safe: a field the chain does not expose stays {@code null}.
+     */
+    static ConstraintDiagnostics diagnose(Throwable error) {
+        String constraint = null;
+        String sqlState = null;
+        Throwable cause = error;
+        for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
+            if (constraint == null) {
+                constraint = constraintNameOf(cause);
+            }
+            if (sqlState == null && cause instanceof SQLException sql) {
+                sqlState = sql.getSQLState();
+            }
+            cause = cause.getCause() == cause ? null : cause.getCause();
+        }
+        return new ConstraintDiagnostics(constraint, sqlState);
+    }
+
+    private static String constraintNameOf(Throwable cause) {
+        if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
+            return violation.getConstraintName();
+        }
+        // The PostgreSQL driver is a runtime-only dependency, so it is read
+        // reflectively: PSQLException#getServerErrorMessage().getConstraint().
+        if ("org.postgresql.util.PSQLException".equals(cause.getClass().getName())) {
+            try {
+                Object serverMessage = cause.getClass().getMethod("getServerErrorMessage")
+                        .invoke(cause);
+                if (serverMessage != null) {
+                    Object name = serverMessage.getClass().getMethod("getConstraint")
+                            .invoke(serverMessage);
+                    return name instanceof String text ? text : null;
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Unavailable detail: fall back to the SQLState alone.
+            }
+        }
+        return null;
     }
 
 }

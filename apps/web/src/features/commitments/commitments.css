@@ -2,6 +2,16 @@
    whether anything failed, then ruled rows, with the next two months beside them
    on wide screens. Tokens only (index.css). */
 
+/* ---------- page header actions ---------- */
+
+/* Two buttons that never touch: a full token step between them, and they wrap
+   cleanly on a phone. */
+.commitments-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+
 /* ---------- hero ---------- */
 
 .commitment-hero {
@@ -64,6 +74,10 @@
   align-items: start;
 }
 
+.commitments-main {
+  min-width: 0;
+}
+
 .commitments-upcoming {
   display: flex;
   flex-direction: column;
@@ -88,12 +102,18 @@
   padding: 0;
 }
 
-/* Small screens: the whole definition on top, then the amount and the actions. */
+/* One row reads title, then amount, then next date; the rest hangs under the
+   title and the actions close the row. On a phone the details and the actions
+   take the full width. */
 .commitment-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title side'
+    'details details'
+    'actions actions';
   gap: var(--space-sm) var(--space-md);
-  align-items: center;
+  align-items: start;
   padding-block: var(--space-md);
   border-bottom: 1px solid var(--border);
 }
@@ -102,15 +122,9 @@
   border-bottom: none;
 }
 
-.commitment-info {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
 .commitment-description {
+  grid-area: title;
+  min-width: 0;
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   /* A long name wraps; it never widens the row or the page. */
@@ -123,22 +137,14 @@
   color: var(--ink-secondary);
 }
 
-.commitment-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  flex-wrap: wrap;
-  color: var(--ink-secondary);
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-}
-
 .commitment-side {
-  grid-column: 1;
+  grid-area: side;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: var(--space-xs);
   min-width: 0;
+  text-align: right;
 }
 
 .commitment-side .money {
@@ -146,18 +152,59 @@
   font-size: var(--fs-title);
   font-weight: var(--fw-serif);
   line-height: var(--lh-title);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .commitment-next {
   color: var(--ink-secondary);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.commitment-details {
+  grid-area: details;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.commitment-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  min-width: 0;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* A long category name wraps inside its pill instead of pushing the page. */
+.commitment-meta .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Where each occurrence lands: plain secondary text, not a pill. A badge here
+   gave every row the same extra hue with no meaning. */
+.commitment-destination {
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  overflow-wrap: anywhere;
 }
 
 .commitment-actions {
-  grid-column: 2;
+  grid-area: actions;
   display: flex;
-  justify-self: end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
 }
 
 /* An icon, a sentence and the way to open the occurrences: the row does not
@@ -192,27 +239,299 @@
   text-align: left;
 }
 
+/* From a small tablet up the right column reads amount, next date, then the
+   actions; the left column is the title with its details right under it. */
 @media (min-width: 640px) {
   .commitment-row {
-    grid-template-columns: minmax(12rem, 1fr) auto;
-    align-items: start;
-    row-gap: var(--space-xs);
-  }
-
-  .commitment-info {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-  }
-
-  .commitment-side {
-    grid-column: 2;
-    grid-row: 1;
-    align-items: flex-end;
-    text-align: right;
+    grid-template-areas:
+      'title side'
+      'details side'
+      'details actions';
   }
 
   .commitment-actions {
-    grid-row: 2;
+    justify-self: end;
+    justify-content: flex-end;
+  }
+}
+
+/* ---------- row actions: one labelled action and a labelled menu ---------- */
+
+.commitment-primary-action,
+.commitment-menu-trigger {
+  min-height: var(--target-min);
+}
+
+.commitment-menu {
+  position: relative;
+}
+
+.commitment-menu-trigger {
+  gap: var(--space-xs);
+}
+
+.commitment-menu-chevron {
+  flex: none;
+}
+
+.commitment-menu-trigger[aria-expanded='true'] {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.commitment-menu-trigger[aria-expanded='true'] .commitment-menu-chevron {
+  transform: rotate(180deg);
+}
+
+/* Raised object: a hairline, three soft layers of shadow, concentric corners
+   (12px menu around 8px items with 4px between). It opens below the trigger and
+   flips above it when the window has no room underneath. */
+.commitment-menu-list {
+  position: absolute;
+  /* Above the phone tab bar (40), under the sticky page header (50). */
+  z-index: 45;
+  top: calc(100% + var(--space-xs));
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 12.5rem;
+  max-width: calc(100vw - 2 * var(--space-md));
+  padding: var(--space-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+}
+
+.commitment-menu-list[data-placement='above'] {
+  top: auto;
+  bottom: calc(100% + var(--space-xs));
+}
+
+.commitment-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+  line-height: var(--lh-body-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.commitment-menu-item svg {
+  flex: none;
+}
+
+.commitment-menu-item:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+/* The ring goes inside the item so the menu border never clips it. */
+.commitment-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Waiting for the answer of a pause: still readable (no opacity), not clickable. */
+.commitment-menu-item:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* The destructive item sits apart under a hairline and in the error colour
+   (6.5:1 on the menu surface in light, 7.8:1 in dark). */
+.commitment-menu-item-danger {
+  margin-top: var(--space-sm);
+  color: var(--negative);
+}
+
+.commitment-menu-item-danger::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-xs) - 1px);
+  inset-inline: var(--space-sm);
+  height: 1px;
+  background: var(--border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .commitment-menu-item {
+    transition: background-color var(--dur-hover) var(--ease);
+  }
+
+  .commitment-menu-chevron {
+    transition: transform var(--dur-hover) var(--ease);
+  }
+}
+
+/* ---------- next two months: months, then one entry per commitment ---------- */
+
+.upcoming-months {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.upcoming-month > summary,
+.upcoming-repeat > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  cursor: pointer;
+  list-style: none;
+}
+
+.upcoming-month > summary::-webkit-details-marker,
+.upcoming-repeat > summary::-webkit-details-marker {
+  display: none;
+}
+
+.upcoming-chevron {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+details[open] > summary > .upcoming-chevron {
+  transform: rotate(90deg);
+}
+
+.upcoming-month-title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-body-lg);
+}
+
+/* The month reads as a sentence: capital letter, nothing else changed. */
+.upcoming-month-title::first-letter {
+  text-transform: uppercase;
+}
+
+.upcoming-month-count {
+  margin-inline-start: auto;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  white-space: nowrap;
+}
+
+/* Entries line up under the month's words, one step in from its chevron. */
+.upcoming-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 var(--space-lg);
+}
+
+.upcoming-list > li {
+  border-bottom: 1px solid var(--border);
+}
+
+.upcoming-list > li:last-child {
+  border-bottom: none;
+}
+
+.upcoming-name {
+  min-width: 0;
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  line-height: var(--lh-body-md);
+  overflow-wrap: anywhere;
+}
+
+.upcoming-date {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.upcoming-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name money'
+    'date money';
+  column-gap: var(--space-md);
+  align-items: start;
+  padding-block: var(--space-sm);
+}
+
+.upcoming-line .upcoming-name {
+  grid-area: name;
+}
+
+.upcoming-line .upcoming-date {
+  grid-area: date;
+}
+
+.upcoming-line .money {
+  grid-area: money;
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+}
+
+/* A repeated item is one line; its chevron hangs in the gutter so the words
+   still line up with the single-date entries. */
+.upcoming-repeat > summary {
+  margin-inline-start: calc(-1 * var(--space-lg));
+  padding-block: var(--space-xs);
+}
+
+.upcoming-summary-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.upcoming-each {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+}
+
+.upcoming-each .money {
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+}
+
+.upcoming-each-note {
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.upcoming-dates {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 var(--space-sm);
+}
+
+.upcoming-date-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: var(--space-xs);
+}
+
+.upcoming-date-line .money {
+  font-size: var(--fs-label);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .upcoming-chevron {
+    transition: transform var(--dur-hover) var(--ease);
   }
 }
 
@@ -220,7 +539,7 @@
 
 @media (min-width: 1280px) {
   .commitments-layout {
-    grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr);
+    grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
     column-gap: var(--space-xxl);
   }
 
@@ -252,6 +571,15 @@
   padding: var(--space-md);
   background: var(--bg-surface);
   border-top: 1px solid var(--border);
+}
+
+.commitment-delete-note {
+  margin-bottom: var(--space-md);
+  color: var(--ink-secondary);
+}
+
+.commitment-delete-error {
+  margin-bottom: var(--space-md);
 }
 
 /* A 24px box inside a 44px target comes from index.css; the label is as tall as
@@ -311,6 +639,22 @@
   justify-content: flex-end;
 }
 
+/* Quiet buttons need less side room than a bordered one; with it the three
+   actions stay on one line in the dialog on a desktop. */
+.occurrence-actions .btn-ghost {
+  padding-inline: var(--space-sm);
+}
+
+@media (min-width: 640px) {
+  table.data.occurrence-table td[data-actions] {
+    white-space: nowrap;
+  }
+
+  .occurrence-actions {
+    flex-wrap: nowrap;
+  }
+}
+
 .occurrence-moved,
 .occurrence-failure,
 .occurrence-failure-hint {
@@ -325,10 +669,50 @@
   font-weight: 600;
 }
 
+table.data.occurrence-table td {
+  font-variant-numeric: lining-nums tabular-nums;
+  /* The row is the surface, never its cells: a tint painted cell by cell leaves
+     seams where the cells reflow. */
+  background: transparent;
+}
+
+/* Hover tints the whole row as ONE surface. The shared rule paints each cell,
+   which on a phone (rows reflowed into a grid) breaks the row into separate
+   rectangles; this puts the colour on the row and keeps the cells clear. */
+@media (hover: hover) {
+  table.data.occurrence-table tbody tr:hover td {
+    background: transparent;
+  }
+
+  table.data.occurrence-table tbody tr:hover {
+    background-color: var(--bg-subtle);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  table.data.occurrence-table tbody tr {
+    transition: background-color var(--dur-hover) var(--ease);
+  }
+}
+
 /* Reflowed rows grow with their content (date, status, actions); the fixed
    row height of table.data would stack the next row over the buttons. */
 @media (max-width: 639.98px) {
   table.data.occurrence-table tbody tr {
     height: auto;
+    /* Room inside the surface, rounded like an inner area of the sheet. */
+    padding-inline: var(--space-sm);
+    border-radius: var(--radius-md);
+    /* The hairline is an inset image, not a border: a border would curve with
+       the corners of the surface and show as a seam. */
+    border-bottom: none;
+    background-image: linear-gradient(var(--border), var(--border));
+    background-repeat: no-repeat;
+    background-position: center bottom;
+    background-size: calc(100% - 2 * var(--space-sm)) 1px;
+  }
+
+  table.data.reflow.occurrence-table tbody tr:last-child {
+    background-image: none;
   }
 }
