@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
-import { HorizonteEmBranco } from '../../components/signature'
+import { BilheteDeLivroCaixa, HorizonteEmBranco } from '../../components/signature'
 import { SIG } from '../../lib/signature'
 
 const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' })
@@ -26,6 +26,29 @@ interface EmptyLedgerProps {
  * so the screen never carries two primary calls to action.
  */
 export default function EmptyLedger({ month, onCreate }: EmptyLedgerProps) {
+  if (SIG === 'B') {
+    return (
+      <div className="ledger-empty" role="status" data-sig="B" data-moment="">
+        <div className="ledger-empty-frame">
+          <BilheteDeLivroCaixa />
+          <h2 className="ledger-empty-title">
+            Nenhuma movimentação em {capitalizedMonth(month).toLowerCase()}
+          </h2>
+          <p className="ledger-empty-body">
+            Assim que você lançar o primeiro gasto ou ganho, seu resumo do mês ganha forma aqui.
+          </p>
+          <button type="button" className="btn btn-primary ledger-empty-cta" onClick={onCreate}>
+            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            Começar {capitalizedMonth(month).toLowerCase()}
+          </button>
+          <Link to="/statement-imports" className="ledger-empty-link">
+            Ou importar extrato
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="ledger-empty" role="status" data-sig={SIG}>
       <HorizonteEmBranco />

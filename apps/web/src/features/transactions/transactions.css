@@ -147,6 +147,40 @@
   text-decoration-color: currentColor;
 }
 
+/* Variant B: the invitation is a parchment card ([data-moment]) holding a dashed
+   drafting frame, the ledger-ticket vignette, one graphite action with a brass
+   thread along its top edge, and a quiet link. */
+
+.ledger-empty[data-sig='B'] {
+  display: block;
+  padding: var(--space-20);
+  background: var(--parchment);
+  border-color: var(--parchment-edge);
+  border-radius: 16px;
+}
+
+.ledger-empty-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg) var(--space-md);
+  border: 1.5px dashed var(--parchment-dash);
+  border-radius: var(--radius-lg);
+}
+
+.ledger-empty[data-sig='B'] .bilhete {
+  margin-bottom: var(--space-xs);
+}
+
+.ledger-empty[data-sig='B'] .ledger-empty-body {
+  color: var(--ink-secondary);
+}
+
+.ledger-empty[data-sig='B'] .ledger-empty-cta {
+  box-shadow: inset 0 2px 0 var(--brand);
+}
+
 /* ---------- panel and its head: the month's totals and the count ---------- */
 
 .tx-panel {
