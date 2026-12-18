@@ -36,26 +36,48 @@ export function pickActiveSection(
 const READING_LINE = 0.3
 /** Sub-pixel and rounding slack when deciding the page is at its end. */
 const BOTTOM_SLACK = 4
+/**
+ * Browsers without `scrollend` give no signal that a jump is over. The jump is
+ * taken as over this long after the last scroll event it produced.
+ */
+const JUMP_IDLE_MS = 1000
 
 /**
  * Which section the reader is in, for the page index to mark. It follows the
- * scroll (see `pickActiveSection`). Choosing a link pins that section until the
- * reader scrolls on their own, so a jump to a section near the end of the page
- * is not immediately overruled by the "bottom of the page" rule.
+ * scroll (see `pickActiveSection`).
+ *
+ * Choosing a link pins that section, but only for the length of the jump it
+ * starts: while the page scrolls there, the pin keeps the sections it passes
+ * (and the "bottom of the page" rule) from overruling the choice. The pin ends
+ * on `scrollend`, or when no scroll event has come for a second, or as soon as
+ * the reader takes over with the wheel, a touch or a key. Scrolling that sends
+ * none of those (dragging the scrollbar) is therefore followed once the jump is
+ * over; the pin never outlives the jump.
  */
 export function useActiveSection(ids: readonly string[]): [string | null, (id: string) => void] {
   const [active, setActive] = useState<string | null>(null)
   const pinned = useRef<string | null>(null)
+  // Set by the effect that owns the listeners and the timer; a link click calls it.
+  const startJump = useRef<(() => void) | null>(null)
   const key = ids.join('|')
 
   const choose = useCallback((id: string) => {
     pinned.current = id
     setActive(id)
+    startJump.current?.()
   }, [])
 
   useEffect(() => {
     const order = key === '' ? [] : key.split('|')
     let frame = 0
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+
+    function clearIdle() {
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer)
+        idleTimer = null
+      }
+    }
 
     function measure() {
       frame = 0
@@ -81,15 +103,38 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       }
     }
 
-    // The reader took over: from here on the scroll position decides again.
+    // The jump is over (or the reader took over): the scroll position decides again.
     function release() {
+      clearIdle()
       if (pinned.current !== null) {
         pinned.current = null
         schedule()
       }
     }
 
-    window.addEventListener('scroll', schedule, { passive: true })
+    function armIdle() {
+      clearIdle()
+      idleTimer = setTimeout(release, JUMP_IDLE_MS)
+    }
+
+    function onScroll() {
+      if (pinned.current !== null) {
+        // The jump is still moving the page: wait for it to stop.
+        armIdle()
+      } else {
+        schedule()
+      }
+    }
+
+    startJump.current = armIdle
+    // The list of sections changed while a choice was pinned: its timer went with
+    // the old effect, so the pin gets a new one rather than outliving the jump.
+    if (pinned.current !== null) {
+      armIdle()
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('scrollend', release)
     window.addEventListener('resize', schedule)
     window.addEventListener('wheel', release, { passive: true })
     window.addEventListener('touchmove', release, { passive: true })
@@ -102,7 +147,10 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
 
     schedule()
     return () => {
-      window.removeEventListener('scroll', schedule)
+      startJump.current = null
+      clearIdle()
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('scrollend', release)
       window.removeEventListener('resize', schedule)
       window.removeEventListener('wheel', release)
       window.removeEventListener('touchmove', release)
