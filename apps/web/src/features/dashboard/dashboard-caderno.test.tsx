@@ -201,38 +201,44 @@ describe('barras de progresso', () => {
     staleCount: 0,
   }
 
-  it('orçamento estourado: barra vermelha e o texto "Limite excedido", sem valor calculado', async () => {
-    renderDashboard(dashboard({ budgets: BUDGETS }))
+  it('categoria estourada: a barra do total fica neutra e a categoria é dita em palavras', async () => {
+    renderDashboard(dashboard({ budgets: { ...BUDGETS, totalConsumed: 366.5, percentUsed: 73.3 } }))
 
     const bar = await screen.findByRole('progressbar', { name: 'Consumo dos orçamentos do mês' })
     expect(bar).toHaveAttribute('aria-valuemin', '0')
     expect(bar).toHaveAttribute('aria-valuemax', '100')
-    expect(bar).toHaveAttribute('aria-valuenow', '100')
-    expect(bar).toHaveClass('dash-bar-over')
-    expect(bar).toHaveAttribute('aria-valuetext', expect.stringMatching(/limite excedido/i))
-    // The colour is never the only signal: the same fact is written out.
+    expect(bar).toHaveAttribute('aria-valuenow', '73')
+    // 73% used with one category over its limit is not "limit exceeded": the total
+    // bar carries no alarm colour, and the contradiction the judges read is gone.
+    expect(bar).toHaveClass('dash-bar-ok')
+    expect(bar).not.toHaveClass('dash-bar-over')
     const budgets = screen.getByRole('region', { name: 'Orçamentos' })
-    expect(within(budgets).getByText('Limite excedido')).toBeInTheDocument()
+    expect(within(budgets).queryByText('Limite excedido')).not.toBeInTheDocument()
+    expect(within(budgets).getByText('1 categoria estourada')).toBeInTheDocument()
+    // The state is in the spoken value too, not only in the colour of the text.
+    expect(bar).toHaveAttribute(
+      'aria-valuetext',
+      expect.stringMatching(/consumido; 1 categoria estourada/),
+    )
     // The web does not subtract: no computed amount, no "Excedeu em".
     expect(within(budgets).queryByText(/Excedeu em/)).not.toBeInTheDocument()
-    expect(bar.getAttribute('aria-valuetext')).not.toMatch(/12,30/)
   })
 
-  it('100% com exceededCount 1: vermelho e "Limite excedido", nunca o âmbar "Perto do limite"', async () => {
+  it('"N categorias estouradas" concorda em número e o total acima de 100% segue neutro', async () => {
     renderDashboard(
       dashboard({
-        budgets: { ...BUDGETS, totalConsumed: 500, percentUsed: 100, exceededCount: 1, warningCount: 0 },
+        budgets: { ...BUDGETS, totalConsumed: 640, percentUsed: 128, exceededCount: 2, warningCount: 0 },
       }),
     )
 
     const budgets = await screen.findByRole('region', { name: 'Orçamentos' })
-    expect(within(budgets).getByRole('progressbar')).toHaveClass('dash-bar-over')
-    expect(within(budgets).getByText('Limite excedido')).toBeInTheDocument()
-    expect(within(budgets).queryByText('Perto do limite')).not.toBeInTheDocument()
-    expect(within(budgets).getByText('1 estourado(s)')).toBeInTheDocument()
+    expect(within(budgets).getByRole('progressbar')).toHaveClass('dash-bar-ok')
+    expect(within(budgets).getByText('2 categorias estouradas')).toBeInTheDocument()
+    expect(within(budgets).queryByText(/estourado\(s\)/)).not.toBeInTheDocument()
+    expect(within(budgets).queryByText('Tudo sob controle')).not.toBeInTheDocument()
   })
 
-  it('85% sem aviso da API: o cliente não inventa limiar, fica "Dentro do limite" e "Tudo sob controle"', async () => {
+  it('85% sem aviso da API: o cliente não inventa limiar, nenhuma categoria é sinalizada e fica "Tudo sob controle"', async () => {
     renderDashboard(
       dashboard({
         budgets: { ...BUDGETS, totalConsumed: 425, percentUsed: 85, warningCount: 0, exceededCount: 0 },
@@ -241,12 +247,12 @@ describe('barras de progresso', () => {
 
     const budgets = await screen.findByRole('region', { name: 'Orçamentos' })
     expect(within(budgets).getByRole('progressbar')).toHaveClass('dash-bar-ok')
-    expect(within(budgets).queryByText('Perto do limite')).not.toBeInTheDocument()
-    expect(within(budgets).getByText('Dentro do limite')).toBeInTheDocument()
+    expect(within(budgets).queryByText(/categoria.* (estourada|perto do limite)/)).not.toBeInTheDocument()
+    expect(within(budgets).getByText('85% usado')).toBeInTheDocument()
     expect(within(budgets).getByText('Tudo sob controle')).toBeInTheDocument()
   })
 
-  it('75% com warningCount 1: âmbar, "Perto do limite" e a insígnia concordam', async () => {
+  it('warningCount 1: "1 categoria perto do limite", em palavras, e a barra do total segue neutra', async () => {
     renderDashboard(
       dashboard({
         budgets: { ...BUDGETS, totalConsumed: 375, percentUsed: 75, warningCount: 1, exceededCount: 0 },
@@ -255,23 +261,23 @@ describe('barras de progresso', () => {
 
     const budgets = await screen.findByRole('region', { name: 'Orçamentos' })
     const bar = within(budgets).getByRole('progressbar')
-    expect(bar).toHaveClass('dash-bar-warn')
-    expect(within(budgets).getByText('Perto do limite')).toBeInTheDocument()
-    expect(within(budgets).getByText('1 perto do limite')).toBeInTheDocument()
-    expect(bar).toHaveAttribute('aria-valuetext', expect.stringMatching(/perto do limite/i))
+    expect(bar).toHaveClass('dash-bar-ok')
+    expect(within(budgets).getByText('1 categoria perto do limite')).toBeInTheDocument()
+    expect(bar).toHaveAttribute('aria-valuetext', expect.stringMatching(/1 categoria perto do limite/))
     expect(within(budgets).queryByText('Tudo sob controle')).not.toBeInTheDocument()
   })
 
-  it('exceededCount vence warningCount quando os dois existem', async () => {
+  it('estouradas e perto do limite juntas: as duas contagens aparecem, nenhuma é calculada', async () => {
     renderDashboard(
       dashboard({
-        budgets: { ...BUDGETS, percentUsed: 60, warningCount: 1, exceededCount: 1 },
+        budgets: { ...BUDGETS, percentUsed: 60, warningCount: 3, exceededCount: 1 },
       }),
     )
 
     const budgets = await screen.findByRole('region', { name: 'Orçamentos' })
-    expect(within(budgets).getByRole('progressbar')).toHaveClass('dash-bar-over')
-    expect(within(budgets).getByText('Limite excedido')).toBeInTheDocument()
+    expect(within(budgets).getByRole('progressbar')).toHaveClass('dash-bar-ok')
+    expect(within(budgets).getByText('1 categoria estourada')).toBeInTheDocument()
+    expect(within(budgets).getByText('3 categorias perto do limite')).toBeInTheDocument()
   })
 
   it('percentual indisponível não vira zero: a barra não declara valor', async () => {
@@ -344,14 +350,93 @@ describe('gráfico de evolução', () => {
     const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
     expect(chart).toHaveAccessibleName(/Receitas de R\$\s8\.000,00 a R\$\s8\.500,00/)
     expect(chart).toHaveAccessibleName(/despesas de R\$\s5\.000,00 a R\$\s5\.600,00/)
+    // Income is the solid bar and expense the hatched one, said in words as well.
     const legend = screen.getByRole('list', { name: 'Legenda do gráfico' })
-    expect(within(legend).getByText(/Receitas \(linha contínua\)/)).toBeInTheDocument()
-    expect(within(legend).getByText(/Despesas \(linha tracejada\)/)).toBeInTheDocument()
-    // The same numbers, for anyone who cannot see the lines.
+    expect(within(legend).getByText(/Receitas \(barra cheia\)/)).toBeInTheDocument()
+    expect(within(legend).getByText(/Despesas \(barra listrada\)/)).toBeInTheDocument()
+    // The same numbers, for anyone who cannot see the bars.
     expect(screen.getByRole('table', { name: 'Receitas e despesas por mês em BRL' })).toBeInTheDocument()
   })
 
-  it('uma moeda, um gráfico: não mistura eixos', async () => {
+  it('cada barra traz o seu valor, com a moeda, na mesma linha', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [
+          {
+            currency: 'BRL',
+            points: [
+              { month: '2026-07', income: 8000, expense: 5000 },
+              { month: '2026-08', income: 133606.78, expense: 7810.4 },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
+    const rows = chart.querySelectorAll('.dash-bars-month-row')
+    expect(rows).toHaveLength(2)
+    const last = rows[1]
+    expect(last.querySelector('.dash-bars-month')).toHaveTextContent('ago')
+    const values = [...last.querySelectorAll('.dash-bars-value')].map((node) => node.textContent ?? '')
+    expect(values[0]).toMatch(/^R\$\s133\.606,78$/)
+    expect(values[1]).toMatch(/^R\$\s7\.810,40$/)
+    // Income sits above expense in every month, and the two are drawn differently.
+    expect(last.querySelector('.dash-bars-line:nth-child(1) .dash-bars-income')).not.toBeNull()
+    expect(last.querySelector('.dash-bars-line:nth-child(2) .dash-bars-expense')).not.toBeNull()
+  })
+
+  it('o maior valor ocupa a trilha inteira e os outros ficam em proporção', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [
+          {
+            currency: 'BRL',
+            points: [
+              { month: '2026-07', income: 500, expense: 250 },
+              { month: '2026-08', income: 1000, expense: 100 },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
+    const widths = [...chart.querySelectorAll<HTMLElement>('.dash-bars-bar')].map((bar) =>
+      Number.parseFloat(bar.style.width),
+    )
+    expect(widths).toEqual([50, 25, 100, 10])
+  })
+
+  it('começa no primeiro mês com dados: os meses vazios do início não viram barras nem linhas da tabela', async () => {
+    renderDashboard(
+      dashboard({
+        trend: [
+          {
+            currency: 'BRL',
+            points: [
+              { month: '2026-04', income: 0, expense: 0 },
+              { month: '2026-05', income: 0, expense: 0 },
+              { month: '2026-06', income: 1200, expense: 300 },
+              { month: '2026-07', income: 0, expense: 0 },
+              { month: '2026-08', income: 900, expense: 450 },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
+    const months = [...chart.querySelectorAll('.dash-bars-month')].map((node) => node.textContent)
+    // A quiet month after the first one with data stays: there it is information.
+    expect(months).toEqual(['jun', 'jul', 'ago'])
+    expect(chart).toHaveAccessibleName(/de junho de 2026 a agosto de 2026/)
+    const table = screen.getByRole('table', { name: 'Receitas e despesas por mês em BRL' })
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 3)
+    expect(within(table).queryByRole('rowheader', { name: /abril de 2026/ })).not.toBeInTheDocument()
+  })
+
+  it('uma moeda, um gráfico: não mistura escalas e o aviso de moeda não se repete aqui', async () => {
     const points = [{ month: '2026-08', income: 100, expense: 50 }]
     renderDashboard(
       dashboard({
@@ -364,7 +449,12 @@ describe('gráfico de evolução', () => {
 
     expect(await screen.findAllByRole('img', { name: /Receitas e despesas em/ })).toHaveLength(2)
     expect(screen.getByRole('img', { name: /em USD/ })).toBeInTheDocument()
-    expect(screen.getByRole('note')).toHaveTextContent(/não são somados entre moedas/)
+    // Each chart names its currency in a heading and every bar carries its symbol;
+    // the "not summed" caveat belongs to the hero, not to each section.
+    expect(screen.getByRole('heading', { name: /USD/ })).toBeInTheDocument()
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Uma série por moeda/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Um saldo por moeda/)).not.toBeInTheDocument()
   })
 
   it('a tabela escondida usa <Money> com a moeda da série, não texto formatado à mão', async () => {
@@ -388,14 +478,13 @@ describe('gráfico de evolução', () => {
     expect(amounts[0]).toHaveTextContent(/US\$\s100,00/)
   })
 
-  function plotted(polyline: Element | null): number[] {
-    return (polyline?.getAttribute('points') ?? '')
-      .split(' ')
-      .filter(Boolean)
-      .map((pair) => Number(pair.split(',')[1]))
+  /** Where a bar starts and ends on the shared track, in percent of the track. */
+  function extent(bar: HTMLElement): { start: number; end: number } {
+    const start = Number.parseFloat(bar.style.marginLeft || '0')
+    return { start, end: start + Number.parseFloat(bar.style.width) }
   }
 
-  it('despesa negativa no mês: a linha fica dentro do gráfico e o eixo mostra o lado negativo', async () => {
+  it('despesa negativa no mês: a barra sai do zero para o lado negativo e fica dentro da trilha', async () => {
     renderDashboard(
       dashboard({
         trend: [
@@ -412,18 +501,20 @@ describe('gráfico de evolução', () => {
     )
 
     const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
-    const ys = plotted(chart.querySelector('.dash-chart-expense'))
-    expect(ys).toHaveLength(3)
-    // The plot is 200 high: nothing is drawn below its floor, over the month labels.
-    for (const y of ys) {
-      expect(y).toBeGreaterThanOrEqual(0)
-      expect(y).toBeLessThanOrEqual(200)
+    const expenses = [...chart.querySelectorAll<HTMLElement>('.dash-bars-expense')].map(extent)
+    expect(expenses).toHaveLength(3)
+    // Nothing is drawn outside the track, over the month labels or the values.
+    for (const { start, end } of expenses) {
+      expect(start).toBeGreaterThanOrEqual(0)
+      expect(end).toBeLessThanOrEqual(100.0001)
     }
-    // The negative month sits under the positive ones, on a lower rung of the axis.
-    expect(ys[1]).toBeGreaterThan(ys[0])
-    const ticks = [...chart.querySelectorAll('.dash-chart-tick')].map((tick) => tick.textContent ?? '')
-    expect(ticks.some((text) => /^[-−]/.test(text))).toBe(true)
-    expect(ticks).toContain('0')
+    // The zero line is inside the track (a fraction above 0), and the negative month
+    // ends on it while the positive ones start on it.
+    const zero = Number.parseFloat(chart.style.getPropertyValue('--dash-zero'))
+    expect(zero).toBeGreaterThan(0)
+    expect(expenses[1].end).toBeCloseTo(zero * 100, 3)
+    expect(expenses[0].start).toBeCloseTo(zero * 100, 3)
+    expect(expenses[1].start).toBeLessThan(expenses[1].end)
   })
 
   it('série só com valores negativos ainda é desenhada, não vira "sem dados"', async () => {
@@ -443,9 +534,10 @@ describe('gráfico de evolução', () => {
 
     const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
     expect(screen.queryByText('Ainda não há dados suficientes para o gráfico.')).not.toBeInTheDocument()
-    for (const y of plotted(chart.querySelector('.dash-chart-expense'))) {
-      expect(y).toBeGreaterThanOrEqual(0)
-      expect(y).toBeLessThanOrEqual(200)
+    for (const bar of chart.querySelectorAll<HTMLElement>('.dash-bars-expense')) {
+      const { start, end } = extent(bar)
+      expect(start).toBeGreaterThanOrEqual(0)
+      expect(end).toBeLessThanOrEqual(100.0001)
     }
   })
 
@@ -459,7 +551,7 @@ describe('gráfico de evolução', () => {
     expect(await screen.findByText('Ainda não há dados suficientes para o gráfico.')).toBeInTheDocument()
   })
 
-  it('valores todos positivos mantêm o zero no pé do gráfico', async () => {
+  it('valores todos positivos mantêm o zero na borda esquerda da trilha', async () => {
     renderDashboard(
       dashboard({
         trend: [
@@ -475,9 +567,60 @@ describe('gráfico de evolução', () => {
     )
 
     const chart = await screen.findByRole('img', { name: /Receitas e despesas em BRL/ })
-    const ticks = [...chart.querySelectorAll('.dash-chart-tick')].map((tick) => tick.textContent ?? '')
-    expect(ticks[0]).toBe('0')
-    expect(ticks.some((text) => /^[-−]/.test(text))).toBe(false)
+    expect(Number.parseFloat(chart.style.getPropertyValue('--dash-zero'))).toBe(0)
+    for (const bar of chart.querySelectorAll<HTMLElement>('.dash-bars-bar')) {
+      expect(extent(bar).start).toBe(0)
+    }
+  })
+})
+
+describe('Para onde foi o dinheiro', () => {
+  const CATEGORIES = [
+    { categoryId: 1, categoryName: 'Alimentação', amount: 2890.4, currency: 'BRL' as const, percentOfTotal: 37 },
+    { categoryId: 2, categoryName: 'Moradia', amount: 2350, currency: 'BRL' as const, percentOfTotal: 30.1 },
+    { categoryId: 3, categoryName: 'Outros', amount: 100, currency: 'BRL' as const, percentOfTotal: null },
+  ]
+
+  it('cada categoria traz uma barra do tamanho da participação que a API devolve', async () => {
+    renderDashboard(dashboard({ topCategories: CATEGORIES }))
+
+    const section = await screen.findByRole('region', { name: 'Principais categorias' })
+    const bars = [...section.querySelectorAll<HTMLElement>('.category-bar')]
+    expect(bars).toHaveLength(3)
+    const fills = bars.map((bar) => bar.querySelector<HTMLElement>('.category-bar-fill'))
+    // The width is the API's own percentage, not a recomputation from the amounts.
+    expect(fills[0]?.style.width).toBe('37%')
+    expect(fills[1]?.style.width).toBe('30.1%')
+    // A share the API could not measure draws an empty track, never a made-up length.
+    expect(fills[2]).toBeNull()
+    // The number is the reading; the bar is decoration for assistive technology.
+    for (const bar of bars) expect(bar).toHaveAttribute('aria-hidden', 'true')
+    expect(within(section).getByText('37%', { exact: false })).toBeInTheDocument()
+    expect(section.querySelector('.category-swatch')).toBeNull()
+  })
+})
+
+describe('a ressalva de moeda aparece uma vez', () => {
+  it('Caixa futuro com duas moedas não repete a nota de "não são somados"', async () => {
+    renderDashboard(
+      dashboard({
+        futureCash: {
+          baseCurrency: 'BRL',
+          projections: [
+            { currency: 'BRL', balance: 1000, firstNegativeDate: null },
+            { currency: 'USD', balance: 200, firstNegativeDate: null },
+          ],
+          nextRecurringEvent: null,
+          nextInvoiceObligation: null,
+          failedOccurrences: 0,
+        },
+      }),
+    )
+
+    const section = await screen.findByRole('region', { name: 'Caixa futuro' })
+    expect(within(section).getByText('US$ 200,00')).toBeInTheDocument()
+    expect(within(section).queryByText(/Um saldo por moeda/)).not.toBeInTheDocument()
+    expect(within(section).queryByRole('note')).not.toBeInTheDocument()
   })
 })
 

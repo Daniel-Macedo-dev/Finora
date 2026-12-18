@@ -136,26 +136,41 @@ function CoverageNotice({ coverage }: { coverage: AggregateCoverage }) {
   )
 }
 
+/** Most urgent first. A display order only: the API's own order breaks ties. */
+const SEVERITY_ORDER: Record<InsightSeverity, number> = {
+  CRITICAL: 0,
+  WARNING: 1,
+  INFO: 2,
+  POSITIVE: 3,
+}
+
 /**
- * The month's findings, plus an honest note about the ones that could not be
- * produced. A withheld aggregate never becomes an empty card: it is absent from
- * the list entirely and explained once, above it.
+ * The month's findings, most urgent first, then an honest note about the ones
+ * that could not be produced. A withheld aggregate never becomes an empty card:
+ * it is absent from the list entirely and explained once, after the alerts, so
+ * the limitation never stands between the reader and what needs attention.
  */
 export default function InsightsPanel({ data }: { data: InsightsData }) {
+  const ordered = data.insights
+    .map((insight, index) => ({ insight, index }))
+    .sort(
+      (a, b) =>
+        SEVERITY_ORDER[a.insight.severity] - SEVERITY_ORDER[b.insight.severity] || a.index - b.index,
+    )
   return (
     <>
-      {!data.aggregateCoverage.complete && <CoverageNotice coverage={data.aggregateCoverage} />}
-      {data.insights.length === 0 ? (
+      {ordered.length === 0 ? (
         <p className="dash-empty">
           Nada digno de nota por enquanto — as observações aparecem conforme os dados evoluem.
         </p>
       ) : (
         <ul className="insight-list">
-          {data.insights.map((insight, index) => (
+          {ordered.map(({ insight, index }) => (
             <InsightCard key={`${insight.type}-${index}`} insight={insight} />
           ))}
         </ul>
       )}
+      {!data.aggregateCoverage.complete && <CoverageNotice coverage={data.aggregateCoverage} />}
     </>
   )
 }

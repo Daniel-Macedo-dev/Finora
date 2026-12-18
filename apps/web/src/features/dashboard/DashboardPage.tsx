@@ -61,6 +61,10 @@ function SectionEmpty({ children, action }: { children: ReactNode; action?: Reac
   )
 }
 
+function plural(count: number, one: string, many: string): string {
+  return count === 1 ? one : many
+}
+
 function baseCurrencyName(currency: CurrencyCode): string {
   return currency === 'BRL' ? 'reais' : currency
 }
@@ -88,7 +92,7 @@ function Hero({ data }: { data: DashboardData }) {
   if (others.length === 0) {
     story = `Soma das contas ativas em ${baseCurrencyName(base)}, hoje.`
   } else if (convertedAmount !== null) {
-    story = `Soma das contas ativas convertida para ${baseCurrencyName(base)}, à cotação de hoje. Os saldos de cada moeda ficam ao lado, no valor original.`
+    story = `Soma das contas ativas convertida para ${baseCurrencyName(base)}, à cotação de hoje. Os saldos de cada moeda ficam separados, no valor original.`
   } else if (!baseEntry) {
     story = `Nenhuma conta ativa em ${baseCurrencyName(base)}. Os saldos em outras moedas ficam separados, cada um no seu valor.`
   } else {
@@ -202,25 +206,40 @@ function BudgetsSection({ data }: { data: DashboardData }) {
   }
 
   const percent = budgets.percentUsed
-  // Status and colour come from the API's own counts (exceeded, near the user's
-  // alert threshold); the percentage is only displayed, never compared here.
-  const tone = percent === null ? 'ok' : budgetTone(budgets)
+  // The API reports exceeded and near-the-limit budgets as counts of categories,
+  // not as a state of the total, and the percentage is only ever displayed. So
+  // the total bar stays neutral and the category-level counts say what is wrong,
+  // in words: a red bar and "limit exceeded" at 73% used would claim a state the
+  // total does not have. `budgetTone` ranks the two counts for the coloured text.
+  const tone = budgetTone(budgets)
 
-  let status: ReactNode
-  let spoken: string
-  if (percent === null) {
-    status = 'Percentual indisponível: há consumo em outra moeda'
-    spoken = 'Percentual indisponível'
-  } else if (tone === 'over') {
-    status = <span className="dash-status-over">Limite excedido</span>
-    spoken = `${formatPercent(percent)} do limite, limite excedido`
-  } else if (tone === 'warn') {
-    status = <span className="dash-status-warn">Perto do limite</span>
-    spoken = `${formatPercent(percent)} do limite, perto do limite`
-  } else {
-    status = 'Dentro do limite'
-    spoken = `${formatPercent(percent)} do limite, dentro do limite`
+  const flags: ReactNode[] = []
+  const flagText: string[] = []
+  if (budgets.exceededCount > 0) {
+    const text = `${budgets.exceededCount} ${plural(budgets.exceededCount, 'categoria estourada', 'categorias estouradas')}`
+    flagText.push(text)
+    flags.push(
+      <span key="exceeded" className="dash-status-over">
+        <AlertOctagon size={13} aria-hidden="true" />
+        {text}
+      </span>,
+    )
   }
+  if (budgets.warningCount > 0) {
+    const text = `${budgets.warningCount} ${plural(budgets.warningCount, 'categoria perto do limite', 'categorias perto do limite')}`
+    flagText.push(text)
+    flags.push(
+      <span key="warning" className="dash-status-warn">
+        <AlertTriangle size={13} aria-hidden="true" />
+        {text}
+      </span>,
+    )
+  }
+
+  const spoken =
+    percent === null
+      ? 'Percentual indisponível'
+      : [`${formatPercent(percent)} do limite consumido`, ...flagText].join('; ')
 
   return (
     <Section
@@ -241,12 +260,17 @@ function BudgetsSection({ data }: { data: DashboardData }) {
         <ProgressBar
           label="Consumo dos orçamentos do mês"
           percent={percent}
-          tone={tone}
           valueText={spoken}
         />
         <div className="dash-limit-foot">
-          <span>{percent !== null ? `${formatPercent(percent)} usado` : 'Sem percentual'}</span>
-          <span>{status}</span>
+          <span>
+            {percent !== null
+              ? `${formatPercent(percent)} usado`
+              : 'Percentual indisponível: há consumo em outra moeda'}
+          </span>
+          {flags.length > 0 && (
+            <span className={`dash-limit-flags dash-limit-flags-${tone}`}>{flags}</span>
+          )}
         </div>
       </div>
       <div className="dash-badges">
@@ -254,18 +278,6 @@ function BudgetsSection({ data }: { data: DashboardData }) {
           <span className="badge badge-warning">
             <AlertTriangle size={13} aria-hidden="true" />
             {budgets.incompleteCount} com consumo incompleto
-          </span>
-        )}
-        {budgets.exceededCount > 0 && (
-          <span className="badge badge-negative">
-            <AlertOctagon size={13} aria-hidden="true" />
-            {budgets.exceededCount} estourado(s)
-          </span>
-        )}
-        {budgets.warningCount > 0 && (
-          <span className="badge badge-warning">
-            <AlertTriangle size={13} aria-hidden="true" />
-            {budgets.warningCount} perto do limite
           </span>
         )}
         {budgets.staleCount > 0 && (
@@ -384,12 +396,6 @@ function FutureCashSection({ futureCash }: { futureCash: NonNullable<DashboardDa
           </div>
         ))}
       </dl>
-      {futureCash.projections.length > 1 && (
-        <p className="dash-note" role="note">
-          Um saldo por moeda. Eles não são somados — consolidar exigiria cotações, que ainda não
-          existem no Finora.
-        </p>
-      )}
       {(negatives.length > 0 || futureCash.failedOccurrences > 0) && (
         <div className="dash-badges">
           {negatives.map((projection) => (
@@ -626,13 +632,14 @@ export default function DashboardPage() {
           <div className="dash-columns">
             <div className="dash-col">
               <Section
-                title="Receitas e despesas, seis meses"
+                title="Receitas e despesas por mês"
                 label="Evolução mensal"
                 link={{ to: '/forecast', text: 'Ver previsão' }}
               >
                 <TrendChart series={data.trend} />
               </Section>
               <BudgetsSection data={data} />
+              {data.cards && <CardsSection cards={data.cards} />}
               {data.futureCash && <FutureCashSection futureCash={data.futureCash} />}
               <GoalsSection data={data} />
             </div>
@@ -649,7 +656,6 @@ export default function DashboardPage() {
                   <CategoryBars categories={data.topCategories} />
                 )}
               </Section>
-              {data.cards && <CardsSection cards={data.cards} />}
               <CommitmentsSection data={data} />
               <Section title="Observações">
                 {insights.isPending ? (
