@@ -31,7 +31,6 @@ import {
   placeEndLabel,
   placeEventLabel,
   placeLowestLabel,
-  shortenText,
   stepSegments,
   toTime,
   zeroLabelPosition,
@@ -155,7 +154,17 @@ function useStepGeometry(points: ChartPoint[]): StepGeometry | undefined {
   }
 }
 
-/** Where the end label goes for an end dot at (cx, cy): the padded x is the label's own. */
+/**
+ * How far the text is drawn short of the end dot's x. The placement is judged
+ * against the dot itself (its steps and bounds are the dot's); only a label that
+ * ends at the dot keeps off the plot edge by this padding. A label moved beside a
+ * step keeps its own gap to that step.
+ */
+function endLabelPad(placement: EndLabelPlacement): number {
+  return placement.anchor === 'end' && placement.dx === 0 ? END_LABEL_PAD_PX : 0
+}
+
+/** Where the end label goes for an end dot at (cx, cy); the padding is applied when it is drawn. */
 function endPlacementAt(
   geometry: StepGeometry,
   dot: PixelPoint,
@@ -163,7 +172,7 @@ function endPlacementAt(
   side: 'above' | 'below',
 ): EndLabelPlacement {
   return placeEndLabel({
-    endX: dot.x - END_LABEL_PAD_PX,
+    endX: dot.x,
     endY: dot.y,
     side,
     labelWidth: estimateLabelWidth(label),
@@ -189,7 +198,7 @@ function endObstacles(geometry: StepGeometry, end: EndInfo): LabelRect[] {
   return [
     dotRect(dot),
     labelRect(
-      { x: dot.x - END_LABEL_PAD_PX, y: dot.y },
+      { x: dot.x - endLabelPad(placement), y: dot.y },
       placement.side,
       placement.anchor,
       placement.dx,
@@ -245,7 +254,7 @@ function EndMarker({ cx = 0, cy = 0, label, side, points }: EndMarkerProps) {
       label={label}
       anchor={placement.anchor}
       dx={placement.dx}
-      labelX={cx - END_LABEL_PAD_PX}
+      labelX={cx - endLabelPad(placement)}
       side={placement.side}
       tone="balance"
     />
@@ -293,14 +302,15 @@ function LowMarker({ cx = 0, cy = 0, label, fraction, points, end }: LowMarkerPr
 
 /** How many of the largest events get a marker on the line. */
 const MAX_EVENT_MARKS = 2
-/** Characters of an event's title kept on its chart label. */
-const EVENT_TITLE_MAX = 14
 
 interface EventMark {
   key: string
   t: number
   balance: number
+  /** What is written on the chart: the signed compact amount only, short enough to find room. */
   label: string
+  /** The event's name and amount in full: the hover text of the marker. */
+  title: string
 }
 
 interface EventMarkersProps {
@@ -315,20 +325,23 @@ interface EventMarkersProps {
   t0: number
 }
 
-/** A small dot on the line with the name and amount of one large event. */
+/** A small dot on the line with the signed amount of one large event; its name is the hover text. */
 function EventMarker({
   dot,
   label,
+  title,
   side,
   anchor,
 }: {
   dot: PixelPoint
   label: string
+  title: string
   side: 'above' | 'below'
   anchor: LabelAnchor
 }) {
   return (
     <g className="balance-event">
+      <title>{title}</title>
       <circle cx={dot.x} cy={dot.y} r={3.5} className="balance-dot balance-dot-event" />
       <text
         x={dot.x}
@@ -413,6 +426,7 @@ function EventMarkers({ marks, points, closing, low, zero, t0 }: EventMarkersPro
         key={mark.key}
         dot={dot}
         label={mark.label}
+        title={mark.title}
         side={placement.side}
         anchor={placement.anchor}
       />,
@@ -539,7 +553,8 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
       key: `${event.date}|${event.description}`,
       t: toTime(event.date),
       balance: event.balanceAfter as number,
-      label: `${shortenText(event.description, EVENT_TITLE_MAX)} ${compactSigned(event.amount, currency)}`,
+      label: compactSigned(event.amount, currency),
+      title: `${event.description} ${compactSigned(event.amount, currency)}`,
     }))
 
   const markers: ReactElement[] = []

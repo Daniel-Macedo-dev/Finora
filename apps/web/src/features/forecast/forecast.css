@@ -109,6 +109,7 @@
 
 .forecast-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-xs);
 }
 
@@ -367,10 +368,17 @@
 
 .forecast-unassigned-text {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Below 640px the notice wraps, so none of it is cut; from 640px it is one line
+   that ends in an ellipsis. */
+@media (min-width: 640px) {
+  .forecast-unassigned-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 /* ---------- sections ---------- */
@@ -690,8 +698,10 @@ table.data.forecast-months th {
 .forecast-event-link {
   display: block;
   min-height: var(--target-min);
-  min-width: 0;
+  min-width: min(var(--target-min), 100%);
   max-width: 100%;
+  /* Keyboard focus scrolls the link clear of the sticky month heading. */
+  scroll-margin-top: calc(var(--target-min) + var(--space-md));
   overflow: hidden;
   line-height: var(--target-min);
   text-overflow: ellipsis;
@@ -769,6 +779,7 @@ table.data.forecast-months th {
   width: 100%;
   min-width: 0;
   min-height: var(--target-min);
+  scroll-margin-top: calc(var(--target-min) + var(--space-md));
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);

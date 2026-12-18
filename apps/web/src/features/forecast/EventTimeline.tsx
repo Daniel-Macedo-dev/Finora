@@ -116,9 +116,11 @@ function SeriesItem({
           >
             <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" className="forecast-chevron" />
             <span className="forecast-series-name">{first.description}</span>
-            {/* The count is part of the name ("Faxina semanal ×4, 4 ocorrências"). */}{' '}
+            {/* The count and the dates are part of the name ("Faxina semanal ×4, 4 ocorrências, 04/12 – 25/12"). */}{' '}
             <span className="forecast-series-count">×{count}</span>
-            <span className="visually-hidden">, {count} ocorrências</span>
+            <span className="visually-hidden">
+              , {count} ocorrências, {range}
+            </span>
           </button>
         </span>
         <span className="forecast-event-meta">
@@ -133,7 +135,7 @@ function SeriesItem({
         </span>
       </div>
       {open && (
-        <ul id={listId} className="forecast-series-events" aria-label={`${first.description}: ocorrências`}>
+        <ul id={listId} className="forecast-series-events" aria-label={`${first.description}: ocorrências, ${range}`}>
           {events.map((event, index) => (
             <EventRow key={`${event.date}-${index}`} event={event} />
           ))}

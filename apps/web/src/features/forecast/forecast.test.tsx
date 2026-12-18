@@ -407,11 +407,13 @@ describe('ForecastPage', () => {
 
     it('collapses a repeated recurring event into one row that opens', async () => {
       renderForecast({ ...BASE_FORECAST, events: EVENTS })
-      const toggle = await screen.findByRole('button', { name: 'Faxina semanal ×4, 4 ocorrências' })
+      const toggle = await screen.findByRole('button', {
+        name: /^Faxina semanal ×4, 4 ocorrências, 03\/08 – 24\/08$/,
+      })
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
       expect(toggle).toHaveTextContent('×4')
       // The four August occurrences are one row; September's lone one stays a row.
-      expect(screen.queryByRole('list', { name: 'Faxina semanal: ocorrências' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: /^Faxina semanal: ocorrências/ })).not.toBeInTheDocument()
       expect(screen.getAllByText('Faxina semanal')).toHaveLength(2)
       // The row shows the amount of one occurrence, never a sum.
       const row = toggle.closest('.forecast-event')!
@@ -420,7 +422,7 @@ describe('ForecastPage', () => {
 
       await userEvent.click(toggle)
       expect(toggle).toHaveAttribute('aria-expanded', 'true')
-      const list = screen.getByRole('list', { name: 'Faxina semanal: ocorrências' })
+      const list = screen.getByRole('list', { name: 'Faxina semanal: ocorrências, 03/08 – 24/08' })
       expect(toggle).toHaveAttribute('aria-controls', list.id)
       const rows = within(list).getAllByRole('listitem')
       expect(rows).toHaveLength(4)
@@ -435,7 +437,7 @@ describe('ForecastPage', () => {
 
       await userEvent.click(toggle)
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
-      expect(screen.queryByRole('list', { name: 'Faxina semanal: ocorrências' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: /^Faxina semanal: ocorrências/ })).not.toBeInTheDocument()
     })
 
     it('opens a series with the keyboard', async () => {
@@ -558,6 +560,8 @@ describe('forecast.css', () => {
     const css = await loadCss()
     const rule = css.match(/\.forecast-event-link\s*\{[^}]*\}/)?.[0] ?? ''
     expect(rule).toContain('min-height: var(--target-min)')
+    // The width floor never exceeds the row: a narrow cell shrinks it instead of overflowing.
+    expect(rule).toContain('min-width: min(var(--target-min), 100%)')
   })
 
   it('draws the chart in only when the person has not asked for reduced motion', async () => {
@@ -612,11 +616,23 @@ describe('forecast.css', () => {
     expect(active).toContain('text-decoration: underline')
   })
 
-  it('keeps the unassigned line to one line, ending in an ellipsis only as a last resort', async () => {
+  it('lets the unassigned line wrap on a phone and keeps it to one line from 640px', async () => {
     const css = await loadCss()
-    const text = css.match(/\.forecast-unassigned-text\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(text).toContain('white-space: nowrap')
-    expect(text).toContain('text-overflow: ellipsis')
+    const base = css.match(/\.forecast-unassigned-text\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(base).not.toContain('white-space: nowrap')
+    expect(base).not.toContain('text-overflow')
+    const wide =
+      css.match(/@media \(min-width: 640px\) \{\s*\.forecast-unassigned-text\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(wide).toContain('white-space: nowrap')
+    expect(wide).toContain('text-overflow: ellipsis')
+  })
+
+  it('wraps the currency tabs instead of overflowing, and keeps focus clear of the sticky heading', async () => {
+    const css = await loadCss()
+    expect(css.match(/\.forecast-tabs\s*\{[^}]*\}/)?.[0] ?? '').toContain('flex-wrap: wrap')
+    const margin = 'scroll-margin-top: calc(var(--target-min) + var(--space-md))'
+    expect(css.match(/\.forecast-event-link\s*\{[^}]*\}/)?.[0] ?? '').toContain(margin)
+    expect(css.match(/\.forecast-series-toggle\s*\{[^}]*\}/)?.[0] ?? '').toContain(margin)
   })
 
   it('scales the balance down and tightens the header on a phone so the chart is on the first screen', async () => {

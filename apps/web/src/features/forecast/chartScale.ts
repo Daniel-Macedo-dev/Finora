@@ -436,6 +436,7 @@ export function compactMoney(value: number, currency: CurrencyCode): string {
       style: 'currency',
       currency,
       notation: 'compact',
+      minimumFractionDigits: 0,
       maximumFractionDigits: 1,
     })
     compactFormats.set(currency, format)

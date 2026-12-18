@@ -247,7 +247,7 @@ describe('BalanceChart event markers', () => {
     size.scales = true
   })
 
-  it('marks the largest events with a short name and the signed amount, once each', () => {
+  it('marks the largest events with the signed compact amount, once each, and keeps the name as hover text', () => {
     size.width = 1400
     const { container } = render(
       <BalanceChart
@@ -260,10 +260,40 @@ describe('BalanceChart event markers', () => {
 
     const texts = eventLabels(container).map((label) => label.textContent)
     expect(texts).toHaveLength(2)
-    expect(texts[0]).toMatch(/^Salário \+R\$\s*3\s*mil$/)
-    expect(texts[1]).toMatch(/^Aluguel do es… -R\$\s*3,5\s*mil$/)
+    expect(texts[0]).toMatch(/^\+R\$\s*3\s*mil$/)
+    expect(texts[1]).toMatch(/^-R\$\s*3,5\s*mil$/)
+    // The name is not on the chart; it is the hover text of the marker.
+    const titles = [...container.querySelectorAll('.balance-event > title')].map((t) => t.textContent)
+    expect(titles[0]).toMatch(/^Salário \+R\$\s*3\s*mil$/)
+    expect(titles[1]).toMatch(/^Aluguel do escritório -R\$\s*3,5\s*mil$/)
     // The small event is not one of the largest.
-    expect(texts.join(' ')).not.toContain('Pequeno')
+    expect(titles.join(' ')).not.toContain('Pequeno')
+  })
+
+  it('draws at least one largest-event label on a wide chart with a monthly salary', () => {
+    size.width = 1400
+    const salary = (date: string, balanceAfter: number) => described(date, 'Salário', 8200, balanceAfter)
+    const { container } = render(
+      <BalanceChart
+        summary={summary({
+          openingBalance: 1000,
+          closingBalance: 25600,
+          lowestBalance: 1000,
+          lowestBalanceDate: FROM,
+        })}
+        events={[
+          salary('2026-08-05', 9200),
+          salary('2026-09-05', 17400),
+          salary('2026-10-05', 25600),
+        ]}
+        from={FROM}
+        to={TO}
+      />,
+    )
+
+    const texts = eventLabels(container).map((label) => label.textContent)
+    expect(texts.length).toBeGreaterThanOrEqual(1)
+    expect(texts[0]).toMatch(/^\+R\$\s*8,2\s*mil$/)
   })
 
   it('leaves an event out when it sits on the lowest dot, which has a marker already', () => {
@@ -278,7 +308,9 @@ describe('BalanceChart event markers', () => {
     )
 
     expect(lowLabel(container).textContent).toMatch(/^Menor .*500,00 · 20 ago$/)
-    expect(eventLabels(container).map((label) => label.textContent?.slice(0, 7))).toEqual(['Salário'])
+    const texts = eventLabels(container).map((label) => label.textContent ?? '')
+    expect(texts).toHaveLength(1)
+    expect(texts[0]).toMatch(/^\+R\$\s*3\s*mil$/)
   })
 
   it.each([390, 700, 1400])('keeps every label off every other label at %ipx', (width) => {
