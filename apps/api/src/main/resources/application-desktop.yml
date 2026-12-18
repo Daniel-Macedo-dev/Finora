@@ -3,11 +3,25 @@
 server:
   # Loopback only: the desktop shell is the sole client.
   address: 127.0.0.1
-  # 0 = the OS picks a free port; the chosen one is announced in
-  # <data dir>/api.port and as "FINORA_API_PORT=<n>" on stdout.
-  port: ${FINORA_DESKTOP_PORT:0}
+  # FIXED port. The web build is served by this process, so its origin
+  # (http://127.0.0.1:<port>) is the key of the offline vault (IndexedDB) and
+  # of the service worker: a port that changes is a vault that looks empty.
+  # A busy port makes the start fail on purpose; there is no fallback port.
+  # The chosen port is still announced in <data dir>/api.port and as
+  # "FINORA_API_PORT=<n>" on stdout (tests set FINORA_DESKTOP_PORT=0).
+  port: ${FINORA_DESKTOP_PORT:57431}
+
+spring:
+  web:
+    resources:
+      # DesktopWebConfig is the only static handler (classpath:/static/ + SPA fallback).
+      add-mappings: false
 
 finora:
   cors:
     # Placeholder: the origins the desktop shell's webview will use.
     allowed-origins: ${FINORA_CORS_ALLOWED_ORIGINS:http://localhost:1420,http://tauri.localhost,https://tauri.localhost,app://finora}
+  desktop:
+    # Secret the shell sends in X-Finora-Shell-Token to POST /desktop/shutdown.
+    # Blank = the endpoint is off (404). Never logged.
+    shutdown-token: ${FINORA_DESKTOP_SHUTDOWN_TOKEN:}
