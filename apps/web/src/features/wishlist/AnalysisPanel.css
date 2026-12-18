@@ -230,7 +230,7 @@
 }
 
 .analysis-cell-metric::before {
-  content: attr(data-label);
+  content: attr(data-label) / '';
   text-align: left;
   color: var(--ink-secondary);
   font-size: var(--fs-label);
