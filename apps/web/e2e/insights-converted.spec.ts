@@ -151,7 +151,7 @@ test.describe('Cenário — Insights convertidos', () => {
     await expect(viable).toBeVisible()
     // US$ 100 at 5,00 is R$ 500,00, stated in the base currency, with its rate.
     await expect(viable.getByText('R$ 500,00', { exact: true })).toBeVisible()
-    await expect(viable.getByText(/US\$ 100,00/)).toBeVisible()
+    await expect(viable.getByText(/US\$\s100,00/)).toBeVisible()
     await expect(viable.getByText(new RegExp(`taxa 5,00 de ${shortDate(NOW)}`))).toBeVisible()
 
     const offPace = panel(page).getByRole('listitem').filter({ hasText: 'Meta fora do ritmo: Viagem' })
