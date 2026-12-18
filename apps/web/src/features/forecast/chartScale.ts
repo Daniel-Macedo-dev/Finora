@@ -82,12 +82,233 @@ export type ZeroLabelPosition =
  * Where the "Saldo zero" label sits on the zero line: at the end of the line
  * where the balance is further from zero, on the side of the zero line away from
  * the balance line, so the two never share the same pixels.
+ *
+ * <p>On a horizontal Recharts ReferenceLine the names read the other way round:
+ * `insideTop*` draws the label BELOW the line and `insideBottom*` ABOVE it. A
+ * balance under zero therefore takes `insideBottom*` (label above the line).
  */
 export function zeroLabelPosition(opening: number, closing: number): ZeroLabelPosition {
   const atRight = Math.abs(closing) > Math.abs(opening)
   const balance = atRight ? closing : opening
-  const vertical = balance < 0 ? 'Top' : 'Bottom'
+  const vertical = balance < 0 ? 'Bottom' : 'Top'
   return `inside${vertical}${atRight ? 'Right' : 'Left'}`
+}
+
+/** From this fraction of the horizon on, the "Menor" label would sit on the end label. */
+const LATE_FRACTION = 0.7
+
+/**
+ * Whether the "Menor" marker and the end marker are one: the lowest point is the
+ * last day, or it lies in the last 30% of the horizon with the closing balance
+ * (the balance stayed flat to the end), so both labels would be drawn over each
+ * other. Then only the end label is written. A late lowest point whose balance
+ * differs from the closing one keeps its own label. A date that is not a date
+ * cannot be placed, so it merges too. Layout only: no value is computed here.
+ */
+export function lowestMergesWithEnd(input: {
+  lowestT: number
+  t0: number
+  t1: number
+  lowestBalance: number
+  closingBalance: number
+}): boolean {
+  const { lowestT, t0, t1, lowestBalance, closingBalance } = input
+  if (!Number.isFinite(lowestT)) return true
+  if (lowestBalance !== closingBalance) return false
+  if (lowestT >= t1) return true
+  return (lowestT - t0) / (t1 - t0 || 1) >= LATE_FRACTION
+}
+
+/** Marker label font is 13px semibold with lining numerals: about 7px a character. */
+const LABEL_CHAR_PX = 7
+/** Air between a label and a step line. */
+const LABEL_STEP_GAP_PX = 4
+
+/** Estimated width of a marker label, in pixels (see `.balance-marker-label`). */
+export function estimateLabelWidth(text: string): number {
+  return [...text].length * LABEL_CHAR_PX
+}
+
+/** A point of the plotted line, in pixels. */
+export interface PixelPoint {
+  x: number
+  y: number
+}
+
+/** One axis-aligned piece of the stepped line, in pixels. */
+export interface Segment {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+/**
+ * Every piece of a `stepAfter` line through these pixel points: from point i-1 to
+ * i, a horizontal run at the level of i-1 up to the x of i, then a vertical at that
+ * x to the level of i. Pieces of no length are left out. Layout only.
+ */
+export function stepSegments(points: PixelPoint[]): Segment[] {
+  const segments: Segment[] = []
+  for (let i = 1; i < points.length; i++) {
+    const from = points[i - 1]
+    const to = points[i]
+    if (![from.x, from.y, to.x, to.y].every(Number.isFinite)) continue
+    if (to.x !== from.x) segments.push({ x1: from.x, y1: from.y, x2: to.x, y2: from.y })
+    if (to.y !== from.y) segments.push({ x1: to.x, y1: from.y, x2: to.x, y2: to.y })
+  }
+  return segments
+}
+
+export type LabelSide = 'above' | 'below'
+export type LabelAnchor = 'start' | 'middle' | 'end'
+
+/**
+ * Vertical band the text of a marker label covers, relative to its dot (SVG y
+ * grows downwards). It matches the offsets `Marker` draws with: baseline 14px
+ * above or 24px below the dot, 13px type.
+ */
+const LABEL_BAND: Record<LabelSide, [number, number]> = {
+  above: [-28, -10],
+  below: [10, 28],
+}
+
+/** A rectangle in pixels: where the text of a label is drawn. */
+export interface LabelRect {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+/** The rectangle of a label of `width` pixels on a dot, shifted by `dx` and anchored as `Marker` does. */
+export function labelRect(
+  dot: PixelPoint,
+  side: LabelSide,
+  anchor: LabelAnchor,
+  dx: number,
+  width: number,
+): LabelRect {
+  const x = dot.x + dx
+  const left = anchor === 'start' ? x : anchor === 'middle' ? x - width / 2 : x - width
+  const [top, bottom] = LABEL_BAND[side]
+  return { left, right: left + width, top: dot.y + top, bottom: dot.y + bottom }
+}
+
+/** Overlaps thinner than this are rounding, not contact. */
+const OVERLAP_EPS = 1e-6
+
+/**
+ * Whether any piece of the line passes through the label rectangle, or through the
+ * air gap kept around it. A piece that only touches the edge of that gap is clear.
+ */
+export function labelRectHitsSegments(rect: LabelRect, segments: Segment[]): boolean {
+  const left = rect.left - LABEL_STEP_GAP_PX + OVERLAP_EPS
+  const right = rect.right + LABEL_STEP_GAP_PX - OVERLAP_EPS
+  const top = rect.top - LABEL_STEP_GAP_PX + OVERLAP_EPS
+  const bottom = rect.bottom + LABEL_STEP_GAP_PX - OVERLAP_EPS
+  return segments.some(
+    (s) =>
+      Math.max(s.x1, s.x2) > left &&
+      Math.min(s.x1, s.x2) < right &&
+      Math.max(s.y1, s.y2) > top &&
+      Math.min(s.y1, s.y2) < bottom,
+  )
+}
+
+/**
+ * The x of every step before the end dot whose vertical reaches the band where a
+ * label on `side` is written, nearest first. A step that stays on the other side
+ * of the end level (the last small rise under a label above) is left out.
+ */
+function stepsReachingBand(segments: Segment[], endX: number, endY: number, side: LabelSide) {
+  const [bandTop, bandBottom] = LABEL_BAND[side]
+  const top = endY + bandTop - LABEL_STEP_GAP_PX
+  const bottom = endY + bandBottom + LABEL_STEP_GAP_PX
+  const xs = new Set<number>()
+  for (const s of segments) {
+    if (s.x1 !== s.x2 || !(s.x1 < endX - 0.5)) continue
+    if (Math.max(s.y1, s.y2) > top && Math.min(s.y1, s.y2) < bottom) xs.add(s.x1)
+  }
+  return [...xs].sort((a, b) => b - a)
+}
+
+export interface EndLabelPlacement {
+  side: LabelSide
+  anchor: 'start' | 'end'
+  /** Horizontal shift of the text from the end dot, in pixels. */
+  dx: number
+}
+
+/**
+ * Where the end label goes, judged against EVERY piece of the stepped line (the
+ * horizontal runs as well as the verticals): the first position whose rectangle
+ * touches none of them wins. On the preferred side, then on the other side of the
+ * dot, it tries: (a) ending at the end dot; (b) right of a step before the end
+ * (it may use `rightRoom` pixels beyond the dot, the chart's right margin); (c)
+ * left of that step, inside the plot. The steps tried are the verticals that reach
+ * the label band, nearest first. The run that ends at the dot is no obstacle: it
+ * lies on the dot's own level, outside the band. Layout only.
+ *
+ * <p>When nothing is clear anywhere, the label stays at the end dot on the
+ * preferred side: that is the position that always reads as "the end value", and
+ * a label that overlaps the line is better than one that wanders off its dot.
+ */
+export function placeEndLabel(input: {
+  endX: number
+  endY: number
+  side: LabelSide
+  labelWidth: number
+  plotWidth: number
+  rightRoom: number
+  segments: Segment[]
+}): EndLabelPlacement {
+  const { endX, endY, side, labelWidth, plotWidth, rightRoom, segments } = input
+  const dot = { x: endX, y: endY }
+  const isClear = (s: LabelSide, anchor: 'start' | 'end', dx: number) =>
+    !labelRectHitsSegments(labelRect(dot, s, anchor, dx, labelWidth), segments)
+
+  for (const s of [side, side === 'above' ? 'below' : 'above'] as const) {
+    if (isClear(s, 'end', 0)) return { side: s, anchor: 'end', dx: 0 }
+    for (const stepX of stepsReachingBand(segments, endX, endY, s)) {
+      const rightStart = stepX + LABEL_STEP_GAP_PX
+      if (rightStart + labelWidth <= endX + rightRoom && isClear(s, 'start', rightStart - endX)) {
+        return { side: s, anchor: 'start', dx: rightStart - endX }
+      }
+      const leftEnd = stepX - LABEL_STEP_GAP_PX
+      if (leftEnd - labelWidth >= endX - plotWidth && isClear(s, 'end', leftEnd - endX)) {
+        return { side: s, anchor: 'end', dx: leftEnd - endX }
+      }
+    }
+  }
+  return { side, anchor: 'end', dx: 0 }
+}
+
+/**
+ * Where the "Menor" label goes. It starts below the lowest dot at `preferred` (the
+ * anchor for the dot's place in the horizon); if the line crosses that rectangle it
+ * tries the other anchors, then the same on the other side of the dot, inside
+ * `minX`..`maxX`. When nothing is clear it keeps the starting placement. Layout only.
+ */
+export function placeLowestLabel(input: {
+  dotX: number
+  dotY: number
+  preferred: LabelAnchor
+  labelWidth: number
+  minX: number
+  maxX: number
+  segments: Segment[]
+}): { side: LabelSide; anchor: LabelAnchor } {
+  const { dotX, dotY, preferred, labelWidth, minX, maxX, segments } = input
+  const anchors = [preferred, ...(['start', 'middle', 'end'] as const).filter((a) => a !== preferred)]
+  for (const side of ['below', 'above'] as const) {
+    for (const anchor of anchors) {
+      const rect = labelRect({ x: dotX, y: dotY }, side, anchor, 0, labelWidth)
+      if (rect.left < minX || rect.right > maxX) continue
+      if (!labelRectHitsSegments(rect, segments)) return { side, anchor }
+    }
+  }
+  return { side: 'below', anchor: preferred }
 }
 
 const compactFormats = new Map<CurrencyCode, Intl.NumberFormat>()
