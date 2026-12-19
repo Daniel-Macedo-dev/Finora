@@ -6,6 +6,7 @@ import MonthPicker from './MonthPicker'
 import FormField from './FormField'
 import { ErrorState } from './states'
 import { ApiError } from '../lib/api'
+import { formatMoney } from '../lib/money'
 import { money } from '../test/money'
 
 describe('Money', () => {
@@ -23,6 +24,50 @@ describe('Money', () => {
     expect(container.querySelector('.money-int')).toHaveTextContent('1.234')
     expect(container.querySelector('.money-dec')).toHaveTextContent(',50')
     expect(screen.getByText(money('-R$ 1.234,50'))).toBeInTheDocument()
+  })
+
+  it('wraps the sign and the currency symbol in one prefix span', () => {
+    const { container } = render(<Money value={-14.9} currency="BRL" />)
+    const prefix = container.querySelector('.money-prefix')!
+    expect(prefix).toContainElement(container.querySelector('.money-sign') as HTMLElement)
+    expect(prefix).toContainElement(container.querySelector('.money-sym') as HTMLElement)
+    expect(prefix.textContent).toBe('-R$\u00a0')
+    // The integer and the cents stay outside the prefix.
+    expect(prefix).not.toContainElement(container.querySelector('.money-int') as HTMLElement)
+    expect(prefix).not.toContainElement(container.querySelector('.money-dec') as HTMLElement)
+  })
+
+  // The tiers change the typography only: the printed text is the same string.
+  describe.each([
+    ['inline', undefined],
+    ['display', 'hero'],
+  ] as const)('in the %s tier', (tier, variant) => {
+    it.each([
+      ['a negative BRL amount', -1234.5, 'BRL', '-R$ 1.234,50'],
+      ['a positive EUR amount', 10, 'EUR', '€ 10,00'],
+      ['a zero JPY amount', 0, 'JPY', 'JP¥ 0'],
+    ] as const)('prints %s exactly as formatMoney does', (_name, value, currency, printed) => {
+      const { container } = render(<Money value={value} currency={currency} variant={variant} />)
+      const amount = container.querySelector('[data-money]')!
+      expect(amount).toHaveAttribute('data-tier', tier)
+      expect(amount.textContent).toBe(formatMoney(value, currency))
+      expect(amount.textContent?.replace(/\s+/g, ' ')).toBe(printed)
+      // Tabular figures and the one-line rule come from the .money class.
+      expect(amount).toHaveClass('money')
+    })
+  })
+
+  it('shows a dash for a forced tone with no value, and still carries the tone', () => {
+    const { container } = render(<Money value={null} currency="BRL" tone="negative" />)
+    const amount = container.querySelector('[data-money]')!
+    expect(amount).toHaveTextContent('—')
+    expect(amount).toHaveAttribute('data-tone', 'negative')
+    expect(amount.querySelector('.money-prefix')).toBeNull()
+  })
+
+  it('prints a plus before a positive amount inside the prefix', () => {
+    const { container } = render(<Money value={20} currency="BRL" plus />)
+    expect(container.querySelector('.money-prefix')!.textContent).toBe('+R$\u00a0')
   })
 
   it('writes an explicit plus before a positive amount and tints it as positive', () => {
