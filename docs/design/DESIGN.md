@@ -38,12 +38,15 @@ colors:
   parchment-track: "oklch(0.925 0.026 84)"
   parchment-edge: "oklch(0.86 0.04 84)"
   parchment-dash: "oklch(0.74 0.018 82)"
+  surface-parchment: "oklch(0.955 0.022 84)"
   cta-bg: "oklch(0.205 0.008 75)"
   cta-bg-hover: "oklch(0.28 0.01 78)"
   cta-ink: "oklch(0.996 0.002 82)"
+  cta-highlight: "oklch(0.996 0.002 82 / 0.14)"
+  cta-icon: "oklch(0.755 0.145 82)"
   chart-income: "oklch(0.555 0.014 82)"
   chart-expense: "oklch(0.205 0.008 75)"
-  chart-1: "oklch(0.72 0.135 82)"
+  chart-1: "oklch(0.63 0.125 82)"
   chart-2: "oklch(0.55 0.095 235)"
   chart-3: "oklch(0.58 0.11 52)"
   chart-4: "oklch(0.53 0.1 302)"
@@ -51,7 +54,20 @@ colors:
   chart-other: "oklch(0.55 0.015 80)"
   chart-grid: "oklch(0.916 0.01 82)"
   chart-axis: "oklch(0.495 0.011 80)"
+  cat-1: "oklch(0.6 0.14 25)"
+  cat-2: "oklch(0.6 0.14 55)"
+  cat-3: "oklch(0.6 0.12 85)"
+  cat-4: "oklch(0.6 0.135 115)"
+  cat-5: "oklch(0.6 0.14 145)"
+  cat-6: "oklch(0.6 0.11 175)"
+  cat-7: "oklch(0.6 0.1 205)"
+  cat-8: "oklch(0.6 0.125 235)"
+  cat-9: "oklch(0.6 0.14 265)"
+  cat-10: "oklch(0.6 0.14 295)"
+  cat-11: "oklch(0.6 0.14 325)"
+  cat-12: "oklch(0.6 0.14 355)"
   focus-ring: "oklch(0.205 0.008 75)"
+  negative-halo: "oklch(0.495 0.175 26 / 0.18)"
   backdrop: "oklch(0.2 0.01 80 / 0.4)"
 colorsDark:
   bg-page: "#101214"
@@ -89,17 +105,33 @@ colorsDark:
   parchment-track: "#1b1913"
   parchment-edge: "#4a4228"
   parchment-dash: "#5c5845"
+  surface-parchment: "#25221a"
+  cta-highlight: "oklch(1 0 0 / 0.5)"
+  cta-icon: "#7b5200"
   chart-income: "#7d838b"
   chart-expense: "#eceef0"
   chart-1: "#dcbc33"
   chart-2: "#bcc1c7"
   chart-3: "#9aa0a8"
-  chart-4: "#7d838b"
-  chart-5: "#5b6169"
-  chart-other: "#3f444b"
+  chart-4: "#8c929a"
+  chart-5: "#7d838b"
+  chart-other: "#6f757d"
   chart-grid: "#2a2d32"
   chart-axis: "#9aa0a8"
+  cat-1: "#f28881"
+  cat-2: "#e99355"
+  cat-3: "#d0a43a"
+  cat-4: "#a8b44b"
+  cat-5: "#73c076"
+  cat-6: "#2dc5a6"
+  cat-7: "#0dc1d0"
+  cat-8: "#47b7f1"
+  cat-9: "#82a8fd"
+  cat-10: "#b199f4"
+  cat-11: "#d48dd8"
+  cat-12: "#ea86af"
   focus-ring: "#eceef0"
+  negative-halo: "oklch(0.77 0.13 25 / 0.3)"
 typography:
   hero:
     fontFamily: DM Sans
@@ -243,20 +275,37 @@ Papéis:
 - **Tinta:** `ink-primary`, `ink-secondary`, `ink-muted`, `ink-inverse`. Texto de apoio nunca usa opacidade para esmaecer.
 - **Linhas:** `border` (contorno de cartão), `border-subtle` (divisória de linha), `border-rule` (a régua calibrada e a linha de base dos gráficos), `control-border` e `border-strong` (campos e botões, com 3:1).
 - **Latão:** `brand` é o dado (preenchimento do marco e dos pontos do gráfico), o mesmo nos dois temas. Como texto, o latão é `brand-ink`/`accent`, mais escuro no claro e amarelo claro no escuro. `brand-soft` e `brand-soft-edge` dão a ficha do item ativo; `brand-halo` é o halo translúcido do marco; `brand-on` é o texto sobre o preenchimento de latão.
-- **Pergaminho:** `parchment`, `parchment-track`, `parchment-edge`, `parchment-dash`. É o único lugar em que um tom quente passa do croma dos neutros, marcado com `[data-moment]`: a bandeja do herói da visão geral e o convite da lista vazia.
+- **Pergaminho:** `surface-parchment` (a bandeja; o mesmo valor de `parchment`, com um valor próprio no tema escuro), `parchment-track`, `parchment-edge`, `parchment-dash`. É o único lugar em que um tom quente passa do croma dos neutros, marcado com `[data-moment]`: a bandeja do herói da visão geral e o convite da lista vazia. Uma bandeja leva uma **crista de latão de 3 px**, uma barra rente ao topo dentro de uma caixa com `overflow: hidden` (nunca um `border-top` numa caixa arredondada, que se estrangula nos cantos). O cartão comum não leva crista, lingueta nem régua no título. **No máximo dois `[data-moment]` por tela.**
 - **Estado:** `positive`, `negative`, `warning`, `info`, cada um com `-soft` para fundo. O aviso é siena queimada no claro, não latão: um aviso não é a marca.
-- **Ação:** `cta-bg`, `cta-bg-hover`, `cta-ink` (grafite no claro; marfim no escuro).
-- **Gráficos:** `chart-income` (linha tracejada de pedra) e `chart-expense` (linha cheia de grafite) para o par receita e despesa; `chart-1` a `chart-5` e `chart-other` para categorias; `chart-grid` e `chart-axis` para grade e rótulos.
+- **Ação:** `cta-bg`, `cta-bg-hover`, `cta-ink` (grafite no claro; marfim no escuro); `cta-highlight` é o filete claro de 1 px no topo do botão primário; `cta-icon` é o latão do ícone inicial de uma chamada de herói ou de estado vazio (latão no claro, âmbar escuro `#7b5200` sobre o marfim do tema escuro).
+- **Gráficos:** `chart-income` (linha tracejada de pedra) e `chart-expense` (linha cheia de grafite) para o par receita e despesa; `chart-1` a `chart-5` e `chart-other` para as séries; `chart-grid` e `chart-axis` para grade e rótulos.
+- **Erro de campo:** `negative-halo`, o halo suave de 3 px de um campo inválido com foco.
 
 ### Marcas de categoria
 
-Cada categoria ganha um ponto de 8 px pela paleta fixa `chart-1`, `chart-2`, `chart-3`, `chart-4`, `chart-5`, `chart-other`, escolhido pelo id da categoria (`id mod 6`), de modo que a categoria mantém a cor em toda tela que a mostra (lista de transações, fatura, formulário, divisão por categoria do painel). A cor é só uma marca: o nome sempre está impresso ao lado. Uma categoria desconhecida pelo nome usa `chart-other`.
+Cada categoria ganha um ponto de 8 px pela paleta fixa `cat-1` a `cat-12`, escolhido pelo id da categoria (`id mod 12`) tomando os tokens de cinco em cinco (150 graus de matiz), de modo que duas categorias vizinhas numa lista (ids consecutivos) nunca têm matizes vizinhos (um teste exige 90 graus ou mais entre os ids n e n+1), e a categoria mantém a cor em toda tela que a mostra (lista de transações, fatura, formulário, divisão por categoria do painel). São doze matizes espaçados de 30 graus (vermelho, laranja, âmbar, oliva, verde, verde-água, ciano, azul, anil, violeta, magenta e rosa), em oklch com L 0,6 no claro e em tons mais claros no escuro, também com matizes de verdade. Os doze ids semeados (1 a 12) nunca repetem a cor; um teste confere as cores distintas e pelo menos oito matizes. A cor é só uma marca: o nome sempre está impresso ao lado. Uma categoria desconhecida pelo nome usa `chart-other`.
 
 ### Contraste
 
-Regras: texto 4,5:1 sobre `bg-surface`, `bg-page`, `bg-subtle`, `bg-inset` e `parchment`; cada estado sobre o seu `-soft` e sobre `bg-surface` com 4,5:1; texto sobre o latão (`brand-on` sobre `brand`) e sobre o botão grafite 4,5:1; `control-border` sobre qualquer fundo, `focus-ring` e as séries que carregam dado (`chart-income`, `chart-expense`, `chart-2`, `chart-3`, `chart-4`) com 3:1. Os dois temas passam por teste automático.
+Regras: texto 4,5:1 sobre `bg-surface`, `bg-page`, `bg-subtle`, `bg-inset` e `surface-parchment`; cada estado sobre o seu `-soft`, sobre `bg-surface` e sobre `bg-page` com 4,5:1; texto sobre o latão (`brand-on` sobre `brand`) e sobre o botão grafite 4,5:1; `control-border` sobre qualquer fundo, `focus-ring`, a borda de um campo inválido, o ícone de latão do botão grafite e todas as marcas de gráfico e de categoria (`chart-1` a `chart-5`, `chart-other`, `cat-1` a `cat-12`, sobre `bg-surface` e `bg-page`) com 3:1. Os dois temas passam por teste automático, sem exceção declarada: os pisos de 2,4:1 e 1,7:1 das marcas `chart-1`, `chart-5` e `chart-other` foram suspensos e as marcas subiram para 3:1 ou mais.
 
-Exceções declaradas, todas marcas desenhadas ao lado de um nome ou valor impressos, nunca o único sinal: o latão `chart-1` sobre a superfície no tema claro (cerca de 2,5:1; o preenchimento de latão fica em torno de 2,2:1), `chart-5` no tema escuro (cerca de 2,8:1) e `chart-other` no tema escuro (cerca de 1,8:1). O teste fixa esses pisos para que nenhum caia mais.
+Razões medidas (cálculo WCAG 2 sobre as cores do arquivo; claro / escuro):
+
+| Par | Claro | Escuro |
+|---|---|---|
+| Pílula `positive` sobre o seu `-soft` / `bg-surface` / `bg-page` | 6,06 / 6,77 / 6,24 | 7,44 / 9,66 / 10,3 |
+| Pílula `negative` sobre o seu `-soft` / `bg-surface` / `bg-page` | 5,83 / 6,64 / 6,12 | 6,91 / 7,99 / 8,51 |
+| Pílula `warning` sobre o seu `-soft` / `bg-surface` / `bg-page` | 5,43 / 6,14 / 5,66 | 7,7 / 10,76 / 11,47 |
+| Pílula `info` sobre o seu `-soft` / `bg-surface` / `bg-page` | 5,94 / 6,67 / 6,15 | 7,08 / 8,69 / 9,26 |
+| Pílula neutra (`ink-secondary` sobre `bg-inset`) | 8,7 | acima de 4,5 (teste) |
+| `ink-secondary` / `ink-muted` sobre `surface-parchment` | 8,97 / 5,38 | acima de 4,5 (teste) |
+| Prefixo e centavos de valor com tom (mistura de 78% do tom com `ink-muted`) sobre `bg-surface` / `bg-page` / `surface-parchment` / `bg-subtle` | `positive` 6,62 / 6,1 / 5,87 / 5,71; `negative` 6,5 / 6,0 / 5,77 / 5,62 | `positive` 9,0 / 9,6 / 8,12 / 8,16; `negative` 7,7 / 8,21 / 6,94 / 6,98 |
+| Borda de campo inválido (`negative`, o indicador de foco) sobre `bg-surface` / `bg-page` | 6,64 / 6,12 | 7,99 e acima |
+| Ícone `cta-icon` sobre o botão grafite | 8,09 | 5,94 |
+| `chart-1` sobre `bg-surface` / `bg-page` | 3,5 / 3,2 | acima de 3 |
+| `cat-1` a `cat-12` sobre `bg-surface` | 3,7 a 4,2 | 7,2 a 8,1 |
+
+O halo de 3 px do campo inválido é só um reforço: o indicador de foco que conta é a borda de 1,5 px em `negative` (6,64:1 sobre o cartão), então o 3:1 vale em qualquer navegador, mesmo onde a sombra não é desenhada. O contorno fica como um traço transparente para que o modo de alto contraste ainda mostre um anel.
 
 Regras de uso:
 
@@ -282,9 +331,18 @@ Uma família: **DM Sans** variável (eixos de peso 100 a 1000 e de tamanho ópti
 
 ### Valor monetário
 
-Todo valor é tabular e lining (`lining-nums tabular-nums`), nunca quebra linha e leva espaço sem quebra entre o símbolo e o número. O valor é composto de partes: sinal, símbolo, inteiro e centavos. O símbolo (0,85 em) e os centavos (0,86 em) ficam menores e em `ink-muted`; o inteiro e o sinal levam a tinta cheia, ou a cor do próprio valor. O sinal vem antes do símbolo (`-R$ 14,90`); a receita leva `+`. Um valor com tom (`positive` ou `negative`), com uma classe de cor própria (conta no vermelho, fatura vencida) ou dentro de uma linha colorida (orçamento estourado) pinta o sinal e o inteiro com essa cor, mantendo símbolo e centavos recuados.
+Todo valor é tabular e lining (`lining-nums tabular-nums`), nunca quebra linha e leva espaço sem quebra entre o símbolo e o número. O valor é composto de partes: um **prefixo** (`money-prefix`, um só `span` com o sinal e o símbolo da moeda, de modo que os dois partilham tamanho, cor e linha de base), o inteiro e os centavos. O texto impresso é exatamente o mesmo de antes (`-R$ 14,90`; a receita leva `+`). O inteiro carrega o valor e só herda a cor: a do próprio valor (`positive`/`negative`), a de uma classe (conta no vermelho, fatura vencida) ou a da linha que o contém (orçamento estourado, linha cancelada). O sinal, dentro do prefixo, também só herda: um saldo no vermelho mostra o menos e os dígitos em vermelho. Não há mais regra que pinte sinal e inteiro por tom: a regra do tom, no próprio valor, é o único lugar que nomeia a cor, e uma linha que recolore o valor (linha cancelada, orçamento estourado) o recolore por inteiro.
 
-No herói (`money-hero`, 28 px ou mais), o inteiro é 600 e a linha de base é comum aos três: símbolo a 0,55 em e centavos a 0,62 em. Moedas cujo símbolo é só `$` levam o código ISO na frente (`CAD $ 10,00`); o iene não tem centavos.
+Há duas camadas tipográficas (`data-tier` no valor):
+
+| Camada | Onde | Prefixo | Centavos | Cor do prefixo e dos centavos |
+|---|---|---|---|---|
+| `inline` (padrão, 14 px ou menos) | linhas, tabelas, resumos, texto corrido | 0,88 em | 0,92 em | símbolo e centavos em `ink-secondary` |
+| `display` (variante `hero`, 20 px ou mais) | o resultado do mês, "Em aberto", saldos de destaque | 0,55 em | 0,62 em | símbolo e centavos em `ink-muted` sobre o cartão de alabastro, `ink-secondary` sobre uma bandeja de pergaminho |
+
+Na camada `inline`, prefixo e centavos nunca ficam abaixo de 12 px (`max(--fs-tick, 0,88 em)`), então os centavos de um valor de 14 px têm cerca de 12,9 px. Na camada `display`, o inteiro é 600 e a linha de base é comum aos três. Um valor com tom mantém o sinal e o inteiro na cor cheia do tom e deixa o símbolo e os centavos tomarem 78% da cor do próprio valor misturada com `ink-muted` (`color-mix` a partir de `currentcolor`, ambos os extremos com 4,5:1 ou mais), de modo que o `R$` e os centavos leem no tom sem gritar e acompanham qualquer linha que recolora o valor. Moedas cujo símbolo é só `$` levam o código ISO na frente (`CAD $ 10,00`); o iene não tem centavos.
+
+Texto de apoio: nenhum texto fica abaixo de 12 px nas folhas compartilhadas (a `caption` tem 12,5 px e `--fs-tick` 12 px), e a nota de rodapé e a dica de campo usam o tamanho de rótulo (13 px). Metadado se distingue do valor pelo peso e pela tinta: rótulos em `ink-secondary` ou `ink-muted` com peso 400 a 500, valores em tinta cheia com peso 500 a 600.
 
 Regras: títulos com `text-wrap: balance`, parágrafos com `pretty`; linha de leitura abaixo de 70 caracteres; rótulos de grupo da navegação em caixa de frase, sem caixa-alta espaçada.
 
@@ -334,7 +392,7 @@ Raios por elemento: `xs` 4 px para etiquetas em linha e barras; `sm` 6 px para i
 
 A assinatura do produto é um par de elementos desenhados, todos decorativos (`aria-hidden`), em SVG ou CSS, sem imagem nem rede:
 
-- **Marco** (`Marco`): o dado de latão. Um anel aberto (a superfície aparece no centro) dentro de um halo translúcido. Tamanho `md` (halo de 22 px, anel de 10 px) em gráficos e linhas do tempo; `sm` (16 e 8 px) na escala do texto. Aponta "agora": o mês ativo, o ponto de hoje no gráfico, o dia atual na lista, a data de hoje na linha do tempo da fatura. A variante sólida (centro preenchido) é a mais alta e marca o alerta que precisa de ação; a variante `core` (halo de 26 px, anel de 16 px com aro de grafite e centro de latão de 8 px) marca convites. Nunca é marcador de lista, selo ou enfeite de todo número.
+- **Marco** (`Marco`): o dado de latão. Um anel aberto (a superfície aparece no centro) dentro de um halo translúcido. Tamanho `md` (halo de 22 px, anel de 10 px) em gráficos e linhas do tempo; `sm` (16 e 8 px) na escala do texto. Aponta "agora": o mês ativo, o ponto de hoje no gráfico, o dia atual na lista, a data de hoje na linha do tempo da fatura. A variante sólida (centro preenchido) é a mais alta e marca o alerta que precisa de ação. A variante `core` (centro sólido) marca convites e tem dois tamanhos: `lg` (e o `md` de antes, que vale o mesmo): halo de 26 px, anel de alabastro de 16 px com aro de 1,5 px em grafite e centro de latão de 8 px; e `sm`: halo de 16 px, anel de alabastro de 10 px com aro de 1,25 px em grafite e centro de latão de 5 px, que mantém o centro legível na escala do texto. Nunca é marcador de lista, selo ou enfeite de todo número.
 - **Régua** (`Regua`): a régua calibrada. Uma linha de 1 px em `border-rule` com travessões de 6 px nas duas pontas, ou tracejada quando é a linha de queda de uma linha do tempo. Enquadra uma linha do tempo, um cabeçalho de dia ou um divisor que merece parecer desenhado; nunca vai entre todas as linhas de uma lista.
 
 Motivos de apoio, usados onde há espaço para contar algo:
@@ -355,9 +413,11 @@ Regra de ouro: **um dado de latão por tela, nunca dois competindo**. O marco e 
 - **Equação da fatura**: Compras + Ajustes = Total da fatura − Pago = Em aberto, em uma linha de termos separados por operadores. "Em aberto" é o clímax, em `money-hero` sobre uma bandeja de pergaminho com crista de latão; quitada, o arco fechado substitui o destaque. Abaixo, vencimento, a situação da fatura e a linha do tempo do fechamento ao vencimento, com a régua tracejada até hoje (em `negative` se venceu) e o marco em "Hoje".
 - **Identidade do cartão**: mini cartão, nome e "final NNNN" sob o título da fatura; o nome quebra em vez de cortar.
 - **Formulário de transação**: folha inferior no celular. Segmento Despesa/Receita com ponto de tom; o valor é a peça principal, num campo de 56 px com sinal e símbolo à esquerda na tipografia do valor; moeda por código; categoria com o ponto da escolhida; e, abaixo de uma régua, os "Detalhes opcionais" numa bandeja rebaixada.
-- **Botões**: primário grafite (`cta-bg`), secundário com borda `control-border`, fantasma sem borda; altura 44 px, `white-space: nowrap`, uma única ação primária por tela. Campos têm borda `control-border` (3:1) e altura de 44 px.
-- **Distintivos**: texto sempre presente, ponto de tom antes da palavra (`badge-positive`, `badge-negative`, `badge-warning`, `badge-info`, `badge-neutral`); a cor nunca está sozinha.
-- **Segmentos e abas**: opção ativa com superfície elevada em um trilho `bg-subtle` e uma linha de latão na base.
+- **Botões**: primário grafite (`cta-bg`) com um filete claro de 1 px no topo (`inset 0 1px 0 cta-highlight`, no lugar de uma borda amarela estrangulada), secundário com borda `control-border`, fantasma sem borda; altura 44 px, `white-space: nowrap`, uma única ação primária por tela. Numa chamada de herói ou de estado vazio (dentro de um `[data-moment]` ou com `data-hero`) o ícone inicial (o `+`, por exemplo) leva o traço em `cta-icon`, nunca um preenchimento de latão. Campos têm borda `control-border` (3:1) e altura de 44 px. Um campo inválido com foco troca a borda por `1,5 px` em `negative` e ganha um único halo de 3 px (`negative-halo`), sem segundo contorno.
+- **Pílulas de estado** (`badge`, `badge-positive`, `badge-negative`, `badge-warning`, `badge-info`, `badge-neutral`): sem borda, `radius` total, `padding: 3px 10px`, fundo `-soft` do tom, texto no tom e um ponto de 6 px antes da palavra; a neutra usa `bg-inset` e `ink-secondary`. O texto está sempre presente, então a cor nunca está sozinha. Contraste de 4,5:1 ou mais sobre o próprio fundo, `bg-surface` e `bg-page` (medidas na seção de contraste).
+- **Item de alerta**: fundo `bg-surface`, uma régua sólida de 2 px à esquerda no tom do estado, nenhum fundo rosa de cartão inteiro e nenhum ponto de latão num alerta de estado (o marco só marca "precisa de ação" no título).
+- **Diálogo e folha**: botão de fechar de 44 x 44 px sem borda em repouso, com o fundo `bg-subtle` ao passar o mouse; o rodapé de ações tem uma divisória de 1 px (`border`) em cima em qualquer largura; com um diálogo aberto a página atrás não rola (inclui a folha "Mais").
+- **Segmentos e abas**: opção ativa com superfície elevada em um trilho `bg-subtle`; sob o controle, uma régua calibrada e um marco sólido de 8 px (Datum de latão) apontam o modo ativo, no lugar da borda amarela beliscada nos cantos.
 
 ## States
 
@@ -395,7 +455,7 @@ Desenha-se primeiro em 390 px. Abaixo de 900 px a navegação é a barra inferio
 ## Do's and Don'ts
 
 - Faça: um dado de latão por tela; filetes e réguas em vez de caixas empilhadas; um total por moeda; texto junto de toda cor de estado; espaço sem quebra entre símbolo e número.
-- Faça: o valor monetário sempre por `Money`, com a moeda; o botão primário em grafite.
+- Faça: o valor monetário sempre por `Money`, com a moeda; o botão primário em grafite; no máximo dois `[data-moment]` por tela, com a crista de 3 px rente dentro de `overflow: hidden`.
 - Faça: testar cada tela nos dois temas, em 390 e em 1440 px, antes de dar por pronta.
 - Não faça: somar moedas diferentes em um número; mostrar valor sem moeda; usar `formatBRL` ou `<Money>` sem `currency` em código novo.
 - Não faça: pintar botões de latão; usar o marco como marcador de lista; grade de cartões iguais; bloco de ícone sobre título; cartão com borda colorida lateral; gradiente ou vidro decorativo; rótulo em caixa-alta espaçada; serifa; itálico; peso 700.
