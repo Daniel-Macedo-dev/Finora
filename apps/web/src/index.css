@@ -216,16 +216,23 @@
   --parchment-track: oklch(0.925 0.026 84);
   --parchment-edge: oklch(0.86 0.04 84);
   --parchment-dash: oklch(0.74 0.018 82);
+  /* The tray of a moment: the one surface that carries the brass crest. */
+  --surface-parchment: oklch(0.955 0.022 84);
 
   /* The primary call to action is graphite; the brass is kept for the datum. */
   --cta-bg: oklch(0.205 0.008 75);
   --cta-bg-hover: oklch(0.28 0.01 78);
   --cta-ink: oklch(0.996 0.002 82);
+  /* A crisp top edge on the graphite button, and the brass of its leading icon
+     on a hero or empty-state call to action (strokes only, never a fill). */
+  --cta-highlight: oklch(0.996 0.002 82 / 0.14);
+  --cta-icon: oklch(0.755 0.145 82);
 
-  /* Charts: a thick graphite line, a dashed stone line, one brass datum. */
+  /* Charts: a thick graphite line, a dashed stone line, one brass datum. The
+     category marks (chart-1 to chart-5, chart-other) all keep 3:1 on the card. */
   --chart-income: oklch(0.555 0.014 82);
   --chart-expense: oklch(0.205 0.008 75);
-  --chart-1: oklch(0.72 0.135 82);
+  --chart-1: oklch(0.63 0.125 82);
   --chart-2: oklch(0.55 0.095 235);
   --chart-3: oklch(0.58 0.11 52);
   --chart-4: oklch(0.53 0.1 302);
@@ -234,7 +241,25 @@
   --chart-grid: oklch(0.916 0.01 82);
   --chart-axis: oklch(0.495 0.011 80);
 
+  /* Category palette: twelve marks on twelve hues 30 degrees apart, so no two
+     of the seeded categories share a colour. Each keeps 3:1 on the card and the
+     page. A mark only: the name is always printed beside it. */
+  --cat-1: oklch(0.6 0.14 25);
+  --cat-2: oklch(0.6 0.14 55);
+  --cat-3: oklch(0.6 0.12 85);
+  --cat-4: oklch(0.6 0.135 115);
+  --cat-5: oklch(0.6 0.14 145);
+  --cat-6: oklch(0.6 0.11 175);
+  --cat-7: oklch(0.6 0.1 205);
+  --cat-8: oklch(0.6 0.125 235);
+  --cat-9: oklch(0.6 0.14 265);
+  --cat-10: oklch(0.6 0.14 295);
+  --cat-11: oklch(0.6 0.14 325);
+  --cat-12: oklch(0.6 0.14 355);
+
   --focus-ring: oklch(0.205 0.008 75);
+  /* The soft halo of an invalid field in focus: the border carries the 3:1. */
+  --negative-halo: oklch(0.495 0.175 26 / 0.18);
 
   /* Shadow only on a floating layer; a card at rest has a hairline and a tone. */
   --shadow-card: none;
@@ -303,19 +328,38 @@
   --parchment-track: #1b1913;
   --parchment-edge: #4a4228;
   --parchment-dash: #5c5845;
+  --surface-parchment: #25221a;
+
+  --cta-highlight: oklch(1 0 0 / 0.5);
+  --cta-icon: #7b5200;
 
   --chart-income: #7d838b;
   --chart-expense: #eceef0;
   --chart-1: #dcbc33;
   --chart-2: #bcc1c7;
   --chart-3: #9aa0a8;
-  --chart-4: #7d838b;
-  --chart-5: #5b6169;
-  --chart-other: #3f444b;
+  --chart-4: #8c929a;
+  --chart-5: #7d838b;
+  --chart-other: #6f757d;
   --chart-grid: #2a2d32;
   --chart-axis: #9aa0a8;
 
+  /* Real hues in the dark theme too: lighter marks, 7:1 on the card. */
+  --cat-1: #f28881;
+  --cat-2: #e99355;
+  --cat-3: #d0a43a;
+  --cat-4: #a8b44b;
+  --cat-5: #73c076;
+  --cat-6: #2dc5a6;
+  --cat-7: #0dc1d0;
+  --cat-8: #47b7f1;
+  --cat-9: #82a8fd;
+  --cat-10: #b199f4;
+  --cat-11: #d48dd8;
+  --cat-12: #ea86af;
+
   --focus-ring: #eceef0;
+  --negative-halo: oklch(0.77 0.13 25 / 0.3);
 
   --shadow-card: none;
   --shadow-raised: none;
@@ -521,6 +565,29 @@ button {
   box-shadow: var(--shadow-raised);
 }
 
+/* A moment: the parchment tray with the 3px brass crest. The crest is a bar
+   flush inside the clipped box, never a border-top on a rounded box, so the
+   rounded corners trim it instead of pinching it. At most two per screen. A tray
+   that draws its own crest element (the month card) hides this one. */
+[data-moment] {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-parchment);
+}
+
+[data-moment]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--brand);
+  pointer-events: none;
+}
+
+[data-moment]:has(> .hero-crest)::before {
+  content: none;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -552,6 +619,15 @@ button {
   background: var(--cta-bg);
   color: var(--cta-ink);
   border-color: var(--cta-bg);
+  /* A crisp lit edge instead of a coloured top border. */
+  box-shadow: inset 0 1px 0 var(--cta-highlight);
+}
+
+/* A hero or empty-state call to action (inside a moment, or marked data-hero)
+   tints its leading icon in brass: the strokes only, never a fill. */
+[data-moment] .btn-primary > svg,
+.btn-primary[data-hero] > svg {
+  color: var(--cta-icon);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -730,13 +806,18 @@ button {
 .input[aria-invalid='true'],
 .select[aria-invalid='true'],
 .textarea[aria-invalid='true'] {
-  border-color: var(--negative);
+  border: 1.5px solid var(--negative);
 }
 
+/* One soft halo, not two outlines: the 1.5px negative border is the 3:1 focus
+   indicator and the halo only widens it. The outline stays as a transparent one
+   so forced-colours modes still draw a ring. */
 .input[aria-invalid='true']:focus-visible,
 .select[aria-invalid='true']:focus-visible,
 .textarea[aria-invalid='true']:focus-visible {
-  outline-color: var(--negative);
+  outline: 2px solid transparent;
+  outline-offset: 0;
+  box-shadow: 0 0 0 3px var(--negative-halo);
 }
 
 /* checkbox and radio
@@ -833,23 +914,24 @@ input[type='radio']:disabled {
 }
 
 .field-hint {
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--ink-muted);
 }
 
-/* badges / status: neutral chips. The tone is a small dot, so the colour is
-   never the only cue and no tinted surface appears. */
+/* badges / status pills: borderless, fully round, a soft tone fill, the tone as
+   the text colour and a 6px dot before the word. The word is always there, so
+   the colour is never the only cue. Each tone keeps 4.5:1 on its own fill. */
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
   min-height: 24px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  padding: 0 var(--space-sm);
-  background: var(--bg-subtle);
+  border: 0;
+  border-radius: var(--radius-full);
+  padding: 3px 10px;
+  background: var(--bg-inset);
   color: var(--ink-secondary);
   font-size: var(--fs-caption);
   font-weight: 500;
@@ -863,32 +945,47 @@ input[type='radio']:disabled {
   width: 6px;
   height: 6px;
   border-radius: var(--radius-full);
-  background: var(--ink-muted);
+  background: currentcolor;
 }
 
-.badge-positive::before {
-  background: var(--positive);
+.badge-positive {
+  background: var(--positive-soft);
+  color: var(--positive);
 }
 
-.badge-negative::before {
-  background: var(--negative);
+.badge-negative {
+  background: var(--negative-soft);
+  color: var(--negative);
 }
 
-.badge-warning::before {
-  background: var(--warning);
+.badge-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 
-.badge-info::before {
-  background: var(--info);
+.badge-info {
+  background: var(--info-soft);
+  color: var(--info);
 }
 
-.badge-neutral::before {
-  background: var(--ink-muted);
+.badge-neutral {
+  background: var(--bg-inset);
+  color: var(--ink-secondary);
 }
 
-/* Money: sculpted numerals. The currency symbol and the cents are recessed
-   (smaller, in the muted ink) so the integer carries the figure. Every amount is
-   tabular and lining. The sign always comes before the symbol (-R$ 14,90). */
+/* Money: sculpted numerals in two tiers. An amount is typeset in parts: a prefix
+   (the sign and the currency symbol, one span, so they share a size, a colour and
+   a baseline: -R$ 14,90), the integer and the cents. The integer carries the
+   figure; the prefix and the cents recede. Every amount is tabular and lining.
+
+   inline (the default, 14px and below): prefix 0.88em and cents 0.92em, never
+   under 12px; the symbol and the cents in --ink-secondary (5.4:1 or better on
+   every fill).
+   display (the hero variant, 20px and up): prefix 0.55em and cents 0.62em; the
+   symbol and the cents in --ink-muted on the alabaster card and --ink-secondary
+   on a tinted tray.
+   The sign shares the prefix size but, like the integer, only inherits its colour:
+   an amount's tone, a class or the line that recolours it reaches it. */
 
 .money {
   font-variant-numeric: lining-nums tabular-nums;
@@ -899,21 +996,25 @@ input[type='radio']:disabled {
 
 /* The sign and the integer carry the figure in whatever colour the amount has:
    its own tone or class, or the ancestor that colours the line (an overdrawn
-   account, an overrun budget, an overdue invoice). Naming a colour here would
-   beat all of those; only the symbol and the cents are recessed below. */
+   account, an overrun budget, an overdue invoice, a cancelled row). Naming a
+   colour on them would beat all of those, so they only inherit; the tone rule
+   below is the one place that names it. */
 .money-sign,
 .money-int {
   color: inherit;
 }
 
-.money-sym {
-  color: var(--ink-muted);
-  font-size: 0.85em;
+.money-prefix {
+  font-size: max(var(--fs-tick), 0.88em);
+}
+
+.money-sym,
+.money-dec {
+  color: var(--ink-secondary);
 }
 
 .money-dec {
-  color: var(--ink-muted);
-  font-size: 0.86em;
+  font-size: max(var(--fs-tick), 0.92em);
 }
 
 .money-positive,
@@ -926,20 +1027,8 @@ input[type='radio']:disabled {
   color: var(--negative);
 }
 
-/* A toned amount keeps the tone on the sign and the integer; the symbol and the
-   cents stay recessed. */
-.money[data-tone='positive'] .money-sign,
-.money[data-tone='positive'] .money-int {
-  color: var(--positive);
-}
-
-.money[data-tone='negative'] .money-sign,
-.money[data-tone='negative'] .money-int {
-  color: var(--negative);
-}
-
-/* Hero figures (28px and up): a 600 integer, the symbol at 0.55em and the cents
-   at 0.62em, all on one baseline. */
+/* Display tier: hero figures (and a display-size parent). The 600 integer stands
+   on one baseline with a prefix at 0.55em and cents at 0.62em. */
 .money-hero {
   font-size: var(--fs-hero);
   font-weight: var(--fw-strong);
@@ -947,16 +1036,48 @@ input[type='radio']:disabled {
   letter-spacing: var(--ls-hero);
 }
 
-.money-hero .money-sym {
+.money-hero .money-prefix,
+.t-display .money .money-prefix {
   font-size: 0.55em;
   font-weight: 500;
   letter-spacing: 0;
 }
 
-.money-hero .money-dec {
+.money-hero .money-dec,
+.t-display .money .money-dec {
   font-size: 0.62em;
   font-weight: 500;
   letter-spacing: 0;
+}
+
+.money-hero .money-sym,
+.money-hero .money-dec,
+.t-display .money .money-sym,
+.t-display .money .money-dec {
+  color: var(--ink-muted);
+}
+
+/* On a tinted tray the muted ink is too faint beside a 600 integer. */
+[data-moment] .money-hero .money-sym,
+[data-moment] .money-hero .money-dec,
+[data-moment] .t-display .money .money-sym,
+[data-moment] .t-display .money .money-dec {
+  color: var(--ink-secondary);
+}
+
+/* A toned amount keeps its tone on the sign and the integer, which inherit it
+   from the amount itself. Its symbol and cents take most of the tone and some of
+   the muted ink, so the tone reads without shouting. They mix from the amount's
+   own colour (currentcolor), so a row that recolours the amount (a cancelled row)
+   recolours them too. Both ends of the mix are at least 4.5:1 on the card, the
+   page, the subtle band and the parchment tray, in both themes. */
+.money-positive .money-sym,
+.money-positive .money-dec,
+.money-negative .money-sym,
+.money-negative .money-dec,
+.money[data-tone] .money-sym,
+.money[data-tone] .money-dec {
+  color: color-mix(in oklch, currentcolor 78%, var(--ink-muted));
 }
 
 /* tables */
@@ -1159,7 +1280,7 @@ table.data td .money {
 
 .stat-footnote {
   color: var(--ink-muted);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-label);
 }
 
 .panel-title {
