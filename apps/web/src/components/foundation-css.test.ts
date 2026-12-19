@@ -212,18 +212,51 @@ describe('design tokens', () => {
     }
   })
 
-  // The category marks and the brass datum are drawn beside a printed name or
-  // value, so 3:1 is not what carries them. Each has the floor it has today, so
-  // none can fade further.
-  it.each([
-    ['light', 'chart-1', 2.4],
-    ['light', 'chart-5', 3],
-    ['light', 'chart-other', 3],
-    ['dark', 'chart-1', 3],
-    ['dark', 'chart-5', 2.8],
-    ['dark', 'chart-other', 1.7],
-  ] as const)('keeps the %s %s mark at %s:1 or more on the surface', (theme, role, floor) => {
-    expect(contrast(colourOf(theme, role), colourOf(theme, 'bg-surface')), role).toBeGreaterThanOrEqual(floor)
+  // The category marks are drawn beside a printed name or value, but they still
+  // keep 3:1 against the card and the page: no mark is allowed to fade.
+  it.each(['light', 'dark'] as const)('keeps every chart and category mark at 3:1 in the %s theme', (theme) => {
+    const marks = [
+      'chart-1',
+      'chart-2',
+      'chart-3',
+      'chart-4',
+      'chart-5',
+      'chart-other',
+      ...Array.from({ length: 12 }, (_, index) => `cat-${index + 1}`),
+    ]
+    for (const mark of marks) {
+      for (const fill of ['bg-surface', 'bg-page']) {
+        expect(contrast(colourOf(theme, mark), colourOf(theme, fill)), `${mark} on ${fill}`).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+
+  // The brass chart-1 is a hue of its own; the greys after it fade one after another.
+  it('keeps the grey chart marks in their order of dominance in the dark theme', () => {
+    const onSurface = ['chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-other'].map((role) =>
+      contrast(colourOf('dark', role), colourOf('dark', 'bg-surface')),
+    )
+    expect(onSurface).toEqual([...onSurface].sort((a, b) => b - a))
+  })
+
+  it.each(['light', 'dark'] as const)('keeps the new pairs of the refined tokens in the %s theme', (theme) => {
+    const c = (role: string) => colourOf(theme, role)
+    // Every pill tone on its soft fill, on the card and on the page: 4.5:1.
+    for (const tone of ['positive', 'negative', 'warning', 'info']) {
+      for (const ground of [`${tone}-soft`, 'bg-surface', 'bg-page']) {
+        expect(contrast(c(tone), c(ground)), `${tone} on ${ground}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    expect(contrast(c('ink-secondary'), c('bg-inset')), 'neutral pill').toBeGreaterThanOrEqual(4.5)
+    // The tray of a moment holds the same inks.
+    for (const ink of ['ink-primary', 'ink-secondary', 'ink-muted']) {
+      expect(contrast(c(ink), c('surface-parchment')), `${ink} on the tray`).toBeGreaterThanOrEqual(4.5)
+    }
+    // The brass of a hero call to action's icon on the graphite button: 3:1.
+    expect(contrast(c('cta-icon'), c('cta-bg'))).toBeGreaterThanOrEqual(3)
+    // The invalid field's border is its focus indicator on the card and the page.
+    expect(contrast(c('negative'), c('bg-surface'))).toBeGreaterThanOrEqual(3)
+    expect(contrast(c('negative'), c('bg-page'))).toBeGreaterThanOrEqual(3)
   })
 
   it('declares the spacing, radius, elevation and motion tokens', () => {
@@ -303,10 +336,35 @@ describe('type', () => {
     expect(indexCss).toMatch(/h1,\s*h2,\s*h3,\s*h4\s*\{[^}]*text-wrap:\s*balance/)
     expect(indexCss).toMatch(/\bp\s*\{[^}]*text-wrap:\s*pretty/)
     expect(indexCss).toMatch(/\.money\s*\{[^}]*lining-nums tabular-nums[^}]*white-space:\s*nowrap/)
-    // The hero figure is the one place the integer, the symbol and the cents take three sizes.
+    // The display tier is the one place the integer, the prefix and the cents take three sizes.
     expect(indexCss).toMatch(/\.money-hero\s*\{[^}]*font-size:\s*var\(--fs-hero\)/)
-    expect(indexCss).toMatch(/\.money-hero \.money-sym\s*\{[^}]*font-size:\s*0\.55em/)
-    expect(indexCss).toMatch(/\.money-hero \.money-dec\s*\{[^}]*font-size:\s*0\.62em/)
+    expect(indexCss).toMatch(/\.money-hero \.money-prefix,[^{]*\{[^}]*font-size:\s*0\.55em/)
+    expect(indexCss).toMatch(/\.money-hero \.money-dec,[^{]*\{[^}]*font-size:\s*0\.62em/)
+  })
+
+  it('sizes the inline tier of an amount with a 12px floor and keeps the tones on the integer by inheritance', () => {
+    expect(indexCss).toMatch(/\.money-prefix\s*\{[^}]*font-size:\s*max\(var\(--fs-tick\),\s*0\.88em\)/)
+    expect(indexCss).toMatch(/\.money-sym,\s*\.money-dec\s*\{[^}]*color:\s*var\(--ink-secondary\)/)
+    expect(indexCss).toMatch(/\.money-dec\s*\{[^}]*font-size:\s*max\(var\(--fs-tick\),\s*0\.92em\)/)
+    expect(indexCss).toContain('--fs-tick: 0.75rem')
+    // The sign and the integer only inherit; the old per-tone sign and integer rules are gone.
+    expect(indexCss).toMatch(/\.money-sign,\s*\.money-int\s*\{\s*color:\s*inherit;\s*\}/)
+    expect(indexCss).not.toMatch(/\.money\[data-tone='(positive|negative)'\] \.money-(sign|int)/)
+    expect(indexCss).toMatch(/color-mix\(in oklch,\s*currentcolor 78%,\s*var\(--ink-muted\)\)/)
+  })
+
+  it('has no font size under 12px in the shared sheets', () => {
+    for (const [path, text] of SHARED_CSS) {
+      const body = withoutTokensAndComments(text)
+      for (const match of body.matchAll(/font-size:\s*([\d.]+)(px|rem)/g)) {
+        const px = Number(match[1]) * (match[2] === 'rem' ? 16 : 1)
+        expect(px, `${path}: ${match[0]}`).toBeGreaterThanOrEqual(12)
+      }
+    }
+    for (const token of ['fs-caption', 'fs-tick', 'fs-label']) {
+      const match = new RegExp(`--${token}:\\s*([\\d.]+)rem`).exec(indexCss)!
+      expect(Number(match[1]) * 16, token).toBeGreaterThanOrEqual(12)
+    }
   })
 
   it('lists the same tiers and sizes as DESIGN.md', () => {
@@ -397,5 +455,89 @@ describe('discipline in the shared CSS', () => {
     // A bottom sheet below 640px, flush with the screen edge and rounded on top.
     expect(dialog).toMatch(/@media \(max-width: 639\.98px\)[\s\S]*margin:\s*auto 0 0/)
     expect(dialog).toMatch(/border-radius:\s*var\(--radius-xl\) var\(--radius-xl\) 0 0/)
+  })
+})
+
+describe('the refined shared components', () => {
+  const dialogCss = readFileSync(join(srcDir, 'components', 'Dialog.css'), 'utf8')
+  const signatureCss = readFileSync(join(srcDir, 'components', 'signature.css'), 'utf8')
+  const rule = (css: string, selector: string) => {
+    const start = css.indexOf(`${selector} {`)
+    if (start === -1) throw new Error(`no rule for ${selector}`)
+    return css.slice(start, css.indexOf('}', start))
+  }
+
+  it('draws the crest of a moment as a flush bar inside a clipped box, never as a border', () => {
+    const moment = rule(indexCss, '[data-moment]')
+    expect(moment).toContain('overflow: hidden')
+    expect(moment).toContain('background: var(--surface-parchment)')
+    expect(moment).not.toMatch(/border/)
+    const crest = rule(indexCss, '[data-moment]::before')
+    expect(crest).toContain('height: 3px')
+    expect(crest).toContain('background: var(--brand)')
+    expect(crest).not.toMatch(/border/)
+    // The base card carries no stub and no ruler.
+    expect(indexCss).not.toMatch(/\.card[^{]*::(before|after)/)
+  })
+
+  it('keeps the parchment surface the same colour as the tray token in both themes', () => {
+    expect(tokensOf('light')['--surface-parchment']).toBe(tokensOf('light')['--parchment'])
+    expect(tokensOf('dark')['--surface-parchment']).toBe(tokensOf('dark')['--parchment'])
+  })
+
+  it('makes a pill borderless, round, soft and padded 3px 10px, one tone at a time', () => {
+    const badge = rule(indexCss, '.badge')
+    expect(badge).toContain('border: 0')
+    expect(badge).toContain('border-radius: var(--radius-full)')
+    expect(badge).toContain('padding: 3px 10px')
+    expect(rule(indexCss, '.badge::before')).toMatch(/width: 6px;\s*height: 6px/)
+    for (const tone of ['positive', 'negative', 'warning', 'info']) {
+      const text = rule(indexCss, `.badge-${tone}`)
+      expect(text).toContain(`background: var(--${tone}-soft)`)
+      expect(text).toContain(`color: var(--${tone})`)
+    }
+  })
+
+  it('gives the dialog a 44px borderless close button, a scroll lock and a divided footer', () => {
+    const close = rule(dialogCss, '.dialog-close')
+    expect(close).toContain('width: var(--target-min)')
+    expect(close).toContain('height: var(--target-min)')
+    expect(close).toContain('border: 0')
+    expect(dialogCss).toMatch(/\.dialog-close:hover\s*\{[^}]*background:\s*var\(--surface-subtle\)/)
+    expect(rule(dialogCss, 'body:has(dialog.dialog[open])')).toContain('overflow: hidden')
+    expect(rule(dialogCss, '.dialog .form-footer')).toContain('border-top: 1px solid var(--border)')
+  })
+
+  it('focuses an invalid field with one border and one soft halo, not two outlines', () => {
+    const invalid = rule(indexCss, ".textarea[aria-invalid='true']")
+    expect(invalid).toContain('border: 1.5px solid var(--negative)')
+    const focus = indexCss.slice(indexCss.indexOf(".input[aria-invalid='true']:focus-visible"))
+    const focusRule = focus.slice(0, focus.indexOf('}'))
+    expect(focusRule).toContain('box-shadow: 0 0 0 3px var(--negative-halo)')
+    expect(focusRule).toContain('outline: 2px solid transparent')
+    expect(tokensOf('light')['--negative-halo']).toBe('oklch(0.495 0.175 26 / 0.18)')
+  })
+
+  it('lights the graphite button from the top instead of pinching a coloured border', () => {
+    expect(rule(indexCss, '.btn-primary')).toContain('box-shadow: inset 0 1px 0 var(--cta-highlight)')
+    expect(tokensOf('light')['--cta-highlight']).toBe('oklch(0.996 0.002 82 / 0.14)')
+    expect(indexCss).toMatch(/\[data-moment\] \.btn-primary > svg,\s*\.btn-primary\[data-hero\] > svg\s*\{\s*color:\s*var\(--cta-icon\)/)
+  })
+
+  it('defines the two solid-core sizes of the datum', () => {
+    expect(rule(signatureCss, '.marco.marco-core')).toMatch(/width: 26px;\s*height: 26px/)
+    expect(rule(signatureCss, '.marco.marco-core .marco-ring')).toMatch(/width: 16px;\s*height: 16px;\s*border: 1\.5px solid var\(--ink-primary\)/)
+    expect(rule(signatureCss, '.marco.marco-core .marco-ring::after')).toMatch(/width: 8px;\s*height: 8px/)
+    expect(rule(signatureCss, '.marco.marco-core.marco-sm')).toMatch(/width: 16px;\s*height: 16px/)
+    expect(rule(signatureCss, '.marco.marco-core.marco-sm .marco-ring')).toMatch(/width: 10px;\s*height: 10px;\s*border-width: 1\.25px/)
+    expect(rule(signatureCss, '.marco.marco-core.marco-sm .marco-ring::after')).toMatch(/width: 5px;\s*height: 5px/)
+  })
+
+  it('declares twelve category tokens in both themes', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const tokens = tokensOf(theme)
+      for (let n = 1; n <= 12; n++) expect(tokens[`--cat-${n}`], `--cat-${n} in ${theme}`).toBeDefined()
+      expect(new Set(Array.from({ length: 12 }, (_, i) => tokens[`--cat-${i + 1}`])).size).toBe(12)
+    }
   })
 })
