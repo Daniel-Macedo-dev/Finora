@@ -161,6 +161,23 @@ describe('EditAndRetryDialog', () => {
     expect(reviseAndRetry).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['USD', '1,500.00'],
+    ['USD', '1,500'],
+    // In yen "1,500" is unclear, not centavos: the generic message.
+    ['JPY', '1,500'],
+  ])('refuses an unclear %s amount %s and does not save', async (currency, typed) => {
+    const user = userEvent.setup()
+    renderDialog(entryOf('GOAL', { name: 'Viagem', targetAmount: 150000, currency }))
+    const field = screen.getByLabelText(/^Valor alvo/)
+    await user.clear(field)
+    await user.type(field, typed)
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+
+    expect(await screen.findByText('Informe um valor numérico válido.')).toBeVisible()
+    expect(reviseAndRetry).not.toHaveBeenCalled()
+  })
+
   it('accepts a yen amount typed with a thousands dot', async () => {
     const user = userEvent.setup()
     const { onClose } = renderDialog(

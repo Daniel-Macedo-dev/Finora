@@ -491,6 +491,19 @@ describe('CreditPurchaseForm currency', () => {
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 
+  it.each([
+    ['USD', '1,500.00'],
+    ['USD', '1,500'],
+    // In yen "1,500" is unclear, not centavos: the generic message.
+    ['JPY', '1,500'],
+  ] as const)('refuses an unclear %s amount %s with the field error and no request', async (currency, typed) => {
+    const onSubmit = renderPurchaseForm(cardOf(currency))
+    await fillAndSubmit(`Valor total (${currency})`, typed)
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
+  })
+
   it('pre-fills a yen purchase on edit without decimals', () => {
     renderPurchaseForm(cardOf('JPY'), purchaseOf(90000))
     expect(screen.getByLabelText('Valor total (JPY)')).toHaveValue('90000')
@@ -568,6 +581,18 @@ describe('InvoicePaymentForm currency', () => {
   it('shows the zero message, not the yen one, for 0 yen', async () => {
     const onSubmit = await renderPaymentForm(invoiceOf('JPY', 20000), 3)
     await payPartial('Valor parcial (JPY)', '0')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
+  })
+
+  it.each([
+    ['USD', 2, '1,500.00'],
+    ['USD', 2, '1,500'],
+    ['JPY', 3, '1,500'],
+  ] as const)('refuses an unclear %s partial amount (account %s) %s with no request', async (currency, accountId, typed) => {
+    const onSubmit = await renderPaymentForm(invoiceOf(currency, 20000), accountId)
+    await payPartial(`Valor parcial (${currency})`, typed)
     expect(onSubmit).not.toHaveBeenCalled()
     expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()

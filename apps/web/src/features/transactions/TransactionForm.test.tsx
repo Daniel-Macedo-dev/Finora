@@ -177,6 +177,25 @@ describe('TransactionForm — conta escolhida', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['Conta dólar', 'USD', '1,500.00'],
+    ['Conta dólar', 'USD', '1,500'],
+    // Em ienes "1,500" é ambíguo, não é centavo: mensagem geral.
+    ['Conta iene', 'JPY', '1,500'],
+  ])('recusa o valor ambíguo em %s (%s) "%s" sem enviar', async (name, code, typed) => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+    await pickAccount(user, name)
+
+    await user.type(screen.getByLabelText(`Valor (${code})`), typed)
+    await submit(user)
+
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeTruthy()
+    expect(screen.queryByText('O iene não tem centavos: informe um valor inteiro.')).toBeNull()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('mantém a mensagem de valor maior que zero para valor vazio', async () => {
     mockApi()
     const { onSubmit, user } = renderForm()

@@ -385,6 +385,25 @@ describe('creating an invoice adjustment', () => {
   )
 
   it.each([
+    ['BRL', '1,500.00'],
+    ['BRL', '1,500'],
+    ['JPY', '1,500'],
+  ] as const)(
+    'refuses an unclear %s amount %s with the field error and no request',
+    async (currency, typed) => {
+      const { calls } = renderInvoice(currency)
+      const form = await openAdjustmentForm()
+      await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa')
+      await userEvent.type(form.getByLabelText(`Valor (${currency})`), typed)
+      await chooseCategory(form)
+      await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+      expect(await form.findByText('Informe um valor numérico válido.')).toBeInTheDocument()
+      expect(adjustmentPosts(calls)).toHaveLength(0)
+    },
+  )
+
+  it.each([
     ['1.500', 1500],
     ['999.999', 999999],
     ['1.234.567', 1234567],

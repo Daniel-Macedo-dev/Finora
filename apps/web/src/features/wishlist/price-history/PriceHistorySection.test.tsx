@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { PriceHistorySummary } from '../types'
-import { PriceSummary } from './PriceHistorySection'
+import { PriceSummary, SnapshotDialog } from './PriceHistorySection'
 import { createRequestId } from './requestId'
 
 vi.mock('recharts', () => ({
@@ -45,6 +46,35 @@ describe('PriceSummary', () => {
     rerender(<PriceSummary data={{ ...base, targetReached: null, targetPrice: null,
       distanceToTarget: null, distanceToTargetPercentage: null }} currency="BRL" />)
     expect(screen.queryByText(/Preço alvo/)).not.toBeInTheDocument()
+  })
+})
+
+describe('SnapshotDialog unclear amounts', () => {
+  it.each([
+    ['Preço', '1,500.00'],
+    ['Preço', '1,500'],
+    // Optional fields: a refused amount must not be saved as zero.
+    ['Frete', '1,500.00'],
+    ['Taxas', '1,500'],
+  ])('refuses %s = %s with the field error and no request', (label, typed) => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <SnapshotDialog itemId={7} options={[]} currency="BRL" open initial={null} onClose={() => undefined} />
+      </QueryClientProvider>,
+    )
+
+    fireEvent.change(screen.getByLabelText('Loja'), { target: { value: 'Loja A' } })
+    fireEvent.change(screen.getByLabelText('Preço'), { target: { value: '100' } })
+    fireEvent.change(screen.getByLabelText(label), { target: { value: typed } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar no histórico' }))
+
+    expect(screen.getByText('Informe um valor válido.')).toBeInTheDocument()
+    expect(screen.getByLabelText(label)).toHaveAttribute('aria-invalid', 'true')
+    expect(fetchSpy).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })
 

@@ -360,6 +360,23 @@ describe('creating an account', () => {
     expect(post?.body).toMatchObject({ currency: 'JPY', openingBalance: 1500 })
   })
 
+  it.each([
+    ['1,500', 'Informe um saldo inicial válido.'],
+    ['1,500.00', 'Informe um saldo inicial válido.'],
+    ['100,50', 'O iene não tem centavos: informe um valor inteiro.'],
+  ])('refuses the yen opening balance %s with its own message and no request', async (typed, message) => {
+    const api = installApi(MIXED)
+    const dialog = await openCreate()
+
+    await user.type(within(dialog).getByLabelText('Nome da conta'), 'Dinheiro no Japão')
+    await user.selectOptions(within(dialog).getByLabelText('Moeda'), 'JPY')
+    await user.type(within(dialog).getByLabelText('Saldo inicial'), typed)
+    await user.click(within(dialog).getByRole('button', { name: 'Criar conta' }))
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(message)
+    expect(api.calls.some((call) => call.method === 'POST')).toBe(false)
+  })
+
   it('refuses a missing name without calling the server', async () => {
     const api = installApi(MIXED)
     const dialog = await openCreate()
