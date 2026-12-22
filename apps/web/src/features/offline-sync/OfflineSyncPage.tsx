@@ -5,6 +5,8 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import { EmptyState } from '../../components/states'
 import { useVault } from '../../offline/VaultProvider'
 import { useConnection } from '../../offline/connection'
+import { mayBeOnServer } from '../../offline/outbox/queue'
+import { retriesExhausted } from '../../offline/outbox/replay'
 import type { OutboxEntry } from '../../offline/outbox/types'
 import EditAndRetryDialog from './EditAndRetryDialog'
 import SyncEntryRow from './SyncEntryRow'
@@ -12,6 +14,45 @@ import './offline-sync.css'
 
 function timestamp(value: string): string {
   return new Date(value).toLocaleString('pt-BR')
+}
+
+/** What "Descartar" will really do to this entry, said before it is done. */
+function discardWording(entry: OutboxEntry) {
+  const asked = `Descartar "${entry.label}"? `
+  if (retriesExhausted(entry)) {
+    return {
+      message:
+        `${asked}O servidor não respondeu depois de várias tentativas, e esta alteração pode já `
+        + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela. '
+        + 'Depois de sincronizar, confira a lista.',
+      confirmLabel: 'Remover deste aparelho',
+      danger: true,
+      removeUnconfirmed: true,
+    }
+  }
+  if (!mayBeOnServer(entry)) {
+    return {
+      message: `${asked}Esta alteração ainda não chegou ao servidor e será perdida definitivamente.`,
+      confirmLabel: 'Descartar definitivamente',
+      danger: true,
+    }
+  }
+  if (entry.operation === 'CREATE') {
+    return {
+      message:
+        `${asked}Esta alteração já foi enviada e pode estar salva no servidor. Ela continua `
+        + 'nesta lista até o servidor responder, e depois o registro é excluído.',
+      confirmLabel: 'Excluir o registro',
+      danger: true,
+    }
+  }
+  return {
+    message:
+      `Esta alteração de "${entry.label}" já foi enviada e pode estar salva no servidor, por isso `
+      + 'não dá para descartá-la agora. Ela continua nesta lista até o servidor responder.',
+    confirmLabel: 'Entendi',
+    danger: false,
+  }
 }
 
 export default function OfflineSyncPage() {
@@ -25,6 +66,7 @@ export default function OfflineSyncPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [password, setPassword] = useState('')
 
+  const discarding = confirming ? discardWording(confirming) : null
   const online = connection.state === 'ONLINE'
   const unlocked = vault.state === 'UNLOCKED_ONLINE' || vault.state === 'UNLOCKED_OFFLINE'
   const canSync = online && vault.state === 'UNLOCKED_ONLINE' && !vault.replaying
@@ -213,7 +255,7 @@ export default function OfflineSyncPage() {
       {vault.entries.length === 0 ? (
         <EmptyState
           title="Nenhuma alteração pendente"
-          description="Tudo o que você registrou offline já foi enviado ao servidor."
+          description="Nada está esperando para ser enviado."
         />
       ) : (
         <ul className="sync-list">
@@ -242,18 +284,18 @@ export default function OfflineSyncPage() {
       <ConfirmDialog
         open={confirming !== null}
         title="Descartar alteração offline"
-        message={
-          `Descartar "${confirming?.label ?? ''}"? Esta alteração ainda não chegou ao servidor `
-          + 'e será perdida definitivamente.'
-        }
-        confirmLabel="Descartar definitivamente"
-        danger
+        message={discarding?.message ?? ''}
+        confirmLabel={discarding?.confirmLabel}
+        danger={discarding?.danger}
         onConfirm={() => {
           const target = confirming
           setConfirming(null)
           if (target) {
             void run(
-              () => vault.discard(target.clientMutationId),
+              () =>
+                discarding?.removeUnconfirmed
+                  ? vault.discard(target.clientMutationId, { removeUnconfirmed: true })
+                  : vault.discard(target.clientMutationId),
               `Não foi possível descartar "${target.label}". Tente novamente.`,
             )
           }
