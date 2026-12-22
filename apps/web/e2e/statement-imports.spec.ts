@@ -217,7 +217,17 @@ test('possible duplicate against a manual transaction requires the explicit over
   // Side-by-side review, then the explicit decision.
   await page.getByRole('button', { name: /Possível duplicata/ }).click()
   await expect(page.getByText('Transação existente no Finora')).toBeVisible()
+  const decided = page.waitForResponse((response) =>
+    response.request().method() === 'PATCH' && /\/statement-imports\/\d+\/items\/\d+$/.test(response.url()),
+  )
   await page.getByRole('button', { name: 'Importar mesmo assim' }).click()
+  // The row is versioned: a category sent while the decision is still being
+  // saved is refused, so wait for the decision to be stored and shown.
+  expect((await decided).ok()).toBeTruthy()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(
+    page.getByRole('button', { name: /Possível duplicata.*importar mesmo assim/ }),
+  ).toBeVisible()
 
   await assignAllCategories(page)
   await confirmImport(page)
