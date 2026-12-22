@@ -1,12 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
-import {
-  currencyFractionDigits,
-  isCurrencyCode,
-  parseMoneyInput,
-  type CurrencyCode,
-} from '../../lib/money'
+import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import { localId } from '../../offline/outbox/projection'
+import type { OutboxEntry } from '../../offline/outbox/types'
 import { isQueued, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { dropDeletedQueries } from '../credit-cards/api'
@@ -26,40 +22,6 @@ import type {
   WishlistItemRequest,
   WishlistItemSummary,
 } from './types'
-
-/**
- * Money-input helpers shared by the item form and the purchase option form.
- * They live here, not in a form file, so neither form imports the other and the
- * component files keep exporting only components.
- */
-
-/** Shown when a zero-decimal currency receives centavos. */
-export const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
-
-/**
- * A stored amount as the user types it: the currency's own digits, decimal comma.
- * A zero-decimal currency holding a fractional value (legacy data) keeps its two
- * digits, so the value stays visibly wrong and is refused on save instead of being
- * rounded behind the user's back. Without a known currency it shows two digits.
- */
-export function amountInput(
-  value: number | null | undefined,
-  currency: CurrencyCode | undefined,
-): string {
-  if (value == null) return ''
-  const digits = currency === undefined ? 2 : currencyFractionDigits(currency)
-  const shown = digits === 0 && !Number.isInteger(value) ? 2 : digits
-  return value.toFixed(shown).replace('.', ',')
-}
-
-/** True when `raw` is a valid number that only fails because the currency has no centavos. */
-export function isFractionOfWholeCurrency(raw: string, currency: CurrencyCode): boolean {
-  return (
-    currencyFractionDigits(currency) === 0 &&
-    parseMoneyInput(raw, currency) === null &&
-    parseMoneyInput(raw, 'USD') !== null
-  )
-}
 
 export function useWishlist() {
   return useQuery({
@@ -172,6 +134,30 @@ function snapshotPayload(
 }
 
 /**
+ * The payload of an edit, keeping the parents of a record still waiting to be
+ * created. Such an edit folds into that CREATE and replaces its payload, while
+ * the page may know a parent only by the local number of a record the server
+ * has not named, or not know it at all. So the CREATE's own references stand.
+ * A record already on the server has no queued CREATE: nothing changes.
+ */
+function keepQueuedParents(
+  payload: Record<string, unknown>,
+  entries: readonly OutboxEntry[] | undefined,
+  resourceType: 'PURCHASE_OPTION' | 'PRICE_SNAPSHOT',
+  clientResourceId: string | null,
+): Record<string, unknown> {
+  const created = entries?.find(
+    (entry) =>
+      entry.resourceType === resourceType &&
+      entry.operation === 'CREATE' &&
+      entry.clientResourceId === clientResourceId,
+  )
+  if (!created) return payload
+  const { item, purchaseOption } = created.payload
+  return { ...payload, item, ...(purchaseOption ? { purchaseOption } : {}) }
+}
+
+/**
  * Offline references to a parent that may not exist on the server yet.
  *
  * Both are client resource ids, set only when the item or the option was itself
@@ -233,6 +219,7 @@ export function useCaptureOptionPrice(itemId: number, optionId: number) {
 export function useUpdatePriceSnapshot(itemId: number) {
   const client = useQueryClient()
   const outbox = useOfflineOutbox()
+  const entries = useOptionalVault()?.entries
   const parentCurrency = useParentItemCurrency(itemId)
   return useMutation({
     mutationFn: async ({
@@ -253,7 +240,12 @@ export function useUpdatePriceSnapshot(itemId: number) {
           ...(local ? {} : { serverId: id }),
           baseVersion: local ? null : (version ?? 0),
           ...parentCurrency(),
-          payload: snapshotPayload(request, { serverId: itemId }, null),
+          payload: keepQueuedParents(
+            snapshotPayload(request, { serverId: itemId }, null),
+            entries,
+            'PRICE_SNAPSHOT',
+            local,
+          ),
           label: `${request.merchant} · ${request.observedOn}`,
         })
       }
@@ -512,6 +504,7 @@ export function useAddOption(itemId: number, itemClientResourceId?: string) {
 export function useUpdateOption(itemId: number) {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const entries = useOptionalVault()?.entries
   const parentCurrency = useParentItemCurrency(itemId)
   return useMutation({
     mutationFn: async ({
@@ -532,7 +525,12 @@ export function useUpdateOption(itemId: number) {
           ...(local ? {} : { serverId: optionId }),
           baseVersion: local ? null : (version ?? 0),
           ...parentCurrency(),
-          payload: optionPayload(request, { serverId: itemId }),
+          payload: keepQueuedParents(
+            optionPayload(request, { serverId: itemId }),
+            entries,
+            'PURCHASE_OPTION',
+            local,
+          ),
           label: request.merchant,
         })
       }

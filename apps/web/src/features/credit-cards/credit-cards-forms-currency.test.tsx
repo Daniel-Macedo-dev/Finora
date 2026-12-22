@@ -385,12 +385,15 @@ describe('CreditCardForm currency', () => {
     expect(await screen.findByText(YEN_NO_CENTS)).toBeInTheDocument()
   })
 
-  it('keeps the existing message for a value that is not a number', async () => {
+  it.each([
+    ['abc', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um limite maior que zero.'],
+  ])('answers the limit "%s" with "%s"', async (typed, message) => {
     const onSubmit = renderCardForm({ baseCurrency: 'JPY' })
     await screen.findByLabelText('Limite (JPY)')
-    await fillAndSubmit('Limite (JPY)', 'abc')
+    await fillAndSubmit('Limite (JPY)', typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um limite maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 
@@ -402,6 +405,19 @@ describe('CreditCardForm currency', () => {
     expect(currency).toHaveValue('JPY — Iene japonês')
     expect(screen.getByText(/A moeda não pode ser alterada/)).toBeInTheDocument()
     expect(screen.getByLabelText('Limite (JPY)')).toBeInTheDocument()
+  })
+
+  it('refuses a limit with more than two decimals in the shared words', async () => {
+    const onSubmit = renderCardForm({ baseCurrency: 'USD' })
+    await screen.findByLabelText('Limite (USD)')
+    await fillAndSubmit('Limite (USD)', '10,1234')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(await screen.findByText('Use no máximo duas casas decimais.')).toBeInTheDocument()
+  })
+
+  it('never rounds a stored yen limit with centavos in the field', () => {
+    renderCardForm({ initial: cardOf('JPY', 100.5) })
+    expect(screen.getByLabelText('Limite (JPY)')).toHaveValue('100,50')
   })
 
   it('pre-fills a yen limit without decimals', () => {
@@ -475,11 +491,14 @@ describe('CreditPurchaseForm currency', () => {
     expect(await screen.findByText(YEN_NO_CENTS)).toBeInTheDocument()
   })
 
-  it('keeps the existing message for a value that is not a number', async () => {
+  it.each([
+    ['abc', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um valor maior que zero.'],
+  ])('answers the total "%s" with "%s"', async (typed, message) => {
     const onSubmit = renderPurchaseForm(cardOf('JPY'))
-    await fillAndSubmit('Valor total (JPY)', 'abc')
+    await fillAndSubmit('Valor total (JPY)', typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 
@@ -500,8 +519,20 @@ describe('CreditPurchaseForm currency', () => {
     const onSubmit = renderPurchaseForm(cardOf(currency))
     await fillAndSubmit(`Valor total (${currency})`, typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText('Informe um valor numérico válido.')).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
+  })
+
+  it('refuses a purchase with more than two decimals in the shared words', async () => {
+    const onSubmit = renderPurchaseForm(cardOf('USD'))
+    await fillAndSubmit('Valor total (USD)', '10,1234')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(await screen.findByText('Use no máximo duas casas decimais.')).toBeInTheDocument()
+  })
+
+  it('never rounds a stored yen purchase with centavos in the field', () => {
+    renderPurchaseForm(cardOf('JPY'), purchaseOf(100.5))
+    expect(screen.getByLabelText('Valor total (JPY)')).toHaveValue('100,50')
   })
 
   it('pre-fills a yen purchase on edit without decimals', () => {
@@ -570,11 +601,14 @@ describe('InvoicePaymentForm currency', () => {
     expect(await screen.findByText(YEN_NO_CENTS)).toBeInTheDocument()
   })
 
-  it('keeps the existing message for a value that is not a number', async () => {
+  it.each([
+    ['abc', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um valor maior que zero.'],
+  ])('answers the partial amount "%s" with "%s"', async (typed, message) => {
     const onSubmit = await renderPaymentForm(invoiceOf('JPY', 20000), 3)
-    await payPartial('Valor parcial (JPY)', 'abc')
+    await payPartial('Valor parcial (JPY)', typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 
@@ -594,8 +628,15 @@ describe('InvoicePaymentForm currency', () => {
     const onSubmit = await renderPaymentForm(invoiceOf(currency, 20000), accountId)
     await payPartial(`Valor parcial (${currency})`, typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText('Informe um valor numérico válido.')).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
+  })
+
+  it('refuses a partial amount with more than two decimals in the shared words', async () => {
+    const onSubmit = await renderPaymentForm(invoiceOf('USD', 200), 2)
+    await payPartial('Valor parcial (USD)', '10,1234')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(await screen.findByText('Use no máximo duas casas decimais.')).toBeInTheDocument()
   })
 
   it('clears the amount error when the payment mode changes back to the full amount', async () => {

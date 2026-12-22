@@ -314,6 +314,17 @@ describe('creating an invoice adjustment', () => {
     expect(adjustmentPosts(calls)).toHaveLength(0)
   })
 
+  it('takes an amount of only spaces as not filled, not as unreadable text', async () => {
+    const { calls } = renderInvoice('BRL')
+    const form = await openAdjustmentForm()
+    await userEvent.type(form.getByLabelText('Valor (BRL)'), '   ')
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    expect(await form.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(form.queryByText('Informe um valor numérico válido.')).toBeNull()
+    expect(adjustmentPosts(calls)).toHaveLength(0)
+  })
+
   it('refuses a description over 200 characters', async () => {
     const { calls } = renderInvoice('BRL')
     const form = await openAdjustmentForm()
@@ -339,6 +350,21 @@ describe('creating an invoice adjustment', () => {
     await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
 
     expect(await form.findByText(/iene não tem centavos|valor inteiro/i)).toBeInTheDocument()
+    expect(adjustmentPosts(calls)).toHaveLength(0)
+  })
+
+  it.each([
+    ['JPY', '10,50', 'O iene não tem centavos: informe um valor inteiro.'],
+    ['BRL', '-10,1234', 'Use no máximo duas casas decimais.'],
+  ] as const)('refuses %s "%s" in the words every money field uses', async (currency, typed, message) => {
+    const { calls } = renderInvoice(currency)
+    const form = await openAdjustmentForm()
+    await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa')
+    await userEvent.type(form.getByLabelText(`Valor (${currency})`), typed)
+    await chooseCategory(form)
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    expect(await form.findByText(message)).toBeInTheDocument()
     expect(adjustmentPosts(calls)).toHaveLength(0)
   })
 

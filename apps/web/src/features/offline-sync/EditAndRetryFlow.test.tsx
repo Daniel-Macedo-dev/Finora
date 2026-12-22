@@ -293,7 +293,7 @@ describe('a conflict raised by a base currency change', () => {
     await person.clear(amount)
     await person.type(amount, '100,50')
     await person.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
-    expect(await screen.findByText('JPY não tem centavos: informe um valor inteiro.')).toBeVisible()
+    expect(await screen.findByText('O iene não tem centavos: informe um valor inteiro.')).toBeVisible()
     expect(api.current!.entries[0]).toEqual(before)
 
     await person.clear(amount)
@@ -602,7 +602,7 @@ describe('the currency on screen is the currency that is saved', () => {
       await person.clear(price)
       await person.type(price, '100,50')
       await person.click(saveButton())
-      expect(await screen.findByText('JPY não tem centavos: informe um valor inteiro.')).toBeVisible()
+      expect(await screen.findByText('O iene não tem centavos: informe um valor inteiro.')).toBeVisible()
 
       await person.clear(price)
       await person.type(price, '1.500')
