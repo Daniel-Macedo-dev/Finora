@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryString, type PageResponse } from '../../lib/api'
+import { invalidateFinancialData } from '../../lib/financialData'
 import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import type { Transaction, TransactionFilters, TransactionRequest } from './types'
 
@@ -20,16 +21,6 @@ export function useTransactions(filters: TransactionFilters) {
         })}`,
       ),
   })
-}
-
-/** Server data affected by a transaction write: lists plus every aggregate view. */
-function invalidateFinancialData(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ['transactions'] })
-  queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-  queryClient.invalidateQueries({ queryKey: ['insights'] })
-  queryClient.invalidateQueries({ queryKey: ['budgets'] })
-  queryClient.invalidateQueries({ queryKey: ['accounts'] })
-  queryClient.invalidateQueries({ queryKey: ['forecast'] })
 }
 
 /** The queued form of a request: plain JSON, exactly what the endpoint expects. */
