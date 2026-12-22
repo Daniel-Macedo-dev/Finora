@@ -142,6 +142,20 @@ src/
 - **Estado local de UI** (formulários, diálogos, filtros) fica em `useState` no
   componente. Não há store global — não houve necessidade real.
 - Rotas com `React.lazy` (code-splitting); Recharts só carrega no dashboard.
+- **Erros de renderização** têm três barreiras (`react-error-boundary`, em
+  `components/ErrorBoundaries.tsx`): a da página, dentro do `AppShell`, que
+  mantém navegação, sincronização e as outras páginas; a da tela, abaixo dos
+  providers, para uma falha do shell ou de uma página fora dele, sem remontar o
+  `VaultProvider`; e a última, acima dos providers, que só oferece recarregar.
+  As duas primeiras se refazem quando o endereço (caminho ou busca) muda. A
+  tela de erro recebe o foco, é anunciada como alerta e não mostra nada da
+  mensagem do erro; o `createRoot` (`rootErrorOptions`) também a tira do
+  console, onde fica só a pilha de componentes. Falhas de requisição continuam
+  tratadas por cada página.
+- `lazyPage` (`components/lazyPage.ts`) é o `React.lazy` das rotas: marca a
+  falha ao carregar o módulo de uma página, porque o `React.lazy` guarda a
+  rejeição e refazer a barreira não a recupera. Ver
+  [pwa-offline.md](pwa-offline.md).
 - Formatação de moeda/data/percentual é exclusiva de `lib/format.ts` (Intl pt-BR).
 - Tema claro/escuro/sistema via `data-theme` + tokens CSS; preferência no
   localStorage (nunca dados financeiros).

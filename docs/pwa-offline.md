@@ -20,6 +20,19 @@ Storage. Caches estáticos obsoletos são removidos na ativação. Um worker nov
 aguardando, a interface anuncia a atualização e só envia `SKIP_WAITING` após a
 ação “Atualizar agora”; o helper do Workbox recarrega após a troca do controller.
 
+Quando o arquivo de uma página não carrega, a tela de erro toma o lugar da
+página e só recarrega a pedido da pessoa, nunca sozinha:
+
+- com uma versão nova aguardando, oferece “Atualizar agora” (vale também sem
+  conexão, porque o worker novo já está no dispositivo);
+- sem conexão com o Finora, diz isso e não oferece recarregar, que não traria o
+  arquivo; o botão aparece quando a conexão volta;
+- nos demais casos, oferece “Recarregar o aplicativo”.
+
+Se a cópia offline está desbloqueada, a tela avisa que depois de recarregar ela
+pede a senha local de novo. Nenhuma tela de erro bloqueia, desbloqueia ou apaga
+o cofre e a fila.
+
 ## Cofre criptografado
 
 O opt-in “Ativar acesso offline neste dispositivo” exige uma senha local própria,
