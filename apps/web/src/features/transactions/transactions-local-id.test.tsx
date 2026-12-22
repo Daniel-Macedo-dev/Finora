@@ -233,9 +233,12 @@ describe('a queued row once the connection is back', () => {
     harness.reconnect()
 
     const dialog = await openAction(harness, 'Padaria', 'Editar')
+    await harness.person.clear(dialog.getByLabelText('Descrição'))
+    await harness.person.type(dialog.getByLabelText('Descrição'), 'Padaria da esquina')
     await act(async () => {
       await harness.api.vault.replay()
     })
+    expect(screen.getByDisplayValue('Padaria da esquina')).toBeInTheDocument()
     await save(harness, dialog)
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(WAITING)
