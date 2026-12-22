@@ -57,11 +57,8 @@
 /* A link or an action of the item keeps its own width and a 44px target. */
 .alert-item > a,
 .alert-item > button {
-  align-self: flex-start;
-}
-
-.alert-item > a {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   min-height: var(--target-min);
 }
