@@ -277,9 +277,11 @@ describe('SettingsPage: the typed assumptions', () => {
 
   const INVALID = 'Informe um valor válido para a reserva mínima.'
   const NEGATIVE = 'A reserva mínima não pode ser negativa.'
-  const NO_CENTS = 'JPY não tem centavos: informe a reserva mínima em valor inteiro.'
+  const NO_CENTS = 'O iene não tem centavos: informe um valor inteiro.'
+  const TWO_DECIMALS = 'Use no máximo duas casas decimais.'
 
   it.each([
+    ['BRL', '10,1234', TWO_DECIMALS],
     ['BRL', '', INVALID],
     ['BRL', 'abc', INVALID],
     ['BRL', '1.2.3', INVALID],
