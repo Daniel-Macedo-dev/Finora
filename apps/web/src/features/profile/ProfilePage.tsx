@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { AlertCircle, Check } from 'lucide-react'
+import { AlertCircle, Check, ChevronLeft } from 'lucide-react'
+import { useOutletContext } from 'react-router-dom'
+import type { ShellOutletContext } from '../../components/AppShell'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
+import { initialsOf } from './initials'
+import { localIsoDate, timeAsMember } from './tenure'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { ApiError } from '../../lib/api'
@@ -15,17 +19,27 @@ interface PasswordErrors {
   confirmNewPassword?: string
 }
 
-/** First letter of the first and last words: "ana exemplo" becomes "AE". */
-function monogram(displayName: string): string {
-  const words = displayName.trim().split(/\s+/).filter(Boolean)
-  const letters = [words[0], words.length > 1 ? words[words.length - 1] : undefined]
-    .map((word) => (word ? Array.from(word)[0] : ''))
-    .join('')
-  return letters.toLocaleUpperCase('pt-BR') || '?'
+/**
+ * The "selo": the initials on the same stone disc as the sidebar chip, inside a
+ * thin ink ring and a dial of calibrated ticks. Decorative: the name is printed
+ * beside it.
+ */
+function Seal({ initials }: { initials: string }) {
+  return (
+    <span className="profile-seal" aria-hidden="true">
+      <svg viewBox="0 0 96 96" focusable="false">
+        <circle className="profile-seal-dial" cx="48" cy="48" r="44" pathLength="60" />
+        <circle className="profile-seal-rim" cx="48" cy="48" r="37" />
+        <circle className="profile-seal-disc" cx="48" cy="48" r="33" />
+      </svg>
+      <span className="profile-seal-initials">{initials}</span>
+    </span>
+  )
 }
 
 export default function ProfilePage() {
   const currentUser = useCurrentUser()
+  const shell = useOutletContext<ShellOutletContext | null>()
   const updateProfile = useUpdateProfile()
   const changePassword = useChangePassword()
 
@@ -46,6 +60,7 @@ export default function ProfilePage() {
   }
 
   const nameValue = displayName ?? user.displayName
+  const [mailbox, ...domain] = user.email.split('@')
 
   /**
    * Editing any password field ends the previous attempt: its own field error,
@@ -120,145 +135,158 @@ export default function ProfilePage() {
   const showPasswordSaved = passwordSaved && !hasPasswordError && !changePassword.error
 
   return (
-    <>
+    <div className="profile-page">
+      {shell?.openMore && (
+        <button type="button" className="btn btn-ghost profile-back" aria-haspopup="dialog" onClick={shell.openMore}>
+          <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+          Mais
+        </button>
+      )}
       <PageHeader
-        title="Perfil"
-        description="Sua identidade no Finora e a segurança da conta."
+        title="Minha conta"
+        description="Quem você é no Finora e como sua conta é protegida."
       />
 
-      <div className="profile-body">
-        <section className="profile-hero enter" aria-label="Identidade">
-          <span className="profile-avatar" aria-hidden="true">
-            {monogram(user.displayName)}
-          </span>
-          <div className="profile-identity">
-            <p className="t-headline profile-name">{user.displayName}</p>
-            <dl className="profile-facts">
-              <div className="profile-fact">
-                <dt>E-mail</dt>
-                <dd>{user.email}</dd>
-              </div>
-              <div className="profile-fact">
-                <dt>Membro desde</dt>
-                <dd>{formatDate(user.createdAt.slice(0, 10))}</dd>
-              </div>
-            </dl>
+      <div className="profile-record">
+      <section className="profile-holder" aria-label="Identidade">
+        <Seal initials={initialsOf(user.displayName.trim() || user.email)} />
+        <div className="profile-identity">
+          <p className="profile-name">{user.displayName}</p>
+          {/* A long address breaks before the "@", not in the middle of a word. */}
+          <p className="profile-email">
+            {mailbox}
+            <wbr />
+            {domain.length > 0 && `@${domain.join('@')}`}
+          </p>
+        </div>
+        <dl className="profile-facts">
+          <div>
+            <dt>Membro desde</dt>
+            <dd>{formatDate(localIsoDate(user.createdAt))}</dd>
           </div>
-        </section>
+          <div>
+            <dt>Tempo no Finora</dt>
+            <dd>{timeAsMember(user.createdAt, new Date())}</dd>
+          </div>
+        </dl>
+      </section>
 
-        <section className="profile-section">
-          <div className="profile-section-head">
-            <h2>Nome de exibição</h2>
-            <p className="profile-note">É como o Finora se dirige a você dentro do app.</p>
-          </div>
-          <form onSubmit={handleNameSubmit} noValidate className="form-grid profile-form">
-            <FormField label="Nome de exibição" error={nameError}>
-              <input
-                className="input"
-                maxLength={100}
-                autoComplete="name"
-                value={nameValue}
-                onChange={(event) => {
-                  setDisplayName(event.target.value)
-                  setNameError(undefined)
-                  setNameSaved(false)
-                  if (updateProfile.error) {
-                    updateProfile.reset()
-                  }
-                }}
-              />
-            </FormField>
-            {updateProfile.error != null && (
-              <div role="alert" className="profile-error">
-                <AlertCircle size={18} aria-hidden="true" />
-                <span>{errorMessage(updateProfile.error)}</span>
-              </div>
-            )}
-            <div className="profile-actions">
-              <button type="submit" className="btn btn-primary" disabled={updateProfile.isPending}>
-                {updateProfile.isPending ? 'Salvando…' : 'Salvar nome'}
-              </button>
-              <div role="status" className="profile-status">
-                {showNameSaved && (
-                  <span className="profile-saved">
-                    <Check size={18} aria-hidden="true" />
-                    <span>Nome atualizado.</span>
-                  </span>
-                )}
-              </div>
+      <div className="profile-leaves">
+      <section className="profile-section" aria-labelledby="profile-name-title">
+        <div className="profile-section-head">
+          <h2 id="profile-name-title">Como chamamos você</h2>
+          <p className="profile-note">É como o Finora se dirige a você dentro do app.</p>
+        </div>
+        <form onSubmit={handleNameSubmit} noValidate className="profile-form profile-name-form">
+          <FormField label="Nome de exibição" error={nameError}>
+            <input
+              className="input"
+              maxLength={100}
+              autoComplete="name"
+              value={nameValue}
+              onChange={(event) => {
+                setDisplayName(event.target.value)
+                setNameError(undefined)
+                setNameSaved(false)
+                if (updateProfile.error) {
+                  updateProfile.reset()
+                }
+              }}
+            />
+          </FormField>
+          {updateProfile.error != null && (
+            <div role="alert" className="profile-error">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>{errorMessage(updateProfile.error)}</span>
             </div>
-          </form>
-        </section>
+          )}
+          <div className="profile-actions">
+            {/* Secondary: the page has one primary action, the password change. */}
+            <button type="submit" className="btn btn-secondary" disabled={updateProfile.isPending}>
+              {updateProfile.isPending ? 'Salvando…' : 'Salvar nome'}
+            </button>
+            <div role="status" className="profile-status">
+              {showNameSaved && (
+                <span className="profile-saved">
+                  <Check size={18} aria-hidden="true" />
+                  <span>Nome atualizado.</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </form>
+      </section>
 
-        <section className="profile-section">
-          <div className="profile-section-head">
-            <h2>Alterar senha</h2>
-            <p className="profile-note">
-              Ao alterar a senha, suas outras sessões ativas são encerradas — apenas esta
-              permanece conectada.
-            </p>
-          </div>
-          <form onSubmit={handlePasswordSubmit} noValidate className="form-grid profile-form">
-            <FormField label="Senha atual" error={currentPasswordError}>
-              <PasswordInput
-                autoComplete="current-password"
-                subject="senha atual"
-                value={currentPassword}
-                onChange={(value) => {
-                  setCurrentPassword(value)
-                  clearPasswordError('currentPassword')
-                }}
-              />
-            </FormField>
-            {/* The hint gives way to the error (no dangling aria-describedby). */}
-            <FormField
-              label="Nova senha"
-              error={passwordErrors.newPassword}
-              hint={passwordErrors.newPassword ? undefined : 'Entre 8 e 72 caracteres.'}
-            >
-              <PasswordInput
-                autoComplete="new-password"
-                subject="nova senha"
-                value={newPassword}
-                onChange={(value) => {
-                  setNewPassword(value)
-                  clearPasswordError('newPassword')
-                }}
-              />
-            </FormField>
-            <FormField label="Confirmar nova senha" error={passwordErrors.confirmNewPassword}>
-              <PasswordInput
-                autoComplete="new-password"
-                subject="confirmação da nova senha"
-                value={confirmNewPassword}
-                onChange={(value) => {
-                  setConfirmNewPassword(value)
-                  clearPasswordError('confirmNewPassword')
-                }}
-              />
-            </FormField>
-            {passwordServerError && (
-              <div role="alert" className="profile-error">
-                <AlertCircle size={18} aria-hidden="true" />
-                <span>{passwordServerError}</span>
-              </div>
-            )}
-            <div className="profile-actions">
-              <button type="submit" className="btn btn-primary" disabled={changePassword.isPending}>
-                {changePassword.isPending ? 'Alterando…' : 'Alterar senha'}
-              </button>
-              <div role="status" className="profile-status">
-                {showPasswordSaved && (
-                  <span className="profile-saved">
-                    <Check size={18} aria-hidden="true" />
-                    <span>Senha alterada com sucesso.</span>
-                  </span>
-                )}
-              </div>
+      <section className="profile-section" aria-labelledby="profile-password-title">
+        <div className="profile-section-head">
+          <h2 id="profile-password-title">Alterar senha</h2>
+          <p className="profile-note">
+            Ao alterar a senha, suas outras sessões ativas são encerradas — apenas esta
+            permanece conectada.
+          </p>
+        </div>
+        <form onSubmit={handlePasswordSubmit} noValidate className="profile-form">
+          <FormField label="Senha atual" error={currentPasswordError}>
+            <PasswordInput
+              autoComplete="current-password"
+              subject="senha atual"
+              value={currentPassword}
+              onChange={(value) => {
+                setCurrentPassword(value)
+                clearPasswordError('currentPassword')
+              }}
+            />
+          </FormField>
+          {/* The hint gives way to the error (no dangling aria-describedby). */}
+          <FormField
+            label="Nova senha"
+            error={passwordErrors.newPassword}
+            hint={passwordErrors.newPassword ? undefined : 'Entre 8 e 72 caracteres.'}
+          >
+            <PasswordInput
+              autoComplete="new-password"
+              subject="nova senha"
+              value={newPassword}
+              onChange={(value) => {
+                setNewPassword(value)
+                clearPasswordError('newPassword')
+              }}
+            />
+          </FormField>
+          <FormField label="Confirmar nova senha" error={passwordErrors.confirmNewPassword}>
+            <PasswordInput
+              autoComplete="new-password"
+              subject="confirmação da nova senha"
+              value={confirmNewPassword}
+              onChange={(value) => {
+                setConfirmNewPassword(value)
+                clearPasswordError('confirmNewPassword')
+              }}
+            />
+          </FormField>
+          {passwordServerError && (
+            <div role="alert" className="profile-error">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>{passwordServerError}</span>
             </div>
-          </form>
-        </section>
+          )}
+          <div className="profile-actions">
+            <button type="submit" className="btn btn-primary" disabled={changePassword.isPending}>
+              {changePassword.isPending ? 'Alterando…' : 'Alterar senha'}
+            </button>
+            <div role="status" className="profile-status">
+              {showPasswordSaved && (
+                <span className="profile-saved">
+                  <Check size={18} aria-hidden="true" />
+                  <span>Senha alterada com sucesso.</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </form>
+      </section>
       </div>
-    </>
+      </div>
+    </div>
   )
 }

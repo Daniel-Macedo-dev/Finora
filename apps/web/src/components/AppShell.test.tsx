@@ -15,10 +15,17 @@ vi.mock('../offline/VaultProvider', () => ({
   }),
   useOptionalVault: () => null,
 }))
-vi.mock('../features/auth/api', () => ({
-  useCurrentUser: () => ({ data: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test' } }),
-  useLogout: () => ({ mutate: vi.fn(), isPending: false }),
-}))
+vi.mock('../features/auth/api', () => {
+  const idle = () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null })
+  return {
+    useCurrentUser: () => ({
+      data: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test', createdAt: '2025-03-14T12:00:00Z' },
+    }),
+    useLogout: idle,
+    useUpdateProfile: idle,
+    useChangePassword: idle,
+  }
+})
 vi.mock('../offline/connection', () => ({
   useConnection: () => ({ state: 'ONLINE', retry: vi.fn() }),
 }))
@@ -37,6 +44,7 @@ vi.mock('../features/notifications/NotificationBell', () => ({
 }))
 
 const { default: AppShell } = await import('./AppShell')
+const { default: ProfilePage } = await import('../features/profile/ProfilePage')
 
 function matchMedia(desktop: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -52,6 +60,7 @@ function renderShell(path = '/dashboard') {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route element={<AppShell />}>
+          <Route path="/profile" element={<ProfilePage />} />
           <Route path="*" element={<h1>Página</h1>} />
         </Route>
       </Routes>
@@ -172,6 +181,39 @@ describe('AppShell navigation', () => {
     await user.click(screen.getByRole('button', { name: 'Mais' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('link', { name: 'Previsão' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+})
+
+describe('AppShell on the profile page', () => {
+  it('marks Mais as the current tab, and only for routes behind it', () => {
+    matchMedia(false)
+    const { unmount } = renderShell('/profile')
+    const tabs = screen.getByRole('navigation', { name: 'Navegação rápida' })
+    expect(within(tabs).getByRole('button', { name: 'Mais' })).toHaveAttribute('data-current', 'true')
+    unmount()
+    renderShell('/dashboard')
+    expect(screen.getByRole('button', { name: 'Mais' })).not.toHaveAttribute('data-current')
+  })
+
+  it('has a Mais way back that opens the sheet and gets the focus back', async () => {
+    matchMedia(false)
+    const user = userEvent.setup()
+    renderShell('/profile')
+    const back = within(screen.getByRole('main')).getByRole('button', { name: 'Mais' })
+
+    await user.click(back)
+    const sheet = screen.getByRole('dialog', { name: 'Navegação' })
+    expect(sheet).toContainElement(document.activeElement as HTMLElement)
+
+    fireEvent(sheet, new Event('cancel', { cancelable: true }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(back).toHaveFocus())
+  })
+
+  it('has no way back where the sidebar is visible', () => {
+    matchMedia(true)
+    renderShell('/profile')
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Mais' })).not.toBeInTheDocument()
   })
 })
 
