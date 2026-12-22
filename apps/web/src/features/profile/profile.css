@@ -1,167 +1,211 @@
-/* Profile, direction "Caderno": an identity hero, then sections separated by
-   rules (filetes), not stacked boxes. Tokens only (index.css). */
+/* "Minha conta": a centred personal document. One record card (the signature:
+   seal, name, cadence line), then unboxed sections whose rows read label on the
+   left, control on the right. Tokens only (index.css). */
 
-.profile-body {
-  display: flex;
-  flex-direction: column;
+.profile-page {
+  --profile-label: 12rem;
+  width: 100%;
+  max-width: 40rem;
+  margin-inline: auto;
 }
 
-/* ---------- identity hero ---------- */
+/* ---------- identity record ---------- */
 
-.profile-hero {
+.profile-record {
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+
+.profile-holder {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-lg);
-  padding-block: var(--space-md) var(--space-xl);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-md);
+  padding: var(--space-lg) var(--space-md);
 }
 
-.profile-avatar {
+.profile-seal {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
-  width: 4.5rem;
-  height: 4.5rem;
-  border-radius: var(--radius-full);
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-family: var(--font-serif);
-  font-size: var(--fs-headline);
-  font-weight: var(--fw-serif);
+  width: 4rem;
+  height: 4rem;
+}
+
+.profile-seal svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+
+/* Sixty short ticks: the calibrated rule, closed into a ring. */
+.profile-seal-dial {
+  stroke: var(--control-border);
+  stroke-width: 5;
+  stroke-dasharray: 0.12 0.88;
+}
+
+.profile-seal-rim {
+  stroke: var(--ink-primary);
+  stroke-width: 1.25;
+}
+
+.profile-seal-disc {
+  fill: var(--bg-inset);
+}
+
+.profile-seal-initials {
+  position: relative;
+  color: var(--ink-primary);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-strong);
   line-height: 1;
 }
 
+/* Goes under the seal only when large text leaves it no room beside it. */
 .profile-identity {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
+  flex: 1 1 10rem;
   min-width: 0;
-  flex: 1 1 0;
-  max-width: 35rem;
 }
 
 .profile-name {
+  font-size: var(--fs-headline);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-headline);
+  letter-spacing: var(--ls-headline);
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
-/* Facts as a small ruled ledger: label over value, a hairline under each. At
-   a wider column the label sits left and the value right (see below). Nothing
-   here is computed: these are the API's own fields. */
-.profile-facts {
-  --facts-label: 9rem;
-  display: grid;
-  margin: var(--space-xs) 0 0;
-  border-top: 1px solid var(--border);
-}
-
-.profile-fact {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  padding-block: var(--space-sm);
-  border-bottom: 1px solid var(--border);
-}
-
-/* Room for label and value side by side: a ruled two-column list. */
-@media (min-width: 640px) {
-  .profile-fact {
-    grid-template-columns: var(--facts-label) minmax(0, 1fr);
-    align-items: baseline;
-  }
-}
-
-.profile-fact dt {
-  color: var(--ink-muted);
+.profile-email {
+  margin-top: var(--space-xs);
+  color: var(--ink-secondary);
   font-size: var(--fs-label);
-  line-height: var(--lh-label);
-}
-
-.profile-fact dd {
-  margin: 0;
-  color: var(--ink-primary);
-  font-size: var(--fs-body-md);
   line-height: var(--lh-body-md);
   overflow-wrap: anywhere;
+}
+
+/* The foot of the record: opening date, the calibrated rule, the brass "now". */
+.profile-cadence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-md);
+  background: var(--bg-subtle);
+}
+
+.profile-since {
+  flex: none;
+}
+
+.profile-since dt,
+.profile-today {
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.profile-since dd {
+  margin: var(--space-xs) 0 0;
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  line-height: var(--lh-body-md);
   font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* As tall as one line of the date, so the rule sits on its optical middle. */
+.profile-line {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: var(--space-xl);
+  height: calc(var(--fs-body-md) * var(--lh-body-md));
+}
+
+.profile-now {
+  position: absolute;
+  right: calc(-1 * var(--space-sm));
+}
+
+.profile-today {
+  flex: none;
+  line-height: calc(var(--fs-body-md) * var(--lh-body-md));
 }
 
 /* ---------- sections ---------- */
 
 .profile-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-lg);
-  padding-block: var(--space-xl);
-  border-bottom: 1px solid var(--border);
-}
-
-.profile-section:last-child {
-  border-bottom: none;
-}
-
-.profile-section-head {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  align-content: start;
+  gap: var(--space-lg);
+  margin-top: var(--space-xxl);
 }
 
-/* The section text takes the whole column on a phone (about 45 characters per
-   line there); the 36ch cap only applies once it is the narrow title column. */
+.profile-section-head h2 {
+  font-size: var(--fs-figure);
+}
+
 .profile-note {
   max-width: 60ch;
-  color: var(--ink-secondary);
+  margin-top: var(--space-xs);
+  color: var(--ink-muted);
   font-size: var(--fs-body-md);
   line-height: var(--lh-body-md);
 }
 
+/* Stacked, a hint needs more air below it than above to stay with its field. */
 .profile-form {
-  width: 100%;
-  max-width: 35rem;
-}
-
-.profile-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-md);
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
-.profile-status {
-  min-width: 0;
+/* Each control keeps the room of a one-line message under it, so showing or
+   clearing an error moves nothing. */
+.profile-form .field:not(:has(.field-hint, .field-error)) {
+  padding-bottom: calc(var(--space-xs) + var(--fs-label) * var(--lh-label));
 }
 
-/* Same 13px helper size and the same reserved message line as the auth forms:
-   a field with no hint or error keeps the room a one-line message would take,
-   so showing or clearing it moves nothing. No height animation; the message
-   only fades in (not under reduced motion). */
 .profile-form .field-hint,
 .profile-form .field-error {
   font-size: var(--fs-label);
   line-height: var(--lh-label);
 }
 
-.profile-form .field:not(:has(.field-hint, .field-error)) {
-  padding-bottom: calc(var(--space-xs) + var(--fs-label) * var(--lh-label));
+/* The eye is a glyph inside the field, not a second box. */
+.profile-page .password-toggle {
+  border-color: transparent;
+  color: var(--ink-muted);
 }
 
-.profile-form .field-error {
-  font-weight: 500;
+.profile-page .password-toggle:hover,
+.profile-page .password-toggle[aria-pressed='true'] {
+  color: var(--ink-primary);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes profile-message-fade {
-    from {
-      opacity: 0;
-    }
+.profile-page .password-toggle svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
 
-    to {
-      opacity: 1;
-    }
-  }
+/* The button closes the column; its status line reads to the left of it. */
+.profile-actions {
+  display: flex;
+  flex-flow: row-reverse wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+}
 
-  .profile-form .field-error {
-    animation: profile-message-fade var(--dur-hover) var(--ease);
-  }
+.profile-status {
+  min-width: 0;
 }
 
 .profile-saved,
@@ -171,7 +215,7 @@
   gap: var(--space-sm);
   font-size: var(--fs-body-md);
   line-height: var(--lh-body-md);
-  font-weight: 500;
+  font-weight: var(--fw-label);
 }
 
 .profile-saved {
@@ -192,36 +236,134 @@
   margin-top: 0.125rem;
 }
 
-/* ---------- 900px and up: title beside the form ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes profile-message-fade {
+    from {
+      opacity: 0;
+    }
 
-@media (min-width: 900px) {
-  .profile-hero {
-    gap: var(--space-xl);
-    padding-block: var(--space-lg) var(--space-xxl);
+    to {
+      opacity: 1;
+    }
   }
 
-  .profile-avatar {
+  .profile-form .field-error {
+    animation: profile-message-fade var(--dur-hover) var(--ease);
+  }
+}
+
+/* ---------- 640px and up: label and help left, control right ---------- */
+
+@media (min-width: 640px) {
+  .profile-holder {
+    gap: var(--space-lg);
+    padding: var(--space-xl);
+  }
+
+  .profile-seal {
     width: 6rem;
     height: 6rem;
   }
 
-  .profile-section {
-    padding-block: var(--space-xxl);
+  .profile-seal-initials {
+    font-size: var(--fs-headline);
+  }
+
+  .profile-name {
+    font-size: var(--fs-hero);
+    line-height: var(--lh-hero);
+    letter-spacing: var(--ls-hero);
+  }
+
+  .profile-email {
+    font-size: var(--fs-body-md);
+  }
+
+  .profile-cadence {
+    padding-inline: var(--space-xl);
+  }
+
+  .profile-form {
+    gap: var(--space-xs);
+  }
+
+  .profile-form .field {
+    display: grid;
+    grid-template-columns: var(--profile-label) minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    column-gap: var(--space-lg);
+    row-gap: 0;
+    align-content: start;
+  }
+
+  /* The help sits beside the control here, so its row reserves the line too. */
+  .profile-form .field:has(.field-hint) {
+    padding-bottom: calc(var(--space-xs) + var(--fs-label) * var(--lh-label));
+  }
+
+  /* Without help text the label centres on the 44px control. */
+  .profile-form .field > label {
+    grid-area: 1 / 1 / 3 / 2;
+    align-self: center;
+  }
+
+  .profile-form .field:has(.field-hint) > label {
+    grid-area: 1 / 1;
+    align-self: end;
+  }
+
+  .profile-form .field > .input,
+  .profile-form .field > .password-field {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+
+  .profile-form .field-hint {
+    grid-area: 2 / 1;
+  }
+
+  .profile-form .field-error {
+    grid-area: 3 / 2;
+    margin-top: var(--space-xs);
+  }
+
+  .profile-actions,
+  .profile-form > .profile-error {
+    margin-left: calc(var(--profile-label) + var(--space-lg));
   }
 }
 
-/* Title beside the form only when the column can hold both. The content column
-   is the viewport minus the 260px sidebar and its gutters (about 577px at 901),
-   and the form wants up to 35rem, so below this width the sections stay
-   stacked. Above it the title column never falls under 14rem: it is the one
-   track with a floor, the form takes what is left up to 35rem. */
-@media (min-width: 1180px) {
-  .profile-section {
-    grid-template-columns: minmax(14rem, 1fr) minmax(0, 35rem);
-    column-gap: var(--space-xxl);
-  }
+/* ---------- where am I ---------- */
 
-  .profile-note {
-    max-width: 36ch;
-  }
+/* The sidebar chip (and its twin in the "Mais" sheet) wears the same soft brass
+   fill and edge as the active navigation item. */
+.user-panel .user-identity[aria-current='page'] {
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px var(--brand-soft-edge);
+}
+
+.user-panel .user-identity[aria-current='page'] .user-name {
+  font-weight: var(--fw-strong);
+}
+
+/* On a phone this page lives behind "Mais", so that tab wears the current-place
+   cap (the same look AppShell.css gives the other sheet destinations). */
+.app-shell:has(.profile-page) .tabbar-item[aria-haspopup='dialog'] {
+  color: var(--ink-primary);
+}
+
+.app-shell:has(.profile-page) .tabbar-item[aria-haspopup='dialog'] svg {
+  color: var(--brand-ink);
+  stroke-width: 2.1;
+}
+
+.app-shell:has(.profile-page) .tabbar-item[aria-haspopup='dialog']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  width: 20px;
+  height: 3px;
+  border-radius: var(--radius-full);
+  background: var(--brand);
 }

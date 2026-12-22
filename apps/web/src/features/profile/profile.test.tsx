@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProfilePage from './ProfilePage'
+import { initialsOf } from './initials'
 
 const USER = {
   id: 1,
@@ -66,18 +67,25 @@ afterEach(() => {
 })
 
 describe('ProfilePage', () => {
-  it('mostra a identidade da conta no topo, com o título Perfil como h1', async () => {
+  it('mostra a identidade da conta no topo, com o título Minha conta como h1', async () => {
     mockApi({ '/auth/me': () => jsonResponse(200, USER) })
     renderProfile()
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Perfil' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Minha conta' })).toBeInTheDocument()
     expect(screen.getByText('ana exemplo', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText('ana@example.com')).toBeInTheDocument()
     expect(screen.getByText('Membro desde')).toBeInTheDocument()
     expect(screen.getByText(/14\/03\/2026|14 de março de 2026/)).toBeInTheDocument()
-    expect(screen.getByText('AE', { selector: '[aria-hidden="true"]' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: 'Nome de exibição' })).toBeInTheDocument()
+    // The initials are decorative: they sit inside the hidden seal.
+    expect(screen.getByText('AE').closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(screen.getByRole('heading', { level: 2, name: 'Como chamamos você' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: 'Alterar senha' })).toBeInTheDocument()
+  })
+
+  it('usa as iniciais da primeira e da última palavra do nome', () => {
+    expect(initialsOf('Helena Moreira Duarte')).toBe('HD')
+    expect(initialsOf('  élida  ')).toBe('É')
+    expect(initialsOf('   ')).toBe('?')
   })
 
   it('confirma o novo nome em uma linha de status', async () => {
