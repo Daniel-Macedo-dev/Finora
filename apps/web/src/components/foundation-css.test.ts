@@ -283,8 +283,7 @@ describe('design tokens', () => {
       '--dur-stroke: 420ms',
       '--control-height: 44px',
       '--row-height: 44px',
-      '--sidebar-width: 220px',
-      '--page-max-width: 1180px',
+      '--page-max-width: 1080px',
     ]) {
       expect(indexCss, token).toContain(token)
     }

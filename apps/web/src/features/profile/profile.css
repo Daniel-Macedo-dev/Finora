@@ -10,16 +10,6 @@
   margin-inline: auto;
 }
 
-/* The way back to the "Mais" sheet: a quiet text control on the reading edge,
-   pulled left so its glyph lines up with the title. */
-.profile-back {
-  gap: var(--space-xs);
-  margin: calc(-1 * var(--space-sm)) 0 var(--space-xs) calc(-1 * var(--space-sm));
-  padding: 0 var(--space-sm);
-  border-color: transparent;
-  color: var(--ink-secondary);
-}
-
 /* ---------- the record ---------- */
 
 .profile-record {

@@ -46,6 +46,7 @@ export default function App() {
       >
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/month-summary" element={<DashboardPage />} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/statement-imports" element={<StatementImportsPage />} />
         <Route path="/accounts" element={<AccountsPage />} />

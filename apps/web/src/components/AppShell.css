@@ -1,17 +1,26 @@
-/* App shell, "Traço Vivo".
-   Mobile first. Below 900px: a top bar (Compass mark and wordmark, the bell), a
-   bottom tab bar with five destinations whose active tab wears a brass cap, and
-   a "Mais" sheet (the shared Dialog) holding every destination in its group.
-   From 900px: a 220px sidebar of four groups on the page's own stone paper,
-   with the single active item as a soft brass fill, and the sync indicator and
-   the bell float to the end of the content column, in a header that sits before
-   <main> so the page header row makes room for them.
+/* The frame: paper and ink, quiet, so the page is the screen.
+   One sticky header: the wordmark, the four places, then the sync indicator and
+   the bell (silent until there is something to say), "Ir para…" and "Anotar
+   gasto". Below 900px the places take a line of their own. The page sits in a
+   centred column under it. No brass in the navigation: the current place is
+   marked in ink.
    Every colour, radius and font size is a token from index.css; spacing stays
    on the 4 px grid. */
 
+/* The height of the sticky header, for whatever sticks or scrolls under it.
+   AppShell writes the measured value over these. There is no bottom bar. */
+:root {
+  --topbar-height: 4.3125rem;
+  --tabbar-height: 0rem;
+}
+
+@media (max-width: 899.98px) {
+  :root {
+    --topbar-height: 6.0625rem;
+  }
+}
+
 .app-shell {
-  --topbar-height: 3.5rem;
-  --tabbar-height: 4rem;
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -24,7 +33,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm) var(--space-md);
-  padding: var(--space-sm) var(--page-gutter);
+  padding: var(--space-sm) max(var(--page-gutter), (100% - var(--page-max-width)) / 2);
   background: var(--bg-subtle);
   color: var(--ink-primary);
   border-bottom: 1px solid var(--border);
@@ -59,69 +68,276 @@
   left: 0;
 }
 
-/* ---------- navigation groups and links ---------- */
+/* ---------- the header ---------- */
 
-/* Group heading: 12px, 500, sentence case, upright, muted. */
-.nav-group-label {
-  margin: var(--space-20) 0 var(--space-xs);
-  padding: 0 var(--space-3);
+.shell-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Narrow: wordmark and actions on one line (the actions drop under it when they
+   do not fit), the places on the next. */
+.shell-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-sm);
+  max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
+  margin-inline: auto;
+  padding: var(--space-sm) var(--page-gutter) 0;
+}
+
+.shell-brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}
+
+.shell-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+
+.shell-actions > .btn {
+  padding-inline: var(--space-3);
+}
+
+/* The key is a hint for a keyboard, so only where there is likely one. */
+.shell-key {
+  display: none;
+  font: inherit;
   font-size: var(--fs-tick);
-  font-weight: var(--fw-label);
-  line-height: var(--lh-caption);
+  font-weight: var(--fw-body);
   color: var(--ink-muted);
 }
 
-.nav-group:first-child .nav-group-label {
-  margin-top: 0;
+.shell-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
 }
 
-.nav-list {
+.shell-tools .sync-indicator {
+  display: inline-flex;
+  gap: var(--space-xs);
+  padding-inline: var(--space-sm);
+}
+
+.shell-places {
+  order: 1;
+  flex-basis: 100%;
+}
+
+.shell-places ul {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell-places li {
+  display: flex;
+}
+
+/* The current place: ink, weight and a rule under it. Not colour alone. */
+.shell-place {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  padding: 0 var(--space-xs);
+  border-top: 3px solid transparent;
+  border-bottom: 3px solid transparent;
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.shell-place:hover {
+  color: var(--ink-primary);
+  border-bottom-color: var(--border-rule);
+}
+
+.shell-place[aria-current='page'] {
+  color: var(--ink-primary);
+  font-weight: var(--fw-strong);
+  border-bottom-color: var(--ink-primary);
+}
+
+.shell-place:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---------- main column ---------- */
+
+.app-main {
+  min-width: 0;
+  max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
+  margin-inline: auto;
+  padding: var(--space-md) var(--page-gutter) calc(var(--space-xl) + env(safe-area-inset-bottom));
+}
+
+.app-main .offline-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  margin-bottom: var(--space-lg);
+  padding: var(--space-md);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  align-items: center;
+}
+
+/* ---------- "Ir para…" ---------- */
+
+/* Held near the top, so the field does not move while the list shrinks. The
+   list scrolls; the field and who is signed in stay put. */
+.dialog:has(> .dialog-body > .goto) {
+  margin-top: 8vh;
+  max-height: calc(92dvh - var(--space-xl));
+  overflow: hidden;
+}
+
+.dialog[open]:has(> .dialog-body > .goto) {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
-  list-style: none;
-  margin: 0;
+}
+
+.dialog > .dialog-body:has(> .goto) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
   padding: 0;
 }
 
-/* 36px tall, an 18px icon and a 14px label. Every item has a transparent border
-   so the active one, which draws it, does not move anything. */
-.nav-link {
-  position: relative;
+.goto,
+.goto-search {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.goto-field {
+  padding: var(--space-md) var(--space-md) var(--space-sm);
+}
+
+.goto-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-sm) var(--space-sm);
+  /* A shade at the foot while there is more below: the first layer travels with
+     the content and covers it once the list is at its end. */
+  background:
+    linear-gradient(var(--bg-surface), var(--bg-surface)) bottom / 100% var(--space-lg) no-repeat local,
+    linear-gradient(transparent, var(--border)) bottom / 100% var(--space-md) no-repeat scroll;
+}
+
+/* Padding, not margin: the top of the second column would swallow a margin. */
+.goto-group {
+  padding-top: var(--space-sm);
+}
+
+.goto-group-label {
+  margin: 0 0 var(--space-xs);
+  padding: 0 var(--space-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+}
+
+.goto-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.goto-link {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-  height: 36px;
-  padding: 0 var(--space-3);
-  border: 1px solid transparent;
+  justify-content: space-between;
+  gap: 0 var(--space-md);
+  min-height: var(--target-min);
+  padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-sm);
-  color: var(--ink-secondary);
+  color: var(--ink-primary);
   text-decoration: none;
-  font-size: var(--fs-body-md);
+}
+
+.goto-label {
   font-weight: var(--fw-label);
-  line-height: 1.2;
-  white-space: nowrap;
 }
 
-.nav-link svg {
-  flex: none;
+/* Secondary, not muted: it also sits on the subtle fill of a chosen row. */
+.goto-words {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
 }
 
-.nav-link:hover {
-  background: var(--surface-subtle);
-  color: var(--ink-primary);
+.goto-link:hover,
+.goto-link:focus-visible,
+.goto-link[aria-current='page'],
+.goto-link[data-first] {
+  background: var(--bg-subtle);
 }
 
-/* One cohesive state, not colour alone: a soft brass fill with its own edge, the
-   ink label and a brass-ink icon. No stripe, no solid block. */
-.nav-link[aria-current='page'] {
-  background: var(--brand-soft);
-  border-color: var(--brand-soft-edge);
-  color: var(--ink-primary);
+.goto-link[aria-current='page'] .goto-label {
+  font-weight: var(--fw-strong);
 }
 
-.nav-link[aria-current='page'] svg {
-  color: var(--brand-ink);
+/* Inside the scroller, where an outset ring would be clipped. The first match
+   wears the ring while the field has the focus: Enter opens it. */
+.goto-link:focus-visible,
+.goto-search:has(.goto-input:focus) .goto-link[data-first] {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.goto-group {
+  break-inside: avoid;
+}
+
+/* Down the first column, then the second: the order of the arrows. */
+@media (min-width: 640px) {
+  .goto-groups[data-all] {
+    columns: 2;
+    column-gap: var(--space-md);
+  }
+}
+
+.goto-empty {
+  padding: var(--space-md) var(--space-sm);
+  color: var(--ink-secondary);
+}
+
+.goto-footer {
+  padding: var(--space-sm) var(--space-sm) calc(var(--space-sm) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+}
+
+/* A bottom sheet of fixed height on a phone, for the same reason: the field
+   stays where the thumb found it. */
+@media (max-width: 639.98px) {
+  .dialog:has(> .dialog-body > .goto) {
+    height: calc(100dvh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    margin-top: auto;
+  }
 }
 
 /* ---------- identity block ---------- */
@@ -138,7 +354,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  min-height: 40px;
+  min-height: var(--target-min);
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-sm);
   color: var(--ink-primary);
@@ -149,8 +365,11 @@
   background: var(--surface-subtle);
 }
 
-.user-identity[aria-current='page'] {
-  background: var(--brand-soft);
+/* No brass in navigation (this outweighs the profile sheet's chip rule, which
+   the profile page loads). */
+.goto-footer .user-panel .user-identity[aria-current='page'] {
+  background: var(--bg-subtle);
+  box-shadow: none;
 }
 
 /* A warm stone disc with graphite initials; never a coloured circle. */
@@ -176,7 +395,7 @@
 }
 
 .user-name {
-  font-size: 0.84375rem;
+  font-size: var(--fs-body-md);
   font-weight: var(--fw-label);
   line-height: var(--lh-label);
   overflow: hidden;
@@ -198,245 +417,121 @@
   color: var(--ink-primary);
 }
 
-/* ---------- shell tools: sync indicator and bell, always in the flow ---------- */
+/* ---------- confirmation of a save made from the frame ---------- */
 
-.shell-tools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-/* ---------- main column ---------- */
-
-.app-main {
-  min-width: 0;
-  padding: var(--space-md) var(--page-gutter)
-    calc(var(--tabbar-height) + var(--space-xl) + env(safe-area-inset-bottom));
-}
-
-.app-main .offline-context {
-  margin-bottom: var(--space-lg);
-  padding: var(--space-md);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  align-items: center;
-}
-
-/* ---------- below 900px: top bar, tab bar, sheet ---------- */
-
-.sidebar {
-  display: none;
-}
-
-.shell-header {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  min-height: var(--topbar-height);
-  padding: var(--space-xs) var(--page-gutter);
-  background: var(--bg-page);
-  border-bottom: 1px solid var(--border);
-}
-
-.shell-header-brand {
-  display: inline-flex;
-  align-items: center;
-}
-
-/* Five equal destinations on the surface, a hairline on top and a soft shadow
-   thrown upward: the only floating layer of the phone layout. */
-.tabbar {
+.shell-saved {
   position: fixed;
-  inset: auto 0 0 0;
-  z-index: 40;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  padding: 0 0 env(safe-area-inset-bottom);
-  background: var(--bg-surface);
-  border-top: 1px solid var(--border);
-  box-shadow: var(--elev-raised-up);
-}
-
-.tabbar-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-xs);
-  height: var(--tabbar-height);
-  min-width: var(--target-min);
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--ink-muted);
-  font: inherit;
-  font-size: var(--fs-tick);
-  font-weight: var(--fw-label);
-  line-height: 1.2;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.tabbar-item > span {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  text-align: center;
-}
-
-.tabbar-item:hover {
-  background: var(--surface-subtle);
-}
-
-/* The current tab: a 20x3 brass cap flush with the top edge, a brass-ink glyph
-   and the ink label. Not colour alone: the cap is a shape. */
-.tabbar-item[aria-current='page'],
-.tabbar-item[data-current='true'] {
-  color: var(--ink-primary);
-}
-
-.tabbar-item[aria-current='page'] svg,
-.tabbar-item[data-current='true'] svg {
-  color: var(--brand-ink);
-  stroke-width: 2.1;
-}
-
-.tabbar-item[aria-current='page']::before,
-.tabbar-item[data-current='true']::before {
-  content: '';
-  position: absolute;
-  top: 0;
   left: 50%;
+  bottom: calc(var(--space-lg) + env(safe-area-inset-bottom));
   translate: -50% 0;
-  width: 20px;
-  height: 3px;
-  border-radius: var(--radius-full);
-  background: var(--brand);
+  z-index: 60;
+  width: max-content;
+  max-width: calc(100vw - var(--page-gutter) * 2);
+  margin: 0;
+  padding: var(--space-3) var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  box-shadow: var(--elev-overlay);
 }
 
-/* The "Mais" sheet: the shared Dialog, with the groups as on the desktop. */
-.nav-sheet .nav-link {
-  height: auto;
-  min-height: var(--target-min);
+/* Empty, it stays in the accessibility tree so the next message is announced. */
+.shell-saved:empty {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.nav-sheet .nav-group:first-child .nav-group-label {
-  margin-top: 0;
+/* ---------- 640px and up: the places keep to the left ---------- */
+
+@media (min-width: 640px) {
+  .shell-places ul {
+    justify-content: flex-start;
+    gap: var(--space-sm);
+  }
+
+  .shell-place {
+    padding: 0 var(--space-3);
+  }
+
+  .shell-actions > .btn {
+    padding-inline: var(--space-md);
+  }
 }
 
-.nav-sheet-user {
-  margin-top: var(--space-md);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--border);
+/* ---------- below 900px: what a focused control must clear ---------- */
+
+/* No specificity, so a page's own scroll margin wins. */
+@media (max-width: 899.98px) {
+  :where(.app-main) :where(a, button, input, select, textarea, summary) {
+    scroll-margin-top: calc(var(--topbar-height) + var(--space-sm));
+  }
 }
 
-/* ---------- 900px and up: 220px grouped sidebar, tools in the page row ---------- */
+/* ---------- 900px and up: one line ---------- */
 
 @media (min-width: 900px) {
-  .app-shell {
-    padding-left: var(--sidebar-width);
+  /* Page sheets take the top of the window as free from here up, so the scroll
+     itself keeps the header's room. */
+  html:has(.app-shell) {
+    scroll-padding-top: calc(var(--topbar-height) + var(--space-sm));
   }
 
-  /* The page's own stone paper, split from the canvas by a single hairline. */
-  .sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 40;
+  /* For the same reason, what a page pins to the top pins under the header. */
+  .app-shell .forecast-month-heading,
+  .app-shell .report-month-title {
+    top: var(--topbar-height);
+  }
+
+  .app-shell .settings-index,
+  .app-shell .commitments-upcoming,
+  .app-shell .wishlist-detail-facts {
+    top: calc(var(--topbar-height) + var(--space-md));
+  }
+
+  .shell-bar {
+    align-items: stretch;
+    min-height: 4.25rem;
+    padding-top: 0;
+  }
+
+  .shell-brand,
+  .shell-actions {
+    align-self: center;
+  }
+
+  .shell-places {
+    order: 0;
+    flex-basis: auto;
     display: flex;
-    flex-direction: column;
-    width: var(--sidebar-width);
-    background: var(--bg-page);
-    border-right: 1px solid var(--border);
+    margin-left: var(--space-lg);
   }
 
-  .sidebar-brand {
-    flex: none;
-    display: flex;
-    align-items: center;
-    height: 64px;
-    padding: var(--space-20) var(--space-md) var(--space-3);
-  }
-
-  /* The list scrolls when the window is short; the identity block stays put.
-     The inline padding keeps the focus ring of an item inside the scroller. */
-  .sidebar-nav {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: var(--space-xs) var(--space-sm) var(--space-3);
-    scrollbar-width: none;
-  }
-
-  .sidebar-footer {
-    flex: none;
-    display: flex;
-    align-items: center;
-    height: 64px;
-    padding: 0 var(--space-sm);
-    border-top: 1px solid var(--border);
-  }
-
-  .sidebar-footer .user-panel {
-    width: 100%;
-  }
-
-  /* The app-shell navigation is 32 to 44px tall on a pointer layout. */
-  .sidebar-footer .user-identity {
-    min-height: 40px;
-  }
-
-  .sidebar-footer .user-panel .btn-icon {
-    width: 36px;
-    min-width: 36px;
-    min-height: 36px;
-    height: 36px;
-  }
-
-  .tabbar,
-  .shell-header-brand {
-    display: none;
+  .shell-places ul {
+    align-items: stretch;
+    gap: var(--space-xs);
   }
 
   .app-main {
-    max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
-    margin-inline: auto;
-    padding-block: var(--space-lg) var(--space-section);
+    padding-block: var(--space-xl) var(--space-section);
   }
+}
 
-  /* The header is a float that precedes <main> in the DOM (sidebar, header,
-     main). The page header is a flex container, so it takes the room beside the
-     float and nothing overlaps; what comes after it runs full width. The float's
-     top and right margins reproduce <main>'s own: its top padding is --space-lg,
-     and its content edge is the page gutter, plus half of whatever the column
-     has beyond the page's maximum width (main is centred there). */
-  .shell-header {
-    position: static;
-    float: right;
-    min-height: 0;
-    padding: 0;
-    background: none;
-    border-bottom: 0;
-    margin: var(--space-lg)
-      calc(max(0px, (100% - var(--page-max-width) - 2 * var(--page-gutter)) / 2) + var(--page-gutter))
-      var(--space-md) var(--space-md);
+@media (min-width: 900px) and (pointer: fine) {
+  .shell-key {
+    display: inline;
   }
 }
 
 /* ---------- motion: only when the person has not asked for less ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
-  .nav-link,
+  .shell-place,
+  .goto-link,
   .user-identity,
-  .user-panel .btn-icon,
-  .tabbar-item {
+  .user-panel .btn-icon {
     transition:
       background-color var(--dur-hover) var(--ease),
       border-color var(--dur-hover) var(--ease),
