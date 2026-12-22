@@ -141,6 +141,65 @@ describe('parseMoneyInput', () => {
   ] as const)('reads %s input %j as %j', (currency, raw, expected) => {
     expect(parseMoneyInput(raw, currency)).toBe(expected)
   })
+
+  it.each([
+    ['10', 10],
+    ['1234,56', 1234.56],
+    ['0,5', 0.5],
+    ['0,500', 0.5],
+    ['-0,500', -0.5],
+    ['1234,500', 1234.5],
+    ['1.500', 1500],
+    ['1.234.567', 1234567],
+    ['1.234,56', 1234.56],
+    ['1.500,500', 1500.5],
+    ['1234.56', 1234.56],
+    ['12.34', 12.34],
+    ['1.50', 1.5],
+    ['0.500', 0.5],
+    ['0.005', 0.005],
+    // Unfinished forms people pass through while typing.
+    ['50,', 50],
+    ['50.', 50],
+    [',5', 0.5],
+    ['.5', 0.5],
+    ['-,5', -0.5],
+    ['1.500,', 1500],
+    ['  -1.234,56  ', -1234.56],
+  ])('accepts %j as %j', (raw, expected) => {
+    expect(parseMoneyInput(raw, 'BRL')).toBe(expected)
+  })
+
+  it.each([
+    '1,500.00',
+    '1,234.56',
+    '1,234,567',
+    '1,234,567.89',
+    '1.50,00',
+    '12.34,5',
+    '1.2.3',
+    '0.500.000',
+    // Ambiguous: a thousands comma in one format, three decimals in the other.
+    '1,500',
+    '12,345',
+    '-1,500',
+    '01.500',
+    '1e3',
+    '0x10',
+    'Infinity',
+    'NaN',
+    '+5',
+    'R$ 10',
+    '1 500,00',
+    '--5',
+    '-',
+    ',',
+    '.',
+    '9'.repeat(400),
+  ])('refuses %j instead of guessing an amount', (raw) => {
+    expect(parseMoneyInput(raw, 'BRL')).toBeNull()
+    expect(parseMoneyInput(raw, 'JPY')).toBeNull()
+  })
 })
 
 describe('currency catalogue', () => {
