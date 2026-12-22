@@ -1,6 +1,7 @@
-import { Suspense, useEffect, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render as renderBare, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,6 +31,7 @@ vi.mock('../offline/VaultProvider', () => {
   return { useVault: vault, useOptionalVault: vault }
 })
 vi.mock('../features/auth/api', () => ({
+  AUTH_ME_KEY: ['auth', 'me'],
   useCurrentUser: () => ({ data: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test' } }),
   useLogout: () => ({ mutate: vi.fn(), isPending: false }),
 }))
@@ -70,6 +72,13 @@ function BrokenPage() {
 }
 
 const unreachablePage = () => lazyPage(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')))
+
+/** The error screens stand below the query client, as in main.tsx. */
+function Queries({ children }: { children: ReactNode }) {
+  const [client] = useState(() => new QueryClient())
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+}
+const render = (ui: ReactNode) => renderBare(ui, { wrapper: Queries })
 
 /** The same nesting as main.tsx, below the providers. */
 function renderShell(path: string, extra?: ReactNode) {
@@ -146,7 +155,7 @@ describe('a page that throws while rendering', () => {
     pageBroken = false
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
 
-    expect(screen.getByRole('heading', { name: 'Página recuperada' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Página recuperada' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -287,7 +296,7 @@ describe('the shell throwing', () => {
 
     shellBroken = false
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
-    expect(screen.getByRole('navigation', { name: 'Navegação principal' })).toBeInTheDocument()
+    expect(await screen.findByRole('navigation', { name: 'Navegação principal' })).toBeInTheDocument()
     expect(mounts).toBe(1)
     expect(lock).not.toHaveBeenCalled()
   })
@@ -363,11 +372,13 @@ describe('what a caught error leaves in the console', () => {
 
     await act(async () => {
       root.render(
-        <MemoryRouter>
-          <PageErrorBoundary>
-            <BrokenPage />
-          </PageErrorBoundary>
-        </MemoryRouter>,
+        <Queries>
+          <MemoryRouter>
+            <PageErrorBoundary>
+              <BrokenPage />
+            </PageErrorBoundary>
+          </MemoryRouter>
+        </Queries>,
       )
     })
 

@@ -5,6 +5,7 @@ import { usePwa } from '../pwa/PwaProvider'
 import ErrorScreen from './ErrorScreen'
 import { PageLoadError } from './lazyPage'
 import { reloadApp } from './reloadApp'
+import { useDataRetry } from './useDataRetry'
 
 const PAGE_TITLE = 'Não foi possível abrir esta página'
 const APP_TITLE = 'Não foi possível abrir o Finora'
@@ -14,12 +15,22 @@ const APP_TITLE = 'Não foi possível abrir o Finora'
  * offline: none of these writes anything, and the shell's sweep would otherwise
  * disable the only way out of the screen.
  */
-function ErrorAction({ label, onClick }: { label: string; onClick: () => void }) {
+function ErrorAction({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
   return (
-    <button type="button" className="btn btn-secondary" data-offline-allowed="true" onClick={onClick}>
+    <button type="button" className="btn btn-secondary" data-offline-allowed="true" onClick={onClick} disabled={disabled}>
       {label}
     </button>
   )
+}
+
+interface CrashProps extends FallbackProps {
+  claimSecondChance: () => boolean
+}
+
+/** "Tentar novamente" after a crash: it asks the server again before drawing. */
+function RetryAction({ resetErrorBoundary, claimSecondChance }: Omit<CrashProps, 'error'>) {
+  const { retry, retrying } = useDataRetry(resetErrorBoundary, claimSecondChance)
+  return <ErrorAction label={retrying ? 'Tentando…' : 'Tentar novamente'} onClick={retry} disabled={retrying} />
 }
 
 /** Fetches the application again: the waiting version when there is one. */
@@ -81,19 +92,19 @@ function LoadFailure({ outsideShell = false }: { outsideShell?: boolean }) {
 }
 
 /** In place of one page: the navigation around it keeps working. */
-export function PageFallback({ error, resetErrorBoundary }: FallbackProps) {
+export function PageFallback({ error, ...crash }: CrashProps) {
   if (error instanceof PageLoadError) return <LoadFailure />
   return (
     <ErrorScreen
       title={PAGE_TITLE}
       description="Um erro interrompeu esta página. O restante do Finora continua funcionando."
       hint="Tente novamente ou abra outra página pelo menu."
-      actions={<ErrorAction label="Tentar novamente" onClick={resetErrorBoundary} />}
+      actions={<RetryAction {...crash} />}
     />
   )
 }
 
-function ShellFailure({ onRetry }: { onRetry: () => void }) {
+function ShellFailure(crash: Omit<CrashProps, 'error'>) {
   const reloadNote = useReloadNote()
   const { updateAvailable } = usePwa()
   return (
@@ -103,7 +114,7 @@ function ShellFailure({ onRetry }: { onRetry: () => void }) {
       hint={`Tente novamente. Se o erro continuar, ${updateAvailable ? 'atualize' : 'recarregue'} o aplicativo.${reloadNote}`}
       actions={(
         <>
-          <ErrorAction label="Tentar novamente" onClick={onRetry} />
+          <RetryAction {...crash} />
           <ReloadAction />
         </>
       )}
@@ -112,12 +123,12 @@ function ShellFailure({ onRetry }: { onRetry: () => void }) {
 }
 
 /** In place of the whole screen, with the providers (and the vault) still mounted. */
-export function ScreenFallback({ error, resetErrorBoundary }: FallbackProps) {
+export function ScreenFallback({ error, ...crash }: CrashProps) {
   return (
     <main className="error-screen">
       {error instanceof PageLoadError
         ? <LoadFailure outsideShell />
-        : <ShellFailure onRetry={resetErrorBoundary} />}
+        : <ShellFailure {...crash} />}
     </main>
   )
 }

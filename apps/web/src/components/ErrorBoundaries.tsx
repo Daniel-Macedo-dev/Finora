@@ -1,18 +1,39 @@
-import type { ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { useLocation } from 'react-router-dom'
 import { LastResortFallback, PageFallback, ScreenFallback } from './errorFallbacks'
 
-/** Going somewhere else is a way out of an error, so it resets the boundary. */
-function useAddressKeys(): string[] {
+/**
+ * Going somewhere else is a way out of an error, so it resets the boundary. Each
+ * address also gets one second chance: the error screen asking the server again
+ * on its own, once, so that bad data cannot keep it asking.
+ */
+function useAddressVisit() {
   const { pathname, search } = useLocation()
-  return [pathname, search]
+  const used = useRef(false)
+
+  // A layout effect: it has to run before the error screen's own effect.
+  useLayoutEffect(() => {
+    used.current = false
+  }, [pathname, search])
+
+  const claimSecondChance = useCallback(() => {
+    const free = !used.current
+    used.current = true
+    return free
+  }, [])
+
+  return { resetKeys: [pathname, search], claimSecondChance }
 }
 
 /** Around the page inside the shell. */
 export function PageErrorBoundary({ children }: { children: ReactNode }) {
+  const { resetKeys, claimSecondChance } = useAddressVisit()
   return (
-    <ErrorBoundary FallbackComponent={PageFallback} resetKeys={useAddressKeys()}>
+    <ErrorBoundary
+      resetKeys={resetKeys}
+      fallbackRender={(props) => <PageFallback {...props} claimSecondChance={claimSecondChance} />}
+    >
       {children}
     </ErrorBoundary>
   )
@@ -20,8 +41,12 @@ export function PageErrorBoundary({ children }: { children: ReactNode }) {
 
 /** Below the providers, around the shell and the pages outside it. */
 export function ScreenErrorBoundary({ children }: { children: ReactNode }) {
+  const { resetKeys, claimSecondChance } = useAddressVisit()
   return (
-    <ErrorBoundary FallbackComponent={ScreenFallback} resetKeys={useAddressKeys()}>
+    <ErrorBoundary
+      resetKeys={resetKeys}
+      fallbackRender={(props) => <ScreenFallback {...props} claimSecondChance={claimSecondChance} />}
+    >
       {children}
     </ErrorBoundary>
   )
