@@ -33,7 +33,15 @@ public final class OfflineSyncDtos {
     private OfflineSyncDtos() {
     }
 
+    /**
+     * @param ownerUserId optional id of the account that owns the queue being
+     *                    replayed. It is never where ownership comes from: a
+     *                    value other than the session's account refuses the whole
+     *                    batch. A client that predates it sends nothing
+     */
     public record MutationBatchRequest(
+            Long ownerUserId,
+
             @NotEmpty(message = "Informe ao menos uma operação.")
             @Size(max = MAX_BATCH_SIZE, message = "Envie no máximo " + MAX_BATCH_SIZE + " operações por lote.")
             List<@Valid MutationEnvelope> mutations) {
