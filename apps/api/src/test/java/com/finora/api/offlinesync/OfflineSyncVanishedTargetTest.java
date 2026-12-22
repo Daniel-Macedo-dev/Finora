@@ -3,6 +3,8 @@ package com.finora.api.offlinesync;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mockingDetails;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,14 +13,26 @@ import com.finora.api.category.CategoryType;
 import com.finora.api.goal.GoalService;
 import com.finora.api.transaction.TransactionService;
 import com.finora.api.wishlist.PriceHistoryService;
+import com.finora.api.wishlist.PriceSnapshotRepository;
+import com.finora.api.wishlist.PurchaseOptionRepository;
+import com.finora.api.wishlist.WishlistItemRepository;
+import com.finora.api.wishlist.WishlistService;
+import jakarta.persistence.EntityNotFoundException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.stubbing.Answer;
 import org.springframework.http.MediaType;
+import org.springframework.orm.jpa.JpaObjectRetrievalFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 
@@ -43,6 +57,18 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
 
     @MockitoSpyBean
     private PriceHistoryService priceHistoryService;
+
+    @MockitoSpyBean
+    private WishlistService wishlistService;
+
+    @MockitoSpyBean
+    private WishlistItemRepository itemRepository;
+
+    @MockitoSpyBean
+    private PurchaseOptionRepository optionRepository;
+
+    @MockitoSpyBean
+    private PriceSnapshotRepository snapshotRepository;
 
     private TestUser user;
     private Long foodCategory;
@@ -157,6 +183,185 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
                 """.formatted(optionClientId))));
     }
 
+    // Children: every lookup a purchase option or an observation goes through,
+    // with the record itself or the item that owns it deleted right after.
+
+    /** A point in the replay, and which call of the stubbed method reaches it. */
+    private enum Step {
+        OPTION_HANDLER_LOOKUP(1),
+        OPTION_SERVICE_LOOKUP(1),
+        OPTION_SERVICE_UPDATED(1),
+        SNAPSHOT_HANDLER_LOOKUP(1),
+        SNAPSHOT_SHOWN_ITEM_LOOKUP(1),
+        SNAPSHOT_SHOWN_LOOKUP(1),
+        SNAPSHOT_SERVICE_ITEM_LOOKUP(2),
+        SNAPSHOT_SERVICE_LOOKUP(2),
+        SNAPSHOT_SERVICE_OPTION_LOOKUP(1),
+        SNAPSHOT_SERVICE_UPDATED(1),
+        SNAPSHOT_SERVICE_DELETED(1);
+
+        private final int call;
+
+        Step(int call) {
+            this.call = call;
+        }
+    }
+
+    static Stream<Arguments> childRaces() {
+        return Stream.of(
+                races(SyncOperation.UPDATE, Step.OPTION_HANDLER_LOOKUP,
+                        Step.OPTION_SERVICE_LOOKUP, Step.OPTION_SERVICE_UPDATED),
+                // No later point for an option DELETE: the service writes it
+                // itself, and the row lock then holds any other delete back.
+                races(SyncOperation.DELETE, Step.OPTION_HANDLER_LOOKUP,
+                        Step.OPTION_SERVICE_LOOKUP),
+                races(SyncOperation.UPDATE, Step.SNAPSHOT_HANDLER_LOOKUP,
+                        Step.SNAPSHOT_SHOWN_ITEM_LOOKUP, Step.SNAPSHOT_SHOWN_LOOKUP,
+                        Step.SNAPSHOT_SERVICE_ITEM_LOOKUP, Step.SNAPSHOT_SERVICE_LOOKUP,
+                        Step.SNAPSHOT_SERVICE_OPTION_LOOKUP, Step.SNAPSHOT_SERVICE_UPDATED),
+                races(SyncOperation.DELETE, Step.SNAPSHOT_HANDLER_LOOKUP,
+                        Step.SNAPSHOT_SHOWN_ITEM_LOOKUP, Step.SNAPSHOT_SHOWN_LOOKUP,
+                        Step.SNAPSHOT_SERVICE_ITEM_LOOKUP, Step.SNAPSHOT_SERVICE_LOOKUP,
+                        Step.SNAPSHOT_SERVICE_DELETED))
+                .flatMap(races -> races);
+    }
+
+    private static Stream<Arguments> races(SyncOperation operation, Step... steps) {
+        return Stream.of(steps).flatMap(step -> Stream.of("CHILD", "PARENT")
+                .map(vanishing -> Arguments.of(operation, step, vanishing)));
+    }
+
+    @ParameterizedTest(name = "{0} at {1}, {2} deleted")
+    @MethodSource("childRaces")
+    void aChildOrItsItemVanishingMidReplayIsARemoteDelete(
+            SyncOperation operation, Step step, String vanishing) throws Exception {
+        long itemId = createWishlistItemOnline(user, "Notebook");
+        long optionId = createOptionOnline(itemId);
+        boolean option = step.name().startsWith("OPTION");
+        long targetId = option ? optionId : createSnapshotOnline(itemId);
+
+        AtomicBoolean fired = new AtomicBoolean();
+        Runnable deletion = () -> {
+            fired.set(true);
+            if (vanishing.equals("PARENT")) {
+                deleteOnline("/api/wishlist/{id}", itemId);
+            } else if (option) {
+                deleteOnline("/api/wishlist/" + itemId + "/options/{id}", targetId);
+            } else {
+                deleteOnline("/api/wishlist/" + itemId + "/price-snapshots/{id}", targetId);
+            }
+        };
+        arm(step, afterCall(step.call, deletion));
+
+        String type = option ? "PURCHASE_OPTION" : "PRICE_SNAPSHOT";
+        String payload = option
+                ? """
+                  {"item":{"serverId":%d},"merchant":"Nova","kind":"CASH","basePrice":90.00}
+                  """.formatted(itemId)
+                : """
+                  {"purchaseOption":{"serverId":%d},"merchant":"Loja","paymentKind":"CASH",
+                   "basePrice":90.00,"observedOn":"2026-07-15"}
+                  """.formatted(optionId);
+        JsonNode result = replay(operation == SyncOperation.UPDATE
+                ? update(UUID.randomUUID(), type, targetId, 0, payload)
+                : deleteMutation(UUID.randomUUID(), type, targetId, 0));
+
+        assertThat(fired).as("the deletion happened mid-replay").isTrue();
+        assertRemoteDeleted(result);
+    }
+
+    private void arm(Step step, Answer<Object> answer) {
+        switch (step) {
+            case OPTION_HANDLER_LOOKUP ->
+                    doAnswer(answer).when(resolver).findPurchaseOption(any(), any());
+            case OPTION_SERVICE_LOOKUP, SNAPSHOT_SERVICE_OPTION_LOOKUP ->
+                    doAnswer(answer).when(optionRepository)
+                            .findByIdAndItemIdAndItemUserId(any(), any(), any());
+            case OPTION_SERVICE_UPDATED ->
+                    doAnswer(answer).when(wishlistService).updateOption(any(), any(), any());
+            case SNAPSHOT_HANDLER_LOOKUP ->
+                    doAnswer(answer).when(resolver).findPriceSnapshot(any(), any());
+            case SNAPSHOT_SHOWN_ITEM_LOOKUP, SNAPSHOT_SERVICE_ITEM_LOOKUP ->
+                    doAnswer(answer).when(itemRepository).findByIdAndUserId(any(), any());
+            case SNAPSHOT_SHOWN_LOOKUP, SNAPSHOT_SERVICE_LOOKUP ->
+                    doAnswer(answer).when(snapshotRepository)
+                            .findByIdAndItemIdAndUserId(any(), any(), any());
+            case SNAPSHOT_SERVICE_UPDATED ->
+                    doAnswer(answer).when(priceHistoryService).update(any(), any(), any());
+            case SNAPSHOT_SERVICE_DELETED ->
+                    doAnswer(answer).when(priceHistoryService).delete(any(), any());
+        }
+    }
+
+    // A reference Hibernate fails to load, raw or translated by Spring.
+
+    static Stream<RuntimeException> unloadableReferences() {
+        return Stream.of(new EntityNotFoundException("No row for com.finora.Entity"),
+                new JpaObjectRetrievalFailureException(
+                        new EntityNotFoundException("No row for com.finora.Entity")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unloadableReferences")
+    void anUnloadableReferenceUnderAnExistingTargetStaysAMissingReference(
+            RuntimeException failure) throws Exception {
+        long itemId = createWishlistItemOnline(user, "Notebook");
+        long optionId = createOptionOnline(itemId);
+        doThrow(failure).when(wishlistService).updateOption(any(), any(), any());
+
+        JsonNode result = replay(update(UUID.randomUUID(), "PURCHASE_OPTION", optionId, 0, """
+                {"item":{"serverId":%d},"merchant":"Nova","kind":"CASH","basePrice":90.00}
+                """.formatted(itemId)));
+
+        assertThat(result.get("status").stringValue()).isEqualTo("REJECTED");
+        assertThat(result.get("error").get("code").stringValue())
+                .isEqualTo("SYNC_REFERENCE_NOT_FOUND");
+        assertThat(result.get("error").get("detail").stringValue()).doesNotContain("com.finora");
+    }
+
+    @ParameterizedTest
+    @MethodSource("unloadableReferences")
+    void anUnloadableReferenceUnderAVanishedTargetIsARemoteDelete(RuntimeException failure)
+            throws Exception {
+        long itemId = createWishlistItemOnline(user, "Notebook");
+        long optionId = createOptionOnline(itemId);
+        doAnswer(invocation -> {
+            CompletableFuture.runAsync(() -> deleteOnline("/api/wishlist/{id}", itemId)).join();
+            throw failure;
+        }).when(wishlistService).updateOption(any(), any(), any());
+
+        assertRemoteDeleted(replay(update(UUID.randomUUID(), "PURCHASE_OPTION", optionId, 0, """
+                {"item":{"serverId":%d},"merchant":"Nova","kind":"CASH","basePrice":90.00}
+                """.formatted(itemId))));
+    }
+
+    // A domain rule refusing the edit of a record that is no longer there.
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aRuleRefusalYieldsToTheDeletionOfItsTarget(boolean deleted) throws Exception {
+        long itemId = createWishlistItemOnline(user, "Notebook");
+        long optionId = createOptionOnline(itemId);
+        if (deleted) {
+            doAnswer(afterCall(1, () -> deleteOnline(
+                    "/api/wishlist/" + itemId + "/options/{id}", optionId)))
+                    .when(optionRepository).findByIdAndItemIdAndItemUserId(any(), any(), any());
+        }
+
+        JsonNode result = replay(update(UUID.randomUUID(), "PURCHASE_OPTION", optionId, 0, """
+                {"item":{"serverId":%d},"merchant":"Nova","kind":"CASH","basePrice":90.00,
+                 "installmentCount":2,"installmentAmount":45.00}
+                """.formatted(itemId)));
+
+        if (deleted) {
+            assertRemoteDeleted(result);
+        } else {
+            assertThat(result.get("status").stringValue()).isEqualTo("REJECTED");
+            assertThat(result.get("error").get("code").stringValue())
+                    .isEqualTo("OPTION_CASH_WITH_INSTALLMENTS");
+        }
+    }
+
     // Only the reference is gone: the target is still there to be edited.
 
     @Test
@@ -198,14 +403,34 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
 
     /** Runs the real call, then commits the deletion elsewhere, once. */
     private Answer<Object> thenDelete(String path, long id) {
-        AtomicBoolean deleted = new AtomicBoolean();
+        return afterCall(1, () -> deleteOnline(path, id));
+    }
+
+    /** Runs the real call; after the given one, runs the deletion on another thread. */
+    private static Answer<Object> afterCall(int call, Runnable deletion) {
+        AtomicInteger calls = new AtomicInteger();
         return invocation -> {
-            Object real = invocation.callRealMethod();
-            if (deleted.compareAndSet(false, true)) {
-                CompletableFuture.runAsync(() -> deleteOnline(path, id)).join();
+            // The spy's own default answer: callRealMethod() cannot reach the
+            // implementation behind a repository proxy.
+            Object real = mockingDetails(invocation.getMock()).getMockCreationSettings()
+                    .getDefaultAnswer().answer(invocation);
+            if (calls.incrementAndGet() == call) {
+                CompletableFuture.runAsync(deletion).join();
             }
             return real;
         };
+    }
+
+    private long createOptionOnline(long itemId) throws Exception {
+        return postForId("/api/wishlist/%d/options".formatted(itemId),
+                "{\"merchant\":\"Loja\",\"kind\":\"CASH\",\"basePrice\":100.00}");
+    }
+
+    private long createSnapshotOnline(long itemId) throws Exception {
+        return postForId("/api/wishlist/%d/price-snapshots".formatted(itemId), """
+                {"clientRequestId":"%s","merchant":"Loja","paymentKind":"CASH",
+                 "basePrice":100.00,"observedOn":"2026-07-15","updateLinkedOption":false}
+                """.formatted(UUID.randomUUID()));
     }
 
     private void deleteOnline(String path, long id) {

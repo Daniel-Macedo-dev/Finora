@@ -7,11 +7,13 @@ import com.finora.api.offlinesync.MutationHandler.AppliedMutation;
 import com.finora.api.offlinesync.MutationHandler.MutationCommand;
 import com.finora.api.offlinesync.OfflineSyncDtos.MutationEnvelope;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.OptimisticLockException;
 import com.finora.api.settings.SettingsService;
 import jakarta.persistence.PersistenceContext;
 import org.hibernate.StaleStateException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaObjectRetrievalFailureException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -101,6 +103,8 @@ public class MutationExecutor {
                     null, null, java.util.List.of(ResolutionOption.KEEP_SERVER,
                             ResolutionOption.DISCARD_LOCAL));
         } catch (BusinessRuleException e) {
+            // A rule may have judged a record that is no longer there.
+            requireTargetNotDeleted(userId, envelope);
             throw new SyncRejectedException(e.getCode(), e.getMessage());
         } catch (NotFoundException e) {
             // Either the target was deleted after the handler found it, or a
@@ -108,6 +112,12 @@ public class MutationExecutor {
             // turned "another user's" into "absent".
             requireTargetNotDeleted(userId, envelope);
             throw new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND", e.getMessage());
+        } catch (EntityNotFoundException | JpaObjectRetrievalFailureException e) {
+            // The same, found out by Hibernate while loading a lazy reference.
+            // Its message names Java classes, so it is not shown.
+            requireTargetNotDeleted(userId, envelope);
+            throw new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND",
+                    "Um registro relacionado não existe mais no servidor.");
         } catch (SyncRejectedException | DependencyMissingException e) {
             // A child's parent lookup fails on its own, and the parent's
             // deletion may be what took the target with it.
