@@ -68,6 +68,11 @@ interface Options {
   refusedRow?: Partial<Occurrence>
   row?: Partial<Occurrence>
   syncFails?: boolean
+  unlinkFailure?: string
+  /** How the row looks after an accepted link. */
+  linkedRow?: Partial<Occurrence>
+  /** Answers the nth candidate lookup, counting from 1. */
+  lookup?: (call: number) => Response
 }
 
 function candidate(id: number, description: string, likely: boolean): LinkCandidate {
@@ -101,7 +106,10 @@ function renderDialog(candidates: LinkCandidate[], options: Options = {}) {
         if (url.endsWith('/notifications/sync')) {
           return options.syncFails ? json({ status: 500, detail: 'falhou' }, 500) : json({})
         }
-        if (url.endsWith('/unlink')) {
+        if (url.endsWith('/unlink') && options.unlinkFailure) {
+          occurrence = { ...pending, ...options.refusedRow }
+          return json({ status: 422, detail: options.unlinkFailure, code: 'X' }, 422)
+        } else if (url.endsWith('/unlink')) {
           occurrence = start
         } else if (linkFailure) {
           occurrence = { ...start, ...options.refusedRow }
@@ -113,12 +121,16 @@ function renderDialog(candidates: LinkCandidate[], options: Options = {}) {
             transactionId: 7,
             linked: true,
             confirmationDue: false,
+            ...options.linkedRow,
           }
         }
         return json(occurrence)
       }
       reads.push(url)
-      if (url.includes('/link-candidates')) return json(candidates)
+      if (url.includes('/link-candidates')) {
+        const call = reads.filter((read) => read.includes('/link-candidates')).length
+        return options.lookup?.(call) ?? json(candidates)
+      }
       return json({ from: DUE, to: DUE, occurrences: [occurrence] })
     }),
   )
@@ -249,6 +261,56 @@ describe('OccurrencesDialog: já está lançado', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: 'Cancelar' }))
 
     await waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
+  })
+
+  it.each([
+    ['the list fails to load again', () => json({ status: 500, detail: 'falhou' }, 500), 'alert'],
+    ['the selected entry left the list', () => json([candidate(8, 'Outra', true)]), 'radio'],
+  ] as const)('submits nothing when %s', async (_, second, shown) => {
+    const first = [candidate(7, 'Fibra paga', true)]
+    const { posts } = renderDialog(first, {
+      lookup: (call) => (call === 1 ? json(first) : second()),
+    })
+
+    const opened = await openChooser()
+    await within(opened).findByRole('radio')
+    await userEvent.click(within(opened).getByRole('button', { name: 'Cancelar' }))
+    const confirm = await openChooser()
+    if (shown === 'alert') {
+      await within(confirm).findByRole('alert')
+    } else {
+      expect(await within(confirm).findByRole('radio', { name: /Outra/ })).not.toBeChecked()
+    }
+
+    const submit = within(confirm).getByRole('button', { name: 'Vincular' })
+    expect(submit).toBeDisabled()
+    await userEvent.click(submit)
+    expect(posts).toHaveLength(0)
+  })
+
+  it('focuses the row link control after a refused undo removed the button', async () => {
+    renderDialog([], {
+      row: { status: 'MATERIALIZED', linked: true, transactionId: 9 },
+      unlinkFailure: 'Esta ocorrência não está vinculada.',
+    })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Desfazer vínculo' }))
+
+    const ask = await screen.findByRole('button', { name: 'Já está lançado' })
+    await waitFor(() => expect(ask).toHaveFocus())
+  })
+
+  it('focuses the dialog close when a link leaves no row control', async () => {
+    renderDialog([candidate(7, 'Fibra paga', true)], {
+      linkedRow: { status: 'SKIPPED', linked: false, transactionId: null },
+    })
+
+    const confirm = await openChooser()
+    await within(confirm).findByRole('radio')
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Vincular' }))
+
+    await screen.findByRole('button', { name: 'Reativar' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fechar' })).toHaveFocus())
   })
 
   it('lets the person choose among several likely entries', async () => {

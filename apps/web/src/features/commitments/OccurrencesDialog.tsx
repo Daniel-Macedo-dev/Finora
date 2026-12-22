@@ -80,10 +80,18 @@ function LinkEntryDialog({
   onClose,
 }: LinkEntryDialogProps) {
   const [chosen, setChosen] = useState<string | null>(null)
-  const likely = candidates?.filter((entry) => entry.likely) ?? []
+  const [preselected, setPreselected] = useState<string | null>(null)
+  // A failed reload keeps the old data around: what is not on screen cannot be sent.
+  const listed = loadError ? undefined : candidates
+  const likely = listed?.filter((entry) => entry.likely) ?? []
   // Only a single likely entry comes preselected; otherwise the person chooses.
-  const selected = chosen ?? (likely.length === 1 ? entryKey(likely[0]) : null)
-  const entry = candidates?.find((candidate) => entryKey(candidate) === selected)
+  const only = likely.length === 1 ? entryKey(likely[0]) : null
+  if (preselected === null && only !== null) {
+    setPreselected(only)
+  }
+  // A preselected entry that left the list is never swapped for another one.
+  const selected = chosen ?? (preselected === null || preselected === only ? only : null)
+  const entry = listed?.find((candidate) => entryKey(candidate) === selected)
 
   return (
     <Dialog open title={`Já está lançado · ${description}`} onClose={onClose}>
@@ -178,8 +186,8 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
   const link = useOccurrenceLink(commitment?.id ?? null)
   const [linking, setLinking] = useState<Occurrence | null>(null)
-  // The pressed button may leave the row: the first of these that exists gets focus.
-  const [focusTargets, setFocusTargets] = useState<string[] | null>(null)
+  // The row awaiting focus after a link or unlink answer.
+  const [focusRow, setFocusRow] = useState<string | null>(null)
   // Ahead of this an entry cannot be within reach, so the row offers nothing.
   const linkHorizon = isoDaysFromToday(31)
   const [lookup] = useLinkCandidates(
@@ -187,19 +195,24 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
     linking ? [linking.scheduledDate] : [],
   )
 
+  // The one place that picks the focus: any answer may add or remove row controls.
   useEffect(() => {
-    if (focusTargets === null || linking !== null) {
+    if (focusRow === null || linking !== null) {
       return
     }
-    for (const selector of focusTargets) {
+    for (const selector of [
+      `[data-focus="link-${focusRow}"]`,
+      `[data-focus="unlink-${focusRow}"]:enabled`,
+      '.dialog-wide .dialog-close',
+    ]) {
       const target = document.querySelector<HTMLElement>(selector)
       if (target) {
         target.focus()
-        setFocusTargets(null)
+        setFocusRow(null)
         return
       }
     }
-  }, [focusTargets, linking, preview.data])
+  }, [focusRow, linking, preview.data])
 
   if (!commitment) {
     return null
@@ -412,12 +425,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                               onClick={() =>
                                 link.mutate(
                                   { date: occurrence.scheduledDate, entry: null },
-                                  {
-                                    onSuccess: () =>
-                                      setFocusTargets([
-                                        `[data-focus="link-${occurrence.scheduledDate}"]`,
-                                      ]),
-                                  },
+                                  { onSettled: () => setFocusRow(occurrence.scheduledDate) },
                                 )
                               }
                             >
@@ -476,20 +484,14 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
             link.mutate(
               { date: linking.scheduledDate, entry },
               {
-                onSuccess: () => {
-                  setFocusTargets([`[data-focus="unlink-${linking.scheduledDate}"]`])
-                  setLinking(null)
-                },
+                onSuccess: () => setLinking(null),
+                onSettled: () => setFocusRow(linking.scheduledDate),
               },
             )
           }
           onClose={() => {
             // A refusal may have removed the button that opened this chooser.
-            setFocusTargets([
-              `[data-focus="link-${linking.scheduledDate}"]`,
-              `[data-focus="unlink-${linking.scheduledDate}"]`,
-              '.dialog-wide .dialog-close',
-            ])
+            setFocusRow(linking.scheduledDate)
             setLinking(null)
           }}
         />
