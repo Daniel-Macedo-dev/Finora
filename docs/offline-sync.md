@@ -204,7 +204,7 @@ Tipos: `VERSION_MISMATCH`, `REMOTE_DELETED`, `RESOURCE_ALREADY_EXISTS`,
 a mutação foi criada e a atual (nas filhas da lista de desejos, a moeda do item),
 e só duas ações, `EDIT_AND_RETRY` e `DISCARD_LOCAL`. Não há "Aplicar minha
 alteração": aplicar o mesmo número sob outra moeda é exatamente a reinterpretação
-silenciosa que este conflito impede. `MutationExecutor.java:292-318`.
+silenciosa que este conflito impede. `MutationExecutor.java:284-310`.
 
 A resposta traz o tipo, a versão local, a versão do servidor, um retrato público
 do recurso (a mesma forma que o endpoint dele devolve) e as ações válidas. Nunca
@@ -291,7 +291,7 @@ transação da própria mutação e antes de `handler.apply`, compara:
   `ALREADY_APPLIED`, porque o recibo é consultado antes.
 
 Mutações com moeda explícita ou com conta (que carrega a própria moeda) nunca
-são sensíveis à base, nem exclusão. `MutationExecutor.java:102-104`;
+são sensíveis à base, nem exclusão. `MutationExecutor.java:103-105`;
 `BudgetMutationHandler.java:64`, `TransactionMutationHandler.java:86`,
 `GoalMutationHandler.java:65`, `WishlistItemMutationHandler.java:69`.
 O protocolo de trava inteiro, incluindo a troca de base, está em

@@ -41,6 +41,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.stubbing.Answer;
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.ServerErrorMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -494,6 +496,41 @@ class OfflineSyncDeletedReferenceTest extends OfflineSyncTestSupport {
         }
         assertThat(getJson("/api/transactions/" + id).get("description").stringValue())
                 .isEqualTo("Original");
+    }
+
+    // A server with Portuguese messages: Hibernate reads the constraint's name
+    // out of the English text, so here only the driver still has it.
+
+    @ParameterizedTest(name = "{0} ({1}), translated by Spring: {2}")
+    @CsvSource({
+            "uq_budgets_user_month_category,23505,false",
+            "uq_budgets_user_month_category,23505,true",
+            "fk_transactions_category,23503,false",
+            "fk_transactions_category,23503,true"})
+    @SuppressWarnings("deprecation")
+    void aConstraintNamedOnlyByTheDriverStillDecidesTheAnswer(
+            String constraint, String sqlState, boolean translated) throws Exception {
+        long id = createTransactionOnline(user, foodCategory, "10.00", "Original");
+        PSQLException driver = new PSQLException(new ServerErrorMessage(
+                "SERROR\0C" + sqlState + "\0Mo comando viola a restrição \"" + constraint
+                        + "\"\0n" + constraint + "\0"));
+        RuntimeException refused = new ConstraintViolationException("refused", driver, null);
+        RuntimeException thrown = translated
+                ? new DataIntegrityViolationException("refused", refused)
+                : refused;
+        arm(SyncOperation.UPDATE, invocation -> {
+            throw thrown;
+        });
+        UUID mutationId = UUID.randomUUID();
+
+        JsonNode result = settle(mutationId,
+                transactionMutation(SyncOperation.UPDATE, mutationId, id));
+
+        if (sqlState.equals("23505")) {
+            assertAlreadyExists(result);
+        } else {
+            assertStillInUse(result);
+        }
     }
 
     private void arm(SyncOperation operation, Answer<Object> answer) {

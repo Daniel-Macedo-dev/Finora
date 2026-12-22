@@ -2,6 +2,7 @@ package com.finora.api.offlinesync;
 
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.error.ViolatedConstraint;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.offlinesync.MutationHandler.AppliedMutation;
 import com.finora.api.offlinesync.MutationHandler.MutationCommand;
@@ -170,7 +171,7 @@ public class MutationExecutor {
         }
         if (isIntegrityViolation(failure)) {
             // The constraint name decides the answer and never leaves here.
-            String constraint = violatedConstraint(failure);
+            String constraint = ViolatedConstraint.nameIn(failure);
             if (constraint != null && SAME_RECORD_TWICE.contains(constraint)) {
                 return new SyncConflictException(ConflictType.RESOURCE_ALREADY_EXISTS,
                         "Este registro já foi criado por outra sincronização.",
@@ -207,15 +208,6 @@ public class MutationExecutor {
             }
         }
         return false;
-    }
-
-    private static String violatedConstraint(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof ConstraintViolationException violation) {
-                return violation.getConstraintName();
-            }
-        }
-        return null;
     }
 
     /** Whether the database itself reported refusing a statement. */
