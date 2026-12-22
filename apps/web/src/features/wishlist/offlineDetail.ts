@@ -44,13 +44,14 @@ export function findLocalItemEntry(
  */
 export function mappedServerId(
   mappings: readonly ResourceMapping[],
-  localItemId: number,
+  id: number,
+  resourceType: ResourceMapping['resourceType'] = 'WISHLIST_ITEM',
 ): number | null {
-  if (localItemId >= 0) return null
+  if (id >= 0) return null
   const mapping = mappings.find(
     (candidate) =>
-      candidate.resourceType === 'WISHLIST_ITEM'
-      && localId(candidate.clientResourceId) === localItemId,
+      candidate.resourceType === resourceType
+      && localId(candidate.clientResourceId) === id,
   )
   return mapping?.serverId ?? null
 }
