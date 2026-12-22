@@ -52,13 +52,10 @@ let lastWrite: Promise<unknown> = Promise.resolve()
  * Unlike a replay, a write is never skipped: it holds something a person did, so
  * it waits its turn. The chain orders writes within this tab; Web Locks, where
  * available, order them across tabs. `work` must not call this again.
- *
- * `query` is checked only to require a complete lock manager: a stand-in that
- * has `request` alone is left out, and the chain is used.
  */
 export function withWriteLock<T>(work: () => Promise<T>): Promise<T> {
   const run = lastWrite.then(async () => {
-    if (typeof navigator !== 'undefined' && typeof navigator.locks?.query === 'function') {
+    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
       return (await navigator.locks.request(WRITE_LOCK_NAME, work)) as T
     }
     return work()

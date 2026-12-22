@@ -957,10 +957,7 @@ describe('vault outbox lifecycle', () => {
     it('writes under a Web Lock of its own, waiting for it', async () => {
       const { api } = await setup()
       const request = vi.fn(async (_name: string, work: () => unknown) => work())
-      Object.defineProperty(navigator, 'locks', {
-        configurable: true,
-        value: { request, query: vi.fn() },
-      })
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
       try {
         await add(api, 'first')
       } finally {
