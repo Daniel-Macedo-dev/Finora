@@ -87,6 +87,7 @@ public class MutationExecutor {
             // the flush. Hibernate reports this in three shapes depending on the
             // path; all three mean the same thing to the user, and all three
             // must become the same typed conflict rather than a server error.
+            requireTargetNotDeleted(userId, envelope);
             throw new SyncConflictException(ConflictType.VERSION_MISMATCH,
                     "Este registro foi alterado no servidor enquanto a sincronização acontecia.",
                     null, null, java.util.List.of(ResolutionOption.KEEP_SERVER,
@@ -102,10 +103,16 @@ public class MutationExecutor {
         } catch (BusinessRuleException e) {
             throw new SyncRejectedException(e.getCode(), e.getMessage());
         } catch (NotFoundException e) {
-            // Owner-scoped lookups already turned "another user's" into
-            // "absent", so this only ever means a referenced resource of the
-            // owner's own is gone.
+            // Either the target was deleted after the handler found it, or a
+            // resource it refers to is missing. Owner-scoped lookups already
+            // turned "another user's" into "absent".
+            requireTargetNotDeleted(userId, envelope);
             throw new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND", e.getMessage());
+        } catch (SyncRejectedException | DependencyMissingException e) {
+            // A child's parent lookup fails on its own, and the parent's
+            // deletion may be what took the target with it.
+            requireTargetNotDeleted(userId, envelope);
+            throw e;
         }
 
         MutationReceipt receipt = new MutationReceipt(userId, envelope.clientMutationId(),
@@ -120,6 +127,25 @@ public class MutationExecutor {
         // inside this transaction, instead of at an unrelated commit later.
         receipts.saveAndFlush(receipt);
         return applied;
+    }
+
+    /**
+     * Turns a failed UPDATE or DELETE into REMOTE_DELETED when its own target
+     * was deleted while it ran: whatever failed, the deletion is what the user
+     * has to resolve. Returns normally when the target is still there.
+     *
+     * <p>The persistence context is discarded first, without flushing, so a
+     * half-applied change never reaches the database and a cached entity cannot
+     * answer for a deleted row. Only call this on the way to throwing.
+     */
+    private void requireTargetNotDeleted(Long userId, MutationEnvelope envelope) {
+        if (envelope.operation() == SyncOperation.CREATE) {
+            return;
+        }
+        entityManager.clear();
+        if (!resolver.targetExists(userId, envelope.resourceType(), envelope.target())) {
+            throw ResourceResolver.remoteDeleted("Este registro não existe mais no servidor.");
+        }
     }
 
     /**

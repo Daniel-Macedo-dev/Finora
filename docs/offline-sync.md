@@ -203,7 +203,7 @@ lido nem escrito): traz uma mensagem em português que nomeia a moeda base com
 que a mutação foi criada e a atual, e só duas ações, `EDIT_AND_RETRY` e
 `DISCARD_LOCAL`. Não há "Aplicar minha alteração": aplicar o mesmo número sob
 outra moeda é exatamente a reinterpretação silenciosa que este conflito impede.
-`MutationExecutor.java:139-163`.
+`MutationExecutor.java:165-192`.
 
 A resposta traz o tipo, a versão local, a versão do servidor, um retrato público
 do recurso (a mesma forma que o endpoint dele devolve) e as ações válidas. Nunca
@@ -228,6 +228,11 @@ cliente não é autoridade: uma alteração offline não vence por ser "mais nov
 Exclusão remota nunca recria o recurso automaticamente. Conflito de unicidade
 nunca transforma um `CREATE` em `UPDATE` silenciosamente — o caso concreto é dois
 aparelhos criando o orçamento da mesma categoria e mês.
+
+`REMOTE_DELETED` vale também quando a exclusão chega **durante** a repetição: um
+`UPDATE` ou `DELETE` que falha e cujo alvo já não existe responde esse conflito,
+nunca `REJECTED`, `DEPENDENCY_MISSING` nem `VERSION_MISMATCH`; faltando só uma
+referência (categoria, conta), segue `SYNC_REFERENCE_NOT_FOUND`.
 
 ### Moeda base e mutações dependentes dela
 
