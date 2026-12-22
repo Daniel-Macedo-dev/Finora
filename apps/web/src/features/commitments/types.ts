@@ -88,6 +88,8 @@ export interface Occurrence {
   reversedAt: string | null
   /** Tied to an entry the person recorded, not to one the app posted. */
   linked: boolean
+  /** The API's answer to "is this a question to confirm?"; never decided here. */
+  confirmationDue: boolean
 }
 
 export interface LinkCandidate {

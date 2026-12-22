@@ -178,32 +178,28 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
   const link = useOccurrenceLink(commitment?.id ?? null)
   const [linking, setLinking] = useState<Occurrence | null>(null)
-  // The pressed button leaves the row after (un)linking: focus its successor.
-  const [focusKey, setFocusKey] = useState<string | null>(null)
+  // The pressed button may leave the row: the first of these that exists gets focus.
+  const [focusTargets, setFocusTargets] = useState<string[] | null>(null)
   // Ahead of this an entry cannot be within reach, so the row offers nothing.
   const linkHorizon = isoDaysFromToday(31)
-  const linkable = (preview.data?.occurrences ?? []).filter(
-    (occurrence) =>
-      (occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED') &&
-      occurrence.effectiveDate <= linkHorizon,
-  )
-  const lookups = useLinkCandidates(
+  const [lookup] = useLinkCandidates(
     commitment?.id ?? null,
-    linkable.map((occurrence) => occurrence.scheduledDate),
+    linking ? [linking.scheduledDate] : [],
   )
-  const lookupFor = (date: string) =>
-    lookups[linkable.findIndex((occurrence) => occurrence.scheduledDate === date)]
 
   useEffect(() => {
-    if (focusKey === null || linking !== null) {
+    if (focusTargets === null || linking !== null) {
       return
     }
-    const target = document.querySelector<HTMLElement>(`[data-focus="${focusKey}"]`)
-    if (target) {
-      target.focus()
-      setFocusKey(null)
+    for (const selector of focusTargets) {
+      const target = document.querySelector<HTMLElement>(selector)
+      if (target) {
+        target.focus()
+        setFocusTargets(null)
+        return
+      }
     }
-  }, [focusKey, linking, preview.data])
+  }, [focusTargets, linking, preview.data])
 
   if (!commitment) {
     return null
@@ -282,9 +278,9 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                 </thead>
                 <tbody>
                   {preview.data.occurrences.map((occurrence) => {
-                    const offersLink = linkable.includes(occurrence)
-                    const found = offersLink ? lookupFor(occurrence.scheduledDate)?.data : undefined
-                    const asks = Array.isArray(found) && found.some((entry) => entry.likely)
+                    const offersLink = occurrence.effectiveDate <= linkHorizon
+                    const asks = occurrence.confirmationDue
+                    const failed = occurrence.status === 'FAILED' && !asks
                     return (
                     <tr key={occurrence.scheduledDate}>
                       <td>
@@ -297,20 +293,20 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                         )}
                       </td>
                       <td>
-                        <span className={`badge ${STATUS_BADGE[occurrence.status]}`}>
-                          {occurrence.status === 'FAILED' && (
-                            <AlertOctagon size={13} aria-hidden="true" />
-                          )}
+                        <span
+                          className={`badge ${asks ? 'badge-info' : STATUS_BADGE[occurrence.status]}`}
+                        >
+                          {failed && <AlertOctagon size={13} aria-hidden="true" />}
                           {occurrence.linked
                             ? 'Já lançada'
-                            : asks && occurrence.status === 'SCHEDULED'
+                            : asks
                               ? 'Já está lançado?'
                               : OCCURRENCE_STATUS_LABELS[occurrence.status]}
                         </span>
-                        {occurrence.status === 'FAILED' && occurrence.failureMessage && (
+                        {failed && occurrence.failureMessage && (
                           <span className="occurrence-failure"> {occurrence.failureMessage}</span>
                         )}
-                        {occurrence.status === 'FAILED' && (
+                        {failed && (
                           <span className="occurrence-failure-hint">
                             Corrija a causa e repita a execução.
                           </span>
@@ -418,7 +414,9 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                                   { date: occurrence.scheduledDate, entry: null },
                                   {
                                     onSuccess: () =>
-                                      setFocusKey(`link-${occurrence.scheduledDate}`),
+                                      setFocusTargets([
+                                        `[data-focus="link-${occurrence.scheduledDate}"]`,
+                                      ]),
                                   },
                                 )
                               }
@@ -469,8 +467,8 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
         <LinkEntryDialog
           description={commitment.description}
           dueDate={linking.effectiveDate}
-          candidates={lookupFor(linking.scheduledDate)?.data}
-          loadError={lookupFor(linking.scheduledDate)?.error}
+          candidates={lookup?.data}
+          loadError={lookup?.error}
           linkError={link.error}
           busy={link.isPending}
           online={online}
@@ -479,13 +477,21 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
               { date: linking.scheduledDate, entry },
               {
                 onSuccess: () => {
-                  setFocusKey(`unlink-${linking.scheduledDate}`)
+                  setFocusTargets([`[data-focus="unlink-${linking.scheduledDate}"]`])
                   setLinking(null)
                 },
               },
             )
           }
-          onClose={() => setLinking(null)}
+          onClose={() => {
+            // A refusal may have removed the button that opened this chooser.
+            setFocusTargets([
+              `[data-focus="link-${linking.scheduledDate}"]`,
+              `[data-focus="unlink-${linking.scheduledDate}"]`,
+              '.dialog-wide .dialog-close',
+            ])
+            setLinking(null)
+          }}
         />
       )}
 

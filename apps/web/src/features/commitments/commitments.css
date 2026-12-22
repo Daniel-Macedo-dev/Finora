@@ -714,6 +714,11 @@ details[open] > summary > .upcoming-chevron {
 /* A pending row has four actions, too many for one line of the sheet:
    "Já está lançado" takes its own line above the other three. */
 @media (min-width: 640px) {
+  /* The question badge and the pending actions do not fit the wide sheet. */
+  .dialog-wide:has(.occurrence-table) {
+    width: min(768px, calc(100vw - 2rem));
+  }
+
   table.data.occurrence-table td[data-actions] .occurrence-actions {
     display: grid;
     grid-template-columns: repeat(3, max-content);

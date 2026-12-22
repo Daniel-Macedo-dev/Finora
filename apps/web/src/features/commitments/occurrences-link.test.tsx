@@ -52,6 +52,22 @@ const pending: Occurrence = {
   materializedAt: null,
   reversedAt: null,
   linked: false,
+  confirmationDue: false,
+}
+
+const failed: Partial<Occurrence> = {
+  status: 'FAILED',
+  persisted: true,
+  failureCode: 'ACCOUNT_ARCHIVED',
+  failureMessage: 'A conta de destino está arquivada.',
+}
+
+interface Options {
+  linkFailure?: string
+  /** How the row looks after a refused link. */
+  refusedRow?: Partial<Occurrence>
+  row?: Partial<Occurrence>
+  syncFails?: boolean
 }
 
 function candidate(id: number, description: string, likely: boolean): LinkCandidate {
@@ -65,37 +81,74 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-function renderDialog(candidates: LinkCandidate[], linkFailure?: string) {
-  let occurrence: Occurrence = pending
+function renderDialog(candidates: LinkCandidate[], options: Options = {}) {
+  const { linkFailure } = options
+  // The API owns the question; the mock answers it the way the API would.
+  const start: Occurrence = {
+    ...pending,
+    confirmationDue: candidates.some((entry) => entry.likely),
+    ...options.row,
+  }
+  let occurrence = start
   const posts: Array<{ url: string; body: unknown }> = []
+  const reads: string[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (init?.method === 'POST') {
-        posts.push({ url, body: JSON.parse(String(init.body)) })
+        posts.push({ url, body: init.body ? JSON.parse(String(init.body)) : null })
+        if (url.endsWith('/notifications/sync')) {
+          return options.syncFails ? json({ status: 500, detail: 'falhou' }, 500) : json({})
+        }
         if (url.endsWith('/unlink')) {
-          occurrence = pending
+          occurrence = start
         } else if (linkFailure) {
+          occurrence = { ...start, ...options.refusedRow }
           return json({ status: 422, detail: linkFailure, code: 'X' }, 422)
         } else {
-          occurrence = { ...pending, status: 'MATERIALIZED', transactionId: 7, linked: true }
+          occurrence = {
+            ...start,
+            status: 'MATERIALIZED',
+            transactionId: 7,
+            linked: true,
+            confirmationDue: false,
+          }
         }
         return json(occurrence)
       }
+      reads.push(url)
       if (url.includes('/link-candidates')) return json(candidates)
       return json({ from: DUE, to: DUE, occurrences: [occurrence] })
     }),
   )
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  // Same freshness window as the app, so reopening must ask again on purpose.
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  })
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  const tree = (open: boolean) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <OccurrencesDialog commitment={commitment} onClose={() => undefined} />
+        <OccurrencesDialog commitment={open ? commitment : null} onClose={() => undefined} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return posts
+  const view = render(tree(true))
+  return {
+    posts,
+    reads,
+    invalidate,
+    reopen() {
+      view.rerender(tree(false))
+      view.rerender(tree(true))
+    },
+  }
+}
+
+async function openChooser() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Já está lançado' }))
+  return screen.findByRole('dialog', { name: /já está lançado/i })
 }
 
 afterEach(() => {
@@ -104,13 +157,12 @@ afterEach(() => {
 
 describe('OccurrencesDialog: já está lançado', () => {
   it('asks about the one likely entry, links only after confirming, and can undo', async () => {
-    const posts = renderDialog([candidate(7, 'Fibra paga', true)])
+    const { posts, invalidate } = renderDialog([candidate(7, 'Fibra paga', true)])
 
     expect(await screen.findByText('Já está lançado?')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Executar' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Já está lançado' }))
-    const confirm = await screen.findByRole('dialog', { name: /já está lançado/i })
-    expect(within(confirm).getByText('Fibra paga')).toBeInTheDocument()
+    const confirm = await openChooser()
+    expect(await within(confirm).findByText('Fibra paga')).toBeInTheDocument()
     expect(confirm).toHaveTextContent(/R\$\s*99,90/)
     expect(posts).toHaveLength(0)
 
@@ -120,22 +172,96 @@ describe('OccurrencesDialog: já está lançado', () => {
     expect(posts[0].body).toEqual({ transactionId: 7 })
     expect(screen.queryByRole('button', { name: 'Estornar' })).not.toBeInTheDocument()
     await waitFor(() => expect(undo).toHaveFocus())
+    expect(posts[1].url).toMatch(/\/notifications\/sync$/)
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey?.[0])
+    for (const key of [
+      'commitments', 'notifications', 'forecast', 'dashboard', 'insights', 'transactions',
+      'accounts', 'credit-cards', 'budgets', 'reports',
+    ]) {
+      expect(keys).toContain(key)
+    }
 
     await userEvent.click(undo)
 
     const ask = await screen.findByRole('button', { name: 'Já está lançado' })
     await waitFor(() => expect(ask).toHaveFocus())
+    expect(posts.filter((post) => post.url.endsWith('/notifications/sync'))).toHaveLength(2)
+  })
+
+  it('does not turn a failed notification sync into a failed link', async () => {
+    renderDialog([candidate(7, 'Fibra paga', true)], { syncFails: true })
+
+    const confirm = await openChooser()
+    await within(confirm).findByRole('radio')
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Vincular' }))
+
+    expect(await screen.findByRole('button', { name: 'Desfazer vínculo' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('asks about a failed bill with a likely entry instead of calling it a failure', async () => {
+    renderDialog([candidate(7, 'Fibra paga', true)], { row: failed })
+
+    expect(await screen.findByText('Já está lançado?')).toBeInTheDocument()
+    expect(screen.queryByText('Falhou')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Corrija a causa/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument()
+  })
+
+  it('shows the question for a bill due tomorrow when the API says so', async () => {
+    const tomorrow = isoDaysAgo(-1)
+    renderDialog([candidate(7, 'Fibra paga', true)], {
+      row: { scheduledDate: tomorrow, effectiveDate: tomorrow },
+    })
+
+    expect(await screen.findByText('Já está lançado?')).toBeInTheDocument()
+    expect(screen.queryByText('Agendada')).not.toBeInTheDocument()
+  })
+
+  it('asks the API again when reopened', async () => {
+    const { reads, reopen } = renderDialog([candidate(7, 'Fibra paga', true)])
+    const confirm = await openChooser()
+    await within(confirm).findByRole('radio')
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Cancelar' }))
+    const previews = () => reads.filter((url) => url.includes('occurrences?')).length
+    const lookups = () => reads.filter((url) => url.includes('link-candidates')).length
+
+    await openChooser()
+    await waitFor(() => expect(lookups()).toBe(2))
+    reopen()
+
+    await waitFor(() => expect(previews()).toBe(2))
+  })
+
+  it.each([
+    ['the row undo', { status: 'MATERIALIZED', linked: true, transactionId: 9 }, 'Desfazer vínculo'],
+    ['the dialog close', { status: 'SKIPPED' }, 'Fechar'],
+  ] as const)('after a refusal that removes the opener, focuses %s', async (_, refusedRow, name) => {
+    renderDialog([candidate(7, 'Fibra paga', true)], {
+      linkFailure: 'Esta ocorrência já está lançada.',
+      refusedRow: { ...refusedRow, confirmationDue: false },
+    })
+
+    const confirm = await openChooser()
+    await within(confirm).findByRole('radio')
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Vincular' }))
+    await within(confirm).findByRole('alert')
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Cancelar' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
   })
 
   it('lets the person choose among several likely entries', async () => {
-    const posts = renderDialog([candidate(7, 'Fibra paga', true), candidate(8, 'Internet casa', true)])
+    const { posts } = renderDialog([
+      candidate(7, 'Fibra paga', true),
+      candidate(8, 'Internet casa', true),
+    ])
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Já está lançado' }))
-    const confirm = await screen.findByRole('dialog', { name: /já está lançado/i })
+    const confirm = await openChooser()
     const link = within(confirm).getByRole('button', { name: 'Vincular' })
     expect(link).toBeDisabled()
 
-    await userEvent.click(within(confirm).getByRole('radio', { name: /Internet casa/ }))
+    await userEvent.click(await within(confirm).findByRole('radio', { name: /Internet casa/ }))
     await userEvent.click(link)
 
     await screen.findByRole('button', { name: 'Desfazer vínculo' })
@@ -153,10 +279,12 @@ describe('OccurrencesDialog: já está lançado', () => {
   })
 
   it('shows the refusal and keeps the choice open', async () => {
-    renderDialog([candidate(7, 'Fibra paga', true)], 'Este lançamento já está ligado a um recorrente.')
+    renderDialog([candidate(7, 'Fibra paga', true)], {
+      linkFailure: 'Este lançamento já está ligado a um recorrente.',
+    })
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Já está lançado' }))
-    const confirm = await screen.findByRole('dialog', { name: /já está lançado/i })
+    const confirm = await openChooser()
+    await within(confirm).findByRole('radio')
     await userEvent.click(within(confirm).getByRole('button', { name: 'Vincular' }))
 
     expect(await within(confirm).findByRole('alert')).toHaveTextContent('já está ligado')

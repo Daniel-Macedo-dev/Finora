@@ -41,6 +41,9 @@ export function useOccurrencePreview(commitmentId: number | null, from: string, 
         `/commitments/${commitmentId}/occurrences?from=${from}&to=${to}`,
       ),
     enabled: commitmentId !== null,
+    // Entries change on other screens: never answer a reopening from cache.
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
 }
 
@@ -132,7 +135,7 @@ export function useOccurrenceAction(commitmentId: number | null) {
   })
 }
 
-/** Entries offered for each of the given pending occurrences, one query per date. */
+/** Entries offered for the given pending occurrences, one query per date. */
 export function useLinkCandidates(commitmentId: number | null, dates: string[]) {
   return useQueries({
     queries: dates.map((date) => ({
@@ -142,6 +145,8 @@ export function useLinkCandidates(commitmentId: number | null, dates: string[]) 
           `/commitments/${commitmentId}/occurrences/${date}/link-candidates`,
         ),
       enabled: commitmentId !== null,
+      staleTime: 0,
+      refetchOnMount: 'always' as const,
     })),
   })
 }
@@ -160,12 +165,20 @@ export function useOccurrenceLink(commitmentId: number | null) {
           ? { [entry.source === 'CARD_PURCHASE' ? 'cardPurchaseId' : 'transactionId']: entry.id }
           : {},
       ),
-    onSettled: () =>
-      Promise.all(
-        ['commitments', 'forecast', 'dashboard', 'insights', 'notifications'].map((key) =>
-          queryClient.invalidateQueries({ queryKey: [key] }),
-        ),
-      ),
+    onSettled: async (_, error) => {
+      if (!error) {
+        // The inbox is persisted: reconcile it before reading it again. The
+        // link is already saved, so a failure here is not the person's error.
+        await api.post('/notifications/sync').catch(() => undefined)
+      }
+      // A refusal also means something changed elsewhere, so refresh either way.
+      await Promise.all(
+        [
+          'commitments', 'notifications', 'forecast', 'dashboard', 'insights', 'transactions',
+          'accounts', 'credit-cards', 'budgets', 'reports',
+        ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      )
+    },
   })
 }
 
