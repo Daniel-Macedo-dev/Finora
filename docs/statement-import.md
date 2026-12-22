@@ -59,6 +59,7 @@ para que o cliente **afirme** esse fato em vez de assumi-lo.
   delimitador dentro de valor entre aspas é respeitado.
 - CRLF e LF, linhas em branco, espaços nas pontas.
 - Formato brasileiro: vírgula decimal, ponto de milhar, sinal negativo.
+- O separador de milhar declarado só vale em grupos corretos (1 a 3 dígitos sem zero inicial, depois grupos de 3, antes do decimal); fora disso, como `10.50` com vírgula decimal, a linha é inválida.
 - Valor único com sinal **ou** colunas separadas de débito/crédito.
 - Cabeçalho opcional; padrões de data configuráveis
   (`dd/MM/yyyy`, `dd/MM/yy`, `yyyy-MM-dd`, `dd-MM-yyyy`, `dd.MM.yyyy`,

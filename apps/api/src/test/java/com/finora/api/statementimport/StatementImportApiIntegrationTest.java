@@ -340,6 +340,30 @@ class StatementImportApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value("STATEMENT_FILE_DISCARDED"));
     }
 
+    @Test
+    void misplacedThousandsSeparatorNeverBecomesATransaction() throws Exception {
+        long batchId = uploadCsvAndMap("""
+                05/06/2026;Café;10.50
+                06/06/2026;Pix recebido;80,00
+                """);
+
+        JsonNode bad = itemByIndex(detail(batchId), 1);
+        assertThat(bad.get("status").asString()).isEqualTo("INVALID");
+        assertThat(bad.get("validationCode").asString())
+                .isEqualTo("STATEMENT_ROW_INVALID_AMOUNT");
+        assertThat(bad.get("amount").isNull()).isTrue();
+        assertThat(bad.get("importable").asBoolean()).isFalse();
+
+        selectCategoryForAll(batchId);
+        assertThat(confirm(batchId).get("results")).hasSize(1);
+        MvcResult transactions = mockMvc.perform(get("/api/transactions").cookie(user.session()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode page = json(transactions);
+        assertThat(page.get("totalElements").asLong()).isEqualTo(1);
+        assertThat(page.get("content").get(0).get("amount").asDouble()).isEqualTo(80.00);
+    }
+
     private static final String BRAZILIAN_MAPPING = """
             {"encoding": "UTF_8", "delimiter": "SEMICOLON", "hasHeader": true,
              "datePattern": "dd/MM/yyyy", "decimalSeparator": "COMMA",

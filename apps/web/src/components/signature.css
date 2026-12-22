@@ -72,6 +72,35 @@
   background: var(--brand);
 }
 
+.marco-lg {
+  width: 26px;
+  height: 26px;
+}
+
+.marco-lg .marco-ring {
+  width: 16px;
+  height: 16px;
+  border: 2.5px solid var(--brand);
+}
+
+/* The small solid core, for text scale: a 16px halo, a 10px alabaster ring with
+   a 1.25px graphite rim and a 5px solid brass centre. */
+.marco.marco-core.marco-sm {
+  width: 16px;
+  height: 16px;
+}
+
+.marco.marco-core.marco-sm .marco-ring {
+  width: 10px;
+  height: 10px;
+  border-width: 1.25px;
+}
+
+.marco.marco-core.marco-sm .marco-ring::after {
+  width: 5px;
+  height: 5px;
+}
+
 /* Placed by the parent (position: relative) with left and top in percent. The
    individual `translate` property keeps `scale` free for the settle. */
 .marco-at {

@@ -2,9 +2,10 @@ import { formatMoneyParts, type CurrencyCode } from '../lib/money'
 
 interface MoneyProps {
   /**
-   * `list` (default) is for rows, figures and running text: the symbol and the
-   * cents recede, the integer carries the amount. `hero` is for a headline
-   * figure (28px and up): a heavier integer, a smaller symbol and cents.
+   * `list` (default) is the inline tier, for rows, figures and running text
+   * (14px and below): the prefix and the cents recede a little, the integer
+   * carries the amount. `hero` is the display tier, for a headline figure (20px
+   * and up): a heavier integer, a much smaller prefix and cents.
    */
   variant?: 'list' | 'hero'
   value: number | null | undefined
@@ -25,10 +26,11 @@ interface MoneyProps {
 }
 
 /**
- * One amount, typeset in parts: the sign, the currency symbol, the integer and
- * the cents. The text content is exactly what `formatMoney` prints. `data-money`
- * and `data-currency` let tests and tools find every displayed amount; the tone
- * is `data-tone`, a semantic mark and not a surface.
+ * One amount, typeset in parts: a prefix (the sign and the currency symbol in
+ * one span), the integer and the cents. The text content is exactly what
+ * `formatMoney` prints. `data-money` and `data-currency` let tests and tools find
+ * every displayed amount; `data-tier` names the typographic tier and the tone is
+ * `data-tone`, a semantic mark and not a surface.
  */
 export default function Money({
   value,
@@ -47,13 +49,21 @@ export default function Money({
   const parts = formatMoneyParts(value, currency)
   const classes = ['money', variant === 'hero' ? 'money-hero' : '', className].filter(Boolean).join(' ')
   return (
-    <span className={classes} data-money="" data-currency={currency} data-tone={tone}>
+    <span
+      className={classes}
+      data-money=""
+      data-currency={currency}
+      data-tier={variant === 'hero' ? 'display' : 'inline'}
+      data-tone={tone}
+    >
       {parts === null ? (
         '—'
       ) : (
         <>
-          {(plusSign || parts.sign) && <span className="money-sign">{plusSign || parts.sign}</span>}
-          <span className="money-sym">{`${parts.symbol}\u00a0`}</span>
+          <span className="money-prefix">
+            {(plusSign || parts.sign) && <span className="money-sign">{plusSign || parts.sign}</span>}
+            <span className="money-sym">{`${parts.symbol}\u00a0`}</span>
+          </span>
           <span className="money-int">{parts.integer}</span>
           {parts.decimals && <span className="money-dec">{parts.decimals}</span>}
         </>

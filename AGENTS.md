@@ -47,6 +47,7 @@ trabalho é delimitado por um pedido explícito do mantenedor.
 ## Convenções do repositório
 
 - Interface em português do Brasil. Código, banco e API em inglês. Docs em pt-BR.
+- Trabalho de tela: leia antes `docs/design/DESIGN.md`.
 - Commits em inglês: uma frase no imperativo, com maiúscula inicial, sem ponto
   final e sem prefixo `feat:`/`fix:`. Corpo explicando o porquê quando a mudança
   não é óbvia. Uma unidade lógica por commit.
