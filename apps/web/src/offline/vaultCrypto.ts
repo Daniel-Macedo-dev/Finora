@@ -143,12 +143,13 @@ async function deriveKey(
 
 function isOwner(value: unknown): value is VaultOwner {
   const owner = value as Partial<VaultOwner> | undefined
-  return (
-    !!owner &&
-    typeof owner.id === 'number' &&
-    typeof owner.displayName === 'string' &&
-    (typeof owner.username === 'string' || typeof owner.email === 'string')
-  )
+  if (!owner || typeof owner.id !== 'number' || typeof owner.displayName !== 'string') {
+    return false
+  }
+  // These reach the screen as text. An old owner has `email`, a new one
+  // `username`: at least one, and every one that is there must be a string.
+  const names = [owner.username, owner.email].filter((name) => name !== undefined)
+  return names.length > 0 && names.every((name) => typeof name === 'string')
 }
 
 /**

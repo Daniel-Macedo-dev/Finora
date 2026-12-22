@@ -361,6 +361,13 @@ describe('dono do cofre', () => {
     ['sem id', { displayName: 'Dona', username: 'dona' }],
     ['sem nome de exibição', { id: 7, username: 'dona' }],
     ['sem nenhum dos dois nomes de acesso', { id: 7, displayName: 'Dona' }],
+    ['com nome de exibição que não é texto', { id: 7, displayName: {}, username: 'dona' }],
+    ['com username objeto ao lado de um e-mail', { id: 7, displayName: 'Dona', email: 'a', username: {} }],
+    ['com username nulo ao lado de um e-mail', { id: 7, displayName: 'Dona', email: 'a', username: null }],
+    ['com username numérico', { id: 7, displayName: 'Dona', username: 7 }],
+    ['com e-mail objeto ao lado de um username', { id: 7, displayName: 'Dona', username: 'dona', email: {} }],
+    ['com e-mail em lista ao lado de um username', { id: 7, displayName: 'Dona', username: 'dona', email: ['a'] }],
+    ['com e-mail nulo ao lado de um username', { id: 7, displayName: 'Dona', username: 'dona', email: null }],
   ])('dono %s falha fechado', async (_case, shape) => {
     await expect(unlockVault(await sealWithOwner(shape), password)).rejects.toBeInstanceOf(
       VaultError,
