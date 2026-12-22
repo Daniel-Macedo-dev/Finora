@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError, queryString, type PageResponse } from '../../lib/api'
 import { isCurrencyCode } from '../../lib/money'
+import type { OutboxEntry } from '../../offline/outbox/types'
 import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useAccounts } from '../shared/api'
@@ -59,18 +60,21 @@ function toPayload(request: TransactionRequest): Record<string, unknown> {
  */
 function keepQueuedCurrency(
   request: TransactionRequest,
-  create: Record<string, unknown>,
+  create: OutboxEntry,
   accounts: readonly Account[],
 ): TransactionRequest {
   const currencyOf = (accountId: unknown) =>
     accounts.find((account) => account.id === accountId)?.currency
-  const currency = isCurrencyCode(create.currency) ? create.currency : currencyOf(create.accountId)
-  if (!currency) return request
+  const { currency, accountId } = create.payload
+  const named = isCurrencyCode(currency) ? currency : currencyOf(accountId)
+  if (request.accountId == null) return named ? { ...request, currency: named } : request
   // With an account the currency is the account's, so only the same one fits.
-  if (request.accountId == null) return { ...request, currency }
+  // An entry that named neither was typed in the base recorded on it: that is
+  // enough to check the account, never to write a currency into the payload.
+  const typedIn = named ?? (accountId == null ? create.baseCurrency : undefined)
   const target = currencyOf(request.accountId)
-  if (target && target !== currency) {
-    const detail = `Este lançamento é em ${currency} e não pode ser movido para uma conta em ${target}.`
+  if (typedIn && target && target !== typedIn) {
+    const detail = `Este lançamento é em ${typedIn} e não pode ser movido para uma conta em ${target}.`
     throw new ApiError(422, 'Moeda diferente', detail, 'ACCOUNT_CURRENCY_MISMATCH')
   }
   return request
@@ -126,7 +130,7 @@ export function useUpdateTransaction() {
           (entry) => entry.operation === 'CREATE' && entry.clientResourceId === local,
         )
         const queued = create
-          ? keepQueuedCurrency(request, create.payload, accounts.data ?? [])
+          ? keepQueuedCurrency(request, create, accounts.data ?? [])
           : request
         return outbox.enqueue({
           resourceType: 'TRANSACTION',

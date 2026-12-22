@@ -257,52 +257,60 @@ export default function TransactionsPage() {
     'TRANSACTION',
     (base, entry) => {
       if (entry.operation === 'DELETE') return base
+      // A queued payload is the whole record: what it does not carry was
+      // cleared, so nothing below is filled back in from the server's copy.
       // `currency` is there only when the create named one (no account).
       const payload = entry.payload as Partial<Transaction> & {
         categoryId?: number
         accountId?: number | null
       }
       const category =
-        base?.category
-        ?? (categories.data ?? []).find((candidate) => candidate.id === payload.categoryId)
-        ?? { id: payload.categoryId ?? 0, name: 'Categoria', type: 'EXPENSE' as const }
-      if (!base) {
-        // The server denominates a new transaction in its account's currency,
-        // else in the one it names, else in the base currency. Until that is
-        // known there is nothing honest to label a queued row with.
-        const currency =
-          payload.accountId != null
-            ? (accounts.data ?? []).find((account) => account.id === payload.accountId)?.currency
-            : (payload.currency ?? settings.data?.baseCurrency)
-        if (!currency) return null
-        return {
-          id: localId(entry.clientResourceId),
-          type: payload.type ?? 'EXPENSE',
-          amount: Number(payload.amount ?? 0),
-          currency,
-          description: String(payload.description ?? entry.label),
-          date: String(payload.date ?? entry.createdAt.slice(0, 10)),
-          category,
-          account: null,
-          paymentMethod: payload.paymentMethod ?? null,
-          legacyCredit: false,
-          financiallyActive: true,
-          legacyConversionStatus: null,
-          generatedCardPurchaseId: null,
-          wishlistItemId: null,
-          notes: payload.notes ?? null,
-          version: 0,
-        }
-      }
-      return {
-        ...base,
-        type: payload.type ?? base.type,
-        amount: Number(payload.amount ?? base.amount),
-        description: String(payload.description ?? base.description),
-        date: String(payload.date ?? base.date),
+        (categories.data ?? []).find((candidate) => candidate.id === payload.categoryId)
+        ?? (base && base.category.id === payload.categoryId
+          ? base.category
+          : { id: payload.categoryId ?? 0, name: 'Categoria', type: payload.type ?? 'EXPENSE' })
+      const chosenAccount = (accounts.data ?? []).find(
+        (account) => account.id === payload.accountId,
+      )
+      const account =
+        payload.accountId == null
+          ? null
+          : chosenAccount
+            ? { id: chosenAccount.id, name: chosenAccount.name, type: chosenAccount.type }
+            : base?.account && base.account.id === payload.accountId
+              ? base.account
+              : { id: payload.accountId, name: 'Conta', type: 'OTHER' as const }
+      const record = {
+        type: payload.type ?? 'EXPENSE',
+        amount: Number(payload.amount ?? 0),
+        description: String(payload.description ?? entry.label),
+        date: String(payload.date ?? entry.createdAt.slice(0, 10)),
         category,
-        paymentMethod: payload.paymentMethod ?? base.paymentMethod,
-        notes: payload.notes ?? base.notes,
+        account,
+        paymentMethod: payload.paymentMethod ?? null,
+        notes: payload.notes ?? null,
+      }
+      // A saved record keeps what the payload never carries: id, version,
+      // currency, generated links and flags.
+      if (base) return { ...base, ...record }
+      // The server denominates a new transaction in its account's currency,
+      // else in the one it names, else in the base currency. Until that is
+      // known there is nothing honest to label a queued row with.
+      const currency =
+        payload.accountId != null
+          ? chosenAccount?.currency
+          : (payload.currency ?? settings.data?.baseCurrency)
+      if (!currency) return null
+      return {
+        ...record,
+        id: localId(entry.clientResourceId),
+        currency,
+        legacyCredit: false,
+        financiallyActive: true,
+        legacyConversionStatus: null,
+        generatedCardPurchaseId: null,
+        wishlistItemId: null,
+        version: 0,
       }
     },
   )

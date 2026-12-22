@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMoney, type CurrencyCode } from '../../lib/money'
@@ -11,6 +12,7 @@ import { deleteVault } from '../../offline/vaultStorage'
 import { useVault, VaultProvider } from '../../offline/VaultProvider'
 import type { Account, Category } from '../shared/types'
 import TransactionsPage from './TransactionsPage'
+import type { Transaction } from './types'
 
 /**
  * A transaction created offline keeps the currency it was typed in: on the row,
@@ -26,13 +28,16 @@ const user = {
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 
-const CATEGORY: Category = {
-  id: 1,
-  name: 'Alimentação',
-  type: 'EXPENSE',
-  active: true,
-  isDefault: false,
+function category(id: number, name: string, type: Category['type']): Category {
+  return { id, name, type, active: true, isDefault: false }
 }
+
+const CATEGORY = category(1, 'Alimentação', 'EXPENSE')
+const CATEGORIES = [
+  CATEGORY,
+  category(2, 'Transporte', 'EXPENSE'),
+  category(3, 'Salário', 'INCOME'),
+]
 
 function account(id: number, name: string, currency: CurrencyCode): Account {
   return {
@@ -47,26 +52,64 @@ function account(id: number, name: string, currency: CurrencyCode): Account {
   }
 }
 
-const ACCOUNTS = [account(10, 'Conta dólar', 'USD'), account(30, 'Conta real', 'BRL')]
+const ACCOUNTS = [
+  account(10, 'Conta dólar', 'USD'),
+  account(11, 'Reserva dólar', 'USD'),
+  account(30, 'Conta real', 'BRL'),
+]
+
+/** A transaction the server already has: USD, on the dollar account, fully filled. */
+const SERVER_ROW: Transaction = {
+  id: 5,
+  type: 'EXPENSE',
+  amount: 40,
+  currency: 'USD',
+  description: 'Assinatura',
+  date: '2026-08-10',
+  category: { id: 1, name: 'Alimentação', type: 'EXPENSE' },
+  account: { id: 10, name: 'Conta dólar', type: 'CHECKING' },
+  paymentMethod: 'DEBIT',
+  legacyCredit: false,
+  financiallyActive: true,
+  legacyConversionStatus: null,
+  generatedCardPurchaseId: null,
+  wishlistItemId: null,
+  notes: 'Plano anual',
+  version: 3,
+}
 
 let serverBase: CurrencyCode = 'BRL'
+let serverRows: Transaction[] = []
+/** Null: GET /accounts never answers. */
+let serverAccounts: Account[] | null = ACCOUNTS
 
 beforeEach(async () => {
   await deleteVault()
   resetCoordination()
   serverBase = 'BRL'
+  serverRows = []
+  serverAccounts = ACCOUNTS
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.includes('/accounts') && !serverAccounts) return new Promise<Response>(() => {})
       const body = url.includes('/settings')
         ? { baseCurrency: serverBase }
         : url.includes('/accounts')
-          ? ACCOUNTS
+          ? serverAccounts
           : url.includes('/categories')
-            ? [CATEGORY]
+            ? CATEGORIES.filter(
+                ({ type }) => !url.includes('type=') || url.includes(`type=${type}`),
+              )
             : url.includes('/transactions')
-              ? { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
+              ? {
+                  content: serverRows,
+                  page: 0,
+                  size: 20,
+                  totalElements: serverRows.length,
+                  totalPages: 1,
+                }
               : []
       return new Response(JSON.stringify(body), {
         status: 200,
@@ -81,7 +124,7 @@ afterEach(() => {
 })
 
 /** The page over a vault unlocked without connection. */
-async function offlinePage() {
+async function offlinePage({ accountsNeverLoad = false } = {}) {
   const sent: WireEnvelope[] = []
   const send = async (envelopes: WireEnvelope[]): Promise<WireResult[]> => {
     sent.push(...envelopes)
@@ -99,10 +142,12 @@ async function offlinePage() {
     }))
   }
   const api = { vault: null as unknown as ReturnType<typeof useVault> }
-  let showPage = false
+  let showPage = () => {}
   function Gate() {
     api.vault = useVault()
-    return showPage && api.vault.state.startsWith('UNLOCKED') ? <TransactionsPage /> : null
+    const [visible, setVisible] = useState(false)
+    showPage = () => setVisible(true)
+    return visible && api.vault.state.startsWith('UNLOCKED') ? <TransactionsPage /> : null
   }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -121,11 +166,15 @@ async function offlinePage() {
     await api.vault.enable(user, password)
   })
   act(() => api.vault.lock())
-  showPage = true
   await act(async () => {
     await api.vault.unlock(password, false)
   })
   expect(api.vault.state).toBe('UNLOCKED_OFFLINE')
+  if (accountsNeverLoad) {
+    serverAccounts = null
+    client.removeQueries({ queryKey: ['accounts'] })
+  }
+  act(() => showPage())
 
   /** Reconnects and sends the queue; returns what went to the server. */
   async function sync(): Promise<WireEnvelope[]> {
@@ -143,13 +192,38 @@ async function offlinePage() {
 
 type Harness = Awaited<ReturnType<typeof offlinePage>>
 
+/** Queues an edit of the server row, as the form would, changing only `changes`. */
+async function queueUpdate({ api }: Harness, changes: Record<string, unknown>) {
+  await act(async () => {
+    await api.vault.queue({
+      resourceType: 'TRANSACTION',
+      operation: 'UPDATE',
+      clientResourceId: String(SERVER_ROW.id),
+      serverId: SERVER_ROW.id,
+      baseVersion: SERVER_ROW.version,
+      payload: {
+        type: SERVER_ROW.type,
+        amount: SERVER_ROW.amount,
+        description: SERVER_ROW.description,
+        date: SERVER_ROW.date,
+        categoryId: SERVER_ROW.category.id,
+        accountId: SERVER_ROW.account!.id,
+        ...changes,
+      },
+      label: SERVER_ROW.description,
+    })
+  })
+}
+
 async function create(
   { api, person }: Harness,
-  { description, amount, currency, accountName }: {
+  { description, amount, currency, accountName, paymentMethod, notes }: {
     description: string
     amount: string
     currency?: CurrencyCode
     accountName?: string
+    paymentMethod?: string
+    notes?: string
   },
 ) {
   const before = api.vault.entries.length
@@ -159,6 +233,13 @@ async function create(
     await person.selectOptions(await dialog.findByLabelText('Conta (opcional)'), accountName)
   }
   if (currency) await person.selectOptions(dialog.getByLabelText('Moeda'), currency)
+  if (paymentMethod) {
+    await person.selectOptions(
+      dialog.getByLabelText('Forma de pagamento (opcional)'),
+      paymentMethod,
+    )
+  }
+  if (notes) await person.type(dialog.getByLabelText('Observações (opcional)'), notes)
   await person.type(dialog.getByLabelText(/^Valor \(/), amount)
   await person.type(dialog.getByLabelText('Descrição'), description)
   await dialog.findByRole('option', { name: CATEGORY.name })
@@ -173,6 +254,11 @@ async function openEdit({ person }: Harness, description: string) {
   return within(await screen.findByRole('dialog'))
 }
 
+async function save({ person }: Harness, dialog: ReturnType<typeof within>) {
+  await person.click(dialog.getByRole('button', { name: 'Salvar alterações' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+}
+
 async function saveEdit(
   harness: Harness,
   description: string,
@@ -182,13 +268,19 @@ async function saveEdit(
   const dialog = await openEdit(harness, description)
   await harness.person.clear(dialog.getByLabelText(field))
   await harness.person.type(dialog.getByLabelText(field), value)
-  await harness.person.click(dialog.getByRole('button', { name: 'Salvar alterações' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await save(harness, dialog)
+}
+
+async function rowOf(description: string): Promise<HTMLElement> {
+  return (await screen.findByText(description)).closest('li') as HTMLElement
 }
 
 async function amountOf(description: string): Promise<string> {
-  const row = (await screen.findByText(description)).closest('li')
-  return row?.querySelector('.money')?.textContent ?? ''
+  return (await rowOf(description)).querySelector('.money')?.textContent ?? ''
+}
+
+async function rowText(description: string): Promise<string> {
+  return (await rowOf(description)).textContent ?? ''
 }
 
 /** A create as the version that never queued a currency left it. */
@@ -284,17 +376,32 @@ describe('currency of a transaction created offline', () => {
     expect(sent[0].payload).not.toHaveProperty('currency')
   })
 
-  it('stays the account one after an offline edit of a create on that account', async () => {
-    const harness = await offlinePage()
-    await create(harness, { description: 'Táxi', amount: '100', accountName: 'Conta dólar' })
+  it.each([
+    ['amount', /^Valor \(USD\)/, '120', 'Táxi', 120],
+    ['description', 'Descrição', 'Corrida', 'Corrida', 100],
+  ] as const)(
+    'keeps the account of a create through an offline edit of the %s',
+    async (_, field, value, description, amount) => {
+      const harness = await offlinePage()
+      await create(harness, { description: 'Táxi', amount: '100', accountName: 'Conta dólar' })
 
-    await saveEdit(harness, 'Táxi', /^Valor \(USD\)/, '120')
+      const dialog = await openEdit(harness, 'Táxi')
+      expect(dialog.getByLabelText('Conta (opcional)')).toHaveDisplayValue('Conta dólar')
+      await harness.person.clear(dialog.getByLabelText(field))
+      await harness.person.type(dialog.getByLabelText(field), value)
+      await save(harness, dialog)
 
-    expect(await amountOf('Táxi')).toBe(formatMoney(-120, 'USD'))
-    const [sent] = await harness.sync()
-    // Either the account or the payload has to keep it in dollars.
-    expect(sent.payload.accountId === 10 || sent.payload.currency === 'USD').toBe(true)
-  })
+      expect(await amountOf(description)).toBe(formatMoney(-amount, 'USD'))
+      expect(await rowText(description)).toContain('Conta dólar')
+      expect(harness.api.vault.entries).toHaveLength(1)
+      expect(harness.api.vault.entries[0].payload).toMatchObject({ accountId: 10, amount })
+      expect(harness.api.vault.entries[0].payload).not.toHaveProperty('currency')
+
+      const [sent] = await harness.sync()
+      expect(sent.payload).toMatchObject({ accountId: 10, amount, description })
+      expect(sent.payload).not.toHaveProperty('currency')
+    },
+  )
 
   it('refuses moving a queued create to an account of another currency', async () => {
     const harness = await offlinePage()
@@ -344,6 +451,249 @@ describe('currency of a transaction created offline', () => {
     expect(sent.baseCurrency).toBe('BRL')
     expect(sent.payload).toEqual(LEGACY_CREATE.payload)
   })
+
+  it('keeps the new account of a server transaction through a second offline edit', async () => {
+    serverRows = [SERVER_ROW]
+    const harness = await offlinePage()
+
+    const first = await openEdit(harness, 'Assinatura')
+    await harness.person.selectOptions(first.getByLabelText('Conta (opcional)'), 'Reserva dólar')
+    await save(harness, first)
+    expect(await rowText('Assinatura')).toContain('Reserva dólar')
+
+    const second = await openEdit(harness, 'Assinatura')
+    expect(second.getByLabelText('Conta (opcional)')).toHaveDisplayValue('Reserva dólar')
+    await harness.person.clear(second.getByLabelText('Descrição'))
+    await harness.person.type(second.getByLabelText('Descrição'), 'Streaming')
+    await save(harness, second)
+
+    expect(await rowText('Streaming')).toContain('Reserva dólar')
+    expect(harness.api.vault.entries).toHaveLength(1)
+    const [sent] = await harness.sync()
+    expect(sent).toMatchObject({
+      operation: 'UPDATE',
+      payload: { accountId: 11, description: 'Streaming' },
+    })
+  })
+
+  it.each(['server transaction', 'queued create'] as const)(
+    'does not bring back what the first offline edit of a %s cleared',
+    async (origin) => {
+      if (origin === 'server transaction') serverRows = [SERVER_ROW]
+      const harness = await offlinePage()
+      if (origin === 'queued create') {
+        await create(harness, {
+          description: 'Assinatura',
+          amount: '40',
+          accountName: 'Conta dólar',
+          paymentMethod: 'Débito',
+          notes: 'Plano anual',
+        })
+      }
+
+      const first = await openEdit(harness, 'Assinatura')
+      await harness.person.selectOptions(
+        first.getByLabelText('Conta (opcional)'),
+        'Sem conta vinculada',
+      )
+      await harness.person.selectOptions(
+        first.getByLabelText('Forma de pagamento (opcional)'),
+        'Não informada',
+      )
+      await harness.person.clear(first.getByLabelText('Observações (opcional)'))
+      await save(harness, first)
+      expect(await rowText('Assinatura')).not.toContain('Conta dólar')
+      expect(await rowText('Assinatura')).not.toContain('Débito')
+
+      const second = await openEdit(harness, 'Assinatura')
+      expect(second.getByLabelText('Conta (opcional)')).toHaveDisplayValue('Sem conta vinculada')
+      expect(second.getByLabelText('Forma de pagamento (opcional)')).toHaveDisplayValue(
+        'Não informada',
+      )
+      expect(second.getByLabelText('Observações (opcional)')).toHaveValue('')
+      await harness.person.clear(second.getByLabelText('Descrição'))
+      await harness.person.type(second.getByLabelText('Descrição'), 'Streaming')
+      await save(harness, second)
+
+      expect(await amountOf('Streaming')).toBe(formatMoney(-40, 'USD'))
+      expect(harness.api.vault.entries).toHaveLength(1)
+      const [sent] = await harness.sync()
+      expect(sent.payload).not.toHaveProperty('accountId')
+      expect(sent.payload).not.toHaveProperty('paymentMethod')
+      expect(sent.payload).not.toHaveProperty('notes')
+    },
+  )
+
+  it.each([
+    ['server transaction', 'category', 'Transporte', 'EXPENSE', 2],
+    ['server transaction', 'type', 'Salário', 'INCOME', 3],
+    ['queued create', 'category', 'Transporte', 'EXPENSE', 2],
+    ['queued create', 'type', 'Salário', 'INCOME', 3],
+  ] as const)(
+    'keeps what the first offline edit of a %s changed in the %s',
+    async (origin, _, categoryName, type, categoryId) => {
+      if (origin === 'server transaction') serverRows = [SERVER_ROW]
+      const harness = await offlinePage()
+      if (origin === 'queued create') {
+        await create(harness, { description: 'Assinatura', amount: '40', currency: 'USD' })
+      }
+      const typeName = type === 'INCOME' ? 'Receita' : 'Despesa'
+
+      const first = await openEdit(harness, 'Assinatura')
+      await harness.person.click(first.getByRole('button', { name: typeName }))
+      await first.findByRole('option', { name: categoryName })
+      await harness.person.selectOptions(first.getByLabelText('Categoria'), categoryName)
+      await save(harness, first)
+      expect(await rowText('Assinatura')).toContain(categoryName)
+
+      const second = await openEdit(harness, 'Assinatura')
+      expect(second.getByRole('button', { name: typeName })).toHaveAttribute('aria-pressed', 'true')
+      await second.findByRole('option', { name: categoryName })
+      expect(second.getByLabelText('Categoria')).toHaveDisplayValue(categoryName)
+      await harness.person.clear(second.getByLabelText('Descrição'))
+      await harness.person.type(second.getByLabelText('Descrição'), 'Streaming')
+      await save(harness, second)
+
+      expect(await rowText('Streaming')).toContain(categoryName)
+      expect(await amountOf('Streaming')).toBe(
+        type === 'INCOME' ? `+${formatMoney(40, 'USD')}` : formatMoney(-40, 'USD'),
+      )
+      expect(harness.api.vault.entries).toHaveLength(1)
+      const [sent] = await harness.sync()
+      expect(sent.payload).toMatchObject({ type, categoryId })
+    },
+  )
+
+  it.each(['server transaction', 'queued create'] as const)(
+    'keeps an account that was archived after a %s used it',
+    async (origin) => {
+      if (origin === 'server transaction') serverRows = [SERVER_ROW]
+      const harness = await offlinePage()
+      if (origin === 'queued create') {
+        await create(harness, {
+          description: 'Assinatura',
+          amount: '40',
+          accountName: 'Conta dólar',
+        })
+      }
+      serverAccounts = ACCOUNTS.map((each) => ({ ...each, archived: each.id === 10 }))
+      act(() => {
+        harness.client.setQueryData(['accounts'], serverAccounts)
+      })
+
+      const dialog = await openEdit(harness, 'Assinatura')
+      expect(dialog.getByLabelText('Conta (opcional)')).toHaveDisplayValue('Conta dólar')
+      await harness.person.clear(dialog.getByLabelText('Descrição'))
+      await harness.person.type(dialog.getByLabelText('Descrição'), 'Streaming')
+      await save(harness, dialog)
+
+      expect(harness.api.vault.entries[0].payload).toMatchObject({ accountId: 10 })
+    },
+  )
+
+  it.each([
+    ['whose accounts are not loaded yet', true, 10, 'Conta dólar'],
+    ['moved to an account while none is loaded', true, 11, 'Conta'],
+    ['on an account that is no longer listed', false, 99, 'Conta'],
+  ] as const)(
+    'keeps the account of a server transaction %s',
+    async (_, accountsNeverLoad, accountId, shownAs) => {
+      serverRows = [SERVER_ROW]
+      const harness = await offlinePage({ accountsNeverLoad })
+      await queueUpdate(harness, { accountId })
+
+      expect(await rowText('Assinatura')).toContain(shownAs)
+      const dialog = await openEdit(harness, 'Assinatura')
+      expect(dialog.getByLabelText('Conta (opcional)')).toHaveDisplayValue(shownAs)
+      await harness.person.clear(dialog.getByLabelText('Descrição'))
+      await harness.person.type(dialog.getByLabelText('Descrição'), 'Streaming')
+      await save(harness, dialog)
+
+      expect(harness.api.vault.entries[0].payload).toMatchObject({
+        accountId,
+        description: 'Streaming',
+      })
+    },
+  )
+
+  it('shows a queued create on an account only once its currency is known', async () => {
+    const harness = await offlinePage({ accountsNeverLoad: true })
+    await act(async () => {
+      await harness.api.vault.queue({
+        ...LEGACY_CREATE,
+        payload: { ...LEGACY_CREATE.payload, accountId: 10 },
+      })
+    })
+    await screen.findByRole('button', { name: /^Começar/ })
+    expect(screen.queryByText('Antiga')).not.toBeInTheDocument()
+
+    act(() => {
+      harness.client.setQueryData(['accounts'], ACCOUNTS)
+    })
+
+    expect(await amountOf('Antiga')).toBe(formatMoney(-100, 'USD'))
+    expect(await rowText('Antiga')).toContain('Conta dólar')
+    expect(harness.api.vault.entries[0].payload).toMatchObject({ accountId: 10 })
+  })
+
+  it('keeps a category that is not in the loaded list', async () => {
+    serverRows = [SERVER_ROW]
+    const harness = await offlinePage()
+    await queueUpdate(harness, { categoryId: 99 })
+
+    expect(await rowText('Assinatura')).toContain('Categoria')
+    expect(await rowText('Assinatura')).not.toContain('Alimentação')
+    const dialog = await openEdit(harness, 'Assinatura')
+    expect(dialog.getByLabelText('Categoria')).toHaveDisplayValue('Categoria')
+    await harness.person.clear(dialog.getByLabelText('Descrição'))
+    await harness.person.type(dialog.getByLabelText('Descrição'), 'Streaming')
+    await save(harness, dialog)
+
+    expect(harness.api.vault.entries[0].payload).toMatchObject({ categoryId: 99 })
+  })
+
+  it.each(['BRL', 'EUR'] as const)(
+    'refuses moving an old entry to an account of another currency (base now %s)',
+    async (baseNow) => {
+      const harness = await offlinePage()
+      await act(async () => {
+        await harness.api.vault.queue(LEGACY_CREATE)
+      })
+      act(() => {
+        harness.client.setQueryData(['settings'], { baseCurrency: baseNow })
+      })
+      const [before] = harness.api.vault.entries
+
+      const dialog = await openEdit(harness, 'Antiga')
+      await harness.person.selectOptions(dialog.getByLabelText('Conta (opcional)'), 'Conta dólar')
+      await harness.person.click(dialog.getByRole('button', { name: 'Salvar alterações' }))
+
+      expect(await dialog.findByRole('alert')).toHaveTextContent(
+        'Este lançamento é em BRL e não pode ser movido para uma conta em USD.',
+      )
+      expect(harness.api.vault.entries).toEqual([before])
+    },
+  )
+
+  it.each([
+    ['of the currency it was typed in', 'BRL', 'Conta real', 30],
+    ['of any currency when no base was recorded', undefined, 'Conta dólar', 10],
+  ] as const)(
+    'moves an old entry to an account %s',
+    async (_, baseCurrency, accountName, accountId) => {
+      const harness = await offlinePage()
+      await act(async () => {
+        await harness.api.vault.queue({ ...LEGACY_CREATE, baseCurrency })
+      })
+
+      const dialog = await openEdit(harness, 'Antiga')
+      await harness.person.selectOptions(dialog.getByLabelText('Conta (opcional)'), accountName)
+      await save(harness, dialog)
+
+      expect(harness.api.vault.entries[0].payload).toMatchObject({ accountId })
+      expect(harness.api.vault.entries[0].payload).not.toHaveProperty('currency')
+    },
+  )
 
   it('does not name a currency when editing an entry queued without one', async () => {
     const harness = await offlinePage()
