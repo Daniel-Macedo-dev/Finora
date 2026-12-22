@@ -376,6 +376,10 @@ resposta:
   retrato do servidor pode ser a própria criação, então a mudança seguinte é
   enviada ao registro pelo `clientResourceId`, na versão 0.
 
+Enquanto não há resposta, a linha e o formulário de um registro criado na fila
+mostram a edição que espera atrás da criação (`asEdited` em `projection.ts`); a
+entrada de criação continua com o que foi enviado.
+
 Excluir um registro cuja criação pode estar no servidor enfileira um `DELETE`
 atrás dela, filhos antes do pai. O `DELETE` de um pai nunca é enviado antes do
 que ainda está na fila sob ele. Com um `DELETE` que pode ter sido enviado, uma
