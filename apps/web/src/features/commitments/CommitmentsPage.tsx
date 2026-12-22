@@ -74,6 +74,8 @@ export default function CommitmentsPage() {
   // The list has no heading of its own: its labelled region stands for it.
   const { headingRef, emptyActionRef, requestFocus } = useFocusAfterDelete<HTMLElement>(
     deleting !== null || commitments.isFetching,
+    false,
+    commitments.isError,
   )
 
   function openCreate() {
@@ -91,16 +93,23 @@ export default function CommitmentsPage() {
     setFormOpen(true)
   }
 
+  // Opening or closing the confirmation forgets the last outcome, but never of a
+  // delete still on its way: reset() would detach from it, dropping its mutate()
+  // callbacks and hiding its error.
   function openDelete(commitment: Commitment) {
     activeMutation.reset()
-    deleteMutation.reset()
+    if (!deleteMutation.isPending) deleteMutation.reset()
     setDeleting(commitment)
   }
 
   function closeDelete() {
-    deleteMutation.reset()
+    if (!deleteMutation.isPending) deleteMutation.reset()
     setDeleting(null)
   }
+
+  // One mutation serves every row: its error belongs to the commitment it was
+  // sent for, and is shown on that row when the confirmation is no longer open.
+  const deleteFailedHere = deleteMutation.variables === deleting?.id
 
   function handleDelete() {
     if (!deleting) {
@@ -109,9 +118,9 @@ export default function CommitmentsPage() {
     // Closes only on success: a refusal (history already executed) is read
     // inside the dialog, next to the button that caused it.
     deleteMutation.mutate(deleting.id, {
-      onSuccess: () => {
+      onSuccess: (_data, id) => {
         requestFocus()
-        setDeleting(null)
+        setDeleting((current) => (current?.id === id ? null : current))
       },
     })
   }
@@ -320,6 +329,13 @@ export default function CommitmentsPage() {
                             {errorMessage(activeMutation.error)}
                           </div>
                         )}
+                      {deleteMutation.isError &&
+                        !deleteFailedHere &&
+                        deleteMutation.variables === commitment.id && (
+                          <div role="alert" className="field-error">
+                            {errorMessage(deleteMutation.error)}
+                          </div>
+                        )}
                     </div>
                     <div className="commitment-actions">
                       <button
@@ -438,7 +454,7 @@ export default function CommitmentsPage() {
         <p className="commitment-delete-note">
           {`Excluir "${deleting?.description}"? Recorrentes com histórico executado devem ser pausados ou encerrados.`}
         </p>
-        {deleteMutation.isError && (
+        {deleteMutation.isError && deleteFailedHere && (
           <div role="alert" className="field-error commitment-delete-error">
             {errorMessage(deleteMutation.error)}
           </div>
