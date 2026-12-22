@@ -328,8 +328,10 @@ describe('replaying after the session became another account', () => {
 
   it('stops when the copy is locked during a batch, although the lock forgets the session', async () => {
     const { api, client, send } = await openCopyOfA(21)
-    const stored = await loadVault()
+    // Taken during the send: the batch is already marked as sent by then.
+    let stored = null as Awaited<ReturnType<typeof loadVault>>
     send.mockImplementationOnce(async (envelopes) => {
+      stored = await loadVault()
       client.setQueryData(AUTH_ME_KEY, accountB)
       api.current!.lock()
       return apply(envelopes)
@@ -347,8 +349,9 @@ describe('replaying after the session became another account', () => {
 
   it('ends quietly when the copy is locked during the last batch', async () => {
     const { api, send } = await openCopyOfA()
-    const stored = await loadVault()
+    let stored = null as Awaited<ReturnType<typeof loadVault>>
     send.mockImplementationOnce(async (envelopes) => {
+      stored = await loadVault()
       api.current!.lock()
       return apply(envelopes)
     })
@@ -480,11 +483,15 @@ describe('replaying after the session became another account', () => {
     ['locks', 'lock'],
     ['says why when the other account arrives', 'arrive'],
   ])('stays closed and %s during the save itself', async (_name, event) => {
-    const { api, client } = await openCopyOfA()
-    vi.mocked(saveVault).mockImplementationOnce(async (record) => {
-      if (event === 'lock') api.current!.lock()
-      else client.setQueryData(AUTH_ME_KEY, accountB)
-      await storage.saveVault(record)
+    const { api, client, send } = await openCopyOfA()
+    send.mockImplementationOnce(async (envelopes) => {
+      // Installed during the send: the save before it only marks the batch.
+      vi.mocked(saveVault).mockImplementationOnce(async (record) => {
+        if (event === 'lock') api.current!.lock()
+        else client.setQueryData(AUTH_ME_KEY, accountB)
+        await storage.saveVault(record)
+      })
+      return apply(envelopes)
     })
 
     await act(async () => {

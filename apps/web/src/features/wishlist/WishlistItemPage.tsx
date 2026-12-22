@@ -19,7 +19,8 @@ import useRecordConfirmation, {
   type Refusal,
 } from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
-import { formatMoney } from '../../lib/money'
+import { formatMoney, isCurrencyCode } from '../../lib/money'
+import { observedBaseCurrency } from '../../offline/outbox/queue'
 import WishlistItemForm from './WishlistItemForm'
 import PurchaseOptionForm from './PurchaseOptionForm'
 import ExecutePurchaseForm from './ExecutePurchaseDialog'
@@ -28,9 +29,14 @@ import PriceHistorySection from './price-history/PriceHistorySection'
 import LocalPriceHistory from './price-history/LocalPriceHistory'
 import CaptureOptionPriceDialog from './price-history/CaptureOptionPriceDialog'
 import { useOptionalVault } from '../../offline/VaultProvider'
-import { isQueued, UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
+import {
+  isQueued,
+  LocalRecordError,
+  UNSUPPORTED_OFFLINE_MESSAGE,
+} from '../../offline/outbox/useOutbox'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { localId } from '../../offline/outbox/projection'
+import type { OutboxEntry } from '../../offline/outbox/types'
 import { useActiveSection } from '../settings/useActiveSection'
 import type { Category } from '../shared/types'
 import { findBestOption, targetState } from './itemVerdict'
@@ -38,6 +44,7 @@ import {
   findLocalItemEntry,
   localItemDetail,
   mappedServerId,
+  projectItem,
   projectOptions,
   settingsBaseCurrency,
 } from './offlineDetail'
@@ -85,7 +92,30 @@ export default function WishlistItemPage() {
    * price observations are added, and both are supposed to be able to name a
    * parent that only exists in the queue.
    */
-  const localEntry = findLocalItemEntry(entries, itemId)
+  const queuedEntry = findLocalItemEntry(entries, itemId)
+
+  const [editOpen, setEditOpen] = useState(false)
+  const [optionFormOpen, setOptionFormOpen] = useState(false)
+  const [priceFormOpen, setPriceFormOpen] = useState(false)
+  const formOpen = editOpen || optionFormOpen || priceFormOpen
+
+  /**
+   * The queue can be sent while a form is open over a queued item. Swapping the
+   * page then would take the typed text with it, so what the form was opened
+   * over stays until it closes; saving goes to the server item by then.
+   */
+  const [held, setHeld] = useState<{ entry: OutboxEntry; entries: OutboxEntry[] } | null>(null)
+  if (formOpen && queuedEntry && held?.entry !== queuedEntry) {
+    setHeld({ entry: queuedEntry, entries })
+  } else if (!formOpen && held) {
+    setHeld(null)
+  }
+  const kept =
+    formOpen && !queuedEntry && held && localId(held.entry.clientResourceId) === itemId
+      ? held
+      : null
+  const localEntry = queuedEntry ?? kept?.entry ?? null
+  const localEntries = kept?.entries ?? entries
   const isLocalItem = localEntry !== null
 
   /**
@@ -145,8 +175,6 @@ export default function WishlistItemPage() {
 
   const executePurchase = useExecutePurchase(itemId)
 
-  const [editOpen, setEditOpen] = useState(false)
-  const [optionFormOpen, setOptionFormOpen] = useState(false)
   const [editingOption, setEditingOption] = useState<PurchaseOption | null>(null)
   const [executingOption, setExecutingOption] = useState<PurchaseOption | null>(null)
   const [capturingOption, setCapturingOption] = useState<PurchaseOption | null>(null)
@@ -168,17 +196,26 @@ export default function WishlistItemPage() {
     return <LoadingCards count={3} height={120} />
   }
 
-  if (!isLocalItem && item.isError) {
+  // A local id the queue no longer answers to is an item that is not here: the
+  // empty state below says so and leads back to the list, with nothing to retry.
+  // With a form open, what was already read stays on screen under it.
+  if (
+    !isLocalItem &&
+    item.isError &&
+    !(formOpen && item.data) &&
+    !(item.error instanceof LocalRecordError)
+  ) {
     return <ErrorState error={item.error} onRetry={() => item.refetch()} />
   }
 
   // A queued item has no currency of its own yet; the server will give it the
-  // base currency, which is what the cached settings say.
+  // base currency, which is what the cached settings say. Once sent under an open
+  // form, it has the one its entry was stamped with, wherever the base is now.
   const data = localEntry
     ? localItemDetail(
-        entries,
+        localEntries,
         localEntry,
-        settingsBaseCurrency(queryClient.getQueryData(['settings'])),
+        kept?.entry.baseCurrency ?? settingsBaseCurrency(queryClient.getQueryData(['settings'])),
         queryClient.getQueryData<Category[]>(['categories', 'EXPENSE']),
       )
     : item.data
@@ -211,9 +248,21 @@ export default function WishlistItemPage() {
     </div>
   )
 
+  // The option form is told the currency whenever something names it: once the
+  // queue is sent, the queued entry it would look it up in is gone. A sent item
+  // was given the currency its entry was stamped with. The base is only taken
+  // from settings that were read, never from the reais the page draws meanwhile.
+  const chosenCurrency = (localEntry?.payload as { currency?: unknown } | undefined)?.currency
+  const optionCurrency = !localEntry
+    ? data.currency
+    : isCurrencyCode(chosenCurrency)
+      ? chosenCurrency
+      : (kept?.entry.baseCurrency ??
+        observedBaseCurrency(queryClient.getQueryData(['settings'])))
+
   /** Negative option id → the identity the server will resolve it by. */
   const optionClientResourceIds: Record<number, string> = {}
-  for (const entry of entries) {
+  for (const entry of localEntries) {
     if (entry.resourceType === 'PURCHASE_OPTION' && entry.operation === 'CREATE') {
       optionClientResourceIds[localId(entry.clientResourceId)] = entry.clientResourceId
     }
@@ -528,9 +577,10 @@ export default function WishlistItemPage() {
               itemId={itemId}
               options={data.options}
               offline={offlineParents}
-              entries={entries}
+              entries={localEntries}
               itemClientResourceId={localEntry.clientResourceId}
               currency={data.currency}
+              onFormOpenChange={setPriceFormOpen}
             />
           ) : (
             <PriceHistorySection
@@ -538,6 +588,7 @@ export default function WishlistItemPage() {
               options={optionRows.map((row) => row.item)}
               offline={offlineParents}
               currency={data.currency}
+              onFormOpenChange={setPriceFormOpen}
             />
           )}
 
@@ -572,7 +623,7 @@ export default function WishlistItemPage() {
       <Dialog open={editOpen} title="Editar item" onClose={() => setEditOpen(false)} wide>
         <WishlistItemForm
           key={data.id}
-          initial={data}
+          initial={localEntry ? data : projectItem(data, entries)}
           busy={updateItem.isPending}
           submitError={updateItem.error}
           onSubmit={handleUpdate}
@@ -589,6 +640,7 @@ export default function WishlistItemPage() {
         <PurchaseOptionForm
           key={editingOption?.id ?? 'new'}
           initial={editingOption ?? undefined}
+          currency={optionCurrency}
           busy={optionBusy}
           submitError={editingOption ? updateOption.error : addOption.error}
           onSubmit={handleOptionSubmit}

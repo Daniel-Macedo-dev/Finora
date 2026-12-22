@@ -256,4 +256,25 @@ public class Commitment extends AuditableEntity {
     public void setAutomationFrom(LocalDate automationFrom) {
         this.automationFrom = automationFrom;
     }
+
+    /**
+     * Whether the bill had already ended on an occurrence's scheduled date. A
+     * persisted occurrence outlives the end date; moving it does not change
+     * which side of the end it is on.
+     */
+    public boolean endsBefore(LocalDate scheduledDate) {
+        return endDate != null && scheduledDate.isAfter(endDate);
+    }
+
+    /** The earliest scheduled date automatic processing may post. */
+    public LocalDate automationStart() {
+        return automationFrom != null && automationFrom.isAfter(startDate)
+                ? automationFrom
+                : startDate;
+    }
+
+    /** Whether automatic processing may post the occurrence of a scheduled date. */
+    public boolean automationCovers(LocalDate scheduledDate) {
+        return !scheduledDate.isBefore(automationStart()) && !endsBefore(scheduledDate);
+    }
 }

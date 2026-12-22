@@ -125,6 +125,24 @@ describe('meta criada offline', () => {
     expect(within(row).queryByText('25%')).not.toBeInTheDocument()
   })
 
+  it('mostra a edição que espera atrás de uma criação sem resposta, na moeda da meta', async () => {
+    queued = [
+      entry({ payload: { name: 'Carro', currency: 'EUR', targetAmount: 10000 } }),
+      entry({
+        clientMutationId: 'm-2',
+        operation: 'UPDATE',
+        payload: { name: 'Moto', targetAmount: 8000, currentAmount: 500 },
+        label: 'Moto',
+      }),
+    ]
+    renderPage()
+
+    const row = (await screen.findByRole('heading', { name: 'Moto' })).closest('li')!
+    expect(row).toHaveTextContent('€')
+    expect(row).toHaveTextContent('8.000,00')
+    expect(screen.queryByRole('heading', { name: 'Carro' })).not.toBeInTheDocument()
+  })
+
   it('o resumo não aponta "mais perto de concluir" a partir de um percentual local', async () => {
     queued = [entry({})]
     renderPage()

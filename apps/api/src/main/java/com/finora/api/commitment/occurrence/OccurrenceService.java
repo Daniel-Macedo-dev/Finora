@@ -316,12 +316,8 @@ public class OccurrenceService {
         for (Commitment commitment : commitments.findAllAutomaticForUser(userId)) {
             // Catch-up never reaches behind the automation horizon: a legacy
             // definition mapped to a card must not backfill its history.
-            LocalDate catchUpFrom = commitment.getAutomationFrom() != null
-                    && commitment.getAutomationFrom().isAfter(commitment.getStartDate())
-                    ? commitment.getAutomationFrom()
-                    : commitment.getStartDate();
             List<LocalDate> due = RecurrenceCalculator.occurrencesBetween(
-                    commitment, catchUpFrom, today);
+                    commitment, commitment.automationStart(), today);
             Map<LocalDate, CommitmentOccurrence> persisted = new HashMap<>();
             for (CommitmentOccurrence occurrence : occurrences
                     .findAllByCommitmentIdAndUserId(commitment.getId(), userId)) {
@@ -348,6 +344,7 @@ public class OccurrenceService {
             // Rescheduled occurrences pulled before their original date.
             for (CommitmentOccurrence occurrence : persisted.values()) {
                 if (occurrence.getStatus() == OccurrenceStatus.SCHEDULED
+                        && commitment.automationCovers(occurrence.getScheduledDate())
                         && !occurrence.getEffectiveDate().isAfter(today)
                         && !due.contains(occurrence.getScheduledDate())) {
                     try {
