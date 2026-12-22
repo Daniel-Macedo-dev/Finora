@@ -4,7 +4,7 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { currencyLabel } from '../../lib/money'
-import { useConfirmImport, useUndoBatch } from './api'
+import { useConfirmImport, useIsSaving, useUndoBatch } from './api'
 import Callout from './Callout'
 import ImportCurrencyNotice from './ImportCurrencyNotice'
 import {
@@ -37,6 +37,8 @@ const RESULT_BADGES: Record<ItemResultCode, string> = {
 export default function ConfirmImportSection({ batch }: ConfirmImportSectionProps) {
   const confirm = useConfirmImport()
   const undoBatch = useUndoBatch()
+  // The import must not overtake a row or account change still on its way.
+  const saving = useIsSaving()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [undoOpen, setUndoOpen] = useState(false)
   const [lastRun, setLastRun] = useState<ConfirmResponse | null>(null)
@@ -167,7 +169,7 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!confirmable || confirm.isPending}
+            disabled={!confirmable || confirm.isPending || saving}
             onClick={() => setConfirmOpen(true)}
           >
             <CheckCircle2 size={16} aria-hidden="true" />
@@ -226,7 +228,7 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
             <button
               type="button"
               className="btn btn-secondary"
-              disabled={confirm.isPending}
+              disabled={confirm.isPending || saving}
               onClick={() => runConfirm()}
             >
               Tentar novamente os lançamentos com falha
@@ -240,7 +242,7 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
         title="Importar lançamentos"
         message={`Serão criadas ${pending === 1 ? '1 transação real' : `${pending} transações reais`} em ${currencyLabel(currency)} na conta ${batch.accountName}, sem conversão. Duplicatas exatas continuam bloqueadas e cada lançamento retorna um resultado individual.`}
         confirmLabel="Criar transações"
-        busy={confirm.isPending}
+        busy={confirm.isPending || saving}
         onConfirm={runConfirm}
         onCancel={() => setConfirmOpen(false)}
       />
