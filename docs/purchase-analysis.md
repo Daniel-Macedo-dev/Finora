@@ -12,7 +12,7 @@ atual na mesma transação.
 
 ## Entradas
 
-**Contexto financeiro** (`PurchaseFinancialContextService`, janela dos **3 meses
+**Contexto financeiro** (`FinancialContextService`, janela dos **3 meses
 completos** anteriores à data de referência — o mês corrente parcial continua
 excluído). Cada dimensão é agrupada pela moeda em que os valores realmente estão
 e reporta **a própria** cobertura em moeda base, porque elas falham
@@ -23,7 +23,11 @@ está em dólares.
   conta. Uma conta zerada em moeda estrangeira não bloqueia a completude: zero
   converte para zero sob qualquer cotação;
 - `averageIncome` / `averageExpenses` — médias **por moeda**, cada uma dividida
-  pelo próprio número de meses com movimento;
+  pelo próprio número de meses com movimento. São a receita e a despesa do
+  dashboard, lidas pelo mesmo `MonthlyFlowsReader`: a despesa soma os
+  lançamentos, as parcelas de cartão ativas e o líquido dos ajustes de fatura,
+  cada um no mês de referência da fatura. O pagamento da fatura nunca é despesa.
+  Um mês só com cartão é um mês com movimento;
 - `averageSurplus` — renda menos despesa, só onde as duas são comparáveis;
 - `monthlyCommitments` — recorrentes ativos do próximo mês, pela moeda do
   compromisso;
@@ -40,13 +44,24 @@ O divisor é por moeda. Três meses de reais e um mês de dólares dão divisor 
 real e divisor 1 ao dólar. Compartilhar um divisor subestimaria os dólares em
 dois terços e triplicaria os reais.
 
+### O cartão é contado uma vez
+
+A sobra média já desconta o cartão, e nenhuma regra o desconta de novo:
+
+- `INSTALLMENT_EXCEEDS_SURPLUS` compara só a parcela **nova** com a sobra;
+- `INSTALLMENT_PRESSURE_HIGH` soma a parcela nova, os recorrentes e as parcelas
+  do próximo mês e divide pela **renda**, sem usar despesa nem sobra;
+- o prazo de espera divide o caixa que falta pela sobra, e o caixa não é
+  reduzido pela dívida de cartão;
+- `cardOutstanding` é informativo.
+
 ### Sem histórico não é histórico estrangeiro
 
 São dois estados diferentes, e confundi-los é perigoso:
 
 | Situação | `anyHistory` | `baseComplete` | Efeito |
 | --- | --- | --- | --- |
-| Nenhum lançamento | `false` | `true` | análise só de caixa, com os avisos de sempre |
+| Nenhum lançamento nem despesa de cartão | `false` | `true` | análise só de caixa, com os avisos de sempre |
 | Só em moeda estrangeira | `true` | `false` | `EXCHANGE_RATE_REQUIRED` |
 | Misto | `true` | `false` | `EXCHANGE_RATE_REQUIRED` |
 | Só em moeda base | `true` | `true` | análise completa |
@@ -199,8 +214,8 @@ As opções continuam visíveis onde sempre estiveram, no próprio item.
   (`EXCHANGE_RATE_REQUIRED`), não estimada; com cotação velha demais, o veredito é
   retido (`RATE_STALE`). Ver a seção seguinte.
 - A média de meses estrangeiros só é reconstruída por dia quando o histórico não
-  está inteiro na moeda base; no caso comum (tudo em reais) o caminho é o antigo,
-  sem consulta extra.
+  está inteiro na moeda base; no caso comum (tudo em reais) não há consulta
+  extra.
 
 ## Análise convertida (FX-S7)
 
@@ -229,7 +244,8 @@ sobra, usam o valor convertido (`upfrontCostBase`; a parcela convertida).
 - **Fotos do momento** (caixa, recorrentes, obrigações de cartão, parcelas do
   próximo mês) convertem na **data de referência** (`LocalDate.now(clock)`; o
   `Clock` vem injetado no controlador). Cotação posterior à data nunca é usada.
-- **Histórico** converte cada grupo `(dia, moeda)` no **próprio dia**, soma os
+- **Histórico** converte cada grupo `(dia, moeda)` no **próprio dia** (a despesa
+  de cartão no último dia do mês da fatura), soma os
   grupos já arredondados e divide por **um só divisor**: o número de meses em que
   houve movimento em qualquer moeda. É o oposto do divisor por moeda descrito acima,
   que continua valendo quando nada é convertido. A sobra média é a diferença das
@@ -317,6 +333,8 @@ depois da cotação" e nunca "de hoje".
 
 ### Histórico diário
 
-O histórico convertido lê `TransactionRepository.sumGroupedByDateTypeAndCurrency`
-(`(dia, tipo, moeda)`), o mesmo predicado do histórico mensal. Não há leitor
-próprio em `financialcontext`.
+O histórico nativo e o convertido leem o `MonthlyFlowsReader` do dashboard:
+grupos por data e moeda de lançamentos, parcelas e ajustes. O convertido os soma
+por `TotalsConverter.ofDated`. Não há leitor próprio em `financialcontext`. A média
+convertida de despesa é a soma das despesas convertidas que o dashboard mostra
+nesses meses, dividida pelos meses com movimento.
