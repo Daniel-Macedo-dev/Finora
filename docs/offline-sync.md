@@ -336,6 +336,16 @@ Só acontece com **todas** estas condições verdadeiras: aplicativo aberto, cof
 desbloqueado, navegador online, sessão do servidor válida e do mesmo dono, e
 nenhum outro replay em andamento.
 
+A cópia nunca abre nem envia sob outra conta. No desbloqueio com conexão, se a
+sessão conhecida pelo aplicativo é de outra conta, o cofre continua bloqueado:
+nada é decifrado para o cache, gravado ou enviado, a chave não fica em memória e
+o cache da conta conectada não é tocado. O replay faz a mesma comparação antes do
+primeiro lote, antes de cada lote seguinte e ao terminar; se a sessão mudou de
+dono, o que já foi enviado fica registrado, o cofre é bloqueado e o resto da fila
+permanece. Uma leitura da sessão que falhou, que ainda não aconteceu ou que não
+tem usuário conectado não conta como outra conta. A comparação usa a última
+resposta de `/auth/me` em memória: não consulta o servidor de novo.
+
 Gatilhos: "Sincronizar agora", retorno de conectividade, revalidação de sessão do
 mesmo dono e retomada de foco. **Não há polling** e nada dispara por render.
 
