@@ -225,6 +225,61 @@ export function parseMoneyInput(
   return value
 }
 
+const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
+const TOO_MANY_DECIMALS_MESSAGE = 'Use no máximo duas casas decimais.'
+
+/** What a form gets from a typed amount: the value, or the words of its refusal. */
+export type MoneyReading = { value: number; error?: never } | { value?: never; error: string }
+
+/**
+ * The one way a form reads a typed amount, so the same text in the same currency
+ * is accepted, refused and explained alike in every money field. Sign, zero and
+ * "required" stay with the form, which knows what its field allows.
+ *
+ * @param unreadableMessage the field's own words for text that is no amount
+ */
+export function readMoneyInput(
+  raw: string,
+  currency: CurrencyCode,
+  unreadableMessage: string,
+): MoneyReading {
+  // Read with centavos allowed: the currencies differ only in the fraction they
+  // take, and each refusal of a fraction has its own words.
+  const value = parseMoneyInput(raw, 'BRL')
+  if (value === null) {
+    return { error: unreadableMessage }
+  }
+  if (currencyFractionDigits(currency) === 0 && !Number.isInteger(value)) {
+    return { error: NO_CENTS_MESSAGE }
+  }
+  // By value, not by text: "0,500" is half a real.
+  if (Number(value.toFixed(2)) !== value) {
+    return { error: TOO_MANY_DECIMALS_MESSAGE }
+  }
+  return { value }
+}
+
+/**
+ * A stored amount as the text of a money field: the currency's decimals with a
+ * comma, no grouping. It never rounds: a value with more decimals than its
+ * currency allows (yen 100,50) stays visible, to be refused and corrected. With
+ * no known currency the number is written as it is stored.
+ */
+export function moneyInputText(
+  value: number | null | undefined,
+  currency: CurrencyCode | null | undefined,
+): string {
+  if (value === null || value === undefined) {
+    return ''
+  }
+  const exact = currency
+    ? [currencyFractionDigits(currency), 2]
+        .map((digits) => value.toFixed(digits))
+        .find((text) => Number(text) === value)
+    : undefined
+  return (exact ?? String(value)).replace('.', ',')
+}
+
 /**
  * Grouped native totals, as returned by the backend CurrencyTotals record.
  *

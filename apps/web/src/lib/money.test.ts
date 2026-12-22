@@ -6,7 +6,9 @@ import {
   currencyOptions,
   formatMoney,
   isCurrencyCode,
+  moneyInputText,
   parseMoneyInput,
+  readMoneyInput,
 } from './money'
 
 describe('formatMoney', () => {
@@ -199,6 +201,131 @@ describe('parseMoneyInput', () => {
   ])('refuses %j instead of guessing an amount', (raw) => {
     expect(parseMoneyInput(raw, 'BRL')).toBeNull()
     expect(parseMoneyInput(raw, 'JPY')).toBeNull()
+  })
+})
+
+const UNREADABLE = 'Mensagem do campo.'
+const NO_CENTS = 'O iene não tem centavos: informe um valor inteiro.'
+const TWO_DECIMALS = 'Use no máximo duas casas decimais.'
+
+// The one rule every money field follows: a value, or a refusal with its words.
+// The columns are what BRL, USD and JPY answer to the same text.
+describe('readMoneyInput', () => {
+  const value = (amount: number) => ({ value: amount })
+  const refused = (error: string) => ({ error })
+  const unreadable = refused(UNREADABLE)
+
+  it.each([
+    // grouped
+    ['1.500', value(1500), value(1500), value(1500)],
+    ['-1.500', value(-1500), value(-1500), value(-1500)],
+    ['1.000.000', value(1000000), value(1000000), value(1000000)],
+    [' 1.500 ', value(1500), value(1500), value(1500)],
+    ['1.234,56', value(1234.56), value(1234.56), refused(NO_CENTS)],
+    ['1.500,500', value(1500.5), value(1500.5), refused(NO_CENTS)],
+    ['1.500,005', refused(TWO_DECIMALS), refused(TWO_DECIMALS), refused(NO_CENTS)],
+    // plain
+    ['0', value(0), value(0), value(0)],
+    ['1500', value(1500), value(1500), value(1500)],
+    ['10,50', value(10.5), value(10.5), refused(NO_CENTS)],
+    ['1234.56', value(1234.56), value(1234.56), refused(NO_CENTS)],
+    ['100,00', value(100), value(100), value(100)],
+    ['0,500', value(0.5), value(0.5), refused(NO_CENTS)],
+    ['999999999999,99', value(999999999999.99), value(999999999999.99), refused(NO_CENTS)],
+    ['0,005', refused(TWO_DECIMALS), refused(TWO_DECIMALS), refused(NO_CENTS)],
+    ['0.005', refused(TWO_DECIMALS), refused(TWO_DECIMALS), refused(NO_CENTS)],
+    ['1234,567', refused(TWO_DECIMALS), refused(TWO_DECIMALS), refused(NO_CENTS)],
+    ['-1,0050', refused(TWO_DECIMALS), refused(TWO_DECIMALS), refused(NO_CENTS)],
+    // unfinished
+    ['50,', value(50), value(50), value(50)],
+    ['50.', value(50), value(50), value(50)],
+    [',5', value(0.5), value(0.5), refused(NO_CENTS)],
+    ['.5', value(0.5), value(0.5), refused(NO_CENTS)],
+    ['', unreadable, unreadable, unreadable],
+    ['-', unreadable, unreadable, unreadable],
+    // foreign
+    ['1,500.00', unreadable, unreadable, unreadable],
+    ['1e3', unreadable, unreadable, unreadable],
+    ['0x10', unreadable, unreadable, unreadable],
+    ['R$ 10', unreadable, unreadable, unreadable],
+    ['abc', unreadable, unreadable, unreadable],
+    // ambiguous
+    ['1,500', unreadable, unreadable, unreadable],
+    ['1,005', unreadable, unreadable, unreadable],
+    ['01.500', unreadable, unreadable, unreadable],
+  ])('answers %j the same way in every form', (raw, brl, usd, jpy) => {
+    expect(readMoneyInput(raw, 'BRL', UNREADABLE)).toEqual(brl)
+    expect(readMoneyInput(raw, 'USD', UNREADABLE)).toEqual(usd)
+    expect(readMoneyInput(raw, 'JPY', UNREADABLE)).toEqual(jpy)
+  })
+
+  it('never reads an accepted text as another number than parseMoneyInput does', () => {
+    const texts = ['1.500', '1.500,25', '1234.56', '12.34', '0,5', '0.500', '50,', '.5', '-1.000']
+    for (const currency of CURRENCY_CODES) {
+      for (const raw of texts) {
+        const { value: read } = readMoneyInput(raw, currency, UNREADABLE)
+        if (read !== undefined) expect(read).toBe(parseMoneyInput(raw, currency))
+      }
+    }
+  })
+
+  // Two forms stripped the thousands dots of a yen amount before parsing. The
+  // parser already does, so removing that step changes no result.
+  it('reads a grouped yen amount as if the dots had been removed first', () => {
+    for (const raw of ['1.500', ' 1.500 ', '12.000', '1.000.000', '999.999.999']) {
+      expect(readMoneyInput(raw, 'JPY', UNREADABLE)).toEqual(
+        readMoneyInput(raw.trim().replace(/\./g, ''), 'JPY', UNREADABLE),
+      )
+    }
+  })
+})
+
+describe('moneyInputText', () => {
+  it.each([
+    ['BRL', 10.5, '10,50'],
+    ['BRL', 0, '0,00'],
+    ['BRL', 1500, '1500,00'],
+    ['BRL', -3.2, '-3,20'],
+    ['BRL', 1.005, '1,005'],
+    ['BRL', 1234.567, '1234,567'],
+    ['USD', 25, '25,00'],
+    ['JPY', 1500, '1500'],
+    ['JPY', 100.5, '100,50'],
+    ['JPY', 100.25, '100,25'],
+    ['JPY', 100.005, '100,005'],
+  ] as const)('writes a stored %s %j as %j, never rounded', (currency, stored, text) => {
+    expect(moneyInputText(stored, currency)).toBe(text)
+  })
+
+  it('writes nothing for an absent value', () => {
+    expect(moneyInputText(null, 'BRL')).toBe('')
+    expect(moneyInputText(undefined, 'JPY')).toBe('')
+  })
+
+  it('shows a value of no known currency as it is stored', () => {
+    expect(moneyInputText(25, null)).toBe('25')
+    expect(moneyInputText(12.5, undefined)).toBe('12,5')
+  })
+
+  // Round trip: what a field shows reads back as the stored value, or is refused.
+  it('reads every shown value back as the same value, or refuses it', () => {
+    const stored = [
+      0, 1, 10.5, 99.99, 100.5, 1500, 1234.56, -20.1, 1.005, 0.005, 1234.567, 100.25, 1e-7, 1e21,
+      999999999999.99,
+    ]
+    for (const currency of CURRENCY_CODES) {
+      for (const amount of stored) {
+        const shown = moneyInputText(amount, currency)
+        const { value: read } = readMoneyInput(shown, currency, UNREADABLE)
+        if (read !== undefined) expect(read, `${currency} ${shown}`).toBe(amount)
+      }
+      // A value the currency allows is never refused.
+      for (const amount of [0, 1, 1500, 999999999999]) {
+        expect(readMoneyInput(moneyInputText(amount, currency), currency, UNREADABLE)).toEqual({
+          value: amount,
+        })
+      }
+    }
   })
 })
 
