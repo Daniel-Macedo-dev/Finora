@@ -233,7 +233,9 @@ relaxar nenhuma asserção.
   retomar, não a traz de volta; agendada até o fim e movida para depois lança no
   dia novo; antecipada lança uma vez; tirar ou adiar o fim a devolve; horizonte
   da automação; listas de próximos, previsão e `nextDueDate` acompanham movidas,
-  puladas e lançadas.
+  puladas e lançadas. A resposta de cada ocorrência diz se ela é posterior ao
+  fim (`afterEnd`); no web, `features/commitments/occurrences-ended.test.tsx`
+  cobre o texto, as ações retiradas e as que continuam.
 - **Forecast** (`ForecastApiIntegrationTest`): saldo de abertura; transações
   futuras reais; recorrentes projetados; fatura corrente e futura no
   vencimento; compra recorrente projetada no ciclo real; pagamento parcial
