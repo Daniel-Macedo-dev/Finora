@@ -23,7 +23,8 @@ import {
   currencyFractionDigits,
   currencyOptions,
   emptyTotals,
-  parseMoneyInput,
+  moneyInputText,
+  readMoneyInput,
   type AppliedRate,
   type CurrencyCode,
   type MissingRate,
@@ -235,11 +236,6 @@ function ConvertedNote({ budget }: { budget: Budget }) {
   )
 }
 
-/** The amount as it is typed: the currency's own fraction digits, with a comma. */
-function amountInputValue(value: number, currency: CurrencyCode): string {
-  return value.toFixed(currencyFractionDigits(currency)).replace('.', ',')
-}
-
 export default function BudgetsPage() {
   const [month, setMonth] = useState(currentMonth())
   const [formOpen, setFormOpen] = useState(false)
@@ -284,7 +280,7 @@ export default function BudgetsPage() {
     setEditing(budget)
     setForm({
       categoryId: String(budget.category.id),
-      limit: amountInputValue(budget.limitAmount, budget.currency),
+      limit: moneyInputText(budget.limitAmount, budget.currency),
     })
     setFormError(null)
     createMutation.reset()
@@ -313,26 +309,21 @@ export default function BudgetsPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const limit = parseMoneyInput(form.limit, limitCurrency)
+    const limit = readMoneyInput(form.limit, limitCurrency, 'Informe um limite maior que zero.')
     if (!form.categoryId) {
       setFormError('Selecione a categoria.')
       return
     }
-    if (limit === null) {
-      // A readable number that parseMoneyInput refused can only be centavos in yen.
-      setFormError(
-        noCents && parseMoneyInput(form.limit, currencyOptions[0].code) !== null
-          ? 'O iene não tem centavos: informe um valor inteiro.'
-          : 'Informe um limite maior que zero.',
-      )
+    if (limit.error !== undefined) {
+      setFormError(limit.error)
       return
     }
-    if (limit <= 0) {
+    if (limit.value <= 0) {
       setFormError('Informe um limite maior que zero.')
       return
     }
     setFormError(null)
-    const request = { month, categoryId: Number(form.categoryId), limitAmount: limit }
+    const request = { month, categoryId: Number(form.categoryId), limitAmount: limit.value }
     const categoryName = (categories.data ?? []).find(
       (category) => category.id === request.categoryId,
     )?.name

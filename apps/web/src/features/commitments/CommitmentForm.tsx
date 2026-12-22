@@ -8,7 +8,8 @@ import {
   currencyLabel,
   currencyOptions,
   isCurrencyCode,
-  parseMoneyInput,
+  moneyInputText,
+  readMoneyInput,
   type CurrencyCode,
 } from '../../lib/money'
 import { todayIso } from '../../lib/month'
@@ -66,15 +67,10 @@ const EMPTY_FORM: FormState = {
   installmentCount: '1',
 }
 
-/** The amount as it is typed: the currency's own fraction digits, with a comma. */
-function amountInputValue(value: number, currency: CurrencyCode): string {
-  return value.toFixed(currencyFractionDigits(currency)).replace('.', ',')
-}
-
 function fromCommitment(commitment: Commitment): FormState {
   return {
     description: commitment.description,
-    amount: amountInputValue(commitment.amount, commitment.currency),
+    amount: moneyInputText(commitment.amount, commitment.currency),
     categoryId: String(commitment.category.id),
     cadence: commitment.cadence,
     dueDay: commitment.dueDay !== null ? String(commitment.dueDay) : '',
@@ -138,21 +134,16 @@ export default function CommitmentForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const amount = parseMoneyInput(form.amount, currency)
+    const amount = readMoneyInput(form.amount, currency, 'Informe um valor maior que zero.')
     if (!form.description.trim()) {
       setFormError('Informe a descrição.')
       return
     }
-    if (amount === null) {
-      // A readable number that parseMoneyInput refused can only be centavos in yen.
-      setFormError(
-        noCents && parseMoneyInput(form.amount, 'BRL') !== null
-          ? 'O iene não tem centavos: informe um valor inteiro.'
-          : 'Informe um valor maior que zero.',
-      )
+    if (amount.error !== undefined) {
+      setFormError(amount.error)
       return
     }
-    if (amount <= 0) {
+    if (amount.value <= 0) {
       setFormError('Informe um valor maior que zero.')
       return
     }
@@ -183,7 +174,7 @@ export default function CommitmentForm({
     setFormError(null)
     onSubmit({
       description: form.description.trim(),
-      amount,
+      amount: amount.value,
       // Account and card targets own the currency and an update never changes it.
       ...(!editing && form.targetKind === 'PROJECTION_ONLY' && resolvedCurrency
         ? { currency: resolvedCurrency }

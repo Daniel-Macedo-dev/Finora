@@ -214,6 +214,19 @@ describe('TransactionForm — conta escolhida', () => {
     expect(screen.getByText(message)).toBeTruthy()
   })
 
+  it('recusa mais de duas casas decimais com a mensagem comum', async () => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+    await pickAccount(user, 'Conta dólar')
+
+    await user.type(screen.getByLabelText('Valor (USD)'), '10,1234')
+    await submit(user)
+
+    expect(await screen.findByText('Use no máximo duas casas decimais.')).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('mantém a mensagem de valor maior que zero para valor vazio', async () => {
     mockApi()
     const { onSubmit, user } = renderForm()
@@ -319,6 +332,19 @@ describe('TransactionForm — edição', () => {
 
     const input = screen.getByLabelText('Valor (JPY)') as HTMLInputElement
     expect(input.value).toBe('1500')
+  })
+
+  it.each([
+    ['JPY', 100.5, '100,50'],
+    ['BRL', 1.005, '1,005'],
+  ] as const)('não arredonda um valor %s gravado como %s', async (currency, stored, shown) => {
+    mockApi()
+    const { onSubmit, user } = renderForm(transaction({ amount: stored, currency }))
+    await screen.findByRole('option', { name: 'Alimentação' })
+
+    expect((screen.getByLabelText(`Valor (${currency})`) as HTMLInputElement).value).toBe(shown)
+    await user.click(screen.getByRole('button', { name: 'Salvar alterações' }))
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('preenche dólares com duas casas e vírgula', async () => {

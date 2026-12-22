@@ -7,7 +7,7 @@ import {
   currencyLabel,
   currencyOptions,
   isCurrencyCode,
-  parseMoneyInput,
+  readMoneyInput,
   type CurrencyCode,
 } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
@@ -69,24 +69,21 @@ export default function AccountForm({
       return
     }
 
-    const opening = balance.trim() === '' ? 0 : parseMoneyInput(balance, currency)
-    if (opening === null) {
-      setBalanceError(
-        // Readable with two decimals (the first catalogue currency) but refused
-        // here: only then are centavos the problem.
-        currencyFractionDigits(currency) === 0 &&
-          parseMoneyInput(balance, currencyOptions[0].code) !== null
-          ? 'O iene não tem centavos: informe um valor inteiro.'
-          : 'Informe um saldo inicial válido.',
-      )
+    const opening = readMoneyInput(
+      balance.trim() === '' ? '0' : balance,
+      currency,
+      'Informe um saldo inicial válido.',
+    )
+    if (opening.error !== undefined) {
+      setBalanceError(opening.error)
       return
     }
-    if (opening < 0) {
+    if (opening.value < 0) {
       setBalanceError('O saldo inicial não pode ser negativo.')
       return
     }
     setBalanceError(undefined)
-    onSubmit({ name: trimmed, type, openingBalance: opening, currency })
+    onSubmit({ name: trimmed, type, openingBalance: opening.value, currency })
   }
 
   return (

@@ -319,6 +319,21 @@ describe('CommitmentForm amount currency', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it('refuses more than two decimals in the shared words', async () => {
+    const onSubmit = renderForm()
+    await ready()
+    await fillCommon('10,1234')
+    await userEvent.click(screen.getByRole('button', { name: 'Criar recorrente' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use no máximo duas casas decimais.')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('never rounds a stored yen amount with centavos in the field', async () => {
+    renderForm({ editing: commitment({ amount: 100.5, currency: 'JPY' }) })
+    await ready()
+    expect(screen.getByLabelText('Valor (JPY)')).toHaveValue('100,50')
+  })
+
   it('keeps the generic message for a zero or unreadable amount', async () => {
     const onSubmit = renderForm()
     await ready()

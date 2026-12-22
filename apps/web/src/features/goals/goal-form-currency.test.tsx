@@ -229,6 +229,50 @@ describe('goal edit form', () => {
     expect(within(dialog).getByLabelText('Valor atual (JPY)')).toHaveValue('1500')
   })
 
+  it('never rounds a stored yen amount with centavos, and refuses it on save', async () => {
+    const fetchMock = mockApi('JPY', goal('JPY', { target: 500000.5, current: 100.5 }))
+    renderPage()
+    const dialog = await openEdit()
+
+    expect(within(dialog).getByLabelText('Valor alvo (JPY)')).toHaveValue('500000,50')
+    expect(within(dialog).getByLabelText('Valor atual (JPY)')).toHaveValue('100,50')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(YEN_MESSAGE)
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+
+  it.each([
+    ['Valor alvo (USD)', 'target'],
+    ['Valor atual (USD)', 'current'],
+  ])('refuses more than two decimals in %s, in the shared words', async (label) => {
+    const fetchMock = mockApi('USD', goal('USD', { target: 5000, current: 1250.5 }))
+    renderPage()
+    const dialog = await openEdit()
+    const field = within(dialog).getByLabelText(label)
+    await userEvent.clear(field)
+    await userEvent.type(field, '10,1234')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Use no máximo duas casas decimais.',
+    )
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+
+  it('refuses more than two decimals in a contribution, in the shared words', async () => {
+    const fetchMock = mockApi('USD', goal('USD', { target: 5000, current: 0 }))
+    renderPage()
+    const dialog = await openContribute()
+    await userEvent.type(within(dialog).getByRole('textbox'), '10,1234')
+    await userEvent.keyboard('{Enter}')
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Use no máximo duas casas decimais.',
+    )
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+
   it('pre-fills a dollar goal with two decimals and sends no currency on update', async () => {
     const fetchMock = mockApi('USD', goal('USD', { target: 5000, current: 1250.5 }))
     renderPage()

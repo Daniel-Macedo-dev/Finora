@@ -378,6 +378,18 @@ describe('creating an account', () => {
     expect(api.calls.some((call) => call.method === 'POST')).toBe(false)
   })
 
+  it('refuses more than two decimals in the opening balance, in the shared words', async () => {
+    const api = installApi(MIXED)
+    const dialog = await openCreate()
+
+    await user.type(within(dialog).getByLabelText('Nome da conta'), 'Poupança')
+    await user.type(within(dialog).getByLabelText('Saldo inicial'), '10,1234')
+    await user.click(within(dialog).getByRole('button', { name: 'Criar conta' }))
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Use no máximo duas casas decimais.')
+    expect(api.calls.some((call) => call.method === 'POST')).toBe(false)
+  })
+
   it('refuses a missing name without calling the server', async () => {
     const api = installApi(MIXED)
     const dialog = await openCreate()
