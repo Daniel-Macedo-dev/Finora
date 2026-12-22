@@ -2,8 +2,20 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } 
 import { useQueryClient } from '@tanstack/react-query'
 import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
-import { currencyFractionDigits, parseMoneyInput, type CurrencyCode } from '../../lib/money'
+import {
+  currencyFractionDigits,
+  isBlankAmount,
+  moneyInputText,
+  readMoneyInput,
+  type CurrencyCode,
+} from '../../lib/money'
 import type { OutboxEntry } from '../../offline/outbox/types'
+import {
+  findClientId,
+  isLocalId,
+  knownResources,
+  type ParentRef,
+} from '../../offline/outbox/useOutbox'
 import { SETTINGS_KEY } from '../../offline/queryPersistence'
 import { useVault } from '../../offline/VaultProvider'
 import { BaseCurrencyChangedError } from './BaseCurrencyChangedError'
@@ -24,33 +36,13 @@ import { editableFieldsOf, type EditableField } from './editableFields'
 function toText(value: unknown, field: EditableField, currency: CurrencyCode | null): string {
   if (value === null || value === undefined) return ''
   if (field.kind === 'money') {
-    if (currency === null) return String(value).replace('.', ',')
     const amount = Number(value)
-    if (!Number.isFinite(amount)) return String(value)
-    const digits = currencyFractionDigits(currency)
-    // A yen amount is whole. A fractional one is still shown as stored, so it
-    // stays visibly wrong and is refused on save instead of being rounded.
-    if (digits === 0) return Number.isInteger(amount) ? String(amount) : String(amount).replace('.', ',')
-    return amount.toFixed(digits).replace('.', ',')
+    return Number.isFinite(amount) ? moneyInputText(amount, currency) : String(value)
   }
   if (field.kind === 'date' && typeof value === 'string') {
     return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : ''
   }
   return String(value)
-}
-
-/**
- * Yen is shown as "JP¥ 1.500", so that is how people type it. `parseMoneyInput`
- * reads a lone dot as a decimal point, which would turn 1.500 into 1,5 and
- * refuse it; for a currency with no centavos a dot followed by exactly three
- * digits can only be a thousands separator.
- */
-function normalizeAmount(raw: string, currency: CurrencyCode): string {
-  const trimmed = raw.trim()
-  if (currencyFractionDigits(currency) === 0 && /^[1-9]\d{0,2}(\.\d{3})+$/.test(trimmed)) {
-    return trimmed.replace(/\./g, '')
-  }
-  return trimmed
 }
 
 interface Parsed {
@@ -64,25 +56,16 @@ function missing(field: EditableField): string {
 }
 
 function parseMoney(raw: string, field: EditableField, currency: CurrencyCode): Parsed {
-  if (!raw.trim()) {
+  if (isBlankAmount(raw)) {
     return field.required ? { error: 'Informe um valor maior que zero.' } : {}
   }
-  const digits = currencyFractionDigits(currency)
-  const value = parseMoneyInput(normalizeAmount(raw, currency), currency)
-  if (value === null) {
-    if (digits === 0 && parseMoneyInput(raw, 'BRL') !== null) {
-      return { error: `${currency} não tem centavos: informe um valor inteiro.` }
-    }
-    return { error: 'Informe um valor numérico válido.' }
-  }
-  if (digits > 0 && Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) {
-    return { error: 'Use no máximo duas casas decimais.' }
-  }
-  if ((field.required || field.positive) && value <= 0) {
+  const reading = readMoneyInput(raw, currency)
+  if (reading.error !== undefined) return reading
+  if ((field.required || field.positive) && reading.value <= 0) {
     return { error: 'Informe um valor maior que zero.' }
   }
-  if (value < 0) return { error: 'Informe um valor igual ou maior que zero.' }
-  return { value }
+  if (reading.value < 0) return { error: 'Informe um valor igual ou maior que zero.' }
+  return reading
 }
 
 function parseField(raw: string, field: EditableField, currency: CurrencyCode): Parsed {
@@ -110,6 +93,33 @@ function parseField(raw: string, field: EditableField, currency: CurrencyCode): 
   return { value: trimmed }
 }
 
+/**
+ * A queue saved by an older version can name a parent by its list number. The
+ * parent's currency could not be found that way, and the server would not know
+ * it: it is named by its client id instead. One that is not found stays as is.
+ */
+function withNamedParents(
+  entry: OutboxEntry,
+  known: ReturnType<typeof knownResources>,
+): OutboxEntry {
+  const payload = { ...entry.payload }
+  let renamed = false
+  for (const [key, resourceType] of PARENTS) {
+    const serverId = (payload[key] as ParentRef | undefined)?.serverId
+    if (serverId == null || !isLocalId(serverId)) continue
+    const clientResourceId = findClientId(serverId, resourceType, known)
+    if (!clientResourceId) continue
+    payload[key] = { clientResourceId }
+    renamed = true
+  }
+  return renamed ? { ...entry, payload } : entry
+}
+
+const PARENTS = [
+  ['item', 'WISHLIST_ITEM'],
+  ['purchaseOption', 'PURCHASE_OPTION'],
+] as const
+
 interface EditFormProps {
   entry: OutboxEntry
   onClose: () => void
@@ -117,9 +127,10 @@ interface EditFormProps {
   onBusyChange: (busy: boolean) => void
 }
 
-function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
+function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
   const vault = useVault()
   const queryClient = useQueryClient()
+  const entry = withNamedParents(queued, knownResources(vault))
   // The one denomination of this form: what it draws, what it validates the
   // typed amounts in, and what it hands to `reviseAndRetry`. It is read once,
   // here; the save does not look anything up again.

@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOptionalVault } from '../VaultProvider'
 import { localId } from './projection'
 import { observedBaseCurrency, type QueueRequest } from './queue'
-import { newId } from './types'
+import { newId, type OutboxEntry, type ResourceMapping, type SyncResourceType } from './types'
 
 /** What a domain hook gets back instead of a server response while offline. */
 export interface QueuedMutation {
@@ -38,6 +38,52 @@ export function isLocalId(id: number | null | undefined): boolean {
  */
 export function assertServerIds(...ids: (number | null | undefined)[]): void {
   if (ids.some(isLocalId)) throw new LocalRecordError()
+}
+
+/** How a queued payload names a parent: exactly one of the two. */
+export interface ParentRef {
+  serverId?: number
+  clientResourceId?: string
+}
+
+/** A record created offline, whether its creation is still queued or already sent. */
+type KnownResource = Pick<OutboxEntry, 'resourceType' | 'clientResourceId'>
+
+export function knownResources(
+  vault: { entries?: readonly OutboxEntry[]; mappings?: readonly ResourceMapping[] } | null,
+): KnownResource[] {
+  return [
+    ...(vault?.entries ?? []).filter((entry) => entry.operation === 'CREATE'),
+    ...(vault?.mappings ?? []),
+  ]
+}
+
+/** The client id behind a local list number, if such a record is known. */
+export function findClientId(
+  id: number,
+  resourceType: SyncResourceType,
+  known: readonly KnownResource[],
+): string | undefined {
+  return known.find(
+    (candidate) =>
+      candidate.resourceType === resourceType && localId(candidate.clientResourceId) === id,
+  )?.clientResourceId
+}
+
+/**
+ * Names a parent for the queue: a server id as it is, a local number by the
+ * client id it stands for. A local number nothing answers to is refused: the
+ * change must not be queued without the parent, or with a number for it.
+ */
+export function parentRef(
+  id: number,
+  resourceType: SyncResourceType,
+  known: readonly KnownResource[],
+): ParentRef {
+  if (!isLocalId(id)) return { serverId: id }
+  const clientResourceId = findClientId(id, resourceType, known)
+  if (!clientResourceId) throw new LocalRecordError()
+  return { clientResourceId }
 }
 
 /**

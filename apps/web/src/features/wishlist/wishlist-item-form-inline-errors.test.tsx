@@ -103,7 +103,7 @@ describe('wishlist item form — inline errors', () => {
     expect(target).toHaveAttribute('aria-invalid', 'true')
     expect(reference).not.toHaveAttribute('aria-invalid')
     expect(within(target.closest('.field') as HTMLElement).getByRole('alert')).toHaveTextContent(
-      'Preço alvo inválido.',
+      'Informe um valor numérico válido.',
     )
     expect(target).toHaveFocus()
   })

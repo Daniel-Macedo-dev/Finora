@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
+import { isCurrencyCode } from '../../lib/money'
 import { assertServerIds, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import { useOptionalVault } from '../../offline/VaultProvider'
 import type { Goal, GoalRequest } from './types'
 
 export function useGoals() {
@@ -51,6 +53,7 @@ export function useCreateGoal() {
 export function useUpdateGoal() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const entries = useOptionalVault()?.entries
   return useMutation({
     mutationFn: async ({
       id,
@@ -63,13 +66,27 @@ export function useUpdateGoal() {
     }): Promise<Goal | QueuedMutation> => {
       if (outbox.enabled) {
         const local = outbox.localResourceId(id)
+        // An edit of a goal still waiting in the queue replaces its CREATE's
+        // payload, and the edit form names no currency: the chosen one is
+        // carried over. A server goal's UPDATE never names one.
+        const queuedCurrency = local
+          ? entries?.find(
+              (entry) =>
+                entry.resourceType === 'GOAL' &&
+                entry.operation === 'CREATE' &&
+                entry.clientResourceId === local,
+            )?.payload.currency
+          : undefined
         return outbox.enqueue({
           resourceType: 'GOAL',
           operation: 'UPDATE',
           clientResourceId: local ?? String(id),
           ...(local ? {} : { serverId: id }),
           baseVersion: local ? null : (version ?? 0),
-          payload: toPayload(request),
+          payload: {
+            ...toPayload(request),
+            ...(isCurrencyCode(queuedCurrency) ? { currency: queuedCurrency } : {}),
+          },
           label: request.name,
         })
       }

@@ -7,13 +7,15 @@ import {
   currencyFractionDigits,
   currencyLabel,
   currencyOptions,
+  isBlankAmount,
   isCurrencyCode,
-  parseMoneyInput,
+  moneyInputText,
+  readMoneyInput,
   type CurrencyCode,
+  type MoneyReading,
 } from '../../lib/money'
 import { useBaseCurrency } from '../commitments/api'
 import { useAccounts } from '../shared/api'
-import { amountInputValue, refusedAmountMessage } from './money-input'
 import { CARD_BRAND_LABELS, type CreditCard, type CreditCardBrand, type CreditCardRequest } from './types'
 
 interface CreditCardFormProps {
@@ -44,7 +46,7 @@ export default function CreditCardForm({
   const [brand, setBrand] = useState<CreditCardBrand>(initial?.brand ?? 'VISA')
   const [lastFourDigits, setLastFourDigits] = useState(initial?.lastFourDigits ?? '')
   const [creditLimit, setCreditLimit] = useState(
-    initial ? amountInputValue(initial.limit.creditLimit, initial.currency) : '',
+    moneyInputText(initial?.limit.creditLimit, initial?.currency),
   )
   // null = the user has not chosen yet, so the base currency applies.
   const [currencyChoice, setCurrencyChoice] = useState<CurrencyCode | null>(null)
@@ -92,21 +94,18 @@ export default function CreditCardForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const parsedLimit = parseMoneyInput(creditLimit, currency)
+    const invalidLimit = 'Informe um limite maior que zero.'
+    const parsedLimit: MoneyReading = isBlankAmount(creditLimit)
+      ? { error: invalidLimit }
+      : readMoneyInput(creditLimit, currency)
     const closing = Number(closingDay)
     const due = Number(dueDay)
     const nextErrors: FieldErrors = {}
     if (!name.trim()) {
       nextErrors.name = 'Informe o nome do cartão.'
     }
-    if (parsedLimit === null) {
-      nextErrors.creditLimit = refusedAmountMessage(
-        creditLimit,
-        currency,
-        'Informe um limite maior que zero.',
-      )
-    } else if (parsedLimit <= 0) {
-      nextErrors.creditLimit = 'Informe um limite maior que zero.'
+    if (parsedLimit.error !== undefined || parsedLimit.value <= 0) {
+      nextErrors.creditLimit = parsedLimit.error ?? invalidLimit
     }
     if (!Number.isInteger(closing) || closing < 1 || closing > 31) {
       nextErrors.closingDay = 'Dia de fechamento entre 1 e 31.'
@@ -128,7 +127,7 @@ export default function CreditCardForm({
       lastFourDigits: lastFourDigits || null,
       // The currency is chosen once, on create; an update leaves it out.
       ...(initial || !resolvedCurrency ? {} : { currency: resolvedCurrency }),
-      creditLimit: parsedLimit!,
+      creditLimit: parsedLimit.value!,
       closingDay: closing,
       dueDay: due,
       defaultPaymentAccountId: effectiveAccountId ? Number(effectiveAccountId) : null,

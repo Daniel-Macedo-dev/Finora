@@ -362,8 +362,8 @@ describe('creating an account', () => {
   })
 
   it.each([
-    ['1,500', 'Informe um saldo inicial válido.'],
-    ['1,500.00', 'Informe um saldo inicial válido.'],
+    ['1,500', 'Informe um valor numérico válido.'],
+    ['1,500.00', 'Informe um valor numérico válido.'],
     ['100,50', 'O iene não tem centavos: informe um valor inteiro.'],
   ])('refuses the yen opening balance %s with its own message and no request', async (typed, message) => {
     const api = installApi(MIXED)
@@ -375,6 +375,31 @@ describe('creating an account', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Criar conta' }))
 
     expect(within(dialog).getByRole('alert')).toHaveTextContent(message)
+    expect(api.calls.some((call) => call.method === 'POST')).toBe(false)
+  })
+
+  it('takes an opening balance of only spaces as not filled: zero', async () => {
+    const api = installApi(MIXED)
+    const dialog = await openCreate()
+
+    await user.type(within(dialog).getByLabelText('Nome da conta'), 'Poupança')
+    await user.type(within(dialog).getByLabelText('Saldo inicial'), '   ')
+    await user.click(within(dialog).getByRole('button', { name: 'Criar conta' }))
+
+    await screen.findByRole('heading', { name: 'Poupança' })
+    const post = api.calls.find((call) => call.method === 'POST')
+    expect(post?.body).toMatchObject({ openingBalance: 0 })
+  })
+
+  it('refuses more than two decimals in the opening balance, in the shared words', async () => {
+    const api = installApi(MIXED)
+    const dialog = await openCreate()
+
+    await user.type(within(dialog).getByLabelText('Nome da conta'), 'Poupança')
+    await user.type(within(dialog).getByLabelText('Saldo inicial'), '10,1234')
+    await user.click(within(dialog).getByRole('button', { name: 'Criar conta' }))
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Use no máximo duas casas decimais.')
     expect(api.calls.some((call) => call.method === 'POST')).toBe(false)
   })
 

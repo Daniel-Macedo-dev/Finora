@@ -36,6 +36,7 @@ import {
 import PendingBadge from '../offline-sync/PendingBadge'
 import { localId } from '../../offline/outbox/projection'
 import { useActiveSection } from '../settings/useActiveSection'
+import type { Category } from '../shared/types'
 import { findBestOption, targetState } from './itemVerdict'
 import {
   findLocalItemEntry,
@@ -184,6 +185,7 @@ export default function WishlistItemPage() {
         entries,
         localEntry,
         settingsBaseCurrency(queryClient.getQueryData(['settings'])),
+        queryClient.getQueryData<Category[]>(['categories', 'EXPENSE']),
       )
     : item.data
   if (!data) {
@@ -359,7 +361,7 @@ export default function WishlistItemPage() {
               <dt>Prioridade</dt>
               <dd>{PRIORITY_LABELS[data.priority]}</dd>
             </div>
-            {data.category && (
+            {data.category?.name && (
               <div>
                 <dt>Categoria</dt>
                 <dd>{data.category.name}</dd>

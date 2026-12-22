@@ -1,22 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
-import {
-  currencyFractionDigits,
-  isCurrencyCode,
-  parseMoneyInput,
-  type CurrencyCode,
-} from '../../lib/money'
+import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import { localId } from '../../offline/outbox/projection'
+import type { OutboxEntry } from '../../offline/outbox/types'
 import {
   assertServerIds,
   isLocalId,
   isQueued,
+  knownResources,
+  parentRef,
   serverRead,
   useOfflineOutbox,
+  type ParentRef,
   type QueuedMutation,
 } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { dropDeletedQueries } from '../credit-cards/api'
+import { mappedServerId } from './offlineDetail'
 import type {
   ExecutePurchaseRequest,
   ExecutePurchaseResponse,
@@ -33,40 +33,6 @@ import type {
   WishlistItemRequest,
   WishlistItemSummary,
 } from './types'
-
-/**
- * Money-input helpers shared by the item form and the purchase option form.
- * They live here, not in a form file, so neither form imports the other and the
- * component files keep exporting only components.
- */
-
-/** Shown when a zero-decimal currency receives centavos. */
-export const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
-
-/**
- * A stored amount as the user types it: the currency's own digits, decimal comma.
- * A zero-decimal currency holding a fractional value (legacy data) keeps its two
- * digits, so the value stays visibly wrong and is refused on save instead of being
- * rounded behind the user's back. Without a known currency it shows two digits.
- */
-export function amountInput(
-  value: number | null | undefined,
-  currency: CurrencyCode | undefined,
-): string {
-  if (value == null) return ''
-  const digits = currency === undefined ? 2 : currencyFractionDigits(currency)
-  const shown = digits === 0 && !Number.isInteger(value) ? 2 : digits
-  return value.toFixed(shown).replace('.', ',')
-}
-
-/** True when `raw` is a valid number that only fails because the currency has no centavos. */
-export function isFractionOfWholeCurrency(raw: string, currency: CurrencyCode): boolean {
-  return (
-    currencyFractionDigits(currency) === 0 &&
-    parseMoneyInput(raw, currency) === null &&
-    parseMoneyInput(raw, 'USD') !== null
-  )
-}
 
 export function useWishlist() {
   return useQuery({
@@ -162,8 +128,8 @@ function useParentItemCurrency(itemId: number, itemClientResourceId?: string) {
 
 function snapshotPayload(
   request: PriceSnapshotUpdateRequest,
-  item: { serverId?: number; clientResourceId?: string },
-  purchaseOption: { serverId?: number; clientResourceId?: string } | null,
+  item: ParentRef,
+  purchaseOption: ParentRef | null,
 ): Record<string, unknown> {
   return {
     item,
@@ -184,6 +150,55 @@ function snapshotPayload(
 }
 
 /**
+ * The queued CREATE an edit folds into, for a record the server has not named.
+ * The edit replaces that payload, while the page may know a parent only by a
+ * local number, or not at all: what the edit does not change comes from here.
+ */
+function queuedCreate(
+  entries: readonly OutboxEntry[] | undefined,
+  resourceType: 'PURCHASE_OPTION' | 'PRICE_SNAPSHOT',
+  clientResourceId: string | null,
+): OutboxEntry | undefined {
+  return entries?.find(
+    (entry) =>
+      entry.resourceType === resourceType &&
+      entry.operation === 'CREATE' &&
+      entry.clientResourceId === clientResourceId,
+  )
+}
+
+/**
+ * A parent as the queued CREATE names it. A queue saved by an older version can
+ * hold a local number as a server id; that one is named again.
+ */
+function queuedParent(
+  stored: unknown,
+  resourceType: 'WISHLIST_ITEM' | 'PURCHASE_OPTION',
+  known: ReturnType<typeof knownResources>,
+): ParentRef | undefined {
+  const parent = stored as ParentRef | undefined
+  return parent?.serverId != null && isLocalId(parent.serverId)
+    ? parentRef(parent.serverId, resourceType, known)
+    : parent
+}
+
+/** A change waits for every parent it names by client id. */
+function dependenciesOf(...parents: (ParentRef | null | undefined)[]): string[] {
+  return parents.flatMap((parent) => parent?.clientResourceId ?? [])
+}
+
+/**
+ * The id to send for a row a form still knows by its local number: the server's,
+ * when the queue was sent while the form was open. An unknown one stays local,
+ * and is refused.
+ */
+function useSentId() {
+  const mappings = useOptionalVault()?.mappings
+  return (resourceType: 'WISHLIST_ITEM' | 'PURCHASE_OPTION', id: number) =>
+    mappedServerId(mappings ?? [], id, resourceType) ?? id
+}
+
+/**
  * Offline references to a parent that may not exist on the server yet.
  *
  * Both are client resource ids, set only when the item or the option was itself
@@ -197,17 +212,20 @@ export interface OfflineSnapshotParents {
 export function useCreatePriceSnapshot(itemId: number, parents: OfflineSnapshotParents = {}) {
   const client = useQueryClient()
   const outbox = useOfflineOutbox()
+  const vault = useOptionalVault()
+  const sentId = useSentId()
   const parentCurrency = useParentItemCurrency(itemId, parents.itemClientResourceId)
   return useMutation({
     mutationFn: async (request: PriceSnapshotRequest): Promise<PriceSnapshot | QueuedMutation> => {
       if (outbox.enabled) {
+        const known = knownResources(vault)
         const item = parents.itemClientResourceId
           ? { clientResourceId: parents.itemClientResourceId }
-          : { serverId: itemId }
+          : parentRef(itemId, 'WISHLIST_ITEM', known)
         const purchaseOption = parents.optionClientResourceId
           ? { clientResourceId: parents.optionClientResourceId }
-          : request.purchaseOptionId != null && !isLocalId(request.purchaseOptionId)
-            ? { serverId: request.purchaseOptionId }
+          : request.purchaseOptionId != null
+            ? parentRef(request.purchaseOptionId, 'PURCHASE_OPTION', known)
             : null
         return outbox.enqueue({
           resourceType: 'PRICE_SNAPSHOT',
@@ -220,15 +238,20 @@ export function useCreatePriceSnapshot(itemId: number, parents: OfflineSnapshotP
           baseVersion: null,
           ...parentCurrency(),
           payload: snapshotPayload(request, item, purchaseOption),
-          dependencies: [
-            parents.itemClientResourceId,
-            parents.optionClientResourceId,
-          ].filter((value): value is string => value != null),
+          dependencies: dependenciesOf(item, purchaseOption),
           label: `${request.merchant} · ${request.observedOn}`,
         })
       }
-      assertServerIds(itemId, request.purchaseOptionId)
-      return api.post<PriceSnapshot>(`/wishlist/${itemId}/price-snapshots`, request)
+      const item = sentId('WISHLIST_ITEM', itemId)
+      const purchaseOptionId =
+        request.purchaseOptionId != null
+          ? sentId('PURCHASE_OPTION', request.purchaseOptionId)
+          : request.purchaseOptionId
+      assertServerIds(item, purchaseOptionId)
+      return api.post<PriceSnapshot>(`/wishlist/${item}/price-snapshots`, {
+        ...request,
+        purchaseOptionId,
+      })
     },
     onSuccess: (_data, request) => invalidatePriceHistory(client, itemId, request.updateLinkedOption),
   })
@@ -248,6 +271,7 @@ export function useCaptureOptionPrice(itemId: number, optionId: number) {
 export function useUpdatePriceSnapshot(itemId: number) {
   const client = useQueryClient()
   const outbox = useOfflineOutbox()
+  const vault = useOptionalVault()
   const parentCurrency = useParentItemCurrency(itemId)
   return useMutation({
     mutationFn: async ({
@@ -261,6 +285,18 @@ export function useUpdatePriceSnapshot(itemId: number) {
     }): Promise<PriceSnapshot | QueuedMutation> => {
       if (outbox.enabled) {
         const local = outbox.localResourceId(id)
+        const known = knownResources(vault)
+        const created = queuedCreate(vault?.entries, 'PRICE_SNAPSHOT', local)
+        const item =
+          queuedParent(created?.payload.item, 'WISHLIST_ITEM', known) ??
+          parentRef(itemId, 'WISHLIST_ITEM', known)
+        // A link not stated stays as it was queued; null is the person removing it.
+        const purchaseOption =
+          request.purchaseOptionId === undefined
+            ? queuedParent(created?.payload.purchaseOption, 'PURCHASE_OPTION', known)
+            : request.purchaseOptionId === null
+              ? null
+              : parentRef(request.purchaseOptionId, 'PURCHASE_OPTION', known)
         return outbox.enqueue({
           resourceType: 'PRICE_SNAPSHOT',
           operation: 'UPDATE',
@@ -268,7 +304,8 @@ export function useUpdatePriceSnapshot(itemId: number) {
           ...(local ? {} : { serverId: id }),
           baseVersion: local ? null : (version ?? 0),
           ...parentCurrency(),
-          payload: snapshotPayload(request, { serverId: itemId }, null),
+          payload: snapshotPayload(request, item, purchaseOption ?? null),
+          dependencies: dependenciesOf(item, purchaseOption),
           label: `${request.merchant} · ${request.observedOn}`,
         })
       }
@@ -385,6 +422,7 @@ export function useUpdateWishlistItem() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
   const entries = useOptionalVault()?.entries
+  const sentId = useSentId()
   return useMutation({
     mutationFn: async ({
       id,
@@ -422,8 +460,9 @@ export function useUpdateWishlistItem() {
           label: request.name,
         })
       }
-      assertServerIds(id)
-      return api.put<WishlistItemDetail>(`/wishlist/${id}`, request)
+      const item = sentId('WISHLIST_ITEM', id)
+      assertServerIds(item)
+      return api.put<WishlistItemDetail>(`/wishlist/${item}`, request)
     },
     onSuccess: (_data, variables) => invalidateItem(queryClient, variables.id),
   })
@@ -475,7 +514,7 @@ export function useDeleteWishlistItem() {
 
 function optionPayload(
   request: PurchaseOptionRequest,
-  item: { serverId?: number; clientResourceId?: string },
+  item: ParentRef,
 ): Record<string, unknown> {
   return {
     item,
@@ -500,6 +539,8 @@ function optionPayload(
 export function useAddOption(itemId: number, itemClientResourceId?: string) {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const vault = useOptionalVault()
+  const sentId = useSentId()
   const parentCurrency = useParentItemCurrency(itemId, itemClientResourceId)
   return useMutation({
     mutationFn: async (
@@ -508,7 +549,7 @@ export function useAddOption(itemId: number, itemClientResourceId?: string) {
       if (outbox.enabled) {
         const parent = itemClientResourceId
           ? { clientResourceId: itemClientResourceId }
-          : { serverId: itemId }
+          : parentRef(itemId, 'WISHLIST_ITEM', knownResources(vault))
         return outbox.enqueue({
           resourceType: 'PURCHASE_OPTION',
           operation: 'CREATE',
@@ -518,12 +559,13 @@ export function useAddOption(itemId: number, itemClientResourceId?: string) {
           payload: optionPayload(request, parent),
           // A child queued under an unsynchronized parent must never be sent
           // before it; the replay engine orders on exactly this.
-          dependencies: itemClientResourceId ? [itemClientResourceId] : [],
+          dependencies: dependenciesOf(parent),
           label: request.merchant,
         })
       }
-      assertServerIds(itemId)
-      return api.post<PurchaseOption>(`/wishlist/${itemId}/options`, request)
+      const item = sentId('WISHLIST_ITEM', itemId)
+      assertServerIds(item)
+      return api.post<PurchaseOption>(`/wishlist/${item}/options`, request)
     },
     onSuccess: () => invalidateItem(queryClient, itemId),
   })
@@ -532,8 +574,9 @@ export function useAddOption(itemId: number, itemClientResourceId?: string) {
 export function useUpdateOption(itemId: number) {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const vault = useOptionalVault()
+  const sentId = useSentId()
   const parentCurrency = useParentItemCurrency(itemId)
-  const entries = useOptionalVault()?.entries
   return useMutation({
     mutationFn: async ({
       optionId,
@@ -546,16 +589,11 @@ export function useUpdateOption(itemId: number) {
     }): Promise<PurchaseOption | QueuedMutation> => {
       if (outbox.enabled) {
         const local = outbox.localResourceId(optionId)
-        // The edit of a queued option replaces its payload, so the parent is
-        // named as its CREATE named it: under a queued item, by the client id.
-        const queuedParent = local
-          ? entries?.find(
-              (entry) =>
-                entry.resourceType === 'PURCHASE_OPTION' &&
-                entry.operation === 'CREATE' &&
-                entry.clientResourceId === local,
-            )?.payload.item
-          : undefined
+        const known = knownResources(vault)
+        const created = queuedCreate(vault?.entries, 'PURCHASE_OPTION', local)
+        const parent =
+          queuedParent(created?.payload.item, 'WISHLIST_ITEM', known) ??
+          parentRef(itemId, 'WISHLIST_ITEM', known)
         return outbox.enqueue({
           resourceType: 'PURCHASE_OPTION',
           operation: 'UPDATE',
@@ -563,16 +601,15 @@ export function useUpdateOption(itemId: number) {
           ...(local ? {} : { serverId: optionId }),
           baseVersion: local ? null : (version ?? 0),
           ...parentCurrency(),
-          payload: optionPayload(
-            request,
-            (queuedParent as { serverId?: number; clientResourceId?: string } | undefined)
-              ?? { serverId: itemId },
-          ),
+          payload: optionPayload(request, parent),
+          dependencies: dependenciesOf(parent),
           label: request.merchant,
         })
       }
-      assertServerIds(itemId, optionId)
-      return api.put<PurchaseOption>(`/wishlist/${itemId}/options/${optionId}`, request)
+      const item = sentId('WISHLIST_ITEM', itemId)
+      const option = sentId('PURCHASE_OPTION', optionId)
+      assertServerIds(item, option)
+      return api.put<PurchaseOption>(`/wishlist/${item}/options/${option}`, request)
     },
     onSuccess: () => invalidateItem(queryClient, itemId),
   })
