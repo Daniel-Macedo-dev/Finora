@@ -368,6 +368,12 @@ export default function CreditCardDetailPage() {
     })
   }
 
+  // A refusal that arrives after its confirmation was closed is shown on the page.
+  const lateDeleteError = deleteConfirm ? null : deleteCard.error
+  const lateArchiveError = archiveConfirm ? null : archiveCard.error
+  // One mutation serves every row: its error belongs to the purchase it was sent for.
+  const cancelFailedHere = cancelPurchase.variables === cancelling?.id
+
   const invoiceList = invoices.data ?? []
   const purchaseData = purchases.data
   const brandLabel = CARD_BRAND_LABELS[data.brand]
@@ -419,7 +425,12 @@ export default function CreditCardDetailPage() {
                   ) : (
                     <Archive size={16} aria-hidden="true" />
                   ),
-                  onSelect: () => setArchiveConfirm(true),
+                  onSelect: () => {
+                    // Never reset a mutation still on its way: that detaches from
+                    // it, dropping its mutate() callbacks and hiding its error.
+                    if (!archiveCard.isPending) archiveCard.reset()
+                    setArchiveConfirm(true)
+                  },
                 },
                 {
                   label: 'Excluir cartão',
@@ -427,7 +438,7 @@ export default function CreditCardDetailPage() {
                   danger: true,
                   divided: true,
                   onSelect: () => {
-                    deleteCard.reset()
+                    if (!deleteCard.isPending) deleteCard.reset()
                     setDeleteConfirm(true)
                   },
                 },
@@ -436,6 +447,17 @@ export default function CreditCardDetailPage() {
           </div>
         }
       />
+
+      {lateDeleteError && (
+        <div role="alert" className="field-error">
+          {errorMessage(lateDeleteError)}
+        </div>
+      )}
+      {lateArchiveError && (
+        <div role="alert" className="field-error">
+          {errorMessage(lateArchiveError)}
+        </div>
+      )}
 
       {data.archived && (
         <p className="cc-archived-note" role="status">
@@ -492,6 +514,11 @@ export default function CreditCardDetailPage() {
         >
           Compras
         </h2>
+        {cancelPurchase.error && !cancelFailedHere && (
+          <div role="alert" className="field-error">
+            {errorMessage(cancelPurchase.error)}
+          </div>
+        )}
         {purchases.isPending ? (
           <LoadingCards variant="table" count={3} />
         ) : purchases.isError ? (
@@ -576,7 +603,10 @@ export default function CreditCardDetailPage() {
                             <button
                               type="button"
                               className="btn btn-ghost btn-icon"
-                              onClick={() => setCancelling(purchase)}
+                              onClick={() => {
+                                if (!cancelPurchase.isPending) cancelPurchase.reset()
+                                setCancelling(purchase)
+                              }}
                               aria-label={`Cancelar ${purchase.description}`}
                             >
                               <XCircle size={16} aria-hidden="true" />
@@ -648,7 +678,7 @@ export default function CreditCardDetailPage() {
         open={cancelling !== null}
         title="Cancelar compra"
         message={
-          cancelPurchase.error
+          cancelPurchase.error && cancelFailedHere
             ? errorMessage(cancelPurchase.error)
             : `Cancelar "${cancelling?.description}"? As parcelas deixam de contar nas faturas e o limite é liberado. O registro permanece no histórico.`
         }
@@ -658,9 +688,9 @@ export default function CreditCardDetailPage() {
         onConfirm={() => {
           if (cancelling) {
             cancelPurchase.mutate(cancelling.id, {
-              onSuccess: () => {
+              onSuccess: (_data, purchaseId) => {
                 requestFocus()
-                setCancelling(null)
+                setCancelling((current) => (current?.id === purchaseId ? null : current))
                 cancelPurchase.reset()
               },
             })
@@ -668,7 +698,7 @@ export default function CreditCardDetailPage() {
         }}
         onCancel={() => {
           setCancelling(null)
-          cancelPurchase.reset()
+          if (!cancelPurchase.isPending) cancelPurchase.reset()
         }}
       />
 
@@ -686,7 +716,7 @@ export default function CreditCardDetailPage() {
         onConfirm={handleDelete}
         onCancel={() => {
           setDeleteConfirm(false)
-          deleteCard.reset()
+          if (!deleteCard.isPending) deleteCard.reset()
         }}
       />
 
@@ -705,7 +735,7 @@ export default function CreditCardDetailPage() {
         onConfirm={handleArchive}
         onCancel={() => {
           setArchiveConfirm(false)
-          archiveCard.reset()
+          if (!archiveCard.isPending) archiveCard.reset()
         }}
       />
     </>

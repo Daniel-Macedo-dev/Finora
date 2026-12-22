@@ -88,6 +88,10 @@ export default function InvoiceDetailPage() {
   }
 
   const cardName = card.data?.name ?? 'Cartão'
+  // One mutation serves every line: its error belongs to the line it was sent
+  // for, and is shown on the page when that confirmation is no longer open.
+  const adjustmentFailedHere = reverseAdjustment.variables === reversingAdjustment?.id
+  const paymentFailedHere = reverseMutation.variables === reversing?.id
 
   return (
     <div className="cc-invoice-page">
@@ -139,6 +143,11 @@ export default function InvoiceDetailPage() {
         <h2 id="cc-lines-heading" className="cc-section-title">
           Lançamentos
         </h2>
+        {reverseAdjustment.error && !adjustmentFailedHere && (
+          <div role="alert" className="field-error">
+            {errorMessage(reverseAdjustment.error)}
+          </div>
+        )}
         {data.installments.length === 0 && data.adjustments.length === 0 ? (
           <EmptyState title="Fatura sem lançamentos" />
         ) : (
@@ -235,7 +244,9 @@ export default function InvoiceDetailPage() {
                             type="button"
                             className="btn btn-ghost btn-icon cc-undo cc-undo-quiet"
                             onClick={() => {
-                              reverseAdjustment.reset()
+                              // Never reset a mutation still on its way: that detaches
+                              // from it, dropping its callbacks and hiding its error.
+                              if (!reverseAdjustment.isPending) reverseAdjustment.reset()
                               setReversingAdjustment(line)
                             }}
                             aria-label={`Estornar ajuste ${line.description}`}
@@ -289,6 +300,11 @@ export default function InvoiceDetailPage() {
         <h2 id="cc-payments-heading" className="cc-section-title">
           Pagamentos
         </h2>
+        {reverseMutation.error && !paymentFailedHere && (
+          <div role="alert" className="field-error">
+            {errorMessage(reverseMutation.error)}
+          </div>
+        )}
         {data.payments.length === 0 ? (
           <EmptyState
             title="Nenhum pagamento registrado nesta fatura ainda."
@@ -337,7 +353,7 @@ export default function InvoiceDetailPage() {
                           type="button"
                           className="btn btn-ghost btn-icon cc-undo-quiet"
                           onClick={() => {
-                            reverseMutation.reset()
+                            if (!reverseMutation.isPending) reverseMutation.reset()
                             setReversing(payment)
                           }}
                           aria-label={`Estornar pagamento de ${formatDate(payment.paidOn)}`}
@@ -389,7 +405,7 @@ export default function InvoiceDetailPage() {
         open={reversingAdjustment !== null}
         title="Estornar ajuste"
         message={
-          reverseAdjustment.error
+          reverseAdjustment.error && adjustmentFailedHere
             ? errorMessage(reverseAdjustment.error)
             : `Estornar o ajuste "${reversingAdjustment?.description}"? O total da fatura é recalculado e o registro permanece no histórico.`
         }
@@ -399,13 +415,14 @@ export default function InvoiceDetailPage() {
         onConfirm={() => {
           if (reversingAdjustment) {
             reverseAdjustment.mutate(reversingAdjustment.id, {
-              onSuccess: () => setReversingAdjustment(null),
+              onSuccess: (_data, lineId) =>
+                setReversingAdjustment((current) => (current?.id === lineId ? null : current)),
             })
           }
         }}
         onCancel={() => {
           setReversingAdjustment(null)
-          reverseAdjustment.reset()
+          if (!reverseAdjustment.isPending) reverseAdjustment.reset()
         }}
       />
 
@@ -413,7 +430,7 @@ export default function InvoiceDetailPage() {
         open={reversing !== null}
         title="Estornar pagamento"
         message={
-          reverseMutation.error
+          reverseMutation.error && paymentFailedHere
             ? errorMessage(reverseMutation.error)
             : `Estornar o pagamento de ${formatDate(reversing?.paidOn)}? O valor volta para a conta ${reversing?.accountName}, a fatura volta a ficar em aberto e o registro permanece no histórico.`
         }
@@ -423,13 +440,14 @@ export default function InvoiceDetailPage() {
         onConfirm={() => {
           if (reversing) {
             reverseMutation.mutate(reversing.id, {
-              onSuccess: () => setReversing(null),
+              onSuccess: (_data, paymentId) =>
+                setReversing((current) => (current?.id === paymentId ? null : current)),
             })
           }
         }}
         onCancel={() => {
           setReversing(null)
-          reverseMutation.reset()
+          if (!reverseMutation.isPending) reverseMutation.reset()
         }}
       />
     </div>

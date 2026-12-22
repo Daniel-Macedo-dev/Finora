@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { CircleAlert, Plus } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
@@ -150,11 +150,19 @@ export default function CreditCardsPage() {
   const createMutation = useCreateCreditCard()
   // Deleting a card happens on its own page, which then lands here. The list
   // has no heading of its own: its labelled region stands for it.
-  const arrival = useLocation().state as { focusAfterDelete?: boolean } | null
+  const location = useLocation()
+  const navigate = useNavigate()
+  const arrivedByDelete =
+    (location.state as { focusAfterDelete?: boolean } | null)?.focusAfterDelete === true
   const { headingRef, emptyActionRef } = useFocusAfterDelete<HTMLElement>(
     cards.isFetching,
-    arrival?.focusAfterDelete === true,
+    arrivedByDelete,
+    cards.isError,
   )
+  // The hook has taken the request: history must not repeat it on Back or reload.
+  useEffect(() => {
+    if (arrivedByDelete) navigate(location, { replace: true, state: null })
+  }, [arrivedByDelete, location, navigate])
 
   function openCreate() {
     createMutation.reset()
