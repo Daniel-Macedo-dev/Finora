@@ -6,10 +6,26 @@ import { AUTH_ME_KEY } from '../features/auth/api'
 import { resetCoordination } from './outbox/coordination'
 import type { WireEnvelope, WireResult } from './outbox/replay'
 import { VaultProvider, useVault } from './VaultProvider'
-import { unlockVault } from './vaultCrypto'
-import { deleteVault, loadVault } from './vaultStorage'
+import { createVault, resealVault, unlockVault } from './vaultCrypto'
+import { deleteVault, loadVault, saveVault } from './vaultStorage'
 
 /** An offline copy belongs to one account and is only opened or sent under it. */
+
+// The real modules, wrapped so a test can act in the middle of one wait.
+vi.mock('./vaultStorage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./vaultStorage')>()
+  return { ...actual, loadVault: vi.fn(actual.loadVault), saveVault: vi.fn(actual.saveVault) }
+})
+vi.mock('./vaultCrypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./vaultCrypto')>()
+  return {
+    ...actual,
+    createVault: vi.fn(actual.createVault),
+    resealVault: vi.fn(actual.resealVault),
+  }
+})
+const storage = await vi.importActual<typeof import('./vaultStorage')>('./vaultStorage')
+const vaultCrypto = await vi.importActual<typeof import('./vaultCrypto')>('./vaultCrypto')
 
 const password = 'senha-local-segura'
 const message =
@@ -124,7 +140,55 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.mocked(loadVault).mockReset()
+  vi.mocked(saveVault).mockReset()
+  vi.mocked(resealVault).mockReset()
+  vi.mocked(createVault).mockReset()
+  Reflect.deleteProperty(navigator, 'locks')
 })
+
+/** B stays in the cache, but the last read of the session failed. */
+async function failedReadOfB(client: QueryClient) {
+  client.setQueryData(AUTH_ME_KEY, accountB)
+  await client
+    .fetchQuery({ queryKey: AUTH_ME_KEY, queryFn: () => Promise.reject(new Error('503')) })
+    .catch(() => {})
+  expect(client.getQueryState(AUTH_ME_KEY)?.status).toBe('error')
+  expect(client.getQueryData(AUTH_ME_KEY)).toEqual(accountB)
+}
+
+const goal = {
+  resourceType: 'GOAL',
+  operation: 'CREATE',
+  clientResourceId: 'goal-new',
+  baseVersion: null,
+  payload: { name: 'Meta nova' },
+  label: 'Meta nova',
+} as const
+
+/** Starts a replay whose first batch stays in flight until `release` is called. */
+async function replayInFlight(context: Awaited<ReturnType<typeof openCopyOfA>>) {
+  const { api, send } = context
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  send.mockImplementationOnce(async (envelopes) => {
+    await gate
+    return apply(envelopes)
+  })
+  let run: Promise<unknown> = Promise.resolve()
+  act(() => {
+    run = api.current!.replay()
+  })
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+  return async () => {
+    await act(async () => {
+      release()
+      await run
+    })
+  }
+}
 
 describe('unlocking with another account signed in', () => {
   it('keeps the copy locked and leaves the session and the stored record untouched', async () => {
@@ -202,6 +266,7 @@ describe('replaying after the session became another account', () => {
 
   it('stops before the next batch, keeping what the owner already sent as sent', async () => {
     const { api, client, send } = await openCopyOfA(25)
+    const queued = api.current!.entries.map((entry) => entry.clientMutationId)
     send.mockImplementationOnce(async (envelopes) => {
       client.setQueryData(AUTH_ME_KEY, accountB)
       return apply(envelopes)
@@ -226,6 +291,472 @@ describe('replaying after the session became another account', () => {
     })
     expect(send).toHaveBeenCalledTimes(2)
     expect(send.mock.calls[1][0]).toHaveLength(5)
+    // Every queued change went out, each of them once.
+    const sent = send.mock.calls.flatMap(([envelopes]) =>
+      envelopes.map((envelope) => envelope.clientMutationId),
+    )
+    expect([...sent].sort()).toEqual([...queued].sort())
+  })
+
+  it('sends one batch when the other account arrives during the first of two', async () => {
+    const { api, client, send } = await openCopyOfA(21)
+    send.mockImplementationOnce(async (envelopes) => {
+      client.setQueryData(AUTH_ME_KEY, accountB)
+      return apply(envelopes)
+    })
+
+    await act(async () => {
+      await api.current!.replay()
+    })
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.current!.state).toBe('LOCKED')
+    expect(await storedQueue()).toHaveLength(1)
+  })
+
+  it('refuses a cached other account even when its last read failed', async () => {
+    const { api, client, send } = await openCopyOfA()
+    await failedReadOfB(client)
+
+    await act(async () => {
+      await api.current!.replay()
+    })
+
+    expect(send).not.toHaveBeenCalled()
+    expect(api.current!.state).toBe('LOCKED')
+  })
+
+  it('stops when the copy is locked during a batch, although the lock forgets the session', async () => {
+    const { api, client, send } = await openCopyOfA(21)
+    const stored = await loadVault()
+    send.mockImplementationOnce(async (envelopes) => {
+      client.setQueryData(AUTH_ME_KEY, accountB)
+      api.current!.lock()
+      return apply(envelopes)
+    })
+
+    await act(async () => {
+      await api.current!.replay()
+    })
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.entries).toHaveLength(0)
+    expect(await loadVault()).toStrictEqual(stored)
+  })
+
+  it('ends quietly when the copy is locked during the last batch', async () => {
+    const { api, send } = await openCopyOfA()
+    const stored = await loadVault()
+    send.mockImplementationOnce(async (envelopes) => {
+      api.current!.lock()
+      return apply(envelopes)
+    })
+
+    await act(async () => {
+      await api.current!.replay()
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.error).toBeNull()
+    expect(await loadVault()).toStrictEqual(stored)
+  })
+
+  it('says why when the other account signed in after the copy was locked', async () => {
+    const { api, client, send } = await openCopyOfA()
+    send.mockImplementationOnce(async (envelopes) => {
+      api.current!.lock()
+      client.setQueryData(AUTH_ME_KEY, accountB)
+      return apply(envelopes)
+    })
+
+    await act(async () => {
+      await api.current!.replay().catch(() => {})
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.error).toBe(message)
+    expect(await storedQueue()).toHaveLength(1)
+  })
+
+  it('leaves a copy the owner has already reopened exactly as the owner left it', async () => {
+    const context = await openCopyOfA(21)
+    const { api, send } = context
+    const finish = await replayInFlight(context)
+
+    act(() => api.current!.lock())
+    await act(async () => {
+      await api.current!.unlock(password, true)
+    })
+    await act(async () => {
+      await api.current!.queue(goal)
+    })
+    const stored = await loadVault()
+    await finish()
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(await loadVault()).toStrictEqual(stored)
+    expect(api.current!.state).toBe('UNLOCKED_ONLINE')
+    expect(api.current!.entries).toHaveLength(22)
+  })
+
+  it('belongs to the copy that was open when asked, not to one reopened during the wait', async () => {
+    let grant = () => {}
+    const granted = new Promise<void>((resolve) => {
+      grant = resolve
+    })
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async (_name: string, _options: unknown, work: (lock: object) => unknown) => {
+          await granted
+          return work({})
+        },
+      },
+    })
+    const { api, send } = await openCopyOfA()
+    let run: Promise<unknown> = Promise.resolve()
+    act(() => {
+      run = api.current!.replay()
+    })
+    act(() => api.current!.lock())
+    await act(async () => {
+      await api.current!.unlock(password, true)
+    })
+
+    await act(async () => {
+      grant()
+      await run
+    })
+
+    expect(send).not.toHaveBeenCalled()
+    expect(api.current!.state).toBe('UNLOCKED_ONLINE')
+  })
+
+  it('locks although storing the result failed', async () => {
+    const { api, client, send } = await openCopyOfA(21)
+    send.mockImplementationOnce(async (envelopes) => {
+      client.setQueryData(AUTH_ME_KEY, accountB)
+      vi.mocked(saveVault).mockRejectedValueOnce(new Error('quota'))
+      return apply(envelopes)
+    })
+
+    await act(async () => {
+      await api.current!.replay().catch(() => {})
+    })
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.error).toBe(message)
+    expect(api.current!.entries).toHaveLength(0)
+    await act(async () => {
+      await api.current!.resync()
+    })
+    expect(api.current!.entries).toHaveLength(0)
+    expect(await storedQueue()).toHaveLength(21)
+  })
+
+  it('locks after a transport failure during which the other account arrived', async () => {
+    const { api, client, send } = await openCopyOfA(21)
+    send.mockImplementationOnce(async () => {
+      client.setQueryData(AUTH_ME_KEY, accountB)
+      throw new Error('offline')
+    })
+
+    await act(async () => {
+      await api.current!.replay()
+    })
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.error).toBe(message)
+    expect(await storedQueue()).toHaveLength(21)
+  })
+
+  it.each([
+    ['locks', 'lock'],
+    ['says why when the other account arrives', 'arrive'],
+  ])('stays closed and %s during the save itself', async (_name, event) => {
+    const { api, client } = await openCopyOfA()
+    vi.mocked(saveVault).mockImplementationOnce(async (record) => {
+      if (event === 'lock') api.current!.lock()
+      else client.setQueryData(AUTH_ME_KEY, accountB)
+      await storage.saveVault(record)
+    })
+
+    await act(async () => {
+      await api.current!.replay()
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.entries).toHaveLength(0)
+    expect(api.current!.owner).toBeNull()
+    expect(api.current!.error).toBe(event === 'lock' ? null : message)
+    // Accepted and stored: not sent again.
+    expect(await storedQueue()).toHaveLength(0)
+  })
+
+  it('writes nothing and reports nothing when locked while its result is sealed', async () => {
+    const { api } = await openCopyOfA()
+    const stored = await loadVault()
+    vi.mocked(resealVault).mockImplementationOnce(async (payload, session) => {
+      api.current!.lock()
+      return vaultCrypto.resealVault(payload, session)
+    })
+
+    await act(async () => {
+      await expect(api.current!.replay()).resolves.toBeNull()
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(await loadVault()).toStrictEqual(stored)
+  })
+})
+
+describe('other changes to an open copy', () => {
+  it('writes nothing when locked while the record is being sealed', async () => {
+    const { api } = await openCopyOfA()
+    const stored = await loadVault()
+    vi.mocked(resealVault).mockImplementationOnce(async (payload, session) => {
+      api.current!.lock()
+      return vaultCrypto.resealVault(payload, session)
+    })
+
+    await act(async () => {
+      await expect(api.current!.queue(goal)).rejects.toThrow('bloqueada')
+    })
+
+    expect(await loadVault()).toStrictEqual(stored)
+    expect(api.current!.entries).toHaveLength(0)
+  })
+
+  it('does not put the data back on screen when locked during the save', async () => {
+    const { api } = await openCopyOfA()
+    vi.mocked(saveVault).mockImplementationOnce(async (record) => {
+      api.current!.lock()
+      await storage.saveVault(record)
+    })
+
+    await act(async () => {
+      await api.current!.queue(goal)
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.entries).toHaveLength(0)
+    expect(api.current!.owner).toBeNull()
+    expect(await storedQueue()).toHaveLength(2)
+  })
+
+  it('does not put the data back on screen when locked while another tab is being read', async () => {
+    const { api } = await openCopyOfA()
+    vi.mocked(loadVault).mockImplementationOnce(async () => {
+      const record = await storage.loadVault()
+      api.current!.lock()
+      return record
+    })
+
+    await act(async () => {
+      await api.current!.resync()
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.entries).toHaveLength(0)
+    expect(api.current!.owner).toBeNull()
+  })
+
+  it('locks instead of showing another tab changes to the other account', async () => {
+    const { api, client } = await openCopyOfA()
+    client.setQueryData(AUTH_ME_KEY, accountB)
+
+    await act(async () => {
+      await api.current!.resync()
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.error).toBe(message)
+    expect(api.current!.entries).toHaveLength(0)
+  })
+
+  it('takes no new change from the other account', async () => {
+    const { api, client } = await openCopyOfA()
+    const stored = await loadVault()
+    client.setQueryData(AUTH_ME_KEY, accountB)
+
+    await act(async () => {
+      await expect(api.current!.queue(goal)).rejects.toThrow(message)
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(await loadVault()).toStrictEqual(stored)
+  })
+
+  it('takes no revision from the other account', async () => {
+    const { api, client } = await openCopyOfA()
+    const stored = await loadVault()
+    const [entry] = api.current!.entries
+    client.setQueryData(AUTH_ME_KEY, accountB)
+
+    await act(async () => {
+      await expect(
+        api.current!.reviseAndRetry(
+          entry.clientMutationId,
+          { name: 'Meta da Bia', currency: 'BRL' },
+          { expectedCurrency: 'BRL' },
+        ),
+      ).rejects.toThrow(message)
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(await loadVault()).toStrictEqual(stored)
+  })
+})
+
+describe('preparing the copy while the session changes', () => {
+  /** Runs `event` when the dataset is first asked for, then answers as usual. */
+  function duringTheFetch(event: () => void) {
+    let done = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        if (!done) {
+          done = true
+          event()
+        }
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+  }
+
+  it('creates no copy when the other account arrives during the fetch', async () => {
+    const { api, client } = harness()
+    await waitFor(() => expect(api.current?.state).toBe('ABSENT'))
+    client.setQueryData(AUTH_ME_KEY, accountA)
+    duringTheFetch(() => client.setQueryData(AUTH_ME_KEY, accountB))
+
+    await act(async () => {
+      await expect(api.current!.enable(accountA, password)).rejects.toThrow(message)
+    })
+
+    expect(await loadVault()).toBeNull()
+    expect(api.current!.state).toBe('ABSENT')
+    expect(api.current!.owner).toBeNull()
+  })
+
+  it('keeps the old record when the other account arrives during a refresh', async () => {
+    const { api, client } = await openCopyOfA(0)
+    const stored = await loadVault()
+    duringTheFetch(() => client.setQueryData(AUTH_ME_KEY, accountB))
+
+    await act(async () => {
+      await expect(api.current!.refresh(accountA, password)).rejects.toThrow(message)
+    })
+
+    expect(await loadVault()).toStrictEqual(stored)
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.error).toBe(message)
+    expect(api.current!.owner).toBeNull()
+  })
+
+  // Locking clears the cache, which cancels a fetch still in flight.
+  it('keeps the old record when the copy is locked during the fetch', async () => {
+    const { api } = await openCopyOfA(0)
+    const stored = await loadVault()
+    duringTheFetch(() => api.current!.lock())
+
+    await act(async () => {
+      await expect(api.current!.refresh(accountA, password)).rejects.toThrow()
+    })
+
+    expect(await loadVault()).toStrictEqual(stored)
+    expect(api.current!.state).toBe('LOCKED')
+  })
+
+  it.each([
+    ['an open', false],
+    ['a locked', true],
+  ])('keeps the old record when %s copy is locked while the new one is sealed', async (_name, locked) => {
+    const { api } = await openCopyOfA(0)
+    if (locked) act(() => api.current!.lock())
+    const stored = await loadVault()
+    vi.mocked(createVault).mockImplementationOnce(async (payload, secret, createdAt) => {
+      api.current!.lock()
+      return vaultCrypto.createVault(payload, secret, createdAt)
+    })
+
+    await act(async () => {
+      await expect(api.current!.refresh(accountA, password)).rejects.toThrow('bloqueada')
+    })
+
+    expect(await loadVault()).toStrictEqual(stored)
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.owner).toBeNull()
+  })
+
+  it.each([
+    ['the copy is locked', 'lock'],
+    ['the other account arrives', 'arrive'],
+  ])('does not open the new copy when %s during its save', async (_name, event) => {
+    const { api, client } = harness()
+    await waitFor(() => expect(api.current?.state).toBe('ABSENT'))
+    client.setQueryData(AUTH_ME_KEY, accountA)
+    vi.mocked(saveVault).mockImplementationOnce(async (record) => {
+      if (event === 'lock') api.current!.lock()
+      else client.setQueryData(AUTH_ME_KEY, accountB)
+      await storage.saveVault(record)
+    })
+
+    await act(async () => {
+      await api.current!.enable(accountA, password).catch(() => {})
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.owner).toBeNull()
+    expect(api.current!.error).toBe(event === 'lock' ? null : message)
+  })
+})
+
+describe('unlocking without a connection', () => {
+  it('refuses an account the session knows to be another one', async () => {
+    const { api, client } = await lockedCopyOfA()
+    client.setQueryData(AUTH_ME_KEY, accountB)
+    client.setQueryData(['accounts'], [{ id: 2, name: 'Conta da Bia' }])
+    const cached = cacheSnapshot(client)
+
+    await act(async () => {
+      await expect(api.current!.unlock(password, false)).rejects.toThrow(message)
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.owner).toBeNull()
+    expect(cacheSnapshot(client)).toEqual(cached)
+  })
+
+  it('opens and queues as before when the last read of the session failed', async () => {
+    const { api, client } = await lockedCopyOfA()
+    await failedReadOfB(client)
+
+    await act(async () => {
+      await api.current!.unlock(password, false)
+    })
+    expect(api.current!.state).toBe('UNLOCKED_OFFLINE')
+
+    await act(async () => {
+      await api.current!.queue(goal)
+    })
+    expect(api.current!.entries).toHaveLength(2)
+  })
+
+  it('does not relax with a connection when the last read failed', async () => {
+    const { api, client } = await lockedCopyOfA()
+    await failedReadOfB(client)
+
+    await act(async () => {
+      await expect(api.current!.unlock(password, true)).rejects.toThrow(message)
+    })
+    expect(api.current!.state).toBe('LOCKED')
   })
 })
 
