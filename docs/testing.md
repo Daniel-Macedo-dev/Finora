@@ -783,7 +783,11 @@ vinculada. `OfflineSyncOwnershipTest` prova que "não é seu" e "não existe" s�
 indistinguíveis. `OfflineSyncConcurrencyTest` roda corridas reais: criações
 idênticas simultâneas, duas criações com a mesma identidade de recurso, duas
 edições sobre a mesma versão base, edição contra exclusão, orçamentos duplicados e
-o lote inteiro enviado duas vezes ao mesmo tempo.
+o lote inteiro enviado duas vezes ao mesmo tempo. `OfflineSyncDeletedReferenceTest`
+cobre a recusa do banco a uma escrita repetida: referência excluída durante a
+repetição (categoria, conta, cartão, item ou opção), item já comprado que não pode
+ser excluído, registro criado duas vezes e erro de banco com o alvo ainda existente
+ou já excluído.
 
 A proteção da moeda base acrescenta, com PostgreSQL real:
 `BaseCurrencyConcurrencyTest` (corridas com threads e travas seguradas por uma
