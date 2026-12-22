@@ -9,8 +9,10 @@ import {
   type ReactNode,
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { AUTH_ME_KEY } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
+import { invalidateFinancialData } from '../lib/financialData'
 import { isCurrencyCode, type CurrencyCode } from '../lib/money'
 import {
   createVault,
@@ -41,8 +43,8 @@ import {
   queueMutation,
   type QueueRequest,
 } from './outbox/queue'
-import { replayOnce, type ReplayOutcome, type SendBatch } from './outbox/replay'
-import { broadcast, withReplayLock } from './outbox/coordination'
+import { mergeReplay, replayOnce, type ReplayOutcome, type SendBatch } from './outbox/replay'
+import { broadcast, withReplayLock, withWriteLock } from './outbox/coordination'
 import {
   newId,
   type OutboxEntry,
@@ -52,6 +54,7 @@ import {
 } from './outbox/types'
 import { sendMutations } from './outbox/transport'
 import { destructiveRiskOf, type DestructiveRisk } from './destructiveRisk'
+import { isOtherAccount, OTHER_ACCOUNT_MESSAGE } from './vaultOwner'
 
 export type VaultState =
   | 'LOADING'
@@ -171,6 +174,8 @@ interface VaultContextValue {
 const VaultContext = createContext<VaultContextValue | null>(null)
 const genericError =
   'Não foi possível desbloquear os dados. Verifique a senha ou exclua a cópia local.'
+const lockedMessage = 'A cópia offline está bloqueada.'
+const missingMessage = 'A cópia offline não existe mais.'
 
 const EMPTY_COUNTS: VaultCounts = {
   total: 0,
@@ -207,6 +212,18 @@ export function VaultProvider({
   // storage, cleared by lock, logout and the inactivity timer.
   const session = useRef<VaultSession | null>(null)
   const payloadRef = useRef<VaultPayload | null>(null)
+  // Counts the locks, so a wait that began with no key still notices one.
+  const locks = useRef(0)
+
+  /**
+   * Marks the copy as it is now. The returned check says, after a wait, whether
+   * it is still that one: not locked and not reopened since.
+   */
+  const holdCopy = useCallback(() => {
+    const opened = session.current
+    const locked = locks.current
+    return () => session.current === opened && locks.current === locked
+  }, [])
 
   const setDecrypted = useCallback((next: VaultPayload | null) => {
     payloadRef.current = next
@@ -228,6 +245,7 @@ export function VaultProvider({
 
   const lock = useCallback(() => {
     setOfflineUnlocked(false)
+    locks.current += 1
     session.current = null
     setDecrypted(null)
     queryClient.clear()
@@ -235,24 +253,66 @@ export function VaultProvider({
     broadcast({ type: 'VAULT_LOCKED' })
   }, [queryClient, setDecrypted])
 
+  /** Locks because another account is signed in, and says so. */
+  const refuse = useCallback(() => {
+    lock()
+    setError(OTHER_ACCOUNT_MESSAGE)
+  }, [lock])
+
   /**
-   * Re-seals and stores the vault.
+   * Reads the cached session only; never asks the server. With a connection the
+   * last account it named counts. Without one, a failed read since then means
+   * the account is not known any more.
+   */
+  const signedInAsOther = useCallback(
+    (owner: VaultPayload['owner'], online = true) =>
+      isOtherAccount(queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY), owner)
+      && (online || queryClient.getQueryState(AUTH_ME_KEY)?.status === 'success'),
+    [queryClient],
+  )
+
+  /**
+   * Applies a change to the stored vault, then re-seals and stores it.
+   *
+   * Every writer of an open copy goes through here, one at a time, and `change`
+   * receives the record as it is stored now: a payload read before a wait, or
+   * held by another tab, may be older than what was saved since. Returning null
+   * writes nothing and shows that stored record. Resolves to what the change
+   * started from or produced.
    *
    * The old ciphertext is only replaced once the new one exists, so a failure
    * anywhere in encrypt-or-write leaves the previous record readable. Losing a
    * queued mutation to a half-finished write would mean losing the only copy.
+   * A record that is gone, or that this key cannot open, is left alone.
    */
-  const persist = useCallback(
-    async (next: VaultPayload): Promise<void> => {
+  const save = useCallback(
+    async (change: (current: VaultPayload) => VaultPayload | null): Promise<VaultPayload> => {
       const active = session.current
-      if (!active) throw new Error('A cópia offline está bloqueada.')
-      const encrypted = await resealVault(next, active)
-      await saveVault(encrypted)
-      setDecrypted(next)
-      setUpdatedAt(encrypted.updatedAt)
-      setSize(encryptedSize(encrypted))
+      if (!active) throw new Error(lockedMessage)
+      const sameCopy = holdCopy()
+      return withWriteLock(async () => {
+        if (!sameCopy()) throw new Error(lockedMessage)
+        const stored = await loadVault()
+        if (!stored) throw new Error(missingMessage)
+        const current = await reopenVault(stored, active)
+        const next = change(current)
+        if (!next) {
+          if (sameCopy()) setDecrypted(current)
+          return current
+        }
+        const encrypted = await resealVault(next, active)
+        // Locked meanwhile: the record may since have been rewritten or deleted.
+        if (!sameCopy()) throw new Error(lockedMessage)
+        await saveVault(encrypted)
+        // Stored, but a copy closed during the write stays off the screen.
+        if (!sameCopy()) return next
+        setDecrypted(next)
+        setUpdatedAt(encrypted.updatedAt)
+        setSize(encryptedSize(encrypted))
+        return next
+      })
     },
-    [setDecrypted],
+    [holdCopy, setDecrypted],
   )
 
   /**
@@ -265,20 +325,47 @@ export function VaultProvider({
   const resync = useCallback(async () => {
     const active = session.current
     if (!active) return
+    const sameCopy = holdCopy()
     try {
-      const stored = await loadVault()
-      if (!stored) return
-      setDecrypted(await reopenVault(stored, active))
-      setUpdatedAt(stored.updatedAt)
-      setSize(encryptedSize(stored))
+      // In turn with the writes, so an older read never lands on a newer save.
+      await withWriteLock(async () => {
+        const stored = await loadVault()
+        if (!stored) return
+        const reread = await reopenVault(stored, active)
+        if (!sameCopy()) return
+        if (signedInAsOther(reread.owner, state === 'UNLOCKED_ONLINE')) {
+          refuse()
+          return
+        }
+        setDecrypted(reread)
+        setUpdatedAt(stored.updatedAt)
+        setSize(encryptedSize(stored))
+      })
     } catch {
       // Keep showing what we have.
     }
-  }, [setDecrypted])
+  }, [holdCopy, refuse, setDecrypted, signedInAsOther, state])
 
   const write = useCallback(
-    async (user: AuthUser, password: string, createdAt?: string) => {
+    async (
+      user: AuthUser,
+      password: string,
+      sameCopy: () => boolean,
+      /** Throws when what is stored by now must not be replaced. */
+      ensureReplaceable: () => Promise<void>,
+      createdAt?: string,
+    ) => {
+      // The dataset is fetched with whatever session the browser holds by then,
+      // so the account is compared again after the waits.
+      const ensureStillMine = () => {
+        if (signedInAsOther(user)) {
+          refuse()
+          throw new Error(OTHER_ACCOUNT_MESSAGE)
+        }
+        if (!sameCopy()) throw new Error(lockedMessage)
+      }
       await fetchOfflineDataset(queryClient, currentMonth())
+      ensureStillMine()
       const preparedAt = new Date().toISOString()
       const next = emptyPayload(
         { id: user.id, displayName: user.displayName, email: user.email },
@@ -290,31 +377,51 @@ export function VaultProvider({
       // back is worse than no vault at all.
       const verified = await unlockVault(encrypted, password)
       if (verified.payload.owner.id !== user.id) throw new Error(genericError)
-      await saveVault(encrypted)
-      session.current = created
-      setDecrypted(next)
+      ensureStillMine()
+      await withWriteLock(async () => {
+        await ensureReplaceable()
+        ensureStillMine()
+        await saveVault(encrypted)
+      })
       setUpdatedAt(preparedAt)
       setSize(encryptedSize(encrypted))
+      // The record is stored; it only opens if nothing changed during the write.
+      if (signedInAsOther(user)) {
+        setState('LOCKED')
+        refuse()
+        throw new Error(OTHER_ACCOUNT_MESSAGE)
+      }
+      if (!sameCopy()) {
+        if (!session.current) setState('LOCKED')
+        return
+      }
+      session.current = created
+      setDecrypted(next)
       setState('UNLOCKED_ONLINE')
       setError(null)
     },
-    [queryClient, setDecrypted],
+    [queryClient, refuse, setDecrypted, signedInAsOther],
   )
 
   const enable = useCallback(
     async (user: AuthUser, password: string) => {
-      if (await loadVault()) {
-        throw new Error('Já existe uma cópia offline neste perfil. Exclua-a antes de criar outra.')
+      const sameCopy = holdCopy()
+      const ensureNone = async () => {
+        if (await loadVault()) {
+          throw new Error('Já existe uma cópia offline neste perfil. Exclua-a antes de criar outra.')
+        }
       }
-      await write(user, password)
+      await ensureNone()
+      await write(user, password, sameCopy, ensureNone)
     },
-    [write],
+    [holdCopy, write],
   )
 
   const unlock = useCallback(
     async (password: string, online: boolean) => {
       setState('UNLOCKING')
       setError(null)
+      let refused = false
       try {
         const encrypted = await loadVault()
         if (!encrypted) {
@@ -322,23 +429,28 @@ export function VaultProvider({
           return
         }
         const { payload: decrypted, session: opened } = await unlockVault(encrypted, password)
-        session.current = opened
-        hydrateAllowedQueries(queryClient, decrypted.queries, { includeSettings: !online })
-        setDecrypted(decrypted)
-        setUpdatedAt(decrypted.preparedAt)
-        setSize(encryptedSize(encrypted))
-        setOfflineUnlocked(!online)
-        setState(online ? 'UNLOCKED_ONLINE' : 'UNLOCKED_OFFLINE')
-        if (needsMigration(encrypted)) {
-          // Persist the upgraded shape now that it decrypted cleanly. If this
-          // write fails the old record survives untouched and the migration is
-          // simply retried on the next unlock.
-          try {
-            await persist(decrypted)
-          } catch {
-            setError(
-              'Não foi possível atualizar o formato da cópia offline. Ela continua utilizável.',
-            )
+        // Checked before anything keeps the key or reaches the cache. The
+        // cache belongs to the signed-in account, so it is left as it is.
+        refused = signedInAsOther(decrypted.owner, online)
+        if (!refused) {
+          session.current = opened
+          hydrateAllowedQueries(queryClient, decrypted.queries, { includeSettings: !online })
+          setDecrypted(decrypted)
+          setUpdatedAt(decrypted.preparedAt)
+          setSize(encryptedSize(encrypted))
+          setOfflineUnlocked(!online)
+          setState(online ? 'UNLOCKED_ONLINE' : 'UNLOCKED_OFFLINE')
+          if (needsMigration(encrypted)) {
+            // Persist the upgraded shape now that it decrypted cleanly. If this
+            // write fails the old record survives untouched and the migration
+            // is simply retried on the next unlock.
+            try {
+              await save((current) => current)
+            } catch {
+              setError(
+                'Não foi possível atualizar o formato da cópia offline. Ela continua utilizável.',
+              )
+            }
           }
         }
       } catch {
@@ -348,26 +460,46 @@ export function VaultProvider({
         setError(genericError)
         throw new Error(genericError)
       }
+      if (refused) {
+        setState('LOCKED')
+        setError(OTHER_ACCOUNT_MESSAGE)
+        // Rejects like a wrong password, so the forms drop what was typed.
+        throw new Error(OTHER_ACCOUNT_MESSAGE)
+      }
     },
-    [persist, queryClient, setDecrypted],
+    [queryClient, save, setDecrypted, signedInAsOther],
   )
 
   const refresh = useCallback(
     async (user: AuthUser, password: string) => {
-      const existing = await loadVault()
-      if (!existing) throw new Error('A cópia offline não existe mais.')
-      const { payload: decrypted } = await unlockVault(existing, password)
-      if (decrypted.owner.id !== user.id) {
-        throw new Error('Esta cópia offline pertence a outra conta e não será mesclada.')
+      const sameCopy = holdCopy()
+      // Asked again before replacing: a change may be queued during the download.
+      const ensureNothingToLose = async () => {
+        const existing = await loadVault()
+        if (!existing) throw new Error(missingMessage)
+        const { payload: decrypted } = await unlockVault(existing, password)
+        if (decrypted.owner.id !== user.id) {
+          throw new Error('Esta cópia offline pertence a outra conta e não será mesclada.')
+        }
+        if (hasUnsyncedWork(decrypted)) {
+          throw new Error(
+            'Há alterações offline pendentes. Sincronize-as antes de recriar a cópia local.',
+          )
+        }
+        return existing
       }
-      if (hasUnsyncedWork(decrypted)) {
-        throw new Error(
-          'Há alterações offline pendentes. Sincronize-as antes de recriar a cópia local.',
-        )
-      }
-      await write(user, password, existing.createdAt)
+      const { createdAt } = await ensureNothingToLose()
+      await write(
+        user,
+        password,
+        sameCopy,
+        async () => {
+          await ensureNothingToLose()
+        },
+        createdAt,
+      )
     },
-    [write],
+    [holdCopy, write],
   )
 
   /**
@@ -382,7 +514,8 @@ export function VaultProvider({
    */
   const remove = useCallback(async () => {
     lock()
-    await deleteVault()
+    // After any write under way, in this tab or another, so none restores it.
+    await withWriteLock(deleteVault)
     setUpdatedAt(null)
     setSize(null)
     setState('ABSENT')
@@ -392,13 +525,9 @@ export function VaultProvider({
     (user: AuthUser | null) => {
       if (state !== 'UNLOCKED_OFFLINE') return true
       const current = payloadRef.current
-      if (!user || !current || user.id !== current.owner.id) {
+      if (!user || !current || isOtherAccount(user, current.owner)) {
         lock()
-        setError(
-          user
-            ? 'A sessão online pertence a outra conta. A cópia offline permaneceu bloqueada e não foi mesclada.'
-            : null,
-        )
+        setError(user ? OTHER_ACCOUNT_MESSAGE : null)
         return false
       }
       setOfflineUnlocked(false)
@@ -412,24 +541,51 @@ export function VaultProvider({
     [lock, queryClient, state],
   )
 
+  /**
+   * What a person types or decides is only taken from the copy owner: stored
+   * here, what another account did would later be sent as the owner's. Every
+   * such write asks again inside the write lock, since the account may change
+   * while it waits for its turn.
+   */
+  const refuseOtherAccount = useCallback(
+    (owner: VaultPayload['owner']) => {
+      if (!signedInAsOther(owner, state === 'UNLOCKED_ONLINE')) return
+      refuse()
+      throw new Error(OTHER_ACCOUNT_MESSAGE)
+    },
+    [refuse, signedInAsOther, state],
+  )
+
   const queue = useCallback(
     async (request: QueueRequest) => {
       const current = payloadRef.current
-      if (!current) throw new Error('A cópia offline está bloqueada.')
-      const result = queueMutation(current, request)
-      await persist(result.payload)
+      if (!current) throw new Error(lockedMessage)
+      refuseOtherAccount(current.owner)
+      let queued: OutboxEntry | null = null
+      await save((stored) => {
+        refuseOtherAccount(stored.owner)
+        const result = queueMutation(stored, request)
+        queued = result.entry
+        return result.payload
+      })
       broadcast({ type: 'QUEUE_CHANGED' })
-      return result.entry
+      return queued
     },
-    [persist],
+    [refuseOtherAccount, save],
   )
 
   const replay = useCallback(async (): Promise<ReplayOutcome | null> => {
     const current = payloadRef.current
     if (!current || state !== 'UNLOCKED_ONLINE') return null
+    // The run belongs to the copy as it is open now, before any waiting.
+    const sameCopy = holdCopy()
+    // Asked after every wait: a lock forgets the session, and the session can
+    // change hands while the copy stays open.
+    const stillMine = () => sameCopy() && !signedInAsOther(current.owner)
     setReplaying(true)
     try {
       return await withReplayLock(async () => {
+        if (!stillMine()) return null
         broadcast({ type: 'REPLAY_STARTED' })
         // A queue longer than one batch is drained in place rather than left
         // for the next trigger: making the user press "sync" once per twenty
@@ -447,83 +603,134 @@ export function VaultProvider({
           }
           return results
         }
-        let outcome = await replayOnce(payloadRef.current ?? current, observingSend)
+        // What is stored now, which may be ahead of what this tab last showed.
+        let queued = await save(() => null)
+        if (!stillMine()) return null
+        // Saved after every batch, and only its results: the queue may have
+        // changed during the send, and the next batch starts from what it is.
+        const record = async (sent: VaultPayload, result: ReplayOutcome) => {
+          // A copy closed since the run began is not written over. What was sent
+          // stays queued, and the server recognises the same mutation ids.
+          if (!sameCopy()) return
+          // Stored even if another account signed in, so it is not sent again.
+          queued = await save((stored) => pruneMappings(mergeReplay(stored, sent, result)))
+        }
+        let outcome = await replayOnce(queued, observingSend)
+        await record(queued, outcome)
         let applied = outcome.applied
         let conflicts = outcome.conflicts
         let rejected = outcome.rejected
         for (let round = 1; round < MAX_ROUNDS; round += 1) {
-          if (outcome.transportError || outcome.applied === 0) break
-          const next = await replayOnce(outcome.payload, observingSend)
+          if (outcome.transportError || outcome.applied === 0 || !stillMine()) break
+          const sent = queued
+          const next = await replayOnce(sent, observingSend)
           if (!next.sent) break
           outcome = next
           applied += next.applied
           conflicts += next.conflicts
           rejected += next.rejected
+          await record(sent, next)
         }
-        const totals = { ...outcome, applied, conflicts, rejected }
-        await persist(pruneMappings(totals.payload))
+        const totals = { ...outcome, payload: queued, applied, conflicts, rejected }
+        if (!sameCopy()) return totals
         broadcast({ type: 'REPLAY_FINISHED', applied, conflicts })
+        if (!stillMine()) return totals
         // A refused base currency proves the cached one is stale.
         if (baseCurrencyChanged) refreshSettingsInBackground(queryClient)
         if (applied > 0) {
           queryClient.invalidateQueries({
             predicate: (query) => isAllowedOfflineKey(query.queryKey),
           })
+          invalidateFinancialData(queryClient)
         }
         return totals
       })
+    } catch (error) {
+      // A closed copy just ends its run; there is nothing left to report on.
+      if (!sameCopy()) return null
+      throw error
     } finally {
+      // Whatever failed, the copy does not stay open under another account. A
+      // copy reopened since is not this run's to close.
+      if (signedInAsOther(current.owner)) {
+        if (sameCopy()) lock()
+        if (!session.current) setError(OTHER_ACCOUNT_MESSAGE)
+      }
       setReplaying(false)
     }
-  }, [persist, queryClient, send, state])
+  }, [holdCopy, lock, queryClient, save, send, signedInAsOther, state])
 
+  /**
+   * Resolves to false, writing nothing, when the entry is no longer queued or
+   * `change` returns null: `change` sees the entry as it is stored by then.
+   */
   const mutateEntry = useCallback(
-    async (clientMutationId: string, change: (entry: OutboxEntry) => OutboxEntry) => {
-      const current = payloadRef.current
-      if (!current) throw new Error('A cópia offline está bloqueada.')
-      const entry = current.outbox.find(
-        (candidate) => candidate.clientMutationId === clientMutationId,
-      )
-      if (!entry) return
-      const replacement = change(entry)
-      await persist({
-        ...current,
-        outbox: current.outbox.map((candidate) =>
-          candidate.clientMutationId === clientMutationId ? replacement : candidate,
-        ),
+    async (clientMutationId: string, change: (entry: OutboxEntry) => OutboxEntry | null) => {
+      let found = false
+      await save((current) => {
+        refuseOtherAccount(current.owner)
+        const entry = current.outbox.find(
+          (candidate) => candidate.clientMutationId === clientMutationId,
+        )
+        const replacement = entry ? change(entry) : null
+        if (!replacement) return null
+        found = true
+        return {
+          ...current,
+          outbox: current.outbox.map((candidate) =>
+            candidate.clientMutationId === clientMutationId ? replacement : candidate,
+          ),
+        }
       })
-      broadcast({ type: 'QUEUE_CHANGED' })
+      if (found) broadcast({ type: 'QUEUE_CHANGED' })
+      return found
     },
-    [persist],
+    [refuseOtherAccount, save],
   )
 
   const retry = useCallback(
-    (clientMutationId: string) =>
-      mutateEntry(clientMutationId, (entry) => ({
-        ...entry,
-        status: 'PENDING',
-        // The mutation id is intentionally kept: the server must be able to
-        // recognise this as the same request it may already have applied.
-        nextAttemptAt: null,
-        lastError: null,
-        updatedAt: new Date().toISOString(),
-      })),
+    async (clientMutationId: string) => {
+      await mutateEntry(clientMutationId, (entry) =>
+        // A verdict recorded since the person clicked stays.
+        entry.status === 'FAILED_RETRYABLE' || entry.status === 'BLOCKED'
+          ? {
+              ...entry,
+              status: 'PENDING',
+              // The mutation id is intentionally kept: the server must be able
+              // to recognise this as the same request it may already have applied.
+              nextAttemptAt: null,
+              lastError: null,
+              updatedAt: new Date().toISOString(),
+            }
+          : null,
+      )
+    },
     [mutateEntry],
   )
 
-  const discard = useCallback(
-    async (clientMutationId: string) => {
-      const current = payloadRef.current
-      if (!current) throw new Error('A cópia offline está bloqueada.')
-      const entry = current.outbox.find(
-        (candidate) => candidate.clientMutationId === clientMutationId,
-      )
-      if (!entry) return
-      await persist(pruneMappings(archive(current, entry, 'DISCARDED')))
+  /** Drops an entry, recording why; the screens then show the server's view. */
+  const dropEntry = useCallback(
+    async (clientMutationId: string, outcome: 'DISCARDED' | 'KEPT_SERVER') => {
+      let found = false
+      await save((current) => {
+        refuseOtherAccount(current.owner)
+        const entry = current.outbox.find(
+          (candidate) => candidate.clientMutationId === clientMutationId,
+        )
+        if (!entry) return null
+        found = true
+        return pruneMappings(archive(current, entry, outcome))
+      })
+      if (!found) return
       queryClient.invalidateQueries({ predicate: (query) => isAllowedOfflineKey(query.queryKey) })
       broadcast({ type: 'QUEUE_CHANGED' })
     },
-    [persist, queryClient],
+    [queryClient, refuseOtherAccount, save],
+  )
+
+  const discard = useCallback(
+    (clientMutationId: string) => dropEntry(clientMutationId, 'DISCARDED'),
+    [dropEntry],
   )
 
   /**
@@ -537,18 +744,8 @@ export function VaultProvider({
    */
   const resolve = useCallback(
     async (clientMutationId: string, action: ResolutionOption) => {
-      const current = payloadRef.current
-      if (!current) throw new Error('A cópia offline está bloqueada.')
-      const entry = current.outbox.find(
-        (candidate) => candidate.clientMutationId === clientMutationId,
-      )
-      if (!entry) return
-
       if (action === 'KEEP_SERVER' || action === 'DISCARD_LOCAL') {
-        const outcome = action === 'KEEP_SERVER' ? 'KEPT_SERVER' : 'DISCARDED'
-        await persist(pruneMappings(archive(current, entry, outcome)))
-        queryClient.invalidateQueries({ predicate: (query) => isAllowedOfflineKey(query.queryKey) })
-        broadcast({ type: 'QUEUE_CHANGED' })
+        await dropEntry(clientMutationId, action === 'KEEP_SERVER' ? 'KEPT_SERVER' : 'DISCARDED')
         return
       }
 
@@ -567,7 +764,7 @@ export function VaultProvider({
       }
       // EDIT_AND_RETRY is completed by reviseAndRetry once the form is saved.
     },
-    [mutateEntry, persist, queryClient],
+    [dropEntry, mutateEntry],
   )
 
   const reviseAndRetry = useCallback(
@@ -596,7 +793,10 @@ export function VaultProvider({
         )
         if (fresh && fresh !== expectedCurrency) throw new BaseCurrencyChangedError(fresh)
       }
-      return mutateEntry(clientMutationId, (entry) => {
+      // After the read above, so an account that arrived during it counts too.
+      const open = payloadRef.current
+      if (open) refuseOtherAccount(open.owner)
+      const saved = await mutateEntry(clientMutationId, (entry) => {
         const { baseCurrency: _stale, ...rest } = entry
         void _stale
         return {
@@ -613,20 +813,21 @@ export function VaultProvider({
           updatedAt: new Date().toISOString(),
         }
       })
+      // Returning normally would tell the form that what was typed is queued.
+      if (!saved) throw new Error('Esta alteração não está mais na fila e não foi salva.')
     },
-    [mutateEntry, queryClient, state],
+    [mutateEntry, queryClient, refuseOtherAccount, state],
   )
 
   const setAutoSync = useCallback(
     async (value: boolean) => {
-      const current = payloadRef.current
-      if (!current) return
-      await persist({
-        ...current,
-        syncPreferences: { ...current.syncPreferences, autoSync: value },
+      if (!payloadRef.current) return
+      await save((current) => {
+        refuseOtherAccount(current.owner)
+        return { ...current, syncPreferences: { ...current.syncPreferences, autoSync: value } }
       })
     },
-    [persist],
+    [refuseOtherAccount, save],
   )
 
   useEffect(() => {

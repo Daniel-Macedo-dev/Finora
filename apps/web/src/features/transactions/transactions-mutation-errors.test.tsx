@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -62,13 +62,14 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TransactionsPage />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 async function askToDelete() {
@@ -79,6 +80,29 @@ async function askToDelete() {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('excluir transação vinculada a uma conta recorrente', () => {
+  it('invalida a previsão já em cache, porque a conta volta a ficar pendente', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+        if (String(input).includes('/transactions')) {
+          return json({ content: [TRANSACTION], page: 0, size: 20, totalElements: 1, totalPages: 1 })
+        }
+        return json([])
+      }),
+    )
+    const client = renderPage()
+    client.setQueryData(['forecast', 30, null], {})
+    const dialog = await askToDelete()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }))
+
+    await waitFor(() =>
+      expect(client.getQueryState(['forecast', 30, null])?.isInvalidated).toBe(true),
+    )
+  })
 })
 
 describe.each([409, 422])('excluir transação recusada pela API (%i)', (status) => {

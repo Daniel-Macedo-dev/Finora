@@ -37,7 +37,7 @@ export default function NotificationItem({ notification }: { notification: Finor
         </p>
       </div>
       <div className="notification-actions">
-        <Link className="btn btn-secondary" to={notification.route} onClick={() => read.mutate(notification.id)}>Ver origem</Link>
+        <Link className="btn btn-secondary" to={notification.route} onClick={() => read.mutate(notification.id)}>{notification.type === 'RECURRING_CONFIRM_POSTED' ? 'Confirmar' : 'Ver origem'}</Link>
         <button className="btn btn-ghost" disabled={busy} onClick={() => (notification.unread ? read : unread).mutate(notification.id)}>
           {notification.unread ? 'Marcar como lida' : 'Marcar como não lida'}
         </button>

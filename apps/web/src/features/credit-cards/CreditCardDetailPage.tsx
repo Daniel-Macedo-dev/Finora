@@ -1,11 +1,4 @@
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useEffect,
-  type KeyboardEvent,
-} from 'react'
+import { useId, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   Archive,
@@ -18,11 +11,17 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react'
+import ActionMenu from '../../components/ActionMenu'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import useFocusAfterDelete from '../../components/useFocusAfterDelete'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { formatDate, formatMonth } from '../../lib/format'
 import CardUtilization, { CardMark } from './CardUtilization'
 import { CardPageLoading } from './CreditCardLoading'
@@ -48,218 +47,6 @@ import {
   type PurchaseRequest,
 } from './types'
 import './credit-cards.css'
-
-/* ---------- the "Mais ações" menu ---------- */
-
-/** Room kept between the menu and the edge of the window. */
-const EDGE_GAP = 8
-
-/**
- * The card page's secondary actions in one menu: edit, archive or restore, and
- * delete as visible words. A real menu button: aria-haspopup/aria-expanded on
- * the trigger, role=menu/menuitem inside, Enter/Space (the native button) opens
- * it, arrows/Home/End move, Escape and an outside click close it, and focus goes
- * back to the trigger.
- */
-function CardActionsMenu({
-  archived,
-  onEdit,
-  onToggleArchive,
-  onDelete,
-}: {
-  archived: boolean
-  onEdit: () => void
-  onToggleArchive: () => void
-  onDelete: () => void
-}) {
-  const menuId = useId()
-  const [open, setOpen] = useState(false)
-  const wrapperRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  // Where focus lands when the menu opens: the first item, or the last when it
-  // is opened with the up arrow.
-  const entry = useRef<'first' | 'last'>('first')
-
-  function items() {
-    return Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ??
-        [],
-    )
-  }
-
-  function close(returnFocus: boolean) {
-    setOpen(false)
-    if (returnFocus) {
-      triggerRef.current?.focus()
-    }
-  }
-
-  // The menu hangs from the trigger's right edge; when that would push it past
-  // the left edge of the window (the trigger sits at the start of a wrapped
-  // row) it hangs from the left edge instead. Measured before paint.
-  useLayoutEffect(() => {
-    const menu = menuRef.current
-    const trigger = triggerRef.current
-    if (!open || !menu || !trigger) {
-      return
-    }
-    const room = trigger.getBoundingClientRect().right - menu.offsetWidth
-    menu.dataset.align = room < EDGE_GAP ? 'start' : 'end'
-  }, [open])
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    const list = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ??
-        [],
-    )
-    const target = entry.current === 'last' ? list[list.length - 1] : list[0]
-    target?.focus()
-  }, [open])
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    function onPointerDown(event: PointerEvent) {
-      if (!wrapperRef.current?.contains(event.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open])
-
-  function openMenu(from: 'first' | 'last') {
-    entry.current = from
-    setOpen(true)
-  }
-
-  function onTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (open) {
-      return
-    }
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      openMenu('first')
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      openMenu('last')
-    }
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (!open) {
-      return
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      close(true)
-      return
-    }
-    if (event.key === 'Tab') {
-      // Focus moves on by itself; the menu just gets out of the way.
-      setOpen(false)
-      return
-    }
-    if (!menuRef.current?.contains(event.target as Node)) {
-      return
-    }
-    const list = items()
-    if (list.length === 0) {
-      return
-    }
-    const current = list.indexOf(document.activeElement as HTMLButtonElement)
-    let next: number | null = null
-    if (event.key === 'ArrowDown') {
-      next = (current + 1) % list.length
-    } else if (event.key === 'ArrowUp') {
-      next = (current - 1 + list.length) % list.length
-    } else if (event.key === 'Home') {
-      next = 0
-    } else if (event.key === 'End') {
-      next = list.length - 1
-    }
-    if (next !== null) {
-      event.preventDefault()
-      list[next].focus()
-    }
-  }
-
-  // Focus goes back to the trigger first: a dialog opened by the item remembers
-  // the focused element as the one to return to when it closes.
-  function choose(action: () => void) {
-    close(true)
-    action()
-  }
-
-  return (
-    <div className="cc-menu" ref={wrapperRef} onKeyDown={onKeyDown}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="btn btn-secondary cc-menu-trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => (open ? setOpen(false) : openMenu('first'))}
-        onKeyDown={onTriggerKeyDown}
-      >
-        Mais ações
-        <ChevronDown size={16} aria-hidden="true" className="cc-menu-chevron" />
-      </button>
-      {open && (
-        <div
-          ref={menuRef}
-          id={menuId}
-          role="menu"
-          aria-label="Ações do cartão"
-          data-align="end"
-          className="cc-menu-list"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="cc-menu-item"
-            onClick={() => choose(onEdit)}
-          >
-            <Pencil size={16} aria-hidden="true" />
-            Editar
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="cc-menu-item"
-            onClick={() => choose(onToggleArchive)}
-          >
-            {archived ? (
-              <ArchiveRestore size={16} aria-hidden="true" />
-            ) : (
-              <Archive size={16} aria-hidden="true" />
-            )}
-            {archived ? 'Desarquivar' : 'Arquivar'}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="cc-menu-item cc-menu-item-danger"
-            onClick={() => choose(onDelete)}
-          >
-            <Trash2 size={16} aria-hidden="true" />
-            Excluir cartão
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
 
 /* ---------- invoices: featured, overdue, future, history ---------- */
 
@@ -494,16 +281,32 @@ export default function CreditCardDetailPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [purchaseFormOpen, setPurchaseFormOpen] = useState(false)
   const [editingPurchase, setEditingPurchase] = useState<CardPurchase | null>(null)
-  const [cancelling, setCancelling] = useState<CardPurchase | null>(null)
-  const [archiveConfirm, setArchiveConfirm] = useState(false)
-  const [deleteConfirm, setDeleteConfirm] = useState(false)
-
   const updateCard = useUpdateCreditCard()
-  const archiveCard = useArchiveCreditCard()
-  const deleteCard = useDeleteCreditCard()
   const createPurchase = useCreatePurchase(cardId)
   const updatePurchase = useUpdatePurchase(cardId)
-  const cancelPurchase = useCancelPurchase(cardId)
+  const archival = useRecordConfirmation({
+    mutation: useArchiveCreditCard(),
+    idOf: (target: { id: number; name: string; archive: boolean }) => target.id,
+    variablesOf: (target: { id: number; name: string; archive: boolean }) => ({
+      id: target.id,
+      archive: target.archive,
+    }),
+  })
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteCreditCard(),
+    idOf: (target: { id: number; name: string }) => target.id,
+    variablesOf: (target: { id: number; name: string }) => target.id,
+  })
+  const cancellation = useRecordConfirmation({
+    mutation: useCancelPurchase(cardId),
+    idOf: (purchase: CardPurchase) => purchase.id,
+    variablesOf: (purchase: CardPurchase) => purchase.id,
+  })
+  const cancelling = cancellation.record
+  // A cancelled purchase stays listed but loses its row's buttons.
+  const { headingRef: purchasesHeadingRef, requestFocus } = useFocusAfterDelete(
+    cancelling !== null || purchases.isFetching,
+  )
 
   // The header stays through loading and failure so the page never loses its
   // title or its way back; the body is shaped like the loaded page.
@@ -562,22 +365,12 @@ export default function CreditCardDetailPage() {
     updateCard.mutate({ id: cardId, request }, { onSuccess: () => setEditOpen(false) })
   }
 
-  function handleArchive() {
-    archiveCard.mutate(
-      { id: cardId, archive: !data!.archived },
-      {
-        onSuccess: () => setArchiveConfirm(false),
-        onError: () => undefined,
-      },
-    )
-  }
-
   function handleDelete() {
     // On refusal (e.g. the card is in use) the dialog stays open and shows the
     // server's reason; only a successful delete leaves this page.
-    deleteCard.mutate(cardId, {
-      onSuccess: () => navigate('/credit-cards', { replace: true }),
-    })
+    deletion.send(() =>
+      navigate('/credit-cards', { replace: true, state: { focusAfterDelete: true } }),
+    )
   }
 
   const invoiceList = invoices.data ?? []
@@ -589,6 +382,16 @@ export default function CreditCardDetailPage() {
   // the digits; without one the brand is the name line.
   const identityName = issuerName || brandLabel
   const identityMeta = [issuerName ? brandLabel : '', digits].filter(Boolean).join(' ')
+
+  const purchaseRefusals = placeRefusals(
+    cancellation.lateRefusals,
+    purchases.isSuccess ? purchases.data.content.map((purchase) => purchase.id) : [],
+  )
+  const purchaseRefusalNote = ({ id, record, error }: Refusal<CardPurchase>) => (
+    <div key={id} role="alert" className="field-error">
+      Não foi possível cancelar “{record.description}”: {errorMessage(error)}
+    </div>
+  )
 
   return (
     <>
@@ -610,18 +413,54 @@ export default function CreditCardDetailPage() {
                 Nova compra
               </button>
             )}
-            <CardActionsMenu
-              archived={data.archived}
-              onEdit={() => setEditOpen(true)}
-              onToggleArchive={() => setArchiveConfirm(true)}
-              onDelete={() => {
-                deleteCard.reset()
-                setDeleteConfirm(true)
-              }}
+            <ActionMenu
+              label="Ações do cartão"
+              trigger={
+                <button type="button" className="btn btn-secondary cc-menu-trigger">
+                  Mais ações
+                  <ChevronDown size={16} aria-hidden="true" className="cc-menu-chevron" />
+                </button>
+              }
+              items={[
+                {
+                  label: 'Editar',
+                  icon: <Pencil size={16} aria-hidden="true" />,
+                  onSelect: () => setEditOpen(true),
+                },
+                {
+                  label: data.archived ? 'Desarquivar' : 'Arquivar',
+                  icon: data.archived ? (
+                    <ArchiveRestore size={16} aria-hidden="true" />
+                  ) : (
+                    <Archive size={16} aria-hidden="true" />
+                  ),
+                  onSelect: () =>
+                    archival.open({ id: cardId, name: data.name, archive: !data.archived }),
+                },
+                {
+                  label: 'Excluir cartão',
+                  icon: <Trash2 size={16} aria-hidden="true" />,
+                  danger: true,
+                  divided: true,
+                  onSelect: () => deletion.open({ id: cardId, name: data.name }),
+                },
+              ]}
             />
           </div>
         }
       />
+
+      {deletion.lateRefusals.map(({ id, record, error }) => (
+        <div key={id} role="alert" className="field-error">
+          Não foi possível excluir o cartão “{record.name}”: {errorMessage(error)}
+        </div>
+      ))}
+      {archival.lateRefusals.map(({ id, record, error }) => (
+        <div key={id} role="alert" className="field-error">
+          Não foi possível {record.archive ? 'arquivar' : 'desarquivar'} o cartão “{record.name}”:{' '}
+          {errorMessage(error)}
+        </div>
+      ))}
 
       {data.archived && (
         <p className="cc-archived-note" role="status">
@@ -670,9 +509,15 @@ export default function CreditCardDetailPage() {
       </section>
 
       <section className="cc-section" aria-labelledby="cc-purchases-heading">
-        <h2 id="cc-purchases-heading" className="cc-section-title">
+        <h2
+          id="cc-purchases-heading"
+          ref={purchasesHeadingRef}
+          tabIndex={-1}
+          className="cc-section-title"
+        >
           Compras
         </h2>
+        {purchaseRefusals.unlisted.map(purchaseRefusalNote)}
         {purchases.isPending ? (
           <LoadingCards variant="table" count={3} />
         ) : purchases.isError ? (
@@ -727,6 +572,7 @@ export default function CreditCardDetailPage() {
                             </span>
                           )}
                         </div>
+                        {purchaseRefusals.of(purchase.id).map(purchaseRefusalNote)}
                       </td>
                       <td data-secondary data-label="Categoria">
                         <span
@@ -757,7 +603,7 @@ export default function CreditCardDetailPage() {
                             <button
                               type="button"
                               className="btn btn-ghost btn-icon"
-                              onClick={() => setCancelling(purchase)}
+                              onClick={() => cancellation.open(purchase)}
                               aria-label={`Cancelar ${purchase.description}`}
                             >
                               <XCircle size={16} aria-hidden="true" />
@@ -829,64 +675,49 @@ export default function CreditCardDetailPage() {
         open={cancelling !== null}
         title="Cancelar compra"
         message={
-          cancelPurchase.error
-            ? errorMessage(cancelPurchase.error)
+          cancellation.error != null
+            ? errorMessage(cancellation.error)
             : `Cancelar "${cancelling?.description}"? As parcelas deixam de contar nas faturas e o limite é liberado. O registro permanece no histórico.`
         }
         confirmLabel="Cancelar compra"
         danger
-        busy={cancelPurchase.isPending}
-        onConfirm={() => {
-          if (cancelling) {
-            cancelPurchase.mutate(cancelling.id, {
-              onSuccess: () => {
-                setCancelling(null)
-                cancelPurchase.reset()
-              },
-            })
-          }
-        }}
-        onCancel={() => {
-          setCancelling(null)
-          cancelPurchase.reset()
-        }}
+        busy={cancellation.sending}
+        blocked={cancellation.blocked}
+        onConfirm={() => cancellation.send(requestFocus)}
+        onCancel={cancellation.close}
       />
 
       <ConfirmDialog
-        open={deleteConfirm}
+        open={deletion.record !== null}
         title="Excluir cartão"
         message={
-          deleteCard.error
-            ? errorMessage(deleteCard.error)
+          deletion.error != null
+            ? errorMessage(deletion.error)
             : `Excluir o cartão "${data.name}"? A exclusão é definitiva. Cartões com compras ou faturas não podem ser excluídos; arquive-os para manter o histórico.`
         }
         confirmLabel="Excluir"
         danger
-        busy={deleteCard.isPending}
+        busy={deletion.sending}
+        blocked={deletion.blocked}
         onConfirm={handleDelete}
-        onCancel={() => {
-          setDeleteConfirm(false)
-          deleteCard.reset()
-        }}
+        onCancel={deletion.close}
       />
 
       <ConfirmDialog
-        open={archiveConfirm}
+        open={archival.record !== null}
         title={data.archived ? 'Desarquivar cartão' : 'Arquivar cartão'}
         message={
-          archiveCard.error
-            ? errorMessage(archiveCard.error)
+          archival.error != null
+            ? errorMessage(archival.error)
             : data.archived
               ? 'O cartão voltará a aceitar novas compras.'
               : 'O cartão deixa de aceitar novas compras; faturas e histórico permanecem. Cartões com saldo em aberto não podem ser arquivados.'
         }
         confirmLabel={data.archived ? 'Desarquivar' : 'Arquivar'}
-        busy={archiveCard.isPending}
-        onConfirm={handleArchive}
-        onCancel={() => {
-          setArchiveConfirm(false)
-          archiveCard.reset()
-        }}
+        busy={archival.sending}
+        blocked={archival.blocked}
+        onConfirm={() => archival.send()}
+        onCancel={archival.close}
       />
     </>
   )

@@ -313,7 +313,10 @@ usa do conversor.
   janela de 3 meses sempre que **qualquer** operando do histórico é estrangeiro,
   receita ou despesa (`anyHistory` e `!baseComplete` de um dos dois lados). Quem
   tem receita só em reais e despesa em dólar também recebe `averageSurplus.converted`;
-  quem tem tudo na base segue sem `converted`, com os mesmos números de antes. Um
+  quem tem tudo na base segue sem `converted`. Receita e despesa vêm do
+  `MonthlyFlowsReader`, o leitor do dashboard: a despesa inclui as parcelas e os
+  ajustes de cartão, convertidos no último dia do mês da fatura, e nunca o
+  pagamento da fatura. Um
   histórico estrangeiro que soma zero (receita e despesa iguais na mesma moeda,
   sem histórico na base) é uma sobra convertida de zero, não uma ausência: a meta
   que exige aporte positivo sai como `GOAL_OFF_PACE`, seja ela na base ou em outra

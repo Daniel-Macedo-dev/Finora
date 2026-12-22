@@ -6,7 +6,7 @@ import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { currencyLabel } from '../../lib/money'
 import { useCategories } from '../shared/api'
-import { usePatchItem, useUndoItem } from './api'
+import { useIsImporting, usePatchItem, useRefusedItemSaves, useUndoItem } from './api'
 import CategoryRuleManager from './CategoryRuleManager'
 import ConfirmImportSection from './ConfirmImportSection'
 import DuplicateReview from './DuplicateReview'
@@ -93,6 +93,12 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
   const [rulesOpen, setRulesOpen] = useState(false)
   const [undoingItem, setUndoingItem] = useState<StatementItem | null>(null)
   const patchItem = usePatchItem()
+  // A change made during the import could miss it, so rows are closed meanwhile.
+  const importing = useIsImporting()
+  // An open dialog already shows the refusal of its own row.
+  const refusedSaves = useRefusedItemSaves(batch.id).filter(
+    ({ itemId }) => itemId !== editingItem?.id && itemId !== reviewingItem?.id,
+  )
   const undoItem = useUndoItem()
   const incomeCategories = useCategories('INCOME')
   const expenseCategories = useCategories('EXPENSE')
@@ -145,6 +151,11 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
     }
   }
 
+  function rowName(itemId: number): string {
+    const item = batch.items.find((candidate) => candidate.id === itemId)
+    return item?.description ?? `Linha ${item?.sourceIndex ?? itemId}`
+  }
+
   function categoriesFor(item: StatementItem) {
     return (item.type === 'INCOME' ? incomeCategories.data : expenseCategories.data) ?? []
   }
@@ -159,6 +170,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
           className={`select si-select si-category-select${isUncategorized(item) ? ' is-missing' : ''}`}
           aria-label={`Categoria de ${item.description ?? `linha ${item.sourceIndex}`}`}
           value={item.selectedCategoryId !== null ? String(item.selectedCategoryId) : ''}
+          disabled={importing}
           onChange={(event) =>
             patchItem.mutate({
               batchId: batch.id,
@@ -198,7 +210,12 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
       item.duplicateStatus === 'POSSIBLE_DUPLICATE' ? 'badge-warning' : 'badge-negative'
     // The button is the 44px target; the badge inside is only how it looks.
     return (
-      <button type="button" className="si-badge-button" onClick={() => setReviewingItem(item)}>
+      <button
+        type="button"
+        className="si-badge-button"
+        disabled={importing}
+        onClick={() => setReviewingItem(item)}
+      >
         <span className={`badge ${badgeClass}`}>
           {DUPLICATE_STATUS_LABELS[item.duplicateStatus]}
           {item.duplicateStatus === 'POSSIBLE_DUPLICATE' && !item.duplicateOverride && (
@@ -308,7 +325,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
             <button
               type="button"
               className="btn btn-ghost"
-              disabled={patchItem.isPending || bulkTargets.length === 0}
+              disabled={patchItem.isPending || importing || bulkTargets.length === 0}
               onClick={() => void setIncludedForFiltered(true)}
             >
               Incluir visíveis
@@ -316,7 +333,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
             <button
               type="button"
               className="btn btn-ghost"
-              disabled={patchItem.isPending || bulkTargets.length === 0}
+              disabled={patchItem.isPending || importing || bulkTargets.length === 0}
               onClick={() => void setIncludedForFiltered(false)}
             >
               Excluir visíveis
@@ -329,11 +346,11 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
         </div>
       </div>
 
-      {patchItem.isError && (
-        <p className="field-error" role="alert">
-          {errorMessage(patchItem.error)}
+      {refusedSaves.map(({ itemId, error }) => (
+        <p key={itemId} className="field-error" role="alert">
+          {rowName(itemId)}: {errorMessage(error)}
         </p>
-      )}
+      ))}
 
       <div className="table-wrap sticky si-ledger si-items">
         <table className="data reflow si-table">
@@ -362,7 +379,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
                     type="checkbox"
                     aria-label={`Incluir ${item.description ?? `linha ${item.sourceIndex}`}`}
                     checked={item.included}
-                    disabled={!editable(batch, item) || patchItem.isPending}
+                    disabled={!editable(batch, item) || patchItem.isPending || importing}
                     onChange={(event) =>
                       patchItem.mutate({
                         batchId: batch.id,
@@ -402,6 +419,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
                         type="button"
                         className="btn btn-ghost btn-icon"
                         onClick={() => setEditingItem(item)}
+                        disabled={importing}
                         aria-label={`Editar ${item.description ?? `linha ${item.sourceIndex}`}`}
                       >
                         <Pencil size={16} aria-hidden="true" />

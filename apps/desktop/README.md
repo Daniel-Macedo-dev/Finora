@@ -99,6 +99,16 @@ primeiro título (Visão geral ou Entrar), e o tempo até o painel após o login
 Silenciosa (`Uninstall Finora.exe /S`) e durante atualização: **os dados ficam**. Interativa fora de atualização:
 pergunta "Remover também os seus dados do Finora…?" (padrão **Não**); Sim apaga `%LOCALAPPDATA%\Finora` e `%APPDATA%\Finora`.
 
+## Version scheme
+
+The whole product follows one `MAJOR.MINOR.PATCH` sequence:
+
+- **PATCH:** fixes.
+- **MINOR:** new features.
+- **MAJOR:** an old version can no longer be updated in place.
+
+Web `v1.0.0` and desktop `v0.0.1` are already published; the next version is `1.1.0`.
+
 ## Release (draft)
 
 The workflow `.github/workflows/desktop-release.yml` builds the Windows installer and, for a tag, creates a **draft**
@@ -112,9 +122,14 @@ GitHub release. It never publishes anything.
 - A pushed tag `v<version>` is a **release run**: the same build, then a separate job signs the update and creates the
   draft release. There is no manual trigger.
 
+**Release notes.** They live in `docs/releases/<version>.md` (plain pt-BR) and become the body of the GitHub release.
+Add the file in the same pull request as the version bump: the release job fails without it. The notes must include the
+Windows SmartScreen warning (the installer is not code-signed).
+
 **Who and how.** The maintainer (or the coordinator) pushes the tag, never CI or a worker:
 
-1. Bump `version` in `apps/desktop/shell/package.json` through a normal pull request and merge it.
+1. Bump `version` in `apps/desktop/shell/package.json` and add `docs/releases/<version>.md` through a normal pull request
+   and merge it.
 2. Tag the merge commit of that pull request on `main` and push the tag:
 
    ```powershell
@@ -134,22 +149,29 @@ GitHub release. It never publishes anything.
 The build fails if the built app does not embed the production update public key (fingerprint
 `lIKJ7WLfdPgDSrjV4mfK5BPdVNouYxYAcucOhZtgKtg=`).
 
-**How to test the draft.** Only logged-in maintainers can see a draft release. Download the `.exe` from it and install it
-(Windows SmartScreen warns because the installer has no Authenticode certificate: choose "More info", then "Run
-anyway"). Use the app; its data lives in `%LOCALAPPDATA%\Finora` and `%APPDATA%\Finora`. For the data, update and
-uninstall check, run the existing update test:
+**How to test the draft.** Only logged-in maintainers can see a draft release. Test it by hand on a clean Windows
+profile:
 
-```powershell
-npm --prefix apps/desktop/shell run update-test -- --v1 <installer v1 .exe> --v2dir <directory with the v2 build>
-```
+1. Download the `.exe` from the draft and install it (Windows SmartScreen warns because the installer has no
+   Authenticode certificate: choose "More info", then "Run anyway").
+2. Use the app and create some data. It lives in `%LOCALAPPDATA%\Finora` and `%APPDATA%\Finora`.
+3. Choose **Ajuda > Verificar atualizações…**. With no newer signed release published, nothing must be offered or
+   installed: the app says either that it is already on the latest version or that it could not check for updates. The
+   second message is expected while GitHub has no published latest release with update files.
+4. Close and reopen the app: the data must still be there.
+5. Uninstall and answer **No** (the default) when asked to remove your data: the data must be kept.
 
-`scripts/update-test.mjs` installs v1, creates data, updates to v2 through the signed update path, checks that the data and
-the offline vault are kept, uninstalls while keeping the data, and prints `UPDATE TEST OK`. It refuses to run over an
-existing install or existing data. The test feed is local and the test uses throwaway keys, so it does not touch the
-production feed or the production key.
+`scripts/update-test.mjs` does not check a release draft. It validates the update mechanism on the local `dist` spike
+builds (fixtures 0.0.1 -> 0.0.2, with the test-only migration V999), on a clean Windows profile, with a local feed and
+throwaway keys. It refuses to run over an existing install, existing data or a download left in the updater cache.
 
 **Publishing the draft.** Making the release non-draft turns on the update feed for every installed app. That is the
 maintainer's decision only, and it must never happen before the installer was tested.
+
+Publish it with **Set as the latest release** checked. The GitHub provider of `electron-updater` reads
+`/releases/latest`, so installed apps cannot see a release that is not the latest. For the same reason, a later
+non-desktop release marked as latest would hide desktop updates: keep one version line for all releases of the
+repository.
 
 **Key rotation or loss:** see "Update integrity" below.
 

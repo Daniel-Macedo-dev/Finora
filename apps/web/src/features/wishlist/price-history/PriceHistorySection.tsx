@@ -1,10 +1,13 @@
 import { lazy, Suspense, useDeferredValue, useRef, useState, type FormEvent } from 'react'
-import { ExternalLink, Plus, TrendingDown, TrendingUp } from 'lucide-react'
+import { ExternalLink, MoreHorizontal, Plus, TrendingDown, TrendingUp } from 'lucide-react'
+import ActionMenu from '../../../components/ActionMenu'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
 import FormField from '../../../components/FormField'
-import { EmptyState, ErrorState, LoadingCards } from '../../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../../components/states'
+import useFocusAfterDelete from '../../../components/useFocusAfterDelete'
+import useRecordConfirmation, { placeRefusals, type Refusal } from '../../../components/useRecordConfirmation'
 import { formatDate } from '../../../lib/format'
 import { todayIso } from '../../../lib/month'
 import { currencyFractionDigits, formatMoney, parseMoneyInput, type CurrencyCode } from '../../../lib/money'
@@ -13,7 +16,6 @@ import { amountInput, isFractionOfWholeCurrency, NO_CENTS_MESSAGE, useCreatePric
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
 import type { PriceSnapshot, PurchaseOption, PurchaseOptionKind } from '../types'
 import { createRequestId } from './requestId'
-import RowActionsMenu from './RowActionsMenu'
 import '../wishlist.css'
 import './priceHistory.css'
 
@@ -54,13 +56,18 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   const deferredMerchant = useDeferredValue(merchant)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<PriceSnapshot | null>(null)
-  const [deleting, setDeleting] = useState<PriceSnapshot | null>(null)
   const filters = { merchant: deferredMerchant, from, to, purchaseOptionId: optionFilter ? Number(optionFilter) : undefined,
     paymentKind: paymentKind ? paymentKind as PurchaseOptionKind : undefined, sort }
   const history = usePriceHistory(itemId, page, filters)
   const summary = usePriceHistorySummary(itemId)
   const chart = usePriceHistoryChart(itemId, filters)
-  const remove = useDeletePriceSnapshot(itemId)
+  const removal = useRecordConfirmation({
+    mutation: useDeletePriceSnapshot(itemId),
+    idOf: (row: PriceSnapshot) => row.id,
+    variablesOf: (row: PriceSnapshot) => row,
+  })
+  const deleting = removal.record
+  const { headingRef, requestFocus } = useFocusAfterDelete(deleting !== null || history.isFetching)
 
   /** A new page or a new filter starts the list collapsed again. */
   function restart(change: () => void) {
@@ -75,10 +82,15 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   // observation has a link.
   const hasOffers = rows.some((row) => row.offerUrl)
   const totalPages = history.data?.totalPages ?? 1
+  // A row folded behind "Ver todas" is not on screen either.
+  const refusals = placeRefusals(removal.lateRefusals, history.isSuccess ? visibleRows.map((row) => row.id) : [])
+  const refusalNote = ({ id, record, error }: Refusal<PriceSnapshot>) => <div key={id} role="alert" className="field-error">
+    Não foi possível excluir a observação de “{record.merchant}”: {errorMessage(error)}
+  </div>
 
   return <section id="historico-de-precos" className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
     <div className="wishlist-detail-section-header">
-      <div><h2 id="price-history-title">Histórico de preços</h2>
+      <div><h2 id="price-history-title" ref={headingRef} tabIndex={-1}>Histórico de preços</h2>
         <p className="price-lede">Observações manuais; opções atuais continuam sendo a fonte da análise.</p></div>
       <button className="btn btn-primary" type="button" onClick={() => setFormOpen(true)}>
         <Plus size={16} aria-hidden="true" /> Registrar preço
@@ -96,6 +108,8 @@ export default function PriceHistorySection({ itemId, options, offline, currency
           <Suspense fallback={<LoadingCards count={1} height={220} />}><PriceHistoryChart data={chart.data} currency={currency} targetPrice={summary.data?.targetPrice ?? null} /></Suspense>
         </> : <p className="panel-empty">Registre preços para visualizar a evolução.</p>}
     </div>
+
+    {refusals.unlisted.map(refusalNote)}
 
     <div className="price-history-toolbar" lang="pt-BR">
       <label className="form-field price-filter-merchant">Filtrar por loja<input className="input" value={merchant} onChange={(e) => restart(() => setMerchant(e.target.value))} /></label>
@@ -117,14 +131,18 @@ export default function PriceHistorySection({ itemId, options, offline, currency
         {hasOffers && <th scope="col" role="columnheader">Oferta</th>}<th scope="col" role="columnheader" className="price-th-actions">Ações</th>
       </tr></thead><tbody role="rowgroup">{visibleRows.map((row) => <tr key={row.id} role="row">
         <td role="cell" className="price-col-date">{formatDate(row.observedOn)}</td>
-        <td role="cell" className="price-col-merchant"><span className="price-merchant-name">{row.merchant}</span>{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes" title={row.notes}>{row.notes}</small>}</td>
+        <td role="cell" className="price-col-merchant"><span className="price-merchant-name">{row.merchant}</span>{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes" title={row.notes}>{row.notes}</small>}{refusals.of(row.id).map(refusalNote)}</td>
         <td role="cell" className="price-col-payment">{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
         <td role="cell" className="price-col-total">{formatMoney(row.nominalCost, currency)}</td>
         {hasOffers && <td role="cell" className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>}
-        <td role="cell" className="price-col-actions"><RowActionsMenu label={`Ações da observação de ${row.merchant}`} actions={[
-          { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(row) },
-          { label: 'Excluir', accessibleName: `Excluir observação de ${row.merchant}`, danger: true, onSelect: () => setDeleting(row) },
-        ]} /></td>
+        <td role="cell" className="price-col-actions"><ActionMenu label={`Ações da observação de ${row.merchant}`}
+          trigger={<button type="button" className="btn btn-ghost btn-icon row-menu-button" aria-label={`Ações da observação de ${row.merchant}`}>
+            <MoreHorizontal size={18} aria-hidden="true" />
+          </button>}
+          items={[
+            { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(row) },
+            { label: 'Excluir', accessibleName: `Excluir observação de ${row.merchant}`, danger: true, onSelect: () => removal.open(row) },
+          ]} /></td>
       </tr>)}</tbody></table></div>
       {rows.length > COLLAPSED_ROWS && <button type="button" className="btn btn-ghost price-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
         {showAll ? 'Mostrar menos' : `Ver todas (${rows.length})`}</button>}
@@ -133,8 +151,8 @@ export default function PriceHistorySection({ itemId, options, offline, currency
     </>}
 
     <SnapshotDialog key={`${editing?.id ?? 'new'}-${formOpen}`} itemId={itemId} options={options} offline={offline} currency={currency} open={formOpen || editing !== null} initial={editing} onClose={() => { setFormOpen(false); setEditing(null) }} />
-    <ConfirmDialog open={deleting !== null} title="Excluir observação" message={`Excluir a observação de ${deleting?.merchant ?? ''} em ${deleting ? formatDate(deleting.observedOn) : ''}? A opção atual não será alterada.`}
-      confirmLabel="Excluir observação" danger busy={remove.isPending} onCancel={() => setDeleting(null)} onConfirm={() => deleting && remove.mutate(deleting, { onSuccess: () => setDeleting(null) })} />
+    <ConfirmDialog open={deleting !== null} title="Excluir observação" message={removal.error != null ? errorMessage(removal.error) : `Excluir a observação de ${deleting?.merchant ?? ''} em ${deleting ? formatDate(deleting.observedOn) : ''}? A opção atual não será alterada.`}
+      confirmLabel="Excluir observação" danger busy={removal.sending} blocked={removal.blocked} onCancel={removal.close} onConfirm={() => removal.send(requestFocus)} />
   </section>
 }
 

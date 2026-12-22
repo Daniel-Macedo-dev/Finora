@@ -342,10 +342,19 @@ Ver [data-export.md](data-export.md) e [multi-currency-core.md](multi-currency-c
 O Finora ganhou um aplicativo para Windows (Electron, API com PostgreSQL embutido,
 instalador por usuário). Estão feitos: casca, API empacotada, instalador sem assinatura
 de código, parada limpa, cópia fria antes de atualizar, recusa de versão mais antiga e
-atualização com assinatura própria Ed25519 (que falha fechando). Ainda não é uma versão
-publicada de ponta a ponta: a publicação das versões e o ajuste fino do consumo de
-memória e do tempo de abertura ficam como trabalho próprio. Fica de fora, por decisão:
-assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
+atualização com assinatura própria Ed25519 (que falha fechando).
+
+A versão **1.1.0** está preparada no repositório, com as notas em
+[releases/1.1.0.md](releases/1.1.0.md), mas **ainda sem tag e sem publicação**. Ela
+entrega: correções na leitura de valores digitados e importados de CSV; contas
+recorrentes vencidas na previsão de caixa; o cartão de crédito nas médias de "Posso
+comprar isso?" e do ritmo das metas e nos alertas de despesa do mês; o vínculo de uma
+conta recorrente a um lançamento já feito ("Já está lançado"); a página de perfil
+redesenhada e ajustes visuais; o aplicativo funcionando sem internet; a cópia offline de
+outra conta mantida bloqueada; e menor consumo de memória.
+
+O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
+decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
 
 ## Próxima grande etapa
 

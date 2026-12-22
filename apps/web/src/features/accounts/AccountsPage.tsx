@@ -1,22 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Archive,
+  ArchiveRestore,
   Banknote,
   ChevronDown,
   CircleDollarSign,
+  Ellipsis,
   Landmark,
   Pencil,
   PiggyBank,
   Plus,
+  Trash2,
   type LucideIcon,
 } from 'lucide-react'
+import ActionMenu from '../../components/ActionMenu'
 import CurrencyStat from '../../components/CurrencyStat'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import type { CurrencyTotals } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
-import AccountActionsMenu from './AccountActionsMenu'
 import AccountDeleteDialog from './AccountDeleteDialog'
 import AccountForm from './AccountForm'
 import {
@@ -110,6 +115,8 @@ interface AccountRowProps {
   account: Account
   archiving: boolean
   error: unknown
+  /** A delete refused after its confirmation was closed. */
+  deleteError: unknown
   onEdit: (account: Account) => void
   onToggleArchive: (account: Account) => void
   onDelete: (account: Account) => void
@@ -124,6 +131,7 @@ function AccountRow({
   account,
   archiving,
   error,
+  deleteError,
   onEdit,
   onToggleArchive,
   onDelete,
@@ -170,19 +178,49 @@ function AccountRow({
           <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
           Editar
         </button>
-        <AccountActionsMenu
-          accountName={account.name}
-          triggerId={`account-toggle-${account.id}`}
-          archived={account.archived}
-          archiveDisabled={archiving}
-          onToggleArchive={() => onToggleArchive(account)}
-          onDelete={() => onDelete(account)}
+        <ActionMenu
+          label={`Ações de ${account.name}`}
+          trigger={
+            <button
+              // The list hands the focus back to this row by this id.
+              id={`account-toggle-${account.id}`}
+              type="button"
+              className="btn btn-ghost btn-icon account-menu-trigger"
+              aria-label={`Mais ações de ${account.name}`}
+            >
+              <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          }
+          items={[
+            {
+              label: account.archived ? 'Desarquivar' : 'Arquivar',
+              icon: account.archived ? (
+                <ArchiveRestore size={18} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <Archive size={18} strokeWidth={1.75} aria-hidden="true" />
+              ),
+              disabled: archiving,
+              onSelect: () => onToggleArchive(account),
+            },
+            {
+              label: 'Excluir',
+              icon: <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />,
+              danger: true,
+              divided: true,
+              onSelect: () => onDelete(account),
+            },
+          ]}
         />
       </div>
 
       {error != null && (
         <p role="alert" className="field-error account-error">
           {serverMessage(error)}
+        </p>
+      )}
+      {deleteError != null && (
+        <p role="alert" className="field-error account-error">
+          Não foi possível excluir “{account.name}”: {serverMessage(deleteError)}
         </p>
       )}
     </li>
@@ -247,11 +285,15 @@ export default function AccountsPage() {
   // Archiving has its own mutation so that one row's pending or failed request
   // never disables or reports on another control.
   const archiveMutation = useUpdateAccount()
-  const deleteMutation = useDeleteAccount()
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteAccount(),
+    idOf: (account: Account) => account.id,
+    variablesOf: (account: Account) => account,
+  })
+  const deleting = deletion.record
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Account | null>(null)
-  const [deleting, setDeleting] = useState<Account | null>(null)
   const [notice, setNotice] = useState('')
   const [archivedOpen, setArchivedOpen] = useState(false)
 
@@ -335,24 +377,13 @@ export default function AccountsPage() {
 
   function openDelete(account: Account) {
     setNotice('')
-    deleteMutation.reset()
-    setDeleting(account)
-  }
-
-  function closeDelete() {
-    deleteMutation.reset()
-    setDeleting(null)
+    deletion.open(account)
   }
 
   function confirmDelete() {
-    if (!deleting) return
-    const target = deleting
-    deleteMutation.mutate(target, {
-      onSuccess: () => {
-        focusRequest.current = { kind: 'list', removedId: target.id }
-        setDeleting(null)
-        setNotice(`Conta "${target.name}" excluída.`)
-      },
+    deletion.send((_data, target) => {
+      focusRequest.current = { kind: 'list', removedId: target.id }
+      setNotice(`Conta "${target.name}" excluída.`)
     })
   }
 
@@ -369,6 +400,9 @@ export default function AccountsPage() {
         account={account}
         archiving={archivingId === account.id}
         error={archiveFailedId === account.id ? archiveMutation.error : null}
+        deleteError={
+          deletion.lateRefusals.find((refusal) => refusal.id === account.id)?.error ?? null
+        }
         onEdit={openEdit}
         onToggleArchive={handleToggleArchive}
         onDelete={openDelete}
@@ -500,10 +534,11 @@ export default function AccountsPage() {
 
       <AccountDeleteDialog
         account={deleting}
-        busy={deleteMutation.isPending}
-        error={deleteMutation.error}
+        busy={deletion.sending}
+        blocked={deletion.blocked}
+        error={deletion.error}
         onConfirm={confirmDelete}
-        onCancel={closeDelete}
+        onCancel={deletion.close}
       />
     </div>
   )

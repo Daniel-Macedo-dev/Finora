@@ -41,6 +41,29 @@ export async function withReplayLock<T>(work: () => Promise<T>): Promise<T | nul
   }
 }
 
+const WRITE_LOCK_NAME = 'finora-offline-vault-write'
+
+/** The last write asked for in this tab; the next one starts after it. */
+let lastWrite: Promise<unknown> = Promise.resolve()
+
+/**
+ * Runs `work` once every earlier write of the stored vault is done.
+ *
+ * Unlike a replay, a write is never skipped: it holds something a person did, so
+ * it waits its turn. The chain orders writes within this tab; Web Locks, where
+ * available, order them across tabs. `work` must not call this again.
+ */
+export function withWriteLock<T>(work: () => Promise<T>): Promise<T> {
+  const run = lastWrite.then(async () => {
+    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+      return (await navigator.locks.request(WRITE_LOCK_NAME, work)) as T
+    }
+    return work()
+  })
+  lastWrite = run.catch(() => {})
+  return run
+}
+
 export type SyncEvent =
   | { type: 'REPLAY_STARTED' }
   | { type: 'REPLAY_FINISHED'; applied: number; conflicts: number }
@@ -90,4 +113,5 @@ export function resetCoordination(): void {
   channel = null
   listeners.clear()
   localBusy = false
+  lastWrite = Promise.resolve()
 }

@@ -96,6 +96,8 @@ export default function OfflineSyncPage() {
             className="card sync-unlock"
             onSubmit={(event) => {
               event.preventDefault()
+              // What an earlier run said does not belong to the reopened copy.
+              setFeedback(null)
               void vault.unlock(password, online).catch(() => setPassword(''))
             }}
           >

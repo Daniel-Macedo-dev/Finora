@@ -50,6 +50,19 @@ public interface MutationHandler {
     }
 
     /**
+     * Checks the records this mutation names besides its own target, in the
+     * order {@link #apply} meets them, and throws what a replay would answer
+     * for the first one that is gone. Asked only after a failure that such a
+     * deletion can explain. Defaults to naming nothing.
+     *
+     * @throws SyncRejectedException      when a named record no longer exists
+     * @throws DependencyMissingException when a referenced offline parent is absent
+     */
+    default void requireReferences(Long userId, SyncOperation operation,
+                                   Object canonicalPayload, ResourceResolver resolver) {
+    }
+
+    /**
      * Performs the mutation inside the caller's transaction.
      *
      * @throws SyncConflictException      when server state moved on

@@ -372,97 +372,11 @@
   }
 }
 
-/* ---------- row menu: archive or restore, and delete ---------- */
-
-.account-menu {
-  position: relative;
-}
+/* ---------- the trigger of the row menu ---------- */
 
 .account-menu-trigger[aria-expanded='true'] {
   background: var(--bg-subtle);
   color: var(--ink-primary);
-}
-
-/* Raised object: a hairline, three soft layers of shadow, concentric corners
-   (12px menu around 8px items with 4px between). It hangs from the right edge
-   of its trigger, so on a phone it opens inward and never past the screen, and
-   it flips above the trigger when the window has no room underneath. */
-.account-menu-list {
-  position: absolute;
-  /* Above the phone tab bar (40), under the sticky page header (50). */
-  z-index: 45;
-  top: calc(100% + var(--space-xs));
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  min-width: 12.5rem;
-  max-width: calc(100vw - 2 * var(--space-md));
-  padding: var(--space-xs);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-raised);
-}
-
-.account-menu-list[data-placement='above'] {
-  top: auto;
-  bottom: calc(100% + var(--space-xs));
-}
-
-.account-menu-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  min-height: var(--target-min);
-  padding: 0 var(--space-md);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink-primary);
-  font-family: inherit;
-  font-size: var(--fs-body-md);
-  font-weight: 500;
-  line-height: var(--lh-body-md);
-  text-align: left;
-  cursor: pointer;
-}
-
-.account-menu-item svg {
-  flex: none;
-}
-
-.account-menu-item:hover:not(:disabled) {
-  background: var(--bg-subtle);
-}
-
-/* The ring goes inside the item so the menu border never clips it. */
-.account-menu-item:focus-visible {
-  outline-offset: -2px;
-}
-
-/* Waiting for the answer of an archive: still readable (no opacity), not
-   clickable. */
-.account-menu-item:disabled {
-  color: var(--ink-muted);
-  cursor: not-allowed;
-}
-
-/* The destructive item sits apart under a hairline and in the error colour
-   (6.5:1 on the menu surface in light, 7.8:1 in dark). */
-.account-menu-item-danger {
-  margin-top: var(--space-sm);
-  color: var(--negative);
-}
-
-.account-menu-item-danger::before {
-  content: '';
-  position: absolute;
-  top: calc(-1 * var(--space-xs) - 1px);
-  inset-inline: var(--space-sm);
-  height: 1px;
-  background: var(--border);
 }
 
 /* ---------- archived accounts: a disclosure, closed until asked for ---------- */
@@ -537,7 +451,6 @@
 
 /* Motion is feedback, never decoration, and none of it under reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .account-menu-item,
   .accounts-archived-toggle {
     transition:
       background-color var(--dur-hover) var(--ease),

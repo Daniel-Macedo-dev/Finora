@@ -92,6 +92,15 @@ public class TransactionMutationHandler implements MutationHandler {
     }
 
     @Override
+    public void requireReferences(Long userId, SyncOperation operation,
+                                  Object canonicalPayload, ResourceResolver resolver) {
+        if (canonicalPayload instanceof TransactionRequest request) {
+            resolver.requireCategory(userId, request.categoryId());
+            resolver.requireAccount(userId, request.accountId());
+        }
+    }
+
+    @Override
     public AppliedMutation apply(MutationCommand command) {
         return switch (command.operation()) {
             case CREATE -> create(command);

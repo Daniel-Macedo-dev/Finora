@@ -77,6 +77,19 @@ public class PriceSnapshotMutationHandler implements MutationHandler {
     }
 
     @Override
+    public void requireReferences(Long userId, SyncOperation operation,
+                                  Object canonicalPayload, ResourceResolver resolver) {
+        if (canonicalPayload instanceof SnapshotPayload payload) {
+            if (operation == SyncOperation.CREATE && payload.item() != null) {
+                resolver.requireParentItem(userId, payload.item());
+            }
+            if (payload.purchaseOption() != null) {
+                resolver.requireParentOption(userId, payload.purchaseOption());
+            }
+        }
+    }
+
+    @Override
     public AppliedMutation apply(MutationCommand command) {
         return switch (command.operation()) {
             case CREATE -> create(command);

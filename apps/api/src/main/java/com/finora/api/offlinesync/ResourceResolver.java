@@ -1,7 +1,11 @@
 package com.finora.api.offlinesync;
 
+import com.finora.api.account.AccountRepository;
 import com.finora.api.budget.Budget;
 import com.finora.api.budget.BudgetRepository;
+import com.finora.api.category.CategoryRepository;
+import com.finora.api.common.error.NotFoundException;
+import com.finora.api.creditcard.CreditCardRepository;
 import com.finora.api.goal.Goal;
 import com.finora.api.goal.GoalRepository;
 import com.finora.api.offlinesync.OfflineSyncDtos.ResourceTarget;
@@ -45,19 +49,28 @@ public class ResourceResolver {
     private final WishlistItemRepository items;
     private final PurchaseOptionRepository options;
     private final PriceSnapshotRepository snapshots;
+    private final CategoryRepository categories;
+    private final AccountRepository accounts;
+    private final CreditCardRepository cards;
 
     public ResourceResolver(TransactionRepository transactions,
                             BudgetRepository budgets,
                             GoalRepository goals,
                             WishlistItemRepository items,
                             PurchaseOptionRepository options,
-                            PriceSnapshotRepository snapshots) {
+                            PriceSnapshotRepository snapshots,
+                            CategoryRepository categories,
+                            AccountRepository accounts,
+                            CreditCardRepository cards) {
         this.transactions = transactions;
         this.budgets = budgets;
         this.goals = goals;
         this.items = items;
         this.options = options;
         this.snapshots = snapshots;
+        this.categories = categories;
+        this.accounts = accounts;
+        this.cards = cards;
     }
 
     public Optional<Transaction> findTransaction(Long userId, ResourceTarget target) {
@@ -101,6 +114,18 @@ public class ResourceResolver {
                 client -> snapshots.findByUserIdAndClientRequestId(userId, client));
     }
 
+    /** Whether the resource an UPDATE or DELETE names is still there for this owner. */
+    boolean targetExists(Long userId, SyncResourceType type, ResourceTarget target) {
+        return switch (type) {
+            case TRANSACTION -> findTransaction(userId, target).isPresent();
+            case BUDGET -> findBudget(userId, target).isPresent();
+            case GOAL -> findGoal(userId, target).isPresent();
+            case WISHLIST_ITEM -> findWishlistItem(userId, target).isPresent();
+            case PURCHASE_OPTION -> findPurchaseOption(userId, target).isPresent();
+            case PRICE_SNAPSHOT -> findPriceSnapshot(userId, target).isPresent();
+        };
+    }
+
     /**
      * Resolves a <em>parent</em> wishlist item referenced by a child mutation.
      * A missing client id is a dependency to wait for; a missing server id is a
@@ -124,6 +149,32 @@ public class ResourceResolver {
             return new DependencyMissingException("SYNC_DEPENDENCY_MISSING", pending);
         }
         return new SyncRejectedException("SYNC_DEPENDENCY_NOT_FOUND", gone);
+    }
+
+    /**
+     * The category, account and card a mutation may name. They are never
+     * created offline, so each is a server id, absent when the mutation names
+     * none, and worded exactly as the domain service that looks it up.
+     */
+    public void requireCategory(Long userId, Long categoryId) {
+        requireReference(categoryId, "Categoria",
+                id -> categories.findByIdAndUserId(id, userId));
+    }
+
+    public void requireAccount(Long userId, Long accountId) {
+        requireReference(accountId, "Conta", id -> accounts.findByIdAndUserId(id, userId));
+    }
+
+    public void requireCard(Long userId, Long cardId) {
+        requireReference(cardId, "Cartão", id -> cards.findByIdAndUserId(id, userId));
+    }
+
+    private static void requireReference(Long id, String resource,
+                                         Function<Long, Optional<?>> lookup) {
+        if (id != null && lookup.apply(id).isEmpty()) {
+            throw new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND",
+                    new NotFoundException(resource, id).getMessage());
+        }
     }
 
     /**

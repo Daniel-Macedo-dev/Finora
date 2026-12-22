@@ -54,6 +54,9 @@ export function writeState(state) {
 /* ---------- processes ---------- */
 
 const started = []
+let ranSomething = false // launched or installed by this run: until then, there is nothing of ours to kill
+export const markStarted = () => (ranSomething = true)
+export const hasStarted = () => ranSomething
 
 export function listProcesses() {
   const script =
@@ -102,12 +105,14 @@ export function killTree(pid) {
 
 /** Kills what this run started (recorded pids) and the PostgreSQL left in the data dir. */
 export function killStarted() {
+  if (!hasStarted()) return
   for (const pid of started) processes.killTreeSync(pid)
   processes.killPostgresFromPidFile(path.join(dataDir(), 'pgdata'), log)
 }
 
 export function launchApp(exe, { env = {}, port = CDP_PORT } = {}) {
   const args = port ? [`--remote-debugging-port=${port}`] : []
+  markStarted()
   const child = spawn(exe, args, { env: { ...process.env, ...env }, stdio: 'ignore' })
   started.push(child.pid)
   const app = { child, pid: child.pid, port, exe, t0: Date.now() }

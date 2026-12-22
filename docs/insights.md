@@ -183,7 +183,7 @@ continua silêncio comum:
 Uma conta vazia não pode parecer quebrada.
 
 `missingCurrencies` também é estreito: só entra a moeda que barrou alguma regra.
-Quem apenas possui um cartão em dólar, enquanto todo agregado rodou bem em reais,
+Quem apenas possui um cartão em dólar, sem nada lançado nele, enquanto todo agregado rodou bem em reais,
 é informado de que nada foi retido — porque nada foi.
 
 ## Contexto financeiro
@@ -193,6 +193,11 @@ compra usa. Não existe segunda implementação: um ajuste semântico — o que 
 como caixa disponível, como um denominador é escolhido, quando uma dimensão está
 completa em moeda base — vale para os dois motores. O contexto escalar que somava
 denominações foi removido, não deixado como fallback.
+
+A despesa média e a sobra média incluem o cartão, pela mesma definição das
+[despesas do mês](#despesas-do-mês). Em `GOAL_OFF_PACE` o cartão entra uma vez,
+na sobra: o aporte sugerido é comparado só com ela. As regras de compromissos e
+de parcelas do próximo mês dividem pela renda, sem usar despesa nem sobra.
 
 Ver [purchase-analysis.md](purchase-analysis.md) para as garantias do contexto e
 [multi-currency-core.md](multi-currency-core.md) para o modelo de moedas.
@@ -216,11 +221,6 @@ fase e não foi alterado aqui.
   cotação, ou com uma de mais de 30 dias, ela é retida e explicada na cobertura.
 - `BUDGET_STATUS` nunca aparece em `staleRules`, porque `budgetAlerts` o retém sem
   moeda nem motivo.
-- A média de sobra só é convertida pelo contexto quando a **renda** não está toda
-  em moeda base (`FinancialContextService.buildConverted`). Com renda só em reais
-  e despesas estrangeiras, `averageSurplus.converted` fica nulo e `GOAL_OFF_PACE`
-  é retida pelas moedas não convertidas. Ajuste fica para o contexto, que é
-  compartilhado e não foi mexido aqui.
 - Histórico estrangeiro que soma zero é `baseComplete` com média nula: `GOAL_OFF_PACE`
   fica em silêncio (antes retinha com lista vazia).
 - A fatia de `CATEGORY_DOMINANT` é limitada a 100%: com créditos no mês, a

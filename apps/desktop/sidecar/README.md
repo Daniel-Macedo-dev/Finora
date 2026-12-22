@@ -126,7 +126,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/smoke.p
   somados a uma lista fixa; se o `jdeps` falhar, o build avisa e usa só a lista
   fixa. Já faltou `java.compiler` (`javax.lang.model`, usado pelo AOT do Spring
   Data) numa lista só fixa: um módulo faltando só aparece na partida.
-- Opções da JVM no launcher: `-Dspring.profiles.active=desktop` e `-Xmx384m`.
+- Opções da JVM no launcher: `-Dspring.profiles.active=desktop`, `-Xmx384m`,
+  `-XX:+UseSerialGC`, `-XX:TieredStopAtLevel=1`, `-XX:-UsePerfData`,
+  `-XX:MaxMetaspaceSize=192m`, `-XX:ReservedCodeCacheSize=64m`,
+  `-XX:MinHeapFreeRatio=10` e `-XX:MaxHeapFreeRatio=30`.
 - O smoke tira `JAVA_HOME` e todo `java.exe` do `PATH` do processo filho, grava
   logs (`*.out.log`, `*.err.log`) ao lado do diretório de dados e guarda tudo em
   `build\smoke-<id>\` (ignorado pelo Git; apagado quando o smoke passa, salvo
@@ -138,11 +141,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/smoke.p
   `Stop-Process`, e **falha**: uma parada que precisou de força não prova parada
   limpa. O smoke reabilita o Ctrl+C no próprio processo antes de subir o app,
   porque shells destacados o herdam desabilitado.
-- Medidas nesta máquina (Windows 11, primeira execução de cada fase): image com
-  ~133 MB; saúde em ~17-22 s na primeira partida (inclui `initdb`) e ~12-15 s
-  nas seguintes; parada em ~1-2 s; working set ~750-830 MB somando o
-  `FinoraApi.exe` (~470-550 MB) e ~16 processos `postgres.exe` (~280 MB; a
-  memória compartilhada é contada em cada um, então a soma superestima).
+- Medidas nesta máquina (Windows 11): image com ~133 MB; parada em ~1-2 s. No
+  app desktop desempacotado, como instalado (mediana de 3): 12,5 s até a tela de
+  login numa abertura posterior à primeira; working set de 881 MB somando
+  Electron (~379 MB), API (~402 MB) e PostgreSQL (~105 MB, 7 processos). A
+  memória compartilhada é contada em cada processo, então a soma superestima.
 
 ## Pontos em aberto para as próximas fases
 

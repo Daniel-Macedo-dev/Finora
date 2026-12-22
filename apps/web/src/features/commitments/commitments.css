@@ -262,10 +262,6 @@
   min-height: var(--target-min);
 }
 
-.commitment-menu {
-  position: relative;
-}
-
 .commitment-menu-trigger {
   gap: var(--space-xs);
 }
@@ -283,91 +279,7 @@
   transform: rotate(180deg);
 }
 
-/* Raised object: a hairline, three soft layers of shadow, concentric corners
-   (12px menu around 8px items with 4px between). It opens below the trigger and
-   flips above it when the window has no room underneath. */
-.commitment-menu-list {
-  position: absolute;
-  /* Above the phone tab bar (40), under the sticky page header (50). */
-  z-index: 45;
-  top: calc(100% + var(--space-xs));
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  min-width: 12.5rem;
-  max-width: calc(100vw - 2 * var(--space-md));
-  padding: var(--space-xs);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-raised);
-}
-
-.commitment-menu-list[data-placement='above'] {
-  top: auto;
-  bottom: calc(100% + var(--space-xs));
-}
-
-.commitment-menu-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  min-height: var(--target-min);
-  padding: 0 var(--space-md);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink-primary);
-  font-family: inherit;
-  font-size: var(--fs-body-md);
-  font-weight: 500;
-  line-height: var(--lh-body-md);
-  text-align: left;
-  cursor: pointer;
-}
-
-.commitment-menu-item svg {
-  flex: none;
-}
-
-.commitment-menu-item:hover:not(:disabled) {
-  background: var(--bg-subtle);
-}
-
-/* The ring goes inside the item so the menu border never clips it. */
-.commitment-menu-item:focus-visible {
-  outline-offset: -2px;
-}
-
-/* Waiting for the answer of a pause: still readable (no opacity), not clickable. */
-.commitment-menu-item:disabled {
-  color: var(--ink-muted);
-  cursor: not-allowed;
-}
-
-/* The destructive item sits apart under a hairline and in the error colour
-   (6.5:1 on the menu surface in light, 7.8:1 in dark). */
-.commitment-menu-item-danger {
-  margin-top: var(--space-sm);
-  color: var(--negative);
-}
-
-.commitment-menu-item-danger::before {
-  content: '';
-  position: absolute;
-  top: calc(-1 * var(--space-xs) - 1px);
-  inset-inline: var(--space-sm);
-  height: 1px;
-  background: var(--border);
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .commitment-menu-item {
-    transition: background-color var(--dur-hover) var(--ease);
-  }
-
   .commitment-menu-chevron {
     transition: transform var(--dur-hover) var(--ease);
   }
@@ -652,6 +564,82 @@ details[open] > summary > .upcoming-chevron {
 
   .occurrence-actions {
     flex-wrap: nowrap;
+  }
+}
+
+/* "Já está lançado": one ruled, whole-line choice per entry. */
+.link-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.link-entry-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.link-entry-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--target-min);
+  padding-block: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.link-entry-option:last-child {
+  border-bottom: none;
+}
+
+.link-entry-option input {
+  flex: none;
+}
+
+.link-entry-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.link-entry-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.link-entry-date {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.link-entry-option .money {
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* A pending row has four actions, too many for one line of the sheet:
+   "Já está lançado" takes its own line above the other three. */
+@media (min-width: 640px) {
+  /* The question badge and the pending actions do not fit the wide sheet. */
+  .dialog-wide:has(.occurrence-table) {
+    width: min(768px, calc(100vw - 2rem));
+  }
+
+  table.data.occurrence-table td[data-actions] .occurrence-actions {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    justify-content: end;
+  }
+
+  .occurrence-actions > [data-focus^='link-'] {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
 }
 

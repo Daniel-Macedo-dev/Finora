@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
-import { Plus, Upload } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import ActionMenu from '../../components/ActionMenu'
 import Dialog from '../../components/Dialog'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import useFocusAfterDelete from '../../components/useFocusAfterDelete'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
 import { currencyOptions, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import {
@@ -16,7 +22,6 @@ import { describeRateFailure } from './messages'
 import { summarizePairs } from './pairs'
 import { formatRateFixed, pairLabel } from './rate'
 import RateForm from './RateForm'
-import RateRowMenu from './RateRowMenu'
 import RateSparkline from './RateSparkline'
 import type { ExchangeRate, ExchangeRateCreateRequest, ImportResult } from './types'
 import './exchange-rates.css'
@@ -63,7 +68,6 @@ export default function ExchangeRatesPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<ExchangeRate | null>(null)
   const [formDefaults, setFormDefaults] = useState<{ from?: CurrencyCode; to?: CurrencyCode }>({})
-  const [deleting, setDeleting] = useState<ExchangeRate | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [notice, setNotice] = useState('')
 
@@ -76,11 +80,19 @@ export default function ExchangeRatesPage() {
   })
   const createMutation = useCreateExchangeRate()
   const updateMutation = useUpdateExchangeRate()
-  const deleteMutation = useDeleteExchangeRate()
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteExchangeRate(),
+    idOf: (rate: ExchangeRate) => rate.id,
+    variablesOf: (rate: ExchangeRate) => rate,
+  })
+  const deleting = deletion.record
 
-  const headingRef = useRef<HTMLHeadingElement>(null)
-  const emptyActionRef = useRef<HTMLSpanElement>(null)
-  const focusAfterDelete = useRef(false)
+  const { headingRef, emptyActionRef, requestFocus } = useFocusAfterDelete(
+    deleting !== null || list.isFetching,
+    false,
+    // Only then is the list replaced by the error state.
+    list.isError && !list.data,
+  )
 
   const data = list.data
   const rows = data?.content ?? []
@@ -103,19 +115,6 @@ export default function ExchangeRatesPage() {
       setPage((current) => Math.max(0, current - 1))
     }
   }, [pastEnd])
-
-  // The row that held the focus is gone once the list refreshes, which would drop
-  // the keyboard on <body>: it moves to the list title (or the empty-state action).
-  useEffect(() => {
-    if (!focusAfterDelete.current || list.isFetching) {
-      return
-    }
-    const target = headingRef.current ?? emptyActionRef.current?.querySelector('button')
-    if (target) {
-      target.focus()
-      focusAfterDelete.current = false
-    }
-  })
 
   function changeFilter(apply: () => void) {
     apply()
@@ -176,27 +175,14 @@ export default function ExchangeRatesPage() {
   }
 
   function openDelete(rate: ExchangeRate) {
-    deleteMutation.reset()
     setNotice('')
-    setDeleting(rate)
-  }
-
-  function closeDelete() {
-    deleteMutation.reset()
-    setDeleting(null)
+    deletion.open(rate)
   }
 
   function confirmDelete() {
-    if (!deleting || deleteMutation.isPending) {
-      return
-    }
-    const target = deleting
-    deleteMutation.mutate(target, {
-      onSuccess: () => {
-        focusAfterDelete.current = true
-        setDeleting(null)
-        setNotice(`Cotação ${describe(target)} excluída.`)
-      },
+    deletion.send((_data, sent) => {
+      requestFocus()
+      setNotice(`Cotação ${describe(sent)} excluída.`)
     })
   }
 
@@ -223,7 +209,18 @@ export default function ExchangeRatesPage() {
   )
 
   const showFilters = filtering || (data !== undefined && data.totalElements > 0)
-  const deleteFailure = deleteMutation.isError ? describeRateFailure(deleteMutation.error) : null
+  const deleteFailure = deletion.error != null ? describeRateFailure(deletion.error) : null
+
+  // `rows` is exactly what the table lists: it is empty while there is no table.
+  const refusals = placeRefusals(
+    deletion.lateRefusals,
+    rows.map((rate) => rate.id),
+  )
+  const refusalNote = ({ id, record, error }: Refusal<ExchangeRate>) => (
+    <p key={id} role="alert" className="field-error">
+      Não foi possível excluir a cotação {describe(record)}: {describeRateFailure(error).message}
+    </p>
+  )
 
   return (
     <>
@@ -236,6 +233,8 @@ export default function ExchangeRatesPage() {
       <p role="status" className="fx-notice">
         {notice}
       </p>
+
+      {refusals.unlisted.map(refusalNote)}
 
       {pairs.length > 0 && (
         <section className="fx-latest" aria-labelledby="fx-latest-heading">
@@ -418,6 +417,7 @@ export default function ExchangeRatesPage() {
                           <span>{pairLabel(rate.from, rate.to)}</span>
                           {badge && <span className="badge badge-neutral">{badge}</span>}
                         </div>
+                        {refusals.of(rate.id).map(refusalNote)}
                       </td>
                       <td data-label="Data" data-secondary>
                         {formatDate(rate.rateDate)}
@@ -426,10 +426,31 @@ export default function ExchangeRatesPage() {
                         {formatRateFixed(rate.rate)}
                       </td>
                       <td data-actions>
-                        <RateRowMenu
-                          description={describe(rate)}
-                          onEdit={() => openEdit(rate)}
-                          onDelete={() => openDelete(rate)}
+                        <ActionMenu
+                          label={`Ações da cotação ${describe(rate)}`}
+                          trigger={
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon fx-menu-trigger"
+                              aria-label={`Ações da cotação ${describe(rate)}`}
+                            >
+                              <Ellipsis size={20} aria-hidden="true" />
+                            </button>
+                          }
+                          items={[
+                            {
+                              label: 'Editar',
+                              icon: <Pencil size={16} aria-hidden="true" />,
+                              onSelect: () => openEdit(rate),
+                            },
+                            {
+                              label: 'Excluir',
+                              icon: <Trash2 size={16} aria-hidden="true" />,
+                              danger: true,
+                              divided: true,
+                              onSelect: () => openDelete(rate),
+                            },
+                          ]}
                         />
                       </td>
                     </tr>
@@ -483,7 +504,7 @@ export default function ExchangeRatesPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the page
           behind a modal is inert, so the reason has to live in the dialog. */}
-      <Dialog open={deleting !== null} title="Excluir cotação" onClose={closeDelete}>
+      <Dialog open={deleting !== null} title="Excluir cotação" onClose={deletion.close}>
         <p className="fx-confirm-message">
           {deleting
             ? `Excluir a cotação ${describe(deleting)}? Essa ação não pode ser desfeita. Valores já gravados em contas e lançamentos não mudam.`
@@ -498,8 +519,8 @@ export default function ExchangeRatesPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={closeDelete}
-            disabled={deleteMutation.isPending}
+            onClick={deletion.close}
+            disabled={deletion.sending}
           >
             Cancelar
           </button>
@@ -507,9 +528,9 @@ export default function ExchangeRatesPage() {
             type="button"
             className="btn btn-danger"
             onClick={confirmDelete}
-            disabled={deleteMutation.isPending}
+            disabled={deletion.sending || deletion.blocked}
           >
-            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+            {deletion.sending ? 'Aguarde…' : 'Excluir'}
           </button>
         </div>
       </Dialog>

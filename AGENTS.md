@@ -1,7 +1,7 @@
 # Finora: entrada para agentes
 
 Antes de trabalhar aqui, leia o `README.md` e depois `docs/roadmap.md`, nas
-seções "Etapa em andamento" e "Próxima tarefa desta etapa". Em seguida leia
+seções "Estado atual: versão estável" e "Próxima grande etapa". Em seguida leia
 `docs/architecture.md`, `docs/testing.md`, `docs/security.md` e o doc do domínio
 que você vai tocar (`docs/<domínio>.md`). Confronte com o estado atual do Git
 antes de agir: os docs às vezes ficam atrás do código. Se discordarem, vale o
@@ -16,9 +16,11 @@ trabalho é delimitado por um pedido explícito do mantenedor.
   em `com.finora.api.*`. Migrações Flyway em `src/main/resources/db/migration`.
 - `apps/web`: React 19, Vite e TypeScript. `src/features/<domínio>`,
   `src/components`, `src/lib` e `src/offline` (cofre e fila). E2E em `e2e/`.
+- `apps/desktop`: aplicativo para Windows (`shell/` e `sidecar/`). Ver
+  `docs/desktop.md`.
 - `docs/`: arquitetura, domínios, testes, segurança e roadmap, em pt-BR.
 - `scripts/verify.ps1`: validação local. `.github/workflows/ci.yml`: backend,
-  frontend e e2e.
+  frontend, e2e e desktop-shell (este não é check obrigatório).
 - `docker-compose.yml`: PostgreSQL 16 na porta 5433, o banco de
   desenvolvimento (não o do e2e).
 

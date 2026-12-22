@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryString, type PageResponse } from '../../lib/api'
+import { invalidateFinancialData } from '../../lib/financialData'
 import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import type { Transaction, TransactionFilters, TransactionRequest } from './types'
 
@@ -20,32 +21,6 @@ export function useTransactions(filters: TransactionFilters) {
         })}`,
       ),
   })
-}
-
-/**
- * Every query root whose answer the server computes from transactions. A write
- * can start from the frame over any page, so each one that may be on screen has
- * to be asked for again. `settings` is here for `baseCurrencyChangeable`.
- */
-const DERIVED_FROM_TRANSACTIONS = [
-  'transactions',
-  'dashboard',
-  'insights',
-  'budgets',
-  'accounts',
-  'accounts-overview',
-  'forecast',
-  'reports',
-  'wishlist',
-  'settings',
-  'legacy-conversions',
-  'statement-imports',
-]
-
-function invalidateFinancialData(queryClient: ReturnType<typeof useQueryClient>) {
-  for (const root of DERIVED_FROM_TRANSACTIONS) {
-    queryClient.invalidateQueries({ queryKey: [root] })
-  }
 }
 
 /** The queued form of a request: plain JSON, exactly what the endpoint expects. */

@@ -144,11 +144,12 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <AccountsPage />
     </QueryClientProvider>,
   )
+  return { client, ...view }
 }
 
 /** The mixed ledger the screen has to keep apart: reais, dollars and yen. */
@@ -507,7 +508,8 @@ describe('deleting', () => {
 
   it('deletes after confirmation, announces it and moves focus to the list heading', async () => {
     const api = installApi(MIXED)
-    renderPage()
+    const { client } = renderPage()
+    client.setQueryData(['forecast', 30, null], {})
     await screen.findByRole('heading', { name: 'Carteira' })
 
     await chooseFromMenu('Carteira', 'Excluir')
@@ -522,6 +524,7 @@ describe('deleting', () => {
     )
     expect(api.calls.find((call) => call.method === 'DELETE')?.path).toBe('/accounts/2')
     expect(screen.getByText('Conta "Carteira" excluída.')).toBeInTheDocument()
+    expect(client.getQueryState(['forecast', 30, null])?.isInvalidated).toBe(true)
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Contas ativas' })).toHaveFocus(),
     )
@@ -613,14 +616,12 @@ describe('accounts.css', () => {
     expect(css).not.toMatch(/--text-(xs|sm|md|lg|xl)\b|--space-[1-7]\b/)
   })
 
-  it('keeps the row actions and the menu items at 44px and the balance on one line', async () => {
+  it('keeps the row actions at 44px and the balance on one line', async () => {
     const css = await loadCss()
     const actions = css.match(/\.account-actions \.btn\s*\{[^}]*\}/)?.[0] ?? ''
     expect(actions).toContain('min-height: var(--target-min)')
     const trigger = css.match(/\.account-actions \.account-menu-trigger\s*\{[^}]*\}/)?.[0] ?? ''
     expect(trigger).toContain('min-width: var(--target-min)')
-    const item = css.match(/\.account-menu-item\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(item).toContain('min-height: var(--target-min)')
     const balance = css.match(/\.account-balance\s*\{[^}]*\}/)?.[0] ?? ''
     expect(balance).toContain('white-space: nowrap')
   })

@@ -423,6 +423,13 @@ describe('connection wording', () => {
     const row = screen.getByText('Conexão').closest('div') as HTMLElement
     expect(within(row).getByText('Conectado')).toBeVisible()
 
+    // The browser's event alone decides nothing: the API has to be unreachable.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    )
     act(() => {
       window.dispatchEvent(new Event('offline'))
     })
