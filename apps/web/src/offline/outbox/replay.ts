@@ -1,6 +1,6 @@
 import type { CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
-import { archive, orderForReplay, rememberMapping, resolveTarget } from './queue'
+import { archive, orderForReplay, rememberMapping, resolveTarget, sameResource } from './queue'
 import {
   newId,
   type ConflictType,
@@ -342,7 +342,7 @@ export function mergeReplay(
     // Gone with no record: the entry was folded into a newer one, or cancelled.
     if (present || recorded) continue
     const isFold = (entry: OutboxEntry) =>
-      entry.clientResourceId === before.clientResourceId && !known.has(entry.clientMutationId)
+      sameResource(entry, before) && !known.has(entry.clientMutationId)
 
     if (before.operation === 'DELETE') {
       next = {

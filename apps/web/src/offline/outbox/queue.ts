@@ -85,6 +85,18 @@ function serializedSize(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).length
 }
 
+type ResourceIdentity = Pick<OutboxEntry, 'resourceType' | 'clientResourceId'>
+
+/**
+ * Whether two references name the same record. The client resource id alone does
+ * not: a record the server named carries its server id there, and records of
+ * other types repeat it.
+ */
+export function sameResource(left: ResourceIdentity, right: ResourceIdentity): boolean {
+  return left.resourceType === right.resourceType
+    && left.clientResourceId === right.clientResourceId
+}
+
 /** Entries compaction is allowed to touch: never one already in flight. */
 function isCompactable(entry: OutboxEntry): boolean {
   return entry.status === 'PENDING' || entry.status === 'FAILED_RETRYABLE' || entry.status === 'BLOCKED'
@@ -112,7 +124,7 @@ export function queueMutation(
   }
 
   const own = vault.outbox.filter(
-    (entry) => entry.clientResourceId === request.clientResourceId && isCompactable(entry),
+    (entry) => sameResource(entry, request) && isCompactable(entry),
   )
   const pendingDelete = own.find((entry) => entry.operation === 'DELETE')
   if (pendingDelete && request.operation !== 'DELETE') {
@@ -315,9 +327,7 @@ export function resolveTarget(entry: OutboxEntry, mappings: ResourceMapping[]): 
   if (entry.target.serverId != null) {
     return { serverId: entry.target.serverId }
   }
-  const mapping = mappings.find(
-    (candidate) => candidate.clientResourceId === entry.clientResourceId,
-  )
+  const mapping = mappings.find((candidate) => sameResource(candidate, entry))
   return mapping ? { serverId: mapping.serverId } : { clientResourceId: entry.clientResourceId }
 }
 
@@ -355,7 +365,7 @@ export function rememberMapping(
   mapping: ResourceMapping,
 ): VaultPayload {
   const others = vault.resourceMappings.filter(
-    (candidate) => candidate.clientResourceId !== mapping.clientResourceId,
+    (candidate) => !sameResource(candidate, mapping),
   )
   return { ...vault, resourceMappings: [...others, mapping] }
 }

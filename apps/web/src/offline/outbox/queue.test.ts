@@ -62,6 +62,36 @@ function entry(overrides: Partial<OutboxEntry> = {}): OutboxEntry {
 }
 
 describe('outbox compaction', () => {
+  it('keeps apart records of different types that share a server id', () => {
+    // A record the server named is identified by its id, which other types repeat.
+    const five = { clientResourceId: '5', serverId: 5 }
+    const goal = queueMutation(
+      vault(),
+      request({ ...five, resourceType: 'GOAL', operation: 'UPDATE', baseVersion: 2 }),
+    )
+    const both = queueMutation(
+      goal.payload,
+      request({ ...five, operation: 'UPDATE', baseVersion: 7 }),
+    )
+
+    expect(both.payload.outbox.map((item) => [item.resourceType, item.baseVersion])).toEqual([
+      ['GOAL', 2],
+      ['TRANSACTION', 7],
+    ])
+    expect(both.removed).toEqual([])
+
+    // Nor does the deletion of one stand in the way of editing the other.
+    const deleted = queueMutation(
+      vault(),
+      request({ ...five, resourceType: 'BUDGET', operation: 'DELETE', baseVersion: 0, payload: {} }),
+    )
+    const edited = queueMutation(
+      deleted.payload,
+      request({ ...five, operation: 'UPDATE', baseVersion: 7 }),
+    )
+    expect(edited.payload.outbox.map((item) => item.operation)).toEqual(['DELETE', 'UPDATE'])
+  })
+
   it('folds a create and a later edit into one create', () => {
     const created = queueMutation(vault(), request())
     const edited = queueMutation(
@@ -353,7 +383,12 @@ describe('resource mappings', () => {
     const create = entry({ operation: 'CREATE', clientResourceId: 'item' })
     expect(resolveTarget(create, [mapping])).toEqual({ clientResourceId: 'item' })
 
-    const update = entry({ operation: 'UPDATE', clientResourceId: 'item', target: {} })
+    const update = entry({
+      resourceType: 'WISHLIST_ITEM',
+      operation: 'UPDATE',
+      clientResourceId: 'item',
+      target: {},
+    })
     expect(resolveTarget(update, [mapping])).toEqual({ serverId: 55 })
   })
 
@@ -362,6 +397,19 @@ describe('resource mappings', () => {
     const twice = rememberMapping(once, { ...mapping, serverVersion: 1 })
     expect(twice.resourceMappings).toHaveLength(1)
     expect(twice.resourceMappings[0].serverVersion).toBe(1)
+  })
+
+  it('keeps and follows one mapping per type when two records share an id', () => {
+    const item = { ...mapping, clientResourceId: '5', serverId: 5 }
+    const goal: ResourceMapping = { ...item, resourceType: 'GOAL', serverId: 6 }
+    const { resourceMappings } = rememberMapping(rememberMapping(vault(), item), goal)
+
+    expect(resourceMappings).toEqual([item, goal])
+    const update = (resourceType: OutboxEntry['resourceType']) =>
+      entry({ resourceType, operation: 'UPDATE', clientResourceId: '5', target: {} })
+    expect(resolveTarget(update('GOAL'), resourceMappings)).toEqual({ serverId: 6 })
+    expect(resolveTarget(update('WISHLIST_ITEM'), resourceMappings)).toEqual({ serverId: 5 })
+    expect(resolveTarget(update('BUDGET'), resourceMappings)).toEqual({ clientResourceId: '5' })
   })
 
   it('drops mappings nothing refers to any more', () => {

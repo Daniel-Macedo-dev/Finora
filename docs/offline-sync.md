@@ -353,6 +353,11 @@ Depois de `APPLIED` ou `ALREADY_APPLIED`, o cliente guarda
 idempotentes e coletados quando nenhuma operação ativa ou histórica precisa mais
 deles. Mapeamentos de outro dono nunca são aceitos nem mesclados.
 
+Na fila e nos mapeamentos, um recurso é identificado pelo **tipo junto com o
+`clientResourceId`**. Um registro que veio do servidor usa o próprio id ali, e
+uma meta 5 e uma transação 5 são recursos diferentes: não são compactadas entre
+si nem compartilham mapeamento.
+
 ## Replay
 
 Só acontece com **todas** estas condições verdadeiras: aplicativo aberto, cofre

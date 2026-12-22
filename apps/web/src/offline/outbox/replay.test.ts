@@ -386,6 +386,44 @@ describe('merging a round into the queue as it is now', () => {
     expect(mergeReplay({ ...deletion, outbox: [again] }, deletion, outcome).outbox).toEqual([])
   })
 
+  // A record the server named is identified by its id, which other types repeat.
+  const numbered = (
+    resourceType: OutboxEntry['resourceType'],
+    operation: OutboxEntry['operation'],
+  ) =>
+    entry({
+      clientMutationId: `m-${resourceType}`,
+      resourceType,
+      operation,
+      clientResourceId: '5',
+      target: { serverId: 5 },
+      baseVersion: 0,
+    })
+
+  it.each([
+    ['DELETE', null],
+    ['UPDATE', 3],
+  ] as const)(
+    'leaves a queued %s of another type with the same id as it was',
+    async (operation, version) => {
+      const goal = vault([numbered('GOAL', operation)])
+      const outcome = await replayOnce(goal, async () => [
+        result({
+          clientMutationId: 'm-GOAL',
+          resourceType: 'GOAL',
+          operation,
+          resourceId: 5,
+          version,
+        }),
+      ])
+      const transaction = numbered('TRANSACTION', operation)
+
+      const merged = mergeReplay({ ...goal, outbox: [transaction] }, goal, outcome)
+
+      expect(merged.outbox).toEqual([transaction])
+    },
+  )
+
   it('deletes children before their parent when both creations were cancelled meanwhile', async () => {
     const created = vault([
       entry({
