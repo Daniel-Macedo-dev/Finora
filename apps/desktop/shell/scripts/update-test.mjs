@@ -7,7 +7,8 @@
 // Usage: node scripts/update-test.mjs [--v1 <Finora-Setup-0.0.1.exe>] [--v2dir <dist/v0.0.2>] [--force]
 //        (defaults: dist/v0.0.1/Finora-Setup-0.0.1.exe and dist/v0.0.2, relative to apps/desktop/shell)
 // Test keys exist in memory only: nothing private is written to disk or printed.
-// Destructive for the per-user install and the Finora data dir: it refuses to run over existing ones.
+// Destructive for the per-user install and the Finora data dir: it refuses to run over existing ones,
+// or over a download left in the updater cache.
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,8 +16,8 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, isMainProcess, killStarted, killTree, launchApp,
-  listProcesses, log, portListening, processesUnder, runMain, shot, sleep, waitForPage, waitUntil,
+  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, hasStarted, isMainProcess, killStarted, killTree, launchApp,
+  listProcesses, log, markStarted, portListening, processesUnder, runMain, shot, sleep, waitForPage, waitUntil,
 } from './lib.mjs'
 import { signUpdate } from './sign-update.mjs'
 
@@ -108,6 +109,7 @@ function installedVersion() {
 }
 
 function silentInstall(installer) {
+  markStarted() // before the installer runs: even a failed one may leave the app running
   const result = spawnSync(installer, ['/S'], { stdio: 'ignore' })
   if (result.status !== 0) throw new Error(`${path.basename(installer)} /S exited with ${result.status}`)
 }
@@ -136,7 +138,8 @@ let feed = null
 let work = null // temp folder with the signatures and the doctored feed files (no private key in it)
 function cleanup() {
   killStarted()
-  for (const p of processesUnder(installDir)) killTree(p.pid) // by our own install path, not by image name
+  // by our own install path, not by image name; with --force, what runs there before our install is not ours
+  if (hasStarted()) for (const p of processesUnder(installDir)) killTree(p.pid)
   feed?.close()
   if (work) fs.rmSync(work, { recursive: true, force: true })
 }
@@ -273,12 +276,22 @@ async function expectRefused(title, scenario) {
   })
 }
 
+// Refusals stay outside runMain: its failure path kills the PostgreSQL of the data dir.
+function refuse(message) {
+  console.error(message)
+  process.exit(1)
+}
+const pending = path.join(local, 'finora-desktop-updater', 'pending')
+if (!args.includes('--force') && (fs.existsSync(installDir) || fs.existsSync(path.join(data, 'pgdata')))) {
+  refuse(`found an existing install or data (${installDir} / ${data}). Refusing; remove it or pass --force`)
+}
+if (!args.includes('--force') && fs.existsSync(pending) && fs.readdirSync(pending).length > 0) {
+  refuse(`found a downloaded update in ${pending}. Refusing; remove it or pass --force`)
+}
+if (await portListening(PORT) || await portListening(FEED_PORT)) refuse(`port ${PORT} or ${FEED_PORT} is already in use`)
+
 await runMain('update-test', async () => {
   process.once('exit', cleanup)
-  if (!args.includes('--force') && (fs.existsSync(installDir) || fs.existsSync(path.join(data, 'pgdata')))) {
-    throw new Error(`found an existing install or data (${installDir} / ${data}). Refusing; remove it or pass --force`)
-  }
-  if (await portListening(PORT) || await portListening(FEED_PORT)) throw new Error(`port ${PORT} or ${FEED_PORT} is already in use`)
 
   await step('feed server up', async () => {
     feed = await startFeed()

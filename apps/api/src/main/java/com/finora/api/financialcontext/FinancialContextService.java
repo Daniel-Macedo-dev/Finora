@@ -11,16 +11,15 @@ import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
-import com.finora.api.exchangerate.AppliedRates;
-import com.finora.api.exchangerate.ConvertedAmounts;
+import com.finora.api.dashboard.MonthlyFlowsReader;
+import com.finora.api.dashboard.MonthlyFlowsReader.MonthlyFlows;
+import com.finora.api.dashboard.TotalsConverter;
 import com.finora.api.exchangerate.CurrencyConverter;
 import com.finora.api.exchangerate.RateBook;
 import com.finora.api.exchangerate.RateBookLoader;
 import com.finora.api.financialcontext.FinancialContext.CurrencyAverage;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.settings.SettingsService;
-import com.finora.api.transaction.TransactionRepository;
-import com.finora.api.transaction.TransactionType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -45,17 +44,21 @@ import org.springframework.transaction.annotation.Transactional;
  * predecessor that summed across denominations was deleted rather than kept as
  * a fallback: a second answer to the same question is how the two drift apart.
  *
- * <p>The history window is unchanged — the {@value #HISTORY_WINDOW_MONTHS}
- * complete months before the reference date, with the current partial month
- * excluded so a mid-month analysis is not skewed — and so is its definition:
- * recorded transactions only, with card expense recognition deliberately left
- * out, exactly as before.
+ * <p>The history window is the {@value #HISTORY_WINDOW_MONTHS} complete months
+ * before the reference date, with the current partial month excluded so a
+ * mid-month analysis is not skewed. Its income and expense are the dashboard's,
+ * read by the same {@link MonthlyFlowsReader}: recorded transactions plus, on
+ * the expense side, the active card installments and net invoice adjustments of
+ * each invoice month. An invoice payment is never an expense, since the
+ * installments it settles already are.
  *
  * <p>Cost is a constant number of round trips regardless of how many accounts,
  * cards, commitments, months or currencies the user has: one account load plus
- * two grouped balance queries, one grouped query over the whole history window,
- * one commitment load, and one grouped query each for card charges, adjustments,
- * payments and next month's installments.
+ * two grouped balance queries, three grouped queries over the whole history
+ * window (transactions, installments, adjustments), one commitment load, and one
+ * grouped query each for card charges, adjustments, payments and next month's
+ * installments. A foreign history reads its three window queries once more to
+ * convert them.
  */
 @Service
 public class FinancialContextService {
@@ -64,7 +67,7 @@ public class FinancialContextService {
 
     private final AccountRepository accounts;
     private final AccountBalanceService balances;
-    private final TransactionRepository transactions;
+    private final MonthlyFlowsReader flowsReader;
     private final CommitmentService commitments;
     private final CardInstallmentRepository installments;
     private final InvoiceAdjustmentRepository adjustments;
@@ -72,20 +75,22 @@ public class FinancialContextService {
     private final SettingsService settings;
     private final CurrencyConverter converter;
     private final RateBookLoader rateBooks;
+    private final TotalsConverter totalsConverter;
 
     public FinancialContextService(AccountRepository accounts,
                                            AccountBalanceService balances,
-                                           TransactionRepository transactions,
+                                           MonthlyFlowsReader flowsReader,
                                            CommitmentService commitments,
                                            CardInstallmentRepository installments,
                                            InvoiceAdjustmentRepository adjustments,
                                            InvoicePaymentRepository payments,
                                            SettingsService settings,
                                            CurrencyConverter converter,
-                                           RateBookLoader rateBooks) {
+                                           RateBookLoader rateBooks,
+                                           TotalsConverter totalsConverter) {
         this.accounts = accounts;
         this.balances = balances;
-        this.transactions = transactions;
+        this.flowsReader = flowsReader;
         this.commitments = commitments;
         this.installments = installments;
         this.adjustments = adjustments;
@@ -93,6 +98,7 @@ public class FinancialContextService {
         this.settings = settings;
         this.converter = converter;
         this.rateBooks = rateBooks;
+        this.totalsConverter = totalsConverter;
     }
 
     /**
@@ -106,7 +112,7 @@ public class FinancialContextService {
         YearMonth reference = YearMonth.from(referenceDate);
 
         CurrencyTotals availableCash = availableCash(userId, base);
-        History history = history(userId, reference);
+        History history = History.of(windowFlows(userId, referenceDate), window(reference));
         HistoricalAverage income = average(history, base, Flow.INCOME);
         HistoricalAverage expenses = average(history, base, Flow.EXPENSE);
         HistoricalAverage surplus = average(history, base, Flow.SURPLUS);
@@ -150,10 +156,12 @@ public class FinancialContextService {
      *       next month's installments) convert on {@code referenceDate}: there is
      *       no quotation in the future.</li>
      *   <li><strong>History</strong> converts each {@code (day, currency)} group on
-     *       its own day, sums the rounded groups and divides by <em>one</em>
-     *       divisor, the months in which anything moved in any currency, rounding
-     *       once at the end. {@code averageSurplus} is the difference of the two
-     *       converted averages.</li>
+     *       its own day, card expense on the last day of its invoice month, exactly
+     *       as the dashboard does ({@link TotalsConverter}). It sums the rounded
+     *       groups and divides by <em>one</em> divisor, the months in which
+     *       anything moved in any currency, rounding once at the end.
+     *       {@code averageSurplus} is the difference of the two converted
+     *       averages.</li>
      * </ul>
      *
      * <p>Nothing is written, and the rate book is loaded once, only when some
@@ -165,7 +173,6 @@ public class FinancialContextService {
         CurrencyCode base = CurrencyCode.parse(plain.baseCurrency());
         YearMonth reference = YearMonth.from(referenceDate);
         LocalDate windowStart = reference.minusMonths(HISTORY_WINDOW_MONTHS).atDay(1);
-        LocalDate windowEnd = reference.minusMonths(1).atEndOfMonth();
 
         RateBook book = plain.missingCurrencies().isEmpty()
                 ? RateBook.empty(base)
@@ -179,7 +186,7 @@ public class FinancialContextService {
         // through the ledger: the surplus is their difference, so one foreign side
         // is enough to leave it unreadable in the base currency without a conversion.
         if (income.anyHistory() && (!income.baseComplete() || !expenses.baseComplete())) {
-            HistoryConversion history = convertHistory(userId, base, book, windowStart, windowEnd);
+            HistoryConversion history = convertHistory(userId, base, book, referenceDate);
             if (history != null) {
                 income = income.withConverted(history.income(), history.months());
                 expenses = expenses.withConverted(history.expense(), history.months());
@@ -215,48 +222,36 @@ public class FinancialContextService {
     }
 
     private HistoryConversion convertHistory(Long userId, CurrencyCode base, RateBook book,
-            LocalDate from, LocalDate to) {
-        // Daily groups, the grain a conversion on each day's own quotation needs:
-        // the same predicate (owner, financially active) as the monthly history.
-        List<GroupConversion.Group> income = new ArrayList<>();
-        List<GroupConversion.Group> expense = new ArrayList<>();
-        for (Object[] row : transactions.sumGroupedByDateTypeAndCurrency(userId, from, to)) {
-            GroupConversion.Group group = new GroupConversion.Group(
-                    (BigDecimal) row[3], (CurrencyCode) row[2], (LocalDate) row[0]);
-            (row[1] == TransactionType.INCOME ? income : expense).add(group);
-        }
-        Set<YearMonth> activeMonths = new HashSet<>();
-        income.forEach(group -> addActive(activeMonths, group));
-        expense.forEach(group -> addActive(activeMonths, group));
-        if (activeMonths.isEmpty()) {
+            LocalDate referenceDate) {
+        List<YearMonth> window = window(YearMonth.from(referenceDate));
+        MonthlyFlows flows = windowFlows(userId, referenceDate);
+        // The native history's months, so both readings share one definition of
+        // a month in which something moved.
+        int months = History.of(flows, window).activeMonths().size();
+        if (months == 0) {
             return null;
         }
-        int months = activeMonths.size();
-        GroupConversion.Sum incomeSum = GroupConversion.convert(converter, book, base, income);
-        GroupConversion.Sum expenseSum = GroupConversion.convert(converter, book, base, expense);
-        BigDecimal incomeAverage = average(incomeSum.amount(), months, base);
-        BigDecimal expenseAverage = average(expenseSum.amount(), months, base);
-
-        ConvertedTotal surplus = ConvertedTotal.of(base,
-                ConvertedAmounts.round(incomeAverage.subtract(expenseAverage), base),
-                AppliedRates.merge(
-                        List.of(incomeSum.appliedRates(), expenseSum.appliedRates())),
-                GroupConversion.mergeMissing(
-                        List.of(incomeSum.missing(), expenseSum.missing())));
-        return new HistoryConversion(incomeSum.totalOf(incomeAverage),
-                expenseSum.totalOf(expenseAverage), surplus, months);
+        ConvertedTotal income = averaged(totalsConverter.ofDated(book, base,
+                window.stream().flatMap(month -> flows.incomeGroups(month).stream()).toList()),
+                months, base);
+        ConvertedTotal expense = averaged(totalsConverter.ofDated(book, base,
+                window.stream().flatMap(month -> flows.expenseGroups(month).stream()).toList()),
+                months, base);
+        return new HistoryConversion(income, expense,
+                totalsConverter.difference(base, income, expense), months);
     }
 
-    private static void addActive(Set<YearMonth> target, GroupConversion.Group group) {
-        if (group.amount().signum() != 0) {
-            target.add(YearMonth.from(group.date()));
-        }
-    }
-
-    /** One division, rounded once to the base currency's own fraction digits. */
-    private static BigDecimal average(BigDecimal sum, int months, CurrencyCode base) {
-        return sum.divide(BigDecimal.valueOf(months), base.getFractionDigits(),
-                MoneyRules.ROUNDING);
+    /**
+     * A window total as its monthly average: one division, rounded once to the
+     * base currency's own fraction digits. Without an amount (a missing rate)
+     * there is no average either, and the bookkeeping is kept.
+     */
+    private static ConvertedTotal averaged(ConvertedTotal sum, int months, CurrencyCode base) {
+        BigDecimal average = sum.amount() == null
+                ? null
+                : sum.amount().divide(BigDecimal.valueOf(months), base.getFractionDigits(),
+                        MoneyRules.ROUNDING);
+        return ConvertedTotal.of(base, average, sum.appliedRates(), sum.missing());
     }
 
     // ── Available cash ───────────────────────────────────────────────────────
@@ -293,6 +288,28 @@ public class FinancialContextService {
     private record History(
             Map<CurrencyCode, Map<YearMonth, BigDecimal>> income,
             Map<CurrencyCode, Map<YearMonth, BigDecimal>> expense) {
+
+        static History of(MonthlyFlows flows, List<YearMonth> window) {
+            Map<CurrencyCode, Map<YearMonth, BigDecimal>> income =
+                    new EnumMap<>(CurrencyCode.class);
+            Map<CurrencyCode, Map<YearMonth, BigDecimal>> expense =
+                    new EnumMap<>(CurrencyCode.class);
+            for (YearMonth month : window) {
+                flows.income().getOrDefault(month, Map.of()).forEach((currency, amount) -> income
+                        .computeIfAbsent(currency, key -> new HashMap<>()).put(month, amount));
+                flows.expenseByCurrency(month).forEach((currency, amount) -> expense
+                        .computeIfAbsent(currency, key -> new HashMap<>()).put(month, amount));
+            }
+            return new History(income, expense);
+        }
+
+        /** Months in which anything moved, in any currency. */
+        Set<YearMonth> activeMonths() {
+            Set<YearMonth> active = new HashSet<>();
+            income.values().forEach(byMonth -> addActive(active, byMonth));
+            expense.values().forEach(byMonth -> addActive(active, byMonth));
+            return active;
+        }
 
         /**
          * Months in which a currency actually moved. Income and expenses share
@@ -349,27 +366,20 @@ public class FinancialContextService {
         }
     }
 
-    /** One grouped query covers the whole window rather than two per month. */
-    private History history(Long userId, YearMonth reference) {
-        YearMonth from = reference.minusMonths(HISTORY_WINDOW_MONTHS);
-        YearMonth to = reference.minusMonths(1);
-        Map<CurrencyCode, Map<YearMonth, BigDecimal>> income = new EnumMap<>(CurrencyCode.class);
-        Map<CurrencyCode, Map<YearMonth, BigDecimal>> expense = new EnumMap<>(CurrencyCode.class);
-        for (Object[] row : transactions.sumGroupedByMonthTypeAndCurrency(
-                userId, from.atDay(1), to.atEndOfMonth())) {
-            CurrencyCode currency = (CurrencyCode) row[3];
-            BigDecimal amount = (BigDecimal) row[4];
-            if (currency == null || amount == null) {
-                continue;
-            }
-            YearMonth month = YearMonth.of(
-                    ((Number) row[0]).intValue(), ((Number) row[1]).intValue());
-            Map<CurrencyCode, Map<YearMonth, BigDecimal>> target =
-                    row[2] == TransactionType.INCOME ? income : expense;
-            target.computeIfAbsent(currency, key -> new HashMap<>())
-                    .merge(month, amount, BigDecimal::add);
+    /** The complete months before the reference month, oldest first. */
+    private static List<YearMonth> window(YearMonth reference) {
+        List<YearMonth> months = new ArrayList<>(HISTORY_WINDOW_MONTHS);
+        for (int back = HISTORY_WINDOW_MONTHS; back >= 1; back--) {
+            months.add(reference.minusMonths(back));
         }
-        return new History(income, expense);
+        return months;
+    }
+
+    /** Ledger and recognized card flows of the whole window, read in one pass. */
+    private MonthlyFlows windowFlows(Long userId, LocalDate referenceDate) {
+        YearMonth reference = YearMonth.from(referenceDate);
+        return flowsReader.read(userId, reference.minusMonths(HISTORY_WINDOW_MONTHS),
+                reference.minusMonths(1), referenceDate);
     }
 
     /**

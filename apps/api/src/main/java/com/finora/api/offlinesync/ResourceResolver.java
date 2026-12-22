@@ -101,6 +101,18 @@ public class ResourceResolver {
                 client -> snapshots.findByUserIdAndClientRequestId(userId, client));
     }
 
+    /** Whether the resource an UPDATE or DELETE names is still there for this owner. */
+    boolean targetExists(Long userId, SyncResourceType type, ResourceTarget target) {
+        return switch (type) {
+            case TRANSACTION -> findTransaction(userId, target).isPresent();
+            case BUDGET -> findBudget(userId, target).isPresent();
+            case GOAL -> findGoal(userId, target).isPresent();
+            case WISHLIST_ITEM -> findWishlistItem(userId, target).isPresent();
+            case PURCHASE_OPTION -> findPurchaseOption(userId, target).isPresent();
+            case PRICE_SNAPSHOT -> findPriceSnapshot(userId, target).isPresent();
+        };
+    }
+
     /**
      * Resolves a <em>parent</em> wishlist item referenced by a child mutation.
      * A missing client id is a dependency to wait for; a missing server id is a

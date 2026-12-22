@@ -127,9 +127,10 @@ O recibo é gravado **na mesma transação** da mutação de domínio. Não exis
 em que o efeito colateral exista sem a sua prova — é exatamente isso que torna
 seguro repetir uma requisição cuja resposta se perdeu.
 
-Recibos são gravados **apenas para mutações que mudaram alguma coisa**. Um
-conflito ou uma recusa não deixaram nada para ser idempotente, e devem poder ter
-sucesso mais tarde se a condição que os bloqueava desaparecer.
+Recibos são gravados **apenas para mutações aplicadas** (um `UPDATE` que não muda
+nada também ganha um). Um conflito, uma recusa ou uma dependência ausente não
+deixaram nada para ser idempotente, e devem poder ter sucesso mais tarde se a
+condição que os bloqueava desaparecer.
 
 ### Impressão digital canônica
 
@@ -198,12 +199,12 @@ entrada produz exatamente um resultado.
 Tipos: `VERSION_MISMATCH`, `REMOTE_DELETED`, `RESOURCE_ALREADY_EXISTS`,
 `IDEMPOTENCY_KEY_REUSED`, `DEPENDENCY_CHANGED`, `BASE_CURRENCY_CHANGED`.
 
-`BASE_CURRENCY_CHANGED` não carrega versão nem retrato do recurso (nada foi
-lido nem escrito): traz uma mensagem em português que nomeia a moeda base com
-que a mutação foi criada e a atual, e só duas ações, `EDIT_AND_RETRY` e
-`DISCARD_LOCAL`. Não há "Aplicar minha alteração": aplicar o mesmo número sob
-outra moeda é exatamente a reinterpretação silenciosa que este conflito impede.
-`MutationExecutor.java:139-163`.
+`BASE_CURRENCY_CHANGED` não carrega versão do servidor nem retrato do recurso
+(nada é escrito): traz uma mensagem em português que nomeia a moeda base com que
+a mutação foi criada e a atual (nas filhas da lista de desejos, a moeda do item),
+e só duas ações, `EDIT_AND_RETRY` e `DISCARD_LOCAL`. Não há "Aplicar minha
+alteração": aplicar o mesmo número sob outra moeda é exatamente a reinterpretação
+silenciosa que este conflito impede. `MutationExecutor.java:205-231`.
 
 A resposta traz o tipo, a versão local, a versão do servidor, um retrato público
 do recurso (a mesma forma que o endpoint dele devolve) e as ações válidas. Nunca
@@ -229,6 +230,27 @@ Exclusão remota nunca recria o recurso automaticamente. Conflito de unicidade
 nunca transforma um `CREATE` em `UPDATE` silenciosamente — o caso concreto é dois
 aparelhos criando o orçamento da mesma categoria e mês.
 
+`REMOTE_DELETED` vale também quando a exclusão chega **durante** a repetição. Num
+`UPDATE` ou `DELETE`, uma falha dentro da transação da mutação, antes do recibo
+(inclusive a moeda base trocada), faz o servidor procurar o alvo. Se ele não
+existe mais, a resposta é `REMOTE_DELETED`, nunca `REJECTED`,
+`DEPENDENCY_MISSING`, `VERSION_MISMATCH` nem `BASE_CURRENCY_CHANGED`. Se existe,
+vale a resposta da própria falha: categoria ou conta que sumiu segue
+`SYNC_REFERENCE_NOT_FOUND`; opção de compra referenciada que sumiu,
+`SYNC_DEPENDENCY_NOT_FOUND` (por id do servidor) ou `DEPENDENCY_MISSING` (por id
+do cliente). Todo `UPDATE` também confere o alvo antes do recibo, o que cobre o
+que não muda nada. Uma exclusão confirmada depois dessa conferência vale como
+"alterar, depois excluir": a resposta continua `APPLIED`.
+
+Duas respostas são dadas antes de o alvo ser procurado, de propósito. A mutação
+malformada (formato do envelope, tipo não suportado, payload ou moeda base
+inválidos) é `REJECTED` sem abrir transação. A chave repetida é respondida pelo
+recibo (`ALREADY_APPLIED` ou `IDEMPOTENCY_KEY_REUSED`); da mesma forma, um
+conflito ou uma recusa cede a `ALREADY_APPLIED` se outra requisição com a mesma
+chave e o mesmo conteúdo gravou o recibo nesse meio-tempo. A exceção é a falha de
+banco: a transação abortada não permite a consulta, e a resposta é a da própria
+falha (uma violação de integridade responde `RESOURCE_ALREADY_EXISTS`).
+
 ### Moeda base e mutações dependentes dela
 
 Algumas mutações não dizem em que moeda estão e o servidor as denomina na moeda
@@ -245,11 +267,12 @@ transação da própria mutação e antes de `handler.apply`, compara:
   compartilhada (`FOR SHARE`) da linha de configurações até o fim da transação;
 - se diferem, `CONFLICT` `BASE_CURRENCY_CHANGED`: nada é gravado e **nenhum
   recibo é criado**, então a nova tentativa, com outra chave, é uma mutação
-  nova. Uma resposta perdida de mutação já aplicada continua `ALREADY_APPLIED`,
-  porque o recibo é consultado antes.
+  nova. Num `UPDATE` cujo alvo já não existe, a resposta é `REMOTE_DELETED` (ver
+  [Conflitos](#conflitos)). Uma resposta perdida de mutação já aplicada continua
+  `ALREADY_APPLIED`, porque o recibo é consultado antes.
 
 Mutações com moeda explícita ou com conta (que carrega a própria moeda) nunca
-são sensíveis à base, nem exclusão. `MutationExecutor.java:71-73`;
+são sensíveis à base, nem exclusão. `MutationExecutor.java:78-80`;
 `BudgetMutationHandler.java:64`, `TransactionMutationHandler.java:86`,
 `GoalMutationHandler.java:65`, `WishlistItemMutationHandler.java:69`.
 O protocolo de trava inteiro, incluindo a troca de base, está em
@@ -448,7 +471,8 @@ Isso vale para **a leitura local** (projeção e comparação de conflito), que 
 constante BRL e nunca a moeda base atual. **Não** vale para o servidor: na hora
 de repetir, uma mutação antiga sem `baseCurrency` é lida como BRL e, se a base
 do dono já não é BRL, a mutação dependente da base vira `BASE_CURRENCY_CHANGED`
-em vez de ser gravada na moeda nova (ver
+em vez de ser gravada na moeda nova (ou `REMOTE_DELETED`, se o alvo de um
+`UPDATE` já não existe; ver
 [Moeda base e mutações dependentes dela](#moeda-base-e-mutações-dependentes-dela)).
 A migração do cofre continua sem tocar a fila: `baseCurrency` é um campo
 opcional, ausente nas entradas antigas, e o esquema de dados do cofre segue V3.

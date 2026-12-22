@@ -62,14 +62,6 @@ public final class GroupConversion {
         public ConvertedTotal total() {
             return ConvertedTotal.of(base, amount, appliedRates, missing);
         }
-
-        /**
-         * The same bookkeeping around a different amount, for derived figures
-         * (an average) whose completeness is exactly the sum's.
-         */
-        public ConvertedTotal totalOf(BigDecimal derived) {
-            return ConvertedTotal.of(base, derived, appliedRates, missing);
-        }
     }
 
     /**
@@ -111,20 +103,6 @@ public final class GroupConversion {
         // converter, so only the scale is aligned here (a yen stays "2833").
         return new Sum(base, ConvertedAmounts.round(sum, base), List.copyOf(applied.values()),
                 List.copyOf(gaps));
-    }
-
-    /** The union of several lists of gaps, widening the dates of the same pair. */
-    public static List<MissingRate> mergeMissing(Collection<? extends Collection<MissingRate>> lists) {
-        Map<List<CurrencyCode>, MissingRate> merged = new LinkedHashMap<>();
-        for (Collection<MissingRate> list : lists) {
-            for (MissingRate gap : list) {
-                merged.merge(List.of(gap.from(), gap.to()), gap,
-                        (known, next) -> new MissingRate(known.from(), known.to(),
-                                min(known.fromDate(), next.fromDate()),
-                                max(known.toDate(), next.toDate())));
-            }
-        }
-        return List.copyOf(merged.values());
     }
 
     private static LocalDate min(LocalDate a, LocalDate b) {
