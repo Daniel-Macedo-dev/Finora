@@ -143,9 +143,18 @@ Excluir o lançamento (inclusive ao desfazer importação ou no replay offline) 
 cancelar a compra devolve a ocorrência a pendente, por gatilhos no banco.
 Editar o lançamento mantém o vínculo. Vincular exige conexão.
 
-Conta vencida ou de hoje com lançamento provável gera o evento
-`RECURRING_CONFIRM_POSTED` (informativo, "já está lançado?") no lugar de
-atrasada/vence hoje. Ele segue a preferência de recorrentes.
+Um lançamento quita no máximo uma conta, em qualquer forma que tome: a compra de
+cartão convertida de um lançamento já ligado a um recorrente não é oferecida e é
+recusada com `OCCURRENCE_LINK_ENTRY_TAKEN`. Pagamento de fatura não cria
+lançamento, então nunca é candidato.
+
+Uma só regra, na API, decide se a ocorrência é uma pergunta a confirmar:
+pendente (`SCHEDULED` ou `FAILED`), do vencimento passado até a antecedência dos
+avisos da pessoa, com lançamento provável (o passado de "só projeção" fica de
+fora). A resposta vem em `confirmationDue`, e a tela apenas a lê. Nos eventos ela
+vale antes dos ramos de falha, atraso e vencimento: gera
+`RECURRING_CONFIRM_POSTED` (informativo, "já está lançado?"), que segue a
+preferência de recorrentes. Executar mesmo assim continua possível.
 
 ## API
 
