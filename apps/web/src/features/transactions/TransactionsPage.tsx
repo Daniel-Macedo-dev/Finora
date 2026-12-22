@@ -10,7 +10,10 @@ import Dialog from '../../components/Dialog'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { HorizonteEmBranco, Marco, Regua } from '../../components/signature'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
-import useRecordConfirmation from '../../components/useRecordConfirmation'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { currentMonth } from '../../lib/month'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
@@ -310,6 +313,16 @@ export default function TransactionsPage() {
       : `${rows.length} ${rows.length === 1 ? 'transação' : 'transações'}`
     : ''
 
+  const refusals = placeRefusals(
+    deletion.lateRefusals,
+    transactions.isSuccess ? rows.map((row) => row.item.id) : [],
+  )
+  const refusalNote = ({ id, record, error }: Refusal<Transaction>) => (
+    <div key={id} role="alert" className="field-error tx-refusal">
+      Não foi possível excluir “{record.description}”: {errorMessage(error)}
+    </div>
+  )
+
   return (
     <>
       <PageHeader
@@ -397,11 +410,7 @@ export default function TransactionsPage() {
         </div>
       </div>
 
-      {deletion.lateRefusals.map(({ id, record, error }) => (
-        <div key={id} role="alert" className="field-error">
-          Não foi possível excluir “{record.description}”: {errorMessage(error)}
-        </div>
-      ))}
+      {refusals.unlisted.map(refusalNote)}
 
       {transactions.isPending ? (
         <LoadingCards variant="table" count={6} />
@@ -594,6 +603,7 @@ export default function TransactionsPage() {
                           }
                         />
                       </div>
+                      {refusals.of(transaction.id).map(refusalNote)}
                     </li>
                   ))}
                 </ul>

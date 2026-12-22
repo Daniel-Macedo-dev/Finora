@@ -40,7 +40,7 @@ function json(body: unknown, status = 200): Response {
 function installApi() {
   let rows = [transaction(1, 'Padaria'), transaction(2, 'Farmácia')]
   const writes: Array<{ succeed: () => Promise<void>; refuse: () => Promise<void> }> = []
-  const server = { writes, listDown: false }
+  const server = { writes, listDown: false, paged: false }
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -61,9 +61,16 @@ function installApi() {
         })
       }
       if (path === '/transactions') {
+        const page = Number(new URL(String(input), 'http://test').searchParams.get('page') ?? 0)
         return server.listDown
           ? json({ status: 500, detail: DETAIL }, 500)
-          : json({ content: rows, page: 0, size: 20, totalElements: rows.length, totalPages: 1 })
+          : json({
+              content: page === 0 ? rows : [transaction(3, 'Posto')],
+              page,
+              size: 20,
+              totalElements: server.paged ? 21 : rows.length,
+              totalPages: server.paged ? 2 : 1,
+            })
       }
       if (path === '/settings' || path === '/dashboard') return json({})
       return json([])
@@ -134,6 +141,30 @@ describe('excluir uma transação e fechar a confirmação durante o envio', () 
     await waitFor(() => expect(confirm).toBeEnabled())
     await close(other)
     expect(screen.getByRole('alert')).toHaveTextContent(DETAIL)
+  })
+
+  it('recusa: fica na linha do registro e, fora da página dele, acima da lista', async () => {
+    const server = installApi()
+    server.paged = true
+    renderPage()
+    await close(await send('Padaria'))
+    await server.writes[0].refuse()
+    const rowOf = () => screen.getByRole('button', { name: 'Ações de Padaria' }).closest('li')
+
+    expect(rowOf()).toContainElement(await screen.findByRole('alert'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Próxima' }))
+    await screen.findByText('Posto')
+    const above = screen.getByRole('alert')
+    expect(above).toHaveTextContent(`“Padaria”: ${DETAIL}`)
+    expect(above.closest('li')).toBeNull()
+    expect(
+      above.compareDocumentPosition(screen.getByRole('region', { name: 'Transações do mês' })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+    await screen.findByText('Padaria')
+    expect(rowOf()).toContainElement(screen.getByRole('alert'))
   })
 
   it('a lista falha ao recarregar: uma recarga posterior não move o foco', async () => {
