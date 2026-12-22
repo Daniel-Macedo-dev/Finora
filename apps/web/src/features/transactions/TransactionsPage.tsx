@@ -10,6 +10,7 @@ import Dialog from '../../components/Dialog'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { HorizonteEmBranco, Marco, Regua } from '../../components/signature'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { currentMonth } from '../../lib/month'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
@@ -133,7 +134,6 @@ export default function TransactionsPage() {
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Transaction | null>(null)
-  const [deleting, setDeleting] = useState<Transaction | null>(null)
 
   // On a phone the filters and the extra currency lines fold away, so the list
   // is what the first screen shows.
@@ -163,11 +163,16 @@ export default function TransactionsPage() {
   const dashboard = useDashboard(month)
   const createMutation = useCreateTransaction()
   const updateMutation = useUpdateTransaction()
-  const deleteMutation = useDeleteTransaction()
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteTransaction(),
+    idOf: (transaction: Transaction) => transaction.id,
+    variablesOf: (transaction: Transaction) => transaction,
+  })
+  const deleting = deletion.record
   const { headingRef, emptyActionRef, requestFocus } = useFocusAfterDelete<
     HTMLHeadingElement,
     HTMLDivElement
-  >(deleting !== null || transactions.isFetching)
+  >(deleting !== null || transactions.isFetching, false, transactions.isError)
 
   function resetToFirstPage() {
     setPage(0)
@@ -218,28 +223,10 @@ export default function TransactionsPage() {
     }
   }
 
-  function openDelete(transaction: Transaction) {
-    deleteMutation.reset()
-    setDeleting(transaction)
-  }
-
-  function closeDelete() {
-    deleteMutation.reset()
-    setDeleting(null)
-  }
-
+  // The dialog stays open on a refusal so the reason is read next to the button
+  // that caused it, and the row stays where it was.
   function handleDelete() {
-    if (!deleting) {
-      return
-    }
-    // The dialog stays open on a refusal so the reason is read next to the
-    // button that caused it, and the row stays where it was.
-    deleteMutation.mutate(deleting, {
-      onSuccess: () => {
-        requestFocus()
-        setDeleting(null)
-      },
-    })
+    deletion.send(requestFocus)
   }
 
   const data = transactions.data
@@ -409,6 +396,12 @@ export default function TransactionsPage() {
           </select>
         </div>
       </div>
+
+      {deletion.lateRefusals.map(({ id, record, error }) => (
+        <div key={id} role="alert" className="field-error">
+          Não foi possível excluir “{record.description}”: {errorMessage(error)}
+        </div>
+      ))}
 
       {transactions.isPending ? (
         <LoadingCards variant="table" count={6} />
@@ -595,7 +588,7 @@ export default function TransactionsPage() {
                             transaction.financiallyActive
                               ? [
                                   { label: 'Editar', onSelect: () => openEdit(transaction) },
-                                  { label: 'Excluir', onSelect: () => openDelete(transaction) },
+                                  { label: 'Excluir', onSelect: () => deletion.open(transaction) },
                                 ]
                               : [{ label: 'Ver conversão', to: '/legacy-credit' }]
                           }
@@ -652,21 +645,21 @@ export default function TransactionsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir transação" onClose={closeDelete}>
+      <Dialog open={deleting !== null} title="Excluir transação" onClose={deletion.close}>
         <p className="tx-delete-message">
           {`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
         </p>
-        {deleteMutation.isError && (
+        {deletion.error != null && (
           <div role="alert" className="field-error tx-delete-error">
-            {errorMessage(deleteMutation.error)}
+            {errorMessage(deletion.error)}
           </div>
         )}
         <div className="form-footer">
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={closeDelete}
-            disabled={deleteMutation.isPending}
+            onClick={deletion.close}
+            disabled={deletion.sending}
           >
             Cancelar
           </button>
@@ -674,9 +667,9 @@ export default function TransactionsPage() {
             type="button"
             className="btn btn-danger"
             onClick={handleDelete}
-            disabled={deleteMutation.isPending}
+            disabled={deletion.sending || deletion.blocked}
           >
-            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+            {deletion.sending ? 'Aguarde…' : 'Excluir'}
           </button>
         </div>
       </Dialog>
