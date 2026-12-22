@@ -10,6 +10,7 @@ import { applyThemePreference, getThemePreference, type ThemePreference } from '
 import { useVault } from '../../offline/VaultProvider'
 import './settings.css'
 import NotificationPreferences from '../notifications/NotificationPreferences'
+import { isFractionOfWholeCurrency } from '../wishlist/api'
 import BaseCurrencySetting, { type SettingsData as Settings } from './BaseCurrencySetting'
 import CategoryManager from './CategoryManager'
 import DataExportSettings from './DataExportSettings'
@@ -142,14 +143,15 @@ export default function SettingsPage() {
     const maxRatio = Number(form.maxRatio)
     const rate = parsePercentInput(form.rate)
     const warning = Number(form.warning)
-    // Any separator followed by digits is either a fraction or a thousands dot
-    // that the parser would read as one ("1.000" → 1). Neither belongs in a
-    // currency without centavos, so ask for a plain integer instead of guessing.
-    if (currencyFractionDigits(baseCurrency) === 0 && /[.,]\d/.test(form.buffer.trim())) {
-      setFormError(`${baseCurrency} não tem centavos: informe a reserva mínima em valor inteiro.`)
+    if (buffer === null) {
+      setFormError(
+        isFractionOfWholeCurrency(form.buffer, baseCurrency)
+          ? `${baseCurrency} não tem centavos: informe a reserva mínima em valor inteiro.`
+          : 'Informe um valor válido para a reserva mínima.',
+      )
       return
     }
-    if (buffer === null || buffer < 0) {
+    if (buffer < 0) {
       setFormError('A reserva mínima não pode ser negativa.')
       return
     }

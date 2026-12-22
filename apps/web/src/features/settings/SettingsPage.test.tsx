@@ -261,10 +261,54 @@ describe('SettingsPage: the typed assumptions', () => {
       await userEvent.type(field, typed)
       await save()
 
-      expect(screen.getByText('A reserva mínima não pode ser negativa.')).toBeInTheDocument()
+      expect(screen.getByText('Informe um valor válido para a reserva mínima.')).toBeInTheDocument()
       expect(apiPut).not.toHaveBeenCalled()
     },
   )
+
+  async function saveReserve(baseCurrency: 'BRL' | 'JPY', typed: string) {
+    apiGet.mockResolvedValue({ ...SETTINGS, baseCurrency })
+    renderPage()
+    const field = await screen.findByLabelText(`Reserva mínima de caixa (${baseCurrency})`)
+    await userEvent.clear(field)
+    if (typed) await userEvent.type(field, typed)
+    await save()
+  }
+
+  const INVALID = 'Informe um valor válido para a reserva mínima.'
+  const NEGATIVE = 'A reserva mínima não pode ser negativa.'
+  const NO_CENTS = 'JPY não tem centavos: informe a reserva mínima em valor inteiro.'
+
+  it.each([
+    ['BRL', '', INVALID],
+    ['BRL', 'abc', INVALID],
+    ['BRL', '1.2.3', INVALID],
+    ['BRL', '-5', NEGATIVE],
+    ['BRL', '-1.000', NEGATIVE],
+    ['JPY', '1,500', INVALID],
+    ['JPY', '1,500.00', INVALID],
+    ['JPY', '01.500', INVALID],
+    ['JPY', 'abc', INVALID],
+    ['JPY', '-1.500', NEGATIVE],
+    ['JPY', '1,50', NO_CENTS],
+    ['JPY', '0.500', NO_CENTS],
+  ] as const)('refuses the %s reserve "%s" with "%s"', async (currency, typed, message) => {
+    await saveReserve(currency, typed)
+
+    expect(screen.getByText(message)).toBeInTheDocument()
+    expect(apiPut).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['JPY', '1.500', 1500],
+    ['JPY', '1.000.000', 1000000],
+    ['BRL', '1.500', 1500],
+  ] as const)('saves the %s reserve "%s" as %d', async (currency, typed, expected) => {
+    await saveReserve(currency, typed)
+
+    expect(apiPut).toHaveBeenCalledTimes(1)
+    expect(apiPut.mock.calls[0][1].minimumCashBuffer).toBe(expected)
+  })
 })
 
 describe('SettingsPage: when the settings cannot be read', () => {
