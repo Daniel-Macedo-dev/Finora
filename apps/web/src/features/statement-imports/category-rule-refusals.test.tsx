@@ -91,8 +91,10 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-function setup() {
+function setup(rules: CategoryRule[] = RULES) {
   const writes: Write[] = []
+  /** What the next read of the list answers. */
+  const server = { rules, failing: false }
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -117,7 +119,9 @@ function setup() {
           })
         })
       }
-      if (url.includes('/category-mapping-rules')) return json(RULES)
+      if (url.includes('/category-mapping-rules')) {
+        return server.failing ? json({ detail: 'Falha na lista.' }, 500) : json(server.rules)
+      }
       if (url.includes('/categories')) {
         return json([
           { id: 1, name: 'Alimentação', type: 'EXPENSE', active: true, isDefault: true },
@@ -139,7 +143,7 @@ function setup() {
     await waitFor(() => expect(writes).toHaveLength(count))
     return writes[count - 1]
   }
-  return { writes, sent }
+  return { writes, sent, server }
 }
 
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
@@ -423,5 +427,193 @@ describe('a rule refusal and the other rules', () => {
         'Regra “padaria” não foi excluída: Primeira.',
       ]),
     )
+  })
+})
+
+/* ---------- where the list shows a refusal ---------- */
+
+const SEVERAL = [...RULES, rule(7, 'posto'), rule(8, 'feira')]
+
+const ruleRow = (pattern: string) =>
+  screen.getByRole('checkbox', { name: `Regra “${pattern}” ativa` }).closest('tr')!
+
+/** Exactly one alert with this text on screen, and it is inside the rule's row. */
+function expectInRow(pattern: string, text: string) {
+  expect(within(ruleRow(pattern)).getByRole('alert')).toHaveTextContent(text)
+  expect(screen.getAllByText(text)).toHaveLength(1)
+}
+
+/** Exactly one alert on screen, and no table holds it. */
+function expectOutsideTable(text: string) {
+  expect(alertTexts()).toEqual([text])
+  expect(screen.getByRole('alert').closest('table')).toBeNull()
+}
+
+describe('a rule refusal in the list', () => {
+  it.each([
+    {
+      action: 'switch',
+      send: () => toggle('posto'),
+      text: 'Regra “posto” não foi desativada: Recusado.',
+    },
+    {
+      action: 'delete',
+      send: () => remove('posto'),
+      text: 'Regra “posto” não foi excluída: Recusado.',
+    },
+  ])('$action: sits in the row of its rule', async ({ send, text }) => {
+    const { sent } = setup(SEVERAL)
+    await openRules()
+    await send()
+
+    await (await sent(1)).refuse('Recusado.')
+
+    await screen.findByRole('alert')
+    expectInRow('posto', text)
+    expect(alertTexts()).toHaveLength(1)
+  })
+
+  const SAVE_REFUSED = 'Regra “posto” não foi salva: Recusado.'
+
+  async function savePosto() {
+    await editRule(2)
+    await click('Salvar regra')
+  }
+
+  it('save with the form left open: shows once, in the form', async () => {
+    const { sent } = setup(SEVERAL)
+    await openRules()
+    await savePosto()
+
+    await (await sent(1)).refuse('Recusado.')
+
+    await screen.findByRole('alert')
+    expectOutsideTable(SAVE_REFUSED)
+    expect(screen.getByRole('alert').closest('form')).not.toBeNull()
+  })
+
+  it('save with the form closed, list reopened before the answer: sits in its row', async () => {
+    const { sent } = setup(SEVERAL)
+    await openRules()
+    await savePosto()
+    const write = await sent(1)
+    await closeDialog()
+    await openRules()
+
+    await write.refuse('Recusado.')
+
+    await screen.findByRole('alert')
+    expectInRow('posto', SAVE_REFUSED)
+    expect(alertTexts()).toHaveLength(1)
+  })
+
+  it.each([
+    { action: 'save', send: savePosto, text: SAVE_REFUSED },
+    {
+      action: 'delete',
+      send: () => remove('posto'),
+      text: 'Regra “posto” não foi excluída: Recusado.',
+    },
+  ])('$action refused after close: sits in its row on reopening', async ({ send, text }) => {
+    const { sent } = setup(SEVERAL)
+    await openRules()
+    await send()
+    const write = await sent(1)
+    await closeDialog()
+    await write.refuse('Recusado.')
+
+    await openRules()
+
+    expectInRow('posto', text)
+    expect(alertTexts()).toHaveLength(1)
+  })
+
+  it('brings a refusal that lands in a row into view, moving only if needed', async () => {
+    const shown: Array<[string | null, unknown]> = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+      shown.push([this.textContent, options])
+    }
+    try {
+      const { sent } = setup(SEVERAL)
+      await openRules()
+      await remove('posto')
+
+      await (await sent(1)).refuse('Recusado.')
+
+      await screen.findByRole('alert')
+      expect(shown).toEqual([['Regra “posto” não foi excluída: Recusado.', { block: 'nearest' }]])
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it('puts two refusals of different rules each in its own row', async () => {
+    const { sent } = setup(SEVERAL)
+    await openRules()
+    await toggle('padaria')
+    const first = await sent(1)
+    await remove('posto')
+    const second = await sent(2)
+
+    await second.refuse('Segunda.')
+    await first.refuse('Primeira.')
+
+    await waitFor(() => expect(alertTexts()).toHaveLength(2))
+    expectInRow('padaria', 'Regra “padaria” não foi desativada: Primeira.')
+    expectInRow('posto', 'Regra “posto” não foi excluída: Segunda.')
+  })
+
+  it('shows a refused creation once, outside the table', async () => {
+    const { sent } = setup(SEVERAL)
+    await openRules()
+    await newRule('banca')
+    const write = await sent(1)
+    await closeDialog()
+    await openRules()
+
+    await write.refuse('Recusado.')
+
+    await screen.findByRole('alert')
+    expectOutsideTable('Regra “banca” não foi criada: Recusado.')
+  })
+
+  it.each([
+    {
+      state: 'no longer listed',
+      next: { rules: SEVERAL.slice(1), failing: false },
+      gone: () =>
+        expect(
+          screen.queryByRole('checkbox', { name: 'Regra “padaria” ativa' }),
+        ).not.toBeInTheDocument(),
+    },
+    {
+      state: 'gone with the whole list',
+      next: { rules: [], failing: false },
+      gone: () => expect(screen.getByText('Nenhuma regra ainda')).toBeInTheDocument(),
+    },
+    {
+      state: 'behind a list in error',
+      next: { rules: SEVERAL, failing: true },
+      gone: () => expect(screen.getByText('Falha na lista.')).toBeInTheDocument(),
+    },
+  ])('shows the refusal of a rule $state once, outside the table', async ({ next, gone }) => {
+    const { sent, server } = setup(SEVERAL)
+    await openRules()
+    await remove('padaria')
+    const first = await sent(1)
+    // Another rule's success reads the list again, and it has changed meanwhile.
+    await toggle('mercado')
+    Object.assign(server, next)
+    await (await sent(2)).accept()
+    await waitFor(gone)
+
+    await first.refuse('Recusado.')
+
+    await waitFor(() =>
+      expect(alertTexts()).toContain('Regra “padaria” não foi excluída: Recusado.'),
+    )
+    const alert = screen.getByText('Regra “padaria” não foi excluída: Recusado.')
+    expect(alert.closest('table')).toBeNull()
   })
 })

@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
+import { placeRefusals, type Refusal } from '../../components/useRecordConfirmation'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { useAccounts, useCategories } from '../shared/api'
 import {
@@ -29,16 +30,23 @@ interface CategoryRuleManagerProps {
 /** The id of an existing rule, or 'new' for one that was being created. */
 type RuleKey = number | 'new'
 
-interface Refusal {
-  id: number
-  rule: RuleKey
-  message: string
+/** The shared refusal shape: its `id` is a RuleKey, so a list can place it. */
+type RuleRefusal = Refusal<{ key: number; pattern: string; outcome: string }>
+
+/** Brings a message that lands below the fold into view, moving only if needed. */
+function reveal(node: HTMLElement | null) {
+  node?.scrollIntoView?.({ block: 'nearest' })
 }
 
-function RefusalList({ refusals }: { refusals: Refusal[] }) {
-  return refusals.map(({ id, message }) => (
-    <p key={id} className="field-error si-refusal" role="alert">
-      {message}
+function RefusalList({ refusals, inRow }: { refusals: RuleRefusal[]; inRow?: boolean }) {
+  return refusals.map(({ record, error }) => (
+    <p
+      key={record.key}
+      ref={inRow ? reveal : undefined}
+      className="field-error si-refusal"
+      role="alert"
+    >
+      {`Regra “${record.pattern}” ${record.outcome}: ${errorMessage(error)}`}
     </p>
   ))
 }
@@ -49,7 +57,7 @@ interface RuleFormProps {
   /** The pending request is this form's own, not another rule's. */
   saving: boolean
   /** Refusals of the rule in this form. */
-  refusals: Refusal[]
+  refusals: RuleRefusal[]
   onAttempt: () => void
   onSubmit: (request: CategoryRuleRequest) => void
   onCancel: () => void
@@ -262,19 +270,18 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
   const [form, setForm] = useState<{ rule: CategoryRule | null } | null>(null)
   const [sentForm, setSentForm] = useState<typeof form>(null)
   // Kept here, not read from the mutations: those only follow their last call.
-  const [refusals, setRefusals] = useState<Refusal[]>([])
+  const [refusals, setRefusals] = useState<RuleRefusal[]>([])
   const refusalCount = useRef(0)
 
-  function forget(key: RuleKey) {
-    setRefusals((current) => current.filter((refusal) => refusal.rule !== key))
+  function forget(id: RuleKey) {
+    setRefusals((current) => current.filter((refusal) => refusal.id !== id))
   }
 
-  function refused(key: RuleKey, pattern: string, outcome: string) {
+  function refused(id: RuleKey, pattern: string, outcome: string) {
     return (error: unknown) => {
       refusalCount.current += 1
-      const id = refusalCount.current
-      const message = `Regra “${pattern}” ${outcome}: ${errorMessage(error)}`
-      setRefusals((current) => [...current, { id, rule: key, message }])
+      const record = { key: refusalCount.current, pattern, outcome }
+      setRefusals((current) => [...current, { id, record, error }])
     }
   }
 
@@ -348,17 +355,21 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
   }
 
   const busy = createRule.isPending || updateRule.isPending
+  const placed = placeRefusals(
+    refusals,
+    rules.isSuccess ? rules.data.map((rule) => rule.id) : [],
+  )
 
   return (
     <Dialog open title="Regras de categoria" onClose={close} wide>
       {form ? (
         <>
-          <RefusalList refusals={refusals.filter((refusal) => refusal.rule !== formKey)} />
+          <RefusalList refusals={refusals.filter((refusal) => refusal.id !== formKey)} />
           <RuleForm
             initial={form.rule}
             busy={busy}
             saving={busy && sentForm === form}
-            refusals={refusals.filter((refusal) => refusal.rule === formKey)}
+            refusals={refusals.filter((refusal) => refusal.id === formKey)}
             onAttempt={() => forget(form.rule?.id ?? 'new')}
             onSubmit={submit}
             onCancel={closeForm}
@@ -371,6 +382,8 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
             comparação de texto determinística. Regras de conta específica e maior prioridade
             vencem.
           </p>
+
+          <RefusalList refusals={placed.unlisted} />
 
           {rules.isPending ? (
             <LoadingCards count={2} height={60} />
@@ -456,6 +469,9 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
                             <Trash2 size={16} aria-hidden="true" />
                           </button>
                         </div>
+                        {/* By the controls: the bottom of a stacked row on a phone,
+                            and in sight when the table scrolls sideways. */}
+                        <RefusalList refusals={placed.of(rule.id)} inRow />
                       </td>
                     </tr>
                   ))}
@@ -463,8 +479,6 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
               </table>
             </div>
           )}
-
-          <RefusalList refusals={refusals} />
 
           <div className="form-footer">
             <button type="button" className="btn btn-secondary" onClick={close}>
