@@ -1,13 +1,21 @@
 import type { CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
-import { archive, orderForReplay, rememberMapping, resolveTarget } from './queue'
-import type {
-  ConflictType,
-  OutboxConflict,
-  OutboxEntry,
-  ResolutionOption,
-  SyncOperation,
-  SyncResourceType,
+import {
+  archive,
+  collectDependents,
+  orderForReplay,
+  recordApplied,
+  resolveTarget,
+  sameResource,
+} from './queue'
+import {
+  newId,
+  type ConflictType,
+  type OutboxConflict,
+  type OutboxEntry,
+  type ResolutionOption,
+  type SyncOperation,
+  type SyncResourceType,
 } from './types'
 
 /** How many mutations one request carries. The server caps this at 25. */
@@ -70,6 +78,16 @@ export interface ReplayOutcome {
   transportError: string | null
   /** True when a batch was sent and there may be more waiting. */
   sent: boolean
+  /** What the server now holds for each mutation it applied in this batch. */
+  accepted: AcceptedMutation[]
+  /** Mutation ids the server gave a result for; other verdicts were reached here. */
+  answered: string[]
+}
+
+export interface AcceptedMutation {
+  clientMutationId: string
+  serverId: number | null
+  version: number | null
 }
 
 export function backoffDelay(attemptCount: number, random = Math.random): number {
@@ -145,7 +163,16 @@ export async function replayOnce(
 
   const batch = order.ready.slice(0, REPLAY_BATCH_SIZE)
   if (batch.length === 0) {
-    return { payload: next, applied: 0, conflicts: 0, rejected: 0, transportError: null, sent: false }
+    return {
+      payload: next,
+      applied: 0,
+      conflicts: 0,
+      rejected: 0,
+      transportError: null,
+      sent: false,
+      accepted: [],
+      answered: [],
+    }
   }
 
   const envelopes = batch.map((entry) => toEnvelope(entry, next))
@@ -177,12 +204,15 @@ export async function replayOnce(
       rejected: 0,
       transportError: detail,
       sent: true,
+      accepted: [],
+      answered: [],
     }
   }
 
   let applied = 0
   let conflicts = 0
   let rejected = 0
+  const accepted: AcceptedMutation[] = []
   const byId = new Map(results.map((result) => [result.clientMutationId, result]))
 
   for (const entry of batch) {
@@ -198,14 +228,13 @@ export async function replayOnce(
 
     if (result.status === 'APPLIED' || result.status === 'ALREADY_APPLIED') {
       applied += 1
+      accepted.push({
+        clientMutationId: entry.clientMutationId,
+        serverId: result.resourceId,
+        version: result.version,
+      })
       if (result.resourceId != null) {
-        next = rememberMapping(next, {
-          resourceType: entry.resourceType,
-          clientResourceId: entry.clientResourceId,
-          serverId: result.resourceId,
-          serverVersion: result.version,
-          mappedAt: now(),
-        })
+        next = recordApplied(next, entry, result.resourceId, result.version, now())
       }
       const current = next.outbox.find(
         (candidate) => candidate.clientMutationId === entry.clientMutationId,
@@ -259,7 +288,135 @@ export async function replayOnce(
     ...next,
     syncPreferences: { ...next.syncPreferences, lastSyncAt: now() },
   }
-  return { payload: next, applied, conflicts, rejected, transportError: null, sent: true }
+  return {
+    payload: next,
+    applied,
+    conflicts,
+    rejected,
+    transportError: null,
+    sent: true,
+    accepted,
+    answered: [...byId.keys()],
+  }
+}
+
+/**
+ * Folds the results of one batch into the queue as it is now.
+ *
+ * A send takes long enough for the person, or another tab, to change the queue.
+ * So the payload the batch was taken from (`sent`) is never written back: only
+ * what this round changed is carried over to `current`, by mutation id. An entry
+ * changed during the send only takes an answer from the server: a failed send
+ * and the verdicts reached here were about what it was before.
+ *
+ * An entry that left the queue meanwhile stays gone, but if the server applied
+ * it that is a fact to record, and what replaced it has to follow from it.
+ */
+export function mergeReplay(
+  current: VaultPayload,
+  sent: VaultPayload,
+  outcome: ReplayOutcome,
+  now = new Date().toISOString(),
+): VaultPayload {
+  const results = new Map(outcome.payload.outbox.map((entry) => [entry.clientMutationId, entry]))
+  const accepted = new Map(outcome.accepted.map((item) => [item.clientMutationId, item]))
+  const known = new Set(sent.outbox.map((entry) => entry.clientMutationId))
+  const answered = new Set(outcome.answered)
+  const deletions: OutboxEntry[] = []
+  let next = current
+
+  for (const before of sent.outbox) {
+    const id = before.clientMutationId
+    const present = next.outbox.find((entry) => entry.clientMutationId === id)
+    const applied = accepted.get(id)
+
+    if (!applied) {
+      const after = results.get(id)
+      if (!present || !after || after === before) continue
+      // By content: `current` is read from storage again, in other objects.
+      const changedMeanwhile = JSON.stringify(present) !== JSON.stringify(before)
+      if (changedMeanwhile && !answered.has(id)) continue
+      next = withEntry(next, id, () => after)
+      continue
+    }
+
+    const { serverId, version } = applied
+    if (serverId != null) next = recordApplied(next, before, serverId, version, now)
+    // Any earlier record says the change was dropped here; the server has it.
+    const recorded = next.syncHistory.some((record) => record.clientMutationId === id)
+    next = archive(
+      { ...next, syncHistory: next.syncHistory.filter((record) => record.clientMutationId !== id) },
+      present ?? before,
+      'APPLIED',
+      undefined,
+      now,
+    )
+
+    // Gone with no record: the entry was folded into a newer one, or cancelled.
+    if (present || recorded) continue
+    const isFold = (entry: OutboxEntry) =>
+      sameResource(entry, before) && !known.has(entry.clientMutationId)
+
+    if (before.operation === 'DELETE') {
+      next = {
+        ...next,
+        outbox: next.outbox.filter((entry) => !(isFold(entry) && entry.operation === 'DELETE')),
+      }
+    } else if (serverId != null) {
+      if (next.outbox.some(isFold)) {
+        next = {
+          ...next,
+          outbox: next.outbox.map((entry) =>
+            isFold(entry)
+              ? {
+                  ...entry,
+                  operation: entry.operation === 'CREATE' ? 'UPDATE' : entry.operation,
+                  target: { serverId },
+                  baseVersion: version ?? entry.baseVersion ?? 0,
+                }
+              : entry,
+          ),
+        }
+      } else if (before.operation === 'CREATE') {
+        // Created on the server although the person has since deleted it.
+        deletions.push({
+          ...before,
+          clientMutationId: newId(),
+          operation: 'DELETE',
+          target: { serverId },
+          baseVersion: version ?? 0,
+          payload: {},
+          dependencies: [],
+          status: 'PENDING',
+          updatedAt: now,
+          attemptCount: 0,
+          nextAttemptAt: null,
+          lastError: null,
+          conflict: null,
+        })
+      }
+    }
+  }
+
+  // Children are deleted before their parents. A parent has every dependent of
+  // its child, and the child too, so the fewer dependents go first. They are
+  // counted over what was sent: a link need not be among the deletions.
+  const dependents = (entry: OutboxEntry) =>
+    collectDependents(sent.outbox, entry.clientResourceId).size
+  const queuedAt = Date.parse(now)
+  const ordered = deletions
+    .sort((left, right) => dependents(left) - dependents(right))
+    .map((entry, index) => ({ ...entry, createdAt: new Date(queuedAt + index).toISOString() }))
+
+  const { lastSyncAt } = outcome.payload.syncPreferences
+  return {
+    ...next,
+    outbox: [...next.outbox, ...ordered],
+    syncPreferences:
+      lastSyncAt === sent.syncPreferences.lastSyncAt
+        ? next.syncPreferences
+        : { ...next.syncPreferences, lastSyncAt },
+  }
 }
 
 function toConflict(result: WireResult): OutboxConflict | null {
