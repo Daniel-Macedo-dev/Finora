@@ -15,6 +15,45 @@ export function isQueued(value: unknown): value is QueuedMutation {
   return !!value && typeof value === 'object' && (value as QueuedMutation).queued === true
 }
 
+/** A change that would have to name a row only the queue knows. */
+export class LocalRecordError extends Error {
+  constructor() {
+    super(
+      'Este registro ainda está aguardando envio. Envie-o pela central de sincronização e tente de novo.',
+    )
+    this.name = 'LocalRecordError'
+  }
+}
+
+/** Rows that exist only in the queue are listed under a negative id. */
+export function isLocalId(id: number | null | undefined): boolean {
+  return id != null && id < 0
+}
+
+/**
+ * A local id never goes to the API, in a URL or in a body: the server has not
+ * named that row. Every hook calls this with the ids it is about to send.
+ * Nothing is queued in its place, since a queue filled while online would wait
+ * for a send nobody asked for.
+ */
+export function assertServerIds(...ids: (number | null | undefined)[]): void {
+  if (ids.some(isLocalId)) throw new LocalRecordError()
+}
+
+/**
+ * The same rule for a query: under a local id it fails instead of fetching, and
+ * is not retried, so the screen does not sit loading on an answer known already.
+ */
+export function serverRead<T>(ids: number[], read: () => Promise<T>) {
+  return {
+    queryFn: async () => {
+      assertServerIds(...ids)
+      return read()
+    },
+    ...(ids.some(isLocalId) ? { retry: false } : {}),
+  }
+}
+
 /**
  * The seam between a domain mutation hook and the encrypted queue.
  *

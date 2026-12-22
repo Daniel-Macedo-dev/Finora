@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { CircleAlert, CircleCheck } from 'lucide-react'
 import { ApiError, NetworkError } from '../lib/api'
+import { QueueRejectedError } from '../offline/outbox/queue'
+import { LocalRecordError } from '../offline/outbox/useOutbox'
 import './states.css'
 
 interface EmptyStateProps {
@@ -38,6 +40,10 @@ export function errorMessage(error: unknown): string {
     return error.message
   }
   if (error instanceof ApiError) {
+    return error.message
+  }
+  // Refusals made on this device already say what to do.
+  if (error instanceof QueueRejectedError || error instanceof LocalRecordError) {
     return error.message
   }
   return 'Ocorreu um erro inesperado.'
