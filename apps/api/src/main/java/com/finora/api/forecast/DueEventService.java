@@ -40,6 +40,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class DueEventService {
 
+    /**
+     * How far back an unposted recurring occurrence is still chased, counted
+     * from its scheduled date: the notification synchronizer and the forecast
+     * share this window.
+     */
+    public static final int OVERDUE_LOOKBACK_DAYS = 30;
     static final int MAX_RANGE_DAYS = 92;
     private static final int DUE_SOON_DAYS = 7;
 

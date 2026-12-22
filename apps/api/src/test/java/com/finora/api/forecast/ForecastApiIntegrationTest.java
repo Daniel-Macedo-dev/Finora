@@ -102,11 +102,12 @@ class ForecastApiIntegrationTest extends AbstractIntegrationTest {
                         created.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .get("id").asLong();
 
-        // Before: one recurring projection reduces the closing balance.
+        // Before: last month's unposted occurrence (due today) and the next
+        // one both reduce the closing balance.
         mockMvc.perform(get("/api/forecast?days=20").cookie(user.session()))
                 .andExpect(jsonPath("$.events[0].source").value("RECURRING_ACCOUNT_OCCURRENCE"))
                 .andExpect(jsonPath("$.events[0].commitmentId").value(id))
-                .andExpect(jsonPath("$.closingBalance").value(900.00));
+                .andExpect(jsonPath("$.closingBalance").value(800.00));
 
         // Materialize the occurrence: the projection must be replaced by the
         // actual transaction — same closing balance, different source.
@@ -114,9 +115,9 @@ class ForecastApiIntegrationTest extends AbstractIntegrationTest {
                         .cookie(user.session()).with(csrf()))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/forecast?days=20").cookie(user.session()))
-                .andExpect(jsonPath("$.events.length()").value(1))
-                .andExpect(jsonPath("$.events[0].source").value("ACTUAL_TRANSACTION"))
-                .andExpect(jsonPath("$.closingBalance").value(900.00));
+                .andExpect(jsonPath("$.events.length()").value(2))
+                .andExpect(jsonPath("$.events[1].source").value("ACTUAL_TRANSACTION"))
+                .andExpect(jsonPath("$.closingBalance").value(800.00));
     }
 
     @Test
@@ -143,8 +144,10 @@ class ForecastApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/forecast?days=20").cookie(user.session()))
-                .andExpect(jsonPath("$.events.length()").value(0))
-                .andExpect(jsonPath("$.closingBalance").value(1000.00));
+                // Only last month's unposted occurrence remains, due today.
+                .andExpect(jsonPath("$.events.length()").value(1))
+                .andExpect(jsonPath("$.events[0].date").value(today.toString()))
+                .andExpect(jsonPath("$.closingBalance").value(700.00));
     }
 
     @Test
