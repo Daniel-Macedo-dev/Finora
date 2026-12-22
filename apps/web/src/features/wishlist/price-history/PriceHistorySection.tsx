@@ -9,8 +9,8 @@ import { EmptyState, ErrorState, LoadingCards } from '../../../components/states
 import useFocusAfterDelete from '../../../components/useFocusAfterDelete'
 import { formatDate } from '../../../lib/format'
 import { todayIso } from '../../../lib/month'
-import { currencyFractionDigits, formatMoney, parseMoneyInput, type CurrencyCode } from '../../../lib/money'
-import { amountInput, isFractionOfWholeCurrency, NO_CENTS_MESSAGE, useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
+import { currencyFractionDigits, formatMoney, moneyInputText, readMoneyInput, type CurrencyCode } from '../../../lib/money'
+import { useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
   usePriceHistoryChart, usePriceHistorySummary, useUpdatePriceSnapshot } from '../api'
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
 import type { PriceSnapshot, PurchaseOption, PurchaseOptionKind } from '../types'
@@ -164,19 +164,19 @@ const SNAPSHOT_FIELD_ORDER = ['merchant', 'basePrice', 'shipping', 'fees', 'coun
 
 /**
  * An amount typed the way a Brazilian types it ("15,50", "1.234,56"), read by the same
- * parser as every other money field. Blank is fine unless it is required.
+ * rule as every other money field. Blank is fine unless it is required.
  */
 function amountError(raw: string, currency: CurrencyCode, required: boolean, missing: string): string | undefined {
   if (raw.trim() === '') return required ? missing : undefined
-  const value = parseMoneyInput(raw, currency)
-  if (value === null) return isFractionOfWholeCurrency(raw, currency) ? NO_CENTS_MESSAGE : 'Informe um valor válido.'
-  if (required ? value <= 0 : value < 0) return required ? missing : 'O valor não pode ser negativo.'
+  const reading = readMoneyInput(raw, currency, 'Informe um valor válido.')
+  if (reading.error !== undefined) return reading.error
+  if (required ? reading.value <= 0 : reading.value < 0) return required ? missing : 'O valor não pode ser negativo.'
   return undefined
 }
 
 /** The amount in a field already checked by `amountError`; blank reads as null. */
 function amountValue(raw: string, currency: CurrencyCode): number | null {
-  return raw.trim() === '' ? null : parseMoneyInput(raw, currency)
+  return readMoneyInput(raw, currency, '').value ?? null
 }
 
 function isWebLink(raw: string): boolean {
@@ -190,7 +190,7 @@ function isWebLink(raw: string): boolean {
 
 /** A stored zero is shown as an empty field, so every amount shows the same "0,00" placeholder. */
 function blankZero(value: number | null | undefined, currency: CurrencyCode): string {
-  return value ? amountInput(value, currency) : ''
+  return value ? moneyInputText(value, currency) : ''
 }
 
 export function SnapshotDialog({ itemId, options, offline, currency, open, initial, onClose }: { itemId: number; options: PurchaseOption[]; offline?: OfflineParents; currency: CurrencyCode; open: boolean; initial: PriceSnapshot | null; onClose: () => void }) {
@@ -209,11 +209,11 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
   const [merchant, setMerchant] = useState(initial?.merchant ?? selected?.merchant ?? '')
   const [kind, setKind] = useState<PurchaseOptionKind>(initial?.paymentKind ?? selected?.kind ?? 'CASH')
   // Amounts are text, in the way they are typed: "1234,50", decimal comma.
-  const [basePrice, setBasePrice] = useState(amountInput(initial?.basePrice ?? selected?.basePrice, currency))
+  const [basePrice, setBasePrice] = useState(moneyInputText(initial?.basePrice ?? selected?.basePrice, currency))
   const [shipping, setShipping] = useState(blankZero(initial?.shipping ?? selected?.shipping, currency))
   const [fees, setFees] = useState(blankZero(initial?.fees ?? selected?.fees, currency))
   const [count, setCount] = useState(String(initial?.installmentCount ?? selected?.installmentCount ?? ''))
-  const [amount, setAmount] = useState(amountInput(initial?.installmentAmount ?? selected?.installmentAmount, currency))
+  const [amount, setAmount] = useState(moneyInputText(initial?.installmentAmount ?? selected?.installmentAmount, currency))
   const [observedOn, setObservedOn] = useState(() => initial?.observedOn ?? todayIso())
   const [offerUrl, setOfferUrl] = useState(initial?.offerUrl ?? '')
   const [notes, setNotes] = useState(initial?.notes ?? '')
@@ -239,7 +239,7 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
     return (element: HTMLInputElement | null) => { fields.current[field] = element }
   }
 
-  function choose(value: string) { setOptionId(value); setErrors({}); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(amountInput(option.basePrice, currency)); setShipping(blankZero(option.shipping, currency)); setFees(blankZero(option.fees, currency)); setCount(String(option.installmentCount ?? '')); setAmount(amountInput(option.installmentAmount, currency)) } }
+  function choose(value: string) { setOptionId(value); setErrors({}); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(moneyInputText(option.basePrice, currency)); setShipping(blankZero(option.shipping, currency)); setFees(blankZero(option.fees, currency)); setCount(String(option.installmentCount ?? '')); setAmount(moneyInputText(option.installmentAmount, currency)) } }
 
   function submit(event: FormEvent) {
     event.preventDefault()

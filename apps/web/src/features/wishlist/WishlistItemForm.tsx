@@ -9,11 +9,11 @@ import {
   currencyLabel,
   currencyOptions,
   isCurrencyCode,
-  parseMoneyInput,
+  moneyInputText,
+  readMoneyInput,
   type CurrencyCode,
 } from '../../lib/money'
 import { useCategories } from '../shared/api'
-import { amountInput, isFractionOfWholeCurrency, NO_CENTS_MESSAGE } from './api'
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -45,6 +45,18 @@ interface WishlistItemFormProps {
   onCancel: () => void
 }
 
+/** A blank price is no price; a negative one is as invalid as unreadable text. */
+function readOptionalPrice(
+  raw: string,
+  currency: CurrencyCode,
+  invalid: string,
+): { value: number | null; error?: string } {
+  if (!raw) return { value: null }
+  const reading = readMoneyInput(raw, currency, invalid)
+  if (reading.error !== undefined) return { value: null, error: reading.error }
+  return reading.value < 0 ? { value: null, error: invalid } : reading
+}
+
 export default function WishlistItemForm({
   initial,
   busy,
@@ -59,10 +71,10 @@ export default function WishlistItemForm({
     initial?.category ? String(initial.category.id) : '',
   )
   const [referencePrice, setReferencePrice] = useState(
-    initial ? amountInput(initial.referencePrice, initial.currency) : '',
+    moneyInputText(initial?.referencePrice, initial?.currency),
   )
   const [targetPrice, setTargetPrice] = useState(
-    initial ? amountInput(initial.targetPrice, initial.currency) : '',
+    moneyInputText(initial?.targetPrice, initial?.currency),
   )
   const [desiredDate, setDesiredDate] = useState(initial?.desiredDate ?? '')
   const [notes, setNotes] = useState(initial?.notes ?? '')
@@ -118,18 +130,16 @@ export default function WishlistItemForm({
     if (!currency) {
       found.currency = 'Escolha a moeda do item.'
     } else {
-      reference = referencePrice ? parseMoneyInput(referencePrice, currency) : null
-      target = targetPrice ? parseMoneyInput(targetPrice, currency) : null
-      if (referencePrice && (reference === null || reference < 0)) {
-        found.reference = isFractionOfWholeCurrency(referencePrice, currency)
-          ? NO_CENTS_MESSAGE
-          : 'Preço de referência inválido.'
-      }
-      if (targetPrice && (target === null || target < 0)) {
-        found.target = isFractionOfWholeCurrency(targetPrice, currency)
-          ? NO_CENTS_MESSAGE
-          : 'Preço alvo inválido.'
-      }
+      const typedReference = readOptionalPrice(
+        referencePrice,
+        currency,
+        'Preço de referência inválido.',
+      )
+      const typedTarget = readOptionalPrice(targetPrice, currency, 'Preço alvo inválido.')
+      reference = typedReference.value
+      target = typedTarget.value
+      found.reference = typedReference.error
+      found.target = typedTarget.error
     }
     if (found.name || found.currency || found.reference || found.target) {
       setErrors(found)

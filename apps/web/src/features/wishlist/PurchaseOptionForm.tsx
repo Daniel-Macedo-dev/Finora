@@ -8,12 +8,13 @@ import { api } from '../../lib/api'
 import {
   currencyFractionDigits,
   isCurrencyCode,
-  parseMoneyInput,
+  moneyInputText,
+  readMoneyInput,
   type CurrencyCode,
 } from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useCreditCards } from '../credit-cards/api'
-import { amountInput, isFractionOfWholeCurrency, NO_CENTS_MESSAGE, useWishlistItem } from './api'
+import { useWishlistItem } from './api'
 import { findLocalItemEntry, queuedItemCurrency } from './offlineDetail'
 import type { PurchaseOption, PurchaseOptionKind, PurchaseOptionRequest } from './types'
 
@@ -101,8 +102,7 @@ export default function PurchaseOptionForm({
     installmentAmount: initial?.installmentAmount ?? null,
   }
   function amountValue(field: AmountField): string {
-    const value = stored[field]
-    return typed[field] ?? (value === null ? '' : amountInput(value, currency))
+    return typed[field] ?? moneyInputText(stored[field], currency)
   }
   function setAmount(field: AmountField, value: string) {
     setTyped((current) => ({ ...current, [field]: value }))
@@ -152,40 +152,35 @@ export default function PurchaseOptionForm({
     let count: number | null = null
     let amount: number | null = null
     if (currency) {
-      price = parseMoneyInput(basePrice, currency)
+      const invalidPrice =
+        kind === 'CASH'
+          ? 'Informe o preço à vista.'
+          : 'Informe o preço total parcelado (soma de todas as parcelas).'
+      const typedPrice = readMoneyInput(basePrice, currency, invalidPrice)
+      price = typedPrice.value ?? null
       if (price === null || price <= 0) {
-        found.basePrice = isFractionOfWholeCurrency(basePrice, currency)
-          ? NO_CENTS_MESSAGE
-          : kind === 'CASH'
-            ? 'Informe o preço à vista.'
-            : 'Informe o preço total parcelado (soma de todas as parcelas).'
+        found.basePrice = typedPrice.error ?? invalidPrice
       }
-      shippingValue = shipping ? parseMoneyInput(shipping, currency) : 0
-      feesValue = fees ? parseMoneyInput(fees, currency) : 0
+      const typedShipping = readMoneyInput(shipping || '0', currency, 'Informe um valor válido.')
+      const typedFees = readMoneyInput(fees || '0', currency, 'Informe um valor válido.')
+      shippingValue = typedShipping.value ?? null
+      feesValue = typedFees.value ?? null
       if (shippingValue === null || shippingValue < 0) {
-        found.shipping = isFractionOfWholeCurrency(shipping, currency)
-          ? NO_CENTS_MESSAGE
-          : shippingValue === null
-            ? 'Informe um valor válido.'
-            : 'Frete e taxas não podem ser negativos.'
+        found.shipping = typedShipping.error ?? 'Frete e taxas não podem ser negativos.'
       }
       if (feesValue === null || feesValue < 0) {
-        found.fees = isFractionOfWholeCurrency(fees, currency)
-          ? NO_CENTS_MESSAGE
-          : feesValue === null
-            ? 'Informe um valor válido.'
-            : 'Frete e taxas não podem ser negativos.'
+        found.fees = typedFees.error ?? 'Frete e taxas não podem ser negativos.'
       }
       if (kind === 'INSTALLMENT') {
         count = installmentCount ? Number(installmentCount) : null
-        amount = installmentAmount ? parseMoneyInput(installmentAmount, currency) : null
+        const invalidAmount = 'Informe o valor de cada parcela.'
+        const typedAmount = readMoneyInput(installmentAmount, currency, invalidAmount)
+        amount = typedAmount.value ?? null
         if (!count || count < 1 || !Number.isInteger(count)) {
           found.installmentCount = 'Informe o número de parcelas.'
         }
         if (amount === null || amount <= 0) {
-          found.installmentAmount = isFractionOfWholeCurrency(installmentAmount, currency)
-            ? NO_CENTS_MESSAGE
-            : 'Informe o valor de cada parcela.'
+          found.installmentAmount = typedAmount.error ?? invalidAmount
         }
       }
     }

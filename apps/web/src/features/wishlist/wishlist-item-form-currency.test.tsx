@@ -192,6 +192,19 @@ describe('wishlist item form — choosing JPY on create', () => {
     },
   )
 
+  it.each(['Preço de referência (USD)', 'Preço alvo (USD)'])(
+    'refuses more than two decimals in %s, in the shared words',
+    async (label) => {
+      const onSubmit = await renderJpy()
+      fireEvent.change(screen.getByLabelText('Moeda'), { target: { value: 'USD' } })
+      type('Nome do item', 'Camera')
+      type(label, '10,1234')
+      submit()
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert')).toHaveTextContent('Use no máximo duas casas decimais.')
+    },
+  )
+
   it('keeps the amounts already typed when the currency changes', async () => {
     await renderJpy()
     fireEvent.change(screen.getByLabelText('Moeda'), { target: { value: 'USD' } })

@@ -119,6 +119,16 @@ describe('"Registrar preço"', () => {
     expectInvalid('Preço', 'O iene não tem centavos: informe um valor inteiro.')
   })
 
+  it('refuses more than two decimals under the amount, in the same words as the other forms', () => {
+    renderSnapshot()
+    fireEvent.change(screen.getByLabelText('Loja'), { target: { value: 'Loja A' } })
+    fireEvent.change(screen.getByLabelText('Preço'), { target: { value: '10,1234' } })
+    fireEvent.change(screen.getByLabelText('Frete'), { target: { value: '1,0050' } })
+    submitSnapshot()
+    expectInvalid('Preço', 'Use no máximo duas casas decimais.')
+    expectInvalid('Frete', 'Use no máximo duas casas decimais.')
+  })
+
   it('refuses a negative shipping and an offer link that is not a link', () => {
     renderSnapshot()
     fireEvent.change(screen.getByLabelText('Loja'), { target: { value: 'Loja A' } })

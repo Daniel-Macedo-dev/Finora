@@ -336,6 +336,27 @@ describe('purchase option form — amount parsing per currency', () => {
   })
 })
 
+describe('purchase option form — more than two decimals', () => {
+  it.each(['Preço total parcelado (USD)', 'Valor da parcela (USD)', 'Frete (USD)', 'Taxas (USD)'])(
+    'refuses them in %s, in the shared words',
+    async (label) => {
+      stubBackend({ item: itemOf('USD') })
+      const onSubmit = vi.fn()
+      renderForm({ onSubmit })
+      await screen.findByLabelText('Preço à vista (USD)')
+      type('Loja / vendedor', 'Loja')
+      chooseInstallment()
+      type('Preço total parcelado (USD)', '30')
+      type('Nº de parcelas', '3')
+      type('Valor da parcela (USD)', '10')
+      type(label, '10,1234')
+      submit()
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert')).toHaveTextContent('Use no máximo duas casas decimais.')
+    },
+  )
+})
+
 describe('purchase option form — edit pre-fill', () => {
   it('shows yen amounts without centavos', async () => {
     stubBackend({ item: itemOf('JPY') })

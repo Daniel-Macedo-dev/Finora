@@ -1,11 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
-import {
-  currencyFractionDigits,
-  isCurrencyCode,
-  parseMoneyInput,
-  type CurrencyCode,
-} from '../../lib/money'
+import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import { localId } from '../../offline/outbox/projection'
 import { isQueued, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
@@ -26,40 +21,6 @@ import type {
   WishlistItemRequest,
   WishlistItemSummary,
 } from './types'
-
-/**
- * Money-input helpers shared by the item form and the purchase option form.
- * They live here, not in a form file, so neither form imports the other and the
- * component files keep exporting only components.
- */
-
-/** Shown when a zero-decimal currency receives centavos. */
-export const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
-
-/**
- * A stored amount as the user types it: the currency's own digits, decimal comma.
- * A zero-decimal currency holding a fractional value (legacy data) keeps its two
- * digits, so the value stays visibly wrong and is refused on save instead of being
- * rounded behind the user's back. Without a known currency it shows two digits.
- */
-export function amountInput(
-  value: number | null | undefined,
-  currency: CurrencyCode | undefined,
-): string {
-  if (value == null) return ''
-  const digits = currency === undefined ? 2 : currencyFractionDigits(currency)
-  const shown = digits === 0 && !Number.isInteger(value) ? 2 : digits
-  return value.toFixed(shown).replace('.', ',')
-}
-
-/** True when `raw` is a valid number that only fails because the currency has no centavos. */
-export function isFractionOfWholeCurrency(raw: string, currency: CurrencyCode): boolean {
-  return (
-    currencyFractionDigits(currency) === 0 &&
-    parseMoneyInput(raw, currency) === null &&
-    parseMoneyInput(raw, 'USD') !== null
-  )
-}
 
 export function useWishlist() {
   return useQuery({
