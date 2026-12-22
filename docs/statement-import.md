@@ -407,6 +407,13 @@ próprios desta etapa: `STATEMENT_CURRENCY_MISMATCH`, `CURRENCY_UNSUPPORTED`,
   inclusão/exclusão em lote e por linha, edição por item, revisão de
   duplicata lado a lado (lançamento do extrato vs. transação existente) com
   ações explícitas "Pular" / "Importar mesmo assim".
+- **Salvamentos e recusas**: a importação espera a resposta de todo salvamento
+  de linha e de conta. Uma linha recusada continua na tela, pelo nome, até ser
+  salva de novo. Uma regra de categoria recusada (criar, salvar, ativar,
+  desativar ou excluir) aparece com o texto da regra e a ação, no diálogo ou,
+  com ele fechado, junto da barra de ferramentas, até a pessoa agir de novo
+  sobre a regra ou fechar o formulário dela. Essas mensagens não sobrevivem à
+  saída da pré-visualização.
 - **Confirmação**: resumo antes de confirmar (incluídos, excluídos,
   duplicatas bloqueadas, entradas/saídas, efeito líquido), botão que declara
   explicitamente que transações reais serão criadas, resultado por item após
