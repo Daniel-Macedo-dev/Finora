@@ -5,7 +5,9 @@ import { formatDate } from '../../lib/format'
 import { isCurrencyCode, formatMoney, type CurrencyCode } from '../../lib/money'
 import { SETTINGS_KEY } from '../../offline/queryPersistence'
 import { useOptionalVault } from '../../offline/VaultProvider'
-import { observedBaseCurrency } from '../../offline/outbox/queue'
+import { observedBaseCurrency, sameResource } from '../../offline/outbox/queue'
+import { isLocalId } from '../../offline/outbox/useOutbox'
+import { useGoals } from '../goals/api'
 import { useAccounts, useCategories } from '../shared/api'
 import { useWishlist } from '../wishlist/api'
 import { PAYMENT_METHOD_LABELS, type Account, type PaymentMethod } from '../shared/types'
@@ -25,12 +27,13 @@ import type { OutboxEntry, ResourceMapping, SyncResourceType } from '../../offli
 
 /**
  * Legacy pre-multi-currency rule, for READING only: every amount queued before
- * currency existed was in reais, so a ROOT entry (transaction, budget, goal,
- * wishlist item) whose currency cannot be found anywhere is drawn as BRL in
- * the comparison. It never applies to a child item (purchase option, price
- * snapshot): those are denominated by their parent, and while the parent is
- * unknown their amounts are plain numbers, not reais. Nothing that saves uses
- * it: the edit dialog passes the resolved currency (or none).
+ * currency existed was in reais, so a ROOT entry whose currency cannot be found
+ * anywhere, and that nothing says to wait for, is drawn as BRL: a transaction
+ * or budget edit queued without a stamp, say. It never applies to a child item
+ * (purchase option, price snapshot): those are denominated by their parent, and
+ * while the parent is unknown their amounts are plain numbers, not reais.
+ * Nothing that saves stamps it: the edit dialog passes the resolved currency
+ * (or none).
  */
 const LEGACY_CURRENCY: CurrencyCode = 'BRL'
 
@@ -260,10 +263,87 @@ function accountOf(entry: OutboxEntry): number | null {
 }
 
 /**
+ * An edit of a server record is in the currency that record has, which the
+ * server never changes; the base says nothing about it. A create has no record
+ * yet, a budget is always in the base, and a base-currency refusal asks for the
+ * amounts in the new base.
+ */
+function keepsRecordCurrency(entry: OutboxEntry): boolean {
+  return (
+    !CHILD_RESOURCES.has(entry.resourceType) &&
+    entry.resourceType !== 'BUDGET' &&
+    entry.operation !== 'CREATE' &&
+    entry.conflict?.conflictType !== 'BASE_CURRENCY_CHANGED'
+  )
+}
+
+/** The server id of the record a change is about, once one was assigned. */
+function recordServerId(entry: OutboxEntry, mappings: readonly ResourceMapping[]): number | null {
+  const id =
+    entry.target.serverId ?? mappings.find((mapping) => sameResource(mapping, entry))?.serverId
+  return id != null && !isLocalId(id) ? id : null
+}
+
+/** The currency of the row with this id, in a cached or fetched list. */
+function currencyInList(list: unknown, id: number): CurrencyCode | null {
+  if (!Array.isArray(list)) return null
+  const row = list.find((candidate) => isRecord(candidate) && candidate.id === id)
+  return isRecord(row) ? validCurrency(row) : null
+}
+
+/** A transaction read on its own, or one of the pages already cached. */
+function transactionCurrency(
+  client: QueryClient,
+  id: number,
+  fetched: unknown,
+): CurrencyCode | null {
+  if (isRecord(fetched) && fetched.id === id) return validCurrency(fetched)
+  for (const [, data] of client.getQueriesData<unknown>({ queryKey: ['transactions'] })) {
+    const found = isRecord(data) ? currencyInList(data.content, id) : null
+    if (found) return found
+  }
+  return null
+}
+
+interface Records {
+  wishlist: unknown
+  goals: unknown
+  transaction: unknown
+}
+
+function recordCurrency(
+  client: QueryClient,
+  entry: OutboxEntry,
+  records: Records,
+  queue: QueueView,
+  accounts: readonly Account[],
+): CurrencyCode | null {
+  const id = recordServerId(entry, queue.mappings)
+  if (id === null) {
+    // Its creation is still queued: what that one says.
+    const created = queue.entries.find(
+      (candidate) => candidate.operation === 'CREATE' && sameResource(candidate, entry),
+    )
+    if (!created) return null
+    const named = validCurrency(created.payload)
+    if (named) return named
+    const accountId = accountOf(created)
+    if (accountId === null) return created.baseCurrency ?? null
+    return accounts.find((account) => account.id === accountId)?.currency ?? null
+  }
+  if (entry.resourceType === 'WISHLIST_ITEM') {
+    return cachedItemCurrency(client, id, records.wishlist)
+  }
+  if (entry.resourceType === 'GOAL') return currencyInList(records.goals, id)
+  return transactionCurrency(client, id, records.transaction)
+}
+
+/**
  * Server snapshot, then the queued payload, then the owner of the amounts: the
  * parent item for a child, the account of a transaction that names one, the
- * observed base currency for any other root resource. Null when none of them is
- * known: the base never stands in for an account that is not loaded.
+ * record itself for an edit of a server record, the observed base currency for
+ * the rest. Null when the owner is not known: the base never stands in for an
+ * account or a record that is not loaded.
  *
  * A real BASE_CURRENCY_CHANGED refusal carries no snapshot, and writes never
  * put a currency in a root payload, so without the base this would fall to
@@ -273,7 +353,7 @@ function resolveCurrency(
   client: QueryClient,
   entry: OutboxEntry,
   snapshot: Record<string, unknown> | null,
-  wishlist: unknown,
+  records: Records,
   base: CurrencyCode | undefined,
   queue: QueueView,
   accounts: readonly Account[],
@@ -281,10 +361,12 @@ function resolveCurrency(
   const accountId = accountOf(entry)
   const accountCurrency = accounts.find((account) => account.id === accountId)?.currency
   const owner = CHILD_RESOURCES.has(entry.resourceType)
-    ? parentCurrency(client, entry, wishlist, queue)
+    ? parentCurrency(client, entry, records.wishlist, queue)
     : accountId !== null
       ? (accountCurrency ?? null)
-      : (base ?? null)
+      : keepsRecordCurrency(entry)
+        ? recordCurrency(client, entry, records, queue, accounts)
+        : (base ?? null)
   return validCurrency(snapshot) ?? validCurrency(entry.payload) ?? owner
 }
 
@@ -320,20 +402,25 @@ export interface EntryCurrencyState {
    */
   awaitingParent: boolean
   /**
-   * A root CREATE that follows the base while no base is known (settings not
-   * cached and not reachable). A queued UPDATE of an old entry keeps the
-   * legacy reais reading; a new entry has nothing legacy about it.
+   * A root CREATE, or a stamped budget write, that follows the base while no
+   * base is known (settings not cached and not reachable).
    */
   awaitingBase: boolean
+  /**
+   * An edit of a server record whose currency is not known. Only a transaction
+   * queued without any stamp keeps the legacy reais reading instead.
+   */
+  awaitingRecord: boolean
   /**
    * A transaction on an account whose currency is not known: the accounts are
    * still loading, or none of them is it.
    */
   awaitingAccount: boolean
   /**
-   * True when nothing on the entry names its currency and it is a root
-   * resource without an account, so the amounts are in whatever the base is right now. Only then
-   * is the base on screen the one that matters.
+   * True when nothing on the entry names its currency, it is a root resource
+   * without an account and it keeps no record's currency, so the amounts are in
+   * whatever the base is right now. Only then is the base on screen the one
+   * that matters.
    */
   followsBase: boolean
   /** The base is being re-read from the server right now. */
@@ -347,11 +434,30 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
   const wishlist = useWishlist()
   const snapshot = entry.conflict?.serverSnapshot ?? null
   const accounts = useAccounts()
+  const keepsRecord = keepsRecordCurrency(entry)
   const followsBase =
     !CHILD_RESOURCES.has(entry.resourceType) &&
+    !keepsRecord &&
     accountOf(entry) === null &&
     validCurrency(snapshot) === null &&
     validCurrency(entry.payload) === null
+  // The records an edit can take its currency from, read only when it has to.
+  const goals = useGoals(entry.resourceType === 'GOAL')
+  const transactionId =
+    entry.resourceType === 'TRANSACTION' &&
+    keepsRecord &&
+    accountOf(entry) === null &&
+    validCurrency(snapshot) === null &&
+    validCurrency(entry.payload) === null
+      ? recordServerId(entry, vault?.mappings ?? [])
+      : null
+  const transaction = useQuery({
+    // Under 'transactions', so it is refreshed with them; a number in place of
+    // the filters keeps it out of the offline copy.
+    queryKey: ['transactions', transactionId],
+    queryFn: () => api.get<unknown>(`/transactions/${transactionId}`),
+    enabled: transactionId !== null && vault?.state !== 'UNLOCKED_OFFLINE',
+  })
   // Same cache entry as the settings screen; only the denomination is read.
   const settings = useQuery({
     queryKey: SETTINGS_KEY,
@@ -365,20 +471,29 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
     queryClient,
     entry,
     snapshot,
-    wishlist.data,
+    { wishlist: wishlist.data, goals: goals.data, transaction: transaction.data },
     observedBaseCurrency(settings.data),
     { entries: vault?.entries ?? [], mappings: vault?.mappings ?? [] },
     accounts.data ?? [],
   )
   const awaitingParent = resolved === null && CHILD_RESOURCES.has(entry.resourceType)
-  const awaitingBase = resolved === null && followsBase && entry.operation === 'CREATE'
+  const awaitingBase =
+    resolved === null &&
+    followsBase &&
+    (entry.operation === 'CREATE' || (entry.resourceType === 'BUDGET' && !!entry.baseCurrency))
   const awaitingAccount = resolved === null && accountOf(entry) !== null
+  const awaitingRecord =
+    resolved === null &&
+    keepsRecord &&
+    accountOf(entry) === null &&
+    !(entry.resourceType === 'TRANSACTION' && !entry.baseCurrency)
+  const awaiting = awaitingParent || awaitingBase || awaitingAccount || awaitingRecord
   return {
-    currency:
-      resolved ?? (awaitingParent || awaitingBase || awaitingAccount ? null : LEGACY_CURRENCY),
+    currency: resolved ?? (awaiting ? null : LEGACY_CURRENCY),
     resolved,
     awaitingParent,
     awaitingBase,
+    awaitingRecord,
     awaitingAccount,
     followsBase,
     // 'paused' (browser offline) is not a pending answer: nothing is coming.
@@ -387,7 +502,8 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
 }
 
 export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
-  const { currency, awaitingParent, awaitingBase, awaitingAccount } = useEntryCurrencyState(entry)
+  const { currency, awaitingParent, awaitingBase, awaitingAccount, awaitingRecord } =
+    useEntryCurrencyState(entry)
   const noteId = useId()
   // Without a denomination the amounts are bare numbers; say so beside them.
   const awaitingNote = awaitingParent
@@ -396,7 +512,9 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
       ? 'Valores sem moeda: aguardando a moeda base.'
       : awaitingAccount
         ? 'Valores sem moeda: aguardando a moeda da conta.'
-        : null
+        : awaitingRecord
+          ? 'Valores sem moeda: aguardando a moeda do registro.'
+          : null
   // The queued payload stores references as ids, because that is what the
   // server resolves. Showing "5" next to "Alimentação" would both read as
   // nonsense and mark every referenced field as changed, so the ids are

@@ -5,10 +5,11 @@ import { assertServerIds, useOfflineOutbox, type QueuedMutation } from '../../of
 import { useOptionalVault } from '../../offline/VaultProvider'
 import type { Goal, GoalRequest } from './types'
 
-export function useGoals() {
+export function useGoals(enabled = true) {
   return useQuery({
     queryKey: ['goals'],
     queryFn: () => api.get<Goal[]>('/goals'),
+    enabled,
   })
 }
 
