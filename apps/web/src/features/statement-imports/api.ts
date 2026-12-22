@@ -109,6 +109,8 @@ export function useChangeAccount() {
 export function usePatchItem() {
   const queryClient = useQueryClient()
   return useMutation({
+    // Items are optimistically locked: overlapping saves get a 409, so every caller queues here.
+    scope: { id: 'statement-import-item' },
     mutationFn: ({
       batchId,
       itemId,

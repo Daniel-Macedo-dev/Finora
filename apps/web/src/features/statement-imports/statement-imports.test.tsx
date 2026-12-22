@@ -308,7 +308,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 type Route = {
   method: string
   match: (url: string) => boolean
-  respond: (init?: RequestInit) => Response
+  respond: (init?: RequestInit) => Response | Promise<Response>
 }
 
 /** Routes evaluated in order; the first method+url match wins. */
@@ -592,6 +592,45 @@ describe('ImportDetail preview', () => {
       const patch = calls.find((call) => call.method === 'PATCH')
       expect(patch?.body).toEqual({ selectedCategoryId: 9 })
     })
+  })
+
+  it('holds a second change to a row until the first item save is answered', async () => {
+    const uncategorized = { ...BASE_ITEM, selectedCategoryId: null, selectedCategoryName: null }
+    let releaseFirst: (response: Response) => void = () => undefined
+    const first = new Promise<Response>((resolve) => {
+      releaseFirst = resolve
+    })
+    let patchCount = 0
+    const calls = mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse({ ...BATCH, items: [uncategorized] }),
+      },
+      {
+        method: 'PATCH',
+        match: (url) => url.includes('/items/11'),
+        respond: () => {
+          patchCount += 1
+          return patchCount === 1 ? first : jsonResponse(uncategorized)
+        },
+      },
+    ])
+    const patches = () => calls.filter((call) => call.method === 'PATCH')
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    const select = await screen.findByLabelText('Categoria de Padaria São João')
+    await within(select).findByRole('option', { name: 'Transporte' })
+    await userEvent.selectOptions(select, '1')
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    await userEvent.selectOptions(select, '2')
+    // Give an unqueued second save the chance to reach fetch before counting.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(patches()).toHaveLength(1)
+
+    releaseFirst(jsonResponse(uncategorized))
+    await waitFor(() => expect(patches()).toHaveLength(2))
+    expect(patches()[1].body).toEqual({ selectedCategoryId: 2 })
   })
 
   it('excludes the visible rows in bulk', async () => {
