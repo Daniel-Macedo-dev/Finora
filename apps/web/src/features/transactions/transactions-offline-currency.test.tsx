@@ -95,6 +95,7 @@ beforeEach(async () => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.endsWith('/auth/me')) return new Response(JSON.stringify(user))
       if (url.includes('/accounts') && !serverAccounts) return new Promise<Response>(() => {})
       const body = url.includes('/settings')
         ? { baseCurrency: serverBase }
