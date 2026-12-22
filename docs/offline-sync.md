@@ -718,7 +718,12 @@ Rótulos: `Pendente`, `Sincronizando`, `Conflito`, `Falha`, `Exclusão pendente`
 | Metas | nome, alvo, valor atual, data, arquivamento, restante e percentual | sugestão de aporte mensal |
 | Lista de desejos | itens criados e editados, contagem de opções na fila | melhor custo, preço observado, mínimo histórico |
 | Item da lista de desejos | opções criadas, editadas e excluídas | análise de compra |
-| Histórico de preços | observações criadas offline | série, KPIs e gráfico |
+| Histórico de preços | observações criadas, editadas e excluídas | série, KPIs e gráfico |
+
+No histórico de um item que já está no servidor, as observações novas vêm no
+topo da primeira página, mesmo com o histórico vazio ou sem leitura, obedecem
+aos filtros da lista e não têm menu de ações. Havendo algo pendente, a seção
+avisa que o resumo e o gráfico só mudam depois do envio.
 
 Orçamento e lista de desejos não recalculam suas figuras derivadas de propósito:
 elas dependem de registros que podem estar na própria fila, e uma barra saudável
