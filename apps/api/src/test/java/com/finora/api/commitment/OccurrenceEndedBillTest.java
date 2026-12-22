@@ -392,6 +392,64 @@ class OccurrenceEndedBillTest extends AbstractIntegrationTest {
         throw new AssertionError("no occurrence scheduled on " + scheduled);
     }
 
+    // ── failures a retry can still clear ─────────────────────────────────────
+
+    @Test
+    void aFailedRowAfterTheEndIsNotCountedAsAFailure() throws Exception {
+        LocalDate start = today.minusDays(6);
+        long bill = failedBill(start);
+        assertFailures(bill, 1);
+
+        assertThat(failuresIn(end(bill, today.minusDays(1)))).isZero();
+
+        assertThat(statusOf(bill, today)).isEqualTo("FAILED");
+        assertFailures(bill, 0);
+        for (String action : List.of("pause", "resume")) {
+            String url = "/api/commitments/%d/%s".formatted(bill, action);
+            assertThat(failuresIn(send(post(url), null, 200))).as(action).isZero();
+        }
+
+        archiveAccount(false);
+        assertThat(failuresIn(update(bill, Target.ACCOUNT, start, today, null))).isEqualTo(1);
+        assertFailures(bill, 1);
+    }
+
+    @Test
+    void aFailedRowOnTheEndDateStaysCounted() throws Exception {
+        long bill = failedBill(today.minusDays(6));
+
+        assertThat(failuresIn(end(bill, today))).isEqualTo(1);
+
+        assertFailures(bill, 1);
+    }
+
+    /** An automatic bill whose occurrence of today failed: its account was archived. */
+    private long failedBill(LocalDate start) throws Exception {
+        long bill = monthly(Target.ACCOUNT, start, today);
+        archiveAccount(true);
+        assertThat(processDue()).isEqualTo(new ProcessDueResponse(0, 1, 0));
+        return bill;
+    }
+
+    private void archiveAccount(boolean archived) throws Exception {
+        send(put("/api/accounts/" + accountId), """
+                {"name": "Conta", "type": "CHECKING", "openingBalance": 1000.00,
+                 "archived": %s}
+                """.formatted(archived), 200);
+    }
+
+    /** The count in the bill's own answer, in the list and on the dashboard. */
+    private void assertFailures(long bill, int expected) throws Exception {
+        assertThat(failuresIn(read("/api/commitments/" + bill))).as("get").isEqualTo(expected);
+        assertThat(failuresIn(read("/api/commitments").get(0))).as("list").isEqualTo(expected);
+        assertThat(failuresIn(read("/api/dashboard").get("futureCash")))
+                .as("dashboard").isEqualTo(expected);
+    }
+
+    private static int failuresIn(JsonNode answer) {
+        return answer.get("failedOccurrences").asInt();
+    }
+
     // ── next due date ────────────────────────────────────────────────────────
 
     @Test
@@ -447,9 +505,9 @@ class OccurrenceEndedBillTest extends AbstractIntegrationTest {
         return create("/api/commitments", body(target, start, scheduled, null));
     }
 
-    private void update(long bill, Target target, LocalDate start, LocalDate scheduled,
-                        LocalDate end) throws Exception {
-        send(put("/api/commitments/" + bill), body(target, start, scheduled, end), 200);
+    private JsonNode update(long bill, Target target, LocalDate start, LocalDate scheduled,
+                            LocalDate end) throws Exception {
+        return send(put("/api/commitments/" + bill), body(target, start, scheduled, end), 200);
     }
 
     private String body(Target target, LocalDate start, LocalDate scheduled, LocalDate end) {
@@ -477,8 +535,8 @@ class OccurrenceEndedBillTest extends AbstractIntegrationTest {
                 "{\"newDate\": \"%s\"}".formatted(newDate), 200);
     }
 
-    private void end(long bill, LocalDate endDate) throws Exception {
-        send(post("/api/commitments/%d/end".formatted(bill)),
+    private JsonNode end(long bill, LocalDate endDate) throws Exception {
+        return send(post("/api/commitments/%d/end".formatted(bill)),
                 "{\"endDate\": \"%s\"}".formatted(endDate), 200);
     }
 
