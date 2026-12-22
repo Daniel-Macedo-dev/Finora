@@ -21,19 +21,23 @@ PostgreSQL 16 (docker-compose, porta 5433)
 ## Identidade e segurança
 
 O domínio `identity` (`User`, `UserStatus`, `RegistrationService`, `AuthController`,
-`ProfileService`, `LegacyClaimService`, `CurrentUserProvider`,
-`FinoraUserDetailsService`) integra Spring Security a partir de uma única costura:
+`ProfileService`, `RecoveryService`, `LegacyClaimService`,
+`CredentialsAuthenticationProvider`, `CurrentUserProvider`) integra Spring Security
+a partir de uma única costura:
 `CurrentUserProvider.currentUserId()` resolve o usuário do `SecurityContext` e
 falha fechado quando não há autenticação. Todo domínio financeiro depende dela para
 o escopo de posse — nunca de parâmetros ou corpo da requisição.
 
 - **Sessão**: server-side, persistida por Spring Session JDBC (`SPRING_SESSION`,
   esquema gerido pela migração V5), cookie HttpOnly `FINORA_SESSION`.
-- **Senhas**: BCrypt via `PasswordEncoder`.
+- **Login**: nome de usuário e senha. **Senhas** e códigos de recuperação: BCrypt
+  via `PasswordEncoder`. Sem o código de recuperação ninguém consegue recuperar a
+  conta ([identity.md](identity.md)).
 - **CSRF**: double-submit (`XSRF-TOKEN` cookie ↔ `X-XSRF-TOKEN` header), habilitado
   para métodos que alteram estado; bootstrap em `GET /api/auth/csrf`.
-- **Autorização**: `SecurityConfig` deixa público apenas register/login/claim/csrf;
-  todo o resto de `/api/**` exige autenticação e responde 401 Problem Details.
+- **Autorização**: `SecurityConfig` deixa público apenas
+  register/login/claim/recover/csrf (além de `/error`); todo o resto de `/api/**`
+  exige autenticação e responde 401 Problem Details.
 - Detalhes completos em [security.md](security.md).
 
 ## Backend
@@ -144,7 +148,10 @@ src/
 - Rotas com `React.lazy` (code-splitting); Recharts só carrega no dashboard.
 - Formatação de moeda/data/percentual é exclusiva de `lib/format.ts` (Intl pt-BR).
 - Tema claro/escuro/sistema via `data-theme` + tokens CSS; preferência no
-  localStorage (nunca dados financeiros).
+  localStorage (nunca dados financeiros). A única outra preferência permitida ali,
+  e a única ligada a uma conta, é a dispensa do aviso de conta sem código de
+  recuperação: `finora.recoveryNoticeDismissed.<id da conta>`, sem nome de
+  usuário e sem dado financeiro.
 - `features/notifications/` concentra sino, painel, histórico, preferências e
   integração foreground com a API nativa; conteúdo financeiro nunca vai para
   `localStorage`.

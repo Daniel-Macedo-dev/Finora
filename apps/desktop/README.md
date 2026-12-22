@@ -27,6 +27,15 @@ atualização local, com assinatura própria da atualização (Ed25519). Spike: 
 Versões fixas (conferidas no npm em 2026-12-18): electron 45.8.2, electron-builder 26.18.0,
 electron-updater 6.8.11, playwright-core 1.66.1 (só dev, anexa por CDP; sem download de navegador).
 
+## Conta e acesso
+
+O login é por **nome de usuário** e senha. No cadastro o app mostra um **código de recuperação** uma única vez; é com
+ele que se cria uma senha nova ("Esqueci minha senha"). **Sem o código de recuperação ninguém consegue recuperar a
+conta**, e quem esquece a senha sem tê-lo guardado perde o acesso aos dados dessa conta. Uma conta criada quando o
+login era por e-mail continua funcionando: o nome de usuário dela é o próprio texto do e-mail, com a mesma senha, e o
+código pode ser gerado no perfil. A cópia fria do `pgdata` feita antes de atualizar não mudou. Contrato em
+[`docs/identity.md`](../../docs/identity.md).
+
 ## Onde ficam as coisas
 
 | O quê | Onde |

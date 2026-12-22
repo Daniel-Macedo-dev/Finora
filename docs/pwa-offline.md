@@ -24,7 +24,8 @@ ação “Atualizar agora”; o helper do Workbox recarrega após a troca do con
 
 O opt-in “Ativar acesso offline neste dispositivo” exige uma senha local própria,
 com no mínimo 12 caracteres e confirmação. Ela não é a senha da conta, não é
-recuperável e nunca é persistida. Perder a senha exige excluir e recriar a cópia.
+recuperável (o código de recuperação da conta não a recupera) e nunca é
+persistida. Perder a senha exige excluir e recriar a cópia.
 
 Há exatamente um registro em IndexedDB por perfil do navegador. O formato v1 usa:
 
@@ -40,6 +41,20 @@ O usuário pode tentar novamente ou excluir explicitamente a cópia; não há fa
 em texto claro nem reset silencioso.
 
 ## Dataset e identidade
+
+O proprietário gravado no cofre tem a forma
+`{id, displayName, username?, email?}`. A posse é decidida só pelo `id`; o nome
+de exibição e o nome de usuário servem para a tela. Uma cópia nova, ou
+atualizada, grava `{id, displayName, username}`. Uma cópia de uma conta migrada,
+preparada antes do login por nome de usuário, tem `email` no lugar, e esse texto
+é o nome de usuário da conta. Desbloquear ou regravar o cofre nunca reescreve o
+proprietário, e o formato dos dados não mudou. Um proprietário sem `id`, sem
+`displayName` ou sem nenhum dos dois campos de nome é tratado como cofre
+corrompido.
+
+A chave do cofre não depende do nome de usuário nem da senha da conta. Quem perde
+a senha da conta e não tem o código de recuperação não consegue recuperar a
+conta.
 
 “Atualizar dados offline” busca um conjunto limitado: perfil dentro do payload,
 dashboard e orçamentos do mês atual, contas, página 0 de transações (20), resumos de

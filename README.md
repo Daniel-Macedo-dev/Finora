@@ -194,8 +194,8 @@ Endpoints principais (JSON, erros em RFC 9457 Problem Details):
 
 | Recurso | Rotas |
 | --- | --- |
-| Autenticação | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/csrf` |
-| Perfil | `PUT /api/profile`, `POST /api/profile/password` |
+| Autenticação | `POST /api/auth/register`, `POST /api/auth/login` (nome de usuário e senha), `POST /api/auth/recover`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/csrf` |
+| Perfil | `PUT /api/profile`, `POST /api/profile/password`, `POST /api/profile/recovery-code` |
 | Contas | `GET/POST /api/accounts`, `GET/PUT/DELETE /api/accounts/{id}` |
 | Categorias | `GET/POST /api/categories`, `GET/PUT/DELETE /api/categories/{id}` |
 | Transações | `GET /api/transactions?month=YYYY-MM&type=&categoryId=&search=&page=`, `POST`, `PUT/DELETE /{id}` |
@@ -226,6 +226,10 @@ modelo de segurança e posse em [`docs/security.md`](docs/security.md).
 
 - Sessão server-side (Spring Security + Spring Session JDBC) por cookie HttpOnly;
   senhas com BCrypt; CSRF double-submit para o SPA. Nenhum token em `localStorage`.
+- A conta entra com **nome de usuário** e senha. No cadastro o Finora mostra um
+  **código de recuperação** uma única vez, e é com ele que se cria uma senha nova.
+  Sem o código ninguém consegue recuperar a conta. Contrato em
+  [`docs/identity.md`](docs/identity.md).
 - Cada dado financeiro pertence a um usuário; leituras diretas, agregações
   (dashboard, orçamentos, contexto financeiro, análise de compra, insights) e
   referências de chave estrangeira são todas escopadas ao dono autenticado.
@@ -240,7 +244,8 @@ modelo de segurança e posse em [`docs/security.md`](docs/security.md).
 Versão estável: multiusuário com autenticação por sessão, multi-moeda com câmbio e a
 linguagem visual "Caderno". Ainda de uso local:
 
-- **Sem verificação de e-mail, recuperação de senha, MFA ou OAuth.**
+- **Sem MFA ou OAuth.** O Finora não envia e-mail: a recuperação de senha depende
+  do código de recuperação, e sem ele ninguém consegue recuperar a conta.
 - **Sem integração bancária ao vivo (Open Finance), com emissor de cartão ou
   coleta de preços** — compras de cartão e ofertas são registradas
   manualmente; transações podem ser digitadas ou importadas de um arquivo

@@ -347,6 +347,15 @@ publicada de ponta a ponta: a publicação das versões e o ajuste fino do consu
 memória e do tempo de abertura ficam como trabalho próprio. Fica de fora, por decisão:
 assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
 
+## Acesso por nome de usuário e código de recuperação
+
+**Concluído.** A conta entra com nome de usuário e senha; contas anteriores
+continuam entrando com o texto que já usavam. O cadastro mostra um código de
+recuperação uma única vez, a tela "Esqueci minha senha" cria uma senha nova com
+ele e o perfil gera outro. O Finora não envia e-mail: sem o código de
+recuperação ninguém consegue recuperar a conta. Contrato em
+[identity.md](identity.md) e regras de segurança em [security.md](security.md).
+
 ## Próxima grande etapa
 
 A versão estável está entregue; não há etapa grande em andamento. A **exportação do
