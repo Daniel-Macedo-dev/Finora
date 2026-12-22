@@ -224,7 +224,9 @@ cliente não é autoridade: uma alteração offline não vence por ser "mais nov
   conteúdo diferente — que ele corretamente recusa.
 - **Editar e tentar de novo** — abre o formulário do domínio com os dois lados
   visíveis; ao salvar, também gera nova chave e nova versão base.
-- **Descartar** — remove a operação local; o estado do servidor permanece.
+- **Descartar** — remove a operação local; o estado do servidor permanece. Uma
+  entrada que pode estar no servidor segue outra regra: ver
+  [Descartar](#descartar).
 
 Exclusão remota nunca recria o recurso automaticamente. Conflito de unicidade
 nunca transforma um `CREATE` em `UPDATE` silenciosamente — o caso concreto é dois
@@ -302,7 +304,7 @@ lida da consulta `['settings']` em cache no `enqueue` (`useOutbox.ts:55-70`). Se
 não há cache, o campo é omitido — de propósito sem fallback para BRL, para que o
 servidor (que lê ausente como BRL) falhe fechado. A compactação mantém a base da
 entrada **mais antiga**, pelo mesmo motivo de `baseVersion`: ela registrou a
-moeda de onde o usuário partiu (`queue.ts:170-180`). O resultado
+moeda de onde o usuário partiu (`foldInto`, em `queue.ts`). O resultado
 `BASE_CURRENCY_CHANGED` vira `CONFLICT` com as opções e a mensagem do servidor
 (`replay.ts`, `types.ts:46`). O tipo é novo, mas o PWA já instalado o guarda sem
 fazer `switch` nele e mostra `detail` e `resolutionOptions`, então um aparelho
@@ -319,7 +321,10 @@ dado legado sem moeda em lugar nenhum (`ConflictComparison.tsx:195-207`). Essa
 
 Entradas guardam `clientMutationId`, tipo, operação, alvo, `clientResourceId`,
 `baseVersion`, payload, dependências, status, timestamps, tentativas, próxima
-tentativa, último erro e conflito. Tudo criptografado.
+tentativa, último erro e conflito. Tudo criptografado. Duas marcas são opcionais
+e não mudam a versão do formato: `notOnServer` (o servidor com certeza não tem
+nada desta entrada) e `undoesCreation` (exclusão de um registro apagado antes de
+a criação ser respondida).
 
 Status: `PENDING`, `BLOCKED`, `SYNCING`, `CONFLICT`, `FAILED_RETRYABLE`,
 `FAILED_PERMANENT`, `APPLIED`, `DISCARDED`.
@@ -346,9 +351,72 @@ Compactação nunca cruza recursos diferentes e nunca toca uma entrada que o
 servidor já pode ter visto. Uma entrada compactada recebe **nova**
 `clientMutationId`, porque é uma requisição diferente das que substituiu.
 
-Excluir um pai criado offline cancela os filhos enfileirados sob ele. Um pai
-recusado de forma permanente deixa os filhos bloqueados e visíveis, não órfãos
-invisíveis.
+Excluir um pai criado offline cancela os filhos enfileirados sob ele que nunca
+foram enviados. Um pai recusado de forma permanente deixa os filhos bloqueados e
+visíveis, não órfãos invisíveis.
+
+### Enviada e sem resposta
+
+Antes de um lote sair, o replay grava no cofre que as entradas dele podem estar
+no servidor (retira `notOnServer`). A marca já está lá se o aplicativo fechar
+antes da resposta ou se outra aba ler a fila. Uma entrada sem o campo, como todas
+as gravadas pela v0.0.1, é tratada como possivelmente enviada.
+
+Uma entrada assim, `PENDING`, `SYNCING` ou `FAILED_RETRYABLE`, nunca é
+compactada, removida nem reescrita: é repetida com a mesma `clientMutationId` e
+exatamente o mesmo conteúdo, e o servidor responde pelo recibo. A mudança
+posterior no mesmo registro entra na fila atrás dela e só é enviada depois da
+resposta:
+
+- **aplicada**: a seguinte parte do id e da versão do servidor (uma edição
+  depois de um `CREATE` vira `UPDATE`);
+- **não aplicada** (conflito, recusa ou dependência ausente): a seguinte ocupa o
+  lugar dela, como se as duas tivessem sido compactadas antes do envio; criação
+  seguida de exclusão some sem erro. Exceção: `RESOURCE_ALREADY_EXISTS` sem
+  retrato do servidor pode ser a própria criação, então a mudança seguinte é
+  enviada ao registro pelo `clientResourceId`, na versão 0.
+
+Enquanto não há resposta, a linha e o formulário de um registro criado na fila
+mostram a edição que espera atrás da criação (`asEdited` em `projection.ts`); a
+entrada de criação continua com o que foi enviado.
+
+Excluir um registro cuja criação pode estar no servidor enfileira um `DELETE`
+atrás dela, filhos antes do pai. O `DELETE` de um pai nunca é enviado antes do
+que ainda está na fila sob ele. Com um `DELETE` que pode ter sido enviado, uma
+nova edição é recusada e uma nova exclusão não acrescenta nada.
+
+O que espera atrás dela não dispara a sincronização automática por conta própria:
+só vale o agendamento da entrada da frente. Esgotadas as tentativas, ela deixa de
+se agendar e o que está atrás continua esperando, na ordem; o próximo
+"Sincronizar agora" a repete primeiro, e só então a pessoa pode retirá-la do
+aparelho (ver [Descartar](#descartar)).
+
+### Descartar
+
+A tela nunca diz que uma mudança foi descartada se o servidor puder ficar com
+ela. Vale para "Descartar", "Descartar minha alteração" e "Manter o do servidor",
+e o diálogo do "Descartar" diz antes qual dos casos se aplica:
+
+- **nunca enviada, ou já respondida sem ser aplicada**: sai da fila e fica no
+  histórico como descartada;
+- **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
+  atrás dela e a linha explica isso;
+- **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; fica
+  na fila até a resposta e a linha explica isso;
+- **que pode estar no servidor e esgotou as tentativas** (`FAILED_RETRYABLE` com
+  `maxAttempts` ou mais): sai deste aparelho junto com o que espera por ela, ou
+  seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende
+  dela. Nenhum `DELETE` é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
+  (removida sem confirmação) no que pode ter sido enviado e descartada no que
+  nunca saiu. O diálogo avisa que a mudança pode já estar salva no servidor e
+  pede para conferir a lista depois de sincronizar.
+
+A remoção só acontece se a entrada guardada ainda estiver esgotada: se nesse meio
+tempo alguém pediu para tentar de novo, ou ela foi respondida, nada muda. Uma
+resposta que chegue depois da remoção corrige o histórico para aplicada.
+
+"Aplicar minha alteração" e "Editar e tentar de novo" também não reescrevem uma
+entrada que pode estar no servidor.
 
 ## Ordenação e dependências
 
@@ -407,15 +475,15 @@ dono, o que já foi enviado fica registrado, o cofre é bloqueado, mesmo que a
 gravação falhe, e o resto da fila permanece.
 
 A fila pode mudar enquanto um lote está em trânsito. Por isso o replay grava
-depois de cada lote, sobre a cópia armazenada naquele momento, somente o
-resultado do que enviou; o lote seguinte parte dessa cópia. O que foi
-enfileirado, descartado, resolvido ou ajustado nesse meio-tempo permanece. Se a
-entrada enviada saiu da fila e o servidor a aplicou, isso fica registrado: uma
-edição que a tinha substituído passa a partir do que foi aplicado, e uma criação
-cancelada por uma exclusão vira um `DELETE` na fila. Se o envio falha, a fila
-fica como a pessoa a deixou. "Tentar novamente" só vale para uma entrada que
-ainda está com falha temporária ou bloqueada quando a gravação acontece: um
-conflito ou uma recusa registrados nesse meio-tempo permanecem.
+antes de cada lote a marca de envio e depois dele, sobre a cópia armazenada
+naquele momento, somente o resultado do que enviou; o lote seguinte parte dessa
+cópia. O que foi enfileirado, descartado, resolvido ou ajustado nesse meio-tempo
+permanece, e o que foi enfileirado atrás de uma entrada enviada segue a resposta
+dela (ver [Enviada e sem resposta](#enviada-e-sem-resposta)). Se a entrada
+enviada saiu da fila e o servidor a aplicou, isso fica registrado. Se o envio
+falha, a fila fica como a pessoa a deixou. "Tentar novamente" só vale para uma
+entrada que ainda está com falha temporária ou bloqueada quando a gravação
+acontece: um conflito ou uma recusa registrados nesse meio-tempo permanecem.
 
 As outras operações também não devolvem à tela uma cópia bloqueada durante a
 espera. Preparar ou recriar a cópia compara a conta depois de baixar os dados.
@@ -599,7 +667,9 @@ Como o retrato não é reescrito, descartar uma alteração restaura a visão an
 exatamente, sem nada para desfazer. Recursos criados localmente aparecem
 rotulados; editados mostram os valores pendentes; excluídos continuam visíveis e
 marcados — uma linha que some antes de sincronizar é indistinguível de perda de
-dados.
+dados. A exceção é o registro excluído antes de a criação ser respondida: a
+pessoa o criou e apagou, então ele não volta às listas enquanto o servidor é
+consultado; a fila continua mostrando a criação e a exclusão.
 
 Rótulos: `Pendente`, `Sincronizando`, `Conflito`, `Falha`, `Exclusão pendente`,
 `Criado offline`. Estado **nunca** é comunicado só por cor.

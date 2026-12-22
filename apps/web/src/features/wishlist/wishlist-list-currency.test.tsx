@@ -244,6 +244,22 @@ describe('wishlist list — an item that exists only in the offline queue', () =
     expect(view.getByText('US$ 2.000,00')).toBeInTheDocument()
   })
 
+  it('shows an edit waiting behind an unanswered creation', async () => {
+    const edit: OutboxEntry = {
+      ...queued,
+      clientMutationId: 'mutation-2',
+      operation: 'UPDATE',
+      payload: { name: 'Tablet novo', priority: 'HIGH', targetPrice: 1500, currency: 'USD' },
+      label: 'Tablet novo',
+    }
+    vault.current = { entries: [queued, edit], mappings: [], state: 'UNLOCKED_OFFLINE' }
+    renderList([], { baseCurrency: 'BRL' })
+
+    const view = await card('Tablet novo')
+    expect(view.getByText('US$ 1.500,00')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Tablet offline' })).not.toBeInTheDocument()
+  })
+
   it('keeps the currency of the server row when an edit is queued over it', async () => {
     const edit: OutboxEntry = {
       ...queued,

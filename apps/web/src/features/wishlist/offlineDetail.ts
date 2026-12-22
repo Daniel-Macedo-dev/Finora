@@ -1,6 +1,6 @@
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { OutboxEntry, ResourceMapping } from '../../offline/outbox/types'
-import { localId, projectList, type Projected } from '../../offline/outbox/projection'
+import { asEdited, localId, projectList, type Projected } from '../../offline/outbox/projection'
 import type { Category } from '../shared/types'
 import type {
   PurchaseOption,
@@ -133,8 +133,9 @@ export function localItemDetail(
   baseCurrency: CurrencyCode,
   categories: readonly Category[] = [],
 ): WishlistItemDetail {
-  const currency = queuedItemCurrency(entry, baseCurrency)
-  const payload = entry.payload as Partial<WishlistItemRequest>
+  const item = asEdited(entry, entries)
+  const currency = queuedItemCurrency(item, baseCurrency)
+  const payload = item.payload as Partial<WishlistItemRequest>
   const category =
     payload.categoryId == null
       ? null
@@ -151,13 +152,13 @@ export function localItemDetail(
         && candidate.dependencies.includes(entry.clientResourceId),
     )
     .flatMap((candidate) => {
-      const option = optionFrom(null, candidate)
+      const option = optionFrom(null, asEdited(candidate, entries))
       return option ? [option] : []
     })
 
   return {
     id: localId(entry.clientResourceId),
-    name: String(payload.name ?? entry.label),
+    name: String(payload.name ?? item.label),
     notes: payload.notes ?? null,
     category,
     currency,
@@ -190,5 +191,10 @@ export function projectOptions(
     }
     return entry.target.serverId != null && serverIds.has(entry.target.serverId)
   })
-  return projectList(serverOptions, relevant, 'PURCHASE_OPTION', optionFrom)
+  // An edit of a queued option has no server id, so it is not among the
+  // relevant entries: it is read onto its creation here.
+  const shown = relevant.map((entry) =>
+    entry.operation === 'CREATE' ? asEdited(entry, entries) : entry,
+  )
+  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom)
 }

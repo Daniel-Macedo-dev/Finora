@@ -181,6 +181,58 @@ describe('edit and retry', () => {
   })
 })
 
+describe('what the discard dialog says depends on the entry', () => {
+  const queued = (overrides: Partial<OutboxEntry>) =>
+    conflictEntry({ status: 'PENDING', conflict: null, attemptCount: 0, ...overrides })
+  const asked = 'Descartar "Mercado"? '
+
+  it.each([
+    [
+      'never sent',
+      queued({ notOnServer: true }),
+      `${asked}Esta alteração ainda não chegou ao servidor e será perdida definitivamente.`,
+      'Descartar definitivamente',
+      [['m-1']],
+    ],
+    [
+      'a creation that may be saved',
+      queued({ operation: 'CREATE' }),
+      `${asked}Esta alteração já foi enviada e pode estar salva no servidor. Ela continua nesta `
+        + 'lista até o servidor responder, e depois o registro é excluído.',
+      'Excluir o registro',
+      [['m-1']],
+    ],
+    [
+      'an edit that may be saved',
+      queued({ status: 'FAILED_RETRYABLE', attemptCount: 7 }),
+      'Esta alteração de "Mercado" já foi enviada e pode estar salva no servidor, por isso não '
+        + 'dá para descartá-la agora. Ela continua nesta lista até o servidor responder.',
+      'Entendi',
+      [['m-1']],
+    ],
+    [
+      'one whose retries ran out',
+      queued({ status: 'FAILED_RETRYABLE', attemptCount: 8 }),
+      `${asked}O servidor não respondeu depois de várias tentativas, e esta alteração pode já `
+        + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela. '
+        + 'Depois de sincronizar, confira a lista.',
+      'Remover deste aparelho',
+      [['m-1', { removeUnconfirmed: true }]],
+    ],
+  ])('%s', async (_name, entry, text, confirm, calls) => {
+    vault.entries = [entry]
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Descartar: Mercado' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Descartar alteração offline' })
+    expect(within(dialog).getByText(text)).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: confirm }))
+
+    expect(vault.discard.mock.calls).toEqual(calls)
+  })
+})
+
 describe('action failures are shown, not swallowed', () => {
   it('shows an alert when discarding fails and keeps the entry listed', async () => {
     vault.discard.mockRejectedValue(new Error('storage'))
@@ -336,7 +388,7 @@ describe('the page-level error does not outlive the next attempt', () => {
   }
 
   it('clears when a later row action succeeds', async () => {
-    vault.entries = [conflictEntry({ status: 'FAILED_RETRYABLE', conflict: null })]
+    vault.entries = [conflictEntry({ status: 'BLOCKED', conflict: null })]
     const user = userEvent.setup()
     renderPage()
     await failDiscard(user)
@@ -347,7 +399,7 @@ describe('the page-level error does not outlive the next attempt', () => {
   })
 
   it('clears as soon as a new attempt starts, before it settles', async () => {
-    vault.entries = [conflictEntry({ status: 'FAILED_RETRYABLE', conflict: null })]
+    vault.entries = [conflictEntry({ status: 'BLOCKED', conflict: null })]
     vault.retry.mockReturnValue(new Promise<void>(() => {}))
     const user = userEvent.setup()
     renderPage()

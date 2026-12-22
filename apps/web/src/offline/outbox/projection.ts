@@ -73,12 +73,45 @@ export function localId(clientResourceId: string): number {
   return -Math.abs(hash === 0 ? 1 : hash)
 }
 
+/** Still on its way: not yet refused or in conflict. */
+export function isUnanswered(entry: OutboxEntry): boolean {
+  return entry.status !== 'CONFLICT' && entry.status !== 'FAILED_PERMANENT'
+}
+
+/**
+ * A queued creation as the person last left it, for the screens to show.
+ *
+ * While its send has no answer, a later edit cannot be folded into it and waits
+ * behind it, with no server id to lay it over a row. The edit carries the whole
+ * record, except that not every form names the currency, which never changes.
+ */
+export function asEdited(creation: OutboxEntry, entries: readonly OutboxEntry[]): OutboxEntry {
+  const edit = entries
+    .filter(
+      (entry) =>
+        entry.operation === 'UPDATE'
+        && entry.resourceType === creation.resourceType
+        && entry.clientResourceId === creation.clientResourceId
+        && isUnanswered(entry),
+    )
+    .at(-1)
+  if (!edit) return creation
+  const { currency } = creation.payload
+  return {
+    ...creation,
+    payload: { ...(currency === undefined ? {} : { currency }), ...edit.payload },
+    label: edit.label,
+  }
+}
+
 /**
  * Combines the last server snapshot with the queue.
  *
  * Locally created resources appear first (they are the newest thing the user
  * did), edits show their pending values, and deletions stay visible but marked
- * — hiding them outright would make a failed sync look like data loss.
+ * — hiding them outright would make a failed sync look like data loss. A record
+ * deleted before its creation was answered is the exception: it was already
+ * gone from the list, and does not come back while the server is asked.
  */
 export function projectList<T extends { id: number }>(
   serverItems: readonly T[],
@@ -93,20 +126,22 @@ export function projectList<T extends { id: number }>(
   const creations: OutboxEntry[] = []
   for (const entry of relevant) {
     if (entry.operation === 'CREATE') {
-      creations.push(entry)
+      if (!entry.withdrawn) creations.push(entry)
     } else if (entry.target.serverId != null) {
       byServerId.set(entry.target.serverId, entry)
     }
   }
 
-  const existing: Projected<T>[] = serverItems.map((item) => {
+  const existing = serverItems.flatMap((item): Projected<T>[] => {
     const entry = byServerId.get(item.id)
-    if (!entry) return { item, pending: null, entry: null }
+    if (!entry) return [{ item, pending: null, entry: null }]
+    if (entry.undoesCreation && isUnanswered(entry)) return []
     const projected = entry.operation === 'DELETE' ? item : (build(item, entry) ?? item)
-    return { item: projected, pending: stateFor(entry), entry }
+    return [{ item: projected, pending: stateFor(entry), entry }]
   })
 
-  const created: Projected<T>[] = creations.flatMap((entry) => {
+  const created: Projected<T>[] = creations.flatMap((creation) => {
+    const entry = asEdited(creation, relevant)
     const item = build(null, entry)
     return item ? [{ item, pending: stateFor(entry), entry }] : []
   })
