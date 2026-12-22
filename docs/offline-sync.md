@@ -430,8 +430,10 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
   histórico como descartada;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
   atrás dela e a linha explica isso;
-- **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; fica
-  na fila até a resposta e a linha explica isso;
+- **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; o
+  diálogo só informa ("Alteração já enviada", com um único botão, "Entendi"), ela
+  fica na fila até a resposta. O botão só fecha o diálogo, sem tocar na fila,
+  porque a resposta pode ter chegado enquanto ele estava aberto;
 - **que pode estar no servidor e esgotou as tentativas** (`FAILED_RETRYABLE` com
   `maxAttempts` ou mais): sai deste aparelho junto com o que espera por ela, ou
   seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende
@@ -502,7 +504,11 @@ não estiver entre elas, o salvamento é recusado.
 
 Como a nova edição substitui a que está na fila, o formulário de um item ou de
 uma observação de preço já salvos no servidor abre com a edição pendente aplicada
-sobre o registro.
+sobre o registro. A página do item mostra esses mesmos valores e nomeia o estado
+da edição no "Resumo" (`Pendente`, `Conflito`, `Falha`...), para que uma recusa
+não pareça salva. Uma opção criada quando o item ainda era local continua na
+página depois que só o item foi enviado: o mapeamento diz a que item do servidor
+ela pertence.
 
 Na fila e nos mapeamentos, um recurso é identificado pelo **tipo junto com o
 `clientResourceId`**. Um registro que veio do servidor usa o próprio id ali, e
@@ -768,8 +774,8 @@ Rótulos: `Pendente`, `Sincronizando`, `Conflito`, `Falha`, `Exclusão pendente`
 | Orçamentos | limite e existência do orçamento | consumo, percentual e status |
 | Metas | nome, alvo, valor atual, data, arquivamento, restante e percentual | sugestão de aporte mensal |
 | Lista de desejos | itens criados e editados, contagem de opções na fila | melhor custo, preço observado, mínimo histórico |
-| Item da lista de desejos | opções criadas, editadas e excluídas | análise de compra |
-| Histórico de preços | observações criadas offline | série, KPIs e gráfico |
+| Item da lista de desejos | o item editado; opções criadas, editadas e excluídas | análise de compra, veredito e resumo de preços |
+| Histórico de preços | observações criadas offline (só em item ainda local), edições pendentes no formulário | série, KPIs e gráfico |
 
 Orçamento e lista de desejos não recalculam suas figuras derivadas de propósito:
 elas dependem de registros que podem estar na própria fila, e uma barra saudável

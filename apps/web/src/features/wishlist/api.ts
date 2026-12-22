@@ -272,6 +272,7 @@ export function useUpdatePriceSnapshot(itemId: number) {
   const client = useQueryClient()
   const outbox = useOfflineOutbox()
   const vault = useOptionalVault()
+  const sentId = useSentId()
   const parentCurrency = useParentItemCurrency(itemId)
   return useMutation({
     mutationFn: async ({
@@ -309,8 +310,17 @@ export function useUpdatePriceSnapshot(itemId: number) {
           label: `${request.merchant} · ${request.observedOn}`,
         })
       }
-      assertServerIds(itemId, id, request.purchaseOptionId)
-      return api.put<PriceSnapshot>(`/wishlist/${itemId}/price-snapshots/${id}`, request)
+      const item = sentId('WISHLIST_ITEM', itemId)
+      // The option chosen in an open form may have been sent since.
+      const purchaseOptionId =
+        request.purchaseOptionId != null
+          ? sentId('PURCHASE_OPTION', request.purchaseOptionId)
+          : request.purchaseOptionId
+      assertServerIds(item, id, purchaseOptionId)
+      return api.put<PriceSnapshot>(`/wishlist/${item}/price-snapshots/${id}`, {
+        ...request,
+        purchaseOptionId,
+      })
     },
     onSuccess: () => invalidatePriceHistory(client, itemId, false),
   })
