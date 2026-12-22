@@ -232,7 +232,9 @@ async function editTwice(harness: Harness, description: string) {
 
 const BOTH_CHANGES = [expect.objectContaining({ description: 'Pousada', amount: 120 })]
 
-describe('a second edit while an earlier change has no answer', () => {
+// Each flow creates and reopens an encrypted copy and types in several forms:
+// seconds when run alone, more than the default limit under the full suite.
+describe('a second edit while an earlier change has no answer', { timeout: 20_000 }, () => {
   it('S9: builds on the first one when the create was sent and not answered', async () => {
     const harness = await offlinePage()
     await create(harness, 'Hotel', '100')
