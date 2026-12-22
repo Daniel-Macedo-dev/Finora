@@ -34,7 +34,7 @@ final class UpgradedDatabase {
         Flyway.configure()
                 .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                 .locations("classpath:db/migration")
-                .target("18")
+                .target("19")
                 .load()
                 .migrate();
         try (Connection connection = DriverManager.getConnection(
@@ -47,7 +47,10 @@ final class UpgradedDatabase {
         return postgres;
     }
 
-    /** Settings and one account per user, so their own data can be told apart. */
+    /**
+     * Settings and one account per user, so their own data can be told apart,
+     * plus a bill linked to a typed entry, as the previous schema allows.
+     */
     static void insertOwnData(Statement sql, String email, String accountName) throws Exception {
         String owner = "(select id from users where email = '" + email + "')";
         sql.execute("insert into app_settings (minimum_cash_buffer, "
@@ -55,6 +58,25 @@ final class UpgradedDatabase {
                 + "budget_warning_threshold, user_id) values (0, .3, .01, .8, " + owner + ")");
         sql.execute("insert into accounts (name, type, opening_balance, user_id, currency) "
                 + "values ('" + accountName + "', 'CHECKING', 10, " + owner + ", 'BRL')");
+        insertLinkedBill(sql, owner);
+    }
+
+    private static void insertLinkedBill(Statement sql, String owner) throws Exception {
+        sql.execute("insert into categories (name, type, user_id) "
+                + "values ('Casa', 'EXPENSE', " + owner + ")");
+        String category = "(select id from categories where user_id = " + owner + ")";
+        sql.execute("insert into transactions (type, amount, description, occurred_on, "
+                + "category_id, user_id, currency) values ('EXPENSE', 19.99, 'Internet', "
+                + "'2026-07-05', " + category + ", " + owner + ", 'BRL')");
+        sql.execute("insert into commitments (description, amount, category_id, cadence, "
+                + "due_day, start_date, active, user_id, currency) values ('Internet', 19.99, "
+                + category + ", 'MONTHLY', 5, '2026-01-05', true, " + owner + ", 'BRL')");
+        sql.execute("insert into commitment_occurrences (user_id, commitment_id, "
+                + "scheduled_date, effective_date, status, transaction_id, materialized_at, "
+                + "linked) values (" + owner + ", "
+                + "(select id from commitments where user_id = " + owner + "), "
+                + "'2026-07-05', '2026-07-05', 'MATERIALIZED', "
+                + "(select id from transactions where user_id = " + owner + "), now(), true)");
     }
 
     /** The genuine cookie + header double submit, from the public bootstrap. */
