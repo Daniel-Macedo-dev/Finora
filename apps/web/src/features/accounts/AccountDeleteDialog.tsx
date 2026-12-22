@@ -6,6 +6,8 @@ interface AccountDeleteDialogProps {
   /** The account asked about; null keeps the dialog closed. */
   account: Account | null
   busy: boolean
+  /** Another account's delete is still on its way. */
+  blocked: boolean
   error: unknown
   onConfirm: () => void
   onCancel: () => void
@@ -22,6 +24,7 @@ interface AccountDeleteDialogProps {
 export default function AccountDeleteDialog({
   account,
   busy,
+  blocked,
   error,
   onConfirm,
   onCancel,
@@ -41,7 +44,7 @@ export default function AccountDeleteDialog({
         <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>
           Cancelar
         </button>
-        <button type="button" className="btn btn-danger" onClick={onConfirm} disabled={busy}>
+        <button type="button" className="btn btn-danger" onClick={onConfirm} disabled={busy || blocked}>
           {busy ? 'Aguarde…' : 'Excluir'}
         </button>
       </div>

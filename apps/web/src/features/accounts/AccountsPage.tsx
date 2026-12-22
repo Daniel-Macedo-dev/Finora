@@ -18,6 +18,7 @@ import CurrencyStat from '../../components/CurrencyStat'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import type { CurrencyTotals } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
@@ -114,6 +115,8 @@ interface AccountRowProps {
   account: Account
   archiving: boolean
   error: unknown
+  /** A delete refused after its confirmation was closed. */
+  deleteError: unknown
   onEdit: (account: Account) => void
   onToggleArchive: (account: Account) => void
   onDelete: (account: Account) => void
@@ -128,6 +131,7 @@ function AccountRow({
   account,
   archiving,
   error,
+  deleteError,
   onEdit,
   onToggleArchive,
   onDelete,
@@ -214,6 +218,11 @@ function AccountRow({
           {serverMessage(error)}
         </p>
       )}
+      {deleteError != null && (
+        <p role="alert" className="field-error account-error">
+          Não foi possível excluir “{account.name}”: {serverMessage(deleteError)}
+        </p>
+      )}
     </li>
   )
 }
@@ -276,11 +285,15 @@ export default function AccountsPage() {
   // Archiving has its own mutation so that one row's pending or failed request
   // never disables or reports on another control.
   const archiveMutation = useUpdateAccount()
-  const deleteMutation = useDeleteAccount()
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteAccount(),
+    idOf: (account: Account) => account.id,
+    variablesOf: (account: Account) => account,
+  })
+  const deleting = deletion.record
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Account | null>(null)
-  const [deleting, setDeleting] = useState<Account | null>(null)
   const [notice, setNotice] = useState('')
   const [archivedOpen, setArchivedOpen] = useState(false)
 
@@ -364,24 +377,13 @@ export default function AccountsPage() {
 
   function openDelete(account: Account) {
     setNotice('')
-    deleteMutation.reset()
-    setDeleting(account)
-  }
-
-  function closeDelete() {
-    deleteMutation.reset()
-    setDeleting(null)
+    deletion.open(account)
   }
 
   function confirmDelete() {
-    if (!deleting) return
-    const target = deleting
-    deleteMutation.mutate(target, {
-      onSuccess: () => {
-        focusRequest.current = { kind: 'list', removedId: target.id }
-        setDeleting(null)
-        setNotice(`Conta "${target.name}" excluída.`)
-      },
+    deletion.send((_data, target) => {
+      focusRequest.current = { kind: 'list', removedId: target.id }
+      setNotice(`Conta "${target.name}" excluída.`)
     })
   }
 
@@ -398,6 +400,9 @@ export default function AccountsPage() {
         account={account}
         archiving={archivingId === account.id}
         error={archiveFailedId === account.id ? archiveMutation.error : null}
+        deleteError={
+          deletion.lateRefusals.find((refusal) => refusal.id === account.id)?.error ?? null
+        }
         onEdit={openEdit}
         onToggleArchive={handleToggleArchive}
         onDelete={openDelete}
@@ -529,10 +534,11 @@ export default function AccountsPage() {
 
       <AccountDeleteDialog
         account={deleting}
-        busy={deleteMutation.isPending}
-        error={deleteMutation.error}
+        busy={deletion.sending}
+        blocked={deletion.blocked}
+        error={deletion.error}
         onConfirm={confirmDelete}
-        onCancel={closeDelete}
+        onCancel={deletion.close}
       />
     </div>
   )
