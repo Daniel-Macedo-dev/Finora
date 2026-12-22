@@ -226,6 +226,9 @@ cliente não é autoridade: uma alteração offline não vence por ser "mais nov
   visíveis; ao salvar, também gera nova chave e nova versão base.
 - **Descartar** — remove a operação local; o estado do servidor permanece.
 
+Uma operação recusada sem conflito (`FAILED_PERMANENT`) também oferece "Editar e
+tentar de novo" na própria linha, quando tem algum campo editável.
+
 Exclusão remota nunca recria o recurso automaticamente. Conflito de unicidade
 nunca transforma um `CREATE` em `UPDATE` silenciosamente — o caso concreto é dois
 aparelhos criando o orçamento da mesma categoria e mês.
@@ -389,10 +392,19 @@ De volta à conexão, uma linha que ainda espera envio continua listada com o id
 local negativo. Esse id **nunca vai para a API**, na URL ou no corpo: editar,
 excluir ou criar algo sob ela é recusado com o pedido de enviá-la pela central
 de sincronização, e nada entra na fila (`assertServerIds`, em `useOutbox.ts`).
-Vale também para o formulário que estava aberto enquanto a fila era enviada, e
-para as leituras: sob um id local a consulta falha sem chamar o servidor nem
-repetir (`serverRead`). Abrir o endereço de um item local que não está mais na
-fila mostra "Item não encontrado".
+Vale também para as leituras: sob um id local a consulta falha sem chamar o
+servidor nem repetir (`serverRead`). Abrir o endereço de um item local que não
+está mais na fila mostra "Item não encontrado".
+
+Um formulário aberto enquanto a fila é enviada continua na tela com o que foi
+digitado. Nas metas, orçamentos e transações, salvar é recusado como acima. Na
+lista de desejos a página não troca com o formulário aberto, e salvar vai para o
+id do servidor que o mapeamento registrou.
+
+Na fila, um pai é nomeado pelo id do servidor ou, se foi criado offline, pelo
+`clientResourceId`, do qual a operação passa a depender (`parentRef`). Um número
+local que não corresponde a nada é recusado, e o vínculo de uma observação com a
+opção só some quando a pessoa o remove.
 
 Na fila e nos mapeamentos, um recurso é identificado pelo **tipo junto com o
 `clientResourceId`**. Um registro que veio do servidor usa o próprio id ali, e
