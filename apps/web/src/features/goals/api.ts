@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
-import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import { assertServerIds, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import type { Goal, GoalRequest } from './types'
 
 export function useGoals() {
@@ -73,6 +73,7 @@ export function useUpdateGoal() {
           label: request.name,
         })
       }
+      assertServerIds(id)
       return api.put<Goal>(`/goals/${id}`, request)
     },
     onSuccess: () => invalidate(queryClient),
@@ -91,8 +92,10 @@ export function useUpdateGoal() {
 export function useContributeToGoal() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, amount }: { id: number; amount: number }) =>
-      api.post<Goal>(`/goals/${id}/contributions`, { amount }),
+    mutationFn: async ({ id, amount }: { id: number; amount: number }) => {
+      assertServerIds(id)
+      return api.post<Goal>(`/goals/${id}/contributions`, { amount })
+    },
     onSuccess: () => invalidate(queryClient),
   })
 }
@@ -116,6 +119,7 @@ export function useDeleteGoal() {
           label: goal.name,
         })
       }
+      assertServerIds(goal.id)
       return api.delete(`/goals/${goal.id}`)
     },
     onSuccess: () => invalidate(queryClient),

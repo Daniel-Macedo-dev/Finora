@@ -279,7 +279,8 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
       return
     }
     setErrors({})
-    const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant: merchant.trim(), paymentKind: kind, basePrice: amountValue(basePrice, currency) ?? 0, shipping: amountValue(shipping, currency) ?? 0, fees: amountValue(fees, currency) ?? 0, installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? amountValue(amount, currency) : null, observedOn, offerUrl: offerUrl.trim() || null, notes: notes || null }
+    // A queued option is passed on under its local id: the hook decides, so the link is never dropped unsaid.
+    const common = { purchaseOptionId: optionId ? Number(optionId) : null, merchant: merchant.trim(), paymentKind: kind, basePrice: amountValue(basePrice, currency) ?? 0, shipping: amountValue(shipping, currency) ?? 0, fees: amountValue(fees, currency) ?? 0, installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? amountValue(amount, currency) : null, observedOn, offerUrl: offerUrl.trim() || null, notes: notes || null }
     if (initial) update.mutate({ id: initial.id, request: common, version: initial.version }, { onSuccess: onClose })
     else { requestId.current ??= createRequestId(); create.mutate({ ...common, clientRequestId: requestId.current, updateLinkedOption: updateOption }, { onSuccess: onClose }) }
   }

@@ -7,7 +7,14 @@ import {
   type CurrencyCode,
 } from '../../lib/money'
 import { localId } from '../../offline/outbox/projection'
-import { isQueued, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import {
+  assertServerIds,
+  isLocalId,
+  isQueued,
+  serverRead,
+  useOfflineOutbox,
+  type QueuedMutation,
+} from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { dropDeletedQueries } from '../credit-cards/api'
 import type {
@@ -90,14 +97,17 @@ export function usePriceHistory(itemId: number, page = 0, filters: PriceHistoryF
   params.set('page', String(page)); params.set('size', '20')
   return useQuery({
     queryKey: ['wishlist', itemId, 'price-history', page, filters],
-    queryFn: () => api.get<PageResponse<PriceSnapshot>>(`/wishlist/${itemId}/price-snapshots?${params}`),
+    // A queued option has no observation on the server: nothing to ask about.
+    ...serverRead([itemId], () => isLocalId(filters.purchaseOptionId)
+      ? Promise.resolve<PageResponse<PriceSnapshot>>({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 1 })
+      : api.get<PageResponse<PriceSnapshot>>(`/wishlist/${itemId}/price-snapshots?${params}`)),
   })
 }
 
 export function usePriceHistorySummary(itemId: number, enabled = true) {
   return useQuery({
     queryKey: ['wishlist', itemId, 'price-history-summary'],
-    queryFn: () => api.get<PriceHistorySummary>(`/wishlist/${itemId}/price-history-summary`),
+    ...serverRead([itemId], () => api.get<PriceHistorySummary>(`/wishlist/${itemId}/price-history-summary`)),
     enabled,
   })
 }
@@ -106,7 +116,9 @@ export function usePriceHistoryChart(itemId: number, filters: PriceHistoryFilter
   const params = priceHistoryParams(filters)
   return useQuery({
     queryKey: ['wishlist', itemId, 'price-history-chart', filters],
-    queryFn: () => api.get<PriceChartResponse>(`/wishlist/${itemId}/price-history-series?${params}`),
+    ...serverRead([itemId], () => isLocalId(filters.purchaseOptionId)
+      ? Promise.resolve<PriceChartResponse>({ from: '', to: '', points: [] })
+      : api.get<PriceChartResponse>(`/wishlist/${itemId}/price-history-series?${params}`)),
   })
 }
 
@@ -194,7 +206,7 @@ export function useCreatePriceSnapshot(itemId: number, parents: OfflineSnapshotP
           : { serverId: itemId }
         const purchaseOption = parents.optionClientResourceId
           ? { clientResourceId: parents.optionClientResourceId }
-          : request.purchaseOptionId != null
+          : request.purchaseOptionId != null && !isLocalId(request.purchaseOptionId)
             ? { serverId: request.purchaseOptionId }
             : null
         return outbox.enqueue({
@@ -215,6 +227,7 @@ export function useCreatePriceSnapshot(itemId: number, parents: OfflineSnapshotP
           label: `${request.merchant} · ${request.observedOn}`,
         })
       }
+      assertServerIds(itemId, request.purchaseOptionId)
       return api.post<PriceSnapshot>(`/wishlist/${itemId}/price-snapshots`, request)
     },
     onSuccess: (_data, request) => invalidatePriceHistory(client, itemId, request.updateLinkedOption),
@@ -224,8 +237,10 @@ export function useCreatePriceSnapshot(itemId: number, parents: OfflineSnapshotP
 export function useCaptureOptionPrice(itemId: number, optionId: number) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (request: Pick<PriceSnapshotRequest, 'clientRequestId' | 'observedOn' | 'offerUrl' | 'notes'>) =>
-      api.post<PriceSnapshot>(`/wishlist/${itemId}/options/${optionId}/price-snapshots`, request),
+    mutationFn: async (request: Pick<PriceSnapshotRequest, 'clientRequestId' | 'observedOn' | 'offerUrl' | 'notes'>) => {
+      assertServerIds(itemId, optionId)
+      return api.post<PriceSnapshot>(`/wishlist/${itemId}/options/${optionId}/price-snapshots`, request)
+    },
     onSuccess: () => invalidatePriceHistory(client, itemId, false),
   })
 }
@@ -257,6 +272,7 @@ export function useUpdatePriceSnapshot(itemId: number) {
           label: `${request.merchant} · ${request.observedOn}`,
         })
       }
+      assertServerIds(itemId, id, request.purchaseOptionId)
       return api.put<PriceSnapshot>(`/wishlist/${itemId}/price-snapshots/${id}`, request)
     },
     onSuccess: () => invalidatePriceHistory(client, itemId, false),
@@ -284,6 +300,7 @@ export function useDeletePriceSnapshot(itemId: number) {
           label: `${snapshot.merchant} · ${snapshot.observedOn}`,
         })
       }
+      assertServerIds(itemId, snapshot.id)
       return api.delete(`/wishlist/${itemId}/price-snapshots/${snapshot.id}`)
     },
     onSuccess: () => invalidatePriceHistory(client, itemId, false),
@@ -292,12 +309,12 @@ export function useDeletePriceSnapshot(itemId: number) {
 
 /**
  * @param enabled false for an item that exists only in the offline queue: it
- *   has no server id, so fetching it would ask the API for a negative one
+ *   is read from the queue, and asking for it here would only be refused
  */
 export function useWishlistItem(id: number, enabled = true) {
   return useQuery({
     queryKey: ['wishlist', id],
-    queryFn: () => api.get<WishlistItemDetail>(`/wishlist/${id}`),
+    ...serverRead([id], () => api.get<WishlistItemDetail>(`/wishlist/${id}`)),
     enabled,
   })
 }
@@ -305,7 +322,7 @@ export function useWishlistItem(id: number, enabled = true) {
 export function usePurchaseAnalysis(id: number, enabled: boolean) {
   return useQuery({
     queryKey: ['wishlist', id, 'analysis'],
-    queryFn: () => api.get<PurchaseAnalysis>(`/wishlist/${id}/analysis`),
+    ...serverRead([id], () => api.get<PurchaseAnalysis>(`/wishlist/${id}/analysis`)),
     enabled,
   })
 }
@@ -405,6 +422,7 @@ export function useUpdateWishlistItem() {
           label: request.name,
         })
       }
+      assertServerIds(id)
       return api.put<WishlistItemDetail>(`/wishlist/${id}`, request)
     },
     onSuccess: (_data, variables) => invalidateItem(queryClient, variables.id),
@@ -434,6 +452,7 @@ export function useDeleteWishlistItem() {
           label: item.name,
         })
       }
+      assertServerIds(item.id)
       return api.delete(`/wishlist/${item.id}`)
     },
     onSuccess: (result, item) => {
@@ -503,6 +522,7 @@ export function useAddOption(itemId: number, itemClientResourceId?: string) {
           label: request.merchant,
         })
       }
+      assertServerIds(itemId)
       return api.post<PurchaseOption>(`/wishlist/${itemId}/options`, request)
     },
     onSuccess: () => invalidateItem(queryClient, itemId),
@@ -513,6 +533,7 @@ export function useUpdateOption(itemId: number) {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
   const parentCurrency = useParentItemCurrency(itemId)
+  const entries = useOptionalVault()?.entries
   return useMutation({
     mutationFn: async ({
       optionId,
@@ -525,6 +546,16 @@ export function useUpdateOption(itemId: number) {
     }): Promise<PurchaseOption | QueuedMutation> => {
       if (outbox.enabled) {
         const local = outbox.localResourceId(optionId)
+        // The edit of a queued option replaces its payload, so the parent is
+        // named as its CREATE named it: under a queued item, by the client id.
+        const queuedParent = local
+          ? entries?.find(
+              (entry) =>
+                entry.resourceType === 'PURCHASE_OPTION' &&
+                entry.operation === 'CREATE' &&
+                entry.clientResourceId === local,
+            )?.payload.item
+          : undefined
         return outbox.enqueue({
           resourceType: 'PURCHASE_OPTION',
           operation: 'UPDATE',
@@ -532,10 +563,15 @@ export function useUpdateOption(itemId: number) {
           ...(local ? {} : { serverId: optionId }),
           baseVersion: local ? null : (version ?? 0),
           ...parentCurrency(),
-          payload: optionPayload(request, { serverId: itemId }),
+          payload: optionPayload(
+            request,
+            (queuedParent as { serverId?: number; clientResourceId?: string } | undefined)
+              ?? { serverId: itemId },
+          ),
           label: request.merchant,
         })
       }
+      assertServerIds(itemId, optionId)
       return api.put<PurchaseOption>(`/wishlist/${itemId}/options/${optionId}`, request)
     },
     onSuccess: () => invalidateItem(queryClient, itemId),
@@ -565,6 +601,7 @@ export function useDeleteOption(itemId: number) {
           label: option.merchant,
         })
       }
+      assertServerIds(itemId, option.id)
       return api.delete(`/wishlist/${itemId}/options/${option.id}`)
     },
     onSuccess: () => invalidateItem(queryClient, itemId),
@@ -579,8 +616,10 @@ export function useDeleteOption(itemId: number) {
 export function useExecutePurchase(itemId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (request: ExecutePurchaseRequest) =>
-      api.post<ExecutePurchaseResponse>(`/wishlist/${itemId}/purchase`, request),
+    mutationFn: async (request: ExecutePurchaseRequest) => {
+      assertServerIds(itemId, request.optionId)
+      return api.post<ExecutePurchaseResponse>(`/wishlist/${itemId}/purchase`, request)
+    },
     onSuccess: () => {
       invalidateItem(queryClient, itemId)
       queryClient.invalidateQueries({ queryKey: ['transactions'] })

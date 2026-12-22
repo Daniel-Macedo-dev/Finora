@@ -28,7 +28,11 @@ import PriceHistorySection from './price-history/PriceHistorySection'
 import LocalPriceHistory from './price-history/LocalPriceHistory'
 import CaptureOptionPriceDialog from './price-history/CaptureOptionPriceDialog'
 import { useOptionalVault } from '../../offline/VaultProvider'
-import { isQueued, UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
+import {
+  isQueued,
+  LocalRecordError,
+  UNSUPPORTED_OFFLINE_MESSAGE,
+} from '../../offline/outbox/useOutbox'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { localId } from '../../offline/outbox/projection'
 import { useActiveSection } from '../settings/useActiveSection'
@@ -167,7 +171,9 @@ export default function WishlistItemPage() {
     return <LoadingCards count={3} height={120} />
   }
 
-  if (!isLocalItem && item.isError) {
+  // A local id the queue no longer answers to is an item that is not here: the
+  // empty state below says so and leads back to the list, with nothing to retry.
+  if (!isLocalItem && item.isError && !(item.error instanceof LocalRecordError)) {
     return <ErrorState error={item.error} onRetry={() => item.refetch()} />
   }
 
