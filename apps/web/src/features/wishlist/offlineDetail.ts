@@ -44,13 +44,14 @@ export function findLocalItemEntry(
  */
 export function mappedServerId(
   mappings: readonly ResourceMapping[],
-  localItemId: number,
+  id: number,
+  resourceType: ResourceMapping['resourceType'] = 'WISHLIST_ITEM',
 ): number | null {
-  if (localItemId >= 0) return null
+  if (id >= 0) return null
   const mapping = mappings.find(
     (candidate) =>
-      candidate.resourceType === 'WISHLIST_ITEM'
-      && localId(candidate.clientResourceId) === localItemId,
+      candidate.resourceType === resourceType
+      && localId(candidate.clientResourceId) === id,
   )
   return mapping?.serverId ?? null
 }
@@ -170,6 +171,39 @@ export function localItemDetail(
     options,
     version: 0,
   }
+}
+
+/**
+ * A server item as its queued edit left it, for the form whose save replaces
+ * that edit. The payload is the whole record, except for the status, which an
+ * edit that does not name it leaves alone.
+ */
+export function projectItem(
+  item: WishlistItemDetail,
+  entries: readonly OutboxEntry[],
+): WishlistItemDetail {
+  const edits = entries.filter((entry) => entry.operation === 'UPDATE')
+  const [projected] = projectList([item], edits, 'WISHLIST_ITEM', (saved, entry) => {
+    const payload = entry.payload as Partial<WishlistItemRequest>
+    const categoryId = payload.categoryId ?? null
+    return {
+      ...saved!,
+      name: payload.name ?? saved!.name,
+      notes: payload.notes ?? null,
+      category:
+        categoryId === null
+          ? null
+          : saved!.category?.id === categoryId
+            ? saved!.category
+            : { id: categoryId, name: '', type: 'EXPENSE' as const },
+      referencePrice: payload.referencePrice ?? null,
+      targetPrice: payload.targetPrice ?? null,
+      priority: payload.priority ?? saved!.priority,
+      desiredDate: payload.desiredDate ?? null,
+      status: payload.status ?? saved!.status,
+    }
+  })
+  return projected.item
 }
 
 /**
