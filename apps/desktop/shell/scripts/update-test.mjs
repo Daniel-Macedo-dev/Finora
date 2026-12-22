@@ -7,7 +7,8 @@
 // Usage: node scripts/update-test.mjs [--v1 <Finora-Setup-0.0.1.exe>] [--v2dir <dist/v0.0.2>] [--force]
 //        (defaults: dist/v0.0.1/Finora-Setup-0.0.1.exe and dist/v0.0.2, relative to apps/desktop/shell)
 // Test keys exist in memory only: nothing private is written to disk or printed.
-// Destructive for the per-user install and the Finora data dir: it refuses to run over existing ones.
+// Destructive for the per-user install and the Finora data dir: it refuses to run over existing ones,
+// or over a download left in the updater cache.
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -274,11 +275,15 @@ async function expectRefused(title, scenario) {
 }
 
 await runMain('update-test', async () => {
-  process.once('exit', cleanup)
   if (!args.includes('--force') && (fs.existsSync(installDir) || fs.existsSync(path.join(data, 'pgdata')))) {
     throw new Error(`found an existing install or data (${installDir} / ${data}). Refusing; remove it or pass --force`)
   }
+  const pending = path.join(local, 'finora-desktop-updater', 'pending')
+  if (!args.includes('--force') && fs.existsSync(pending) && fs.readdirSync(pending).length > 0) {
+    throw new Error(`found a downloaded update in ${pending}. Refusing; remove it or pass --force`)
+  }
   if (await portListening(PORT) || await portListening(FEED_PORT)) throw new Error(`port ${PORT} or ${FEED_PORT} is already in use`)
+  process.once('exit', cleanup) // only past the refusals: a refused run must not reach this cleanup
 
   await step('feed server up', async () => {
     feed = await startFeed()
