@@ -7,7 +7,7 @@ reais, o que rotulava como `R$` qualquer valor estrangeiro.
 ## O que foi removido
 
 - `formatBRL` e o formatador `brl` de `apps/web/src/lib/format.ts`. O arquivo
-  segue com datas, meses, percentuais e `parseMoneyInput`; dinheiro se formata
+  segue com datas, meses, percentuais e `parsePercentInput`; dinheiro se formata
   com `formatMoney` (`src/lib/money.ts`) ou com `<Money>`.
 - O valor padrão `'BRL'` da propriedade `currency` de `<Money>`.
 - `MoneyRules.formatBrl` na API, que já não tinha chamadores.
