@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertOctagon } from 'lucide-react'
 import Dialog from '../../components/Dialog'
@@ -10,13 +10,16 @@ import { ErrorState, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import {
+  useLinkCandidates,
   useOccurrenceAction,
+  useOccurrenceLink,
   useOccurrencePreview,
   useRescheduleOccurrence,
 } from './api'
 import {
   OCCURRENCE_STATUS_LABELS,
   type Commitment,
+  type LinkCandidate,
   type Occurrence,
   type OccurrenceStatus,
 } from './types'
@@ -40,6 +43,119 @@ function isoDaysFromToday(days: number): string {
   return todayIso(date)
 }
 
+function subscribeOnline(notify: () => void): () => void {
+  window.addEventListener('online', notify)
+  window.addEventListener('offline', notify)
+  return () => {
+    window.removeEventListener('online', notify)
+    window.removeEventListener('offline', notify)
+  }
+}
+
+interface LinkEntryDialogProps {
+  description: string
+  dueDate: string
+  /** Undefined while loading. */
+  candidates: LinkCandidate[] | undefined
+  loadError: unknown
+  linkError: unknown
+  busy: boolean
+  online: boolean
+  onConfirm: (entry: LinkCandidate) => void
+  onClose: () => void
+}
+
+const entryKey = (entry: LinkCandidate) => `${entry.source}-${entry.id}`
+
+/** "Já está lançado": the person points to the entry; nothing is tied before that. */
+function LinkEntryDialog({
+  description,
+  dueDate,
+  candidates,
+  loadError,
+  linkError,
+  busy,
+  online,
+  onConfirm,
+  onClose,
+}: LinkEntryDialogProps) {
+  const [chosen, setChosen] = useState<string | null>(null)
+  const likely = candidates?.filter((entry) => entry.likely) ?? []
+  // Only a single likely entry comes preselected; otherwise the person chooses.
+  const selected = chosen ?? (likely.length === 1 ? entryKey(likely[0]) : null)
+  const entry = candidates?.find((candidate) => entryKey(candidate) === selected)
+
+  return (
+    <Dialog open title={`Já está lançado · ${description}`} onClose={onClose}>
+      <form
+        className="commitment-sheet link-entry"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (entry) {
+            onConfirm(entry)
+          }
+        }}
+      >
+        <p className="commitment-form-note">
+          Vincule a conta de {formatDate(dueDate)} a um lançamento que você já fez. Nada é criado
+          nem alterado, e a conta passa a contar uma vez só.
+        </p>
+        {loadError ? (
+          <div role="alert" className="field-error">
+            {errorMessage(loadError)}
+          </div>
+        ) : candidates === undefined ? (
+          <p className="panel-empty">Procurando lançamentos…</p>
+        ) : candidates.length === 0 ? (
+          <p className="panel-empty">
+            Nenhum lançamento livre, na mesma moeda, a até 31 dias desta data.
+          </p>
+        ) : (
+          <fieldset className="link-entry-list">
+            <legend className="visually-hidden">Escolha o lançamento</legend>
+            {candidates.map((candidate) => (
+              <label key={entryKey(candidate)} className="link-entry-option">
+                <input
+                  type="radio"
+                  name="entry"
+                  checked={selected === entryKey(candidate)}
+                  onChange={() => setChosen(entryKey(candidate))}
+                />
+                <span className="link-entry-text">
+                  <span className="link-entry-name">{candidate.description}</span>
+                  <span className="link-entry-date">
+                    {formatDate(candidate.date)}
+                    {candidate.likely && ' · provável'}
+                  </span>
+                </span>
+                <Money value={candidate.amount} currency={candidate.currency} />
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {!online && (
+          <p role="status" className="field-error">
+            Sem conexão. Vincular um lançamento só funciona online.
+          </p>
+        )}
+        {linkError ? (
+          <div role="alert" className="field-error">
+            {errorMessage(linkError)}
+          </div>
+        ) : null}
+        <div className="form-footer">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+            Cancelar
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !online || !entry}>
+            {busy ? 'Vinculando…' : 'Vincular'}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
 /**
  * Occurrence timeline of one recurring definition: recent history plus the
  * next three months, with the lifecycle actions. Amounts and dates come from
@@ -58,6 +174,36 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
   } | null>(null)
   const [rescheduling, setRescheduling] = useState<Occurrence | null>(null)
   const [newDate, setNewDate] = useState('')
+
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
+  const link = useOccurrenceLink(commitment?.id ?? null)
+  const [linking, setLinking] = useState<Occurrence | null>(null)
+  // The pressed button leaves the row after (un)linking: focus its successor.
+  const [focusKey, setFocusKey] = useState<string | null>(null)
+  // Ahead of this an entry cannot be within reach, so the row offers nothing.
+  const linkHorizon = isoDaysFromToday(31)
+  const linkable = (preview.data?.occurrences ?? []).filter(
+    (occurrence) =>
+      (occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED') &&
+      occurrence.effectiveDate <= linkHorizon,
+  )
+  const lookups = useLinkCandidates(
+    commitment?.id ?? null,
+    linkable.map((occurrence) => occurrence.scheduledDate),
+  )
+  const lookupFor = (date: string) =>
+    lookups[linkable.findIndex((occurrence) => occurrence.scheduledDate === date)]
+
+  useEffect(() => {
+    if (focusKey === null || linking !== null) {
+      return
+    }
+    const target = document.querySelector<HTMLElement>(`[data-focus="${focusKey}"]`)
+    if (target) {
+      target.focus()
+      setFocusKey(null)
+    }
+  }, [focusKey, linking, preview.data])
 
   if (!commitment) {
     return null
@@ -135,7 +281,11 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.data.occurrences.map((occurrence) => (
+                  {preview.data.occurrences.map((occurrence) => {
+                    const offersLink = linkable.includes(occurrence)
+                    const found = offersLink ? lookupFor(occurrence.scheduledDate)?.data : undefined
+                    const asks = Array.isArray(found) && found.some((entry) => entry.likely)
+                    return (
                     <tr key={occurrence.scheduledDate}>
                       <td>
                         {formatDate(occurrence.effectiveDate)}
@@ -151,7 +301,11 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                           {occurrence.status === 'FAILED' && (
                             <AlertOctagon size={13} aria-hidden="true" />
                           )}
-                          {OCCURRENCE_STATUS_LABELS[occurrence.status]}
+                          {occurrence.linked
+                            ? 'Já lançada'
+                            : asks && occurrence.status === 'SCHEDULED'
+                              ? 'Já está lançado?'
+                              : OCCURRENCE_STATUS_LABELS[occurrence.status]}
                         </span>
                         {occurrence.status === 'FAILED' && occurrence.failureMessage && (
                           <span className="occurrence-failure"> {occurrence.failureMessage}</span>
@@ -163,7 +317,18 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                         )}
                       </td>
                       <td data-secondary>
-                        {occurrence.transactionId !== null ? (
+                        {occurrence.linked ? (
+                          <Link
+                            to={
+                              occurrence.cardPurchaseId !== null && commitment.creditCardId !== null
+                                ? `/credit-cards/${commitment.creditCardId}`
+                                : '/transactions'
+                            }
+                            className="cc-invoice-link"
+                          >
+                            Lançamento vinculado
+                          </Link>
+                        ) : occurrence.transactionId !== null ? (
                           <Link to="/transactions" className="cc-invoice-link">
                             Transação gerada
                           </Link>
@@ -189,6 +354,19 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                         <div className="occurrence-actions">
                           {(occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED') && (
                             <>
+                              {offersLink && (
+                                <button
+                                  type="button"
+                                  className={`btn btn-small ${asks ? 'btn-primary' : 'btn-ghost occurrence-link'}`}
+                                  data-focus={`link-${occurrence.scheduledDate}`}
+                                  onClick={() => {
+                                    link.reset()
+                                    setLinking(occurrence)
+                                  }}
+                                >
+                                  Já está lançado
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="btn btn-secondary btn-small"
@@ -229,7 +407,26 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                               Reativar
                             </button>
                           )}
-                          {occurrence.status === 'MATERIALIZED' && (
+                          {occurrence.linked && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-small"
+                              data-focus={`unlink-${occurrence.scheduledDate}`}
+                              disabled={!online || link.isPending}
+                              onClick={() =>
+                                link.mutate(
+                                  { date: occurrence.scheduledDate, entry: null },
+                                  {
+                                    onSuccess: () =>
+                                      setFocusKey(`link-${occurrence.scheduledDate}`),
+                                  },
+                                )
+                              }
+                            >
+                              Desfazer vínculo
+                            </button>
+                          )}
+                          {occurrence.status === 'MATERIALIZED' && !occurrence.linked && (
                             <button
                               type="button"
                               className="btn btn-ghost btn-small"
@@ -241,7 +438,8 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -253,9 +451,43 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                 {errorMessage(action.error)}
               </div>
             )}
+            {!online && (
+              <p role="status" className="field-error">
+                Sem conexão. Vincular ou desfazer o vínculo só funciona online.
+              </p>
+            )}
+            {link.isError && linking === null && (
+              <div role="alert" className="field-error">
+                {errorMessage(link.error)}
+              </div>
+            )}
           </>
         ) : null}
       </Dialog>
+
+      {linking && (
+        <LinkEntryDialog
+          description={commitment.description}
+          dueDate={linking.effectiveDate}
+          candidates={lookupFor(linking.scheduledDate)?.data}
+          loadError={lookupFor(linking.scheduledDate)?.error}
+          linkError={link.error}
+          busy={link.isPending}
+          online={online}
+          onConfirm={(entry) =>
+            link.mutate(
+              { date: linking.scheduledDate, entry },
+              {
+                onSuccess: () => {
+                  setFocusKey(`unlink-${linking.scheduledDate}`)
+                  setLinking(null)
+                },
+              },
+            )
+          }
+          onClose={() => setLinking(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={confirming !== null}

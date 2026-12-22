@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import type { SettingsData } from '../settings/BaseCurrencySetting'
 import type {
   Commitment,
   CommitmentRequest,
+  LinkCandidate,
   Occurrence,
   OccurrencePreview,
   ProcessDueResult,
@@ -128,6 +129,43 @@ export function useOccurrenceAction(commitmentId: number | null) {
     // A failed materialization still persists a FAILED occurrence, so the
     // refresh must happen on settle, not only on success.
     onSettled: () => invalidateFinancialRecords(queryClient),
+  })
+}
+
+/** Entries offered for each of the given pending occurrences, one query per date. */
+export function useLinkCandidates(commitmentId: number | null, dates: string[]) {
+  return useQueries({
+    queries: dates.map((date) => ({
+      queryKey: ['commitments', commitmentId, 'link-candidates', date],
+      queryFn: () =>
+        api.get<LinkCandidate[]>(
+          `/commitments/${commitmentId}/occurrences/${date}/link-candidates`,
+        ),
+      enabled: commitmentId !== null,
+    })),
+  })
+}
+
+/**
+ * Linking and unlinking. The promise returned on settle holds the caller's
+ * callbacks until the rows are refreshed, so focus can land on the new button.
+ */
+export function useOccurrenceLink(commitmentId: number | null) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ date, entry }: { date: string; entry: LinkCandidate | null }) =>
+      api.post<Occurrence>(
+        `/commitments/${commitmentId}/occurrences/${date}/${entry ? 'link' : 'unlink'}`,
+        entry
+          ? { [entry.source === 'CARD_PURCHASE' ? 'cardPurchaseId' : 'transactionId']: entry.id }
+          : {},
+      ),
+    onSettled: () =>
+      Promise.all(
+        ['commitments', 'forecast', 'dashboard', 'insights', 'notifications'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
   })
 }
 

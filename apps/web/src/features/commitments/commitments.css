@@ -655,6 +655,77 @@ details[open] > summary > .upcoming-chevron {
   }
 }
 
+/* "Já está lançado": one ruled, whole-line choice per entry. */
+.link-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.link-entry-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.link-entry-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--target-min);
+  padding-block: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.link-entry-option:last-child {
+  border-bottom: none;
+}
+
+.link-entry-option input {
+  flex: none;
+}
+
+.link-entry-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.link-entry-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.link-entry-date {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.link-entry-option .money {
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* A pending row has four actions, too many for one line of the sheet:
+   "Já está lançado" takes its own line above the other three. */
+@media (min-width: 640px) {
+  table.data.occurrence-table td[data-actions] .occurrence-actions {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    justify-content: end;
+  }
+
+  .occurrence-actions > [data-focus^='link-'] {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
 .occurrence-moved,
 .occurrence-failure,
 .occurrence-failure-hint {
