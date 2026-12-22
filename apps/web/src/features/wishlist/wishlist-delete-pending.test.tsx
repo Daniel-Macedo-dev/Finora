@@ -280,6 +280,9 @@ describe('excluir uma opção e fechar a confirmação durante o envio', () => {
     const dialog = screen.getByRole('dialog', { name: 'Excluir opção' })
     expect(dialog).not.toHaveTextContent(DETAIL)
     expect(dialog).toHaveTextContent('Loja B')
+    // Closing the other confirmation keeps the first one's refusal, by name.
+    await closeWithX(dialog)
+    expect(screen.getByRole('alert')).toHaveTextContent('“Loja A”')
   })
 
   it('o sucesso de uma não fecha a confirmação de outra', async () => {
