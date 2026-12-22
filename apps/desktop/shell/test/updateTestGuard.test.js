@@ -8,8 +8,11 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
 const { once } = require('node:events')
+const { pathToFileURL } = require('node:url')
 
 const SCRIPT = path.resolve(__dirname, '..', 'scripts', 'update-test.mjs')
+const MEASURE = path.resolve(__dirname, '..', 'scripts', 'measure.mjs')
+const LIB = path.resolve(__dirname, '..', 'scripts', 'lib.mjs')
 const FEED_PORT = 57801 // the one update-test.mjs serves its feed on
 const windowsOnly = { skip: process.platform !== 'win32' }
 
@@ -27,16 +30,20 @@ function scratch() {
   return { dir, local, roaming, v1, v2dir }
 }
 
-/** Runs the script without --force; it must end non-zero before its first step. */
-function runUpdateTest({ local, roaming, v1, v2dir }) {
-  const result = spawnSync(process.execPath, [SCRIPT, '--v1', v1, '--v2dir', v2dir], {
-    env: { ...process.env, LOCALAPPDATA: local, APPDATA: roaming },
-    encoding: 'utf8',
-    timeout: 60000,
-  })
+/** Runs a node script inside the temp profile; it must end non-zero. */
+function runFailing({ local, roaming }, ...args) {
+  const env = { ...process.env, LOCALAPPDATA: local, APPDATA: roaming }
+  delete env.FINORA_DESKTOP_DATA_DIR // it would point the script away from the temp profile
+  const result = spawnSync(process.execPath, args, { env, encoding: 'utf8', timeout: 60000 })
   const output = `${result.stdout}${result.stderr}`
   assert.equal(result.error, undefined)
   assert.notEqual(result.status, 0, output)
+  return output
+}
+
+/** Runs update-test without --force; it must refuse before its first step. */
+function runUpdateTest(profile) {
+  const output = runFailing(profile, SCRIPT, '--v1', profile.v1, '--v2dir', profile.v2dir)
   assert.doesNotMatch(output, /STEP /)
   return output
 }
@@ -74,7 +81,7 @@ async function stopSleeper(sleeper) {
 async function assertStillRunning(sleeper, output) {
   // spawnSync blocked the event loop: give a kill that happened meanwhile the time to be reported.
   await new Promise((resolve) => setTimeout(resolve, 1000))
-  assert.ok(isRunning(sleeper), `the process was killed by a refused run:\n${output}`)
+  assert.ok(isRunning(sleeper), `the process was killed by a run that started nothing:\n${output}`)
 }
 
 /** Existing data whose postmaster.pid names a live process called postgres.exe. */
@@ -141,6 +148,45 @@ test('a refusal over existing data leaves its PostgreSQL running', windowsOnly, 
     assert.match(output, /Refusing/)
     await assertStillRunning(postgres, output)
     assertOutsideRunMain(output)
+  } finally {
+    await stopSleeper(postgres)
+    remove(profile.dir)
+  }
+})
+
+test('a script that fails before it launched anything leaves the PostgreSQL running', windowsOnly, async () => {
+  const profile = scratch()
+  let postgres = null
+  try {
+    postgres = await startFakePostgres(profile)
+    const output = runFailing(profile, MEASURE) // no Finora.exe path: it fails before any launch
+    assert.match(output, /pass the path of Finora\.exe/)
+    await assertStillRunning(postgres, output)
+  } finally {
+    await stopSleeper(postgres)
+    remove(profile.dir)
+  }
+})
+
+test('a run that launched the app and then failed still stops the PostgreSQL', windowsOnly, async () => {
+  const profile = scratch()
+  let postgres = null
+  try {
+    postgres = await startFakePostgres(profile)
+    const script = path.join(profile.dir, 'launch-then-fail.mjs')
+    fs.writeFileSync(
+      script,
+      `import { launchApp, runMain } from ${JSON.stringify(pathToFileURL(LIB).href)}
+await runMain('guard-test', async () => {
+  launchApp(process.execPath, { port: null })
+  throw new Error('failed after the launch')
+})
+`,
+    )
+    const output = runFailing(profile, script)
+    assert.match(output, /failed after the launch/)
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    assert.equal(isRunning(postgres), false, output)
   } finally {
     await stopSleeper(postgres)
     remove(profile.dir)

@@ -16,8 +16,8 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, isMainProcess, killStarted, killTree, launchApp,
-  listProcesses, log, portListening, processesUnder, runMain, shot, sleep, waitForPage, waitUntil,
+  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, hasStarted, isMainProcess, killStarted, killTree, launchApp,
+  listProcesses, log, markStarted, portListening, processesUnder, runMain, shot, sleep, waitForPage, waitUntil,
 } from './lib.mjs'
 import { signUpdate } from './sign-update.mjs'
 
@@ -109,6 +109,7 @@ function installedVersion() {
 }
 
 function silentInstall(installer) {
+  markStarted() // before the installer runs: even a failed one may leave the app running
   const result = spawnSync(installer, ['/S'], { stdio: 'ignore' })
   if (result.status !== 0) throw new Error(`${path.basename(installer)} /S exited with ${result.status}`)
 }
@@ -137,7 +138,8 @@ let feed = null
 let work = null // temp folder with the signatures and the doctored feed files (no private key in it)
 function cleanup() {
   killStarted()
-  for (const p of processesUnder(installDir)) killTree(p.pid) // by our own install path, not by image name
+  // by our own install path, not by image name; with --force, what runs there before our install is not ours
+  if (hasStarted()) for (const p of processesUnder(installDir)) killTree(p.pid)
   feed?.close()
   if (work) fs.rmSync(work, { recursive: true, force: true })
 }
