@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useIsMutating,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { api, queryString, type PageResponse } from '../../lib/api'
 import type {
   BatchDetail,
@@ -41,8 +47,10 @@ export function useImportBatch(batchId: number | null) {
 }
 
 function invalidateBatch(queryClient: ReturnType<typeof useQueryClient>, batchId: number) {
-  queryClient.invalidateQueries({ queryKey: ['statement-imports', 'detail', batchId] })
-  queryClient.invalidateQueries({ queryKey: ['statement-imports', 'history'] })
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['statement-imports', 'detail', batchId] }),
+    queryClient.invalidateQueries({ queryKey: ['statement-imports', 'history'] }),
+  ])
 }
 
 /**
@@ -82,7 +90,9 @@ export function useCsvMapping() {
   return useMutation({
     mutationFn: ({ batchId, mapping }: { batchId: number; mapping: CsvMappingRequest }) =>
       api.put<MappingPreview>(`/statement-imports/${batchId}/csv-mapping`, mapping),
-    onSuccess: (_data, { batchId }) => invalidateBatch(queryClient, batchId),
+    onSuccess: (_data, { batchId }) => {
+      void invalidateBatch(queryClient, batchId)
+    },
   })
 }
 
@@ -92,16 +102,66 @@ export function useReparse() {
   return useMutation({
     mutationFn: ({ batchId }: { batchId: number }) =>
       api.post<BatchDetail>(`/statement-imports/${batchId}/reparse`),
-    onSuccess: (_data, { batchId }) => invalidateBatch(queryClient, batchId),
+    onSuccess: (_data, { batchId }) => {
+      void invalidateBatch(queryClient, batchId)
+    },
   })
+}
+
+/**
+ * Items are optimistically locked and an account change rewrites all of them:
+ * overlapping writes get a 409, so every save of a batch waits in one queue.
+ */
+const SAVE_KEY = 'statement-import-save'
+const ITEM_SAVE_KEY = [SAVE_KEY, 'item']
+const CONFIRM_KEY = ['statement-import-confirm']
+
+interface ItemSave {
+  batchId: number
+  itemId: number
+  patch: ItemPatchRequest
+}
+
+/** True while any item or account save is unanswered, queued ones included. */
+export function useIsSaving(): boolean {
+  return useIsMutating({ mutationKey: [SAVE_KEY] }) > 0
+}
+
+export function useIsImporting(): boolean {
+  return useIsMutating({ mutationKey: CONFIRM_KEY }) > 0
+}
+
+/**
+ * Rows whose latest save was refused, whoever sent it. A mutation observer only
+ * follows its last call, so this reads the mutation cache instead.
+ */
+export function useRefusedItemSaves(batchId: number) {
+  const saves = useMutationState({
+    filters: { mutationKey: ITEM_SAVE_KEY },
+    select: (mutation) => mutation.state,
+  })
+  const latest = new Map<number, (typeof saves)[number]>()
+  for (const save of saves) {
+    const variables = save.variables as ItemSave
+    if (variables.batchId === batchId) {
+      latest.set(variables.itemId, save)
+    }
+  }
+  return [...latest]
+    .filter(([, save]) => save.status === 'error')
+    .map(([itemId, save]) => ({ itemId, error: save.error }))
 }
 
 /** Destination-account change before confirmation; reruns duplicate checks. */
 export function useChangeAccount() {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: [SAVE_KEY, 'account'],
+    scope: { id: SAVE_KEY },
     mutationFn: ({ batchId, accountId }: { batchId: number; accountId: number }) =>
       api.patch<BatchDetail>(`/statement-imports/${batchId}`, { accountId }),
+    // Stays pending until the batch is re-read: consent to a currency is tied to
+    // the account on screen, which must be the new one before importing.
     onSuccess: (_data, { batchId }) => invalidateBatch(queryClient, batchId),
   })
 }
@@ -109,21 +169,19 @@ export function useChangeAccount() {
 export function usePatchItem() {
   const queryClient = useQueryClient()
   return useMutation({
-    // Items are optimistically locked: overlapping saves get a 409, so every caller queues here.
-    scope: { id: 'statement-import-item' },
-    mutationFn: ({
-      batchId,
-      itemId,
-      patch,
-    }: {
-      batchId: number
-      itemId: number
-      patch: ItemPatchRequest
-    }) => api.patch<BatchDetail['items'][number]>(
-      `/statement-imports/${batchId}/items/${itemId}`,
-      patch,
-    ),
-    onSuccess: (_data, { batchId }) => invalidateBatch(queryClient, batchId),
+    mutationKey: ITEM_SAVE_KEY,
+    scope: { id: SAVE_KEY },
+    // A refusal must outlive the control that sent it, until the row is saved again.
+    gcTime: Infinity,
+    mutationFn: ({ batchId, itemId, patch }: ItemSave) =>
+      api.patch<BatchDetail['items'][number]>(
+        `/statement-imports/${batchId}/items/${itemId}`,
+        patch,
+      ),
+    // Also after a refusal: the row has to show what the server really has.
+    onSettled: (_data, _error, { batchId }) => {
+      void invalidateBatch(queryClient, batchId)
+    },
   })
 }
 
@@ -136,6 +194,7 @@ export function usePatchItem() {
 export function useConfirmImport() {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: CONFIRM_KEY,
     mutationFn: ({
       batchId,
       itemIds,
