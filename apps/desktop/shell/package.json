@@ -26,6 +26,9 @@
     "electron-builder": "26.18.0",
     "playwright-core": "1.66.1"
   },
+  "engines": {
+    "npm": ">=11.21.3"
+  },
   "devEngines": {
     "packageManager": {
       "name": "npm",
