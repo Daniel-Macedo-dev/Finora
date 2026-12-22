@@ -73,9 +73,22 @@ body:has(dialog.dialog[open]) {
 
 /* The footer of a form in a dialog is closed off by a divider at every width. */
 .dialog .form-footer {
+  border-top: 1px solid var(--border);
+}
+
+/* The room around that divider, only for a footer no page sheet lays out itself
+   (the transaction form, the commitment sheet, the rate import and the wishlist
+   foot keep their own). The selectors weigh no more than one class, so a page's
+   own spacing wins whichever sheet loads last. */
+:where(.dialog) .form-footer:where(:not(.tx-form > *, .commitment-sheet *, .fx-import > *, .wishlist-form-foot > *)) {
   margin-top: var(--space-md);
   padding-top: var(--space-md);
-  border-top: 1px solid var(--border);
+}
+
+/* These two already have a divider: on the wishlist foot around the footer, and
+   as a shadow on the import bar. */
+.dialog :where(.wishlist-form-foot, .fx-import) > .form-footer {
+  border-top: 0;
 }
 
 @media (max-width: 639.98px) {
