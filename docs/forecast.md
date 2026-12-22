@@ -50,7 +50,48 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
 
 Uma ocorrência vinculada a um lançamento já registrado ("já está lançado") conta
 só pelo lançamento. Enquanto a pessoa não confirma, a conta pendente continua na
-previsão, mesmo havendo um lançamento provável.
+previsão, mesmo havendo um lançamento provável, e o saldo daquela moeda sai
+marcado como provisório.
+
+## O que cada evento diz sobre a conta
+
+`date` é quando o dinheiro se move: o que já venceu entra em hoje. Os campos
+abaixo completam a resposta, para que a tela não recalcule regra de dinheiro:
+
+- `dueDate`: o vencimento real. Ocorrência de conta: a data efetiva (a
+  reagendada, se houve reagendamento). Fatura: o vencimento da fatura. Compra
+  recorrente projetada: o vencimento do ciclo daquela parcela. Lançamento: a
+  data em que ocorreu.
+- `dueStatus`: `dueDate` comparado com hoje (`Clock` da API): `LATE`,
+  `DUE_TODAY` ou `AHEAD`.
+- `scheduledDate`: a identidade da ocorrência usada em
+  `/api/commitments/{id}/occurrences/{data}/...`. Preenchida nas ocorrências de
+  conta e nas compras projetadas; `null` em faturas e lançamentos.
+- `likelyRecorded`: pode já haver um lançamento igual. É a mesma regra de
+  `confirmationDue`
+  ([recurring-automation.md](recurring-automation.md#já-está-lançado-v19)):
+  ocorrência pendente, do vencimento passado até a antecedência dos avisos da
+  pessoa, com lançamento provável. Sempre `false` em faturas e lançamentos.
+
+## Saldo provisório
+
+Cada entrada de `byCurrency` diz se o seu saldo conta uma conta que talvez já
+esteja lançada:
+
+- `provisional`: há ao menos uma;
+- `likelyRecordedCount`: quantas contas distintas (recorrente + data
+  agendada). Uma compra em N parcelas conta uma vez;
+- `likelyRecordedTotal`: o líquido desses eventos dentro do saldo corrente,
+  com o mesmo sinal de `amount` (só as parcelas dentro do horizonte).
+
+Só contam eventos que movem o saldo: os sem conta ficam de fora, mesmo com
+`likelyRecorded`. Sem essas contas: `false`, `0` e zero. O filtro por conta vale
+naturalmente, e uma moeda provisória não marca as outras. Os saldos não mudam
+por causa da marca. Ela some quando a ocorrência é vinculada, pulada ou
+lançada.
+
+Cópias offline antigas não têm os campos novos; por isso são opcionais nos tipos
+do frontend.
 
 ## Exclusões deliberadas
 
@@ -97,7 +138,9 @@ negativo em USD nunca marca o saldo em BRL.
 - `firstNegativeDate` (`null` se nunca);
 - `unassignedInflows` / `unassignedOutflows`;
 - `assignedEventCount`;
-- `months` (entradas, saídas, líquido, saldo ao fim do mês).
+- `months` (entradas, saídas, líquido, saldo ao fim do mês);
+- `provisional`, `likelyRecordedCount`, `likelyRecordedTotal` (ver
+  [Saldo provisório](#saldo-provisório)).
 
 ### Escalares legados
 
@@ -131,8 +174,9 @@ requisição:
 ### Saída
 
 - eventos diários ordenados, cada um com fonte, moeda, conta, vínculos
-  (transação, recorrente, fatura, cartão) e `balanceAfter` (`null` em eventos
-  sem conta, que não movem saldo nenhum);
+  (transação, recorrente, fatura, cartão), `balanceAfter` (`null` em eventos
+  sem conta, que não movem saldo nenhum), `dueDate`, `dueStatus`,
+  `scheduledDate` e `likelyRecorded`;
 - `byCurrency` com um resumo completo por moeda;
 - escalares legados quando homogêneo.
 
@@ -156,10 +200,10 @@ requisição:
 ## Limitações conhecidas
 
 - O forecast considera apenas contas não arquivadas do usuário.
-- Uma conta paga e registrada à mão, como lançamento comum, sem executar a
-  ocorrência, é **contada duas vezes**: o lançamento não se liga ao
-  compromisso, então a ocorrência continua pendente. Executar a ocorrência (em
-  vez de lançar à mão) ou pulá-la resolve.
+- Uma conta paga e registrada à mão, como lançamento comum, é **contada duas
+  vezes** até ser vinculada: a ocorrência continua pendente. Vincular ("já está
+  lançado") ou pular resolve. O saldo provisório avisa só quando a regra acha um
+  lançamento provável (valor exato e data próxima).
 - Ocorrência não lançada com data agendada há mais de 30 dias deixa de entrar,
   mesmo que ainda não tenha sido paga.
 - As datas passadas são recalculadas pela definição **atual** do recorrente.

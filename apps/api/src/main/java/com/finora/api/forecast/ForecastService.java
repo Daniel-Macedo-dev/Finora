@@ -5,11 +5,12 @@ import com.finora.api.account.AccountRepository;
 import com.finora.api.category.CategoryType;
 import com.finora.api.commitment.Commitment;
 import com.finora.api.commitment.CommitmentRepository;
-import com.finora.api.commitment.RecurrenceCalculator;
+import com.finora.api.commitment.PendingOccurrences;
+import com.finora.api.commitment.PendingOccurrences.Pending;
 import com.finora.api.commitment.RecurrenceTarget;
 import com.finora.api.commitment.occurrence.CommitmentOccurrence;
+import com.finora.api.commitment.occurrence.CommitmentOccurrenceConfirmation;
 import com.finora.api.commitment.occurrence.CommitmentOccurrenceRepository;
-import com.finora.api.commitment.occurrence.OccurrenceStatus;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.format.PtBrFormat;
@@ -36,10 +37,12 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -88,6 +91,7 @@ public class ForecastService {
     private final InvoicePaymentRepository payments;
     private final SettingsService settings;
     private final CurrentUserProvider currentUser;
+    private final CommitmentOccurrenceConfirmation confirmation;
     private final Clock clock;
 
     public ForecastService(AccountRepository accounts,
@@ -100,6 +104,7 @@ public class ForecastService {
                            InvoicePaymentRepository payments,
                            SettingsService settings,
                            CurrentUserProvider currentUser,
+                           CommitmentOccurrenceConfirmation confirmation,
                            Clock clock) {
         this.accounts = accounts;
         this.transactions = transactions;
@@ -111,6 +116,7 @@ public class ForecastService {
         this.payments = payments;
         this.settings = settings;
         this.currentUser = currentUser;
+        this.confirmation = confirmation;
         this.clock = clock;
     }
 
@@ -159,11 +165,21 @@ public class ForecastService {
         Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay =
                 occurrenceOverlay(userId, lookbackStart(today), LATEST_DATE);
 
+        Map<Commitment, List<Pending>> pending = new LinkedHashMap<>();
+        for (Commitment commitment : activeCommitments) {
+            pending.put(commitment, expectedOccurrences(commitment, overlay, today, end));
+        }
+        // Asked once for every pending bill, never per definition.
+        var question = confirmation.forOwner(userId, pending.values().stream()
+                .flatMap(List::stream)
+                .map(Pending::effectiveDate)
+                .toList());
+
         List<ForecastDtos.ForecastEvent> events = new ArrayList<>();
         collectFutureTransactions(userId, today, end, events);
-        collectRecurringAccountOccurrences(activeCommitments, overlay, today, end, events);
+        collectRecurringAccountOccurrences(pending, question, today, events);
         collectCardInvoices(userId, today, end, events);
-        collectProjectedRecurringCardPurchases(activeCommitments, overlay, today, end, events);
+        collectProjectedRecurringCardPurchases(pending, question, today, end, events);
 
         if (accountId != null) {
             Long filter = accountId;
@@ -205,7 +221,11 @@ public class ForecastService {
                     t.getId(),
                     null,
                     null,
-                    null));
+                    null,
+                    t.getOccurredOn(),
+                    dueStatus(t.getOccurredOn(), today),
+                    null,
+                    false));
         }
     }
 
@@ -213,15 +233,16 @@ public class ForecastService {
      * Unmaterialized recurring occurrences with an account (or no) target.
      * Card-target definitions are projected through their invoices instead.
      */
-    private void collectRecurringAccountOccurrences(List<Commitment> activeCommitments,
-                                                    Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay,
-                                                    LocalDate today, LocalDate end,
+    private void collectRecurringAccountOccurrences(Map<Commitment, List<Pending>> pending,
+                                                    CommitmentOccurrenceConfirmation.Question question,
+                                                    LocalDate today,
                                                     List<ForecastDtos.ForecastEvent> events) {
-        for (Commitment commitment : activeCommitments) {
+        pending.forEach((commitment, occurrencesDue) -> {
             if (commitment.getTargetKind() == RecurrenceTarget.CREDIT_CARD_PURCHASE) {
-                continue;
+                return;
             }
-            for (LocalDate date : projectedOccurrenceDates(commitment, overlay, today, end)) {
+            for (Pending occurrence : occurrencesDue) {
+                LocalDate date = occurrence.effectiveDate();
                 boolean unassigned = commitment.getAccount() == null;
                 BigDecimal amount = commitment.getCategory().getType() == CategoryType.INCOME
                         ? commitment.getAmount()
@@ -241,9 +262,13 @@ public class ForecastService {
                         null,
                         null,
                         null,
-                        null));
+                        null,
+                        date,
+                        dueStatus(date, today),
+                        occurrence.scheduledDate(),
+                        question.asks(commitment, occurrence.status(), date)));
             }
-        }
+        });
     }
 
     /** Outstanding invoice balances leave cash on their due dates. */
@@ -288,7 +313,11 @@ public class ForecastService {
                     null,
                     invoice.getId(),
                     card.getId(),
-                    null));
+                    null,
+                    invoice.getDueDate(),
+                    dueStatus(invoice.getDueDate(), today),
+                    null,
+                    false));
         }
     }
 
@@ -298,19 +327,22 @@ public class ForecastService {
      * invoice due dates. Existing invoice rows only ever contain materialized
      * charges, so the two sources never overlap.
      */
-    private void collectProjectedRecurringCardPurchases(List<Commitment> activeCommitments,
-                                                        Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay,
+    private void collectProjectedRecurringCardPurchases(Map<Commitment, List<Pending>> pending,
+                                                        CommitmentOccurrenceConfirmation.Question question,
                                                         LocalDate today, LocalDate end,
                                                         List<ForecastDtos.ForecastEvent> events) {
-        for (Commitment commitment : activeCommitments) {
+        pending.forEach((commitment, purchasesDue) -> {
             if (commitment.getTargetKind() != RecurrenceTarget.CREDIT_CARD_PURCHASE
                     || commitment.getCreditCard() == null) {
-                continue;
+                return;
             }
             CreditCard card = commitment.getCreditCard();
             Account payingAccount = card.getDefaultPaymentAccount();
             boolean unassigned = payingAccount == null || payingAccount.isArchived();
-            for (LocalDate purchaseDate : projectedOccurrenceDates(commitment, overlay, today, end)) {
+            for (Pending occurrence : purchasesDue) {
+                LocalDate purchaseDate = occurrence.effectiveDate();
+                boolean likelyRecorded = question.asks(
+                        commitment, occurrence.status(), purchaseDate);
                 List<BigDecimal> amounts;
                 try {
                     amounts = InstallmentAllocator.allocate(
@@ -343,15 +375,28 @@ public class ForecastService {
                             null,
                             null,
                             card.getId(),
-                            null));
+                            null,
+                            cycle.dueDate(),
+                            dueStatus(cycle.dueDate(), today),
+                            occurrence.scheduledDate(),
+                            likelyRecorded));
                 }
             }
-        }
+        });
     }
 
     /** Money already due leaves (or enters) today, never in the past. */
     private static LocalDate cashDate(LocalDate due, LocalDate today) {
         return due.isBefore(today) ? today : due;
+    }
+
+    private static ForecastDtos.DueStatus dueStatus(LocalDate due, LocalDate today) {
+        if (due.isBefore(today)) {
+            return ForecastDtos.DueStatus.LATE;
+        }
+        return due.isAfter(today)
+                ? ForecastDtos.DueStatus.AHEAD
+                : ForecastDtos.DueStatus.DUE_TODAY;
     }
 
     /** Oldest scheduled date an unposted occurrence may still be collected from. */
@@ -372,49 +417,21 @@ public class ForecastService {
     }
 
     /**
-     * Effective dates of one definition's occurrences that remain projections
-     * up to {@code end}, including those already due: materialized occurrences
-     * already count through their artifacts, skipped/reversed ones are
-     * excluded, rescheduled ones move to their effective date, and failed ones
-     * stay expected.
+     * One definition's occurrences that remain projections up to {@code end},
+     * including those already due: materialized occurrences already count
+     * through their artifacts, skipped/reversed ones are excluded, rescheduled
+     * ones move to their effective date, and failed ones stay expected.
      */
-    private List<LocalDate> projectedOccurrenceDates(Commitment commitment,
-                                                     Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay,
-                                                     LocalDate today, LocalDate end) {
-        Map<LocalDate, CommitmentOccurrence> persisted =
-                new HashMap<>(overlay.getOrDefault(commitment.getId(), Map.of()));
-        List<LocalDate> calculated = RecurrenceCalculator.occurrencesBetween(
-                commitment, lookbackStart(today), end);
-        List<LocalDate> projected = new ArrayList<>();
-        for (LocalDate date : calculated) {
-            CommitmentOccurrence occurrence = persisted.remove(date);
-            if (occurrence == null) {
-                if (isExpected(commitment, date, date, today, end)) {
-                    projected.add(date);
-                }
-                continue;
-            }
-            switch (occurrence.getStatus()) {
-                case SCHEDULED, FAILED -> {
-                    LocalDate effective = occurrence.getEffectiveDate();
-                    if (isExpected(commitment, date, effective, today, end)) {
-                        projected.add(effective);
-                    }
-                }
-                case MATERIALIZED, SKIPPED, REVERSED -> { /* excluded */ }
-            }
-        }
-        // Occurrences rescheduled into the window from outside it.
-        for (CommitmentOccurrence occurrence : persisted.values()) {
-            if ((occurrence.getStatus() == OccurrenceStatus.SCHEDULED
-                    || occurrence.getStatus() == OccurrenceStatus.FAILED)
-                    && !occurrence.getEffectiveDate().equals(occurrence.getScheduledDate())
-                    && isExpected(commitment, occurrence.getScheduledDate(),
-                            occurrence.getEffectiveDate(), today, end)) {
-                projected.add(occurrence.getEffectiveDate());
-            }
-        }
-        return projected;
+    private List<Pending> expectedOccurrences(Commitment commitment,
+                                              Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay,
+                                              LocalDate today, LocalDate end) {
+        return PendingOccurrences.between(commitment,
+                        overlay.getOrDefault(commitment.getId(), Map.of()),
+                        lookbackStart(today), end)
+                .stream()
+                .filter(pending -> isExpected(commitment, pending.scheduledDate(),
+                        pending.effectiveDate(), today, end))
+                .toList();
     }
 
     /**
@@ -494,6 +511,11 @@ public class ForecastService {
                 state.accountExpenses = state.accountExpenses.add(event.amount().negate());
             }
             state.assignedEvents++;
+            if (event.likelyRecorded()) {
+                state.likelyRecorded.add(
+                        new Bill(event.commitmentId(), event.scheduledDate()));
+                state.likelyRecordedTotal = state.likelyRecordedTotal.add(event.amount());
+            }
 
             state.balance = state.balance.add(event.amount());
             if (state.balance.compareTo(state.lowest) < 0) {
@@ -537,7 +559,10 @@ public class ForecastService {
                         MoneyRules.normalize(state.unassignedIn, currency),
                         MoneyRules.normalize(state.unassignedOut, currency),
                         state.assignedEvents,
-                        months(state.monthly, currency))));
+                        months(state.monthly, currency),
+                        !state.likelyRecorded.isEmpty(),
+                        state.likelyRecorded.size(),
+                        MoneyRules.normalize(state.likelyRecordedTotal, currency))));
 
         // The scalar contract survives only where it still means something: one
         // currency. A mixed forecast leaves every scalar null rather than
@@ -567,6 +592,10 @@ public class ForecastService {
                 only == null ? List.of() : only.months());
     }
 
+    /** One pending bill, however many events it splits into. */
+    private record Bill(Long commitmentId, LocalDate scheduledDate) {
+    }
+
     /** One currency's running state through the ordered pass. */
     private static final class Running {
         private BigDecimal income = BigDecimal.ZERO;
@@ -580,6 +609,8 @@ public class ForecastService {
         private LocalDate lowestDate;
         private LocalDate firstNegative;
         private int assignedEvents;
+        private final Set<Bill> likelyRecorded = new HashSet<>();
+        private BigDecimal likelyRecordedTotal = BigDecimal.ZERO;
         private final Map<YearMonth, BigDecimal[]> monthly = new LinkedHashMap<>();
 
         private Running(BigDecimal opening, LocalDate today) {

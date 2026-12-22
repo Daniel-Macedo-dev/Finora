@@ -22,6 +22,13 @@ public final class ForecastDtos {
         PROJECTED_RECURRING_CARD_PURCHASE
     }
 
+    /** Where an event's real due date stands against today. */
+    public enum DueStatus {
+        LATE,
+        DUE_TODAY,
+        AHEAD
+    }
+
     /**
      * One projected cash movement. {@code amount} is signed: positive cash in,
      * negative cash out. Unassigned events (no account can be responsible for
@@ -32,6 +39,11 @@ public final class ForecastDtos {
      *     billing card — never from the request
      * @param balanceAfter projected balance <em>of this event's currency</em>
      *     after it; null for unassigned events
+     * @param date when the money moves: today for anything already due
+     * @param dueDate when it was really due (or, for a transaction, occurred)
+     * @param scheduledDate occurrence identity used by the occurrence routes;
+     *     null for invoices and transactions
+     * @param likelyRecorded an equal entry may already record this bill
      */
     public record ForecastEvent(
             LocalDate date,
@@ -46,7 +58,11 @@ public final class ForecastDtos {
             Long transactionId,
             Long invoiceId,
             Long creditCardId,
-            BigDecimal balanceAfter) {
+            BigDecimal balanceAfter,
+            LocalDate dueDate,
+            DueStatus dueStatus,
+            LocalDate scheduledDate,
+            boolean likelyRecorded) {
     }
 
     /** Internal builder step: events are created without a balance, then sealed. */
@@ -54,7 +70,9 @@ public final class ForecastDtos {
         return new ForecastEvent(event.date(), event.description(), event.amount(),
                 event.currency(), event.source(), event.accountId(), event.accountName(),
                 event.unassigned(), event.commitmentId(), event.transactionId(),
-                event.invoiceId(), event.creditCardId(), balance);
+                event.invoiceId(), event.creditCardId(), balance,
+                event.dueDate(), event.dueStatus(), event.scheduledDate(),
+                event.likelyRecorded());
     }
 
     public record ForecastMonth(
@@ -75,6 +93,11 @@ public final class ForecastDtos {
      *
      * @param assignedEventCount events that actually moved this balance;
      *     unassigned ones are reported apart because no account settles them
+     * @param provisional this balance counts a bill that may already be recorded
+     * @param likelyRecordedCount distinct such bills (definition and scheduled
+     *     date), however many installments each has
+     * @param likelyRecordedTotal their net inside this balance, signed like
+     *     an event's {@code amount}
      */
     public record ForecastCurrencySummary(
             String currency,
@@ -89,7 +112,10 @@ public final class ForecastDtos {
             BigDecimal unassignedInflows,
             BigDecimal unassignedOutflows,
             int assignedEventCount,
-            List<ForecastMonth> months) {
+            List<ForecastMonth> months,
+            boolean provisional,
+            int likelyRecordedCount,
+            BigDecimal likelyRecordedTotal) {
     }
 
     /**
