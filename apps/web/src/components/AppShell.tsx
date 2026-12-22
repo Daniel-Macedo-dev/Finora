@@ -97,6 +97,12 @@ const TAB_ITEMS = [
   { to: '/goals', label: 'Metas', icon: Target },
 ]
 
+/** What the shell hands to the page inside it. */
+export interface ShellOutletContext {
+  /** Opens the "Mais" sheet; absent where the sidebar replaces it. */
+  openMore?: () => void
+}
+
 /** Same threshold as the 900px breakpoint in AppShell.css: sidebar from here up. */
 const DESKTOP_QUERY = '(min-width: 900px)'
 
@@ -343,11 +349,16 @@ export default function AppShell() {
   }, [location.pathname, offlineUnlocked, offlineWritableRoute])
 
   /** "Mais" is the current place when the route is in the sheet but has no tab. */
-  const moreIsCurrent = NAV_ITEMS.some(
-    (item) =>
-      !TAB_ITEMS.some((tab) => tab.to === item.to) &&
-      matchPath({ path: item.to, end: false }, location.pathname) !== null,
+  const moreIsCurrent = [...NAV_ITEMS.map((item) => item.to), '/profile'].some(
+    (to) =>
+      !TAB_ITEMS.some((tab) => tab.to === to) &&
+      matchPath({ path: to, end: false }, location.pathname) !== null,
   )
+
+  /** Lets a page offer a way back into the sheet, only where the sheet exists. */
+  const outletContext: ShellOutletContext = {
+    openMore: desktop ? undefined : () => setMoreOpen(true),
+  }
 
   return (
     <div className={`app-shell ${offlineUnlocked ? 'offline-unlocked' : ''}`}>
@@ -412,7 +423,7 @@ export default function AppShell() {
         )}
         {offlineUnlocked && !offlineRouteSupported ? <OfflineUnavailable /> : (
           <Suspense fallback={<LoadingCards count={3} height={120} />}>
-            <Outlet />
+            <Outlet context={outletContext} />
           </Suspense>
         )}
       </main>

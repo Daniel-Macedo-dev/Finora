@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { AlertCircle, Check } from 'lucide-react'
+import { AlertCircle, Check, ChevronLeft } from 'lucide-react'
+import { useOutletContext } from 'react-router-dom'
+import type { ShellOutletContext } from '../../components/AppShell'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
-import { Marco, Regua } from '../../components/signature'
 import { initialsOf } from './initials'
+import { localIsoDate, timeAsMember } from './tenure'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { ApiError } from '../../lib/api'
@@ -20,7 +22,7 @@ interface PasswordErrors {
 /**
  * The "selo": the initials on the same stone disc as the sidebar chip, inside a
  * thin ink ring and a dial of calibrated ticks. Decorative: the name is printed
- * beside it. No brass here, the page's one datum is "hoje" on the cadence line.
+ * beside it.
  */
 function Seal({ initials }: { initials: string }) {
   return (
@@ -37,6 +39,7 @@ function Seal({ initials }: { initials: string }) {
 
 export default function ProfilePage() {
   const currentUser = useCurrentUser()
+  const shell = useOutletContext<ShellOutletContext | null>()
   const updateProfile = useUpdateProfile()
   const changePassword = useChangePassword()
 
@@ -133,40 +136,42 @@ export default function ProfilePage() {
 
   return (
     <div className="profile-page">
+      {shell?.openMore && (
+        <button type="button" className="btn btn-ghost profile-back" aria-haspopup="dialog" onClick={shell.openMore}>
+          <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+          Mais
+        </button>
+      )}
       <PageHeader
         title="Minha conta"
         description="Quem você é no Finora e como sua conta é protegida."
       />
 
-      <section className="profile-record" aria-label="Identidade">
-        <div className="profile-holder">
-          <Seal initials={initialsOf(user.displayName.trim() || user.email)} />
-          <div className="profile-identity">
-            <p className="profile-name">{user.displayName}</p>
-            {/* A long address breaks before the "@", not in the middle of a word. */}
-            <p className="profile-email">
-              {mailbox}
-              <wbr />
-              {domain.length > 0 && `@${domain.join('@')}`}
-            </p>
-          </div>
+      <div className="profile-record">
+      <section className="profile-holder" aria-label="Identidade">
+        <Seal initials={initialsOf(user.displayName.trim() || user.email)} />
+        <div className="profile-identity">
+          <p className="profile-name">{user.displayName}</p>
+          {/* A long address breaks before the "@", not in the middle of a word. */}
+          <p className="profile-email">
+            {mailbox}
+            <wbr />
+            {domain.length > 0 && `@${domain.join('@')}`}
+          </p>
         </div>
-        {/* The account's cadence: from the day it was opened to now. */}
-        <div className="profile-cadence">
-          <dl className="profile-since">
+        <dl className="profile-facts">
+          <div>
             <dt>Membro desde</dt>
-            <dd>{formatDate(user.createdAt.slice(0, 10))}</dd>
-          </dl>
-          <span className="profile-line" aria-hidden="true">
-            <Regua sweep />
-            <Marco settle delay="280ms" className="profile-now" />
-          </span>
-          <span className="profile-today" aria-hidden="true">
-            hoje
-          </span>
-        </div>
+            <dd>{formatDate(localIsoDate(user.createdAt))}</dd>
+          </div>
+          <div>
+            <dt>Tempo no Finora</dt>
+            <dd>{timeAsMember(user.createdAt, new Date())}</dd>
+          </div>
+        </dl>
       </section>
 
+      <div className="profile-leaves">
       <section className="profile-section" aria-labelledby="profile-name-title">
         <div className="profile-section-head">
           <h2 id="profile-name-title">Como chamamos você</h2>
@@ -280,6 +285,8 @@ export default function ProfilePage() {
           </div>
         </form>
       </section>
+      </div>
+      </div>
     </div>
   )
 }
