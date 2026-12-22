@@ -16,16 +16,11 @@ import { useDashboard } from '../dashboard/api'
 import type { DashboardData } from '../dashboard/types'
 import { useAccounts, useCategories } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type TransactionType } from '../shared/types'
-import TransactionForm from './TransactionForm'
+import TransactionDialog from './TransactionDialog'
 import { dotColor } from './categoryDot'
 import EmptyLedger from './EmptyLedger'
-import {
-  useCreateTransaction,
-  useDeleteTransaction,
-  useTransactions,
-  useUpdateTransaction,
-} from './api'
-import type { Transaction, TransactionRequest } from './types'
+import { useDeleteTransaction, useTransactions } from './api'
+import type { Transaction } from './types'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
@@ -160,8 +155,6 @@ export default function TransactionsPage() {
   // The month's own totals (same cache entry as the overview). The list
   // endpoint returns none, and the browser never adds rows up itself.
   const dashboard = useDashboard(month)
-  const createMutation = useCreateTransaction()
-  const updateMutation = useUpdateTransaction()
   const deleteMutation = useDeleteTransaction()
 
   function resetToFirstPage() {
@@ -186,32 +179,13 @@ export default function TransactionsPage() {
 
   function openCreate() {
     setEditing(null)
-    createMutation.reset()
-    updateMutation.reset()
     setFormOpen(true)
   }
 
   function openEdit(transaction: Transaction) {
     setMenuFor(null)
     setEditing(transaction)
-    createMutation.reset()
-    updateMutation.reset()
     setFormOpen(true)
-  }
-
-  function handleSubmit(request: TransactionRequest) {
-    const onSuccess = () => {
-      setFormOpen(false)
-      setEditing(null)
-    }
-    if (editing) {
-      updateMutation.mutate(
-        { id: editing.id, request, version: editing.version },
-        { onSuccess },
-      )
-    } else {
-      createMutation.mutate(request, { onSuccess })
-    }
   }
 
   function openDelete(transaction: Transaction) {
@@ -270,7 +244,6 @@ export default function TransactionsPage() {
 
   const data = transactions.data
   const vault = useOptionalVault()
-  const busy = createMutation.isPending || updateMutation.isPending
 
   /**
    * The list the user sees is the server page with the queue laid over it. The
@@ -689,21 +662,7 @@ export default function TransactionsPage() {
         </>
       ) : null}
 
-      <Dialog
-        open={formOpen}
-        title={editing ? 'Editar transação' : 'Nova transação'}
-        onClose={() => setFormOpen(false)}
-        wide
-      >
-        <TransactionForm
-          key={editing?.id ?? 'new'}
-          initial={editing ?? undefined}
-          busy={busy}
-          submitError={editing ? updateMutation.error : createMutation.error}
-          onSubmit={handleSubmit}
-          onCancel={() => setFormOpen(false)}
-        />
-      </Dialog>
+      <TransactionDialog open={formOpen} editing={editing} onClose={() => setFormOpen(false)} />
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
