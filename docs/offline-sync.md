@@ -426,7 +426,10 @@ ela. Vale para "Descartar", "Descartar minha alteração" e "Manter o do servido
 e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 
 - **nunca enviada, ou já respondida sem ser aplicada**: sai da fila e fica no
-  histórico como descartada;
+  histórico como descartada. Se for a criação de uma opção de compra, a edição de
+  uma observação já salva que estava ligada a ela continua na fila sem o vínculo,
+  com o aviso na entrada (também quando o servidor recusa uma criação já
+  cancelada). O resto do que estava enfileirado sob a criação continua na fila;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
   atrás dela e a linha explica isso;
 - **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; fica

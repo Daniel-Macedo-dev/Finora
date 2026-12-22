@@ -863,8 +863,10 @@ continua visível sem nenhuma aceita). Essa última regra também é testada em
 `offlineDetail.test.ts`.
 
 `replay.test.ts` cobre também a opção cancelada com uma edição de preço ligada a
-ela, a exclusão do que o servidor já não tem, a fila danificada em `claimBatch` e
-a criação editada durante o envio.
+ela (ou descartada, ou recusada depois de cancelada), a exclusão do que o servidor
+já não tem, a fila danificada em `claimBatch` e a criação editada durante o envio.
+`queued-edits-local-id.test.tsx` cobre os formulários depois de uma edição recusada
+seguida de outra aceita.
 
 Frontend: `queue.test.ts` (compactação, cancelamento em cascata, limites,
 ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de conexão,
