@@ -140,6 +140,47 @@ describe('the colour of an amount reaches its integer', () => {
     expect(colourOf(onTray.dec, rules)).toBe(SECONDARY)
   })
 
+  // A tier or a tray sets the ink of an untoned prefix and cents; it never takes
+  // the tone away from a toned amount, however the tone was given.
+  const tones = {
+    'the money-negative class': { className: 'money-negative' },
+    'the money-positive class': { className: 'money-positive' },
+    'the negative tone': { tone: 'negative' },
+    'the positive tone': { tone: 'positive' },
+  } as const
+  const places: Record<string, (amount: (hero: boolean) => React.ReactElement) => React.ReactElement> = {
+    'a hero amount': (amount) => amount(true),
+    'a display parent': (amount) => <p className="t-display">{amount(false)}</p>,
+    'a hero amount on a tray': (amount) => <div data-moment="">{amount(true)}</div>,
+    'a display parent on a tray': (amount) => (
+      <div data-moment="">
+        <p className="t-display">{amount(false)}</p>
+      </div>
+    ),
+    'a hero amount in a display parent on a tray': (amount) => (
+      <div data-moment="">
+        <p className="t-display">{amount(true)}</p>
+      </div>
+    ),
+    'a tray that is itself the display parent': (amount) => (
+      <div data-moment="" className="t-display">
+        {amount(false)}
+      </div>
+    ),
+  }
+
+  it.each(
+    Object.entries(places).flatMap(([place, wrap]) =>
+      Object.entries(tones).map(([source, tone]) => [place, source, wrap, tone] as const),
+    ),
+  )('keeps the tone on the symbol and cents of %s toned by %s', (_place, _source, wrap, tone) => {
+    const { sym, dec } = parts(
+      wrap((hero) => <Money value={5} currency="BRL" variant={hero ? 'hero' : 'list'} {...tone} />),
+    )
+    expect(colourOf(sym, rules)).toBe(TONED_PREFIX)
+    expect(colourOf(dec, rules)).toBe(TONED_PREFIX)
+  })
+
   it('keeps the default ink on the integer of an amount nothing colours', () => {
     const { sign, int } = parts(<Money value={-150.5} currency="BRL" />)
     expect(colourOf(int, rules)).toBe(INK)

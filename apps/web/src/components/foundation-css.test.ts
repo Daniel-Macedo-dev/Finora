@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { contrast } from '../test/color'
+import { cssRules, declaredValue, splitTopLevel } from './cascadeForTests'
 
 // Vitest hands back an empty string for `.css?raw`, so the sources are read from disk.
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -338,8 +339,8 @@ describe('type', () => {
     expect(indexCss).toMatch(/\.money\s*\{[^}]*lining-nums tabular-nums[^}]*white-space:\s*nowrap/)
     // The display tier is the one place the integer, the prefix and the cents take three sizes.
     expect(indexCss).toMatch(/\.money-hero\s*\{[^}]*font-size:\s*var\(--fs-hero\)/)
-    expect(indexCss).toMatch(/\.money-hero \.money-prefix,[^{]*\{[^}]*font-size:\s*0\.55em/)
-    expect(indexCss).toMatch(/\.money-hero \.money-dec,[^{]*\{[^}]*font-size:\s*0\.62em/)
+    expect(indexCss).toMatch(/\.money-hero \.money-prefix,[^{]*\{[^}]*font-size:\s*max\(var\(--fs-tick\),\s*0\.55em\)/)
+    expect(indexCss).toMatch(/\.money-hero \.money-dec,[^{]*\{[^}]*font-size:\s*max\(var\(--fs-tick\),\s*0\.62em\)/)
   })
 
   it('sizes the inline tier of an amount with a 12px floor and keeps the tones on the integer by inheritance', () => {
@@ -609,6 +610,122 @@ describe('the refined shared components', () => {
       expect(block).toMatch(/\.segmented-datum\s*\{[^}]*transition:\s*transform/)
       const outside = withoutNoPreferenceBlocks(segmentedCss)
       expect(outside).not.toMatch(/transition/)
+    })
+  })
+
+  // A shadow token may be `none` in one theme, and `none` inside a list drops the
+  // whole declaration: such a token is only ever used alone.
+  it('never lists a shadow token that can be none beside another shadow', () => {
+    const sheets = files.filter(([path]) => path === 'index.css' || /^components[\\/].*\.css$/.test(path))
+    const declarations = sheets.flatMap(([path]) =>
+      cssRules(path, []).concat(cssRules(path, ['(forced-colors: active)'])).flatMap((r) =>
+        r.declarations.map(([name, value]) => ({ path, name, value })),
+      ),
+    )
+    const canBeNone = new Set<string>()
+    let before = -1
+    while (before !== canBeNone.size) {
+      before = canBeNone.size
+      for (const { name, value } of declarations) {
+        const alias = /^var\((--[a-z0-9-]+)\)$/.exec(value)
+        if (name.startsWith('--') && (value === 'none' || (alias && canBeNone.has(alias[1])))) canBeNone.add(name)
+      }
+    }
+    expect([...canBeNone]).toEqual(expect.arrayContaining(['--shadow-raised', '--elev-raised', '--shadow-card']))
+    const broken = declarations.filter(({ name, value }) => {
+      if (!/^(box-shadow|text-shadow|--.*(shadow|elev).*)$/.test(name)) return false
+      const layers = splitTopLevel(value, ',')
+      return layers.length > 1 && layers.some((layer) => [...canBeNone].some((token) => layer.includes(`var(${token})`)))
+    })
+    expect(broken).toEqual([])
+  })
+
+  // The display tier recedes its prefix and cents, but never under the 12px floor.
+  it('keeps the 12px floor on every size given to a prefix or to the cents', () => {
+    const sized = cssRules('index.css').flatMap((r) =>
+      r.selectors
+        .filter((selector) => /\.money-(prefix|dec)$/.test(selector))
+        .flatMap((selector) =>
+          r.declarations.filter(([name]) => name === 'font-size').map(([, value]) => ({ selector, value })),
+        ),
+    )
+    expect(sized.length).toBeGreaterThanOrEqual(6)
+    for (const { selector, value } of sized) {
+      expect(value, selector).toMatch(/^max\(var\(--fs-tick\), 0\.\d+em\)$/)
+    }
+  })
+
+  // The sign only inherits and the symbol has an ink of its own, so neither the
+  // doc nor the sheet may say the prefix is one colour.
+  it('does not claim in DESIGN.md or index.css that the sign and the symbol share a colour', () => {
+    const money = designMd.slice(designMd.indexOf('### Valor monetário'), designMd.indexOf('## Layout'))
+    expect(money).toContain('o sinal herda a cor do valor e o símbolo recua')
+    expect(money).not.toMatch(/partilham tamanho, cor/)
+    expect(indexCss).not.toMatch(/share a size, a colour/)
+  })
+
+  describe('the footer of a form in a dialog', () => {
+    const DIVIDER = '1px solid var(--border)'
+    const SHARED = { margin: 'var(--space-md)', padding: 'var(--space-md)', border: DIVIDER }
+    // One row per page sheet that styles `.form-footer`: its wrapper in the sheet, then what must win.
+    const CASES: Array<[string, string, string, Partial<typeof SHARED>]> = [
+      ['a plain footer', '<form>@</form>', 'index.css', SHARED],
+      [
+        'the transaction form',
+        '<form class="tx-form">@</form>',
+        'features/transactions/transactions.css',
+        { padding: 'var(--space-3)', border: DIVIDER },
+      ],
+      [
+        'the commitment sheet',
+        '<div class="commitment-sheet"><form>@</form></div>',
+        'features/commitments/commitments.css',
+        { padding: 'var(--space-md)', border: DIVIDER },
+      ],
+      [
+        'the exchange rate import',
+        '<div class="fx-import">@</div>',
+        'features/exchange-rates/exchange-rates.css',
+        // Its divider is the page's shadow, so no second line from the shared rule.
+        { padding: 'var(--space-sm)', border: '0' },
+      ],
+      [
+        'the wishlist foot',
+        '<form class="wishlist-form"><div class="wishlist-form-foot">@</div></form>',
+        'features/wishlist/wishlist.css',
+        { border: '0' },
+      ],
+      ['the card forms', '<form class="cc-form">@</form>', 'features/credit-cards/credit-cards.css', SHARED],
+      [
+        'the offline edit dialog',
+        '<p class="sync-note"></p><form>@</form>',
+        'features/offline-sync/offline-sync.css',
+        SHARED,
+      ],
+      ['the vault deletion', '<div>@</div>', 'offline/vault-deletion.css', SHARED],
+    ]
+
+    it.each(CASES)('leaves %s as intended in both stylesheet orders', (_name, wrapper, sheet, expected) => {
+      const host = document.createElement('div')
+      host.innerHTML = `<dialog class="dialog" open><div class="dialog-body">${wrapper.replace(
+        '@',
+        '<div class="form-footer vault-risk-footer"></div>',
+      )}</div></dialog>`
+      const footer = host.querySelector('.form-footer')!
+      for (const order of [
+        ['components/Dialog.css', sheet],
+        [sheet, 'components/Dialog.css'],
+      ]) {
+        const rules = ['index.css', ...order].flatMap((path) => cssRules(path))
+        expect(
+          {
+            margin: declaredValue(footer, 'margin-top', rules),
+            padding: declaredValue(footer, 'padding-top', rules),
+            border: declaredValue(footer, 'border-top', rules),
+          },
+          order.join(' then '),
+        ).toEqual({ margin: undefined, padding: undefined, border: undefined, ...expected })
+      }
     })
   })
 

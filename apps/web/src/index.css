@@ -977,16 +977,16 @@ input[type='radio']:disabled {
 }
 
 /* Money: sculpted numerals in two tiers. An amount is typeset in parts: a prefix
-   (the sign and the currency symbol, one span, so they share a size, a colour and
-   a baseline: -R$ 14,90), the integer and the cents. The integer carries the
+   (the sign and the currency symbol, one span, so they share a size and a
+   baseline: -R$ 14,90), the integer and the cents. The integer carries the
    figure; the prefix and the cents recede. Every amount is tabular and lining.
 
    inline (the default, 14px and below): prefix 0.88em and cents 0.92em, never
    under 12px; the symbol and the cents in --ink-secondary (5.4:1 or better on
    every fill).
-   display (the hero variant, 20px and up): prefix 0.55em and cents 0.62em; the
-   symbol and the cents in --ink-muted on the alabaster card and --ink-secondary
-   on a tinted tray.
+   display (the hero variant, 20px and up): prefix 0.55em and cents 0.62em, never
+   under 12px; the symbol and the cents in --ink-muted on the alabaster card and
+   --ink-secondary on a tinted tray (a toned amount keeps its tone, below).
    The sign shares the prefix size but, like the integer, only inherits its colour:
    an amount's tone, a class or the line that recolours it reaches it. */
 
@@ -1031,7 +1031,8 @@ input[type='radio']:disabled {
 }
 
 /* Display tier: hero figures (and a display-size parent). The 600 integer stands
-   on one baseline with a prefix at 0.55em and cents at 0.62em. */
+   on one baseline with a prefix at 0.55em and cents at 0.62em, both held at 12px
+   or more. */
 .money-hero {
   font-size: var(--fs-hero);
   font-weight: var(--fw-strong);
@@ -1041,30 +1042,32 @@ input[type='radio']:disabled {
 
 .money-hero .money-prefix,
 .t-display .money .money-prefix {
-  font-size: 0.55em;
+  font-size: max(var(--fs-tick), 0.55em);
   font-weight: 500;
   letter-spacing: 0;
 }
 
 .money-hero .money-dec,
 .t-display .money .money-dec {
-  font-size: 0.62em;
+  font-size: max(var(--fs-tick), 0.62em);
   font-weight: 500;
   letter-spacing: 0;
 }
 
-.money-hero .money-sym,
-.money-hero .money-dec,
-.t-display .money .money-sym,
-.t-display .money .money-dec {
+/* The tier and the tray choose the ink of an untoned amount only: a toned one,
+   by class or by data-tone, is left to the tone mix below. */
+.money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
+.money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec,
+.t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
+.t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec {
   color: var(--ink-muted);
 }
 
 /* On a tinted tray the muted ink is too faint beside a 600 integer. */
-[data-moment] .money-hero .money-sym,
-[data-moment] .money-hero .money-dec,
-[data-moment] .t-display .money .money-sym,
-[data-moment] .t-display .money .money-dec {
+[data-moment] .money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
+[data-moment] .money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec,
+[data-moment] .t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
+[data-moment] .t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec {
   color: var(--ink-secondary);
 }
 
