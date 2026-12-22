@@ -116,10 +116,9 @@ class DueEventMovedOccurrenceTest extends AbstractIntegrationTest {
         assertEvent(feed, bill, "RECURRING_OVERDUE", scheduled, today.minusDays(25));
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {-20, 40})
-    void movedOutOfTheWindowGivesNoEvent(int destination) throws Exception {
-        LocalDate target = today.plusDays(destination);
+    @Test
+    void movedToALaterDateAfterTheWindowGivesNoEvent() throws Exception {
+        LocalDate target = today.plusDays(AFTER);
         movedBill("A vencer", "10.00", today.plusDays(2), target);
         movedBill("Hoje", "20.00", today, target);
         movedBill("Vencida", "30.00", today.minusDays(2), target);
@@ -129,6 +128,41 @@ class DueEventMovedOccurrenceTest extends AbstractIntegrationTest {
         movedBill("Com lançamento", "50.00", today, target);
         entry("50.00", today);
         entry("50.00", target);
+
+        assertThat(recurring(feed(""))).isEmpty();
+    }
+
+    /** An unanswered bill of the period must not go silent. */
+    @Test
+    void movedBackOutOfTheWindowKeepsOneEventOnTheNewDate() throws Exception {
+        LocalDate target = today.minusDays(20);
+        LocalDate first = today.minusDays(7);
+        LocalDate last = today.plusDays(7);
+        long start = movedBill("Primeiro dia", "10.00", first, target);
+        long end = movedBill("Último dia", "20.00", last, target);
+        long late = movedBill("Vencida", "30.00", today.minusDays(2), target);
+        long failed = bill(user, "Falhou", "40.00", today);
+        fail(failed, today);
+        move(user, failed, today, target);
+        long asked = movedBill("Com lançamento", "50.00", today, target);
+        entry("50.00", target);
+
+        JsonNode feed = feed("");
+
+        assertThat(recurring(feed)).hasSize(5);
+        assertEvent(feed, start, "RECURRING_OVERDUE", first, target);
+        assertEvent(feed, end, "RECURRING_OVERDUE", last, target);
+        assertEvent(feed, late, "RECURRING_OVERDUE", today.minusDays(2), target);
+        assertEvent(feed, failed, "RECURRING_FAILED", today, target);
+        assertEvent(feed, asked, "RECURRING_CONFIRM_POSTED", today, target);
+    }
+
+    @Test
+    void movedBackWithTheScheduledDateOutsideTheWindowGivesNoEvent() throws Exception {
+        LocalDate target = today.minusDays(20);
+        movedBill("Logo depois", "10.00", today.plusDays(8), target);
+        movedBill("Bem depois", "20.00", today.plusDays(AFTER), target);
+        movedBill("Antes", "30.00", today.minusDays(8), target);
 
         assertThat(recurring(feed(""))).isEmpty();
     }

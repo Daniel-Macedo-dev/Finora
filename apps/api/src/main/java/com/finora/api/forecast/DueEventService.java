@@ -46,7 +46,9 @@ public class DueEventService {
      * How far back an unposted recurring occurrence is still chased. The
      * notification synchronizer and the forecast share this length but not its
      * reference: the synchronizer counts it from the effective date (the new
-     * one, if the occurrence was moved), the forecast from the scheduled date.
+     * one, if the occurrence was moved) and also keeps one moved back past it
+     * while the scheduled date is inside; the forecast counts from the
+     * scheduled date.
      */
     public static final int OVERDUE_LOOKBACK_DAYS = 30;
     static final int MAX_RANGE_DAYS = 92;
@@ -119,13 +121,10 @@ public class DueEventService {
         }
         List<Evaluated> evaluated = new ArrayList<>();
         for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
-            // The period is about when each occurrence is due: a moved one
-            // enters or leaves it by its new date.
             PendingOccurrences.between(commitment,
                             overlay.getOrDefault(commitment.getId(), Map.of()), start, end)
                     .stream()
-                    .filter(pending -> !pending.effectiveDate().isBefore(start)
-                            && !pending.effectiveDate().isAfter(end))
+                    .filter(pending -> belongsTo(pending, start, end))
                     // Ending leaves the definition active: a moved row scheduled
                     // after the end date was cancelled with it.
                     .filter(pending -> commitment.getEndDate() == null
@@ -172,6 +171,20 @@ public class DueEventService {
                         "\"%s\" vence em breve".formatted(commitment.getDescription())));
             }
         }
+    }
+
+    /**
+     * An occurrence belongs to the period by its effective date. One moved back
+     * to before the period also stays while its scheduled date is inside it: an
+     * unanswered bill must not go silent. Moved past the end, it leaves.
+     */
+    private static boolean belongsTo(Pending pending, LocalDate start, LocalDate end) {
+        if (pending.effectiveDate().isAfter(end)) {
+            return false;
+        }
+        return !pending.effectiveDate().isBefore(start)
+                || (!pending.scheduledDate().isBefore(start)
+                        && !pending.scheduledDate().isAfter(end));
     }
 
     private DueEvent recurringEvent(Commitment commitment, LocalDate scheduledDate,

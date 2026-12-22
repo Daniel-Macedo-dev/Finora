@@ -25,8 +25,9 @@ entrega:
 - `FORECAST:INSUFFICIENT_CASH:{moeda}`.
 
 Na recorrente reagendada, a janela do sincronizador vale para a data efetiva (a
-nova); a `sourceKey` mantém a data agendada, então mover a conta atualiza a
-mesma linha.
+nova). Antecipada para antes da janela, continua avisada enquanto a data
+agendada estiver dentro. A `sourceKey` mantém a data agendada, então mover a
+conta atualiza a mesma linha.
 
 Tipo e severidade não fazem parte dessa chave. PostgreSQL garante uma única
 linha por `(user_id, source_key)`.

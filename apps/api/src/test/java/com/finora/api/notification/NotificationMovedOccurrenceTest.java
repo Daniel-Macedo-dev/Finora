@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,6 +76,30 @@ class NotificationMovedOccurrenceTest extends AbstractIntegrationTest {
         assertThat(sync().get("resolved").asInt()).isEqualTo(1);
         assertThat(list("ACTIVE").get("totalElements").asInt()).isZero();
         assertThat(only("RESOLVED").get("id").asLong()).isEqualTo(first.get("id").asLong());
+    }
+
+    /** Scheduled inside the synchronizer's window, moved back before it. */
+    @Test
+    void keepsWarningABillMovedBackOutOfTheWindow() throws Exception {
+        LocalDate scheduled = today.plusDays(2);
+        long account = create("/api/accounts",
+                "{\"name\": \"Conta\", \"type\": \"CHECKING\", \"openingBalance\": 1000.00}");
+        long bill = create("/api/commitments", """
+                {"description": "Internet", "amount": 10.00, "categoryId": %d,
+                 "cadence": "YEARLY", "startDate": "%s",
+                 "targetKind": "ACCOUNT_TRANSACTION", "accountId": %d}
+                """.formatted(categoryId(user, "Assinaturas", CategoryType.EXPENSE),
+                scheduled, account));
+        assertThat(sync().get("created").asInt()).isEqualTo(1);
+        long id = only("ACTIVE").get("id").asLong();
+
+        move(bill, scheduled, today.minusDays(45));
+
+        assertThat(sync().get("resolved").asInt()).isZero();
+        JsonNode kept = only("ACTIVE");
+        assertThat(kept.get("id").asLong()).isEqualTo(id);
+        assertThat(kept.get("type").asString()).isEqualTo("RECURRING_OVERDUE");
+        assertThat(kept.get("eventDate").asString()).isEqualTo(today.minusDays(45).toString());
     }
 
     private JsonNode send(MockHttpServletRequestBuilder request, String json, int expected)
