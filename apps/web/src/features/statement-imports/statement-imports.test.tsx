@@ -674,7 +674,7 @@ describe('ImportDetail preview', () => {
   it.each([
     ['1,500', 'Informe um valor maior que zero.'],
     ['1,500.00', 'Informe um valor maior que zero.'],
-    ['100,50', 'JPY não aceita centavos: informe um valor inteiro.'],
+    ['100,50', 'O iene não tem centavos: informe um valor inteiro.'],
   ])('refuses the yen amount %s in the editor with its own message and no request', async (typed, message) => {
     const yenItem = { ...BASE_ITEM, currency: 'JPY', amount: 1200, originalAmount: 1200 }
     const calls = mockApi([
@@ -695,6 +695,39 @@ describe('ImportDetail preview', () => {
     expect(screen.getByText(message)).toBeInTheDocument()
     expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
+  })
+
+  it('refuses more than two decimals in the editor, in the shared words', async () => {
+    const calls = mockApi()
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar Padaria São João' }))
+    const field = screen.getByLabelText(/^Valor \(/)
+    await userEvent.clear(field)
+    await userEvent.type(field, '10,1234')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }))
+
+    expect(screen.getByText('Use no máximo duas casas decimais.')).toBeInTheDocument()
+    expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
+  })
+
+  it.each([
+    ['BRL', 10.5, '10,50'],
+    ['JPY', 100.5, '100,50'],
+  ])('writes a %s row of %s into the editor like every money field', async (currency, amount, shown) => {
+    const item = { ...BASE_ITEM, currency, amount, originalAmount: amount }
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse({ ...BATCH, items: [item] }),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar Padaria São João' }))
+
+    expect(screen.getByLabelText(`Valor (${currency})`)).toHaveValue(shown)
   })
 
   it('shows original parsed values in the editor and saves a correction as a rule', async () => {

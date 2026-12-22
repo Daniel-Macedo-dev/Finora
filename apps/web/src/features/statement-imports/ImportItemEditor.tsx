@@ -4,7 +4,7 @@ import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
-import { currencyFractionDigits, parseMoneyInput } from '../../lib/money'
+import { currencyFractionDigits, moneyInputText, readMoneyInput } from '../../lib/money'
 import { useCategories } from '../shared/api'
 import { useCreateCategoryRule, usePatchItem } from './api'
 import type { StatementItem, TransactionType } from './types'
@@ -25,9 +25,7 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
   const createRule = useCreateCategoryRule()
   const [description, setDescription] = useState(item.description ?? '')
   const [postedDate, setPostedDate] = useState(item.postedDate ?? '')
-  const [amount, setAmount] = useState(
-    item.amount !== null ? String(item.amount).replace('.', ',') : '',
-  )
+  const [amount, setAmount] = useState(moneyInputText(item.amount, item.currency))
   const [type, setType] = useState<TransactionType>(item.type ?? 'EXPENSE')
   const [categoryId, setCategoryId] = useState(
     item.selectedCategoryId !== null ? String(item.selectedCategoryId) : '',
@@ -48,21 +46,16 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const parsedAmount = parseMoneyInput(amount, currency)
+    const invalidAmount = 'Informe um valor maior que zero.'
+    const parsedAmount = readMoneyInput(amount, currency, invalidAmount)
     setLocalError(null)
     setAmountError(null)
     if (!description.trim()) {
       setLocalError('A descrição não pode ficar vazia.')
       return
     }
-    if (parsedAmount === null && wholeUnitsOnly && parseMoneyInput(amount, 'BRL') !== null) {
-      // parseMoneyInput refuses a fractional amount in a zero-decimal currency
-      // rather than rounding it: say so instead of reporting a generic error.
-      setAmountError(`${currency} não aceita centavos: informe um valor inteiro.`)
-      return
-    }
-    if (parsedAmount === null || parsedAmount <= 0) {
-      setAmountError('Informe um valor maior que zero.')
+    if (parsedAmount.error !== undefined || parsedAmount.value <= 0) {
+      setAmountError(parsedAmount.error ?? invalidAmount)
       return
     }
     if (saveAsRule && (!rulePattern.trim() || !categoryId)) {
@@ -76,7 +69,7 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
         patch: {
           description: description.trim(),
           postedDate: postedDate || undefined,
-          amount: parsedAmount,
+          amount: parsedAmount.value,
           type,
           selectedCategoryId: categoryId ? Number(categoryId) : undefined,
         },
