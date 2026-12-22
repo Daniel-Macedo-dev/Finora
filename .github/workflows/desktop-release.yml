@@ -48,6 +48,9 @@ jobs:
           cache-dependency-path: |
             apps/web/package-lock.json
             apps/desktop/shell/package-lock.json
+      # The npm bundled with Node 22 does not know the .npmrc and devEngines protections.
+      - name: Install the pinned npm
+        run: npm install -g npm@12.2.3 --ignore-scripts
 
       # GITHUB_REF_TYPE and GITHUB_REF_NAME are runner variables: they are read by the shell,
       # never interpolated into the script text.
