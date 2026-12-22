@@ -25,5 +25,15 @@
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "playwright-core": "1.66.1"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": ">=11.21.3",
+      "onFail": "error"
+    }
+  },
+  "allowScripts": {
+    "electron-winstaller": false
   }
 }
