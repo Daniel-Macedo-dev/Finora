@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { onlineManager, QueryCache, QueryClient, type DefaultOptions, type Query } from '@tanstack/react-query'
 import { AUTH_ME_KEY } from '../features/auth/api'
 import { NetworkError, probeApi } from '../lib/api'
+import { isOfflineUnlocked } from './session'
 
 export type ConnectionState = 'ONLINE' | 'OFFLINE' | 'RECONNECTING'
 
@@ -19,20 +20,28 @@ onlineManager.setEventListener(() => undefined)
 
 // True from the browser's `offline` event to its `online` one.
 let networkDropped = false
+// Session checks that failed, and stay failed until one succeeds.
+const failedSessionChecks = new WeakSet<Query<unknown, unknown, unknown>>()
 
 /**
  * Data already on screen stays there when a refresh cannot reach the API; the
  * connection banner says why. A query with nothing to show keeps its error, and
  * so does `null`, which is /auth/me saying "signed out" rather than data.
  *
- * /auth/me is kept only after the network dropped. RequireAuth reads its success
- * as a live session and turns a copy unlocked offline back to online, so with no
- * drop a failed session check stays failed and leads to the unlock screen.
+ * RequireAuth reads a successful /auth/me as a live session and turns a copy
+ * unlocked offline back to online. So a failed session check is never shown as a
+ * good one, unless the session was good when the network dropped and no copy is
+ * unlocked offline.
  */
 function keepDataOnNetworkError(error: Error, query: Query<unknown, unknown, unknown>): void {
-  if (!(error instanceof NetworkError) || query.state.data == null) return
-  if (query.queryKey[0] === AUTH_ME_KEY[0] && !networkDropped) return
-  query.setState({ status: 'success', error: null })
+  const unreachable = error instanceof NetworkError
+  const isSession = query.queryKey[0] === AUTH_ME_KEY[0]
+  if (isSession && !(unreachable && networkDropped && !isOfflineUnlocked())) {
+    failedSessionChecks.add(query)
+  }
+  if (unreachable && query.state.data != null && !failedSessionChecks.has(query)) {
+    query.setState({ status: 'success', error: null })
+  }
 }
 
 /** The application's query client, with the network policy that goes with the provider below. */
@@ -42,6 +51,9 @@ export function createQueryClient(options: {
 } = {}): QueryClient {
   return new QueryClient({
     queryCache: new QueryCache({
+      onSuccess: (_data, query) => {
+        failedSessionChecks.delete(query)
+      },
       onError: (error, query) => {
         keepDataOnNetworkError(error, query)
         options.onQueryError?.(error)
