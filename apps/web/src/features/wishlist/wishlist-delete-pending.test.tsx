@@ -268,6 +268,18 @@ describe('excluir uma opção e fechar a confirmação durante o envio', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('recusa: o motivo aparece na linha da opção', async () => {
+    const server = installApi()
+    renderPage()
+    await sendFirst(closeWithX)
+
+    await server.writes[0].refuse()
+
+    expect(
+      screen.getByRole('button', { name: 'Excluir opção de Loja A' }).closest('li'),
+    ).toContainElement(await screen.findByRole('alert'))
+  })
+
   it('a recusa de uma não aparece na confirmação de outra', async () => {
     const server = installApi()
     renderPage()

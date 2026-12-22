@@ -33,8 +33,8 @@ function json(body: unknown, status = 200): Response {
 }
 
 /** Every delete stays pending until the test says how the server answered. */
-function installApi() {
-  let rows = [snapshot(1), snapshot(2)]
+function installApi({ count = 2, totalPages = 1 } = {}) {
+  let rows = Array.from({ length: count }, (_, index) => snapshot(index + 1))
   const writes: Array<{ succeed: () => Promise<void>; refuse: () => Promise<void> }> = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -55,7 +55,8 @@ function installApi() {
     }
     // The summary and the chart are not under test.
     if (/\/price-snapshots(\?|$)/.test(url)) {
-      return json({ content: rows, page: 0, size: 20, totalElements: rows.length, totalPages: 1 })
+      const page = Number(new URL(url, 'http://test').searchParams.get('page') ?? 0)
+      return json({ content: page === 0 ? rows : [snapshot(99)], page, size: 20, totalElements: rows.length, totalPages })
     }
     return json({ title: 'Não encontrado', status: 404 }, 404)
   }))
@@ -123,6 +124,38 @@ describe('excluir uma observação de preço', () => {
     await waitFor(() => expect(confirm).toBeEnabled())
     await close(other)
     expect(screen.getByText(refusal)).toBeInTheDocument()
+  })
+
+  it('recusa: fica na linha da observação e, recolhida ou em outra página, acima da lista', async () => {
+    const writes = installApi({ count: 6, totalPages: 2 })
+    renderSection()
+    const showAll = async () => userEvent.click(await screen.findByRole('button', { name: /^Ver todas/ }))
+    await showAll()
+    await close(await send('Loja 6'))
+    await writes[0].refuse()
+    const refusal = new RegExp(`“Loja 6”: ${DETAIL}`)
+    const expectInRow = () =>
+      expect(
+        screen.getByRole('button', { name: 'Ações da observação de Loja 6' }).closest('tr'),
+      ).toContainElement(screen.getByText(refusal))
+    const expectAboveList = () => {
+      const above = screen.getByText(refusal)
+      expect(above.closest('tr')).toBeNull()
+      expect(above.compareDocumentPosition(screen.getByRole('table'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    }
+
+    await screen.findByText(refusal)
+    expectInRow()
+    await userEvent.click(screen.getByRole('button', { name: 'Mostrar menos' }))
+    expectAboveList()
+    await showAll()
+    expectInRow()
+    await userEvent.click(screen.getByRole('button', { name: 'Próxima' }))
+    await screen.findByText('Loja 99')
+    expectAboveList()
+    await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+    await showAll()
+    expectInRow()
   })
 
   it('o sucesso de uma não fecha a confirmação de outra', async () => {

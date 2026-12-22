@@ -14,7 +14,10 @@ import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
-import useRecordConfirmation from '../../components/useRecordConfirmation'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
 import WishlistItemForm from './WishlistItemForm'
@@ -195,6 +198,16 @@ export default function WishlistItemPage() {
   const optionRows = localEntry
     ? data.options.map((option) => ({ item: option, pending: 'CREATED' as const }))
     : projectOptions(data.options, entries, itemId)
+
+  const optionRefusals = placeRefusals(
+    optionDeletion.lateRefusals,
+    optionRows.map((row) => row.item.id),
+  )
+  const optionRefusalNote = ({ id, record, error }: Refusal<PurchaseOption>) => (
+    <div key={id} role="alert" className="field-error">
+      Não foi possível excluir a opção de “{record.merchant}”: {errorMessage(error)}
+    </div>
+  )
 
   /** Negative option id → the identity the server will resolve it by. */
   const optionClientResourceIds: Record<number, string> = {}
@@ -394,11 +407,7 @@ export default function WishlistItemPage() {
               </button>
             </div>
 
-            {optionDeletion.lateRefusals.map(({ id, record, error }) => (
-              <div key={id} role="alert" className="field-error">
-                Não foi possível excluir a opção de “{record.merchant}”: {errorMessage(error)}
-              </div>
-            ))}
+            {optionRefusals.unlisted.map(optionRefusalNote)}
 
             {optionRows.length === 0 ? (
               <EmptyState
@@ -438,6 +447,7 @@ export default function WishlistItemPage() {
                         {option.creditCardName && ` · cartão ${option.creditCardName}`}
                       </span>
                       {option.notes && <span className="option-notes">{option.notes}</span>}
+                      {optionRefusals.of(option.id).map(optionRefusalNote)}
                     </div>
                     <div className="option-cost">
                       <span className="option-cost-label">Custo total</span>

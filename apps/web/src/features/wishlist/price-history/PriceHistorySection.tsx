@@ -7,7 +7,7 @@ import FormActions from '../../../components/FormActions'
 import FormField from '../../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../../components/states'
 import useFocusAfterDelete from '../../../components/useFocusAfterDelete'
-import useRecordConfirmation from '../../../components/useRecordConfirmation'
+import useRecordConfirmation, { placeRefusals, type Refusal } from '../../../components/useRecordConfirmation'
 import { formatDate } from '../../../lib/format'
 import { todayIso } from '../../../lib/month'
 import { currencyFractionDigits, formatMoney, parseMoneyInput, type CurrencyCode } from '../../../lib/money'
@@ -82,6 +82,11 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   // observation has a link.
   const hasOffers = rows.some((row) => row.offerUrl)
   const totalPages = history.data?.totalPages ?? 1
+  // A row folded behind "Ver todas" is not on screen either.
+  const refusals = placeRefusals(removal.lateRefusals, history.isSuccess ? visibleRows.map((row) => row.id) : [])
+  const refusalNote = ({ id, record, error }: Refusal<PriceSnapshot>) => <div key={id} role="alert" className="field-error">
+    Não foi possível excluir a observação de “{record.merchant}”: {errorMessage(error)}
+  </div>
 
   return <section id="historico-de-precos" className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
     <div className="wishlist-detail-section-header">
@@ -104,9 +109,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
         </> : <p className="panel-empty">Registre preços para visualizar a evolução.</p>}
     </div>
 
-    {removal.lateRefusals.map(({ id, record, error }) => <div key={id} role="alert" className="field-error">
-      Não foi possível excluir a observação de “{record.merchant}”: {errorMessage(error)}
-    </div>)}
+    {refusals.unlisted.map(refusalNote)}
 
     <div className="price-history-toolbar" lang="pt-BR">
       <label className="form-field price-filter-merchant">Filtrar por loja<input className="input" value={merchant} onChange={(e) => restart(() => setMerchant(e.target.value))} /></label>
@@ -128,7 +131,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
         {hasOffers && <th scope="col" role="columnheader">Oferta</th>}<th scope="col" role="columnheader" className="price-th-actions">Ações</th>
       </tr></thead><tbody role="rowgroup">{visibleRows.map((row) => <tr key={row.id} role="row">
         <td role="cell" className="price-col-date">{formatDate(row.observedOn)}</td>
-        <td role="cell" className="price-col-merchant"><span className="price-merchant-name">{row.merchant}</span>{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes" title={row.notes}>{row.notes}</small>}</td>
+        <td role="cell" className="price-col-merchant"><span className="price-merchant-name">{row.merchant}</span>{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes" title={row.notes}>{row.notes}</small>}{refusals.of(row.id).map(refusalNote)}</td>
         <td role="cell" className="price-col-payment">{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
         <td role="cell" className="price-col-total">{formatMoney(row.nominalCost, currency)}</td>
         {hasOffers && <td role="cell" className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>}
