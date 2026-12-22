@@ -220,6 +220,21 @@ describe('a queued new observation of a server item', () => {
     expect(shown()).toBeInTheDocument()
   })
 
+  it.each([
+    { saved: 5, queued: 1, shown: 6, button: null },
+    { saved: 3, queued: 3, shown: 6, button: null },
+    { saved: 0, queued: 6, shown: 6, button: null },
+    { saved: 6, queued: 1, shown: 6, button: 'Ver todas (7)' },
+  ])('offers the rest only with a saved row folded: $saved saved, $queued queued', async ({ saved, queued, shown, button }) => {
+    server.rows = Array.from({ length: saved }, (_, index) => snapshot(index + 1))
+    vault.entries = Array.from({ length: queued }, (_, index) => creation(`Loja Nova ${index + 1}`))
+    renderSection()
+    // The header row and the observations, once the saved ones have been read.
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(shown + 1))
+
+    expect(screen.queryByRole('button', { name: /Ver todas|Mostrar menos/ })?.textContent ?? null).toBe(button)
+  })
+
   it('comes first, is not folded away and does not repeat on the next page', async () => {
     server.rows = [1, 2, 3, 4, 5, 6].map((id) => snapshot(id))
     server.totalPages = 2

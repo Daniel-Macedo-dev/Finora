@@ -190,7 +190,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
             { label: 'Excluir', accessibleName: `Excluir observação de ${row.merchant}`, danger: true, onSelect: () => removal.open(row) },
           ]} />}</td>
       </tr>)}</tbody></table></div>
-      {rows.length > COLLAPSED_ROWS && <button type="button" className="btn btn-ghost price-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+      {saved.length > COLLAPSED_ROWS && <button type="button" className="btn btn-ghost price-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
         {showAll ? 'Mostrar menos' : `Ver todas (${rows.length})`}</button>}
       {totalPages > 1 && <nav className="price-pagination" aria-label="Paginação do histórico"><button className="btn btn-secondary" disabled={page === 0} onClick={() => { setPage(page - 1); setShowAll(false) }}>Anterior</button>
         <span>Página {page + 1} de {totalPages}</span><button className="btn btn-secondary" disabled={page + 1 >= totalPages} onClick={() => { setPage(page + 1); setShowAll(false) }}>Próxima</button></nav>}
