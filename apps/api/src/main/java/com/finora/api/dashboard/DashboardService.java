@@ -5,7 +5,6 @@ import com.finora.api.budget.BudgetDtos.BudgetSummaryResponse;
 import com.finora.api.budget.BudgetService;
 import com.finora.api.commitment.CommitmentService;
 import com.finora.api.commitment.occurrence.CommitmentOccurrenceRepository;
-import com.finora.api.commitment.occurrence.OccurrenceStatus;
 import com.finora.api.common.money.ConvertedTotal;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
@@ -296,7 +295,7 @@ public class DashboardService {
      */
     private FutureCashOverview futureCash(Long userId, CurrencyCode base) {
         var result = forecast.forecastForUser(userId, 30, null);
-        long failed = occurrences.countByUserIdAndStatus(userId, OccurrenceStatus.FAILED);
+        long failed = occurrences.findAllOpenFailures(userId).size();
 
         List<ProjectedBalance> projections = result.byCurrency().stream()
                 .map(summary -> new ProjectedBalance(

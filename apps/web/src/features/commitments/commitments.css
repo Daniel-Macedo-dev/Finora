@@ -704,3 +704,9 @@ table.data.occurrence-table td {
     background-image: none;
   }
 }
+
+/* A sentence, not a status word: it wraps instead of pushing the actions off
+   the sheet on a desktop, or being cut on a phone with large text. */
+.occurrence-ended {
+  white-space: normal;
+}
