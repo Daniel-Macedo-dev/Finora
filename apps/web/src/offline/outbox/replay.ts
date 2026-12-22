@@ -1,3 +1,4 @@
+import { ApiError } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
 import {
@@ -66,8 +67,16 @@ export interface WireResult {
   error: { code: string; detail: string; fieldErrors?: { field: string; message: string }[] } | null
 }
 
-/** Sends one batch. Rejecting means the transport failed, not the mutations. */
-export type SendBatch = (envelopes: WireEnvelope[]) => Promise<WireResult[]>
+/**
+ * Sends one batch of the queue owned by `ownerUserId`. Rejecting means the
+ * transport failed, not the mutations.
+ */
+export type SendBatch = (envelopes: WireEnvelope[], ownerUserId: number) => Promise<WireResult[]>
+
+/** Whether the server refused the whole batch because another account is signed in. */
+export function isQueueOwnerRefusal(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'SYNC_ACCOUNT_MISMATCH'
+}
 
 export interface ReplayOutcome {
   payload: VaultPayload
@@ -186,8 +195,10 @@ export async function replayOnce(
 
   let results: WireResult[]
   try {
-    results = await send(envelopes)
+    results = await send(envelopes, vault.owner.id)
   } catch (error) {
+    // Refused for whose it is: nothing was tried, so no attempt is recorded.
+    if (isQueueOwnerRefusal(error)) throw error
     // The batch may or may not have been applied — that is precisely the
     // ambiguity receipts exist for. Marking these failed would be a guess;
     // marking them retryable lets the same mutation ids ask the server.

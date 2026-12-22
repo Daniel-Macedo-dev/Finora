@@ -159,9 +159,16 @@ describe('sync screen with another account signed in', () => {
     client.setQueryData(AUTH_ME_KEY, accountA)
     await submitPassword(user)
 
-    act(() => {
-      client.setQueryData(AUTH_ME_KEY, accountB)
-    })
+    // Another tab signs in: the server knows, this tab's cache does not yet.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) =>
+        new Response(JSON.stringify(String(input).includes('/auth/me') ? accountB : []), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
     await user.click(screen.getByRole('button', { name: 'Sincronizar agora' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
@@ -195,10 +202,8 @@ describe('sync screen with another account signed in', () => {
     await screen.findByLabelText('Senha offline')
     await submitPassword(user)
 
+    // Another tab signs in: this tab finds out when it is asked to sync.
     session = accountB
-    act(() => {
-      client.setQueryData(AUTH_ME_KEY, accountB)
-    })
     await user.click(screen.getByRole('button', { name: 'Sincronizar agora' }))
     await waitFor(() => expect(client.getQueryData(AUTH_ME_KEY)).toEqual(accountB))
 

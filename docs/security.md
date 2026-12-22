@@ -187,8 +187,14 @@ sobreviver ao desbloqueio (enfileirar reescreve o cofre), mas é não extraível
 apenas em memória e é apagada ao bloquear, sair e no timer de inatividade; a senha
 continua descartada logo após a derivação e cada reescrita usa um IV novo.
 
-No servidor, o dono vem sempre da sessão: o envelope não tem onde declarar um
-`userId`, e o despacho é um registro explícito por enum, sem reflexão. Recibos de
+No servidor, o dono vem sempre da sessão, e o despacho é um registro explícito
+por enum, sem reflexão. O envelope de cada mutação não tem onde declarar um
+`userId`. O lote pode declarar em `ownerUserId` a conta dona da fila, e esse valor
+só recusa: se não for o da sessão, nada é aplicado, nenhum recibo é gravado e a
+resposta é a mesma para uma conta que existe e para uma que não existe. Assim a
+fila de uma conta não é gravada em outra quando o cookie do navegador muda. No
+cliente, a cópia aberta é bloqueada quando a sessão termina ou muda de conta.
+Recibos de
 idempotência são únicos por `(user_id, client_mutation_id)`, imutáveis e consultados
 apenas com escopo de dono — dois usuários podem usar o mesmo UUID com segurança. Um
 id de servidor ou de cliente pertencente a outro dono se comporta como ausente, de

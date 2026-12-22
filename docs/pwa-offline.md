@@ -95,7 +95,10 @@ de outro ser criado.
 Estados: `ABSENT`, `LOCKED`, `UNLOCKING`, `UNLOCKED_ONLINE`, `UNLOCKED_OFFLINE` e
 `CORRUPTED` (além do carregamento inicial). Bloquear limpa QueryClient e identidade
 descriptografada, mantendo apenas ciphertext. Há bloqueio por 15 minutos de
-inatividade e após cinco minutos em background.
+inatividade e após cinco minutos em background. A cópia aberta também é bloqueada
+quando a sessão termina ou passa a ser de outra conta; nesse caso o aplicativo
+guarda a resposta sobre quem está conectado e limpa o resto. Ver
+[offline-sync.md](offline-sync.md#replay).
 
 Excluir o cofre deixou de ser um efeito colateral de sair da conta. Como a chave
 só vive em memória, um cofre que existe está quase sempre bloqueado, e nesse

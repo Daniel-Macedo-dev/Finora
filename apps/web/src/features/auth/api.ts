@@ -56,6 +56,20 @@ export function useCurrentUser() {
   })
 }
 
+/**
+ * Asks the server whose session the browser holds now, which another tab may
+ * have changed: the account, null when nobody is signed in, or undefined when it
+ * cannot say. A failed read is not a change, and nothing is written to the cache.
+ */
+export async function readSessionAccount(): Promise<AuthUser | null | undefined> {
+  try {
+    const answer = await api.get<AuthUser>('/auth/me')
+    return typeof answer?.id === 'number' ? answer : undefined
+  } catch (error) {
+    return error instanceof ApiError && error.isUnauthenticated ? null : undefined
+  }
+}
+
 /** Clears every cached financial dataset when the authenticated user changes. */
 function resetForNewIdentity(queryClient: ReturnType<typeof useQueryClient>, user: AuthUser | null) {
   queryClient.clear()

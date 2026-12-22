@@ -98,7 +98,10 @@ export default function OfflineSyncPage() {
               event.preventDefault()
               // What an earlier run said does not belong to the reopened copy.
               setFeedback(null)
-              void vault.unlock(password, online).catch(() => setPassword(''))
+              // Never kept, opened or refused: the form may be back on screen for
+              // someone else, and this page stays mounted when the copy closes.
+              const forget = () => setPassword('')
+              void vault.unlock(password, online).then(forget, forget)
             }}
           >
             <label htmlFor="sync-unlock-password">Senha offline</label>

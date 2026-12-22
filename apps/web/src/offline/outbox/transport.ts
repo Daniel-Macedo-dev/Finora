@@ -16,7 +16,11 @@ interface BatchResponse {
   results: WireResult[]
 }
 
-export const sendMutations: SendBatch = async (envelopes: WireEnvelope[]) => {
-  const response = await api.post<BatchResponse>(OFFLINE_SYNC_PATH, { mutations: envelopes })
+export const sendMutations: SendBatch = async (envelopes: WireEnvelope[], ownerUserId) => {
+  // The cookie may be another account's by now; the server refuses the batch then.
+  const response = await api.post<BatchResponse>(OFFLINE_SYNC_PATH, {
+    ownerUserId,
+    mutations: envelopes,
+  })
   return response.results
 }

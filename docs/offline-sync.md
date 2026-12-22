@@ -44,6 +44,7 @@ que as criou.
 
 ```jsonc
 {
+  "ownerUserId": 7,                   // opcional: a conta dona da fila
   "mutations": [
     {
       "clientMutationId": "uuid",     // chave de idempotência estável
@@ -67,9 +68,17 @@ antes de qualquer transação. Entra no resumo canônico da requisição **apena
 quando presente**, como `currency`: um cliente que não a envia continua gerando
 o mesmo hash dos recibos já gravados.
 
-O cliente nunca envia método HTTP, rota, nome de classe, repositório, SQL ou
-`userId`. O dono vem sempre da sessão autenticada. O despacho é um registro
-explícito indexado pelo enum — não há reflexão em lugar nenhum.
+O cliente nunca envia método HTTP, rota, nome de classe, repositório ou SQL. O
+dono vem sempre da sessão autenticada. O despacho é um registro explícito
+indexado pelo enum — não há reflexão em lugar nenhum.
+
+`ownerUserId` vale para o lote inteiro e **só serve para recusar**. O cookie do
+navegador pode ser de outra conta quando a fila é enviada; se o id não é o da
+sessão, a API responde `409` com o código `SYNC_ACCOUNT_MISMATCH` antes de
+aplicar qualquer coisa e sem gravar recibo. A resposta é a mesma quer a conta
+informada exista ou não. O campo fica fora da impressão digital de cada mutação.
+Um cliente que não envia o campo tem o comportamento de antes: o lote vale para a
+conta da sessão.
 
 `CREATE` exige `clientResourceId` e não aceita `baseVersion`. `UPDATE` e `DELETE`
 exigem `baseVersion` e exatamente uma identidade. As duas identidades ao mesmo
@@ -398,13 +407,29 @@ conhecida pelo aplicativo é de outra conta, o cofre continua bloqueado: nada va
 para o cache, é gravado ou enviado, a chave não fica em memória e o cache da conta
 conectada não é tocado.
 
+Uma cópia já aberta é bloqueada no momento em que o aplicativo fica sabendo que a
+sessão terminou ou passou a ser de outra conta, sem esperar a próxima gravação. O
+registro cifrado e a fila ficam inteiros, e a resposta sobre quem está conectado
+permanece no cache, sem novo login. Uma leitura da sessão que falha (rede, erro
+do servidor) não muda nada.
+
+Um login feito em outra aba não altera o que esta aba tem em memória. Por isso o
+aplicativo pergunta ao servidor quem está conectado antes de enviar a fila e
+depois de baixar os dados de uma cópia nova ou recriada. Se a resposta é outra
+conta, ou nenhuma, a cópia é bloqueada e nada é enviado nem gravado. Se não há
+resposta, o envio segue e quem decide é a API: o lote leva `ownerUserId`, e com a
+recusa `SYNC_ACCOUNT_MISMATCH` as entradas continuam pendentes, sem tentativa
+registrada, o cofre é bloqueado e a tela diz por quê. O envio manual e o
+automático passam pelo mesmo caminho.
+
 Um replay pertence à cópia como estava aberta quando ele foi pedido. Depois de
 cada espera (a vez entre replays, o envio, a gravação) ele confere se ela ainda é
-a mesma e se não há outra conta conectada. Se a cópia foi bloqueada ou reaberta,
-ele para sem gravar; o que o servidor aceitou e não foi registrado continua na
-fila, e o servidor reconhece os mesmos identificadores. Se a sessão mudou de
-dono, o que já foi enviado fica registrado, o cofre é bloqueado, mesmo que a
-gravação falhe, e o resto da fila permanece.
+a mesma e se não há outra conta conectada. Se a pessoa ou o temporizador
+bloqueou a cópia, ou se ela foi reaberta, ele para sem gravar; o que o servidor
+aceitou e não foi registrado continua na fila, e o servidor reconhece os mesmos
+identificadores. Se foi a sessão que terminou ou mudou de dono, o que já foi
+enviado fica registrado, o cofre continua bloqueado, mesmo que a gravação falhe,
+e o resto da fila permanece.
 
 A fila pode mudar enquanto um lote está em trânsito. Por isso o replay grava
 depois de cada lote, sobre a cópia armazenada naquele momento, somente o
@@ -418,14 +443,14 @@ ainda está com falha temporária ou bloqueada quando a gravação acontece: um
 conflito ou uma recusa registrados nesse meio-tempo permanecem.
 
 As outras operações também não devolvem à tela uma cópia bloqueada durante a
-espera. Preparar ou recriar a cópia compara a conta depois de baixar os dados.
-Com outra conta conectada, nada novo entra na fila e a releitura pedida por outra
-aba bloqueia o cofre.
+espera. Com outra conta conectada, nada novo entra na fila e a releitura pedida
+por outra aba bloqueia o cofre.
 
-Outra conta é a que a última resposta de `/auth/me` em memória nomeou; o
-servidor não é consultado de novo. Sem usuário conectado ou sem resposta ainda,
-não há outra conta. Se a última leitura falhou, a resposta anterior continua
-valendo com conexão e deixa de valer sem ela.
+Fora do envio e da preparação, outra conta é a que a última resposta de
+`/auth/me` em memória nomeou; o servidor não é consultado. No desbloqueio, sem
+usuário conectado ou sem resposta ainda, não há outra conta. Se a última leitura
+falhou, a resposta anterior continua valendo com conexão e deixa de valer sem
+ela.
 
 Gatilhos: "Sincronizar agora", retorno de conectividade, revalidação de sessão do
 mesmo dono e retomada de foco. **Não há polling** e nada dispara por render.
@@ -450,8 +475,8 @@ de exigir ação do usuário.
 suportada, conflito de chave de idempotência, conflito de versão ou exclusão
 remota. Repetir qualquer uma delas falharia de forma idêntica para sempre.
 
-Um 401 ou sessão expirada pausa o replay e leva ao fluxo de segurança existente —
-a fila **não** é descartada.
+Um 401 ou sessão expirada bloqueia a cópia e leva ao fluxo de segurança
+existente. A fila **não** é descartada.
 
 Quando a rede falha depois do envio, as entradas voltam para "retentável", não
 para "falhou": assumir falha seria um palpite, e assumir sucesso esconderia
