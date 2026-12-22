@@ -362,7 +362,14 @@ servidor já pode ter visto. Uma entrada compactada recebe **nova**
 `clientMutationId`, porque é uma requisição diferente das que substituiu.
 
 Excluir um pai criado offline cancela os filhos enfileirados sob ele que nunca
-foram enviados. Um pai recusado de forma permanente deixa os filhos bloqueados e
+foram enviados. A exceção é a edição de uma observação de preço que já está no
+servidor e só estava ligada à opção cancelada: ela continua na fila sem o vínculo,
+com um aviso na entrada.
+
+Uma exclusão respondida com `REMOTE_DELETED` sai da fila como aplicada: o que se
+pedia já está feito. Com `VERSION_MISMATCH` (o registro mudou no servidor) ela
+segue em conflito. Numa fila danificada, em que a marca de envio nunca se
+estabiliza, `claimBatch` marca tudo o que chegou a marcar e retorna. Um pai recusado de forma permanente deixa os filhos bloqueados e
 visíveis, não órfãos invisíveis.
 
 ### Enviada e sem resposta

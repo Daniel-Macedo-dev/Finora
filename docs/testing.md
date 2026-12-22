@@ -855,6 +855,10 @@ continua visível sem nenhuma aceita). Essa última regra também é testada em
 `goals-offline-edit.test.tsx`, `wishlist-list-currency.test.tsx` e
 `offlineDetail.test.ts`.
 
+`replay.test.ts` cobre também a opção cancelada com uma edição de preço ligada a
+ela, a exclusão do que o servidor já não tem, a fila danificada em `claimBatch` e
+a criação editada durante o envio.
+
 Frontend: `queue.test.ts` (compactação, cancelamento em cascata, limites,
 ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de conexão,
 backoff, recusa permanente, conflito, dependência e lote limitado),
