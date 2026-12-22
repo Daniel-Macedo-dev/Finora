@@ -7,6 +7,7 @@ import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { formatDate, formatPercent } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import {
@@ -95,7 +96,6 @@ export default function GoalsPage() {
   const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<GoalRow | null>(null)
-  const [deleting, setDeleting] = useState<GoalRow | null>(null)
   const [contributing, setContributing] = useState<GoalRow | null>(null)
   const [contribution, setContribution] = useState('')
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
@@ -106,7 +106,14 @@ export default function GoalsPage() {
   const createMutation = useCreateGoal()
   const updateMutation = useUpdateGoal()
   const contributeMutation = useContributeToGoal()
-  const deleteMutation = useDeleteGoal()
+  // The mutation only reads id, version and name, none of which depend on the
+  // currency a queued goal is still waiting to receive.
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteGoal(),
+    idOf: (goal: GoalRow) => goal.id,
+    variablesOf: (goal: GoalRow) => goal as Goal,
+  })
+  const deleting = deletion.record
   const settings = useBaseCurrency()
   // A new goal names its own currency; null = still following the base.
   const [currencyChoice, setCurrencyChoice] = useState<CurrencyCode | null>(null)
@@ -158,36 +165,6 @@ export default function GoalsPage() {
     setContribution('')
     setContributionError(null)
     contributeMutation.reset()
-  }
-
-  // Opening or closing the confirmation forgets the last outcome, but never of a
-  // delete still on its way: reset() would detach from it, dropping its mutate()
-  // callbacks and hiding its error.
-  function openDelete(goal: GoalRow) {
-    if (!deleteMutation.isPending) deleteMutation.reset()
-    setDeleting(goal)
-  }
-
-  function closeDelete() {
-    if (!deleteMutation.isPending) deleteMutation.reset()
-    setDeleting(null)
-  }
-
-  // One mutation serves every goal: its error belongs to the goal it was sent
-  // for, and is shown on that row when the confirmation is no longer open.
-  const deleteFailedHere = deleteMutation.variables?.id === deleting?.id
-
-  function handleDelete() {
-    if (!deleting) {
-      return
-    }
-    // The mutation only reads id, version and name, none of which depend on the
-    // currency a queued goal is still waiting to receive. The dialog stays open
-    // on a refusal so the reason is read next to the button that caused it.
-    deleteMutation.mutate(deleting as Goal, {
-      onSuccess: (_data, sent) =>
-        setDeleting((current) => (current?.id === sent.id ? null : current)),
-    })
   }
 
   function handleSubmit(event: FormEvent) {
@@ -483,13 +460,13 @@ export default function GoalsPage() {
                         {goal.currency === null && (
                           <p className="goal-details">Moeda definida ao sincronizar.</p>
                         )}
-                        {deleteMutation.isError &&
-                          !deleteFailedHere &&
-                          deleteMutation.variables.id === goal.id && (
-                            <div role="alert" className="field-error">
-                              {errorMessage(deleteMutation.error)}
+                        {deletion.lateRefusals
+                          .filter((refusal) => refusal.id === goal.id)
+                          .map(({ id, error }) => (
+                            <div key={id} role="alert" className="field-error">
+                              Não foi possível excluir “{goal.name}”: {errorMessage(error)}
                             </div>
-                          )}
+                          ))}
                         <div className="goal-actions">
                           {/* A contribution is a delta against the balance at the
                               moment it runs, so it cannot be replayed from a queue.
@@ -524,7 +501,7 @@ export default function GoalsPage() {
                             <button
                               type="button"
                               className="btn btn-ghost btn-icon"
-                              onClick={() => openDelete(goal)}
+                              onClick={() => deletion.open(goal)}
                               aria-label={`Excluir ${goal.name}`}
                             >
                               <Trash2 size={16} aria-hidden="true" />
@@ -675,31 +652,31 @@ export default function GoalsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir meta" onClose={closeDelete}>
+      <Dialog open={deleting !== null} title="Excluir meta" onClose={deletion.close}>
         <p className="goal-dialog goal-dialog-text">
           {`Excluir a meta "${deleting?.name}"? O histórico de progresso será perdido.`}
         </p>
-        {deleteMutation.isError && deleteFailedHere && (
+        {deletion.error != null && (
           <div role="alert" className="field-error goal-dialog-text">
-            {errorMessage(deleteMutation.error)}
+            {errorMessage(deletion.error)}
           </div>
         )}
         <div className="form-footer">
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={closeDelete}
-            disabled={deleteMutation.isPending}
+            onClick={deletion.close}
+            disabled={deletion.sending}
           >
             Cancelar
           </button>
           <button
             type="button"
             className="btn btn-danger"
-            onClick={handleDelete}
-            disabled={deleteMutation.isPending}
+            onClick={() => deletion.send()}
+            disabled={deletion.sending || deletion.blocked}
           >
-            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+            {deletion.sending ? 'Aguarde…' : 'Excluir'}
           </button>
         </div>
       </Dialog>
