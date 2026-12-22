@@ -139,12 +139,13 @@ export function useGenerateRecoveryCode(onRecoveryCode: (code: string) => void) 
         accountId: queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY)?.id,
       }),
       // Only the account that asked has the code: by now the screen may belong
-      // to another one, or to nobody.
+      // to another one, or to nobody. Then nothing is written: writing even the
+      // same value would count as that account's read having succeeded.
       onSuccess: (_answer, _variables, context) => {
         queryClient.setQueryData<AuthUser | null>(AUTH_ME_KEY, (user) =>
           user && user.id === context.accountId
             ? { ...user, hasRecoveryCode: true }
-            : user,
+            : undefined,
         )
       },
       gcTime: 0,
@@ -178,10 +179,10 @@ export function useUpdateProfile() {
   return useMutation({
     mutationFn: (request: { displayName: string }) => api.put<AuthUser>('/profile', request),
     // The answer is about the account that saved: never put it over another one,
-    // nor bring back a session that has ended.
+    // nor bring back a session that has ended (undefined writes nothing).
     onSuccess: (answer) =>
       queryClient.setQueryData<AuthUser | null>(AUTH_ME_KEY, (user) =>
-        user && user.id === answer.id ? keepKnownCode(user, answer) : user,
+        user && user.id === answer.id ? keepKnownCode(user, answer) : undefined,
       ),
   })
 }

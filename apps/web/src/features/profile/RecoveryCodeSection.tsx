@@ -4,6 +4,7 @@ import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
 import { useGenerateRecoveryCode } from '../auth/api'
+import { useHoldCodeStep } from '../auth/codeStepHold'
 import { serverFieldErrors } from '../auth/fieldErrors'
 import PasswordInput from '../auth/PasswordInput'
 import RecoveryCodeStep from '../auth/RecoveryCodeStep'
@@ -29,6 +30,9 @@ export default function RecoveryCodeSection({ hasCode }: { hasCode: boolean }) {
     setAsking(false)
     setPassword('')
   })
+
+  // Open from the moment it is asked for: the old code may already be gone.
+  useHoldCodeStep(generate.isPending || code !== null)
 
   useEffect(() => {
     if (asking) {

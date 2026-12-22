@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -960,6 +960,61 @@ describe('código de recuperação digitado', () => {
       'Informe o código de recuperação.',
     )
     expectNoRequestTo('/auth/recover')
+  })
+})
+
+describe('código na tela de uma página pública quando a leitura da sessão falha', () => {
+  const failures: [string, () => Response][] = [
+    ['500', () => jsonResponse(500, {})],
+    [
+      'falha de rede',
+      () => {
+        throw new TypeError('fetch failed')
+      },
+    ],
+  ]
+  const pages = SECRET_FORMS.filter((form) => form.name !== 'login')
+
+  describe.each(pages)('$name', (form) => {
+    it.each(failures)(
+      'o código fica: leitura atrasada e leitura nova em %s',
+      async (_case, failure) => {
+        const user = userEvent.setup()
+        let settle: () => void = () => {}
+        let reading: () => Response | Promise<Response> = () =>
+          new Promise<Response>((resolve, reject) => {
+            settle = () => {
+              try {
+                resolve(failure())
+              } catch (error) {
+                reject(error)
+              }
+            }
+          })
+        mockApi({
+          '/auth/me': () => reading(),
+          [form.endpoint]: () => jsonResponse(form.success.status, form.success.body),
+        })
+        const { client } = renderAuthRoutes(form.page)
+        for (const [label, value] of form.fields) {
+          await user.click(screen.getByLabelText(label))
+          await user.paste(value)
+        }
+        await user.keyboard('{Enter}')
+        await screen.findByRole('group', { name: 'Seu código' })
+
+        await act(async () => {
+          settle()
+          reading = failure
+          await client.refetchQueries({ queryKey: ['auth', 'me'] })
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        })
+
+        expect(client.getQueryState(['auth', 'me'])?.status).toBe('error')
+        expect(screen.getByRole('group', { name: 'Seu código' }).textContent).toBe(RETURNED_CODE)
+        expect(cachedState(client)).not.toContain(RETURNED_CODE)
+      },
+    )
   })
 })
 
