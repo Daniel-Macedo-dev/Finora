@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyPayload, type VaultPayload } from '../vaultCrypto'
-import { backoffDelay, isDue, replayOnce, REPLAY_BATCH_SIZE, RETRY_POLICY, type WireResult } from './replay'
+import { archive, orderForReplay } from './queue'
+import {
+  backoffDelay,
+  isDue,
+  mergeReplay,
+  replayOnce,
+  REPLAY_BATCH_SIZE,
+  RETRY_POLICY,
+  type WireResult,
+} from './replay'
 import type { OutboxEntry } from './types'
 
 const owner = { id: 1, displayName: 'Dona', email: 'owner@example.test' }
@@ -294,6 +303,113 @@ describe('replay', () => {
     expect(send.mock.calls[0][0].map((envelope) => envelope.clientMutationId)).toEqual([
       'm-item',
       'm-option',
+    ])
+  })
+})
+
+describe('merging a round into the queue as it is now', () => {
+  const sent = vault([entry({ operation: 'UPDATE', target: { serverId: 42 }, baseVersion: 3 })])
+  const applied = () => replayOnce(sent, async () => [result({ operation: 'UPDATE', version: 4 })])
+  const refused = () =>
+    replayOnce(sent, async () => [
+      result({
+        status: 'REJECTED',
+        resourceId: null,
+        error: { code: 'INVALID', detail: 'Recusada.' },
+      }),
+    ])
+  const queuedSince = entry({ clientMutationId: 'm-new', clientResourceId: 'other' })
+
+  it('takes the result of what was sent and leaves every other entry alone', async () => {
+    const current = { ...sent, outbox: [...sent.outbox, queuedSince] }
+
+    const merged = mergeReplay(current, sent, await refused())
+
+    expect(merged.outbox.map((item) => item.status)).toEqual(['FAILED_PERMANENT', 'PENDING'])
+    expect(merged.outbox[1]).toBe(queuedSince)
+  })
+
+  it('records the time of the send without touching a preference changed meanwhile', async () => {
+    const current = { ...sent, syncPreferences: { autoSync: false, lastSyncAt: null } }
+    const outcome = await applied()
+
+    expect(mergeReplay(current, sent, outcome).syncPreferences).toEqual({
+      autoSync: false,
+      lastSyncAt: outcome.payload.syncPreferences.lastSyncAt,
+    })
+  })
+
+  it('replaces the record of a discard when the server did apply it', async () => {
+    const current = archive(sent, sent.outbox[0], 'DISCARDED')
+
+    const merged = mergeReplay(current, sent, await applied())
+
+    expect(merged.outbox).toHaveLength(0)
+    expect(merged.syncHistory.map((record) => record.outcome)).toEqual(['APPLIED'])
+    expect(merged.resourceMappings[0]).toMatchObject({ serverId: 42, serverVersion: 4 })
+  })
+
+  it('leaves the queue as it is when what was not applied is gone', async () => {
+    const current = archive(sent, sent.outbox[0], 'DISCARDED')
+
+    const merged = mergeReplay(current, sent, await refused())
+
+    expect(merged.outbox).toEqual([])
+    expect(merged.syncHistory).toEqual(current.syncHistory)
+  })
+
+  it.each(['UPDATE', 'DELETE'] as const)(
+    'rebases an %s folded meanwhile onto the version that was applied',
+    async (operation) => {
+      const fold = entry({
+        clientMutationId: 'm-fold',
+        operation,
+        target: { serverId: 42 },
+        baseVersion: 3,
+      })
+
+      const merged = mergeReplay({ ...sent, outbox: [fold] }, sent, await applied())
+
+      expect(merged.outbox).toEqual([{ ...fold, baseVersion: 4 }])
+    },
+  )
+
+  it('does not queue a second deletion of what the server just deleted', async () => {
+    const deletion = vault([
+      entry({ operation: 'DELETE', target: { serverId: 42 }, baseVersion: 3 }),
+    ])
+    const outcome = await replayOnce(deletion, async () => [
+      result({ operation: 'DELETE', resourceId: 42, version: null }),
+    ])
+    const again = { ...deletion.outbox[0], clientMutationId: 'm-again' }
+
+    expect(mergeReplay({ ...deletion, outbox: [again] }, deletion, outcome).outbox).toEqual([])
+  })
+
+  it('deletes children before their parent when both creations were cancelled meanwhile', async () => {
+    const created = vault([
+      entry({
+        clientMutationId: 'm-item',
+        resourceType: 'WISHLIST_ITEM',
+        clientResourceId: 'item',
+      }),
+      entry({
+        clientMutationId: 'm-option',
+        resourceType: 'PURCHASE_OPTION',
+        clientResourceId: 'option',
+        dependencies: ['item'],
+      }),
+    ])
+    const outcome = await replayOnce(created, async () => [
+      result({ clientMutationId: 'm-item', resourceId: 1 }),
+      result({ clientMutationId: 'm-option', resourceId: 2 }),
+    ])
+
+    const merged = mergeReplay({ ...created, outbox: [] }, created, outcome)
+
+    expect(orderForReplay(merged.outbox, merged.resourceMappings).ready).toMatchObject([
+      { operation: 'DELETE', resourceType: 'PURCHASE_OPTION', target: { serverId: 2 } },
+      { operation: 'DELETE', resourceType: 'WISHLIST_ITEM', target: { serverId: 1 } },
     ])
   })
 })
