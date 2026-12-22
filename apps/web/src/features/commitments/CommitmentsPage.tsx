@@ -20,6 +20,7 @@ import CurrencyTotal from '../../components/CurrencyTotal'
 import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import CommitmentForm from './CommitmentForm'
@@ -60,7 +61,6 @@ function destinationLabel(commitment: Commitment): string {
 export default function CommitmentsPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Commitment | null>(null)
-  const [deleting, setDeleting] = useState<Commitment | null>(null)
   const [inspecting, setInspecting] = useState<Commitment | null>(null)
   const [mapping, setMapping] = useState<Commitment | null>(null)
 
@@ -68,7 +68,12 @@ export default function CommitmentsPage() {
   const upcoming = useUpcomingCommitments(2)
   const createMutation = useCreateCommitment()
   const updateMutation = useUpdateCommitment()
-  const deleteMutation = useDeleteCommitment()
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteCommitment(),
+    idOf: (commitment: Commitment) => commitment.id,
+    variablesOf: (commitment: Commitment) => commitment.id,
+  })
+  const deleting = deletion.record
   const activeMutation = useSetCommitmentActive()
   const processDue = useProcessDue()
   // The list has no heading of its own: its labelled region stands for it.
@@ -93,36 +98,15 @@ export default function CommitmentsPage() {
     setFormOpen(true)
   }
 
-  // Opening or closing the confirmation forgets the last outcome, but never of a
-  // delete still on its way: reset() would detach from it, dropping its mutate()
-  // callbacks and hiding its error.
   function openDelete(commitment: Commitment) {
     activeMutation.reset()
-    if (!deleteMutation.isPending) deleteMutation.reset()
-    setDeleting(commitment)
+    deletion.open(commitment)
   }
 
-  function closeDelete() {
-    if (!deleteMutation.isPending) deleteMutation.reset()
-    setDeleting(null)
-  }
-
-  // One mutation serves every row: its error belongs to the commitment it was
-  // sent for, and is shown on that row when the confirmation is no longer open.
-  const deleteFailedHere = deleteMutation.variables === deleting?.id
-
+  // Closes only on success: a refusal (history already executed) is read inside
+  // the dialog, next to the button that caused it.
   function handleDelete() {
-    if (!deleting) {
-      return
-    }
-    // Closes only on success: a refusal (history already executed) is read
-    // inside the dialog, next to the button that caused it.
-    deleteMutation.mutate(deleting.id, {
-      onSuccess: (_data, id) => {
-        requestFocus()
-        setDeleting((current) => (current?.id === id ? null : current))
-      },
-    })
+    deletion.send(requestFocus)
   }
 
   function handleSubmit(request: CommitmentRequest) {
@@ -329,13 +313,14 @@ export default function CommitmentsPage() {
                             {errorMessage(activeMutation.error)}
                           </div>
                         )}
-                      {deleteMutation.isError &&
-                        !deleteFailedHere &&
-                        deleteMutation.variables === commitment.id && (
-                          <div role="alert" className="field-error">
-                            {errorMessage(deleteMutation.error)}
+                      {deletion.lateRefusals
+                        .filter((refusal) => refusal.id === commitment.id)
+                        .map(({ id, error }) => (
+                          <div key={id} role="alert" className="field-error">
+                            Não foi possível excluir “{commitment.description}”:{' '}
+                            {errorMessage(error)}
                           </div>
-                        )}
+                        ))}
                     </div>
                     <div className="commitment-actions">
                       <button
@@ -449,22 +434,22 @@ export default function CommitmentsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir recorrente" onClose={closeDelete}>
+      <Dialog open={deleting !== null} title="Excluir recorrente" onClose={deletion.close}>
         <div className="commitment-sheet">
         <p className="commitment-delete-note">
           {`Excluir "${deleting?.description}"? Recorrentes com histórico executado devem ser pausados ou encerrados.`}
         </p>
-        {deleteMutation.isError && deleteFailedHere && (
+        {deletion.error != null && (
           <div role="alert" className="field-error commitment-delete-error">
-            {errorMessage(deleteMutation.error)}
+            {errorMessage(deletion.error)}
           </div>
         )}
         <div className="form-footer">
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={closeDelete}
-            disabled={deleteMutation.isPending}
+            onClick={deletion.close}
+            disabled={deletion.sending}
           >
             Cancelar
           </button>
@@ -472,9 +457,9 @@ export default function CommitmentsPage() {
             type="button"
             className="btn btn-danger"
             onClick={handleDelete}
-            disabled={deleteMutation.isPending}
+            disabled={deletion.sending || deletion.blocked}
           >
-            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+            {deletion.sending ? 'Aguarde…' : 'Excluir'}
           </button>
         </div>
         </div>
