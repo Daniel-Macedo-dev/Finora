@@ -455,6 +455,10 @@ public class ForecastService {
                         overlay.getOrDefault(commitment.getId(), Map.of()),
                         lookbackStart(today), end)
                 .stream()
+                // Ending leaves the definition active: a moved row scheduled
+                // after the end date was cancelled with it.
+                .filter(pending -> commitment.getEndDate() == null
+                        || !pending.scheduledDate().isAfter(commitment.getEndDate()))
                 .filter(pending -> isExpected(commitment, pending.scheduledDate(),
                         pending.effectiveDate(), today, end))
                 .toList();
@@ -462,9 +466,9 @@ public class ForecastService {
 
     /**
      * Whether a pending occurrence is still money to move within the horizon.
-     * Once due, the look-back applies to its scheduled date, as in the due
-     * events; a past projection-only occurrence has nothing to execute and is
-     * plain history.
+     * Once due, the look-back applies to its scheduled date (unlike the due
+     * events, whose period follows the effective date); a past projection-only
+     * occurrence has nothing to execute and is plain history.
      */
     private static boolean isExpected(Commitment commitment, LocalDate scheduled,
                                       LocalDate effective, LocalDate today, LocalDate end) {

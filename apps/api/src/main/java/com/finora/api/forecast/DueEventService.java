@@ -2,7 +2,8 @@ package com.finora.api.forecast;
 
 import com.finora.api.commitment.Commitment;
 import com.finora.api.commitment.CommitmentRepository;
-import com.finora.api.commitment.RecurrenceCalculator;
+import com.finora.api.commitment.PendingOccurrences;
+import com.finora.api.commitment.PendingOccurrences.Pending;
 import com.finora.api.commitment.RecurrenceTarget;
 import com.finora.api.commitment.occurrence.CommitmentOccurrence;
 import com.finora.api.commitment.occurrence.CommitmentOccurrenceConfirmation;
@@ -42,9 +43,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class DueEventService {
 
     /**
-     * How far back an unposted recurring occurrence is still chased, counted
-     * from its scheduled date: the notification synchronizer and the forecast
-     * share this window.
+     * How far back an unposted recurring occurrence is still chased. The
+     * notification synchronizer and the forecast share this length but not its
+     * reference: the synchronizer counts it from the effective date (the new
+     * one, if the occurrence was moved), the forecast from the scheduled date.
      */
     public static final int OVERDUE_LOOKBACK_DAYS = 30;
     static final int MAX_RANGE_DAYS = 92;
@@ -113,28 +115,31 @@ public class DueEventService {
             overlay.computeIfAbsent(occurrence.getCommitment().getId(), key -> new HashMap<>())
                     .put(occurrence.getScheduledDate(), occurrence);
         }
-        record Evaluated(Commitment commitment, LocalDate date, OccurrenceStatus status,
-                         LocalDate effective) {
+        record Evaluated(Commitment commitment, Pending occurrence) {
         }
         List<Evaluated> evaluated = new ArrayList<>();
         for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
-            Map<LocalDate, CommitmentOccurrence> persisted =
-                    overlay.getOrDefault(commitment.getId(), Map.of());
-            for (LocalDate date : RecurrenceCalculator.occurrencesBetween(commitment, start, end)) {
-                CommitmentOccurrence occurrence = persisted.get(date);
-                evaluated.add(new Evaluated(commitment, date,
-                        occurrence != null ? occurrence.getStatus() : OccurrenceStatus.SCHEDULED,
-                        occurrence != null ? occurrence.getEffectiveDate() : date));
-            }
+            // The period is about when each occurrence is due: a moved one
+            // enters or leaves it by its new date.
+            PendingOccurrences.between(commitment,
+                            overlay.getOrDefault(commitment.getId(), Map.of()), start, end)
+                    .stream()
+                    .filter(pending -> !pending.effectiveDate().isBefore(start)
+                            && !pending.effectiveDate().isAfter(end))
+                    // Ending leaves the definition active: a moved row scheduled
+                    // after the end date was cancelled with it.
+                    .filter(pending -> commitment.getEndDate() == null
+                            || !pending.scheduledDate().isAfter(commitment.getEndDate()))
+                    .forEach(pending -> evaluated.add(new Evaluated(commitment, pending)));
         }
         // Loaded once for every bill evaluated, never per occurrence.
         var question = confirmation.forOwner(userId,
-                evaluated.stream().map(Evaluated::effective).toList());
+                evaluated.stream().map(item -> item.occurrence().effectiveDate()).toList());
         for (Evaluated item : evaluated) {
             Commitment commitment = item.commitment();
-            LocalDate date = item.date();
-            OccurrenceStatus status = item.status();
-            LocalDate effective = item.effective();
+            LocalDate date = item.occurrence().scheduledDate();
+            OccurrenceStatus status = item.occurrence().status();
+            LocalDate effective = item.occurrence().effectiveDate();
             // Asked first: a bill probably paid is not late, failed or due.
             if (question.asks(commitment, status, effective)) {
                 events.add(recurringEvent(commitment, date, effective,
@@ -146,9 +151,6 @@ public class DueEventService {
                 events.add(recurringEvent(commitment, date, effective,
                         DueEventType.RECURRING_FAILED, DueEventSeverity.CRITICAL,
                         "Falha ao executar \"%s\"".formatted(commitment.getDescription())));
-                continue;
-            }
-            if (status != OccurrenceStatus.SCHEDULED) {
                 continue;
             }
             if (effective.isBefore(today)) {
