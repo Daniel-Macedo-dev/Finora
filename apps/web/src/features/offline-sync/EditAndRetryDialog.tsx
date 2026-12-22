@@ -123,11 +123,11 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   // The one denomination of this form: what it draws, what it validates the
   // typed amounts in, and what it hands to `reviseAndRetry`. It is read once,
   // here; the save does not look anything up again.
-  const { currency, resolved, awaitingParent, awaitingBase, checkingBase } =
+  const { currency, resolved, awaitingParent, awaitingBase, awaitingAccount, checkingBase } =
     useEntryCurrencyState(entry)
   // `currency` is null when there is no denomination to type amounts in: a
-  // child whose parent is unknown, or a new root whose base is unknown. No
-  // currency is invented for either.
+  // child whose parent is unknown, a new root whose base is unknown, or a
+  // transaction whose account is unknown. No currency is invented for any.
   const reasonId = useId()
   // Why the save is off, said in words and tied to the button by aria-describedby.
   const reason = awaitingParent
@@ -136,7 +136,9 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
       ? 'Verificando a moeda base antes de salvar.'
       : awaitingBase
         ? 'A moeda base ainda não é conhecida. Conecte-se para salvar.'
-        : null
+        : awaitingAccount
+          ? 'A moeda da conta ainda não é conhecida. Conecte-se para salvar.'
+          : null
   const fields = editableFieldsOf(entry)
   // The state alone is not a guard: two submits in the same tick both read the
   // value from before the first one re-rendered.

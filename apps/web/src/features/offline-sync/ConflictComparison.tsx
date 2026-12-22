@@ -8,7 +8,7 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import { observedBaseCurrency } from '../../offline/outbox/queue'
 import { useAccounts, useCategories } from '../shared/api'
 import { useWishlist } from '../wishlist/api'
-import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '../shared/types'
+import { PAYMENT_METHOD_LABELS, type Account, type PaymentMethod } from '../shared/types'
 import type { OutboxEntry, ResourceMapping, SyncResourceType } from '../../offline/outbox/types'
 
 /**
@@ -253,10 +253,17 @@ function parentCurrency(
 /** Same set as the vault's: these are denominated by their parent item, never the base. */
 const CHILD_RESOURCES: ReadonlySet<SyncResourceType> = new Set(['PURCHASE_OPTION', 'PRICE_SNAPSHOT'])
 
+/** A transaction on an account is denominated in that account's currency. */
+function accountOf(entry: OutboxEntry): number | null {
+  const id = entry.resourceType === 'TRANSACTION' ? entry.payload.accountId : null
+  return typeof id === 'number' ? id : null
+}
+
 /**
  * Server snapshot, then the queued payload, then the owner of the amounts: the
- * parent item for a child, the observed base currency for a root resource.
- * Null when none of them is known.
+ * parent item for a child, the account of a transaction that names one, the
+ * observed base currency for any other root resource. Null when none of them is
+ * known: the base never stands in for an account that is not loaded.
  *
  * A real BASE_CURRENCY_CHANGED refusal carries no snapshot, and writes never
  * put a currency in a root payload, so without the base this would fall to
@@ -269,10 +276,15 @@ function resolveCurrency(
   wishlist: unknown,
   base: CurrencyCode | undefined,
   queue: QueueView,
+  accounts: readonly Account[],
 ): CurrencyCode | null {
+  const accountId = accountOf(entry)
+  const accountCurrency = accounts.find((account) => account.id === accountId)?.currency
   const owner = CHILD_RESOURCES.has(entry.resourceType)
     ? parentCurrency(client, entry, wishlist, queue)
-    : (base ?? null)
+    : accountId !== null
+      ? (accountCurrency ?? null)
+      : (base ?? null)
   return validCurrency(snapshot) ?? validCurrency(entry.payload) ?? owner
 }
 
@@ -314,8 +326,13 @@ export interface EntryCurrencyState {
    */
   awaitingBase: boolean
   /**
+   * A transaction on an account whose currency is not known: the accounts are
+   * still loading, or none of them is it.
+   */
+  awaitingAccount: boolean
+  /**
    * True when nothing on the entry names its currency and it is a root
-   * resource, so the amounts are in whatever the base is right now. Only then
+   * resource without an account, so the amounts are in whatever the base is right now. Only then
    * is the base on screen the one that matters.
    */
   followsBase: boolean
@@ -329,8 +346,10 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
   const vault = useOptionalVault()
   const wishlist = useWishlist()
   const snapshot = entry.conflict?.serverSnapshot ?? null
+  const accounts = useAccounts()
   const followsBase =
     !CHILD_RESOURCES.has(entry.resourceType) &&
+    accountOf(entry) === null &&
     validCurrency(snapshot) === null &&
     validCurrency(entry.payload) === null
   // Same cache entry as the settings screen; only the denomination is read.
@@ -349,14 +368,18 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
     wishlist.data,
     observedBaseCurrency(settings.data),
     { entries: vault?.entries ?? [], mappings: vault?.mappings ?? [] },
+    accounts.data ?? [],
   )
   const awaitingParent = resolved === null && CHILD_RESOURCES.has(entry.resourceType)
   const awaitingBase = resolved === null && followsBase && entry.operation === 'CREATE'
+  const awaitingAccount = resolved === null && accountOf(entry) !== null
   return {
-    currency: resolved ?? (awaitingParent || awaitingBase ? null : LEGACY_CURRENCY),
+    currency:
+      resolved ?? (awaitingParent || awaitingBase || awaitingAccount ? null : LEGACY_CURRENCY),
     resolved,
     awaitingParent,
     awaitingBase,
+    awaitingAccount,
     followsBase,
     // 'paused' (browser offline) is not a pending answer: nothing is coming.
     checkingBase: followsBase && settings.fetchStatus === 'fetching',
@@ -364,14 +387,16 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
 }
 
 export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
-  const { currency, awaitingParent, awaitingBase } = useEntryCurrencyState(entry)
+  const { currency, awaitingParent, awaitingBase, awaitingAccount } = useEntryCurrencyState(entry)
   const noteId = useId()
   // Without a denomination the amounts are bare numbers; say so beside them.
   const awaitingNote = awaitingParent
     ? 'Valores sem moeda: aguardando a moeda do item.'
     : awaitingBase
       ? 'Valores sem moeda: aguardando a moeda base.'
-      : null
+      : awaitingAccount
+        ? 'Valores sem moeda: aguardando a moeda da conta.'
+        : null
   // The queued payload stores references as ids, because that is what the
   // server resolves. Showing "5" next to "Alimentação" would both read as
   // nonsense and mark every referenced field as changed, so the ids are
