@@ -1036,6 +1036,12 @@
   margin-bottom: var(--space-md);
 }
 
+/* A refusal quotes the row or rule text, which may have no space to break at.
+   Scoped here: the shared .field-error also sits in table cells elsewhere. */
+.si-refusal {
+  overflow-wrap: anywhere;
+}
+
 .si-rule-pattern {
   display: block;
   font-weight: 600;

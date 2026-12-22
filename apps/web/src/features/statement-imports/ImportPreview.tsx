@@ -347,7 +347,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
       </div>
 
       {refusedSaves.map(({ itemId, error }) => (
-        <p key={itemId} className="field-error" role="alert">
+        <p key={itemId} className="field-error si-refusal" role="alert">
           {rowName(itemId)}: {errorMessage(error)}
         </p>
       ))}
