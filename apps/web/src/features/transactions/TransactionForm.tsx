@@ -26,6 +26,8 @@ interface TransactionFormProps {
   initial?: Transaction
   busy: boolean
   submitError: unknown
+  /** Why a save cannot be sent or queued right now; nothing is submitted while set. */
+  offlineRefusal?: string | null
   onSubmit: (request: TransactionRequest) => void
   onCancel: () => void
 }
@@ -44,6 +46,7 @@ export default function TransactionForm({
   initial,
   busy,
   submitError,
+  offlineRefusal,
   onSubmit,
   onCancel,
 }: TransactionFormProps) {
@@ -90,6 +93,7 @@ export default function TransactionForm({
   const chooseCurrency = !initial && !selectedAccount
   const wholeUnits = currencyFractionDigits(currency) === 0
   const amountId = useId()
+  const categoryLabelId = useId()
   // The symbol is formatting only: what Intl prints in front of an amount.
   const currencySymbol = formatMoneyParts(0, currency)?.symbol ?? currency
 
@@ -114,6 +118,11 @@ export default function TransactionForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    // The reason is already on screen, and the fields keep what was typed.
+    if (offlineRefusal) {
+      setErrors({})
+      return
+    }
     const parsedAmount = parseMoneyInput(amount, currency)
     const nextErrors: FieldErrors = {}
     if (parsedAmount === null || parsedAmount <= 0) {
@@ -288,26 +297,37 @@ export default function TransactionForm({
           </div>
 
           <div className="tx-span">
-            <FormField label="Categoria" error={errors.categoryId}>
-              <select
-                className="select"
-                value={categoryId}
-                data-dot={chosenCategory ? '' : undefined}
-                style={
-                  chosenCategory
-                    ? ({ '--select-dot': dotColor(chosenCategory.id) } as CSSProperties)
-                    : undefined
-                }
-                onChange={(event) => setCategoryId(event.target.value)}
-              >
-                <option value="">Escolher categoria</option>
-                {activeCategories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-            </FormField>
+            {/* A list that could not be loaded says so instead of standing empty;
+                the full reason is by the buttons. */}
+            {offlineRefusal && !categories.data ? (
+              <div className="field" role="group" aria-labelledby={categoryLabelId}>
+                <span className="tx-type-label" id={categoryLabelId}>
+                  Categoria
+                </span>
+                <p className="field-hint">As categorias não carregaram sem conexão.</p>
+              </div>
+            ) : (
+              <FormField label="Categoria" error={errors.categoryId}>
+                <select
+                  className="select"
+                  value={categoryId}
+                  data-dot={chosenCategory ? '' : undefined}
+                  style={
+                    chosenCategory
+                      ? ({ '--select-dot': dotColor(chosenCategory.id) } as CSSProperties)
+                      : undefined
+                  }
+                  onChange={(event) => setCategoryId(event.target.value)}
+                >
+                  <option value="">Escolher categoria</option>
+                  {activeCategories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            )}
           </div>
 
           {/* Everything below can be left alone: a calibrated rule says so, and
@@ -372,11 +392,12 @@ export default function TransactionForm({
 
       {/* Outside the scrolling block on purpose: a refusal from the server is
           read next to the button that caused it, wherever the sheet is scrolled. */}
-      {submitError != null && (
+      {(offlineRefusal || submitError != null) && (
         <div role="alert" className="field-error tx-form-error">
-          {serverFieldErrors.length > 0
-            ? serverFieldErrors.map((fieldError) => fieldError.message).join(' ')
-            : errorMessage(submitError)}
+          {offlineRefusal
+            || (serverFieldErrors.length > 0
+              ? serverFieldErrors.map((fieldError) => fieldError.message).join(' ')
+              : errorMessage(submitError))}
         </div>
       )}
 

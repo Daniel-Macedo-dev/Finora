@@ -391,6 +391,8 @@ O campo filtra enquanto se digita, sem diferenciar acentos nem maiúsculas; as s
 
 **"Anotar gasto"** abre, de qualquer página, o mesmo formulário de transação da lista, com a mesma criação e a mesma fila offline. Depois de salvar, a pessoa fica onde estava e um aviso curto confirma.
 
+Sem conexão, só a cópia offline desbloqueada sem internet recebe lançamentos, e não depois de o navegador avisar a queda com o app já aberto (o React Query segura a gravação). Nos outros casos o formulário não envia: diz o motivo (cópia bloqueada, inexistente, aberta com internet ou queda com o app aberto) uma vez, junto aos botões, com uma linha curta no lugar da lista de categorias que não carregou, guarda o que foi digitado e volta a salvar quando a conexão volta. A faixa de sem conexão e o formulário tiram a frase do mesmo lugar (`connectionNotice.ts`), e nenhuma promete fila que não existe. O aviso de modo offline fala só da tela atual e diz que "Anotar gasto" continua entrando na fila.
+
 O estado normal é silencioso. O que foge dele aparece sem abrir nada: não lidas no sino, itens pendentes ou com falha no indicador de sincronização, faixa de sem conexão ou de nova versão e o aviso de modo offline no topo do conteúdo.
 
 ### Tabelas e listas

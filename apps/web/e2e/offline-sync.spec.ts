@@ -373,7 +373,7 @@ test.describe.serial('Fila de mutações offline', () => {
     await visit(page, '/credit-cards')
     // Cards are readable offline and writable nowhere near it: the shell says
     // read-only in so many words, and every action on the page is inert.
-    await expect(page.getByText('Modo offline (somente leitura)')).toBeVisible()
+    await expect(page.getByText('Modo offline (esta tela é somente leitura)')).toBeVisible()
     // Every action on the page, not merely the obvious one: the only control
     // left alive is the shell's own "lock the offline copy".
     await expect(

@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, type ComponentProps } from 'react'
 import Dialog from '../../components/Dialog'
+import { useConnectionNotice } from '../../components/connectionNotice'
 import TransactionForm from './TransactionForm'
 import { useCreateTransaction, useUpdateTransaction } from './api'
 import type { Transaction, TransactionRequest } from './types'
@@ -12,6 +13,16 @@ interface TransactionDialogProps {
   onClose: () => void
   /** Called after a save, before the dialog closes. */
   onSaved?: (request: TransactionRequest) => void
+}
+
+/**
+ * The form, told when a save cannot go anywhere and would leave the dialog
+ * waiting. Read here, inside the open dialog, so a page keeping it closed needs
+ * no connection provider.
+ */
+function ConnectedForm(props: Omit<ComponentProps<typeof TransactionForm>, 'offlineRefusal'>) {
+  const notice = useConnectionNotice()
+  return <TransactionForm {...props} offlineRefusal={notice?.refusal} />
 }
 
 /**
@@ -55,7 +66,7 @@ export default function TransactionDialog({
       onClose={onClose}
       wide
     >
-      <TransactionForm
+      <ConnectedForm
         key={editing?.id ?? 'new'}
         initial={editing ?? undefined}
         busy={createMutation.isPending || updateMutation.isPending}

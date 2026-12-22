@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LoadingCards } from './states'
 import Dialog from './Dialog'
 import AppShellGoTo from './AppShellGoTo'
+import { useConnectionNotice } from './connectionNotice'
 import { PLACES } from './appShellDestinations'
 import { Wordmark } from './signature'
 import { LogOut, RefreshCw, WifiOff } from 'lucide-react'
@@ -144,6 +145,7 @@ export default function AppShell() {
   const accountRef = useRef<HTMLDivElement>(null)
   const location = useLocation()
   const connection = useConnection()
+  const notice = useConnectionNotice()
   const pwa = usePwa()
   const vault = useVault()
   useReplayTriggers()
@@ -286,7 +288,7 @@ export default function AppShell() {
       {connection.state !== 'ONLINE' && (
         <div className="connection-banner" role="status" aria-live="polite">
           {connection.state === 'OFFLINE' ? <WifiOff size={18} strokeWidth={1.8} aria-hidden="true" /> : <RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" />}
-          <span>{connection.state === 'OFFLINE' ? 'Sem conexão. Algumas alterações podem ser feitas e ficam na fila até a conexão voltar.' : 'Reconectando ao Finora…'}</span>
+          <span>{notice?.banner}</span>
           <button type="button" className="btn btn-secondary" onClick={connection.retry}>Tentar novamente</button>
         </div>
       )}
@@ -352,12 +354,21 @@ export default function AppShell() {
       <main id="main-content" className="app-main">
         {offlineUnlocked && (
           <div className="offline-context" role="status">
-            <strong>{offlineWritableRoute ? 'Modo offline' : 'Modo offline (somente leitura)'}</strong>
+            {/* The label is about this page only: "Anotar gasto" queues from any
+                of them, unless the notice says nothing can. */}
+            <strong>
+              {offlineWritableRoute
+                ? 'Modo offline'
+                : offlineRouteSupported
+                  ? 'Modo offline (esta tela é somente leitura)'
+                  : 'Modo offline (esta tela não está disponível)'}
+            </strong>
             <span>Dados salvos em {vault.updatedAt ? new Date(vault.updatedAt).toLocaleString('pt-BR') : 'data desconhecida'}.</span>
             <span>
-              {offlineWritableRoute
+              {offlineRouteSupported && !offlineWritableRoute && 'Os valores podem estar desatualizados. '}
+              {notice?.noQueue ?? (offlineWritableRoute
                 ? 'As alterações desta tela ficam na fila até a conexão voltar.'
-                : 'Os valores podem estar desatualizados.'}
+                : '“Anotar gasto” continua entrando na fila.')}
             </span>
             <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
           </div>
