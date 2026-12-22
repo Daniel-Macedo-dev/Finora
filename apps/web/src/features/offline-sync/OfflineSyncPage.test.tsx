@@ -225,11 +225,27 @@ describe('what the discard dialog says depends on the entry', () => {
     renderPage()
     await user.click(screen.getByRole('button', { name: 'Descartar: Mercado' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Descartar alteração offline' })
+    // A sent edit or deletion cannot be discarded: its dialog only informs.
+    const informs = confirm === 'Entendi'
+    const dialog = screen.getByRole('dialog', {
+      name: informs ? 'Alteração já enviada' : 'Descartar alteração offline',
+    })
     expect(within(dialog).getByText(text)).toBeVisible()
+    expect(within(dialog).queryByRole('button', { name: 'Cancelar' }) === null).toBe(informs)
     await user.click(within(dialog).getByRole('button', { name: confirm }))
 
     expect(vault.discard.mock.calls).toEqual(calls)
+  })
+
+  it('only informs about a deletion that was sent', async () => {
+    vault.entries = [queued({ operation: 'DELETE', payload: {} })]
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Descartar: Mercado' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Alteração já enviada' })
+    expect(within(dialog).queryByRole('button', { name: 'Cancelar' })).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Entendi' })).toBeVisible()
   })
 })
 

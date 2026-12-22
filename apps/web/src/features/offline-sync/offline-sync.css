@@ -458,6 +458,12 @@ table.data.sync-comparison-table tbody tr.sync-row-changed th[scope='row'] {
   overflow-wrap: anywhere;
 }
 
+/* The text of a dialog that only informs, set as ConfirmDialog sets its own. */
+.sync-informs {
+  margin-bottom: var(--space-4);
+  color: var(--ink-secondary);
+}
+
 /* ---------- unlock form and stale-totals note ---------- */
 
 .sync-unlock {
