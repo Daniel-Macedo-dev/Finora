@@ -92,6 +92,25 @@
   color: var(--positive);
 }
 
+/* The error screen: its heading takes the focus, so the ring hugs the words. */
+.state-error h1.state-title {
+  align-self: flex-start;
+}
+
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* In place of the whole application, where there is no shell to set a column. */
+.error-screen {
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: var(--space-xl) var(--space-md);
+}
+
 /* Loading */
 
 .loading-cards,

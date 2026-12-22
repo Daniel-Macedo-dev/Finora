@@ -1,5 +1,6 @@
-import { lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
+// Every page goes through it, so that a file that does not arrive is told apart from a crash.
+import { lazyPage as lazy } from './components/lazyPage'
 import AppShell from './components/AppShell'
 import RequireAuth from './features/auth/RequireAuth'
 
