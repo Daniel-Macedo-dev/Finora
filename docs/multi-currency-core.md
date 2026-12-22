@@ -36,11 +36,33 @@ alargou colunas por especulação. A moeda é que decide quantas casas têm
 significado: `MoneyRules.validateScale` recusa `100,50` em JPY com
 `CURRENCY_FRACTION_INVALID` em vez de arredondar silenciosamente o que o usuário
 digitou, e `MoneyRules.normalize(valor, moeda)` reduz JPY a ienes inteiros antes
-de gravar. No front, `parseMoneyInput` aplica a mesma regra.
+de gravar. No front, a mesma regra está em `lib/money`, e todo formulário de
+dinheiro passa por ela.
 
 Na digitação de dinheiro valem `1234,56`, `1.234,56` (ponto de milhar), `1.500`
 (mil e quinhentos) e `1234.56`; texto que não é um valor claro (`1,500.00`,
 `1,500`) é recusado no campo, nunca adivinhado.
+
+`readMoneyInput(texto, moeda, mensagemDoCampo)` devolve o valor ou a recusa. O
+mesmo texto, na mesma moeda, é aceito ou recusado com as mesmas palavras em
+qualquer campo:
+
+| Caso | Mensagem |
+| --- | --- |
+| Texto que não é um valor | a do próprio campo |
+| Fração em iene | "O iene não tem centavos: informe um valor inteiro." |
+| Mais de duas casas, pelo valor (`0,500` vale em real) | "Use no máximo duas casas decimais." |
+
+Sinal, zero e campo obrigatório continuam em cada formulário, porque dependem do
+que o campo aceita.
+
+`moneyInputText(valor, moeda)` escreve um valor guardado no campo: as casas da
+moeda, com vírgula e sem separador de milhar (`10,50`; em iene, `1500`). Nunca
+arredonda: um valor com mais casas do que a moeda permite (iene `100,50`)
+aparece como está, para ser recusado e corrigido.
+
+Um formulário novo usa essas duas funções e não chama `parseMoneyInput` nem
+formata o campo com `toFixed`.
 
 ## Moeda nativa e moeda base
 
