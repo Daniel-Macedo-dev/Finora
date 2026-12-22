@@ -314,7 +314,8 @@ export default function OfflineSyncPage() {
       >
         <p className="sync-informs">{discarding?.message}</p>
         <div className="form-footer">
-          <button type="button" className="btn btn-primary" onClick={confirmDiscard}>
+          {/* Only closes: the entry may have been answered since the dialog opened. */}
+          <button type="button" className="btn btn-primary" onClick={() => setConfirming(null)}>
             Entendi
           </button>
         </div>

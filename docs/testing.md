@@ -336,7 +336,8 @@ recusa nomeada como `Conflito` ou `Falha`, o descarte que volta aos valores do
 servidor e a opção ainda na fila depois que o item foi enviado. Em
 `open-form-sync-local-id.test.tsx`, a edição de observação aberta durante o envio
 salva o vínculo com o id do servidor. Em `OfflineSyncPage.test.tsx`, o diálogo de
-uma edição ou exclusão já enviada só informa, com um botão.
+uma edição ou exclusão já enviada só informa, com um botão, e não descarta nada,
+mesmo quando a recusa chega com ele aberto.
 
 O contrato visual (`foundation-css.test.ts`) lê o front matter de
 `docs/design/DESIGN.md` e exige que cada token de cor da folha de estilo esteja

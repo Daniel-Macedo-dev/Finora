@@ -413,7 +413,8 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
   atrás dela e a linha explica isso;
 - **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; o
   diálogo só informa ("Alteração já enviada", com um único botão, "Entendi"), ela
-  fica na fila até a resposta e a linha explica isso;
+  fica na fila até a resposta. O botão só fecha o diálogo, sem tocar na fila,
+  porque a resposta pode ter chegado enquanto ele estava aberto;
 - **que pode estar no servidor e esgotou as tentativas** (`FAILED_RETRYABLE` com
   `maxAttempts` ou mais): sai deste aparelho junto com o que espera por ela, ou
   seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende

@@ -74,13 +74,14 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
-    <QueryClientProvider client={client}>
-      <ConnectionProvider>
-        <OfflineSyncPage />
-      </ConnectionProvider>
-    </QueryClientProvider>,
-  )
+  // A wrapper, so that a test can draw the page again after the queue changed.
+  return render(<OfflineSyncPage />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <ConnectionProvider>{children}</ConnectionProvider>
+      </QueryClientProvider>
+    ),
+  })
 }
 
 async function openConflict(user: ReturnType<typeof userEvent.setup>) {
@@ -208,7 +209,7 @@ describe('what the discard dialog says depends on the entry', () => {
       'Esta alteração de "Mercado" já foi enviada e pode estar salva no servidor, por isso não '
         + 'dá para descartá-la agora. Ela continua nesta lista até o servidor responder.',
       'Entendi',
-      [['m-1']],
+      [],
     ],
     [
       'one whose retries ran out',
@@ -247,6 +248,24 @@ describe('what the discard dialog says depends on the entry', () => {
     expect(within(dialog).queryByRole('button', { name: 'Cancelar' })).toBeNull()
     expect(within(dialog).getByRole('button', { name: 'Entendi' })).toBeVisible()
   })
+
+  it.each(['CONFLICT', 'FAILED_PERMANENT'] as const)(
+    'keeps a sent edit answered with %s while its dialog is open',
+    async (status) => {
+      vault.entries = [queued({ status: 'FAILED_RETRYABLE', attemptCount: 7 })]
+      const user = userEvent.setup()
+      const view = renderPage()
+      await user.click(screen.getByRole('button', { name: 'Descartar: Mercado' }))
+
+      vault.entries = [queued({ status })]
+      view.rerender(<OfflineSyncPage />)
+      await user.click(screen.getByRole('button', { name: 'Entendi' }))
+
+      expect(vault.discard).not.toHaveBeenCalled()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByText('Mercado', { selector: '.sync-entry-title' })).toBeVisible()
+    },
+  )
 })
 
 describe('action failures are shown, not swallowed', () => {
