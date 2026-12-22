@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import { localId } from '../../offline/outbox/projection'
+import type { OutboxEntry } from '../../offline/outbox/types'
 import { isQueued, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { dropDeletedQueries } from '../credit-cards/api'
@@ -133,6 +134,30 @@ function snapshotPayload(
 }
 
 /**
+ * The payload of an edit, keeping the parents of a record still waiting to be
+ * created. Such an edit folds into that CREATE and replaces its payload, while
+ * the page may know a parent only by the local number of a record the server
+ * has not named, or not know it at all. So the CREATE's own references stand.
+ * A record already on the server has no queued CREATE: nothing changes.
+ */
+function keepQueuedParents(
+  payload: Record<string, unknown>,
+  entries: readonly OutboxEntry[] | undefined,
+  resourceType: 'PURCHASE_OPTION' | 'PRICE_SNAPSHOT',
+  clientResourceId: string | null,
+): Record<string, unknown> {
+  const created = entries?.find(
+    (entry) =>
+      entry.resourceType === resourceType &&
+      entry.operation === 'CREATE' &&
+      entry.clientResourceId === clientResourceId,
+  )
+  if (!created) return payload
+  const { item, purchaseOption } = created.payload
+  return { ...payload, item, ...(purchaseOption ? { purchaseOption } : {}) }
+}
+
+/**
  * Offline references to a parent that may not exist on the server yet.
  *
  * Both are client resource ids, set only when the item or the option was itself
@@ -194,6 +219,7 @@ export function useCaptureOptionPrice(itemId: number, optionId: number) {
 export function useUpdatePriceSnapshot(itemId: number) {
   const client = useQueryClient()
   const outbox = useOfflineOutbox()
+  const entries = useOptionalVault()?.entries
   const parentCurrency = useParentItemCurrency(itemId)
   return useMutation({
     mutationFn: async ({
@@ -214,7 +240,12 @@ export function useUpdatePriceSnapshot(itemId: number) {
           ...(local ? {} : { serverId: id }),
           baseVersion: local ? null : (version ?? 0),
           ...parentCurrency(),
-          payload: snapshotPayload(request, { serverId: itemId }, null),
+          payload: keepQueuedParents(
+            snapshotPayload(request, { serverId: itemId }, null),
+            entries,
+            'PRICE_SNAPSHOT',
+            local,
+          ),
           label: `${request.merchant} · ${request.observedOn}`,
         })
       }
@@ -473,6 +504,7 @@ export function useAddOption(itemId: number, itemClientResourceId?: string) {
 export function useUpdateOption(itemId: number) {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const entries = useOptionalVault()?.entries
   const parentCurrency = useParentItemCurrency(itemId)
   return useMutation({
     mutationFn: async ({
@@ -493,7 +525,12 @@ export function useUpdateOption(itemId: number) {
           ...(local ? {} : { serverId: optionId }),
           baseVersion: local ? null : (version ?? 0),
           ...parentCurrency(),
-          payload: optionPayload(request, { serverId: itemId }),
+          payload: keepQueuedParents(
+            optionPayload(request, { serverId: itemId }),
+            entries,
+            'PURCHASE_OPTION',
+            local,
+          ),
           label: request.merchant,
         })
       }

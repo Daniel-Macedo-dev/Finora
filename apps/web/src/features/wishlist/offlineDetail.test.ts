@@ -214,6 +214,21 @@ describe('purchase option projection', () => {
     expect(rows[0].item.nominalCost).toBe(450)
   })
 
+  it('reads what a queued edit no longer carries as cleared', () => {
+    const full: PurchaseOption = { ...serverOptions[0], shipping: 30, fees: 8, notes: 'Antiga' }
+    // What "edit and try again" leaves after the person empties these fields.
+    const edit = entry({
+      resourceType: 'PURCHASE_OPTION',
+      operation: 'UPDATE',
+      target: { serverId: 7 },
+      clientResourceId: '7',
+      baseVersion: 3,
+      payload: { merchant: 'Loja do servidor', kind: 'CASH', basePrice: 500 },
+    })
+    const [row] = projectOptions([full], [edit], 7)
+    expect(row.item).toMatchObject({ shipping: 0, fees: 0, notes: null, nominalCost: 500 })
+  })
+
   it('keeps a queued deletion visible rather than hiding the row', () => {
     const removal = entry({
       resourceType: 'PURCHASE_OPTION',
