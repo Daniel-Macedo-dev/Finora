@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOptionalVault } from '../VaultProvider'
 import { localId } from './projection'
 import { observedBaseCurrency, type QueueRequest } from './queue'
-import { newId } from './types'
+import { newId, type OutboxEntry, type ResourceMapping, type SyncResourceType } from './types'
 
 /** What a domain hook gets back instead of a server response while offline. */
 export interface QueuedMutation {
@@ -13,6 +13,91 @@ export interface QueuedMutation {
 
 export function isQueued(value: unknown): value is QueuedMutation {
   return !!value && typeof value === 'object' && (value as QueuedMutation).queued === true
+}
+
+/** A change that would have to name a row only the queue knows. */
+export class LocalRecordError extends Error {
+  constructor() {
+    super(
+      'Este registro ainda está aguardando envio. Envie-o pela central de sincronização e tente de novo.',
+    )
+    this.name = 'LocalRecordError'
+  }
+}
+
+/** Rows that exist only in the queue are listed under a negative id. */
+export function isLocalId(id: number | null | undefined): boolean {
+  return id != null && id < 0
+}
+
+/**
+ * A local id never goes to the API, in a URL or in a body: the server has not
+ * named that row. Every hook calls this with the ids it is about to send.
+ * Nothing is queued in its place, since a queue filled while online would wait
+ * for a send nobody asked for.
+ */
+export function assertServerIds(...ids: (number | null | undefined)[]): void {
+  if (ids.some(isLocalId)) throw new LocalRecordError()
+}
+
+/** How a queued payload names a parent: exactly one of the two. */
+export interface ParentRef {
+  serverId?: number
+  clientResourceId?: string
+}
+
+/** A record created offline, whether its creation is still queued or already sent. */
+type KnownResource = Pick<OutboxEntry, 'resourceType' | 'clientResourceId'>
+
+export function knownResources(
+  vault: { entries?: readonly OutboxEntry[]; mappings?: readonly ResourceMapping[] } | null,
+): KnownResource[] {
+  return [
+    ...(vault?.entries ?? []).filter((entry) => entry.operation === 'CREATE'),
+    ...(vault?.mappings ?? []),
+  ]
+}
+
+/** The client id behind a local list number, if such a record is known. */
+export function findClientId(
+  id: number,
+  resourceType: SyncResourceType,
+  known: readonly KnownResource[],
+): string | undefined {
+  return known.find(
+    (candidate) =>
+      candidate.resourceType === resourceType && localId(candidate.clientResourceId) === id,
+  )?.clientResourceId
+}
+
+/**
+ * Names a parent for the queue: a server id as it is, a local number by the
+ * client id it stands for. A local number nothing answers to is refused: the
+ * change must not be queued without the parent, or with a number for it.
+ */
+export function parentRef(
+  id: number,
+  resourceType: SyncResourceType,
+  known: readonly KnownResource[],
+): ParentRef {
+  if (!isLocalId(id)) return { serverId: id }
+  const clientResourceId = findClientId(id, resourceType, known)
+  if (!clientResourceId) throw new LocalRecordError()
+  return { clientResourceId }
+}
+
+/**
+ * The same rule for a query: under a local id it fails instead of fetching, and
+ * is not retried, so the screen does not sit loading on an answer known already.
+ */
+export function serverRead<T>(ids: number[], read: () => Promise<T>) {
+  return {
+    queryFn: async () => {
+      assertServerIds(...ids)
+      return read()
+    },
+    ...(ids.some(isLocalId) ? { retry: false } : {}),
+  }
 }
 
 /**

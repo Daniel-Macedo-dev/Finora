@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyPayload, type VaultPayload } from '../vaultCrypto'
-import { archive, orderForReplay } from './queue'
+import { archive, discardEntry, orderForReplay, queueMutation, type QueueRequest } from './queue'
 import {
   backoffDelay,
+  claimBatch,
   isDue,
   mergeReplay,
   replayOnce,
   REPLAY_BATCH_SIZE,
   RETRY_POLICY,
+  type SendBatch,
   type WireResult,
 } from './replay'
 import type { OutboxEntry } from './types'
+import type { CurrencyCode } from '../../lib/money'
 
 const owner = { id: 1, displayName: 'Dona', username: 'dona.sintetica' }
 
@@ -660,6 +663,192 @@ describe('merging a round into the queue as it is now', () => {
       { operation: 'DELETE', resourceType: 'PURCHASE_OPTION', target: { serverId: 2 } },
       { operation: 'DELETE', resourceType: 'WISHLIST_ITEM', target: { serverId: 1 } },
     ])
+  })
+})
+
+/** One round as the app runs it: claim, send, then merge into what is stored. */
+async function syncOnce(queued: VaultPayload, send: SendBatch): Promise<VaultPayload> {
+  const claimed = claimBatch(queued) ?? queued
+  const outcome = await replayOnce(claimed, send)
+  return mergeReplay(JSON.parse(JSON.stringify(claimed)) as VaultPayload, claimed, outcome)
+}
+
+describe('a change taking the place of one refused for the base currency', () => {
+  /** Refuses an amount that names no currency when the base it was typed in is gone. */
+  function fakeServer() {
+    const server = {
+      base: 'BRL' as CurrencyCode,
+      reachable: false,
+      saved: [] as { currency: unknown; payload: Record<string, unknown> }[],
+      send: (async (envelopes) => {
+        if (!server.reachable) throw new TypeError('Failed to fetch')
+        return envelopes.map((envelope) => {
+          const about = {
+            clientMutationId: envelope.clientMutationId,
+            resourceType: envelope.resourceType,
+            operation: envelope.operation,
+          }
+          if (
+            envelope.payload.currency === undefined
+            && (envelope.baseCurrency ?? 'BRL') !== server.base
+          ) {
+            return result({
+              ...about,
+              status: 'CONFLICT',
+              resourceId: null,
+              result: null,
+              conflict: {
+                conflictType: 'BASE_CURRENCY_CHANGED',
+                localBaseVersion: null,
+                serverVersion: null,
+                serverSnapshot: null,
+                resolutionOptions: ['EDIT_AND_RETRY', 'DISCARD_LOCAL'],
+                detail: 'A moeda principal mudou.',
+              },
+            })
+          }
+          server.saved.push({
+            currency: envelope.payload.currency ?? server.base,
+            payload: envelope.payload,
+          })
+          return result({ ...about, resourceId: 7, version: 1 })
+        })
+      }) as SendBatch,
+    }
+    return server
+  }
+
+  /**
+   * The first send is lost without being applied, the base moves to USD, the
+   * person changes only the name, and the queue is synchronized twice.
+   */
+  async function editedAfterTheBaseChanged(
+    first: QueueRequest,
+    edit: Record<string, unknown>,
+  ) {
+    const server = fakeServer()
+    let queued = queueMutation(vault([]), first).payload
+    queued = await syncOnce(queued, server.send)
+
+    server.base = 'USD'
+    server.reachable = true
+    queued = queueMutation(queued, {
+      ...first,
+      operation: 'UPDATE',
+      baseCurrency: 'USD',
+      payload: edit,
+    }).payload
+    queued = await syncOnce(queued, server.send)
+    queued = await syncOnce(queued, server.send)
+    return { server, queued }
+  }
+
+  it.each([
+    ['TRANSACTION', { description: 'Hotel', amount: 100 }, { description: 'Pousada', amount: 100 }],
+    ['GOAL', { name: 'Carro', targetAmount: 100 }, { name: 'Moto', targetAmount: 100 }],
+    ['WISHLIST_ITEM', { name: 'Fone', referencePrice: 100 }, { name: 'Caixa', referencePrice: 100 }],
+  ] as const)(
+    'does not save a %s create in the new base: the person still decides',
+    async (resourceType, payload, edit) => {
+      const { server, queued } = await editedAfterTheBaseChanged(
+        {
+          resourceType,
+          operation: 'CREATE',
+          clientResourceId: 'resource-1',
+          baseVersion: null,
+          baseCurrency: 'BRL',
+          payload,
+          label: 'Criação',
+        },
+        edit,
+      )
+
+      expect(server.saved).toEqual([])
+      expect(queued.outbox).toMatchObject([
+        {
+          operation: 'CREATE',
+          status: 'CONFLICT',
+          baseCurrency: 'BRL',
+          payload: edit,
+          conflict: { conflictType: 'BASE_CURRENCY_CHANGED' },
+        },
+      ])
+    },
+  )
+
+  it('does not save a refused update in the new base either', async () => {
+    const { server, queued } = await editedAfterTheBaseChanged(
+      {
+        resourceType: 'BUDGET',
+        operation: 'UPDATE',
+        clientResourceId: '7',
+        serverId: 7,
+        baseVersion: 0,
+        baseCurrency: 'BRL',
+        payload: { amount: 100 },
+        label: 'Orçamento',
+      },
+      { amount: 100 },
+    )
+
+    expect(server.saved).toEqual([])
+    expect(queued.outbox).toMatchObject([
+      {
+        operation: 'UPDATE',
+        status: 'CONFLICT',
+        target: { serverId: 7 },
+        baseCurrency: 'BRL',
+        conflict: { conflictType: 'BASE_CURRENCY_CHANGED' },
+      },
+    ])
+  })
+})
+
+describe('claiming a batch', () => {
+  it('marks as sent only what the send then carries', async () => {
+    const update: QueueRequest = {
+      resourceType: 'TRANSACTION',
+      operation: 'UPDATE',
+      clientResourceId: '7',
+      serverId: 7,
+      baseVersion: 0,
+      payload: { amount: 20 },
+      label: 'Mercado',
+    }
+    const refused = entry({
+      operation: 'UPDATE',
+      clientResourceId: '7',
+      target: { serverId: 7 },
+      baseVersion: 0,
+      status: 'CONFLICT',
+    })
+    const edited = queueMutation(vault([refused]), update, '2026-07-01T00:00:05.000Z').payload
+    // "Apply local": the refused change is queued again, as never sent.
+    const queued: VaultPayload = {
+      ...edited,
+      outbox: edited.outbox.map((item) =>
+        item.clientMutationId === refused.clientMutationId
+          ? { ...item, status: 'PENDING', notOnServer: true }
+          : item,
+      ),
+    }
+    expect(queued.outbox.map((item) => item.notOnServer)).toEqual([true, true])
+
+    const claimed = claimBatch(queued)!
+    const send = vi.fn<SendBatch>(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    const outcome = await replayOnce(claimed, send)
+
+    const marked = claimed.outbox
+      .filter((item) => !item.notOnServer)
+      .map((item) => item.clientMutationId)
+    const sent = send.mock.calls[0][0].map((envelope) => envelope.clientMutationId)
+    expect(marked).toEqual(sent)
+
+    // The second never left, so it can still be discarded.
+    const waiting = outcome.payload.outbox[1]
+    expect(discardEntry(outcome.payload, waiting, 'DISCARDED').outbox).toHaveLength(1)
   })
 })
 

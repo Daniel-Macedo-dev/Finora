@@ -667,9 +667,9 @@ describe('vault outbox lifecycle', () => {
       return (await unlockVault((await loadVault())!, password)).payload.owner
     }
 
-    async function unlockLegacy() {
+    async function unlockLegacy(send: Parameters<typeof harness>[0] = async () => []) {
       await saveVault(LEGACY_OWNER_VAULT)
-      const api = harness(async () => [])
+      const api = harness(send)
       await waitFor(() => expect(api.current?.state).toBe('LOCKED'))
       await act(async () => {
         await api.current!.unlock(password, true)
@@ -698,11 +698,19 @@ describe('vault outbox lifecycle', () => {
     })
 
     it('atualizar a cópia grava o dono novo', async () => {
-      const api = await unlockLegacy()
-      // A copy holding unsynchronized work is never rebuilt, so the queue goes first.
+      const api = await unlockLegacy(async (envelopes) =>
+        (envelopes as { clientMutationId: string }[]).map(({ clientMutationId }) => ({
+          ...appliedResult(clientMutationId, 1),
+          resourceType: 'GOAL',
+        })),
+      )
+      // A copy holding unsynchronized work is never rebuilt, so the queue goes
+      // first. Stored without `notOnServer`, the entry may be on the server, so
+      // it is not dropped: it is sent.
       await act(async () => {
-        await api.current!.discard(api.current!.entries[0].clientMutationId)
+        await api.current!.replay()
       })
+      expect(api.current!.entries).toEqual([])
 
       await act(async () => {
         await api.current!.refresh(user, password)
@@ -847,7 +855,7 @@ describe('vault outbox lifecycle', () => {
       expect((await storedPayload()).outbox).toHaveLength(0)
     })
 
-    it('records an entry discarded while being sent as applied, because it was', async () => {
+    it('records an entry discarded while being sent as applied, then deletes it', async () => {
       const { api, send } = await setup()
       await add(api, 'first')
       const first = idOf(api, 'first')
@@ -858,25 +866,40 @@ describe('vault outbox lifecycle', () => {
       })
       await finish()
 
-      expect(sentIds(send)).toEqual([first])
+      expect(sentIds(send)).toEqual([first, expect.any(String)])
+      expect(send.mock.calls[1][0]).toEqual([
+        expect.objectContaining({ operation: 'DELETE', target: { serverId: 42 } }),
+      ])
       const stored = await storedPayload()
       expect(stored.outbox).toHaveLength(0)
-      expect(stored.syncHistory.map((record) => record.outcome)).toEqual(['APPLIED'])
+      expect(stored.syncHistory.map((record) => [record.operation, record.outcome])).toEqual([
+        ['DELETE', 'APPLIED'],
+        ['CREATE', 'APPLIED'],
+      ])
     })
 
-    it('does not bring back an entry discarded while a send that fails', async () => {
+    it('keeps a creation discarded while a send that fails until the server answers', async () => {
       const { api, send } = await setup()
       await add(api, 'first')
+      const first = idOf(api, 'first')
       const finish = await replayHeld(api, send, () => {
         throw new Error('conexão perdida')
       })
 
       await act(async () => {
-        await api.current!.discard(idOf(api, 'first'))
+        await api.current!.discard(first)
       })
       await finish()
+      expect((await storedPayload()).outbox.map((entry) => entry.operation)).toEqual([
+        'CREATE',
+        'DELETE',
+      ])
 
-      expect(api.current!.entries).toHaveLength(0)
+      await act(async () => {
+        await api.current!.replay()
+      })
+      expect(sentIds(send).slice(0, 2)).toEqual([first, first])
+      expect(send.mock.calls[2][0]).toEqual([expect.objectContaining({ operation: 'DELETE' })])
       expect((await storedPayload()).outbox).toHaveLength(0)
     })
 
@@ -932,7 +955,9 @@ describe('vault outbox lifecycle', () => {
       await act(async () => {
         await api.current!.queue({ ...goalCreate('first'), operation: 'UPDATE' })
       })
-      const edited = idOf(api, 'first')
+      // Queued behind the creation in flight, which stays as it was sent.
+      const edited = api.current!.entries.find((entry) => entry.operation === 'UPDATE')!
+        .clientMutationId
       await finish()
 
       expect(send).toHaveBeenCalledTimes(2)
@@ -954,7 +979,11 @@ describe('vault outbox lifecycle', () => {
       await act(async () => {
         await api.current!.queue({ ...goalCreate('first'), operation: 'DELETE', payload: {} })
       })
-      expect(api.current!.entries).toHaveLength(0)
+      // The creation may be on the server: kept, off the screens, deletion behind it.
+      expect(api.current!.entries.map((entry) => [entry.operation, !!entry.withdrawn])).toEqual([
+        ['CREATE', true],
+        ['DELETE', false],
+      ])
       await finish()
 
       expect(send).toHaveBeenCalledTimes(2)

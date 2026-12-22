@@ -1034,6 +1034,7 @@
 
 .si-rules {
   margin-bottom: var(--space-md);
+  container-type: inline-size;
 }
 
 /* A refusal quotes the row or rule text, which may have no space to break at.
@@ -1066,10 +1067,55 @@ td > .si-refusal:last-child {
     width: 100%;
   }
 
+  /* Collapsed borders do not travel with a sticky cell. */
+  .si-rules table.data {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  /* Long category and account names make the table scroll sideways: the rule
+     stays in place, so a row and its refusal are still named. */
+  .si-rules th:first-child,
+  .si-rules td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+  }
+
+  /* Above the other header cells, which are sticky too. The right edge says
+     that what runs under the column is scrolled, not cut off; the second
+     shadow keeps the shared header hairline. */
+  .si-rules th:first-child {
+    z-index: 2;
+    box-shadow:
+      inset -1px 0 0 var(--border),
+      inset 0 -1px 0 var(--border);
+  }
+
+  /* Opaque over what scrolls under it; the shared row hover still wins. */
+  .si-rules td:first-child {
+    background: var(--bg-surface);
+    box-shadow: inset -1px 0 0 var(--border);
+  }
+
+  /* overflow-wrap: anywhere would let the column shrink to a sliver. */
+  .si-rules .si-rule-pattern {
+    min-width: 5rem;
+  }
+
   .si-rules th.si-end,
   .si-rules td.si-end {
     text-align: right;
     font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  /* Short names need 606px with the padding above: in a narrower area (small
+     window, or the dialog's scrollbar) the gaps give way, not the delete button. */
+  @container (width < 606px) {
+    .si-rules table.data th,
+    .si-rules table.data td {
+      padding-inline: var(--space-xs);
+    }
   }
 }
 

@@ -114,6 +114,49 @@ describe('pending projection', () => {
     expect(projected).toEqual(serverRows.map((item) => ({ item, pending: null, entry: null })))
   })
 
+  const behind = (overrides: Partial<OutboxEntry> = {}) =>
+    entry({
+      clientMutationId: 'mutation-2',
+      operation: 'UPDATE',
+      payload: { description: 'Editada atrás', amount: 45 },
+      label: 'Editada atrás',
+      ...overrides,
+    })
+
+  it.each(['PENDING', 'SYNCING', 'FAILED_RETRYABLE'] as const)(
+    'shows a %s create as the change waiting behind it left it',
+    (status) => {
+      const projected = projectList([], [entry({ status }), behind()], 'TRANSACTION', build)
+
+      expect(projected.map((row) => [row.item.description, row.item.amount])).toEqual([
+        ['Editada atrás', 45],
+      ])
+      // The row is still the unanswered creation.
+      expect(projected[0].entry).toMatchObject({ operation: 'CREATE', status })
+    },
+  )
+
+  it('keeps the currency of a create when the change behind it names none', () => {
+    const create = entry({ payload: { description: 'Meta', amount: 30, currency: 'EUR' } })
+    const seen: unknown[] = []
+    projectList<Row>([], [create, behind()], 'TRANSACTION', (base, item) => {
+      seen.push(item.payload.currency)
+      return build(base, item)
+    })
+
+    expect(seen).toEqual(['EUR'])
+  })
+
+  it.each([
+    ['a change the server refused', behind({ status: 'FAILED_PERMANENT' })],
+    ['a change in conflict', behind({ status: 'CONFLICT' })],
+    ['a change of another record', behind({ clientResourceId: 'resource-2' })],
+    ['a record of another type', behind({ resourceType: 'GOAL' })],
+  ])('does not show %s on the create', (_name, other) => {
+    const projected = projectList([], [entry(), other], 'TRANSACTION', build)
+    expect(projected[0].item.description).toBe('Criada offline')
+  })
+
   it('gives locally created rows ids that can never collide with server ids', () => {
     expect(localId('resource-a')).toBeLessThan(0)
     expect(localId('resource-a')).toBe(localId('resource-a'))

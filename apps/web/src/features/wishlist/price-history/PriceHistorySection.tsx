@@ -1,4 +1,4 @@
-import { lazy, Suspense, useDeferredValue, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ExternalLink, MoreHorizontal, Plus, TrendingDown, TrendingUp } from 'lucide-react'
 import ActionMenu from '../../../components/ActionMenu'
 import ConfirmDialog from '../../../components/ConfirmDialog'
@@ -14,6 +14,11 @@ import { currencyFractionDigits, formatMoney, isBlankAmount, moneyInputText, rea
 import { useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
   usePriceHistoryChart, usePriceHistorySummary, useUpdatePriceSnapshot } from '../api'
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
+import { localId, projectList } from '../../../offline/outbox/projection'
+import type { OutboxEntry, ResourceMapping } from '../../../offline/outbox/types'
+import type { ParentRef } from '../../../offline/outbox/useOutbox'
+import { useOptionalVault } from '../../../offline/VaultProvider'
+import { mappedServerId } from '../offlineDetail'
 import type { PriceSnapshot, PurchaseOption, PurchaseOptionKind } from '../types'
 import { createRequestId } from './requestId'
 import '../wishlist.css'
@@ -42,9 +47,68 @@ interface Props {
   offline?: OfflineParents
   /** The item's currency: every amount in the history is shown in it. */
   currency: CurrencyCode
+  /** Told while the observation dialog is open, so the page keeps it mounted. */
+  onFormOpenChange?: (open: boolean) => void
 }
 
-export default function PriceHistorySection({ itemId, options, offline, currency }: Props) {
+/**
+ * A chosen option as the list offers it now: itself, the server row it became
+ * once the queue was sent, or none when it is gone.
+ */
+function offeredOption(
+  chosen: string,
+  options: PurchaseOption[],
+  mappings: readonly ResourceMapping[],
+): string {
+  const offers = (id: number | null) => options.some((option) => option.id === id)
+  if (!chosen) return ''
+  if (offers(Number(chosen))) return chosen
+  const sent = mappedServerId(mappings, Number(chosen), 'PURCHASE_OPTION')
+  return offers(sent) ? String(sent) : ''
+}
+
+/**
+ * A saved observation as its queued edit left it. The next save replaces that
+ * edit in the queue, so the form starts from it, not from the saved row. A
+ * queued payload is the whole record: what it does not carry was cleared.
+ */
+function withQueuedEdit(
+  row: PriceSnapshot,
+  entries: readonly OutboxEntry[],
+  mappings: readonly ResourceMapping[],
+): PriceSnapshot {
+  const edits = entries.filter((entry) => entry.operation === 'UPDATE')
+  const [projected] = projectList([row], edits, 'PRICE_SNAPSHOT', (saved, entry) => {
+    const payload = entry.payload as Partial<PriceSnapshot> & { purchaseOption?: ParentRef }
+    const link = payload.purchaseOption
+    let purchaseOptionId = link?.serverId ?? null
+    if (link?.clientResourceId !== undefined) {
+      const sent = mappings.find(
+        (mapping) =>
+          mapping.resourceType === 'PURCHASE_OPTION' &&
+          mapping.clientResourceId === link.clientResourceId,
+      )
+      purchaseOptionId = sent?.serverId ?? localId(link.clientResourceId)
+    }
+    return {
+      ...saved!,
+      purchaseOptionId,
+      merchant: payload.merchant ?? saved!.merchant,
+      paymentKind: payload.paymentKind ?? saved!.paymentKind,
+      basePrice: payload.basePrice ?? saved!.basePrice,
+      shipping: payload.shipping ?? 0,
+      fees: payload.fees ?? 0,
+      installmentCount: payload.installmentCount ?? null,
+      installmentAmount: payload.installmentAmount ?? null,
+      observedOn: payload.observedOn ?? saved!.observedOn,
+      offerUrl: payload.offerUrl ?? null,
+      notes: payload.notes ?? null,
+    }
+  })
+  return projected.item
+}
+
+export default function PriceHistorySection({ itemId, options, offline, currency, onFormOpenChange }: Props) {
   const [page, setPage] = useState(0)
   const [merchant, setMerchant] = useState('')
   const [from, setFrom] = useState('')
@@ -56,7 +120,16 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   const deferredMerchant = useDeferredValue(merchant)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<PriceSnapshot | null>(null)
-  const filters = { merchant: deferredMerchant, from, to, purchaseOptionId: optionFilter ? Number(optionFilter) : undefined,
+  const vault = useOptionalVault()
+  const mappings = vault?.mappings ?? []
+  // The select, the rows and the chart all follow this one.
+  const activeOption = offeredOption(optionFilter, options, mappings)
+  const dialogOpen = formOpen || editing !== null
+  useEffect(() => {
+    onFormOpenChange?.(dialogOpen)
+    return () => onFormOpenChange?.(false)
+  }, [dialogOpen, onFormOpenChange])
+  const filters = { merchant: deferredMerchant, from, to, purchaseOptionId: activeOption ? Number(activeOption) : undefined,
     paymentKind: paymentKind ? paymentKind as PurchaseOptionKind : undefined, sort }
   const history = usePriceHistory(itemId, page, filters)
   const summary = usePriceHistorySummary(itemId)
@@ -115,7 +188,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
       <label className="form-field price-filter-merchant">Filtrar por loja<input className="input" value={merchant} onChange={(e) => restart(() => setMerchant(e.target.value))} /></label>
       <label className="form-field">De<input className="input" type="date" value={from} onChange={(e) => restart(() => setFrom(e.target.value))} /></label>
       <label className="form-field">Até<input className="input" type="date" value={to} onChange={(e) => restart(() => setTo(e.target.value))} /></label>
-      <label className="form-field">Opção<select className="select" value={optionFilter} onChange={(e) => restart(() => setOptionFilter(e.target.value))}><option value="">Todas</option>{options.map((option) => <option key={option.id} value={option.id}>{option.merchant}</option>)}</select></label>
+      <label className="form-field">Opção<select className="select" value={activeOption} onChange={(e) => restart(() => setOptionFilter(e.target.value))}><option value="">Todas</option>{options.map((option) => <option key={option.id} value={option.id}>{option.merchant}</option>)}</select></label>
       <label className="form-field">Pagamento<select className="select" value={paymentKind} onChange={(e) => restart(() => setPaymentKind(e.target.value))}><option value="">Todos</option><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></label>
       <label className="form-field">Ordenar<select className="select" value={sort} onChange={(e) => restart(() => setSort(e.target.value as typeof sort))}><option value="NEWEST">Mais recentes</option><option value="OLDEST">Mais antigos</option><option value="LOWEST">Menor preço</option><option value="HIGHEST">Maior preço</option></select></label>
     </div>
@@ -140,7 +213,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
             <MoreHorizontal size={18} aria-hidden="true" />
           </button>}
           items={[
-            { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(row) },
+            { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(withQueuedEdit(row, vault?.entries ?? [], mappings)) },
             { label: 'Excluir', accessibleName: `Excluir observação de ${row.merchant}`, danger: true, onSelect: () => removal.open(row) },
           ]} /></td>
       </tr>)}</tbody></table></div>
@@ -217,7 +290,13 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
       : undefined,
   })
   const update = useUpdatePriceSnapshot(itemId)
+  const mappings = useOptionalVault()?.mappings ?? []
   const selected = options.find((o) => o.id === Number(optionId))
+  // A chosen option the list does not offer is still what will be saved (sent
+  // and not read yet, say), so it stays on screen, under the name it had.
+  const offered = offeredOption(optionId, options, mappings)
+  const unlisted = offered ? '' : optionId
+  const [chosenName, setChosenName] = useState(selected?.merchant)
   const [merchant, setMerchant] = useState(initial?.merchant ?? selected?.merchant ?? '')
   const [kind, setKind] = useState<PurchaseOptionKind>(initial?.paymentKind ?? selected?.kind ?? 'CASH')
   // Amounts are text, in the way they are typed: "1234,50", decimal comma.
@@ -251,7 +330,7 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
     return (element: HTMLInputElement | null) => { fields.current[field] = element }
   }
 
-  function choose(value: string) { setOptionId(value); setErrors({}); const option = options.find((o) => o.id === Number(value)); if (option) { setMerchant(option.merchant); setKind(option.kind); setBasePrice(moneyInputText(option.basePrice, currency)); setShipping(blankZero(option.shipping, currency)); setFees(blankZero(option.fees, currency)); setCount(String(option.installmentCount ?? '')); setAmount(moneyInputText(option.installmentAmount, currency)) } }
+  function choose(value: string) { setOptionId(value); setErrors({}); const option = options.find((o) => o.id === Number(value)); if (option) { setChosenName(option.merchant); setMerchant(option.merchant); setKind(option.kind); setBasePrice(moneyInputText(option.basePrice, currency)); setShipping(blankZero(option.shipping, currency)); setFees(blankZero(option.fees, currency)); setCount(String(option.installmentCount ?? '')); setAmount(moneyInputText(option.installmentAmount, currency)) } }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -279,17 +358,18 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
       return
     }
     setErrors({})
-    const common = { purchaseOptionId: optionId && Number(optionId) > 0 ? Number(optionId) : null, merchant: merchant.trim(), paymentKind: kind, basePrice: amountValue(basePrice, currency) ?? 0, shipping: amountValue(shipping, currency) ?? 0, fees: amountValue(fees, currency) ?? 0, installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? amountValue(amount, currency) : null, observedOn, offerUrl: offerUrl.trim() || null, notes: notes || null }
+    // A queued option is passed on under its local id: the hook decides, so the link is never dropped unsaid.
+    const common = { purchaseOptionId: optionId ? Number(optionId) : null, merchant: merchant.trim(), paymentKind: kind, basePrice: amountValue(basePrice, currency) ?? 0, shipping: amountValue(shipping, currency) ?? 0, fees: amountValue(fees, currency) ?? 0, installmentCount: kind === 'INSTALLMENT' ? Number(count) : null, installmentAmount: kind === 'INSTALLMENT' ? amountValue(amount, currency) : null, observedOn, offerUrl: offerUrl.trim() || null, notes: notes || null }
     if (initial) update.mutate({ id: initial.id, request: common, version: initial.version }, { onSuccess: onClose })
     else { requestId.current ??= createRequestId(); create.mutate({ ...common, clientRequestId: requestId.current, updateLinkedOption: updateOption }, { onSuccess: onClose }) }
   }
 
-  const serverError = create.isError || update.isError ? (create.error ?? update.error)?.message : null
+  const serverError = create.isError || update.isError ? errorMessage(create.error ?? update.error) : null
   // lang="pt-BR": what we can control for the date field. A native date input paints
   // dd/mm/aaaa or mm/dd/aaaa from the browser's own UI locale, which no attribute
   // overrides; the value sent is always the ISO yyyy-MM-dd.
   return <Dialog open={open} title={initial ? 'Editar observação' : 'Registrar preço'} onClose={onClose} wide><form lang="pt-BR" className="price-dialog-form wishlist-form" noValidate onSubmit={submit}>
-    <FormField label="Associar a uma opção atual"><select className="select" value={optionId} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatMoney(o.nominalCost, currency)}</option>)}</select></FormField>
+    <FormField label="Associar a uma opção atual"><select className="select" value={offered || unlisted} onChange={(e) => choose(e.target.value)}><option value="">Sem associação</option>{options.map((o) => <option key={o.id} value={o.id}>{o.merchant} · {formatMoney(o.nominalCost, currency)}</option>)}{unlisted && <option value={unlisted}>{chosenName ?? 'Opção vinculada'} · fora da lista atual</option>}</select></FormField>
     <div className="price-form-grid"><FormField label="Loja" error={errors.merchant}><input ref={bind('merchant')} className="input" required maxLength={150} value={merchant} onChange={(e) => { setMerchant(e.target.value); clearError('merchant') }} /></FormField><FormField label="Pagamento"><select className="select" value={kind} onChange={(e) => setKind(e.target.value as PurchaseOptionKind)}><option value="CASH">À vista</option><option value="INSTALLMENT">Parcelado</option></select></FormField>
       <FormField label="Preço" error={errors.basePrice}><input ref={bind('basePrice')} className="input" required inputMode={moneyInputMode} type="text" autoComplete="off" placeholder={moneyPlaceholder} value={basePrice} onChange={(e) => { setBasePrice(e.target.value); clearError('basePrice') }} /></FormField><FormField label="Frete" error={errors.shipping}><input ref={bind('shipping')} className="input" inputMode={moneyInputMode} type="text" autoComplete="off" placeholder={moneyPlaceholder} value={shipping} onChange={(e) => { setShipping(e.target.value); clearError('shipping') }} /></FormField><FormField label="Taxas" error={errors.fees}><input ref={bind('fees')} className="input" inputMode={moneyInputMode} type="text" autoComplete="off" placeholder={moneyPlaceholder} value={fees} onChange={(e) => { setFees(e.target.value); clearError('fees') }} /></FormField>
       {kind === 'INSTALLMENT' && <><FormField label="Parcelas" error={errors.count}><input ref={bind('count')} className="input" required type="number" min="1" max="120" value={count} onChange={(e) => { setCount(e.target.value); clearError('count') }} /></FormField><FormField label="Valor da parcela" error={errors.amount}><input ref={bind('amount')} className="input" required inputMode={moneyInputMode} type="text" autoComplete="off" placeholder={moneyPlaceholder} value={amount} onChange={(e) => { setAmount(e.target.value); clearError('amount') }} /></FormField></>}<FormField label="Data" error={errors.observedOn}><input ref={bind('observedOn')} className="input" required type="date" value={observedOn} onChange={(e) => { setObservedOn(e.target.value); clearError('observedOn') }} /></FormField></div>

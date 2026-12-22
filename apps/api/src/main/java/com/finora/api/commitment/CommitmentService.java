@@ -36,6 +36,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -81,8 +82,11 @@ public class CommitmentService {
         Long userId = currentUser.currentUserId();
         LocalDate today = LocalDate.now(clock);
         Map<Long, Long> failedCounts = failedCountsByCommitment(userId);
+        // Rows that can change a next due date, in one query for every definition.
+        var overlay = overlayByCommitment(userId, today, today.plusYears(100));
         return commitments.findAllByUserIdOrderByActiveDescDescriptionAsc(userId).stream()
-                .map(c -> toResponse(c, today, failedCounts.getOrDefault(c.getId(), 0L)))
+                .map(c -> toResponse(c, today, failedCounts.getOrDefault(c.getId(), 0L),
+                        overlay.getOrDefault(c.getId(), Map.of())))
                 .toList();
     }
 
@@ -113,11 +117,7 @@ public class CommitmentService {
         LocalDate to = YearMonth.from(from).plusMonths(window - 1L).atEndOfMonth();
         // One query covers every definition: rows scheduled in the window or
         // rescheduled into it.
-        Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay = occurrences
-                .findAllByUserTouchingWindow(userId, from, to).stream()
-                .collect(Collectors.groupingBy(o -> o.getCommitment().getId(),
-                        Collectors.toMap(CommitmentOccurrence::getScheduledDate,
-                                Function.identity())));
+        var overlay = overlayByCommitment(userId, from, to);
         List<UpcomingCommitment> items = new ArrayList<>();
         for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
             for (PendingOccurrences.Pending pending : PendingOccurrences.between(
@@ -521,6 +521,37 @@ public class CommitmentService {
                 .orElseThrow(() -> new NotFoundException("Categoria", categoryId));
     }
 
+    private Map<Long, Map<LocalDate, CommitmentOccurrence>> overlayByCommitment(
+            Long userId, LocalDate from, LocalDate to) {
+        return occurrences.findAllByUserTouchingWindow(userId, from, to).stream()
+                .collect(Collectors.groupingBy(o -> o.getCommitment().getId(),
+                        Collectors.toMap(CommitmentOccurrence::getScheduledDate,
+                                Function.identity())));
+    }
+
+    /**
+     * When the next pending occurrence falls due, from {@code today} on. It
+     * reads the same overlay as the upcoming list, so a moved occurrence counts
+     * on its new date and a settled one does not count.
+     */
+    private static LocalDate nextDueDate(Commitment commitment,
+                                         Map<LocalDate, CommitmentOccurrence> rows,
+                                         LocalDate today) {
+        if (!commitment.isActive()) {
+            return null;
+        }
+        // Two years past the last row there is a free date in every cadence.
+        LocalDate last = Stream.concat(
+                        Stream.of(today, commitment.getStartDate()), rows.keySet().stream())
+                .max(Comparator.naturalOrder())
+                .orElseThrow();
+        return PendingOccurrences.between(commitment, rows, today, last.plusYears(2)).stream()
+                .map(PendingOccurrences.Pending::effectiveDate)
+                .filter(date -> !date.isBefore(today))
+                .min(Comparator.naturalOrder())
+                .orElse(null);
+    }
+
     private Commitment find(Long id) {
         return commitments.findByIdAndUserId(id, currentUser.currentUserId())
                 .orElseThrow(() -> new NotFoundException("Compromisso", id));
@@ -528,6 +559,17 @@ public class CommitmentService {
 
     private CommitmentResponse toResponse(Commitment commitment, LocalDate reference,
                                           long failedOccurrences) {
+        Map<LocalDate, CommitmentOccurrence> rows = occurrences
+                .findAllByCommitmentIdAndUserId(commitment.getId(), commitment.getUserId())
+                .stream()
+                .collect(Collectors.toMap(CommitmentOccurrence::getScheduledDate,
+                        Function.identity()));
+        return toResponse(commitment, reference, failedOccurrences, rows);
+    }
+
+    private CommitmentResponse toResponse(Commitment commitment, LocalDate reference,
+                                          long failedOccurrences,
+                                          Map<LocalDate, CommitmentOccurrence> rows) {
         boolean legacyProjectionOnly = commitment.getPaymentMethod() == PaymentMethod.CREDIT
                 && commitment.getTargetKind() == RecurrenceTarget.PROJECTION_ONLY;
         return new CommitmentResponse(
@@ -541,7 +583,7 @@ public class CommitmentService {
                 commitment.getEndDate(),
                 commitment.isActive(),
                 commitment.getPaymentMethod(),
-                RecurrenceCalculator.nextOccurrence(commitment, reference).orElse(null),
+                nextDueDate(commitment, rows, reference),
                 commitment.getExecutionMode(),
                 commitment.getTargetKind(),
                 Optional.ofNullable(commitment.getAccount()).map(Account::getId).orElse(null),

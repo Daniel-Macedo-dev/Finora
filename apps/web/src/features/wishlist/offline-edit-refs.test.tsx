@@ -7,7 +7,12 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { localId } from '../../offline/outbox/projection'
 import { queueMutation, type QueueRequest } from '../../offline/outbox/queue'
-import { replayOnce, type WireEnvelope, type WireResult } from '../../offline/outbox/replay'
+import {
+  mergeReplay,
+  replayOnce,
+  type WireEnvelope,
+  type WireResult,
+} from '../../offline/outbox/replay'
 import type { OutboxEntry, SyncResourceType } from '../../offline/outbox/types'
 import { emptyPayload, type VaultPayload } from '../../offline/vaultCrypto'
 import {
@@ -343,8 +348,16 @@ describe('editing something that is still waiting to be sent', () => {
   it('still names a valid item when the item was sent before the option is edited', async () => {
     const item = await queueItem()
     const option = await run(() => useAddOption(item.id, item.clientResourceId), OPTION)
+    const unsent = entryOf('PURCHASE_OPTION')
     await sync('WISHLIST_ITEM')
     const serverId = vaultPayload().resourceMappings[0].serverId
+    // Only the item left the device: the option is as it was before the send.
+    setPayload({
+      ...vaultPayload(),
+      outbox: vaultPayload().outbox.map((entry) =>
+        entry.clientMutationId === unsent.clientMutationId ? unsent : entry,
+      ),
+    })
 
     await run(() => useUpdateOption(serverId), {
       optionId: localId(option.clientResourceId),
@@ -360,6 +373,35 @@ describe('editing something that is still waiting to be sent', () => {
     expect(outcome.rejected).toBe(0)
   })
 
+  it('names a valid item in an edit waiting behind an option sent and not answered', async () => {
+    const item = await queueItem()
+    const option = await run(() => useAddOption(item.id, item.clientResourceId), OPTION)
+    await sync('WISHLIST_ITEM')
+    const serverId = vaultPayload().resourceMappings[0].serverId
+
+    await run(() => useUpdateOption(serverId), {
+      optionId: localId(option.clientResourceId),
+      request: { ...OPTION, basePrice: 150 },
+    })
+
+    // The creation may be on the server, so it is asked again as it was.
+    const queued = vaultPayload()
+    expect(queued.outbox).toMatchObject([
+      { operation: 'CREATE', payload: { basePrice: 100 } },
+      {
+        operation: 'UPDATE',
+        payload: { item: { clientResourceId: item.clientResourceId }, basePrice: 150 },
+      },
+    ])
+
+    const first = await sync()
+    setPayload(mergeReplay(queued, queued, first.outcome))
+    const second = await sync()
+
+    expect(second.applied).toMatchObject([{ operation: 'UPDATE', payload: { basePrice: 150 } }])
+    expect(first.outcome.rejected + second.outcome.rejected).toBe(0)
+  })
+
   it('leaves the payload of records already on the server as it was', async () => {
     await run(() => useUpdateOption(7), { optionId: 11, request: OPTION, version: 1 })
     await run(() => useUpdatePriceSnapshot(7), {
@@ -369,7 +411,12 @@ describe('editing something that is still waiting to be sent', () => {
     })
 
     expect(entryOf('PURCHASE_OPTION').payload).toEqual({ item: { serverId: 7 }, ...OPTION })
-    expect(entryOf('PRICE_SNAPSHOT').payload).toEqual({ item: { serverId: 7 }, ...SNAPSHOT })
+    // The link the edit states is kept: without it the server would clear it.
+    expect(entryOf('PRICE_SNAPSHOT').payload).toEqual({
+      item: { serverId: 7 },
+      purchaseOption: { serverId: 11 },
+      ...SNAPSHOT,
+    })
   })
 })
 

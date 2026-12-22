@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { EmptyState } from '../../../components/states'
 import { formatDate } from '../../../lib/format'
@@ -17,6 +17,8 @@ interface Props {
   itemClientResourceId: string
   /** The item's currency: every queued amount is shown in it. */
   currency: CurrencyCode
+  /** Told while the observation dialog is open, so the page keeps it mounted. */
+  onFormOpenChange?: (open: boolean) => void
 }
 
 interface QueuedObservation {
@@ -42,8 +44,13 @@ export default function LocalPriceHistory({
   entries,
   itemClientResourceId,
   currency,
+  onFormOpenChange,
 }: Props) {
   const [formOpen, setFormOpen] = useState(false)
+  useEffect(() => {
+    onFormOpenChange?.(formOpen)
+    return () => onFormOpenChange?.(false)
+  }, [formOpen, onFormOpenChange])
 
   const observations: QueuedObservation[] = entries
     .filter(

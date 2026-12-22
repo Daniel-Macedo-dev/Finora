@@ -1,6 +1,6 @@
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
-import { localId } from './projection'
+import { isUnanswered, localId } from './projection'
 import {
   isActive,
   isSendable,
@@ -106,9 +106,73 @@ export function sameResource(left: ResourceIdentity, right: ResourceIdentity): b
     && left.clientResourceId === right.clientResourceId
 }
 
-/** Entries compaction is allowed to touch: never one already in flight. */
+/**
+ * Whether the server may already hold what this entry asks for: it was, or may
+ * have been, sent and no answer says otherwise. Such an entry is never folded
+ * away, removed or rewritten. It is asked again as it is, and a later change
+ * waits behind it. A conflict, a refusal or a block is an answer: not applied.
+ */
+export function mayBeOnServer(entry: OutboxEntry): boolean {
+  return !entry.notOnServer
+    && (entry.status === 'PENDING'
+      || entry.status === 'SYNCING'
+      || entry.status === 'FAILED_RETRYABLE')
+}
+
+/** Entries compaction is allowed to touch: never one the server may have seen. */
 function isCompactable(entry: OutboxEntry): boolean {
-  return entry.status === 'PENDING' || entry.status === 'FAILED_RETRYABLE' || entry.status === 'BLOCKED'
+  return (
+    !mayBeOnServer(entry)
+    && (entry.status === 'PENDING'
+      || entry.status === 'FAILED_RETRYABLE'
+      || entry.status === 'BLOCKED')
+  )
+}
+
+/**
+ * Whether two entries change the same record, under its client identity or its
+ * server id.
+ */
+export function sameRecord(
+  left: ResourceIdentity & { target: ResourceRef },
+  right: ResourceIdentity & { target: ResourceRef },
+): boolean {
+  return sameResource(left, right)
+    || (left.resourceType === right.resourceType
+      && left.target.serverId != null
+      && left.target.serverId === right.target.serverId)
+}
+
+/** Whether an earlier change of the same record is still unanswered. */
+function waitsForAnswer(entries: OutboxEntry[], index: number): boolean {
+  return entries
+    .slice(0, index)
+    .some((earlier) => mayBeOnServer(earlier) && sameRecord(earlier, entries[index]))
+}
+
+function changes(later: OutboxEntry, created: OutboxEntry): boolean {
+  return later.operation !== 'CREATE'
+    && sameResource(later, created)
+    && isUnanswered(later)
+}
+
+/**
+ * The queue as the screens and the automatic triggers read it.
+ *
+ * A change waiting behind an unanswered one is marked `waiting`: it is not due
+ * before that one is. A creation still being asked about that the person has
+ * since deleted is marked `withdrawn` and no longer counts as anything's child.
+ * One edited since keeps what was sent: see `asEdited` for what the rows show.
+ */
+export function screenEntries(entries: OutboxEntry[]): OutboxEntry[] {
+  return entries.map((entry, index) => {
+    if (waitsForAnswer(entries, index)) return { ...entry, waiting: true }
+    if (entry.operation !== 'CREATE') return entry
+    const deleted = entries.some(
+      (candidate) => candidate.operation === 'DELETE' && changes(candidate, entry),
+    )
+    return deleted ? { ...entry, withdrawn: true, dependencies: [] } : entry
+  })
 }
 
 /**
@@ -205,7 +269,7 @@ function asStored(vault: VaultPayload, request: QueueRequest): QueueRequest {
  * chances to conflict where there should be none.
  *
  * The rules only ever fold operations on the *same* resource, and never touch
- * an entry the server may already have seen.
+ * an entry the server may already have seen (see {@link mayBeOnServer}).
  */
 export function queueMutation(
   vault: VaultPayload,
@@ -220,33 +284,32 @@ export function queueMutation(
   const own = vault.outbox.filter(
     (entry) => sameResource(entry, request) && isCompactable(entry),
   )
-  const pendingDelete = own.find((entry) => entry.operation === 'DELETE')
+  const identity = { ...request, target: { serverId: request.serverId } }
+  const sent = vault.outbox.filter(
+    (entry) => mayBeOnServer(entry) && sameRecord(entry, identity),
+  )
+  const pendingDelete = [...own, ...sent].find((entry) => entry.operation === 'DELETE')
   if (pendingDelete && request.operation !== 'DELETE') {
     // Editing something already queued for deletion is contradictory. Silently
     // dropping either side would lose an instruction the user gave, so the
     // conflict is surfaced instead.
     reject('DELETE_PENDING')
   }
+  // Already asked for, and what was sent stands: nothing to add.
+  if (pendingDelete && request.operation === 'DELETE' && sent.length > 0) {
+    return { payload: vault, entry: pendingDelete, removed: [] }
+  }
 
-  const pendingCreate = own.find((entry) => entry.operation === 'CREATE')
-  const removed: string[] = []
-  let rest = vault.outbox.filter((entry) => !own.includes(entry))
-
+  const creation = [...own, ...sent].find((entry) => entry.operation === 'CREATE')
+  let removed: string[]
+  let rest: OutboxEntry[]
   let entry: OutboxEntry | null
-  if (request.operation === 'DELETE' && pendingCreate) {
-    // Created and deleted while offline: the server never heard of it, so the
-    // whole chain — including anything queued underneath it — simply disappears.
-    const cancelled = collectDependents(vault.outbox, request.clientResourceId)
-    rest = rest.filter((candidate) => !cancelled.has(candidate.clientMutationId))
-    own.forEach((candidate) => removed.push(candidate.clientMutationId))
-    vault.outbox
-      .filter((candidate) => cancelled.has(candidate.clientMutationId))
-      .forEach((candidate) => removed.push(candidate.clientMutationId))
-    entry = null
+  if (request.operation === 'DELETE' && creation) {
+    ;({ rest, removed, entry } = withdraw(vault.outbox, creation, request.label, now))
   } else {
-    own.forEach((candidate) => removed.push(candidate.clientMutationId))
+    removed = own.map((candidate) => candidate.clientMutationId)
     entry = foldInto(own, request, now)
-    rest = [...rest, entry]
+    rest = [...vault.outbox.filter((candidate) => !own.includes(candidate)), entry]
   }
 
   const active = rest.filter(isActive)
@@ -258,6 +321,138 @@ export function queueMutation(
     entry,
     removed: [...new Set(removed)],
   }
+}
+
+/**
+ * Deletes a record whose creation is still queued, along with whatever was
+ * queued under it.
+ *
+ * What the server never saw simply disappears. What it may hold stays, and a
+ * deletion is queued behind it, children first.
+ */
+function withdraw(
+  outbox: OutboxEntry[],
+  creation: OutboxEntry,
+  label: string,
+  now: string,
+): { rest: OutboxEntry[]; removed: string[]; entry: OutboxEntry | null } {
+  const under = collectDependents(outbox, creation.clientResourceId)
+  const family = [
+    ...outbox.filter((entry) => under.has(entry.clientMutationId)),
+    creation,
+  ]
+  // Every queued change of those records, not only the ones that name a parent.
+  const gone = outbox.filter(
+    (entry) =>
+      !mayBeOnServer(entry)
+      && (under.has(entry.clientMutationId)
+        || family.some((member) => sameResource(member, entry) && isCompactable(entry))),
+  )
+  let rest = outbox.filter((entry) => !gone.includes(entry))
+
+  const depth = (entry: OutboxEntry) => collectDependents(outbox, entry.clientResourceId).size
+  const createdSomewhere = family
+    .filter((entry) => entry.operation === 'CREATE' && mayBeOnServer(entry))
+    .sort((left, right) => depth(left) - depth(right))
+  let own: OutboxEntry | null = null
+  createdSomewhere.forEach((created, index) => {
+    const at = new Date(Date.parse(now) + index).toISOString()
+    const deletion: OutboxEntry = {
+      clientMutationId: newId(),
+      resourceType: created.resourceType,
+      operation: 'DELETE',
+      target: { clientResourceId: created.clientResourceId },
+      clientResourceId: created.clientResourceId,
+      // Unknown until the creation is answered; nothing is sent before that.
+      baseVersion: null,
+      ...(created.baseCurrency ? { baseCurrency: created.baseCurrency } : {}),
+      payload: {},
+      dependencies: created.dependencies,
+      status: 'PENDING',
+      createdAt: at,
+      updatedAt: at,
+      attemptCount: 0,
+      nextAttemptAt: null,
+      lastError: null,
+      conflict: null,
+      label: sameResource(created, creation) ? label : created.label,
+      notOnServer: true,
+      undoesCreation: true,
+    }
+    if (sameResource(created, creation)) own = deletion
+    rest = [...rest, deletion]
+  })
+
+  return { rest, removed: gone.map((entry) => entry.clientMutationId), entry: own }
+}
+
+/**
+ * Drops a queued change at the person's request, recording it.
+ *
+ * A change the server may hold is never claimed to be dropped. A creation gets
+ * its deletion queued behind it; an edit or deletion cannot be taken back, so it
+ * stays. Either way the entry says so.
+ */
+export function discardEntry(
+  vault: VaultPayload,
+  entry: OutboxEntry,
+  outcome: 'DISCARDED' | 'KEPT_SERVER',
+): VaultPayload {
+  if (!mayBeOnServer(entry)) return pruneMappings(archive(vault, entry, outcome))
+  const creation = entry.operation === 'CREATE'
+  const next = creation
+    ? queueMutation(vault, {
+        resourceType: entry.resourceType,
+        operation: 'DELETE',
+        clientResourceId: entry.clientResourceId,
+        baseVersion: null,
+        payload: {},
+        label: entry.label,
+      }).payload
+    : vault
+  const explanation = {
+    code: 'SYNC_SENT_UNANSWERED',
+    detail: creation
+      ? 'Esta criação já foi enviada e pode estar no servidor. Ela continua na fila para ser '
+        + 'conferida, e o registro será excluído em seguida.'
+      : 'Esta alteração já foi enviada e pode estar no servidor, por isso não pode ser '
+        + 'descartada. Ela continua na fila até o servidor responder.',
+  }
+  return {
+    ...next,
+    outbox: next.outbox.map((candidate) =>
+      candidate.clientMutationId === entry.clientMutationId
+        ? { ...candidate, lastError: explanation }
+        : candidate,
+    ),
+  }
+}
+
+/**
+ * Takes an entry the server never answered off this device, at the person's
+ * request, with what waits behind it: later changes of the record and, for a
+ * creation, the records under it. Nothing is queued to undo anything, because
+ * whether there is something to undo is unknown.
+ */
+export function removeUnanswered(vault: VaultPayload, entry: OutboxEntry): VaultPayload {
+  const under = entry.operation === 'CREATE'
+    ? collectDependents(vault.outbox, entry.clientResourceId)
+    : new Set<string>()
+  const roots = vault.outbox.flatMap((candidate, index) =>
+    candidate.clientMutationId === entry.clientMutationId || under.has(candidate.clientMutationId)
+      ? [{ candidate, index }]
+      : [],
+  )
+  const gone = vault.outbox.filter((candidate, index) =>
+    roots.some((root) => index >= root.index && sameRecord(root.candidate, candidate)),
+  )
+  return pruneMappings(
+    gone.reduce(
+      (next, member) =>
+        archive(next, member, mayBeOnServer(member) ? 'REMOVED_UNCONFIRMED' : 'DISCARDED'),
+      vault,
+    ),
+  )
 }
 
 /**
@@ -309,6 +504,7 @@ function foldInto(
     lastError: null,
     conflict: null,
     label: request.label,
+    notOnServer: true,
   }
 }
 
@@ -362,8 +558,19 @@ export function orderForReplay(
   mappings: ResourceMapping[],
 ): ReplayOrder {
   const mapped = new Set(mappings.map((mapping) => mapping.clientResourceId))
-  const candidates = entries.filter(isSendable)
+  // A change behind one the server may hold waits for its answer, which decides
+  // what it has to say. It is neither blocked nor in a cycle.
+  const candidates = entries.filter(
+    (entry, index) => isSendable(entry) && !waitsForAnswer(entries, index),
+  )
   const queuedResources = new Set(candidates.map((entry) => entry.clientResourceId))
+  // Deleting a parent takes its children along, so it goes after them.
+  const unsettled = entries.filter((entry) => isSendable(entry) || entry.status === 'SYNCING')
+  const beforeItsChildren = (entry: OutboxEntry, ahead: OutboxEntry[]) =>
+    entry.operation === 'DELETE'
+    && unsettled.some(
+      (child) => child.dependencies.includes(entry.clientResourceId) && !ahead.includes(child),
+    )
 
   const ready: OutboxEntry[] = []
   const satisfied = new Set(mapped)
@@ -379,6 +586,7 @@ export function orderForReplay(
     const next: OutboxEntry[] = []
     for (const entry of remaining) {
       const ok = entry.dependencies.every((id) => satisfied.has(id))
+        && !beforeItsChildren(entry, ready)
       if (ok) {
         ready.push(entry)
         satisfied.add(entry.clientResourceId)
@@ -395,6 +603,7 @@ export function orderForReplay(
   const blocked: OutboxEntry[] = []
   const cyclic: OutboxEntry[] = []
   for (const entry of remaining) {
+    if (beforeItsChildren(entry, ready)) continue
     const waitsOnQueued = entry.dependencies.some(
       (id) => !satisfied.has(id) && queuedResources.has(id),
     )

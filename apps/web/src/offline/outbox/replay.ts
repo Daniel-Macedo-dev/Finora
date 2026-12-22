@@ -4,9 +4,12 @@ import type { VaultPayload } from '../vaultCrypto'
 import {
   archive,
   collectDependents,
+  mayBeOnServer,
   orderForReplay,
+  pruneMappings,
   recordApplied,
   resolveTarget,
+  sameRecord,
   sameResource,
 } from './queue'
 import {
@@ -132,6 +135,68 @@ function withEntry(
   }
 }
 
+/** An entry about to be handed to the transport: the server may see it from now. */
+function asSent(entry: OutboxEntry): OutboxEntry {
+  const { notOnServer: _unsent, ...sent } = entry
+  void _unsent
+  return sent
+}
+
+/**
+ * Marks the batch `replayOnce` would send next as possibly on the server. To be
+ * stored before sending, so it survives the app closing and another tab keeps
+ * it. Null when there is nothing to mark.
+ */
+export function claimBatch(vault: VaultPayload): VaultPayload | null {
+  const unsent = new Set(
+    vault.outbox.filter((entry) => entry.notOnServer).map((entry) => entry.clientMutationId),
+  )
+  // A mark can make a later change of the same record wait, so the marks are
+  // redone until they match what is ready with them in place.
+  let marks: string[] = []
+  let outbox = vault.outbox
+  for (;;) {
+    const batch = orderForReplay(outbox, vault.resourceMappings)
+      .ready.slice(0, REPLAY_BATCH_SIZE)
+      .map((entry) => entry.clientMutationId)
+      .filter((id) => unsent.has(id))
+    if (batch.length === marks.length && batch.every((id) => marks.includes(id))) break
+    marks = batch
+    outbox = vault.outbox.map((entry) =>
+      marks.includes(entry.clientMutationId) ? asSent(entry) : entry,
+    )
+  }
+  return marks.length === 0 ? null : { ...vault, outbox }
+}
+
+/**
+ * Takes back the marks of one claim, for a batch that did not leave or was
+ * refused whole. `before` is what the claim was made on: an entry already marked
+ * there may have been sent earlier and stays marked. What was queued behind a
+ * released entry since then is folded into it, as if it had never been claimed.
+ * Null when there is nothing to take back.
+ */
+export function releaseClaim(
+  vault: VaultPayload,
+  before: VaultPayload,
+  now = new Date().toISOString(),
+): VaultPayload | null {
+  const known = new Set(before.outbox.map((entry) => entry.clientMutationId))
+  let next = vault
+  for (const { clientMutationId, notOnServer } of before.outbox) {
+    if (!notOnServer) continue
+    const entry = next.outbox.find((candidate) => candidate.clientMutationId === clientMutationId)
+    if (!entry || entry.notOnServer) continue
+    const released: OutboxEntry = { ...entry, notOnServer: true }
+    next = withEntry(next, clientMutationId, () => released)
+    const queuedSince = waitingBehind(next, released).some(
+      (behind) => !known.has(behind.clientMutationId),
+    )
+    if (queuedSince) next = supersede(next, released, now)
+  }
+  return next === vault ? null : pruneMappings(next)
+}
+
 /**
  * Selects and sends one bounded batch, then folds the results back in.
  *
@@ -187,7 +252,7 @@ export async function replayOnce(
   const envelopes = batch.map((entry) => toEnvelope(entry, next))
   for (const entry of batch) {
     next = withEntry(next, entry.clientMutationId, (current) => ({
-      ...current,
+      ...asSent(current),
       status: 'SYNCING',
       updatedAt: now(),
     }))
@@ -311,6 +376,79 @@ export async function replayOnce(
   }
 }
 
+/** The changes of the same record still waiting behind a sent entry. */
+function waitingBehind(vault: VaultPayload, sent: OutboxEntry): OutboxEntry[] {
+  return vault.outbox.filter(
+    (entry) =>
+      entry.clientMutationId !== sent.clientMutationId
+      // A change with no base version cannot have been applied by anyone.
+      && (entry.notOnServer || entry.baseVersion == null)
+      && (entry.status === 'PENDING'
+        || entry.status === 'BLOCKED'
+        || entry.status === 'FAILED_RETRYABLE')
+      && sameRecord(entry, sent),
+  )
+}
+
+/**
+ * The server answered and did not apply what was sent, so what waited behind it
+ * takes its place, as if the two had been folded before sending.
+ */
+function supersede(
+  vault: VaultPayload,
+  refused: OutboxEntry,
+  now: string,
+): VaultPayload {
+  const behind = waitingBehind(vault, refused)
+  if (behind.length === 0) return vault
+  // "Already created", naming no record: it may be this very one, sent under
+  // another mutation id by an older version. Then the later change still applies.
+  const mayExist =
+    refused.operation === 'CREATE'
+    && refused.conflict?.conflictType === 'RESOURCE_ALREADY_EXISTS'
+    && refused.conflict.serverSnapshot == null
+  const creation = refused.operation === 'CREATE' && !mayExist
+  const cancels = creation && behind.some((entry) => entry.operation === 'DELETE')
+  const next = archive(vault, refused, 'DISCARDED', undefined, now)
+  return {
+    ...next,
+    // Only a cancelled creation is something the person asked to drop.
+    syncHistory: cancels ? next.syncHistory : vault.syncHistory,
+    outbox: next.outbox.flatMap((entry): OutboxEntry[] => {
+      if (!behind.includes(entry)) return [entry]
+      if (cancels) return []
+      if (creation) {
+        return [{
+          ...entry,
+          operation: 'CREATE',
+          target: { clientResourceId: entry.clientResourceId },
+          baseVersion: null,
+          // As when folding: the currency the person started from stands, so a
+          // base changed since is still refused and left for them to decide.
+          baseCurrency: refused.baseCurrency,
+          dependencies: refused.dependencies,
+          createdAt: refused.createdAt,
+        }]
+      }
+      return [{
+        ...entry,
+        baseVersion: mayExist ? 0 : refused.baseVersion,
+        baseCurrency: refused.baseCurrency,
+      }]
+    }),
+  }
+}
+
+/** Addresses what waited behind an applied change to what the server now holds. */
+function rebase(entry: OutboxEntry, serverId: number, version: number | null): OutboxEntry {
+  return {
+    ...entry,
+    operation: entry.operation === 'CREATE' ? 'UPDATE' : entry.operation,
+    target: { serverId },
+    baseVersion: version ?? entry.baseVersion ?? 0,
+  }
+}
+
 /**
  * Folds the results of one batch into the queue as it is now.
  *
@@ -320,8 +458,9 @@ export async function replayOnce(
  * changed during the send only takes an answer from the server: a failed send
  * and the verdicts reached here were about what it was before.
  *
- * An entry that left the queue meanwhile stays gone, but if the server applied
- * it that is a fact to record, and what replaced it has to follow from it.
+ * What waits behind an answered entry follows from the answer. An entry that
+ * left the queue meanwhile stays gone, but if the server applied it that is a
+ * fact to record, and what replaced it has to follow from it.
  */
 export function mergeReplay(
   current: VaultPayload,
@@ -348,6 +487,8 @@ export function mergeReplay(
       const changedMeanwhile = JSON.stringify(present) !== JSON.stringify(before)
       if (changedMeanwhile && !answered.has(id)) continue
       next = withEntry(next, id, () => after)
+      // An answer that applied nothing: conflict, refusal or missing parent.
+      if (answered.has(id)) next = supersede(next, after, now)
       continue
     }
 
@@ -363,8 +504,22 @@ export function mergeReplay(
       now,
     )
 
+    if (present) {
+      const applied = { ...before, target: serverId != null ? { serverId } : before.target }
+      const behind = waitingBehind(next, applied)
+      next = {
+        ...next,
+        outbox: next.outbox.flatMap((entry) => {
+          if (!behind.includes(entry)) return [entry]
+          // What was asked a second time is already done.
+          if (before.operation === 'DELETE' && entry.operation === 'DELETE') return []
+          return serverId != null ? [rebase(entry, serverId, version)] : [entry]
+        }),
+      }
+      continue
+    }
     // Gone with no record: the entry was folded into a newer one, or cancelled.
-    if (present || recorded) continue
+    if (recorded) continue
     const isFold = (entry: OutboxEntry) =>
       sameResource(entry, before) && !known.has(entry.clientMutationId)
 
@@ -378,14 +533,7 @@ export function mergeReplay(
         next = {
           ...next,
           outbox: next.outbox.map((entry) =>
-            isFold(entry)
-              ? {
-                  ...entry,
-                  operation: entry.operation === 'CREATE' ? 'UPDATE' : entry.operation,
-                  target: { serverId },
-                  baseVersion: version ?? entry.baseVersion ?? 0,
-                }
-              : entry,
+            isFold(entry) ? rebase(entry, serverId, version) : entry,
           ),
         }
       } else if (before.operation === 'CREATE') {
@@ -404,6 +552,8 @@ export function mergeReplay(
           nextAttemptAt: null,
           lastError: null,
           conflict: null,
+          notOnServer: true,
+          undoesCreation: true,
         })
       }
     }
@@ -464,8 +614,19 @@ function scheduleRetry(entry: OutboxEntry, detail: string, at: string): OutboxEn
   }
 }
 
+/**
+ * True when the app has stopped asking about an entry that was never answered.
+ * Only then may the person take it off the device.
+ */
+export function retriesExhausted(entry: OutboxEntry): boolean {
+  return entry.status === 'FAILED_RETRYABLE'
+    && entry.attemptCount >= RETRY_POLICY.maxAttempts
+    && mayBeOnServer(entry)
+}
+
 /** True when an entry is due for another automatic attempt. */
 export function isDue(entry: OutboxEntry, at = Date.now()): boolean {
+  if (entry.waiting) return false
   if (entry.status === 'PENDING') return true
   if (entry.status !== 'FAILED_RETRYABLE') return false
   return entry.nextAttemptAt != null && Date.parse(entry.nextAttemptAt) <= at
