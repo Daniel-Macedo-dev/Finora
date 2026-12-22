@@ -152,6 +152,15 @@ src/
   mensagem do erro; o `createRoot` (`rootErrorOptions`) também a tira do
   console, onde fica só a pilha de componentes. Falhas de requisição continuam
   tratadas por cada página.
+- **Quando a falha vem do dado recebido**, a resposta ruim está em cache como
+  sucesso e o conteúdo quebra antes de poder pedir outra. Por isso “Tentar
+  novamente” (`components/useDataRetry.ts`) primeiro pede de novo o que está no
+  cache do React Query e só então redesenha, mostrando “Tentando…” por até 8 s.
+  A tela de erro também pergunta sozinha, uma vez por visita ao endereço, e
+  redesenha só se algo voltar diferente: assim sair e voltar recupera. Nada é
+  removido do cache, e uma cópia boa continua boa (e gravável no cofre) se o
+  servidor responder com erro; ficam de fora entradas sem `queryFn` (restauradas do cofre
+  e ainda não lidas) e, sem conexão com a API, a consulta de sessão.
 - `lazyPage` (`components/lazyPage.ts`) é o `React.lazy` das rotas: marca a
   falha ao carregar o módulo de uma página, porque o `React.lazy` guarda a
   rejeição e refazer a barreira não a recupera. Ver
