@@ -25,8 +25,12 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
    - vencida ou vencendo hoje → entra **datada de hoje** (como a fatura vencida),
      uma única vez, na própria moeda, receita e despesa;
    - vencida só conta se a data **agendada** for de no máximo 30 dias atrás
-     (inclusive), a mesma janela do sincronizador de notificações
-     (`DueEventService.OVERDUE_LOOKBACK_DAYS`);
+     (inclusive). O sincronizador de notificações usa a mesma duração
+     (`DueEventService.OVERDUE_LOOKBACK_DAYS`), mas conta a partir da data
+     efetiva (e mantém a movida para antes da janela enquanto a agendada estiver
+     nela), enquanto a previsão conta a partir da agendada;
+   - ocorrência movida cuja data agendada é posterior ao fim da recorrência →
+     ignorada;
    - compromisso só de projeção com data efetiva anterior a hoje é histórico e
      não conta (vencendo hoje, conta);
    - materializada → aparece pelo artefato real, nunca pela projeção;
