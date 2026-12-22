@@ -41,10 +41,12 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
 5. **Compras recorrentes de cartão projetadas**
    (`PROJECTED_RECURRING_CARD_PURCHASE`) — cada compra ainda não materializada
    (futura, de hoje ou vencida, pelas mesmas regras do item 3) é dividida pelo
-   **alocador real de parcelas** e colocada nas datas de vencimento do **ciclo
+   **alocador real de parcelas** e colocada no mês de referência do **ciclo
    real de fatura**, tendo como data de compra a data efetiva da ocorrência (a
-   mesma que a materialização registra). Parcela que vence hoje ou já venceu
-   entra datada de hoje; parcela depois de `fim` fica de fora. A compra em si
+   mesma que a materialização registra). O vencimento de cada parcela é o salvo
+   na fatura daquele cartão e mês, se ela já existe; senão, o calculado com os
+   dias atuais do cartão. Parcela que vence hoje ou já venceu entra datada de
+   hoje; parcela com vencimento depois de `fim` fica de fora. A compra em si
    nunca subtrai caixa na data da compra. Linhas de fatura existentes contêm
    apenas cobranças materializadas, então as duas fontes nunca se sobrepõem.
 
@@ -62,9 +64,8 @@ abaixo completam a resposta, para que a tela não recalcule regra de dinheiro:
   reagendada, se houve reagendamento). Fatura: o vencimento da fatura. Compra
   recorrente projetada: o vencimento salvo da fatura daquele cartão e mês de
   referência, se ela já existe (é nela que a compra vai cair, mesmo que os dias
-  do cartão tenham mudado depois); senão, o do ciclo calculado. `date` continua
-  vindo do ciclo calculado, então os dois podem diferir. Lançamento: a data em
-  que ocorreu.
+  do cartão tenham mudado depois); senão, o do ciclo calculado. Lançamento: a
+  data em que ocorreu.
 - `dueStatus`: `dueDate` comparado com hoje (`Clock` da API): `LATE`,
   `DUE_TODAY` ou `AHEAD`.
 - `scheduledDate`: a identidade da ocorrência usada em

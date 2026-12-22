@@ -312,50 +312,98 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
         send(user, put("/api/credit-cards/" + card.id()), cardJson(5, 15, accountId), 200);
         var month = InvoiceCycleCalculator.cycleForPurchase(5, 10, today).referenceMonth();
         LocalDate saved = InvoiceCycleCalculator.cycleFor(5, 10, month).dueDate();
-        LocalDate calculated = InvoiceCycleCalculator.cycleFor(5, 15, month).dueDate();
 
         JsonNode forecast = forecast("days=120");
 
-        JsonNode projected = only(forecast, bill);
-        assertThat(projected.get("date").asString()).isEqualTo(calculated.toString());
-        assertThat(projected.get("dueDate").asString()).isEqualTo(saved.toString());
-        assertThat(forecast.get("events"))
-                .filteredOn(e -> e.get("source").asString().equals("CARD_INVOICE"))
-                .extracting(e -> e.get("dueDate").asString())
-                .containsExactly(saved.toString());
-        assertThat(summary(forecast, "BRL").get("closingBalance").decimalValue())
-                .isEqualByComparingTo("925.00");
+        assertPending(only(forecast, bill), saved, saved, "AHEAD", false);
+        assertPending(invoiceEvent(forecast), saved, saved, "AHEAD", true);
+        JsonNode summary = summary(forecast, "BRL");
+        assertThat(summary.get("closingBalance").decimalValue()).isEqualByComparingTo("925.00");
+        assertThat(summary.get("lowestBalanceDate").asString()).isEqualTo(saved.toString());
     }
 
     @Test
-    void aSavedDueDateEarlierThanTheCalculatedOneIsLate() throws Exception {
-        Card card = card(today, today.plusDays(10));
-        LocalDate date = today.minusDays(3);
+    void aSavedDueDateAlreadyPassedMakesTheInstallmentLateToday() throws Exception {
+        // The invoice kept the old due day; the card's current one is still ahead.
+        LocalDate date = today.minusDays(14);
+        Card card = card(today.minusDays(10), today.plusDays(5));
         long bill = cardBill(card, expense, "30.00", date, 1);
         var cycle = InvoiceCycleCalculator
                 .cycleForPurchase(card.closingDay(), card.dueDay(), date);
+        assertThat(cycle.dueDate()).isAfter(today);
         LocalDate saved = today.minusDays(5);
         saveInvoice(user, card, cycle.referenceMonth(), saved);
+        purchase(card, "45.00", date);
 
         JsonNode forecast = forecast("days=60");
 
-        assertPending(only(forecast, bill), later(cycle.dueDate(), today), saved, "LATE", false);
-        assertThat(summary(forecast, "BRL").get("closingBalance").decimalValue())
-                .isEqualByComparingTo("970.00");
+        assertPending(only(forecast, bill), today, saved, "LATE", false);
+        assertPending(invoiceEvent(forecast), today, saved, "LATE", true);
+        // Both leave today: the lowest balance is reached today, not on the due day ahead.
+        JsonNode summary = summary(forecast, "BRL");
+        assertThat(summary.get("lowestBalance").decimalValue()).isEqualByComparingTo("925.00");
+        assertThat(summary.get("lowestBalanceDate").asString()).isEqualTo(today.toString());
     }
 
     @Test
-    void aSavedDueDateBeyondTheHorizonIsStillUsed() throws Exception {
+    void onlyTheFirstInstallmentFollowsTheOnlySavedInvoice() throws Exception {
+        LocalDate date = today.minusDays(14);
+        Card card = card(today.minusDays(10), today.plusDays(5));
+        long bill = cardBill(card, expense, "90.00", date, 3);
+        var month = InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), date).referenceMonth();
+        LocalDate saved = today.minusDays(5);
+        saveInvoice(user, card, month, saved);
+        String second = InvoiceCycleCalculator.cycleFor(
+                card.closingDay(), card.dueDay(), month.plusMonths(1)).dueDate().toString();
+        String third = InvoiceCycleCalculator.cycleFor(
+                card.closingDay(), card.dueDay(), month.plusMonths(2)).dueDate().toString();
+
+        List<JsonNode> events = eventsOf(forecast("days=120"), bill);
+
+        assertThat(events).extracting(e -> e.get("date").asString())
+                .containsExactly(today.toString(), second, third);
+        assertThat(events).extracting(e -> e.get("dueDate").asString())
+                .containsExactly(saved.toString(), second, third);
+        assertThat(events).extracting(e -> e.get("dueStatus").asString())
+                .containsExactly("LATE", "AHEAD", "AHEAD");
+        assertThat(events).extracting(e -> e.get("amount").asDouble())
+                .containsExactly(-30.0, -30.0, -30.0);
+        assertThat(events).extracting(e -> e.get("balanceAfter").asDouble())
+                .containsExactly(970.0, 940.0, 910.0);
+    }
+
+    @Test
+    void aSavedDueDateAfterTheHorizonLeavesTheInstallmentOut() throws Exception {
         Card card = card(today.plusDays(5), today.plusDays(12));
         long bill = cardBill(card, expense, "30.00", today, 1);
         var cycle = InvoiceCycleCalculator
                 .cycleForPurchase(card.closingDay(), card.dueDay(), today);
-        LocalDate saved = today.plusDays(90);
-        saveInvoice(user, card, cycle.referenceMonth(), saved);
+        assertThat(cycle.dueDate()).isBeforeOrEqualTo(today.plusDays(45));
+        saveInvoice(user, card, cycle.referenceMonth(), today.plusDays(46));
 
         JsonNode forecast = forecast("days=45");
 
-        assertPending(only(forecast, bill), cycle.dueDate(), saved, "AHEAD", false);
+        assertThat(eventsOf(forecast, bill)).isEmpty();
+        assertThat(summary(forecast, "BRL").get("closingBalance").decimalValue())
+                .isEqualByComparingTo("1000.00");
+    }
+
+    @Test
+    void aSavedDueDateInsideTheHorizonBringsTheInstallmentIn() throws Exception {
+        Card card = card(today.plusDays(5), today.plusDays(12));
+        long bill = cardBill(card, expense, "30.00", today, 1);
+        var cycle = InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), today);
+        LocalDate saved = today.plusDays(3);
+        assertThat(cycle.dueDate()).isAfter(saved);
+        saveInvoice(user, card, cycle.referenceMonth(), saved);
+
+        JsonNode forecast = forecast("days=3");
+
+        assertPending(only(forecast, bill), saved, saved, "AHEAD", false);
+        assertThat(summary(forecast, "BRL").get("closingBalance").decimalValue())
+                .isEqualByComparingTo("970.00");
     }
 
     @Test
@@ -375,7 +423,7 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
         List<JsonNode> events = eventsOf(forecast("days=180"), bill);
 
         assertThat(events).extracting(e -> e.get("date").asString())
-                .containsExactlyElementsOf(calculated);
+                .containsExactly(calculated.get(0), saved, calculated.get(2));
         assertThat(events).extracting(e -> e.get("dueDate").asString())
                 .containsExactly(calculated.get(0), saved, calculated.get(2));
     }
@@ -386,6 +434,7 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
         long bill = cardBill(card, expense, "30.00", today, 1);
         var cycle = InvoiceCycleCalculator
                 .cycleForPurchase(card.closingDay(), card.dueDay(), today);
+        JsonNode before = forecast("days=60");
         TestUser other = registerUser();
         long theirCard = create(other, "/api/credit-cards",
                 cardJson(card.closingDay(), card.dueDay(), account(other, "Outra", "BRL")));
@@ -394,6 +443,8 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
 
         JsonNode forecast = forecast("days=60");
 
+        // Dates and balances alike: nothing in the answer moved.
+        assertThat(forecast).isEqualTo(before);
         assertPending(only(forecast, bill), cycle.dueDate(), cycle.dueDate(), "AHEAD", false);
     }
 
@@ -549,8 +600,15 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
         }
     }
 
-    private static LocalDate later(LocalDate a, LocalDate b) {
-        return a.isAfter(b) ? a : b;
+    private static JsonNode invoiceEvent(JsonNode forecast) {
+        List<JsonNode> events = new ArrayList<>();
+        for (JsonNode event : forecast.get("events")) {
+            if (event.get("source").asString().equals("CARD_INVOICE")) {
+                events.add(event);
+            }
+        }
+        assertThat(events).hasSize(1);
+        return events.getFirst();
     }
 
     private void purchase(Card card, String amount, LocalDate date) throws Exception {

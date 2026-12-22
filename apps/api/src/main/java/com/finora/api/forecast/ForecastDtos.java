@@ -42,8 +42,7 @@ public final class ForecastDtos {
      * @param date when the money moves: today for anything already due
      * @param dueDate when it was really due (or, for a transaction, occurred);
      *     for a projected installment, the saved invoice's due date when the
-     *     card already has one for that month, which may differ from the
-     *     calculated cycle behind {@code date}
+     *     card already has one for that month, else the calculated cycle's
      * @param scheduledDate occurrence identity used by the occurrence routes;
      *     null for invoices and transactions
      * @param likelyRecorded an equal entry may already record this bill

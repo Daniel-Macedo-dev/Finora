@@ -175,8 +175,8 @@ public class ForecastService {
                 .map(Pending::effectiveDate)
                 .toList());
 
-        // Every saved invoice, one query. No horizon bound: a saved due date may
-        // lie past it while the cycle calculated today still falls inside.
+        // Every saved invoice, one query. No horizon bound: an installment must
+        // see a saved due date past it to be left out.
         List<CardInvoice> savedInvoices = invoices
                 .findAllByUserIdAndDueDateLessThanEqualOrderByDueDateAsc(userId, LATEST_DATE);
 
@@ -337,8 +337,8 @@ public class ForecastService {
      * charges, so the two sources never overlap.
      *
      * <p>Posting reuses the invoice already saved for the card and reference
-     * month, so its due date is the real one; the calculated cycle still says
-     * when the money moves.
+     * month, so its due date is the real one; the calculated cycle only stands
+     * in where no invoice exists yet.
      */
     private void collectProjectedRecurringCardPurchases(Map<Commitment, List<Pending>> pending,
                                                         CommitmentOccurrenceConfirmation.Question question,
@@ -378,13 +378,15 @@ public class ForecastService {
                             ? first
                             : InvoiceCycleCalculator.cycleFor(card.getClosingDay(),
                                     card.getDueDay(), first.referenceMonth().plusMonths(i));
-                    if (cycle.dueDate().isAfter(end)) {
-                        continue;
-                    }
+                    // The one due date of this installment: the horizon, the
+                    // cash date and the status all follow it.
                     LocalDate dueDate = savedDueDates.getOrDefault(
                             new CardMonth(card.getId(), cycle.referenceMonth()), cycle.dueDate());
+                    if (dueDate.isAfter(end)) {
+                        continue;
+                    }
                     events.add(new ForecastDtos.ForecastEvent(
-                            cashDate(cycle.dueDate(), today),
+                            cashDate(dueDate, today),
                             "%s (%d/%d) · %s".formatted(commitment.getDescription(),
                                     i + 1, amounts.size(), card.getName()),
                             MoneyRules.normalize(amounts.get(i).negate(), card.getCurrency()),
