@@ -24,7 +24,7 @@ import PriceHistorySection from './price-history/PriceHistorySection'
 import LocalPriceHistory from './price-history/LocalPriceHistory'
 import CaptureOptionPriceDialog from './price-history/CaptureOptionPriceDialog'
 import { useOptionalVault } from '../../offline/VaultProvider'
-import { UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
+import { isQueued, UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { localId } from '../../offline/outbox/projection'
 import { useActiveSection } from '../settings/useActiveSection'
@@ -207,23 +207,26 @@ export default function WishlistItemPage() {
     )
   }
 
+  // Opening or closing a confirmation forgets the last outcome, but never of a
+  // delete still on its way: reset() would detach from it, dropping its mutate()
+  // callbacks and hiding its error.
   function openDeleteItem() {
-    deleteItem.reset()
+    if (!deleteItem.isPending) deleteItem.reset()
     setDeleteOpen(true)
   }
 
   function closeDeleteItem() {
-    deleteItem.reset()
+    if (!deleteItem.isPending) deleteItem.reset()
     setDeleteOpen(false)
   }
 
   function openDeleteOption(option: PurchaseOption) {
-    deleteOption.reset()
+    if (!deleteOption.isPending) deleteOption.reset()
     setDeletingOption(option)
   }
 
   function closeDeleteOption() {
-    deleteOption.reset()
+    if (!deleteOption.isPending) deleteOption.reset()
     setDeletingOption(null)
   }
 
@@ -243,6 +246,9 @@ export default function WishlistItemPage() {
   }
 
   const optionBusy = addOption.isPending || updateOption.isPending
+  // One mutation serves every option: its error belongs to the option it was
+  // sent for, and is shown on the page when that confirmation is no longer open.
+  const optionFailedHere = deleteOption.variables?.id === deletingOption?.id
 
   const summaryData = summary.data
   const bestOption = isLocalItem ? null : findBestOption(data.options, summaryData)
@@ -283,6 +289,13 @@ export default function WishlistItemPage() {
           </>
         }
       />
+
+      {/* A refusal that arrives after the confirmation was closed. */}
+      {!deleteOpen && deleteItem.isError && (
+        <div role="alert" className="field-error">
+          {errorMessage(deleteItem.error)}
+        </div>
+      )}
 
       {(bestOption || target) && (
         <div className="wishlist-verdict">
@@ -396,6 +409,12 @@ export default function WishlistItemPage() {
                 Nova opção
               </button>
             </div>
+
+            {deleteOption.isError && !optionFailedHere && (
+              <div role="alert" className="field-error">
+                {errorMessage(deleteOption.error)}
+              </div>
+            )}
 
             {optionRows.length === 0 ? (
               <EmptyState
@@ -608,7 +627,9 @@ export default function WishlistItemPage() {
             onClick={() =>
               deleteItem.mutate(
                 { id: itemId, name: data.name, version: data.version },
-                { onSuccess: () => navigate('/wishlist') },
+                // A deleted item must not be where "back" leads; a delete that is
+                // only queued leaves the item, and the history, as they were.
+                { onSuccess: (result) => navigate('/wishlist', { replace: !isQueued(result) }) },
               )
             }
             disabled={deleteItem.isPending}
@@ -645,7 +666,7 @@ export default function WishlistItemPage() {
         <p className="wishlist-confirm-text">
           {`Excluir a opção de ${deletingOption?.merchant}?`}
         </p>
-        {deleteOption.isError && (
+        {deleteOption.isError && optionFailedHere && (
           <div role="alert" className="field-error wishlist-confirm-error">
             {errorMessage(deleteOption.error)}
           </div>
@@ -665,7 +686,8 @@ export default function WishlistItemPage() {
             onClick={() =>
               deletingOption &&
               deleteOption.mutate(deletingOption, {
-                onSuccess: () => setDeletingOption(null),
+                onSuccess: (_data, sent) =>
+                  setDeletingOption((current) => (current?.id === sent.id ? null : current)),
               })
             }
             disabled={deleteOption.isPending}
