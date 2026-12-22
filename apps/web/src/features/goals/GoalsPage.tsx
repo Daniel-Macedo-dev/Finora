@@ -160,15 +160,22 @@ export default function GoalsPage() {
     contributeMutation.reset()
   }
 
+  // Opening or closing the confirmation forgets the last outcome, but never of a
+  // delete still on its way: reset() would detach from it, dropping its mutate()
+  // callbacks and hiding its error.
   function openDelete(goal: GoalRow) {
-    deleteMutation.reset()
+    if (!deleteMutation.isPending) deleteMutation.reset()
     setDeleting(goal)
   }
 
   function closeDelete() {
-    deleteMutation.reset()
+    if (!deleteMutation.isPending) deleteMutation.reset()
     setDeleting(null)
   }
+
+  // One mutation serves every goal: its error belongs to the goal it was sent
+  // for, and is shown on that row when the confirmation is no longer open.
+  const deleteFailedHere = deleteMutation.variables?.id === deleting?.id
 
   function handleDelete() {
     if (!deleting) {
@@ -177,7 +184,10 @@ export default function GoalsPage() {
     // The mutation only reads id, version and name, none of which depend on the
     // currency a queued goal is still waiting to receive. The dialog stays open
     // on a refusal so the reason is read next to the button that caused it.
-    deleteMutation.mutate(deleting as Goal, { onSuccess: () => setDeleting(null) })
+    deleteMutation.mutate(deleting as Goal, {
+      onSuccess: (_data, sent) =>
+        setDeleting((current) => (current?.id === sent.id ? null : current)),
+    })
   }
 
   function handleSubmit(event: FormEvent) {
@@ -473,6 +483,13 @@ export default function GoalsPage() {
                         {goal.currency === null && (
                           <p className="goal-details">Moeda definida ao sincronizar.</p>
                         )}
+                        {deleteMutation.isError &&
+                          !deleteFailedHere &&
+                          deleteMutation.variables.id === goal.id && (
+                            <div role="alert" className="field-error">
+                              {errorMessage(deleteMutation.error)}
+                            </div>
+                          )}
                         <div className="goal-actions">
                           {/* A contribution is a delta against the balance at the
                               moment it runs, so it cannot be replayed from a queue.
@@ -662,7 +679,7 @@ export default function GoalsPage() {
         <p className="goal-dialog goal-dialog-text">
           {`Excluir a meta "${deleting?.name}"? O histórico de progresso será perdido.`}
         </p>
-        {deleteMutation.isError && (
+        {deleteMutation.isError && deleteFailedHere && (
           <div role="alert" className="field-error goal-dialog-text">
             {errorMessage(deleteMutation.error)}
           </div>
