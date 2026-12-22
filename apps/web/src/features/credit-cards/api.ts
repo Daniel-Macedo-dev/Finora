@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from '@tanstack/react-query'
 import { api, type PageResponse } from '../../lib/api'
 import type {
   AdjustmentRequest,
@@ -90,15 +96,44 @@ export function useArchiveCreditCard() {
   })
 }
 
+/**
+ * Drops everything cached under a record that was just deleted, without ever
+ * asking the API for it again.
+ *
+ * Removing a query that a mounted page still observes does not do that: the
+ * next render of the page builds the query anew and fetches it (404). So an
+ * observed query stays as it is until its last observer leaves. Requests still
+ * in flight are cancelled, since they answer about a record that is gone.
+ */
+export function dropDeletedQueries(queryClient: QueryClient, queryKey: QueryKey) {
+  const cache = queryClient.getQueryCache()
+  void queryClient.cancelQueries({ queryKey })
+
+  /** Removes what nothing observes; true once nothing is left to remove. */
+  function sweep() {
+    let observed = 0
+    for (const query of cache.findAll({ queryKey })) {
+      if (query.getObserversCount() > 0) observed += 1
+      else cache.remove(query)
+    }
+    return observed === 0
+  }
+
+  if (sweep()) return
+  const unsubscribe = cache.subscribe((event) => {
+    if (event.type === 'observerRemoved' && sweep()) unsubscribe()
+  })
+}
+
 export function useDeleteCreditCard() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/credit-cards/${id}`),
     onSuccess: (_data, id) => {
-      // The card is gone: drop everything cached under it instead of
-      // invalidating, which would refetch it (and 404) while its page is
-      // still mounted. Only the list (exact) and the aggregates refresh.
-      queryClient.removeQueries({ queryKey: ['credit-cards', id] })
+      // The card is gone and its page is still mounted: nothing under it may be
+      // invalidated or removed from under that page. Only the list (exact) and
+      // the aggregates refresh.
+      dropDeletedQueries(queryClient, ['credit-cards', id])
       queryClient.invalidateQueries({ queryKey: ['credit-cards'], exact: true })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['insights'] })

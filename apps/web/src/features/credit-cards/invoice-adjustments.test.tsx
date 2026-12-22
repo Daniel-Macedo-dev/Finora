@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
@@ -862,5 +862,93 @@ describe('deleting a credit card', () => {
     expect(screen.getByText('Lista de cartões')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mais ações' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'Excluir cartão' })).toBeNull()
+  })
+
+  /**
+   * Holds a successful delete between the hook-level callbacks and the
+   * mutate-level one (where the page navigates): the MutationCache's onSettled
+   * runs exactly there. The client is the one the page was mounted with.
+   */
+  function holdBeforeLeaving(client: QueryClient) {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const reached = vi.fn(() => held)
+    client.getMutationCache().config.onSettled = reached
+    return { reached, release: () => release() }
+  }
+
+  function cardRequestsAfterDelete(calls: Call[]) {
+    const deleteIndex = calls.findIndex((call) => call.method === 'DELETE')
+    return calls
+      .slice(deleteIndex + 1)
+      .map((call) => call.path)
+      .filter((path) => /^\/credit-cards\/1(\/|$)/.test(path))
+  }
+
+  function cachedUnderCard(client: QueryClient) {
+    return client
+      .getQueryCache()
+      .findAll({ queryKey: ['credit-cards', 1] })
+      .map((query) => query.queryKey)
+  }
+
+  it('asks nothing about the card when the page renders again before it leaves', async () => {
+    const mount = vi.spyOn(QueryClient.prototype, 'mount')
+    const calls = renderCard(() => new Response(null, { status: 204 }))
+    const dialog = await askToDelete()
+    const client = mount.mock.contexts[0] as QueryClient
+    // Cache nothing on screen reads, such as an invoice opened earlier.
+    client.setQueryData(['credit-cards', 1, 'invoices', 9], {})
+    const leaving = holdBeforeLeaving(client)
+    await userEvent.click(dialog.getByRole('button', { name: 'Excluir' }))
+    await waitFor(() => expect(leaving.reached).toHaveBeenCalled())
+
+    // The mutation's own deferred notification may have rendered the page by
+    // now; a state change of the page renders it again for certain.
+    expect(cardRequestsAfterDelete(calls)).toEqual([])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nova compra' })[0])
+    expect(cardRequestsAfterDelete(calls)).toEqual([])
+    expect(screen.getByRole('heading', { name: 'Cartão Viagem' })).toBeInTheDocument()
+
+    leaving.release()
+    expect(await screen.findByText('Lista de cartões')).toBeInTheDocument()
+    await waitFor(() => expect(cachedUnderCard(client)).toEqual([]))
+    expect(cardRequestsAfterDelete(calls)).toEqual([])
+  })
+
+  it('ignores a card request still in flight when the delete succeeds', async () => {
+    const mount = vi.spyOn(QueryClient.prototype, 'mount')
+    renderCard(() => new Response(null, { status: 204 }))
+    const dialog = await askToDelete()
+    const client = mount.mock.contexts[0] as QueryClient
+
+    // A refetch of the invoices that only answers (404) after the DELETE.
+    const api = fetch
+    let answer = () => {}
+    const late = new Promise<Response>((resolve) => {
+      answer = () => resolve(problem(404, 'Não encontrado', 'Cartão não encontrado.'))
+    })
+    const held = vi.fn(() => late)
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('/credit-cards/1/invoices') ? held() : api(input, init),
+    )
+    void client.refetchQueries({ queryKey: ['credit-cards', 1, 'invoices'] })
+    await waitFor(() => expect(held).toHaveBeenCalled())
+
+    const leaving = holdBeforeLeaving(client)
+    await userEvent.click(dialog.getByRole('button', { name: 'Excluir' }))
+    await waitFor(() => expect(leaving.reached).toHaveBeenCalled())
+    await act(async () => {
+      answer()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.queryByText('Cartão não encontrado.')).toBeNull()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nova compra' })[0])
+    expect(screen.queryByText('Cartão não encontrado.')).toBeNull()
+
+    leaving.release()
+    expect(await screen.findByText('Lista de cartões')).toBeInTheDocument()
   })
 })
