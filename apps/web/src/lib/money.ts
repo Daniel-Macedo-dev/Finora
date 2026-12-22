@@ -240,6 +240,9 @@ const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
 const TOO_MANY_DECIMALS_MESSAGE = 'Use no máximo duas casas decimais.'
 const TOO_LARGE_MESSAGE = 'Valor grande demais.'
 
+/** The server's limit: `@Digits(integer = 12, fraction = 2)`, NUMERIC(14,2). */
+const MAX_INTEGER_DIGITS = 12
+
 /** What a form gets from a typed amount: the value, or the words of its refusal. */
 export type MoneyReading = { value: number; error?: never } | { value?: never; error: string }
 
@@ -274,10 +277,7 @@ export function readMoneyInput(raw: string, currency: CurrencyCode): MoneyReadin
   if (decimals.length > 2) {
     return { error: TOO_MANY_DECIMALS_MESSAGE }
   }
-  // Held exactly only if the number prints back as the digits that were typed.
-  const whole = integer.replace(/^0+(?=\d)/, '') || '0'
-  const typed = decimals === '' ? whole : `${whole}.${decimals}`
-  if (String(Number(typed)) !== typed) {
+  if (integer.replace(/^0+/, '').length > MAX_INTEGER_DIGITS) {
     return { error: TOO_LARGE_MESSAGE }
   }
   return { value: Number(plain) }

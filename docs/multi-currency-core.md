@@ -51,12 +51,13 @@ mesma moeda, é aceito ou recusado com as mesmas palavras em qualquer campo:
 | Texto preenchido que não é um valor | "Informe um valor numérico válido." |
 | Fração em iene | "O iene não tem centavos: informe um valor inteiro." |
 | Mais de duas casas | "Use no máximo duas casas decimais." |
-| Valor que o número não guarda exatamente (`9007199254740993`) | "Valor grande demais." |
+| Mais de 12 algarismos na parte inteira (`1000000000000`) | "Valor grande demais." |
 
 As casas são julgadas no texto digitado, antes de virar número: zeros no fim não
 contam (`0,500` vale em real e `100,00` em iene), e nenhum algarismo é perdido
-na conversão. O tamanho também: o valor só é aceito se o número o devolve como
-foi digitado.
+na conversão. O tamanho também: o limite é o do servidor
+(`@Digits(integer = 12, fraction = 2)`, `NUMERIC(14,2)`), e zeros à esquerda não
+contam (`000999999999999` é aceito).
 
 `isBlankAmount(texto)` diz se o campo ficou sem preencher (vazio ou só espaços),
 e cada formulário pergunta isso antes de ler. O que um campo vazio significa, e
