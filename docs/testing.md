@@ -709,13 +709,36 @@ mostra um gasto em euro sem cotação com o par que falta e o link para "Câmbio
 por fora da API: roda no CI, contra um Postgres descartável, e não entra nas capturas
 do QA visual.
 
+## Cobertura do que a 1.1.0 entrega
+
+Classes de API ficam em `apps/api/src/test/java/com/finora/api/<pacote>/`; as de web
+em `apps/web/src/`.
+
+- **Vínculo de uma conta recorrente a um lançamento já feito:**
+  `OccurrenceLinkIntegrationTest` (conta uma vez só, desfazer, posse, entradas
+  inelegíveis, concorrência) e `OccurrenceLinkMigrationTest` (migração a partir de um
+  banco populado), no pacote `commitment`; no web,
+  `features/commitments/occurrences-link.test.tsx`.
+- **Cartão de crédito nas médias mensais:** `FinancialContextCardExpenseTest`
+  (`financialcontext`) para a média, `PurchaseAnalysisCardExpenseTest`
+  (`purchaseanalysis`) para "Posso comprar isso?" e `InsightGoalPaceCardTest`
+  (`insight`) para o ritmo das metas.
+- **Cópia offline de outra conta continua bloqueada:**
+  `offline/VaultProvider.owner.test.tsx` e
+  `features/offline-sync/OfflineSyncPage.owner.test.tsx`.
+- **O estado da conexão segue a API, não a rede do computador:**
+  `offline/connection.test.tsx` e `offline/connectionSession.test.tsx`.
+- **Passagem da 0.0.1 para a 1.1.0 no aplicativo para Windows:**
+  `apps/desktop/shell/test/guard.test.js` (a 1.1.0 é aceita como atualização; voltar à
+  0.0.1 ou à 1.0.0 é recusado).
+
 ## Aplicativo para Windows
 
 Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node --test`
 sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
 rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
 verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
-assinatura (96 testes, todos aprovados na última execução). As chaves de teste nascem
+assinatura (104 testes, todos aprovados na última execução). As chaves de teste nascem
 na memória; nenhuma chave privada vai a disco nem é impressa.
 
 API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`
@@ -760,7 +783,11 @@ vinculada. `OfflineSyncOwnershipTest` prova que "não é seu" e "não existe" s�
 indistinguíveis. `OfflineSyncConcurrencyTest` roda corridas reais: criações
 idênticas simultâneas, duas criações com a mesma identidade de recurso, duas
 edições sobre a mesma versão base, edição contra exclusão, orçamentos duplicados e
-o lote inteiro enviado duas vezes ao mesmo tempo.
+o lote inteiro enviado duas vezes ao mesmo tempo. `OfflineSyncDeletedReferenceTest`
+cobre a recusa do banco a uma escrita repetida: referência excluída durante a
+repetição (categoria, conta, cartão, item ou opção), item já comprado que não pode
+ser excluído, registro criado duas vezes e erro de banco com o alvo ainda existente
+ou já excluído.
 
 A proteção da moeda base acrescenta, com PostgreSQL real:
 `BaseCurrencyConcurrencyTest` (corridas com threads e travas seguradas por uma
