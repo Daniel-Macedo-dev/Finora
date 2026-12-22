@@ -99,6 +99,16 @@ primeiro título (Visão geral ou Entrar), e o tempo até o painel após o login
 Silenciosa (`Uninstall Finora.exe /S`) e durante atualização: **os dados ficam**. Interativa fora de atualização:
 pergunta "Remover também os seus dados do Finora…?" (padrão **Não**); Sim apaga `%LOCALAPPDATA%\Finora` e `%APPDATA%\Finora`.
 
+## Version scheme
+
+The whole product follows one `MAJOR.MINOR.PATCH` sequence:
+
+- **PATCH:** fixes.
+- **MINOR:** new features.
+- **MAJOR:** an old version can no longer be updated in place.
+
+Web `v1.0.0` and desktop `v0.0.1` are already published; the next version is `1.1.0`.
+
 ## Release (draft)
 
 The workflow `.github/workflows/desktop-release.yml` builds the Windows installer and, for a tag, creates a **draft**
@@ -112,9 +122,14 @@ GitHub release. It never publishes anything.
 - A pushed tag `v<version>` is a **release run**: the same build, then a separate job signs the update and creates the
   draft release. There is no manual trigger.
 
+**Release notes.** They live in `docs/releases/<version>.md` (plain pt-BR) and become the body of the GitHub release.
+Add the file in the same pull request as the version bump: the release job fails without it. The notes must include the
+Windows SmartScreen warning (the installer is not code-signed).
+
 **Who and how.** The maintainer (or the coordinator) pushes the tag, never CI or a worker:
 
-1. Bump `version` in `apps/desktop/shell/package.json` through a normal pull request and merge it.
+1. Bump `version` in `apps/desktop/shell/package.json` and add `docs/releases/<version>.md` through a normal pull request
+   and merge it.
 2. Tag the merge commit of that pull request on `main` and push the tag:
 
    ```powershell
