@@ -7,6 +7,8 @@
  */
 
 const DECIMAL = /^\d+(\.\d+)?$/
+/** Plain digits or a correct dot grouping, a comma, then only digits. */
+const COMMA_RATE = /^(\d+|[1-9]\d{0,2}(\.\d{3})+),\d+$/
 
 /** "USD → BRL": 1 unit of the first currency, expressed in the second. */
 export function pairLabel(from: string, to: string): string {
@@ -17,21 +19,19 @@ export function pairLabel(from: string, to: string): string {
  * Reads a rate the way a pt-BR user types it and returns the plain decimal the
  * API reads, or null when it is not a positive decimal number.
  *
- * <p>With a comma, the comma is the decimal separator and any dots are thousands
- * grouping ("1.234,5" is 1234.5). Without one, a dot is the decimal point
- * ("5.4321"). Every typed digit is kept, even past ten places: the API owns the
- * rule and answers EXCHANGE_RATE_INVALID, so the web never rounds for it.
+ * <p>With a comma, the comma is the decimal separator and the dots before it, if
+ * any, must be a correct thousands grouping ("1.234,5" is 1234.5; "1,500.00" is
+ * refused). "5,432" is 5.432: a rate normally has many places. Without a comma,
+ * a dot is the decimal point ("5.4321"). Every typed digit is kept, even past
+ * ten places: the API owns the rule and answers EXCHANGE_RATE_INVALID, so the
+ * web never rounds for it.
  */
 export function parseRateInput(raw: string): string | null {
   const text = raw.trim()
-  let normalized = text
   if (text.includes(',')) {
-    if (text.split(',').length !== 2) {
-      return null
-    }
-    normalized = text.replace(/\./g, '').replace(',', '.')
+    return COMMA_RATE.test(text) ? text.replace(/\./g, '').replace(',', '.') : null
   }
-  return DECIMAL.test(normalized) ? normalized : null
+  return DECIMAL.test(text) ? text : null
 }
 
 /** Places every rate in a list column is shown with, so the digits line up. */

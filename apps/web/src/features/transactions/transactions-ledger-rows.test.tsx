@@ -130,7 +130,7 @@ describe('linhas de caso extremo na lista de transações', () => {
     await userEvent.click(
       within(converted).getByRole('button', { name: 'Ações de Compra convertida' }),
     )
-    const menu = within(converted).getByRole('menu', { name: 'Ações de Compra convertida' })
+    const menu = screen.getByRole('menu', { name: 'Ações de Compra convertida' })
     expect(within(menu).getByRole('menuitem', { name: 'Ver conversão' })).toHaveAttribute(
       'href',
       '/legacy-credit',

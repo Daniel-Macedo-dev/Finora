@@ -116,6 +116,20 @@ async function toApiError(response: Response): Promise<ApiError> {
 }
 
 /**
+ * Whether the API answers at all: any HTTP response counts, whatever its status.
+ * It reports nothing by itself, so the caller can drop an answer that arrives
+ * after newer news about the connection.
+ */
+export async function probeApi(): Promise<boolean> {
+  try {
+    await fetch(`${BASE_URL}/auth/csrf`, { credentials: 'same-origin', cache: 'no-store' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Everything that happens before the body is read: the offline guard for unsafe
  * methods, the CSRF double-submit, the fetch, the reachability report and the
  * normalisation of an error response. A successful response comes back

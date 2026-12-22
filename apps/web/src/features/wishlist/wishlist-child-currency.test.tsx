@@ -16,11 +16,13 @@ import {
   useAddOption,
   useCreatePriceSnapshot,
   useCreateWishlistItem,
+  useExecutePurchase,
   useUpdateOption,
   useUpdatePriceSnapshot,
   useUpdateWishlistItem,
 } from './api'
 import type {
+  ExecutePurchaseRequest,
   PriceSnapshotRequest,
   PurchaseOptionRequest,
   WishlistItemDetail,
@@ -138,6 +140,21 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vault.current = null
+})
+
+describe('a purchase recorded from the wish list', () => {
+  it('invalidates the cached forecast', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } })),
+    )
+    const client = makeClient()
+    client.setQueryData(['forecast', 30, null], {})
+    const { result } = renderHook(() => useExecutePurchase(7), { wrapper: wrapperFor(client) })
+    await act(() => result.current.mutateAsync({ optionId: 11 } as ExecutePurchaseRequest))
+    expect(client.getQueryState(['forecast', 30, null])?.isInvalidated).toBe(true)
+    vi.unstubAllGlobals()
+  })
 })
 
 describe('child writes on an item cached by react-query', () => {

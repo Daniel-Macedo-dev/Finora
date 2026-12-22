@@ -1,5 +1,6 @@
 package com.finora.api.desktop;
 
+import com.zaxxer.hikari.HikariDataSource;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -36,6 +37,23 @@ class DesktopDatabaseConfig {
     private static final Logger log = LoggerFactory.getLogger(DesktopDatabaseConfig.class);
     private static final String LOOPBACK = "127.0.0.1";
 
+    // Footprint of a single-user local server: no replication, no parallel
+    // query, a small pool and a small buffer cache.
+
+    /** Buffer cache: the data set of one household is small. */
+    static final String SHARED_BUFFERS = "32MB";
+    /** Pool maximum plus headroom for superuser and maintenance sessions. */
+    static final String MAX_CONNECTIONS = "20";
+    /** Background worker slots: nothing here needs more than two. */
+    static final String MAX_WORKER_PROCESSES = "2";
+    /** Autovacuum workers: one table at a time is enough, a second covers a long run. */
+    static final String AUTOVACUUM_MAX_WORKERS = "2";
+    /** One local user: five connections is plenty. */
+    static final int POOL_MAX_SIZE = 5;
+    /** Keep a single idle connection, so idle backends stay at one. */
+    static final int POOL_MIN_IDLE = 1;
+    static final String POOL_NAME = "finora-desktop";
+
     @Bean
     DesktopPaths desktopPaths(DesktopProperties properties) {
         return DesktopPaths.resolve(properties.dataDir(),
@@ -66,7 +84,14 @@ class DesktopDatabaseConfig {
                 .setServerConfig("fsync", "on")
                 .setServerConfig("synchronous_commit", "on")
                 .setServerConfig("full_page_writes", "on")
-                .setServerConfig("max_connections", "50")
+                .setServerConfig("shared_buffers", SHARED_BUFFERS)
+                .setServerConfig("max_connections", MAX_CONNECTIONS)
+                .setServerConfig("max_worker_processes", MAX_WORKER_PROCESSES)
+                .setServerConfig("max_parallel_workers", "0")
+                .setServerConfig("max_parallel_workers_per_gather", "0")
+                .setServerConfig("max_logical_replication_workers", "0")
+                .setServerConfig("max_wal_senders", "0")
+                .setServerConfig("autovacuum_max_workers", AUTOVACUUM_MAX_WORKERS)
                 .start();
         try {
             provisionRoleAndDatabase(postgres.getPort());
@@ -81,11 +106,18 @@ class DesktopDatabaseConfig {
 
     @Bean
     DataSource dataSource(EmbeddedPostgres postgres) {
-        return DataSourceBuilder.create()
+        // Closed by Spring when the context stops, before the EmbeddedPostgres
+        // bean (its dependency) is closed.
+        HikariDataSource pool = DataSourceBuilder.create()
+                .type(HikariDataSource.class)
                 .url(jdbcUrl(postgres.getPort(), DATABASE))
                 .username(ROLE)
                 .password("")
                 .build();
+        pool.setPoolName(POOL_NAME);
+        pool.setMaximumPoolSize(POOL_MAX_SIZE);
+        pool.setMinimumIdle(POOL_MIN_IDLE);
+        return pool;
     }
 
     private static String jdbcUrl(int port, String database) {

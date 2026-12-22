@@ -209,7 +209,8 @@ public class Notification extends AuditableEntity {
 
     private static int lifecycleRank(DueEventType type) {
         return switch (type) {
-            case RECURRING_DUE_SOON, INVOICE_DUE_SOON -> 1;
+            // The question ranks low: turning into a real debt again re-notifies.
+            case RECURRING_DUE_SOON, INVOICE_DUE_SOON, RECURRING_CONFIRM_POSTED -> 1;
             case RECURRING_DUE_TODAY, INVOICE_DUE_TODAY -> 2;
             case RECURRING_OVERDUE, INVOICE_OVERDUE -> 3;
             case RECURRING_FAILED -> 4;

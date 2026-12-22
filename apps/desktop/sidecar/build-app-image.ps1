@@ -122,11 +122,18 @@ function New-AppImage([string]$Name, [string]$InputDir) {
     $dest = Join-Path $out $Name
     if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
     New-Item -ItemType Directory -Force $out | Out-Null
-    Invoke-Tool (Join-Path $jdk 'bin/jpackage.exe') @('--type', 'app-image', '--name', $Name,
+    # JVM flags for a single-user local process, tuned for startup time and
+    # footprint rather than peak throughput: serial GC, C1 only, no perf-data
+    # mapping and bounded metaspace / code cache / heap slack.  Global lazy
+    # initialization is deliberately not used: the @Scheduled beans must start.
+    $jvmOptions = @('-Dspring.profiles.active=desktop', '-Xmx384m',
+        '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:-UsePerfData',
+        '-XX:MaxMetaspaceSize=192m', '-XX:ReservedCodeCacheSize=64m',
+        '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=30')
+    $javaOptionArgs = @($jvmOptions | ForEach-Object { '--java-options'; $_ })
+    Invoke-Tool (Join-Path $jdk 'bin/jpackage.exe') (@('--type', 'app-image', '--name', $Name,
         '--input', $InputDir, '--main-jar', 'finora-api.jar', '--main-class', $mainClass,
-        '--runtime-image', $runtime, '--win-console',
-        '--java-options', '-Dspring.profiles.active=desktop', '--java-options', '-Xmx384m',
-        '--dest', $out)
+        '--runtime-image', $runtime, '--win-console') + $javaOptionArgs + @('--dest', $out))
     if (-not (Test-Path (Join-Path $dest "$Name.exe"))) { Fail "$Name.exe was not produced" }
     $mb = [math]::Round((Get-ChildItem $dest -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
     Write-Host "APP-IMAGE OK $dest $mb MB"

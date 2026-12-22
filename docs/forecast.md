@@ -20,21 +20,37 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
    compra gerada, uma única vez
    ([legacy-credit-conversion.md](legacy-credit-conversion.md)).
 3. **Ocorrências recorrentes de conta não materializadas**
-   (`RECURRING_ACCOUNT_OCCURRENCE`) — janela `(hoje, fim]`:
+   (`RECURRING_ACCOUNT_OCCURRENCE`) — até `fim`, incluindo as que vencem hoje e
+   as vencidas que nunca foram lançadas:
+   - vencida ou vencendo hoje → entra **datada de hoje** (como a fatura vencida),
+     uma única vez, na própria moeda, receita e despesa;
+   - vencida só conta se a data **agendada** for de no máximo 30 dias atrás
+     (inclusive), a mesma janela do sincronizador de notificações
+     (`DueEventService.OVERDUE_LOOKBACK_DAYS`);
+   - compromisso só de projeção com data efetiva anterior a hoje é histórico e
+     não conta (vencendo hoje, conta);
    - materializada → aparece pelo artefato real, nunca pela projeção;
    - pulada ou estornada → excluída (não é reintroduzida silenciosamente);
-   - reagendada → aparece na data efetiva;
+   - reagendada → vale a data efetiva (futura: aparece nela; hoje ou antes:
+     entra hoje);
    - com falha → continua esperada (o valor ainda deve acontecer).
 4. **Faturas de cartão em aberto** (`CARD_INVOICE`) — o saldo em aberto
    (parcelas + ajustes − pagamentos liquidados) reduz caixa **na data de
    vencimento da fatura**; fatura vencida e em aberto é pagável imediatamente
    (impacta caixa hoje). Pagamentos estornados restauram a projeção.
 5. **Compras recorrentes de cartão projetadas**
-   (`PROJECTED_RECURRING_CARD_PURCHASE`) — cada compra futura é dividida pelo
+   (`PROJECTED_RECURRING_CARD_PURCHASE`) — cada compra ainda não materializada
+   (futura, de hoje ou vencida, pelas mesmas regras do item 3) é dividida pelo
    **alocador real de parcelas** e colocada nas datas de vencimento do **ciclo
-   real de fatura**. A compra em si nunca subtrai caixa na data da compra.
-   Linhas de fatura existentes contêm apenas cobranças materializadas, então
-   as duas fontes nunca se sobrepõem.
+   real de fatura**, tendo como data de compra a data efetiva da ocorrência (a
+   mesma que a materialização registra). Parcela que vence hoje ou já venceu
+   entra datada de hoje; parcela depois de `fim` fica de fora. A compra em si
+   nunca subtrai caixa na data da compra. Linhas de fatura existentes contêm
+   apenas cobranças materializadas, então as duas fontes nunca se sobrepõem.
+
+Uma ocorrência vinculada a um lançamento já registrado ("já está lançado") conta
+só pelo lançamento. Enquanto a pessoa não confirma, a conta pendente continua na
+previsão, mesmo havendo um lançamento provável.
 
 ## Exclusões deliberadas
 
@@ -140,6 +156,17 @@ requisição:
 ## Limitações conhecidas
 
 - O forecast considera apenas contas não arquivadas do usuário.
+- Uma conta paga e registrada à mão, como lançamento comum, sem executar a
+  ocorrência, é **contada duas vezes**: o lançamento não se liga ao
+  compromisso, então a ocorrência continua pendente. Executar a ocorrência (em
+  vez de lançar à mão) ou pulá-la resolve.
+- Ocorrência não lançada com data agendada há mais de 30 dias deixa de entrar,
+  mesmo que ainda não tenha sido paga.
+- As datas passadas são recalculadas pela definição **atual** do recorrente.
+  Criar um recorrente com início no passado, ou mudar o dia de vencimento, pode
+  fazer aparecer como vencida uma data que não está registrada como lançada.
+  Isso vale também para o crédito legado recém-associado a um cartão: o limite
+  da automação (só dali em diante) não se aplica à previsão nem aos avisos.
 - Não há intervalo de confiança nem cenários — uma única projeção
   determinística baseada nos dados atuais.
 - Compras avulsas futuras de cartão ainda não registradas obviamente não

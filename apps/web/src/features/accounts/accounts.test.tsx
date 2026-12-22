@@ -144,11 +144,12 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <AccountsPage />
     </QueryClientProvider>,
   )
+  return { client, ...view }
 }
 
 /** The mixed ledger the screen has to keep apart: reais, dollars and yen. */
@@ -360,6 +361,23 @@ describe('creating an account', () => {
     expect(post?.body).toMatchObject({ currency: 'JPY', openingBalance: 1500 })
   })
 
+  it.each([
+    ['1,500', 'Informe um saldo inicial válido.'],
+    ['1,500.00', 'Informe um saldo inicial válido.'],
+    ['100,50', 'O iene não tem centavos: informe um valor inteiro.'],
+  ])('refuses the yen opening balance %s with its own message and no request', async (typed, message) => {
+    const api = installApi(MIXED)
+    const dialog = await openCreate()
+
+    await user.type(within(dialog).getByLabelText('Nome da conta'), 'Dinheiro no Japão')
+    await user.selectOptions(within(dialog).getByLabelText('Moeda'), 'JPY')
+    await user.type(within(dialog).getByLabelText('Saldo inicial'), typed)
+    await user.click(within(dialog).getByRole('button', { name: 'Criar conta' }))
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(message)
+    expect(api.calls.some((call) => call.method === 'POST')).toBe(false)
+  })
+
   it('refuses a missing name without calling the server', async () => {
     const api = installApi(MIXED)
     const dialog = await openCreate()
@@ -490,7 +508,8 @@ describe('deleting', () => {
 
   it('deletes after confirmation, announces it and moves focus to the list heading', async () => {
     const api = installApi(MIXED)
-    renderPage()
+    const { client } = renderPage()
+    client.setQueryData(['forecast', 30, null], {})
     await screen.findByRole('heading', { name: 'Carteira' })
 
     await chooseFromMenu('Carteira', 'Excluir')
@@ -505,6 +524,7 @@ describe('deleting', () => {
     )
     expect(api.calls.find((call) => call.method === 'DELETE')?.path).toBe('/accounts/2')
     expect(screen.getByText('Conta "Carteira" excluída.')).toBeInTheDocument()
+    expect(client.getQueryState(['forecast', 30, null])?.isInvalidated).toBe(true)
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Contas ativas' })).toHaveFocus(),
     )
@@ -596,14 +616,12 @@ describe('accounts.css', () => {
     expect(css).not.toMatch(/--text-(xs|sm|md|lg|xl)\b|--space-[1-7]\b/)
   })
 
-  it('keeps the row actions and the menu items at 44px and the balance on one line', async () => {
+  it('keeps the row actions at 44px and the balance on one line', async () => {
     const css = await loadCss()
     const actions = css.match(/\.account-actions \.btn\s*\{[^}]*\}/)?.[0] ?? ''
     expect(actions).toContain('min-height: var(--target-min)')
     const trigger = css.match(/\.account-actions \.account-menu-trigger\s*\{[^}]*\}/)?.[0] ?? ''
     expect(trigger).toContain('min-width: var(--target-min)')
-    const item = css.match(/\.account-menu-item\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(item).toContain('min-height: var(--target-min)')
     const balance = css.match(/\.account-balance\s*\{[^}]*\}/)?.[0] ?? ''
     expect(balance).toContain('white-space: nowrap')
   })

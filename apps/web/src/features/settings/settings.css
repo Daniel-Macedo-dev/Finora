@@ -432,7 +432,9 @@
       transform var(--dur-press) var(--ease);
   }
 
-  .segmented-option:active {
+  /* Not the shared Segmented component ([data-datum]), which has the same class
+     names and keeps this sheet's rules out. */
+  .segmented:not([data-datum]) > .segmented-option:active {
     transform: scale(var(--press-scale));
   }
 }

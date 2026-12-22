@@ -55,7 +55,7 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
       setLocalError('A descrição não pode ficar vazia.')
       return
     }
-    if (parsedAmount === null && wholeUnitsOnly && amount.trim() !== '') {
+    if (parsedAmount === null && wholeUnitsOnly && parseMoneyInput(amount, 'BRL') !== null) {
       // parseMoneyInput refuses a fractional amount in a zero-decimal currency
       // rather than rounding it: say so instead of reporting a generic error.
       setAmountError(`${currency} não aceita centavos: informe um valor inteiro.`)

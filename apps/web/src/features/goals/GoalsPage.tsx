@@ -196,12 +196,16 @@ export default function GoalsPage() {
       )
       return
     }
-    if (current === null || current < 0) {
+    if (current === null) {
       setFormError(
-        current === null && isYenCentavos(form.current, formCurrency)
+        isYenCentavos(form.current, formCurrency)
           ? YEN_CENTAVOS_MESSAGE
-          : 'O valor atual não pode ser negativo.',
+          : 'Informe um valor válido.',
       )
+      return
+    }
+    if (current < 0) {
+      setFormError('O valor atual não pode ser negativo.')
       return
     }
     // The field is typed as dd/mm/aaaa; the API gets yyyy-MM-dd.

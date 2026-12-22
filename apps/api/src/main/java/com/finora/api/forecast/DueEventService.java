@@ -5,6 +5,7 @@ import com.finora.api.commitment.CommitmentRepository;
 import com.finora.api.commitment.RecurrenceCalculator;
 import com.finora.api.commitment.RecurrenceTarget;
 import com.finora.api.commitment.occurrence.CommitmentOccurrence;
+import com.finora.api.commitment.occurrence.CommitmentOccurrenceConfirmation;
 import com.finora.api.commitment.occurrence.CommitmentOccurrenceRepository;
 import com.finora.api.commitment.occurrence.OccurrenceStatus;
 import com.finora.api.common.error.BusinessRuleException;
@@ -40,6 +41,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class DueEventService {
 
+    /**
+     * How far back an unposted recurring occurrence is still chased, counted
+     * from its scheduled date: the notification synchronizer and the forecast
+     * share this window.
+     */
+    public static final int OVERDUE_LOOKBACK_DAYS = 30;
     static final int MAX_RANGE_DAYS = 92;
     private static final int DUE_SOON_DAYS = 7;
 
@@ -49,6 +56,7 @@ public class DueEventService {
     private final InvoiceService invoiceService;
     private final ForecastService forecastService;
     private final CurrentUserProvider currentUser;
+    private final CommitmentOccurrenceConfirmation confirmation;
     private final Clock clock;
 
     public DueEventService(CommitmentRepository commitments,
@@ -57,7 +65,9 @@ public class DueEventService {
                            InvoiceService invoiceService,
                            ForecastService forecastService,
                            CurrentUserProvider currentUser,
+                           CommitmentOccurrenceConfirmation confirmation,
                            Clock clock) {
+        this.confirmation = confirmation;
         this.commitments = commitments;
         this.occurrences = occurrences;
         this.cards = cards;
@@ -103,42 +113,61 @@ public class DueEventService {
             overlay.computeIfAbsent(occurrence.getCommitment().getId(), key -> new HashMap<>())
                     .put(occurrence.getScheduledDate(), occurrence);
         }
+        record Evaluated(Commitment commitment, LocalDate date, OccurrenceStatus status,
+                         LocalDate effective) {
+        }
+        List<Evaluated> evaluated = new ArrayList<>();
         for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
             Map<LocalDate, CommitmentOccurrence> persisted =
                     overlay.getOrDefault(commitment.getId(), Map.of());
             for (LocalDate date : RecurrenceCalculator.occurrencesBetween(commitment, start, end)) {
                 CommitmentOccurrence occurrence = persisted.get(date);
-                OccurrenceStatus status = occurrence != null
-                        ? occurrence.getStatus()
-                        : OccurrenceStatus.SCHEDULED;
-                LocalDate effective = occurrence != null ? occurrence.getEffectiveDate() : date;
-                if (status == OccurrenceStatus.FAILED) {
+                evaluated.add(new Evaluated(commitment, date,
+                        occurrence != null ? occurrence.getStatus() : OccurrenceStatus.SCHEDULED,
+                        occurrence != null ? occurrence.getEffectiveDate() : date));
+            }
+        }
+        // Loaded once for every bill evaluated, never per occurrence.
+        var question = confirmation.forOwner(userId,
+                evaluated.stream().map(Evaluated::effective).toList());
+        for (Evaluated item : evaluated) {
+            Commitment commitment = item.commitment();
+            LocalDate date = item.date();
+            OccurrenceStatus status = item.status();
+            LocalDate effective = item.effective();
+            // Asked first: a bill probably paid is not late, failed or due.
+            if (question.asks(commitment, status, effective)) {
+                events.add(recurringEvent(commitment, date, effective,
+                        DueEventType.RECURRING_CONFIRM_POSTED, DueEventSeverity.INFO,
+                        "\"%s\" já está lançado?".formatted(commitment.getDescription())));
+                continue;
+            }
+            if (status == OccurrenceStatus.FAILED) {
+                events.add(recurringEvent(commitment, date, effective,
+                        DueEventType.RECURRING_FAILED, DueEventSeverity.CRITICAL,
+                        "Falha ao executar \"%s\"".formatted(commitment.getDescription())));
+                continue;
+            }
+            if (status != OccurrenceStatus.SCHEDULED) {
+                continue;
+            }
+            if (effective.isBefore(today)) {
+                // A projection-only definition has nothing to execute, so a
+                // past occurrence is plain history — never "overdue".
+                if (commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY) {
                     events.add(recurringEvent(commitment, date, effective,
-                            DueEventType.RECURRING_FAILED, DueEventSeverity.CRITICAL,
-                            "Falha ao executar \"%s\"".formatted(commitment.getDescription())));
-                    continue;
+                            DueEventType.RECURRING_OVERDUE, DueEventSeverity.CRITICAL,
+                            "\"%s\" venceu e não foi executado".formatted(
+                                    commitment.getDescription())));
                 }
-                if (status != OccurrenceStatus.SCHEDULED) {
-                    continue;
-                }
-                if (effective.isBefore(today)) {
-                    // A projection-only definition has nothing to execute, so a
-                    // past occurrence is plain history — never "overdue".
-                    if (commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY) {
-                        events.add(recurringEvent(commitment, date, effective,
-                                DueEventType.RECURRING_OVERDUE, DueEventSeverity.CRITICAL,
-                                "\"%s\" venceu e não foi executado".formatted(
-                                        commitment.getDescription())));
-                    }
-                } else if (effective.equals(today)) {
-                    events.add(recurringEvent(commitment, date, effective,
-                            DueEventType.RECURRING_DUE_TODAY, DueEventSeverity.WARNING,
-                            "\"%s\" vence hoje".formatted(commitment.getDescription())));
-                } else if (!effective.isAfter(today.plusDays(leadDays))) {
-                    events.add(recurringEvent(commitment, date, effective,
-                            DueEventType.RECURRING_DUE_SOON, DueEventSeverity.INFO,
-                            "\"%s\" vence em breve".formatted(commitment.getDescription())));
-                }
+            } else if (effective.equals(today)) {
+                events.add(recurringEvent(commitment, date, effective,
+                        DueEventType.RECURRING_DUE_TODAY, DueEventSeverity.WARNING,
+                        "\"%s\" vence hoje".formatted(commitment.getDescription())));
+            } else if (!effective.isAfter(today.plusDays(leadDays))) {
+                events.add(recurringEvent(commitment, date, effective,
+                        DueEventType.RECURRING_DUE_SOON, DueEventSeverity.INFO,
+                        "\"%s\" vence em breve".formatted(commitment.getDescription())));
             }
         }
     }

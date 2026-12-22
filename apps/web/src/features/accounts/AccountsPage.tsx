@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Archive,
+  ArchiveRestore,
   Banknote,
   ChevronDown,
   CircleDollarSign,
+  Ellipsis,
   Landmark,
   Pencil,
   PiggyBank,
   Plus,
+  Trash2,
   type LucideIcon,
 } from 'lucide-react'
+import ActionMenu from '../../components/ActionMenu'
 import CurrencyStat from '../../components/CurrencyStat'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
@@ -16,7 +21,6 @@ import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import type { CurrencyTotals } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
-import AccountActionsMenu from './AccountActionsMenu'
 import AccountDeleteDialog from './AccountDeleteDialog'
 import AccountForm from './AccountForm'
 import {
@@ -170,13 +174,38 @@ function AccountRow({
           <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
           Editar
         </button>
-        <AccountActionsMenu
-          accountName={account.name}
-          triggerId={`account-toggle-${account.id}`}
-          archived={account.archived}
-          archiveDisabled={archiving}
-          onToggleArchive={() => onToggleArchive(account)}
-          onDelete={() => onDelete(account)}
+        <ActionMenu
+          label={`Ações de ${account.name}`}
+          trigger={
+            <button
+              // The list hands the focus back to this row by this id.
+              id={`account-toggle-${account.id}`}
+              type="button"
+              className="btn btn-ghost btn-icon account-menu-trigger"
+              aria-label={`Mais ações de ${account.name}`}
+            >
+              <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          }
+          items={[
+            {
+              label: account.archived ? 'Desarquivar' : 'Arquivar',
+              icon: account.archived ? (
+                <ArchiveRestore size={18} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <Archive size={18} strokeWidth={1.75} aria-hidden="true" />
+              ),
+              disabled: archiving,
+              onSelect: () => onToggleArchive(account),
+            },
+            {
+              label: 'Excluir',
+              icon: <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />,
+              danger: true,
+              divided: true,
+              onSelect: () => onDelete(account),
+            },
+          ]}
         />
       </div>
 

@@ -121,6 +121,8 @@ instalador da página oficial.
   PostgreSQL 16 embutido; o frontend vai dentro dela.
 - A janela abre `http://127.0.0.1:57431`: API e interface na mesma origem, então
   cookies, CSRF e o modo offline funcionam como no navegador.
+- Como a API roda no próprio computador, ficar sem Wi-Fi ou internet com o Finora aberto
+  não muda nada: ler e salvar continuam funcionando.
 
 O detalhe está em [`architecture.md`](architecture.md#aplicativo-para-windows) e, para
 quem constrói e publica, em [`apps/desktop/README.md`](../apps/desktop/README.md).

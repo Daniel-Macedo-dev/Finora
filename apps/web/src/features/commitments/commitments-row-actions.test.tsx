@@ -250,7 +250,7 @@ describe('ações da linha', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Mais ações de Academia' }))
     const remove = screen.getByRole('menuitem', { name: 'Excluir' })
 
-    expect(remove).toHaveClass('commitment-menu-item-danger')
+    expect(remove).toHaveClass('action-menu-item-danger')
     await userEvent.click(remove)
     expect(await screen.findByRole('dialog', { name: 'Excluir recorrente' })).toBeInTheDocument()
   })

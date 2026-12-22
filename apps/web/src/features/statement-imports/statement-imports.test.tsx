@@ -653,6 +653,50 @@ describe('ImportDetail preview', () => {
     ).not.toBeInTheDocument()
   })
 
+  it.each(['1,500.00', '1,500'])(
+    'refuses the unclear amount %s in the editor with the field error and no request',
+    async (typed) => {
+      const calls = mockApi()
+      renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Editar Padaria São João' }))
+      const field = screen.getByLabelText(/^Valor \(/)
+      await userEvent.clear(field)
+      await userEvent.type(field, typed)
+      await userEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }))
+
+      expect(screen.getByText('Informe um valor maior que zero.')).toBeInTheDocument()
+      expect(field).toHaveAttribute('aria-invalid', 'true')
+      expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
+    },
+  )
+
+  it.each([
+    ['1,500', 'Informe um valor maior que zero.'],
+    ['1,500.00', 'Informe um valor maior que zero.'],
+    ['100,50', 'JPY não aceita centavos: informe um valor inteiro.'],
+  ])('refuses the yen amount %s in the editor with its own message and no request', async (typed, message) => {
+    const yenItem = { ...BASE_ITEM, currency: 'JPY', amount: 1200, originalAmount: 1200 }
+    const calls = mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse({ ...BATCH, items: [yenItem] }),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar Padaria São João' }))
+    const field = screen.getByLabelText('Valor (JPY)')
+    await userEvent.clear(field)
+    await userEvent.type(field, typed)
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }))
+
+    expect(screen.getByText(message)).toBeInTheDocument()
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
+  })
+
   it('shows original parsed values in the editor and saves a correction as a rule', async () => {
     const calls = mockApi([
       {

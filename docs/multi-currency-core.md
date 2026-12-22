@@ -38,6 +38,10 @@ significado: `MoneyRules.validateScale` recusa `100,50` em JPY com
 digitou, e `MoneyRules.normalize(valor, moeda)` reduz JPY a ienes inteiros antes
 de gravar. No front, `parseMoneyInput` aplica a mesma regra.
 
+Na digitação de dinheiro valem `1234,56`, `1.234,56` (ponto de milhar), `1.500`
+(mil e quinhentos) e `1234.56`; texto que não é um valor claro (`1,500.00`,
+`1,500`) é recusado no campo, nunca adivinhado.
+
 ## Moeda nativa e moeda base
 
 **Moeda nativa** é a moeda de um recurso: a conta, o cartão, o compromisso, a
@@ -283,7 +287,9 @@ campo pelo mesmo motivo.
   disponibilidade tipada: um item estrangeiro ou um contexto incompleto em moeda
   base sem cotação devolve `EXCHANGE_RATE_REQUIRED` em vez de `BUY`/`WAIT`; com
   cotação ela é convertida e cita a taxa e a data, e as mensagens de uma análise
-  disponível são formatadas na moeda base real, não em BRL. Ver
+  disponível são formatadas na moeda base real, não em BRL. A despesa média
+  inclui o cartão, como no painel, então um cartão estrangeiro com despesa na
+  janela do histórico também exige cotação. Ver
   [purchase-analysis.md](purchase-analysis.md).
 - **Insights** — regras nativas de cartão continuam visíveis e na moeda do
   cartão sob qualquer razão misto; regras agregadas rodam quando os operandos estão

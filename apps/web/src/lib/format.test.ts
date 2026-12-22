@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDate, formatMonth, formatPercent, parseMoneyInput } from './format'
+import { formatDate, formatMonth, formatPercent, parsePercentInput } from './format'
 
 describe('formatDate', () => {
   it('formats ISO dates as dd/mm/yyyy', () => {
@@ -39,19 +39,80 @@ describe('formatPercent', () => {
   })
 })
 
-describe('parseMoneyInput', () => {
-  it('parses pt-BR formatted values', () => {
-    expect(parseMoneyInput('1.234,56')).toBe(1234.56)
-    expect(parseMoneyInput('89,90')).toBe(89.9)
+describe('parsePercentInput', () => {
+  it('refuses two separators: a percentage has no thousands grouping', () => {
+    expect(parsePercentInput('1.234,56')).toBeNull()
+    expect(parsePercentInput('89,90')).toBe(89.9)
   })
 
   it('parses plain decimal values', () => {
-    expect(parseMoneyInput('1234.56')).toBe(1234.56)
-    expect(parseMoneyInput('100')).toBe(100)
+    expect(parsePercentInput('1234.56')).toBe(1234.56)
+    expect(parsePercentInput('100')).toBe(100)
   })
 
   it('returns null for invalid input', () => {
-    expect(parseMoneyInput('')).toBeNull()
-    expect(parseMoneyInput('abc')).toBeNull()
+    expect(parsePercentInput('')).toBeNull()
+    expect(parsePercentInput('abc')).toBeNull()
+  })
+
+  it.each([
+    ['1,5', 1.5],
+    ['1.5', 1.5],
+    ['1.500', 1.5],
+    ['1,500', 1.5],
+    ['  0,5 ', 0.5],
+    ['5,', 5],
+    ['5.', 5],
+    [',5', 0.5],
+    ['.5', 0.5],
+    ['-1,5', -1.5],
+  ])('reads %j as %j', (raw, expected) => {
+    expect(parsePercentInput(raw)).toBe(expected)
+  })
+
+  it.each([
+    '1,500.00',
+    '1,234.56',
+    '1,234,567',
+    '1,234,567.89',
+    '1.50,00',
+    '12.34,5',
+    '1.2.3',
+    '0.500.000',
+    '1e3',
+    '1e-7',
+    '0x10',
+    'Infinity',
+    'NaN',
+    '+5',
+    'R$ 10',
+    '10%',
+    '1 500,00',
+    '--5',
+    '-',
+    ',',
+    '.',
+  ])('refuses %j', (raw) => {
+    expect(parsePercentInput(raw)).toBeNull()
+  })
+
+  // The API stores the rate as numeric(7,6) from 0 to 0.2, and the settings
+  // page prints it as String(rate * 100) with a comma, floating tail included.
+  it.each([0, 0.000001, 0.0007, 0.01, 0.07, 0.14, 0.2])(
+    'accepts what the settings page prints for a stored rate of %j',
+    (rate) => {
+      const printed = String(rate * 100).replace('.', ',')
+      expect(parsePercentInput(printed)).toBe(rate * 100)
+    },
+  )
+
+  it('accepts the printed form of every rate the API can store', () => {
+    const refused: string[] = []
+    for (let millionths = 0; millionths <= 200_000; millionths += 1) {
+      const percent = (millionths / 1_000_000) * 100
+      const printed = String(percent).replace('.', ',')
+      if (parsePercentInput(printed) !== percent) refused.push(printed)
+    }
+    expect(refused).toEqual([])
   })
 })

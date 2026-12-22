@@ -16,6 +16,8 @@ public final class DueEventDtos {
         RECURRING_DUE_TODAY,
         RECURRING_OVERDUE,
         RECURRING_FAILED,
+        /** A pending bill with a likely entry already recorded: a question, not a debt. */
+        RECURRING_CONFIRM_POSTED,
         INVOICE_DUE_SOON,
         INVOICE_DUE_TODAY,
         INVOICE_OVERDUE,

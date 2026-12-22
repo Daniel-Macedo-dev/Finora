@@ -15,6 +15,10 @@ import com.finora.api.creditcard.invoice.InvoiceDtos.InvoiceSummaryResponse;
 import com.finora.api.creditcard.invoice.InvoiceService;
 import com.finora.api.creditcard.invoice.InvoiceStatus;
 import com.finora.api.dashboard.DatedAmount;
+import com.finora.api.dashboard.MonthlyFlowsReader;
+import com.finora.api.dashboard.MonthlyFlowsReader.CategoryFlow;
+import com.finora.api.dashboard.MonthlyFlowsReader.FlowType;
+import com.finora.api.dashboard.MonthlyFlowsReader.MonthlyFlows;
 import com.finora.api.dashboard.TotalsConverter;
 import com.finora.api.exchangerate.AppliedRates;
 import com.finora.api.exchangerate.ConvertedAmounts;
@@ -33,8 +37,6 @@ import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.financialcontext.FinancialContextService;
 import com.finora.api.settings.AppSettings;
 import com.finora.api.settings.SettingsService;
-import com.finora.api.transaction.TransactionRepository;
-import com.finora.api.transaction.TransactionType;
 import com.finora.api.wishlist.PurchaseOption;
 import com.finora.api.wishlist.PurchaseOptionKind;
 import com.finora.api.wishlist.WishlistItem;
@@ -112,7 +114,7 @@ public class InsightService {
     /** Share of average income taken by next month's card installments (30%). */
     static final BigDecimal CARD_BURDEN_THRESHOLD = new BigDecimal("0.30");
 
-    private final TransactionRepository transactions;
+    private final MonthlyFlowsReader flowsReader;
     private final BudgetService budgets;
     private final GoalService goals;
     private final WishlistItemRepository wishlist;
@@ -124,7 +126,7 @@ public class InsightService {
     private final CurrentUserProvider currentUser;
     private final TotalsConverter totals;
 
-    public InsightService(TransactionRepository transactions,
+    public InsightService(MonthlyFlowsReader flowsReader,
                           BudgetService budgets,
                           GoalService goals,
                           WishlistItemRepository wishlist,
@@ -135,7 +137,7 @@ public class InsightService {
                           InvoiceService invoices,
                           CurrentUserProvider currentUser,
                           TotalsConverter totals) {
-        this.transactions = transactions;
+        this.flowsReader = flowsReader;
         this.budgets = budgets;
         this.goals = goals;
         this.wishlist = wishlist;
@@ -209,9 +211,8 @@ public class InsightService {
         FinancialContext context = contextService.buildConverted(userId, today);
         CurrencyCode base = CurrencyCode.parse(context.baseCurrency());
 
-        // One grouped query spans both months and both rules; the totals and the
-        // categories are split out of its rows rather than fetched separately.
-        MonthlyExpenses expenses = monthlyExpenses(userId, month, base);
+        // The dashboard's own reader, so both speak of the same expenses.
+        MonthlyExpenses expenses = monthlyExpenses(userId, month, base, today);
 
         List<GoalResponse> goalCandidates = goals.listForUser(userId).stream()
                 .filter(goal -> goal.status() == GoalStatus.IN_PROGRESS)
@@ -439,84 +440,58 @@ public class InsightService {
 
     // ── Monthly expenses, grouped ────────────────────────────────────────────
 
-    /** One day's expense of one category in one currency, as the grouped query returns it. */
-    private record ExpenseGroup(LocalDate date, Long categoryId, String categoryName,
-            CurrencyCode currency, BigDecimal amount) {
+    /**
+     * One month's expenses as the dashboard reads them (ledger expense, active
+     * card installments and net invoice adjustments): the native totals per
+     * currency (the "is everything already in base" question) and the dated
+     * groups a conversion needs.
+     */
+    private record MonthExpenses(CurrencyTotals nativeTotals, List<DatedAmount> dated) {
 
-        DatedAmount dated() {
-            return new DatedAmount(date, currency, amount);
+        /** Whether some currency of the period nets to a positive expense. */
+        boolean any() {
+            return nativeTotals.byCurrency().stream().anyMatch(entry -> entry.amount().signum() > 0);
         }
     }
 
     /**
-     * One month's expenses: the native totals per currency (the "is everything
-     * already in base" question) and the dated groups a conversion needs.
-     *
-     * <p>{@code of} rather than {@code ofSnapshots}: these are flows, and a
-     * currency whose month happens to net to zero still had events a rate would
-     * convert at different moments.
+     * Both months, the current one split by category, and the quotations their
+     * conversion needs.
      */
-    private record MonthExpenses(CurrencyTotals nativeTotals, List<ExpenseGroup> groups) {
-
-        /** Whether the period had any expense at all, in any currency. */
-        boolean any() {
-            return nativeTotals.byCurrency().stream().anyMatch(entry -> entry.amount().signum() > 0);
-        }
-
-        List<DatedAmount> dated() {
-            return groups.stream().map(ExpenseGroup::dated).toList();
-        }
+    private record MonthlyExpenses(MonthExpenses current, MonthExpenses previous,
+            List<CategoryFlow> categoryFlows, RateBook book) {
     }
 
-    /** Both months and the quotations their conversion needs. */
-    private record MonthlyExpenses(MonthExpenses current, MonthExpenses previous, RateBook book) {
-    }
-
-    private MonthlyExpenses monthlyExpenses(Long userId, YearMonth month, CurrencyCode base) {
+    private MonthlyExpenses monthlyExpenses(Long userId, YearMonth month, CurrencyCode base,
+            LocalDate today) {
         YearMonth previous = month.minusMonths(1);
-        List<ExpenseGroup> currentGroups = new ArrayList<>();
-        List<ExpenseGroup> previousGroups = new ArrayList<>();
-        // [date, type, categoryId, categoryName, currency, total]
-        for (Object[] row : transactions.sumGroupedByDateTypeCategoryAndCurrency(
-                userId, previous.atDay(1), month.atEndOfMonth())) {
-            if (row[1] != TransactionType.EXPENSE || row[4] == null || row[5] == null) {
-                continue;
-            }
-            LocalDate date = (LocalDate) row[0];
-            ExpenseGroup group = new ExpenseGroup(date, (Long) row[2], (String) row[3],
-                    (CurrencyCode) row[4], (BigDecimal) row[5]);
-            YearMonth rowMonth = YearMonth.from(date);
-            if (rowMonth.equals(month)) {
-                currentGroups.add(group);
-            } else if (rowMonth.equals(previous)) {
-                previousGroups.add(group);
-            }
-        }
-        MonthExpenses current = monthExpenses(currentGroups, base);
-        MonthExpenses earlier = monthExpenses(previousGroups, base);
+        MonthlyFlows flows = flowsReader.read(userId, previous, month, today);
+        MonthExpenses current = new MonthExpenses(
+                flows.expense(month, base), flows.expenseGroups(month));
+        MonthExpenses earlier = new MonthExpenses(
+                flows.expense(previous, base), flows.expenseGroups(previous));
+        List<CategoryFlow> categoryFlows = flowsReader.readByCategory(userId, month, month, today)
+                .stream()
+                .filter(flow -> flow.type() == FlowType.EXPENSE)
+                .toList();
 
         // One book for both months, and none at all when everything is in base.
-        EnumSet<CurrencyCode> foreign = EnumSet.noneOf(CurrencyCode.class);
+        // The window is the dashboard's: a month ahead converts its card charges
+        // at today, which can lie before the previous month's first day.
+        EnumSet<CurrencyCode> currencies = EnumSet.noneOf(CurrencyCode.class);
         for (MonthExpenses expenses : List.of(current, earlier)) {
-            expenses.groups().forEach(group -> foreign.add(group.currency()));
+            expenses.dated().forEach(group -> currencies.add(group.currency()));
         }
-        foreign.remove(base);
-        RateBook book = totals.bookForPeriod(userId, base, foreign, previous.atDay(1),
+        LocalDate windowStart = previous.atDay(1).isBefore(today) ? previous.atDay(1) : today;
+        RateBook book = totals.bookForPeriod(userId, base, currencies, windowStart,
                 month.atEndOfMonth());
-        return new MonthlyExpenses(current, earlier, book);
-    }
-
-    private static MonthExpenses monthExpenses(List<ExpenseGroup> groups, CurrencyCode base) {
-        List<CurrencyTotals.Entry> entries = groups.stream()
-                .map(group -> new CurrencyTotals.Entry(group.amount(), group.currency()))
-                .toList();
-        return new MonthExpenses(CurrencyTotals.of(entries, base), List.copyOf(groups));
+        return new MonthlyExpenses(current, earlier, categoryFlows, book);
     }
 
     /**
      * A month's expense in the base currency: its native base total when
      * everything is already there, otherwise each {@code (date, currency)} group
-     * converted on its own day and rounded once.
+     * converted on its own date and rounded once, exactly as the dashboard does.
      */
     private Operand expenseTotal(MonthExpenses month, RateBook book, CurrencyCode base) {
         if (month.nativeTotals().baseComplete()) {
@@ -572,8 +547,10 @@ public class InsightService {
      *
      * <p>The denominator is the whole month in the base currency, so a base-only
      * denominator can never inflate a category's share: with foreign expenses
-     * present, every {@code (day, category, currency)} group is converted on its
-     * own day and summed per category in the base currency.
+     * present, every {@code (date, category, currency)} group is converted on its
+     * own date and summed per category in the base currency. An expense without a
+     * category counts in the month but is never a candidate. A net credit can
+     * leave the top category above the net month, so the share is capped at 100%.
      */
     private void dominantCategory(List<Insight> insights, Coverage coverage,
                                   MonthlyExpenses expenses, CurrencyCode base) {
@@ -589,25 +566,26 @@ public class InsightService {
         if (total.signum() <= 0) {
             return;
         }
-        Map<Long, List<ExpenseGroup>> byCategory = new TreeMap<>();
-        for (ExpenseGroup group : month.groups()) {
-            if (group.categoryId() != null) {
-                byCategory.computeIfAbsent(group.categoryId(), id -> new ArrayList<>()).add(group);
+        Map<Long, List<CategoryFlow>> byCategory = new TreeMap<>();
+        for (CategoryFlow flow : expenses.categoryFlows()) {
+            if (flow.categoryId() != null) {
+                byCategory.computeIfAbsent(flow.categoryId(), id -> new ArrayList<>()).add(flow);
             }
         }
         String topName = null;
         BigDecimal topAmount = null;
-        for (List<ExpenseGroup> groups : byCategory.values()) {
-            BigDecimal amount = categoryTotal(groups, month, expenses.book(), base);
+        for (List<CategoryFlow> flows : byCategory.values()) {
+            BigDecimal amount = categoryTotal(flows, month, expenses.book(), base);
             if (amount != null && (topAmount == null || amount.compareTo(topAmount) > 0)) {
                 topAmount = amount;
-                topName = groups.get(0).categoryName();
+                topName = flows.get(0).categoryName();
             }
         }
         if (topAmount == null) {
             return;
         }
-        BigDecimal share = topAmount.divide(total, MoneyRules.RATE_SCALE, RoundingMode.HALF_UP);
+        BigDecimal share = topAmount.divide(total, MoneyRules.RATE_SCALE, RoundingMode.HALF_UP)
+                .min(BigDecimal.ONE);
         if (share.compareTo(DOMINANT_CATEGORY_SHARE) >= 0) {
             insights.add(new Insight(
                     "CATEGORY_DOMINANT",
@@ -623,13 +601,15 @@ public class InsightService {
     }
 
     /** One category's month in the base currency; null when it cannot be read. */
-    private BigDecimal categoryTotal(List<ExpenseGroup> groups, MonthExpenses month,
+    private BigDecimal categoryTotal(List<CategoryFlow> flows, MonthExpenses month,
             RateBook book, CurrencyCode base) {
         if (month.nativeTotals().baseComplete()) {
-            return groups.stream().map(ExpenseGroup::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            return flows.stream().map(CategoryFlow::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
         }
-        ConvertedTotal converted = totals.ofDated(book, base,
-                groups.stream().map(ExpenseGroup::dated).toList());
+        ConvertedTotal converted = totals.ofDated(book, base, flows.stream()
+                .map(flow -> new DatedAmount(flow.date(), flow.currency(), flow.amount()))
+                .toList());
         return converted.status() == ConvertedTotal.Status.COMPLETE ? converted.amount() : null;
     }
 
