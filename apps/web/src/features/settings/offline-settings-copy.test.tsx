@@ -29,7 +29,9 @@ vi.mock('../../offline/VaultProvider', () => ({
 }))
 
 vi.mock('../auth/api', () => ({
-  useCurrentUser: () => ({ data: { id: 1, displayName: 'Dona', username: 'dona.sintetica' } }),
+  useCurrentUser: () => ({
+    data: { id: 1, displayName: 'Dona', username: 'dona.sintetica', hasRecoveryCode: true },
+  }),
   useLogout: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
