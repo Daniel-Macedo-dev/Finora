@@ -246,22 +246,27 @@ export async function closeByExe(exe) {
 
 export function uniqueIdentity() {
   const stamp = Date.now()
-  return { email: `desktop-${stamp}@finora.test`, password: 'senha-de-teste-123', displayName: `Pessoa Desktop ${stamp}` }
+  // At most 32 characters of [a-z0-9._-], the sign-up rule.
+  const username = `desktop-${stamp.toString(36)}`
+  return { username, password: 'senha-de-teste-123', displayName: `Pessoa Desktop ${stamp}` }
 }
 
 export async function registerViaUi(page, identity) {
   await page.goto(`${ORIGIN}/register`)
   await page.getByLabel('Nome').fill(identity.displayName)
-  await page.getByLabel('E-mail').fill(identity.email)
+  await page.getByLabel('Usuário').fill(identity.username)
   await page.getByLabel('Senha', { exact: true }).fill(identity.password)
   await page.getByLabel('Confirmar senha').fill(identity.password)
   await page.getByRole('button', { name: 'Criar conta' }).click()
+  // The recovery code is shown once and must be acknowledged before going on.
+  await page.getByLabel('Guardei meu código em um lugar seguro').check({ timeout: 60000 })
+  await page.getByRole('button', { name: 'Continuar para a visão geral' }).click()
   await page.getByRole('heading', { name: 'Visão geral' }).waitFor({ state: 'visible', timeout: 60000 })
 }
 
 /** On the login page already (or go there), sign in and wait for the dashboard. */
 export async function loginOnPage(page, identity) {
-  await page.getByLabel('E-mail').fill(identity.email)
+  await page.getByLabel('Usuário').fill(identity.username)
   await page.getByLabel('Senha', { exact: true }).fill(identity.password)
   await page.getByRole('button', { name: 'Entrar' }).click()
   await page.getByRole('heading', { name: 'Visão geral' }).waitFor({ state: 'visible', timeout: 60000 })
