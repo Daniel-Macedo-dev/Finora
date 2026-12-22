@@ -73,14 +73,25 @@ cita "à taxa X de DD/MM/AAAA" na própria frase.
 
 ### Despesas do mês
 
-Os dois meses vêm de **uma** consulta agrupada por `(data, tipo, categoria,
-moeda)`. Cada grupo `(dia, moeda)` é convertido na data do próprio lançamento,
-arredondado uma vez e só então somado (`TotalsConverter.ofDated`). O valor do
-insight usa as casas da moeda base (`ConvertedAmounts.round`): em JPY, zero.
+São as mesmas despesas que o dashboard mostra, lidas pelo mesmo
+`MonthlyFlowsReader`: lançamentos de despesa financeiramente ativos, parcelas de
+cartão ativas e o líquido dos ajustes de fatura, cada um no mês de referência da
+fatura. O pagamento da fatura nunca é despesa: contá-lo reconheceria o mesmo
+gasto duas vezes.
+
+Cada grupo `(data, moeda)` é convertido na própria data, arredondado uma vez e só
+então somado (`TotalsConverter.ofDated`). A data é o dia do lançamento e, para o
+cartão, o último dia do mês da fatura, limitado a hoje. Assim o total do mês é
+igual ao do dashboard, inclusive no arredondamento. O valor do insight usa as
+casas da moeda base (`ConvertedAmounts.round`): em JPY, zero.
 
 `CATEGORY_DOMINANT` afirma que uma categoria concentra os gastos **do mês**.
 O denominador é o mês inteiro na moeda base, então a fatia nunca é inflada por um
-denominador só em reais: ou o mês todo é lido, ou a regra é retida.
+denominador só em reais: ou o mês todo é lido, ou a regra é retida. Despesa sem
+categoria (um crédito de fatura pode não ter) entra no total do mês, mas nunca é
+candidata. Como um crédito reduz o total, a maior categoria pode passar do líquido
+do mês: a fatia é limitada a 100%, e o valor do insight continua sendo o da
+categoria. Com total zero ou negativo, a regra fica em silêncio.
 
 `EXPENSE_INCREASE` sem mês anterior continua silêncio comum, não problema de
 cotação.
@@ -188,12 +199,13 @@ Ver [purchase-analysis.md](purchase-analysis.md) para as garantias do contexto e
 
 ## Custo
 
-Uma requisição de insights faz, além do contexto: **uma** consulta agrupada
-por `(data, tipo, categoria, moeda)` cobrindo os dois meses, de onde saem tanto os
-totais quanto as categorias (antes eram duas consultas), **um** carregamento de
-cotações para os dois meses e, só com meta ou item em moeda estrangeira, **um**
-carregamento das cotações de hoje. Nenhuma consulta por moeda, por categoria, por
-meta ou por item. Um usuário só em moeda base não consulta o razão de câmbio.
+Uma requisição de insights faz, para as despesas do mês, além do contexto:
+**três** consultas agrupadas para os totais dos dois meses (lançamentos, parcelas
+e ajustes), **três** para as categorias do mês pedido e **um** carregamento de
+cotações para os dois meses. Só com meta ou item em moeda estrangeira há mais
+**um** carregamento das cotações de hoje. Nenhuma consulta por moeda, por
+categoria, por meta ou por item. Um usuário só em moeda base não
+consulta o razão de câmbio.
 
 O acesso por cartão (limite e faturas) mantém o padrão que já existia antes desta
 fase e não foi alterado aqui.
@@ -211,6 +223,6 @@ fase e não foi alterado aqui.
   compartilhado e não foi mexido aqui.
 - Histórico estrangeiro que soma zero é `baseComplete` com média nula: `GOAL_OFF_PACE`
   fica em silêncio (antes retinha com lista vazia).
-- A definição de despesa das regras não mudou: continuam sendo lançamentos
-  financeiramente ativos, sem reconhecimento de parcela de cartão.
+- A fatia de `CATEGORY_DOMINANT` é limitada a 100%: com créditos no mês, a
+  categoria pode valer mais que o total líquido.
 - A janela de histórico é a mesma do contexto (3 meses completos anteriores).
