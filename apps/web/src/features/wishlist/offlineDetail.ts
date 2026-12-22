@@ -1,6 +1,7 @@
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { OutboxEntry, ResourceMapping } from '../../offline/outbox/types'
 import { asEdited, localId, projectList, type Projected } from '../../offline/outbox/projection'
+import type { Category } from '../shared/types'
 import type {
   PurchaseOption,
   PurchaseOptionRequest,
@@ -56,10 +57,13 @@ export function mappedServerId(
 
 function optionFrom(base: PurchaseOption | null, entry: OutboxEntry): PurchaseOption | null {
   if (entry.operation === 'DELETE') return base
+  // A queued payload is the whole record: what it does not carry was cleared,
+  // so nothing optional is filled back in from the server's copy.
   const payload = entry.payload as Partial<PurchaseOptionRequest>
   const basePrice = Number(payload.basePrice ?? base?.basePrice ?? 0)
-  const shipping = Number(payload.shipping ?? base?.shipping ?? 0)
-  const fees = Number(payload.fees ?? base?.fees ?? 0)
+  const shipping = Number(payload.shipping ?? 0)
+  const fees = Number(payload.fees ?? 0)
+  const creditCardId = payload.creditCardId ?? null
   return {
     id: base?.id ?? localId(entry.clientResourceId),
     merchant: String(payload.merchant ?? base?.merchant ?? entry.label),
@@ -70,11 +74,12 @@ function optionFrom(base: PurchaseOption | null, entry: OutboxEntry): PurchaseOp
     // The sum of three numbers the user just typed — not a server calculation
     // being reproduced, which is why it is safe to show before synchronizing.
     nominalCost: basePrice + shipping + fees,
-    installmentCount: payload.installmentCount ?? base?.installmentCount ?? null,
-    installmentAmount: payload.installmentAmount ?? base?.installmentAmount ?? null,
-    creditCardId: payload.creditCardId ?? base?.creditCardId ?? null,
-    creditCardName: base?.creditCardName ?? null,
-    notes: payload.notes ?? base?.notes ?? null,
+    installmentCount: payload.installmentCount ?? null,
+    installmentAmount: payload.installmentAmount ?? null,
+    creditCardId,
+    // The payload never carries the name: the saved one holds for the same card only.
+    creditCardName: base && base.creditCardId === creditCardId ? base.creditCardName : null,
+    notes: payload.notes ?? null,
     version: base?.version ?? 0,
   }
 }
@@ -118,15 +123,27 @@ export function queuedItemCurrency(
  * `baseCurrency` is a parameter so this stays pure: the caller reads it from
  * the cached settings (see {@link settingsBaseCurrency}). It is only the
  * fallback; the item's own queued currency wins (see {@link queuedItemCurrency}).
+ *
+ * `categories` is the cached list, for the same reason: the queue holds only the
+ * category's id. Without the list the id is kept and the name stays blank.
  */
 export function localItemDetail(
   entries: readonly OutboxEntry[],
   entry: OutboxEntry,
   baseCurrency: CurrencyCode,
+  categories: readonly Category[] = [],
 ): WishlistItemDetail {
   const item = asEdited(entry, entries)
   const currency = queuedItemCurrency(item, baseCurrency)
   const payload = item.payload as Partial<WishlistItemRequest>
+  const category =
+    payload.categoryId == null
+      ? null
+      : {
+          id: payload.categoryId,
+          name: categories.find((candidate) => candidate.id === payload.categoryId)?.name ?? '',
+          type: 'EXPENSE' as const,
+        }
   const options = entries
     .filter(
       (candidate) =>
@@ -143,7 +160,7 @@ export function localItemDetail(
     id: localId(entry.clientResourceId),
     name: String(payload.name ?? item.label),
     notes: payload.notes ?? null,
-    category: null,
+    category,
     currency,
     referencePrice: payload.referencePrice ?? null,
     targetPrice: payload.targetPrice ?? null,
