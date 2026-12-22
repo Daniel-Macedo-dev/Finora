@@ -125,8 +125,11 @@ public final class CommitmentDtos {
             /** Currency of {@code amount}; upcoming items are never summed across currencies. */
             String currency,
             CommitmentCategory category,
+            /** Effective date: the rescheduled one, if the occurrence was moved. */
             LocalDate dueDate,
-            PaymentMethod paymentMethod) {
+            PaymentMethod paymentMethod,
+            /** Occurrence identity used by the occurrence routes. */
+            LocalDate scheduledDate) {
     }
 
     /**

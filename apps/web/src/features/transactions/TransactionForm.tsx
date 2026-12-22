@@ -301,6 +301,10 @@ export default function TransactionForm({
                 onChange={(event) => setCategoryId(event.target.value)}
               >
                 <option value="">Escolher categoria</option>
+                {/* A record's own category stays visible while the list lacks it. */}
+                {initial && !chosenCategory && categoryId === String(initial.category.id) && (
+                  <option value={categoryId}>{initial.category.name}</option>
+                )}
                 {activeCategories.map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
@@ -325,6 +329,11 @@ export default function TransactionForm({
                   onChange={(event) => setAccountId(event.target.value)}
                 >
                   <option value="">Sem conta vinculada</option>
+                  {/* Without an option the select would read as "no account". */}
+                  {initial?.account &&
+                    !(accounts.data ?? []).some((account) => account.id === initial.account?.id) && (
+                      <option value={initial.account.id}>{initial.account.name}</option>
+                    )}
                   {openAccounts.map((account) => (
                     <option key={account.id} value={account.id}>
                       {account.name}
