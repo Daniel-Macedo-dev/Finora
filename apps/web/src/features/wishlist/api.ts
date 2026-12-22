@@ -588,6 +588,7 @@ export function useExecutePurchase(itemId: number) {
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['budgets'] })
       queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['forecast'] })
     },
   })
 }
