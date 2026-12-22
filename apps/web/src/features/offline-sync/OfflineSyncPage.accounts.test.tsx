@@ -546,6 +546,46 @@ describe('preparing a copy over what screens had cached', () => {
       }
     },
   )
+
+  it('keeps on refresh the saved views that it cannot read again', async () => {
+    const { client, ref } = tab()
+    await waitFor(() => expect(ref.vault.state).toBe('ABSENT'))
+    await act(async () => {
+      for (const [queryKey, path] of views) {
+        await client.fetchQuery({ queryKey, queryFn: () => api.get(path) })
+      }
+      await ref.vault.enable(accountA, password)
+    })
+    act(() => ref.vault.lock())
+    client.setQueryData(AUTH_ME_KEY, accountA)
+    await act(async () => {
+      await ref.vault.unlock(password, true)
+    })
+    // What the app holds for them now is not the copy's: one has no reader, and
+    // the reader of another fails when asked again.
+    client.setQueryData(['wishlist', 5], [{ of: 'bia' }])
+    let asked = 0
+    await act(async () => {
+      await client.fetchQuery({
+        queryKey: ['budgets', '2025-01'],
+        queryFn: async () => {
+          if (asked++) throw new Error('unreachable')
+          return [{ of: 'bia' }]
+        },
+        staleTime: 0,
+      })
+      await ref.vault.refresh(accountA, password)
+    })
+
+    expect(asked).toBe(2)
+    const { payload } = await unlockVault((await loadVault())!, password)
+    for (const [queryKey] of views) {
+      expect(
+        payload.queries.find((query) => JSON.stringify(query.queryKey) === JSON.stringify(queryKey))
+          ?.data,
+      ).toEqual([{ of: 'ana' }])
+    }
+  })
 })
 
 describe('preparing a copy when the cached account is no longer the session', () => {

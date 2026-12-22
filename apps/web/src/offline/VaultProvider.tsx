@@ -429,7 +429,8 @@ export function VaultProvider({
       sameCopy: () => boolean,
       /** Throws when what is stored by now must not be replaced. */
       ensureReplaceable: () => Promise<void>,
-      createdAt?: string,
+      /** The record being replaced, read and found to be this account's. */
+      previous?: { createdAt: string; queries: VaultPayload['queries'] },
     ) => {
       // The dataset is fetched with whatever session the browser holds by then,
       // so the account is compared again after the waits.
@@ -456,13 +457,19 @@ export function VaultProvider({
       let queries: ReturnType<typeof serializeAllowedQueries>
       try {
         await fetchOfflineDataset(reading, currentMonth())
-        // A view that cannot be read again is left out of the copy.
         await Promise.allSettled(
           views.map(async ({ queryKey, queryFn }) => {
             if (typeof queryFn !== 'function') return
             await reading.ensureQueryData({ queryKey, queryFn, retry: false })
           }),
         )
+        // What was not read now stays as the record being replaced has it, never
+        // as the app's cache does.
+        for (const { queryKey, data, dataUpdatedAt } of previous?.queries ?? []) {
+          if (reading.getQueryData(queryKey) === undefined) {
+            reading.setQueryData(queryKey, data, { updatedAt: dataUpdatedAt })
+          }
+        }
         queries = serializeAllowedQueries(reading)
       } catch (error) {
         // The session may have changed meanwhile: say that.
@@ -489,7 +496,7 @@ export function VaultProvider({
         preparedAt,
         queries,
       )
-      const { encrypted, session: created } = await createVault(next, password, createdAt)
+      const { encrypted, session: created } = await createVault(next, password, previous?.createdAt)
       // Round-trips the record before trusting it: a vault that cannot be read
       // back is worse than no vault at all.
       const verified = await unlockVault(encrypted, password)
@@ -615,9 +622,9 @@ export function VaultProvider({
             'Há alterações offline pendentes. Sincronize-as antes de recriar a cópia local.',
           )
         }
-        return existing
+        return { createdAt: existing.createdAt, queries: decrypted.queries }
       }
-      const { createdAt } = await ensureNothingToLose()
+      const previous = await ensureNothingToLose()
       await write(
         user,
         password,
@@ -625,7 +632,7 @@ export function VaultProvider({
         async () => {
           await ensureNothingToLose()
         },
-        createdAt,
+        previous,
       )
     },
     [holdCopy, write],

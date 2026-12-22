@@ -628,12 +628,15 @@ categorias do dono nas três chaves que os formulários usam (`all`, `EXPENSE` e
 enfileiram pedem por tipo — cachear só a lista sem tipo deixava os selects vazios
 offline e, como categoria é obrigatória, nada podia ser enfileirado.
 
-A cópia só grava o que foi lido durante a própria preparação, antes de a conta
-ser confirmada: o cache das telas pode guardar respostas dadas ao cookie de
-outra conta. As visões que a lista não pede (detalhe e histórico dos últimos
-itens vistos, outros meses) são lidas de novo por quem as leu antes. Uma visão
-que não pode ser lida de novo fica fora da cópia, inclusive a que veio de uma
-cópia anterior e nenhuma tela abriu desde o desbloqueio.
+O cache das telas nunca é gravado direto, porque pode guardar respostas dadas ao
+cookie de outra conta. A cópia grava o que foi lido durante a própria
+preparação, antes de a conta ser confirmada. As visões que a lista não pede
+(detalhe e histórico dos últimos itens vistos, outros meses) são lidas de novo
+por quem as leu antes. Ao atualizar uma cópia do mesmo dono, a visão que não foi
+lida agora (nenhuma tela a abriu desde o desbloqueio, ou a nova leitura falhou)
+continua como está no registro anterior. Sem registro anterior, ela fica fora. O
+limite de 10 itens da lista de desejos vale para o conjunto, com prioridade para
+o que é mais recente.
 
 Continuam fora: conteúdo de arquivos de extrato, coleções de itens de importação,
 páginas ilimitadas de transações, histórico ilimitado de faturas e notificações,
