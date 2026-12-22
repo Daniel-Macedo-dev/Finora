@@ -224,6 +224,12 @@ estável, tipo, severidade, data, título, valor, recurso relacionado e rota de
 ação no frontend. Este projeto **não envia** notificações — apenas prepara os
 dados.
 
+O período vale para a data efetiva de cada ocorrência: a reagendada entra no
+feed pela data nova, mesmo que a data agendada esteja fora da janela, e sai
+quando é adiada para depois dela. Antecipada para antes da janela, continua no
+feed, na data nova, enquanto a data agendada estiver dentro: conta sem resposta
+não silencia. O ID continua usando a data agendada.
+
 ## Limitações conhecidas
 
 - Sem fim de recorrência por "número de ocorrências" (apenas por data).

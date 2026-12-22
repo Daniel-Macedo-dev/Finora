@@ -243,6 +243,22 @@ relaxar nenhuma asserção.
 - **Eventos** (`DueEventApiIntegrationTest`): vencido/vence hoje/em breve,
   falha de execução, caixa insuficiente projetado; validação de range e
   isolamento entre usuários.
+- **Contas pendentes na previsão** (`ForecastPendingBillsTest`): vencimento
+  real, situação e data agendada de cada evento; saldo provisório quando já há
+  lançamento igual, por moeda; parcelas no vencimento da fatura salva.
+- **Listas de próximos** (`UpcomingOccurrencesTest`): resolvidas saem e
+  pendentes (inclusive com falha) ficam; reagendada na data efetiva, na lista e
+  no dashboard; isolamento entre usuários.
+- **Eventos de reagendadas** (`DueEventMovedOccurrenceTest`): o período segue a
+  data efetiva (entra, sai e respeita os limites), e a antecipada para antes
+  dele continua se a data agendada estiver dentro; um evento só, com ID na data
+  agendada; inativas, agendadas depois do encerramento, resolvidas e de outro
+  usuário não aparecem. A previsão também ignora as agendadas depois do
+  encerramento.
+- **Notificações de reagendadas** (`NotificationMovedOccurrenceTest`): o sync
+  avisa a conta trazida para a janela, mantém a mesma linha ao mover de novo, a
+  resolve quando é adiada para depois dela e a mantém quando é antecipada para
+  antes.
 - **Migração** (`MigrationFromPopulatedV8Test`): banco V8 populado → V9
   preservando todos os dados; legados migram `MANUAL`/`PROJECTION_ONLY` (nunca
   auto-executam); constraints e FKs de posse do V9 válidas.
