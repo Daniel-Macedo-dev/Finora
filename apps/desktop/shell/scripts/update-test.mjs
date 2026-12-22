@@ -274,16 +274,22 @@ async function expectRefused(title, scenario) {
   })
 }
 
+// Refusals stay outside runMain: its failure path kills the PostgreSQL of the data dir.
+function refuse(message) {
+  console.error(message)
+  process.exit(1)
+}
+const pending = path.join(local, 'finora-desktop-updater', 'pending')
+if (!args.includes('--force') && (fs.existsSync(installDir) || fs.existsSync(path.join(data, 'pgdata')))) {
+  refuse(`found an existing install or data (${installDir} / ${data}). Refusing; remove it or pass --force`)
+}
+if (!args.includes('--force') && fs.existsSync(pending) && fs.readdirSync(pending).length > 0) {
+  refuse(`found a downloaded update in ${pending}. Refusing; remove it or pass --force`)
+}
+if (await portListening(PORT) || await portListening(FEED_PORT)) refuse(`port ${PORT} or ${FEED_PORT} is already in use`)
+
 await runMain('update-test', async () => {
-  if (!args.includes('--force') && (fs.existsSync(installDir) || fs.existsSync(path.join(data, 'pgdata')))) {
-    throw new Error(`found an existing install or data (${installDir} / ${data}). Refusing; remove it or pass --force`)
-  }
-  const pending = path.join(local, 'finora-desktop-updater', 'pending')
-  if (!args.includes('--force') && fs.existsSync(pending) && fs.readdirSync(pending).length > 0) {
-    throw new Error(`found a downloaded update in ${pending}. Refusing; remove it or pass --force`)
-  }
-  if (await portListening(PORT) || await portListening(FEED_PORT)) throw new Error(`port ${PORT} or ${FEED_PORT} is already in use`)
-  process.once('exit', cleanup) // only past the refusals: a refused run must not reach this cleanup
+  process.once('exit', cleanup)
 
   await step('feed server up', async () => {
     feed = await startFeed()
