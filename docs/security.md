@@ -384,3 +384,82 @@ agregados e gráfico filtram dono e item; IDs alheios respondem 404. URLs são
 metadados `http`/`https` validados, nunca buscados pelo servidor. O cliente não
 fornece dono, total nominal ou chave de série. Ver
 [wishlist-price-history.md](wishlist-price-history.md).
+
+## Dependências npm
+
+A instalação dos pacotes de `apps/web` e de `apps/desktop/shell`, local ou no CI,
+não deve trazer nem executar algo que ninguém escolheu. O `.npmrc` e o
+`package.json` de cada projeto impõem:
+
+- **Idade mínima.** Uma versão publicada há menos de 3 dias não é resolvida
+  (`min-release-age=3`).
+- **Scripts de instalação.** Nenhum script de dependência roda na instalação,
+  aprovado ou não (`ignore-scripts=true`). A instalação não falha por causa de um
+  script não revisado: ela termina sem executá-lo. Isso vale também para
+  `npm audit fix`, `npm dedupe` e `npm prune`. Um pacote aprovado só roda o script
+  de propósito, com o [`rebuild`](#aprovar-um-script), e
+  `strict-allow-scripts=true` faz esse comando falhar para um pacote que não esteja
+  em `allowScripts`. Os scripts `pre`/`post` do `npm run` também são pulados (o
+  projeto não tem nenhum hoje).
+- **Versões exatas.** As dependências diretas são fixadas em versão exata, e
+  `save-exact=true` mantém as novas assim.
+- **Versão do npm.** A instalação com um npm anterior ao 11.21.3, inclusive os
+  anteriores ao 10.9, é recusada por `engines` com `engine-strict=true`;
+  `devEngines` declara o mesmo mínimo. O `engine-strict` também faz valer os
+  `engines` declarados pelas dependências. O CI instala o npm 12.2.3, uma versão
+  fixa, atualizada à mão nos workflows.
+
+O `npm ci` instala o que o lockfile já tem, então o limite de idade vale quando uma
+versão é resolvida, não a cada instalação.
+
+### Scripts de instalação decididos
+
+`false` em `allowScripts` significa revisado e negado.
+
+| Pacote | Projeto | Decisão | Motivo |
+|---|---|---|---|
+| `fsevents` | `apps/web` | negado | Auxiliar de observação de arquivos só para macOS. O projeto é compilado apenas em Windows e Linux, e o pacote já traz o binário pronto. |
+| `electron-winstaller` | `apps/desktop/shell` | negado | Só serve para instaladores Squirrel, e o Finora gera NSIS. É uma dependência transitiva do `electron-builder`. |
+
+### Aprovar um script
+
+Em `<project>`, use `apps/web` ou `apps/desktop/shell`.
+
+1. Instale o pacote. A instalação não roda o script.
+2. Leia o script em `node_modules/<name>`, dentro do projeto.
+3. Aprove com `npm --prefix <project> install-scripts approve <name>`. O comando
+   olha os pacotes instalados e grava `"<name>@<version>": true` em
+   `allowScripts`: a aprovação vale só para aquela versão.
+4. Escreva o motivo na tabela acima.
+5. Rode o script:
+
+   ```bash
+   npm --prefix <project> rebuild <name> --ignore-scripts=false
+   ```
+
+6. Faça um commit com o `package.json` e este documento juntos.
+
+O `rebuild` acima falha com `ESTRICTALLOWSCRIPTS` se o pacote não foi revisado,
+não faz nada se a entrada é `false` e roda o script se é `true`. Como a instalação
+não roda scripts, ele precisa ser repetido depois de cada instalação. Nenhum pacote
+está aprovado hoje, então nenhum passo do CI precisa de `rebuild`.
+
+As entradas `false` que existem trazem só o nome, sem versão
+(`"fsevents": false`): a negação vale para qualquer versão do pacote.
+
+### Correção de segurança urgente
+
+Quando a versão corrigida tem menos de 3 dias, confira antes o aviso de segurança e
+quem publicou o pacote. Depois instale a versão exata, liberando só o que precisa:
+
+```bash
+npm --prefix apps/web install <pkg>@<exact> --min-release-age-exclude=<pkg>
+```
+
+Repita a flag para cada pacote transitivo recente de que a correção precise. Na
+casca, o comando é o mesmo com `--prefix apps/desktop/shell`. Explique o motivo na
+mensagem do commit e não altere o `.npmrc`. O CI passa porque o `npm ci` segue o
+lockfile.
+
+Referências: [configuração do npm](https://docs.npmjs.com/cli/v11/using-npm/config)
+e [changelog do npm](https://docs.npmjs.com/cli/v12/using-npm/changelog).
