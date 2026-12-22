@@ -18,6 +18,7 @@ import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { formatDate, formatMonth } from '../../lib/format'
 import CardUtilization, { CardMark } from './CardUtilization'
 import { CardPageLoading } from './CreditCardLoading'
@@ -277,16 +278,28 @@ export default function CreditCardDetailPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [purchaseFormOpen, setPurchaseFormOpen] = useState(false)
   const [editingPurchase, setEditingPurchase] = useState<CardPurchase | null>(null)
-  const [cancelling, setCancelling] = useState<CardPurchase | null>(null)
-  const [archiveConfirm, setArchiveConfirm] = useState(false)
-  const [deleteConfirm, setDeleteConfirm] = useState(false)
-
   const updateCard = useUpdateCreditCard()
-  const archiveCard = useArchiveCreditCard()
-  const deleteCard = useDeleteCreditCard()
   const createPurchase = useCreatePurchase(cardId)
   const updatePurchase = useUpdatePurchase(cardId)
-  const cancelPurchase = useCancelPurchase(cardId)
+  const archival = useRecordConfirmation({
+    mutation: useArchiveCreditCard(),
+    idOf: (target: { id: number; name: string; archive: boolean }) => target.id,
+    variablesOf: (target: { id: number; name: string; archive: boolean }) => ({
+      id: target.id,
+      archive: target.archive,
+    }),
+  })
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteCreditCard(),
+    idOf: (target: { id: number; name: string }) => target.id,
+    variablesOf: (target: { id: number; name: string }) => target.id,
+  })
+  const cancellation = useRecordConfirmation({
+    mutation: useCancelPurchase(cardId),
+    idOf: (purchase: CardPurchase) => purchase.id,
+    variablesOf: (purchase: CardPurchase) => purchase.id,
+  })
+  const cancelling = cancellation.record
   // A cancelled purchase stays listed but loses its row's buttons.
   const { headingRef: purchasesHeadingRef, requestFocus } = useFocusAfterDelete(
     cancelling !== null || purchases.isFetching,
@@ -349,30 +362,13 @@ export default function CreditCardDetailPage() {
     updateCard.mutate({ id: cardId, request }, { onSuccess: () => setEditOpen(false) })
   }
 
-  function handleArchive() {
-    archiveCard.mutate(
-      { id: cardId, archive: !data!.archived },
-      {
-        onSuccess: () => setArchiveConfirm(false),
-        onError: () => undefined,
-      },
-    )
-  }
-
   function handleDelete() {
     // On refusal (e.g. the card is in use) the dialog stays open and shows the
     // server's reason; only a successful delete leaves this page.
-    deleteCard.mutate(cardId, {
-      onSuccess: () =>
-        navigate('/credit-cards', { replace: true, state: { focusAfterDelete: true } }),
-    })
+    deletion.send(() =>
+      navigate('/credit-cards', { replace: true, state: { focusAfterDelete: true } }),
+    )
   }
-
-  // A refusal that arrives after its confirmation was closed is shown on the page.
-  const lateDeleteError = deleteConfirm ? null : deleteCard.error
-  const lateArchiveError = archiveConfirm ? null : archiveCard.error
-  // One mutation serves every row: its error belongs to the purchase it was sent for.
-  const cancelFailedHere = cancelPurchase.variables === cancelling?.id
 
   const invoiceList = invoices.data ?? []
   const purchaseData = purchases.data
@@ -425,22 +421,15 @@ export default function CreditCardDetailPage() {
                   ) : (
                     <Archive size={16} aria-hidden="true" />
                   ),
-                  onSelect: () => {
-                    // Never reset a mutation still on its way: that detaches from
-                    // it, dropping its mutate() callbacks and hiding its error.
-                    if (!archiveCard.isPending) archiveCard.reset()
-                    setArchiveConfirm(true)
-                  },
+                  onSelect: () =>
+                    archival.open({ id: cardId, name: data.name, archive: !data.archived }),
                 },
                 {
                   label: 'Excluir cartão',
                   icon: <Trash2 size={16} aria-hidden="true" />,
                   danger: true,
                   divided: true,
-                  onSelect: () => {
-                    if (!deleteCard.isPending) deleteCard.reset()
-                    setDeleteConfirm(true)
-                  },
+                  onSelect: () => deletion.open({ id: cardId, name: data.name }),
                 },
               ]}
             />
@@ -448,16 +437,17 @@ export default function CreditCardDetailPage() {
         }
       />
 
-      {lateDeleteError && (
-        <div role="alert" className="field-error">
-          {errorMessage(lateDeleteError)}
+      {deletion.lateRefusals.map(({ id, record, error }) => (
+        <div key={id} role="alert" className="field-error">
+          Não foi possível excluir o cartão “{record.name}”: {errorMessage(error)}
         </div>
-      )}
-      {lateArchiveError && (
-        <div role="alert" className="field-error">
-          {errorMessage(lateArchiveError)}
+      ))}
+      {archival.lateRefusals.map(({ id, record, error }) => (
+        <div key={id} role="alert" className="field-error">
+          Não foi possível {record.archive ? 'arquivar' : 'desarquivar'} o cartão “{record.name}”:{' '}
+          {errorMessage(error)}
         </div>
-      )}
+      ))}
 
       {data.archived && (
         <p className="cc-archived-note" role="status">
@@ -514,11 +504,11 @@ export default function CreditCardDetailPage() {
         >
           Compras
         </h2>
-        {cancelPurchase.error && !cancelFailedHere && (
-          <div role="alert" className="field-error">
-            {errorMessage(cancelPurchase.error)}
+        {cancellation.lateRefusals.map(({ id, record, error }) => (
+          <div key={id} role="alert" className="field-error">
+            Não foi possível cancelar “{record.description}”: {errorMessage(error)}
           </div>
-        )}
+        ))}
         {purchases.isPending ? (
           <LoadingCards variant="table" count={3} />
         ) : purchases.isError ? (
@@ -603,10 +593,7 @@ export default function CreditCardDetailPage() {
                             <button
                               type="button"
                               className="btn btn-ghost btn-icon"
-                              onClick={() => {
-                                if (!cancelPurchase.isPending) cancelPurchase.reset()
-                                setCancelling(purchase)
-                              }}
+                              onClick={() => cancellation.open(purchase)}
                               aria-label={`Cancelar ${purchase.description}`}
                             >
                               <XCircle size={16} aria-hidden="true" />
@@ -678,65 +665,49 @@ export default function CreditCardDetailPage() {
         open={cancelling !== null}
         title="Cancelar compra"
         message={
-          cancelPurchase.error && cancelFailedHere
-            ? errorMessage(cancelPurchase.error)
+          cancellation.error != null
+            ? errorMessage(cancellation.error)
             : `Cancelar "${cancelling?.description}"? As parcelas deixam de contar nas faturas e o limite é liberado. O registro permanece no histórico.`
         }
         confirmLabel="Cancelar compra"
         danger
-        busy={cancelPurchase.isPending}
-        onConfirm={() => {
-          if (cancelling) {
-            cancelPurchase.mutate(cancelling.id, {
-              onSuccess: (_data, purchaseId) => {
-                requestFocus()
-                setCancelling((current) => (current?.id === purchaseId ? null : current))
-                cancelPurchase.reset()
-              },
-            })
-          }
-        }}
-        onCancel={() => {
-          setCancelling(null)
-          if (!cancelPurchase.isPending) cancelPurchase.reset()
-        }}
+        busy={cancellation.sending}
+        blocked={cancellation.blocked}
+        onConfirm={() => cancellation.send(requestFocus)}
+        onCancel={cancellation.close}
       />
 
       <ConfirmDialog
-        open={deleteConfirm}
+        open={deletion.record !== null}
         title="Excluir cartão"
         message={
-          deleteCard.error
-            ? errorMessage(deleteCard.error)
+          deletion.error != null
+            ? errorMessage(deletion.error)
             : `Excluir o cartão "${data.name}"? A exclusão é definitiva. Cartões com compras ou faturas não podem ser excluídos; arquive-os para manter o histórico.`
         }
         confirmLabel="Excluir"
         danger
-        busy={deleteCard.isPending}
+        busy={deletion.sending}
+        blocked={deletion.blocked}
         onConfirm={handleDelete}
-        onCancel={() => {
-          setDeleteConfirm(false)
-          if (!deleteCard.isPending) deleteCard.reset()
-        }}
+        onCancel={deletion.close}
       />
 
       <ConfirmDialog
-        open={archiveConfirm}
+        open={archival.record !== null}
         title={data.archived ? 'Desarquivar cartão' : 'Arquivar cartão'}
         message={
-          archiveCard.error
-            ? errorMessage(archiveCard.error)
+          archival.error != null
+            ? errorMessage(archival.error)
             : data.archived
               ? 'O cartão voltará a aceitar novas compras.'
               : 'O cartão deixa de aceitar novas compras; faturas e histórico permanecem. Cartões com saldo em aberto não podem ser arquivados.'
         }
         confirmLabel={data.archived ? 'Desarquivar' : 'Arquivar'}
-        busy={archiveCard.isPending}
-        onConfirm={handleArchive}
-        onCancel={() => {
-          setArchiveConfirm(false)
-          if (!archiveCard.isPending) archiveCard.reset()
-        }}
+        busy={archival.sending}
+        blocked={archival.blocked}
+        onConfirm={() => archival.send()}
+        onCancel={archival.close}
       />
     </>
   )

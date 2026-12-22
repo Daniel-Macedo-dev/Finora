@@ -297,6 +297,9 @@ describe('cancelar uma compra e fechar a confirmação durante o envio', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(DETAIL)
     expect(screen.getByRole('dialog')).not.toHaveTextContent(DETAIL)
     expect(screen.getByRole('dialog')).toHaveTextContent('Cancelar "Hotel"?')
+    // Closing the other confirmation keeps the first one's refusal, by name.
+    await closeWithX(screen.getByRole('dialog'))
+    expect(screen.getByRole('alert')).toHaveTextContent('“Passagem”')
   })
 
   it('o sucesso de uma não fecha a confirmação de outra', async () => {
@@ -343,6 +346,7 @@ describe.each([
     first: 'Estornar ajuste Anuidade',
     second: 'Estornar ajuste Seguro',
     secondText: 'Seguro',
+    refusedName: '“Anuidade”',
   },
   {
     what: 'um pagamento',
@@ -350,8 +354,9 @@ describe.each([
     first: 'Estornar pagamento de 11/03/2031',
     second: 'Estornar pagamento de 12/03/2031',
     secondText: 'Conta B',
+    refusedName: '11/03/2031',
   },
-])('estornar $what e fechar a confirmação durante o envio', ({ title, first, second, secondText }) => {
+])('estornar $what e fechar a confirmação durante o envio', ({ title, first, second, secondText, refusedName }) => {
   async function sendFirst(how: Close) {
     await userEvent.click(await screen.findByRole('button', { name: first }))
     await close(await send(title, 'Estornar'), how)
@@ -381,6 +386,9 @@ describe.each([
     expect(await screen.findByRole('alert')).toHaveTextContent(DETAIL)
     expect(screen.getByRole('dialog')).not.toHaveTextContent(DETAIL)
     expect(screen.getByRole('dialog')).toHaveTextContent(secondText)
+    // Closing the other confirmation keeps the first one's refusal, by name.
+    await closeWithX(screen.getByRole('dialog'))
+    expect(screen.getByRole('alert')).toHaveTextContent(refusedName)
   })
 
   it('o sucesso de um não fecha a confirmação de outro', async () => {

@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, errorMessage } from '../../components/states'
 import { MiniCard } from '../../components/signature'
 import { useCategories } from '../shared/api'
 import { dotColorByName } from '../transactions/categoryDot'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { formatDate, formatMonth } from '../../lib/format'
 import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
@@ -41,16 +42,22 @@ export default function InvoiceDetailPage() {
   const detail = useInvoiceDetail(cardId, invoiceId)
   const categories = useCategories()
   const payMutation = usePayInvoice(cardId, invoiceId)
-  const reverseMutation = useReversePayment(cardId, invoiceId)
   const adjustMutation = useCreateAdjustment(cardId, invoiceId)
-  const reverseAdjustment = useReverseAdjustment(cardId, invoiceId)
+  const paymentReversal = useRecordConfirmation({
+    mutation: useReversePayment(cardId, invoiceId),
+    idOf: (payment: InvoicePaymentLine) => payment.id,
+    variablesOf: (payment: InvoicePaymentLine) => payment.id,
+  })
+  const reversing = paymentReversal.record
+  const adjustmentReversal = useRecordConfirmation({
+    mutation: useReverseAdjustment(cardId, invoiceId),
+    idOf: (line: InvoiceAdjustmentLine) => line.id,
+    variablesOf: (line: InvoiceAdjustmentLine) => line.id,
+  })
+  const reversingAdjustment = adjustmentReversal.record
 
   const [paymentOpen, setPaymentOpen] = useState(false)
-  const [reversing, setReversing] = useState<InvoicePaymentLine | null>(null)
   const [adjustmentOpen, setAdjustmentOpen] = useState(false)
-  const [reversingAdjustment, setReversingAdjustment] = useState<InvoiceAdjustmentLine | null>(
-    null,
-  )
 
   if (detail.isPending || detail.isError) {
     return (
@@ -88,10 +95,6 @@ export default function InvoiceDetailPage() {
   }
 
   const cardName = card.data?.name ?? 'Cartão'
-  // One mutation serves every line: its error belongs to the line it was sent
-  // for, and is shown on the page when that confirmation is no longer open.
-  const adjustmentFailedHere = reverseAdjustment.variables === reversingAdjustment?.id
-  const paymentFailedHere = reverseMutation.variables === reversing?.id
 
   return (
     <div className="cc-invoice-page">
@@ -143,11 +146,11 @@ export default function InvoiceDetailPage() {
         <h2 id="cc-lines-heading" className="cc-section-title">
           Lançamentos
         </h2>
-        {reverseAdjustment.error && !adjustmentFailedHere && (
-          <div role="alert" className="field-error">
-            {errorMessage(reverseAdjustment.error)}
+        {adjustmentReversal.lateRefusals.map(({ id, record, error }) => (
+          <div key={id} role="alert" className="field-error">
+            Não foi possível estornar o ajuste “{record.description}”: {errorMessage(error)}
           </div>
-        )}
+        ))}
         {data.installments.length === 0 && data.adjustments.length === 0 ? (
           <EmptyState title="Fatura sem lançamentos" />
         ) : (
@@ -244,10 +247,7 @@ export default function InvoiceDetailPage() {
                             type="button"
                             className="btn btn-ghost btn-icon cc-undo cc-undo-quiet"
                             onClick={() => {
-                              // Never reset a mutation still on its way: that detaches
-                              // from it, dropping its callbacks and hiding its error.
-                              if (!reverseAdjustment.isPending) reverseAdjustment.reset()
-                              setReversingAdjustment(line)
+                              adjustmentReversal.open(line)
                             }}
                             aria-label={`Estornar ajuste ${line.description}`}
                           >
@@ -300,11 +300,12 @@ export default function InvoiceDetailPage() {
         <h2 id="cc-payments-heading" className="cc-section-title">
           Pagamentos
         </h2>
-        {reverseMutation.error && !paymentFailedHere && (
-          <div role="alert" className="field-error">
-            {errorMessage(reverseMutation.error)}
+        {paymentReversal.lateRefusals.map(({ id, record, error }) => (
+          <div key={id} role="alert" className="field-error">
+            Não foi possível estornar o pagamento de {formatDate(record.paidOn)} (
+            {record.accountName}): {errorMessage(error)}
           </div>
-        )}
+        ))}
         {data.payments.length === 0 ? (
           <EmptyState
             title="Nenhum pagamento registrado nesta fatura ainda."
@@ -353,8 +354,7 @@ export default function InvoiceDetailPage() {
                           type="button"
                           className="btn btn-ghost btn-icon cc-undo-quiet"
                           onClick={() => {
-                            if (!reverseMutation.isPending) reverseMutation.reset()
-                            setReversing(payment)
+                            paymentReversal.open(payment)
                           }}
                           aria-label={`Estornar pagamento de ${formatDate(payment.paidOn)}`}
                         >
@@ -405,50 +405,32 @@ export default function InvoiceDetailPage() {
         open={reversingAdjustment !== null}
         title="Estornar ajuste"
         message={
-          reverseAdjustment.error && adjustmentFailedHere
-            ? errorMessage(reverseAdjustment.error)
+          adjustmentReversal.error != null
+            ? errorMessage(adjustmentReversal.error)
             : `Estornar o ajuste "${reversingAdjustment?.description}"? O total da fatura é recalculado e o registro permanece no histórico.`
         }
         confirmLabel="Estornar"
         danger
-        busy={reverseAdjustment.isPending}
-        onConfirm={() => {
-          if (reversingAdjustment) {
-            reverseAdjustment.mutate(reversingAdjustment.id, {
-              onSuccess: (_data, lineId) =>
-                setReversingAdjustment((current) => (current?.id === lineId ? null : current)),
-            })
-          }
-        }}
-        onCancel={() => {
-          setReversingAdjustment(null)
-          if (!reverseAdjustment.isPending) reverseAdjustment.reset()
-        }}
+        busy={adjustmentReversal.sending}
+        blocked={adjustmentReversal.blocked}
+        onConfirm={() => adjustmentReversal.send()}
+        onCancel={adjustmentReversal.close}
       />
 
       <ConfirmDialog
         open={reversing !== null}
         title="Estornar pagamento"
         message={
-          reverseMutation.error && paymentFailedHere
-            ? errorMessage(reverseMutation.error)
+          paymentReversal.error != null
+            ? errorMessage(paymentReversal.error)
             : `Estornar o pagamento de ${formatDate(reversing?.paidOn)}? O valor volta para a conta ${reversing?.accountName}, a fatura volta a ficar em aberto e o registro permanece no histórico.`
         }
         confirmLabel="Estornar"
         danger
-        busy={reverseMutation.isPending}
-        onConfirm={() => {
-          if (reversing) {
-            reverseMutation.mutate(reversing.id, {
-              onSuccess: (_data, paymentId) =>
-                setReversing((current) => (current?.id === paymentId ? null : current)),
-            })
-          }
-        }}
-        onCancel={() => {
-          setReversing(null)
-          if (!reverseMutation.isPending) reverseMutation.reset()
-        }}
+        busy={paymentReversal.sending}
+        blocked={paymentReversal.blocked}
+        onConfirm={() => paymentReversal.send()}
+        onCancel={paymentReversal.close}
       />
     </div>
   )
