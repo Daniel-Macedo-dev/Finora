@@ -156,6 +156,21 @@ vale antes dos ramos de falha, atraso e vencimento: gera
 `RECURRING_CONFIRM_POSTED` (informativo, "já está lançado?"), que segue a
 preferência de recorrentes. Executar mesmo assim continua possível.
 
+## Listas de próximos
+
+`GET /api/commitments/upcoming` e `upcomingCommitments` do dashboard seguem a
+ocorrência, não só o calendário da definição:
+
+- saem as lançadas ou vinculadas (`MATERIALIZED`), as puladas e as estornadas;
+- ficam as pendentes (`SCHEDULED` e `FAILED`);
+- a reagendada aparece na data efetiva (`dueDate`), inclusive quando vem de uma
+  data agendada fora da janela, e sai quando é movida para fora dela;
+- `scheduledDate` é a identidade da ocorrência para as rotas abaixo;
+- os totais somam apenas os itens listados.
+
+O total mensal de recorrentes (`monthlyTotal`) não muda: continua contando
+todas as datas do calendário.
+
 ## API
 
 Todas as rotas são owner-scoped — o identificador de outro usuário se comporta
@@ -164,6 +179,7 @@ como inexistente (404).
 | Rota | O que faz |
 | --- | --- |
 | `GET /api/commitments` | Lista definições (com destino, modo, próxima data, falhas) |
+| `GET /api/commitments/upcoming?from&months` | Ocorrências pendentes da janela ([listas de próximos](#listas-de-próximos)) |
 | `POST /api/commitments` · `PUT /api/commitments/{id}` | Cria/edita definição (edição não reescreve histórico) |
 | `POST /api/commitments/{id}/pause` · `/resume` · `/end` | Pausa, retoma, encerra (fim = hoje) |
 | `DELETE /api/commitments/{id}` | Exclui; com histórico executado, orienta pausar/encerrar |

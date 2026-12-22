@@ -41,16 +41,68 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
 5. **Compras recorrentes de cartão projetadas**
    (`PROJECTED_RECURRING_CARD_PURCHASE`) — cada compra ainda não materializada
    (futura, de hoje ou vencida, pelas mesmas regras do item 3) é dividida pelo
-   **alocador real de parcelas** e colocada nas datas de vencimento do **ciclo
+   **alocador real de parcelas** e colocada no mês de referência do **ciclo
    real de fatura**, tendo como data de compra a data efetiva da ocorrência (a
-   mesma que a materialização registra). Parcela que vence hoje ou já venceu
-   entra datada de hoje; parcela depois de `fim` fica de fora. A compra em si
-   nunca subtrai caixa na data da compra. Linhas de fatura existentes contêm
+   mesma que a materialização registra). O vencimento de cada parcela é o salvo
+   na fatura daquele cartão e mês, se ela já existe; senão, o calculado com os
+   dias atuais do cartão. Parcela que vence hoje ou já venceu entra datada de
+   hoje, ou da compra, se ela for posterior; parcela com vencimento depois de
+   `fim` fica de fora. A compra em si nunca subtrai caixa antes do vencimento
+   da fatura. Linhas de fatura existentes contêm
    apenas cobranças materializadas, então as duas fontes nunca se sobrepõem.
 
 Uma ocorrência vinculada a um lançamento já registrado ("já está lançado") conta
 só pelo lançamento. Enquanto a pessoa não confirma, a conta pendente continua na
-previsão, mesmo havendo um lançamento provável.
+previsão, mesmo havendo um lançamento provável, e o saldo daquela moeda sai
+marcado como provisório.
+
+## O que cada evento diz sobre a conta
+
+`date` é quando o dinheiro se move: o que já venceu entra em hoje; na parcela
+projetada, é a maior data entre hoje, `dueDate` e a data efetiva da compra. Os
+campos abaixo completam a resposta, para que a tela não recalcule regra de dinheiro:
+
+- `dueDate`: o vencimento real. Ocorrência de conta: a data efetiva (a
+  reagendada, se houve reagendamento). Fatura: o vencimento da fatura. Compra
+  recorrente projetada: o vencimento salvo da fatura daquele cartão e mês de
+  referência, se ela já existe (é nela que a compra vai cair, mesmo que os dias
+  do cartão tenham mudado depois); senão, o do ciclo calculado. Lançamento: a
+  data em que ocorreu.
+- `dueStatus`: `dueDate` comparado com hoje (`Clock` da API): `LATE`,
+  `DUE_TODAY` ou `AHEAD`.
+- `scheduledDate`: a identidade da ocorrência usada em
+  `/api/commitments/{id}/occurrences/{data}/...`. Preenchida nas ocorrências de
+  conta e nas compras projetadas; `null` em faturas e lançamentos.
+- `likelyRecorded`: pode já haver um lançamento igual. É a mesma regra de
+  `confirmationDue`
+  ([recurring-automation.md](recurring-automation.md#já-está-lançado-v19)):
+  ocorrência pendente, do vencimento passado até a antecedência dos avisos da
+  pessoa, com lançamento provável. Sempre `false` em faturas e lançamentos.
+
+## Saldo provisório
+
+Cada entrada de `byCurrency` diz se o seu saldo conta uma conta que talvez já
+esteja lançada. Os três primeiros campos se referem ao saldo no **fim** do
+horizonte (`closingBalance`), não ao de hoje:
+
+- `provisional`: há ao menos uma;
+- `likelyRecordedCount`: quantas contas distintas (recorrente + data
+  agendada). Uma compra em N parcelas conta uma vez;
+- `likelyRecordedTotal`: o líquido desses eventos dentro desse saldo final,
+  com o mesmo sinal de `amount` (só as parcelas dentro do horizonte);
+- `provisionalFrom`: a `date` do primeiro evento assim. Os fechamentos dessa
+  data em diante são provisórios; os anteriores, não. `null` quando o saldo não
+  é provisório. Uma conta atrasada entra hoje; uma compra no cartão, na `date`
+  da primeira parcela.
+
+Só contam eventos que movem o saldo: os sem conta ficam de fora, mesmo com
+`likelyRecorded`. Sem essas contas: `false`, `0` e zero. O filtro por conta vale
+naturalmente, e uma moeda provisória não marca as outras. Os saldos não mudam
+por causa da marca. Ela some quando a ocorrência é vinculada, pulada ou
+lançada.
+
+Cópias offline antigas não têm os campos novos; por isso são opcionais nos tipos
+do frontend.
 
 ## Exclusões deliberadas
 
@@ -97,7 +149,9 @@ negativo em USD nunca marca o saldo em BRL.
 - `firstNegativeDate` (`null` se nunca);
 - `unassignedInflows` / `unassignedOutflows`;
 - `assignedEventCount`;
-- `months` (entradas, saídas, líquido, saldo ao fim do mês).
+- `months` (entradas, saídas, líquido, saldo ao fim do mês);
+- `provisional`, `likelyRecordedCount`, `likelyRecordedTotal`,
+  `provisionalFrom` (ver [Saldo provisório](#saldo-provisório)).
 
 ### Escalares legados
 
@@ -131,8 +185,9 @@ requisição:
 ### Saída
 
 - eventos diários ordenados, cada um com fonte, moeda, conta, vínculos
-  (transação, recorrente, fatura, cartão) e `balanceAfter` (`null` em eventos
-  sem conta, que não movem saldo nenhum);
+  (transação, recorrente, fatura, cartão), `balanceAfter` (`null` em eventos
+  sem conta, que não movem saldo nenhum), `dueDate`, `dueStatus`,
+  `scheduledDate` e `likelyRecorded`;
 - `byCurrency` com um resumo completo por moeda;
 - escalares legados quando homogêneo.
 
@@ -156,10 +211,10 @@ requisição:
 ## Limitações conhecidas
 
 - O forecast considera apenas contas não arquivadas do usuário.
-- Uma conta paga e registrada à mão, como lançamento comum, sem executar a
-  ocorrência, é **contada duas vezes**: o lançamento não se liga ao
-  compromisso, então a ocorrência continua pendente. Executar a ocorrência (em
-  vez de lançar à mão) ou pulá-la resolve.
+- Uma conta paga e registrada à mão, como lançamento comum, é **contada duas
+  vezes** até ser vinculada: a ocorrência continua pendente. Vincular ("já está
+  lançado") ou pular resolve. O saldo provisório avisa só quando a regra acha um
+  lançamento provável (valor exato e data próxima).
 - Ocorrência não lançada com data agendada há mais de 30 dias deixa de entrar,
   mesmo que ainda não tenha sido paga.
 - As datas passadas são recalculadas pela definição **atual** do recorrente.
