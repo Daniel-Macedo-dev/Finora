@@ -78,6 +78,10 @@ public class OccurrenceMaterializer {
                     "Esta ocorrência foi estornada e não pode ser executada novamente.");
             case SCHEDULED, FAILED -> { /* materializable */ }
         }
+        // A moved or failed row outlives the end date: it is no longer owed.
+        if (commitment.endsBefore(occurrence.getScheduledDate())) {
+            throw dateOutsideRecurrence();
+        }
 
         Instant now = clock.instant();
         switch (commitment.getTargetKind()) {
@@ -125,8 +129,7 @@ public class OccurrenceMaterializer {
                 .orElseGet(() -> {
                     if (RecurrenceCalculator.occurrencesBetween(
                             commitment, scheduledDate, scheduledDate).isEmpty()) {
-                        throw new BusinessRuleException("OCCURRENCE_DATE_INVALID",
-                                "Esta data não pertence à recorrência configurada.");
+                        throw dateOutsideRecurrence();
                     }
                     CommitmentOccurrence created =
                             new CommitmentOccurrence(userId, commitment, scheduledDate);
@@ -134,6 +137,11 @@ public class OccurrenceMaterializer {
                     // processors creating the same row at once.
                     return occurrences.saveAndFlush(created);
                 });
+    }
+
+    private static BusinessRuleException dateOutsideRecurrence() {
+        return new BusinessRuleException("OCCURRENCE_DATE_INVALID",
+                "Esta data não pertence à recorrência configurada.");
     }
 
     private Transaction createTransaction(Long userId, Commitment commitment,

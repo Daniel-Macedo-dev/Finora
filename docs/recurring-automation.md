@@ -110,6 +110,25 @@ venceu offline.
   (`finora.recurring.auto-processing.enabled=false`) e dirigem o processamento
   explicitamente.
 
+### Ocorrência movida e fim da recorrência
+
+Reagendar não muda a que período a ocorrência pertence: vale a data agendada
+(`scheduled_date`), não a efetiva.
+
+- O processamento automático só lança data agendada entre o horizonte da
+  automação (o mais tarde de `start_date` e `automation_from`) e `end_date`,
+  inclusive.
+- Agendada depois do fim: não é lançada nem marcada `FAILED`, sai das listas de
+  próximos e da previsão, e `materialize`/`retry` respondem
+  `OCCURRENCE_DATE_INVALID`. A linha continua no histórico; sem o fim, ou com um
+  fim posterior, ela volta a valer.
+- Agendada até o fim e movida para depois dele: é uma conta devida e é lançada no
+  dia novo.
+- Atrás do horizonte: só a execução manual lança.
+
+Transações e compras já lançadas dessa forma antes desta regra ficam como estão:
+nada é apagado nem alterado, e não há migração.
+
 ## Estorno
 
 `POST .../reverse` desfaz uma ocorrência materializada **exatamente uma vez**:
@@ -167,6 +186,9 @@ ocorrência, não só o calendário da definição:
   data agendada fora da janela, e sai quando é movida para fora dela;
 - `scheduledDate` é a identidade da ocorrência para as rotas abaixo;
 - os totais somam apenas os itens listados.
+
+`nextDueDate` (lista de definições) segue a mesma regra: é a data efetiva da
+primeira ocorrência pendente de hoje em diante.
 
 O total mensal de recorrentes (`monthlyTotal`) não muda: continua contando
 todas as datas do calendário.
