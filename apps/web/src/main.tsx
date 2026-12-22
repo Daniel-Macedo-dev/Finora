@@ -6,6 +6,7 @@ import '@fontsource-variable/inter/index.css'
 import './index.css'
 import App from './App'
 import { ApiError } from './lib/api'
+import { keepFreshAfterChange } from './lib/freshAfterChange'
 import { AUTH_ME_KEY } from './features/auth/api'
 import { LoadingCards } from './components/states'
 import { AppErrorBoundary, ScreenErrorBoundary } from './components/ErrorBoundaries'
@@ -40,6 +41,7 @@ const queryClient: QueryClient = createQueryClient({
 // Production never builds ['settings'] with the 5 min default: the outbox reads
 // the observed base currency from it while the vault is unlocked.
 keepSettingsCached(queryClient)
+keepFreshAfterChange(queryClient)
 
 watchSystemTheme()
 

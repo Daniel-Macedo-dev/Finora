@@ -139,6 +139,12 @@ src/
 
 - **Estado do servidor** vive no TanStack Query (staleTime 30s; retry apenas para
   falhas de rede/5xx). Mutations invalidam somente as chaves realmente afetadas.
+  Uma requisição feita antes de uma alteração pode responder depois dela e
+  apagar a invalidação. Por isso `lib/freshAfterChange.ts`, ligado ao
+  `QueryClient` em `main.tsx`, invalida a entrada de novo quando essa resposta
+  antiga é usada: ela é pedida outra vez na hora, se alguma tela a lê, ou só
+  quando for aberta. A requisição antiga não é cancelada, para não rejeitar quem
+  a aguarda (como o preparo da cópia offline).
 - **Estado local de UI** (formulários, diálogos, filtros) fica em `useState` no
   componente. Não há store global — não houve necessidade real.
 - Rotas com `React.lazy` (code-splitting); Recharts só carrega no dashboard.
