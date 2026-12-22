@@ -1,0 +1,120 @@
+/* The segmented control: a quiet track, the chosen option raised on the surface
+   (no coloured bottom border), and under the options a calibrated 1px rule with an
+   8px solid-core brass datum that marks the chosen one. The datum's only motion is
+   a short slide, inside prefers-reduced-motion: no-preference.
+
+   Every rule is scoped to [data-datum], which only this component sets: a page
+   sheet also has `.segmented` rules of its own, and neither must restyle the
+   other. The resets of width, gap and border keep those page rules out. */
+
+.segmented[data-datum] {
+  display: grid;
+  grid-template-columns: repeat(var(--segmented-count, 2), minmax(0, 1fr));
+  grid-template-rows: auto var(--space-md);
+  gap: 0;
+  width: auto;
+  padding: var(--space-xs) var(--space-xs) 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.segmented[data-datum] > .segmented-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  min-height: var(--target-min);
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  line-height: 1.2;
+  /* A long label or enlarged text wraps inside its column, never over the next. */
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .segmented[data-datum] > .segmented-option[aria-pressed='false']:hover {
+    color: var(--ink-primary);
+  }
+}
+
+/* The chosen option is raised: the surface, a hairline and the soft shadow of a
+   raised layer (the dark theme has none, so the hairline carries it). */
+.segmented[data-datum] > .segmented-option[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-weight: var(--fw-strong);
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--shadow-raised);
+}
+
+.segmented[data-datum] .segmented-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ink-muted);
+}
+
+.segmented[data-datum] .segmented-dot[data-tone='positive'] {
+  background: var(--positive);
+}
+
+.segmented[data-datum] .segmented-dot[data-tone='negative'] {
+  background: var(--negative);
+}
+
+/* The calibrated rule runs the width of the track, under the options. */
+.segmented[data-datum] > .segmented-rule {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  align-self: center;
+  height: 1px;
+  margin: 0 var(--space-xs);
+  background: var(--border-rule);
+  pointer-events: none;
+}
+
+/* One column wide, so its own width is the step of the slide. */
+.segmented[data-datum] > .segmented-datum {
+  grid-column: 1;
+  grid-row: 2;
+  display: grid;
+  place-items: center;
+  transform: translateX(calc(var(--segmented-index, 0) * 100%));
+  pointer-events: none;
+}
+
+/* The small datum of the signature system (graphite rim of 1.25px, soft brass
+   halo to 16px) with a solid 8px core; the rim carries the 3:1 on the track. */
+.segmented[data-datum] .segmented-datum-core {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--brand);
+  box-shadow:
+    0 0 0 1.25px var(--ink-primary),
+    0 0 0 4px var(--brand-halo);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .segmented[data-datum] > .segmented-datum {
+    transition: transform var(--dur-enter) var(--ease);
+  }
+
+  .segmented[data-datum] > .segmented-option {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease);
+  }
+}
