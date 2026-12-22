@@ -75,6 +75,11 @@ export default function ActionMenu({ label, trigger, items }: ActionMenuProps) {
       if (!target) return
       event.preventDefault()
       target.focus({ preventScroll: true })
+      // The height limit arrives when the menu is placed, after this: on the
+      // next frame a short menu scrolls down to a focused last item.
+      if (entry.current === 'last') {
+        requestAnimationFrame(() => target.scrollIntoView?.({ block: 'nearest' }))
+      }
     },
   }
 

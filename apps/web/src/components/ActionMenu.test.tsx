@@ -78,6 +78,22 @@ describe('ActionMenu', () => {
     await waitFor(() => expect(item(first)).toHaveFocus())
   })
 
+  it('scrolls to the last item when it opens on it', async () => {
+    // jsdom has no scrolling: record which element asked to be brought into view.
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    try {
+      render(<Harness />)
+      trigger().focus()
+      await userEvent.keyboard('{ArrowUp}')
+      await waitFor(() => expect(scrolled).toContain(item('Excluir')))
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
   it('moves with the arrows (wrapping), Home, End and typeahead, and Escape returns', async () => {
     render(<Harness />)
     trigger().focus()
@@ -185,5 +201,13 @@ describe('ActionMenu', () => {
     // jsdom has no layout: the size is a rule of the stylesheet.
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ActionMenu.css'), 'utf8')
     expect(css.match(/\.action-menu-item\s*\{[^}]*\}/)?.[0]).toContain('min-height: var(--target-min)')
+  })
+
+  it('never grows past the window: it scrolls, and the items keep their height', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ActionMenu.css'), 'utf8')
+    const menu = css.match(/\.action-menu\s*\{[^}]*\}/)?.[0]
+    expect(menu).toMatch(/max-height: var\(--radix-dropdown-menu-content-available-height[,)]/)
+    expect(menu).toContain('overflow-y: auto')
+    expect(css.match(/\.action-menu-item\s*\{[^}]*\}/)?.[0]).toContain('flex-shrink: 0')
   })
 })

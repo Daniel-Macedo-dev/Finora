@@ -8,6 +8,11 @@
   flex-direction: column;
   min-width: 12.5rem;
   max-width: calc(100vw - 2 * var(--space-md));
+  /* A short window (a phone on its side) scrolls the menu instead of cutting it.
+     Radix measures the room left on the side it opened; the fallback is the
+     whole window. */
+  max-height: var(--radix-dropdown-menu-content-available-height, 100dvh);
+  overflow-y: auto;
   padding: var(--space-xs);
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -20,6 +25,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+  flex-shrink: 0;
   min-height: var(--target-min);
   padding: 0 var(--space-md);
   border-radius: var(--radius-sm);
