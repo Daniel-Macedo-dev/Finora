@@ -7,6 +7,9 @@ const ANSWER_LIMIT_MS = 8_000
 
 const isSession = (query: Query) => query.queryKey[0] === AUTH_ME_KEY[0]
 
+/** The number of the last question asked about each entry. */
+const lastQuestion = new WeakMap<Query, number>()
+
 /**
  * Asks for one entry again without going through it: the request runs outside
  * the cache and only an answer is stored. The rest of the application reads the
@@ -18,8 +21,12 @@ async function askOutside(client: QueryClient, query: Query): Promise<void> {
   // The cache's callbacks are typed for any error; the entry comes typed as `Error`.
   const entry = query as Query<unknown, unknown, unknown>
   const asked = query.state.dataUpdateCount
-  // False once the cache was cleared (another account) or something newer was stored.
-  const wanted = () => cache.get(query.queryHash) === query && query.state.dataUpdateCount === asked
+  const question = (lastQuestion.get(query) ?? 0) + 1
+  lastQuestion.set(query, question)
+  // False once the entry was asked about again, the cache was cleared (another
+  // account) or something newer was stored.
+  const wanted = () =>
+    lastQuestion.get(query) === question && cache.get(query.queryHash) === query && query.state.dataUpdateCount === asked
   try {
     const data = await (query.options.queryFn as QueryFunction)({
       client,
@@ -28,7 +35,11 @@ async function askOutside(client: QueryClient, query: Query): Promise<void> {
       signal: new AbortController().signal,
     })
     if (!wanted()) return
+    const { isInvalidated } = query.state
     client.setQueryData(query.queryKey, data)
+    // The answer may be from before the change that invalidated the entry, and
+    // storing it cleared the mark.
+    if (isInvalidated) query.invalidate()
     // As after any successful request: `offline/connection` forgets the failed checks.
     cache.config.onSuccess?.(data, entry)
   } catch (error) {

@@ -59,15 +59,16 @@ function Layout() {
   )
 }
 
-function app(path: string, page = <GoalsPage />) {
+function app(path: string, page = <GoalsPage />, other = <h1>Transações</h1>, beside?: React.ReactNode) {
   return (
     <QueryClientProvider client={client}>
+      {beside}
       <ConnectionProvider>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route element={<Layout />}>
               <Route path="/goals" element={page} />
-              <Route path="/transactions" element={<h1>Transações</h1>} />
+              <Route path="/transactions" element={other} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -424,6 +425,116 @@ describe('what changes while the screen is asking', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(session).toHaveBeenCalledTimes(asked.session + 1)
     expect(server).toHaveBeenCalledTimes(asked.goals + 1)
+  })
+})
+
+describe('answers that arrive out of date', () => {
+  /** A server that keeps each request waiting until the test answers it, in any order. */
+  function holding<T>() {
+    const waiting: Array<{ resolve: (value: T) => void; reject: (error: Error) => void }> = []
+    const ask = () => new Promise<T>((resolve, reject) => waiting.push({ resolve, reject }))
+    return { waiting, ask }
+  }
+
+  function TotalReader() {
+    const total = useQuery({ queryKey: ['total'], queryFn: () => totalAnswer() })
+    return <p>Total: {total.data}</p>
+  }
+  let totalAnswer: () => Promise<number>
+
+  async function openBroken(other?: React.JSX.Element, beside?: React.ReactNode) {
+    render(app('/goals', <GoalsPage />, other, beside))
+    await broken()
+    await settle()
+  }
+
+  it('asks again for an entry invalidated while recovery was asking for it', async () => {
+    const user = userEvent.setup()
+    let amount = 1000
+    const total = vi.fn(async () => amount)
+    totalAnswer = total
+    await client.fetchQuery({ queryKey: ['total'], queryFn: () => totalAnswer() })
+    await openBroken(<TotalReader />)
+
+    const held = holding<number>()
+    totalAnswer = held.ask
+    await user.click(retryButton())
+    // Saved elsewhere while the older answer is still on its way.
+    await act(() => client.invalidateQueries({ queryKey: ['total'] }))
+    totalAnswer = total
+    amount = 2000
+    await act(async () => held.waiting[0].resolve(1000))
+    await settle()
+    total.mockClear()
+
+    await user.click(screen.getByRole('link', { name: 'Transações' }))
+
+    expect(await screen.findByText('Total: 2000')).toBeInTheDocument()
+    expect(total).toHaveBeenCalledTimes(1)
+  })
+
+  /** A retry still unanswered, the person leaves and comes back: two questions, A and B. */
+  async function askTwice(user: ReturnType<typeof userEvent.setup>) {
+    await openBroken()
+    const held = holding<Goals>()
+    answer = held.ask
+    await user.click(retryButton())
+    await user.click(screen.getByRole('link', { name: 'Transações' }))
+    await user.click(screen.getByRole('link', { name: 'Metas' }))
+    await broken()
+    expect(held.waiting).toHaveLength(2)
+    const [a, b] = held.waiting
+    return { a, b }
+  }
+
+  it.each(['A, then B', 'B, then A'])('keeps the answer to the newest question: %s arrive', async (order) => {
+    const user = userEvent.setup()
+    const { a, b } = await askTwice(user)
+    const answers = [() => a.resolve([null]), () => b.resolve([{ name: 'Viagem' }])]
+    if (order === 'B, then A') answers.reverse()
+
+    for (const arrive of answers) await act(async () => arrive())
+
+    expect(await opened()).toBeInTheDocument()
+    expect(client.getQueryData(['goals'])).toEqual([{ name: 'Viagem' }])
+  })
+
+  it.each(['before', 'after'])('keeps the older answer dropped when the newest fails, the older arriving %s', async (when) => {
+    const user = userEvent.setup()
+    const { a, b } = await askTwice(user)
+    const answers = [() => a.resolve([{ name: 'Antiga' }]), () => b.reject(new NetworkError())]
+    if (when === 'after') answers.reverse()
+
+    for (const arrive of answers) await act(async () => arrive())
+    await settle()
+
+    expect(client.getQueryState(['goals'])).toMatchObject({ status: 'success', data: [null] })
+    expect(await broken()).toBeInTheDocument()
+
+    answer = GOOD
+    await user.click(retryButton())
+    expect(await opened()).toBeInTheDocument()
+  })
+
+  it.each(['recovery first', 'reader first'])('keeps what an active reader fetched after an invalidation: %s', async (order) => {
+    const user = userEvent.setup()
+    totalAnswer = async () => 1000
+    await openBroken(undefined, <TotalReader />)
+
+    const held = holding<number>()
+    totalAnswer = held.ask
+    await user.click(retryButton())
+    act(() => void client.invalidateQueries({ queryKey: ['total'] }))
+    expect(held.waiting).toHaveLength(2)
+    const [recovery, reader] = held.waiting
+    const answers = [() => recovery.resolve(1000), () => reader.resolve(2000)]
+    if (order === 'reader first') answers.reverse()
+
+    for (const arrive of answers) await act(async () => arrive())
+    await settle()
+
+    expect(screen.getByText('Total: 2000')).toBeInTheDocument()
+    expect(client.getQueryState(['total'])).toMatchObject({ data: 2000, isInvalidated: false })
   })
 })
 
