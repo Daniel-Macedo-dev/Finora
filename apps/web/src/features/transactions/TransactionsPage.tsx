@@ -257,6 +257,7 @@ export default function TransactionsPage() {
     'TRANSACTION',
     (base, entry) => {
       if (entry.operation === 'DELETE') return base
+      // `currency` is there only when the create named one (no account).
       const payload = entry.payload as Partial<Transaction> & {
         categoryId?: number
         accountId?: number | null
@@ -267,12 +268,12 @@ export default function TransactionsPage() {
         ?? { id: payload.categoryId ?? 0, name: 'Categoria', type: 'EXPENSE' as const }
       if (!base) {
         // The server denominates a new transaction in its account's currency,
-        // or in the base currency when none is linked. Until that is known
-        // there is nothing honest to label a queued row with.
+        // else in the one it names, else in the base currency. Until that is
+        // known there is nothing honest to label a queued row with.
         const currency =
           payload.accountId != null
             ? (accounts.data ?? []).find((account) => account.id === payload.accountId)?.currency
-            : settings.data?.baseCurrency
+            : (payload.currency ?? settings.data?.baseCurrency)
         if (!currency) return null
         return {
           id: localId(entry.clientResourceId),

@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, queryString, type PageResponse } from '../../lib/api'
+import { api, ApiError, queryString, type PageResponse } from '../../lib/api'
+import { isCurrencyCode } from '../../lib/money'
 import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import { useOptionalVault } from '../../offline/VaultProvider'
+import { useAccounts } from '../shared/api'
+import type { Account } from '../shared/types'
 import type { Transaction, TransactionFilters, TransactionRequest } from './types'
 
 const PAGE_SIZE = 20
@@ -41,9 +45,35 @@ function toPayload(request: TransactionRequest): Record<string, unknown> {
     date: request.date,
     categoryId: request.categoryId,
     ...(request.accountId != null ? { accountId: request.accountId } : {}),
+    ...(request.currency ? { currency: request.currency } : {}),
     ...(request.paymentMethod ? { paymentMethod: request.paymentMethod } : {}),
     ...(request.notes ? { notes: request.notes } : {}),
   }
+}
+
+/**
+ * The edit of a create still in the queue replaces its payload, and the form
+ * never sends a currency on edit: it is carried over from what named it, the
+ * queued payload or its account. An entry that named neither keeps following
+ * the base currency, so nothing is made up for it.
+ */
+function keepQueuedCurrency(
+  request: TransactionRequest,
+  create: Record<string, unknown>,
+  accounts: readonly Account[],
+): TransactionRequest {
+  const currencyOf = (accountId: unknown) =>
+    accounts.find((account) => account.id === accountId)?.currency
+  const currency = isCurrencyCode(create.currency) ? create.currency : currencyOf(create.accountId)
+  if (!currency) return request
+  // With an account the currency is the account's, so only the same one fits.
+  if (request.accountId == null) return { ...request, currency }
+  const target = currencyOf(request.accountId)
+  if (target && target !== currency) {
+    const detail = `Este lançamento é em ${currency} e não pode ser movido para uma conta em ${target}.`
+    throw new ApiError(422, 'Moeda diferente', detail, 'ACCOUNT_CURRENCY_MISMATCH')
+  }
+  return request
 }
 
 export function useCreateTransaction() {
@@ -81,6 +111,8 @@ export interface UpdateTransactionInput {
 export function useUpdateTransaction() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const vault = useOptionalVault()
+  const accounts = useAccounts()
   return useMutation({
     mutationFn: async ({
       id,
@@ -90,13 +122,19 @@ export function useUpdateTransaction() {
     }: UpdateTransactionInput): Promise<Transaction | QueuedMutation> => {
       if (outbox.enabled) {
         const local = clientResourceId ?? outbox.localResourceId(id)
+        const create = vault?.entries.find(
+          (entry) => entry.operation === 'CREATE' && entry.clientResourceId === local,
+        )
+        const queued = create
+          ? keepQueuedCurrency(request, create.payload, accounts.data ?? [])
+          : request
         return outbox.enqueue({
           resourceType: 'TRANSACTION',
           operation: 'UPDATE',
           clientResourceId: local ?? String(id),
           ...(local ? {} : { serverId: id }),
           baseVersion: local ? null : (version ?? 0),
-          payload: toPayload(request),
+          payload: toPayload(queued),
           label: request.description,
         })
       }
