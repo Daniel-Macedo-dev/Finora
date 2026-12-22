@@ -7,6 +7,8 @@ interface ConfirmDialogProps {
   confirmLabel?: string
   danger?: boolean
   busy?: boolean
+  /** Another record's request is still on its way: this one cannot be sent yet. */
+  blocked?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
@@ -18,6 +20,7 @@ export default function ConfirmDialog({
   confirmLabel = 'Confirmar',
   danger = false,
   busy = false,
+  blocked = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -32,7 +35,7 @@ export default function ConfirmDialog({
           type="button"
           className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
           onClick={onConfirm}
-          disabled={busy}
+          disabled={busy || blocked}
         >
           {busy ? 'Aguarde…' : confirmLabel}
         </button>

@@ -408,6 +408,14 @@
   background: var(--bg-subtle);
 }
 
+/* A refused delete, on its own line under the row it is about. */
+.tx-row > .tx-refusal {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 0 var(--tx-pad) var(--space-xs) 0;
+  overflow-wrap: anywhere;
+}
+
 /* Hover and focus: the row leans toward a linen tone and a 2px brass edge shows
    on its left, the datum's colour, quiet and never a box. */
 @media (hover: hover) {

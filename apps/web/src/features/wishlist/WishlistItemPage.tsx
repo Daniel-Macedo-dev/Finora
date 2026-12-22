@@ -14,6 +14,10 @@ import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
 import WishlistItemForm from './WishlistItemForm'
@@ -24,7 +28,7 @@ import PriceHistorySection from './price-history/PriceHistorySection'
 import LocalPriceHistory from './price-history/LocalPriceHistory'
 import CaptureOptionPriceDialog from './price-history/CaptureOptionPriceDialog'
 import { useOptionalVault } from '../../offline/VaultProvider'
-import { UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
+import { isQueued, UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { localId } from '../../offline/outbox/projection'
 import { useActiveSection } from '../settings/useActiveSection'
@@ -124,18 +128,25 @@ export default function WishlistItemPage() {
   }, [activeSection])
 
   const updateItem = useUpdateWishlistItem()
-  const deleteItem = useDeleteWishlistItem()
+  const itemDeletion = useRecordConfirmation({
+    mutation: useDeleteWishlistItem(),
+    idOf: (target: { id: number; name: string; version?: number }) => target.id,
+    variablesOf: (target: { id: number; name: string; version?: number }) => target,
+  })
   const addOption = useAddOption(itemId, localEntry?.clientResourceId)
   const updateOption = useUpdateOption(itemId)
-  const deleteOption = useDeleteOption(itemId)
+  const optionDeletion = useRecordConfirmation({
+    mutation: useDeleteOption(itemId),
+    idOf: (option: PurchaseOption) => option.id,
+    variablesOf: (option: PurchaseOption) => option,
+  })
+  const deletingOption = optionDeletion.record
 
   const executePurchase = useExecutePurchase(itemId)
 
   const [editOpen, setEditOpen] = useState(false)
-  const [deleteOpen, setDeleteOpen] = useState(false)
   const [optionFormOpen, setOptionFormOpen] = useState(false)
   const [editingOption, setEditingOption] = useState<PurchaseOption | null>(null)
-  const [deletingOption, setDeletingOption] = useState<PurchaseOption | null>(null)
   const [executingOption, setExecutingOption] = useState<PurchaseOption | null>(null)
   const [capturingOption, setCapturingOption] = useState<PurchaseOption | null>(null)
 
@@ -188,6 +199,16 @@ export default function WishlistItemPage() {
     ? data.options.map((option) => ({ item: option, pending: 'CREATED' as const }))
     : projectOptions(data.options, entries, itemId)
 
+  const optionRefusals = placeRefusals(
+    optionDeletion.lateRefusals,
+    optionRows.map((row) => row.item.id),
+  )
+  const optionRefusalNote = ({ id, record, error }: Refusal<PurchaseOption>) => (
+    <div key={id} role="alert" className="field-error">
+      Não foi possível excluir a opção de “{record.merchant}”: {errorMessage(error)}
+    </div>
+  )
+
   /** Negative option id → the identity the server will resolve it by. */
   const optionClientResourceIds: Record<number, string> = {}
   for (const entry of entries) {
@@ -205,26 +226,6 @@ export default function WishlistItemPage() {
       { id: itemId, request, version: item.data?.version },
       { onSuccess: () => setEditOpen(false) },
     )
-  }
-
-  function openDeleteItem() {
-    deleteItem.reset()
-    setDeleteOpen(true)
-  }
-
-  function closeDeleteItem() {
-    deleteItem.reset()
-    setDeleteOpen(false)
-  }
-
-  function openDeleteOption(option: PurchaseOption) {
-    deleteOption.reset()
-    setDeletingOption(option)
-  }
-
-  function closeDeleteOption() {
-    deleteOption.reset()
-    setDeletingOption(null)
   }
 
   function handleOptionSubmit(request: PurchaseOptionRequest) {
@@ -275,7 +276,9 @@ export default function WishlistItemPage() {
             <button
               type="button"
               className="btn btn-ghost wishlist-delete"
-              onClick={openDeleteItem}
+              onClick={() =>
+                itemDeletion.open({ id: itemId, name: data.name, version: data.version })
+              }
             >
               <Trash2 size={15} aria-hidden="true" />
               Excluir
@@ -283,6 +286,13 @@ export default function WishlistItemPage() {
           </>
         }
       />
+
+      {/* A refusal that arrives after the confirmation was closed. */}
+      {itemDeletion.lateRefusals.map(({ id, record, error }) => (
+        <div key={id} role="alert" className="field-error">
+          Não foi possível excluir “{record.name}”: {errorMessage(error)}
+        </div>
+      ))}
 
       {(bestOption || target) && (
         <div className="wishlist-verdict">
@@ -397,6 +407,8 @@ export default function WishlistItemPage() {
               </button>
             </div>
 
+            {optionRefusals.unlisted.map(optionRefusalNote)}
+
             {optionRows.length === 0 ? (
               <EmptyState
                 title="Nenhuma opção de compra cadastrada"
@@ -435,6 +447,7 @@ export default function WishlistItemPage() {
                         {option.creditCardName && ` · cartão ${option.creditCardName}`}
                       </span>
                       {option.notes && <span className="option-notes">{option.notes}</span>}
+                      {optionRefusals.of(option.id).map(optionRefusalNote)}
                     </div>
                     <div className="option-cost">
                       <span className="option-cost-label">Custo total</span>
@@ -495,7 +508,7 @@ export default function WishlistItemPage() {
                         <button
                           type="button"
                           className="btn btn-ghost btn-icon"
-                          onClick={() => openDeleteOption(option)}
+                          onClick={() => optionDeletion.open(option)}
                           aria-label={`Excluir opção de ${option.merchant}`}
                         >
                           <Trash2 size={16} aria-hidden="true" />
@@ -584,21 +597,21 @@ export default function WishlistItemPage() {
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here.
           The dialog stays open on a refusal and the item stays on screen. */}
-      <Dialog open={deleteOpen} title="Excluir item" onClose={closeDeleteItem}>
+      <Dialog open={itemDeletion.record !== null} title="Excluir item" onClose={itemDeletion.close}>
         <p className="wishlist-confirm-text">
           {`Excluir "${data.name}", todas as opções e todas as observações do histórico de preços?`}
         </p>
-        {deleteItem.isError && (
+        {itemDeletion.error != null && (
           <div role="alert" className="field-error wishlist-confirm-error">
-            {errorMessage(deleteItem.error)}
+            {errorMessage(itemDeletion.error)}
           </div>
         )}
         <div className="form-footer">
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={closeDeleteItem}
-            disabled={deleteItem.isPending}
+            onClick={itemDeletion.close}
+            disabled={itemDeletion.sending}
           >
             Cancelar
           </button>
@@ -606,14 +619,15 @@ export default function WishlistItemPage() {
             type="button"
             className="btn btn-danger"
             onClick={() =>
-              deleteItem.mutate(
-                { id: itemId, name: data.name, version: data.version },
-                { onSuccess: () => navigate('/wishlist') },
+              // A deleted item must not be where "back" leads; a delete that is
+              // only queued leaves the item, and the history, as they were.
+              itemDeletion.send((result) =>
+                navigate('/wishlist', { replace: !isQueued(result) }),
               )
             }
-            disabled={deleteItem.isPending}
+            disabled={itemDeletion.sending || itemDeletion.blocked}
           >
-            {deleteItem.isPending ? 'Aguarde…' : 'Excluir'}
+            {itemDeletion.sending ? 'Aguarde…' : 'Excluir'}
           </button>
         </div>
       </Dialog>
@@ -641,36 +655,31 @@ export default function WishlistItemPage() {
         )}
       </Dialog>
 
-      <Dialog open={deletingOption !== null} title="Excluir opção" onClose={closeDeleteOption}>
+      <Dialog open={deletingOption !== null} title="Excluir opção" onClose={optionDeletion.close}>
         <p className="wishlist-confirm-text">
           {`Excluir a opção de ${deletingOption?.merchant}?`}
         </p>
-        {deleteOption.isError && (
+        {optionDeletion.error != null && (
           <div role="alert" className="field-error wishlist-confirm-error">
-            {errorMessage(deleteOption.error)}
+            {errorMessage(optionDeletion.error)}
           </div>
         )}
         <div className="form-footer">
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={closeDeleteOption}
-            disabled={deleteOption.isPending}
+            onClick={optionDeletion.close}
+            disabled={optionDeletion.sending}
           >
             Cancelar
           </button>
           <button
             type="button"
             className="btn btn-danger"
-            onClick={() =>
-              deletingOption &&
-              deleteOption.mutate(deletingOption, {
-                onSuccess: () => setDeletingOption(null),
-              })
-            }
-            disabled={deleteOption.isPending}
+            onClick={() => optionDeletion.send()}
+            disabled={optionDeletion.sending || optionDeletion.blocked}
           >
-            {deleteOption.isPending ? 'Aguarde…' : 'Excluir'}
+            {optionDeletion.sending ? 'Aguarde…' : 'Excluir'}
           </button>
         </div>
       </Dialog>
