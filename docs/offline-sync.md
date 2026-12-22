@@ -439,7 +439,9 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 - **que pode estar no servidor e esgotou as tentativas** (`FAILED_RETRYABLE` com
   `maxAttempts` ou mais): sai deste aparelho junto com o que espera por ela, ou
   seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende
-  dela. Nenhum `DELETE` é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
+  dela. A exceção, na criação de uma opção de compra, é a edição de preço nunca
+  enviada de uma observação que existe sem ela: fica na fila sem o vínculo, com o
+  aviso. Nenhum `DELETE` é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
   (removida sem confirmação) no que pode ter sido enviado e descartada no que
   nunca saiu. O diálogo avisa que a mudança pode já estar salva no servidor e
   pede para conferir a lista depois de sincronizar.

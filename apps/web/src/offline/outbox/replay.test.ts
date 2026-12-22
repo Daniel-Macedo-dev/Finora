@@ -279,6 +279,68 @@ describe('a queued creation that is dropped with changes tied to it', () => {
     })
   })
 
+  describe('removing an unanswered option creation that ran out of retries', () => {
+    function removeExhausted(queued: VaultPayload): VaultPayload {
+      const outbox = queued.outbox.map((candidate): OutboxEntry =>
+        candidate.resourceType === 'PURCHASE_OPTION'
+          ? { ...candidate, status: 'FAILED_RETRYABLE', attemptCount: RETRY_POLICY.maxAttempts }
+          : candidate)
+      const creation = outbox.find((candidate) => candidate.resourceType === 'PURCHASE_OPTION')!
+      return removeUnanswered({ ...queued, outbox }, creation)
+    }
+
+    const savedEdit = {
+      resourceType: 'PRICE_SNAPSHOT',
+      operation: 'UPDATE',
+      clientResourceId: '9',
+      serverId: 9,
+      baseVersion: 2,
+      payload: { item: { serverId: 3 }, purchaseOption: tie, basePrice: 200 },
+      dependencies: ['option-1'] as string[],
+      label: 'Loja A · 2026-07-01',
+    } as const
+
+    /** The option sent with no answer, then a saved price edited onto it. */
+    function savedOnSentOption(): VaultPayload {
+      const sent = claimBatch(queueMutation(vault([]), {
+        ...option, operation: 'CREATE', payload: { item: { serverId: 3 }, merchant: 'Loja A' },
+      }).payload)!
+      return queueMutation(sent, savedEdit).payload
+    }
+
+    it.each([
+      ['a saved price', savedOnSentOption],
+      ['an unanswered new price', () => claimBatch(repricedOnOption())!],
+    ])('keeps the never-sent edit of %s, untied', (_record, prepare) => {
+      const queued = prepare()
+      const others = queued.outbox.filter(
+        (candidate) => candidate.operation === 'CREATE' && candidate.resourceType === 'PRICE_SNAPSHOT',
+      )
+
+      const next = removeExhausted(queued)
+
+      expect(next.outbox).toHaveLength(others.length + 1)
+      expect(next.outbox).toEqual(expect.arrayContaining(others))
+      const kept = next.outbox.find((candidate) => candidate.operation === 'UPDATE')
+      expect(kept).toMatchObject(untiedPrice)
+      expect(kept?.payload).toEqual({ item: { serverId: 3 }, basePrice: 200 })
+      expect(next.syncHistory.map((record) => record.outcome)).toEqual(['REMOVED_UNCONFIRMED'])
+    })
+
+    it('keeps a newer edit behind a tied one that may be on the server', () => {
+      // The option, the saved price tied to it and the new one all went out.
+      const queued = queueMutation(claimBatch(queuedOption())!, savedEdit).payload
+
+      const next = removeExhausted(queued)
+
+      expect(next.outbox).toMatchObject([{ ...untiedPrice, payload: { basePrice: 200 } }])
+      expect(next.outbox[0].payload).not.toHaveProperty('purchaseOption')
+      expect(next.syncHistory.map((record) => record.outcome)).toEqual(
+        Array(3).fill('REMOVED_UNCONFIRMED'),
+      )
+    })
+  })
+
   describe.each(drops)('%s', (_way, drop) => {
     it.each([
       ['no option', undefined],

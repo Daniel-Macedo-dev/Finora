@@ -525,8 +525,10 @@ export function removeUnanswered(vault: VaultPayload, entry: OutboxEntry): Vault
       ? [{ candidate, index }]
       : [],
   )
+  // Never-sent price edits only tied to the creation stay, untied.
+  const tied = entry.operation === 'CREATE' ? tiedPrices(vault.outbox, entry) : []
   const gone = vault.outbox.filter((candidate, index) =>
-    roots.some((root) =>
+    !tied.includes(candidate) && roots.some((root) =>
       root.candidate === candidate
       // A record that is only tied to the creation keeps its other changes.
       || (index >= root.index
@@ -534,13 +536,12 @@ export function removeUnanswered(vault: VaultPayload, entry: OutboxEntry): Vault
           || !updatesOtherRecord(vault.outbox, under, root.candidate))
         && sameRecord(root.candidate, candidate))),
   )
-  return pruneMappings(
-    gone.reduce(
-      (next, member) =>
-        archive(next, member, mayBeOnServer(member) ? 'REMOVED_UNCONFIRMED' : 'DISCARDED'),
-      vault,
-    ),
+  const next = gone.reduce(
+    (current, member) =>
+      archive(current, member, mayBeOnServer(member) ? 'REMOVED_UNCONFIRMED' : 'DISCARDED'),
+    vault,
   )
+  return pruneMappings(entry.operation === 'CREATE' ? untieFrom(next, entry) : next)
 }
 
 /**
