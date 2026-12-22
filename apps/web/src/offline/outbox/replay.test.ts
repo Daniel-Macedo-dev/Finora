@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyPayload, type VaultPayload } from '../vaultCrypto'
-import { archive, orderForReplay, queueMutation, type QueueRequest } from './queue'
+import { archive, discardEntry, orderForReplay, queueMutation, type QueueRequest } from './queue'
 import {
   backoffDelay,
   claimBatch,
@@ -801,6 +801,54 @@ describe('a change taking the place of one refused for the base currency', () =>
         conflict: { conflictType: 'BASE_CURRENCY_CHANGED' },
       },
     ])
+  })
+})
+
+describe('claiming a batch', () => {
+  it('marks as sent only what the send then carries', async () => {
+    const update: QueueRequest = {
+      resourceType: 'TRANSACTION',
+      operation: 'UPDATE',
+      clientResourceId: '7',
+      serverId: 7,
+      baseVersion: 0,
+      payload: { amount: 20 },
+      label: 'Mercado',
+    }
+    const refused = entry({
+      operation: 'UPDATE',
+      clientResourceId: '7',
+      target: { serverId: 7 },
+      baseVersion: 0,
+      status: 'CONFLICT',
+    })
+    const edited = queueMutation(vault([refused]), update, '2026-07-01T00:00:05.000Z').payload
+    // "Apply local": the refused change is queued again, as never sent.
+    const queued: VaultPayload = {
+      ...edited,
+      outbox: edited.outbox.map((item) =>
+        item.clientMutationId === refused.clientMutationId
+          ? { ...item, status: 'PENDING', notOnServer: true }
+          : item,
+      ),
+    }
+    expect(queued.outbox.map((item) => item.notOnServer)).toEqual([true, true])
+
+    const claimed = claimBatch(queued)!
+    const send = vi.fn<SendBatch>(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    const outcome = await replayOnce(claimed, send)
+
+    const marked = claimed.outbox
+      .filter((item) => !item.notOnServer)
+      .map((item) => item.clientMutationId)
+    const sent = send.mock.calls[0][0].map((envelope) => envelope.clientMutationId)
+    expect(marked).toEqual(sent)
+
+    // The second never left, so it can still be discarded.
+    const waiting = outcome.payload.outbox[1]
+    expect(discardEntry(outcome.payload, waiting, 'DISCARDED').outbox).toHaveLength(1)
   })
 })
 

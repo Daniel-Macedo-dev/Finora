@@ -138,19 +138,25 @@ function asSent(entry: OutboxEntry): OutboxEntry {
  * it. Null when there is nothing to mark.
  */
 export function claimBatch(vault: VaultPayload): VaultPayload | null {
-  const batch = new Set(
-    orderForReplay(vault.outbox, vault.resourceMappings)
-      .ready.slice(0, REPLAY_BATCH_SIZE)
-      .filter((entry) => entry.notOnServer)
-      .map((entry) => entry.clientMutationId),
+  const unsent = new Set(
+    vault.outbox.filter((entry) => entry.notOnServer).map((entry) => entry.clientMutationId),
   )
-  if (batch.size === 0) return null
-  return {
-    ...vault,
-    outbox: vault.outbox.map((entry) =>
-      batch.has(entry.clientMutationId) ? asSent(entry) : entry,
-    ),
+  // A mark can make a later change of the same record wait, so the marks are
+  // redone until they match what is ready with them in place.
+  let marks: string[] = []
+  let outbox = vault.outbox
+  for (;;) {
+    const batch = orderForReplay(outbox, vault.resourceMappings)
+      .ready.slice(0, REPLAY_BATCH_SIZE)
+      .map((entry) => entry.clientMutationId)
+      .filter((id) => unsent.has(id))
+    if (batch.length === marks.length && batch.every((id) => marks.includes(id))) break
+    marks = batch
+    outbox = vault.outbox.map((entry) =>
+      marks.includes(entry.clientMutationId) ? asSent(entry) : entry,
+    )
   }
+  return marks.length === 0 ? null : { ...vault, outbox }
 }
 
 /**
