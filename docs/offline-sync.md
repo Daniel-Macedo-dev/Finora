@@ -203,7 +203,7 @@ lido nem escrito): traz uma mensagem em português que nomeia a moeda base com
 que a mutação foi criada e a atual, e só duas ações, `EDIT_AND_RETRY` e
 `DISCARD_LOCAL`. Não há "Aplicar minha alteração": aplicar o mesmo número sob
 outra moeda é exatamente a reinterpretação silenciosa que este conflito impede.
-`MutationExecutor.java:175-201`.
+`MutationExecutor.java:204-230`.
 
 A resposta traz o tipo, a versão local, a versão do servidor, um retrato público
 do recurso (a mesma forma que o endpoint dele devolve) e as ações válidas. Nunca
@@ -232,7 +232,11 @@ aparelhos criando o orçamento da mesma categoria e mês.
 `REMOTE_DELETED` vale também quando a exclusão chega **durante** a repetição: um
 `UPDATE` ou `DELETE` que falha e cujo alvo já não existe responde esse conflito,
 nunca `REJECTED`, `DEPENDENCY_MISSING` nem `VERSION_MISMATCH`; faltando só uma
-referência (categoria, conta), segue `SYNC_REFERENCE_NOT_FOUND`.
+referência (categoria, conta), segue `SYNC_REFERENCE_NOT_FOUND`. Um `UPDATE`
+que não muda nada também confere o alvo antes do recibo. A exceção é a falha de
+banco, depois da qual a transação abortada não permite a consulta. Uma exclusão
+confirmada depois dessa conferência vale como "alterar, depois excluir": a
+resposta continua `APPLIED`.
 
 ### Moeda base e mutações dependentes dela
 
@@ -254,7 +258,7 @@ transação da própria mutação e antes de `handler.apply`, compara:
   porque o recibo é consultado antes.
 
 Mutações com moeda explícita ou com conta (que carrega a própria moeda) nunca
-são sensíveis à base, nem exclusão. `MutationExecutor.java:73-75`;
+são sensíveis à base, nem exclusão. `MutationExecutor.java:74-76`;
 `BudgetMutationHandler.java:64`, `TransactionMutationHandler.java:86`,
 `GoalMutationHandler.java:65`, `WishlistItemMutationHandler.java:69`.
 O protocolo de trava inteiro, incluindo a troca de base, está em

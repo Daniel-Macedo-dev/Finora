@@ -1,15 +1,20 @@
 package com.finora.api.offlinesync;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.finora.api.category.CategoryType;
+import com.finora.api.common.error.BusinessRuleException;
+import com.finora.api.common.error.NotFoundException;
 import com.finora.api.goal.GoalService;
 import com.finora.api.transaction.TransactionService;
 import com.finora.api.wishlist.PriceHistoryService;
@@ -19,19 +24,23 @@ import com.finora.api.wishlist.WishlistItemRepository;
 import com.finora.api.wishlist.WishlistService;
 import jakarta.persistence.EntityNotFoundException;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.hibernate.JDBCException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 import org.springframework.http.MediaType;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.orm.jpa.JpaObjectRetrievalFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
@@ -401,6 +410,195 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
         }
     }
 
+    // Every way a replay can end, crossed with the operation and with whether
+    // its own target survived: a deleted target is always the answer.
+
+    private enum Failure {
+        STALE_BASE_VERSION,
+        NOT_FOUND,
+        RULE,
+        DEPENDENCY,
+        LAZY_REFERENCE,
+        OPTIMISTIC_LOCK,
+        NONE;
+
+        /** What the service throws; the other two kinds are not thrown by it. */
+        private RuntimeException thrown() {
+            return switch (this) {
+                case NOT_FOUND -> new NotFoundException("Categoria não encontrada.");
+                case RULE -> new BusinessRuleException("SOME_RULE", "Regra recusada.");
+                case DEPENDENCY -> new DependencyMissingException(
+                        "SYNC_DEPENDENCY_MISSING", "Ainda não sincronizado.");
+                case LAZY_REFERENCE -> new EntityNotFoundException("No row for com.finora.Entity");
+                case OPTIMISTIC_LOCK -> new ObjectOptimisticLockingFailureException(
+                        "com.finora.Entity", 1L);
+                case STALE_BASE_VERSION, NONE -> throw new IllegalStateException(name());
+            };
+        }
+    }
+
+    static Stream<Arguments> outcomes() {
+        return Stream.of(Failure.values())
+                .flatMap(failure -> Stream.of(SyncOperation.UPDATE, SyncOperation.DELETE)
+                        .flatMap(operation -> Stream.of(true, false)
+                                .map(gone -> Arguments.of(failure, operation, gone))))
+                // A DELETE that did not fail removed the target itself.
+                .filter(row -> !(row.get()[0] == Failure.NONE
+                        && row.get()[1] == SyncOperation.DELETE && (boolean) row.get()[2]));
+    }
+
+    @ParameterizedTest(name = "{0} on {1}, target gone: {2}")
+    @MethodSource("outcomes")
+    void theDeletionOfItsTargetOutranksHowAReplayEnded(
+            Failure failure, SyncOperation operation, boolean gone) throws Exception {
+        long id = createTransactionOnline(user, foodCategory, "10.00", "Original");
+        AtomicBoolean fired = new AtomicBoolean();
+        Runnable deletion = () -> {
+            fired.set(true);
+            if (gone) {
+                deleteOnline("/api/transactions/{id}", id);
+            }
+        };
+        switch (failure) {
+            case STALE_BASE_VERSION -> {
+                replay(update(UUID.randomUUID(), "TRANSACTION", id, 0,
+                        transactionPayload(foodCategory, "11.00", "Outra")));
+                doAnswer(afterCall(1, deletion)).when(resolver).findTransaction(any(), any());
+            }
+            case NONE -> armServiceWrite(operation, afterCall(1, deletion));
+            default -> armServiceWrite(operation, insteadOfFirstCall(deletion, failure.thrown()));
+        }
+        // Without a failure, only a change that writes nothing can lose this race.
+        String payload = failure == Failure.NONE
+                ? transactionPayload(foodCategory, "10.00", "Original")
+                : transactionPayload(foodCategory, "20.00", "Editada");
+
+        JsonNode result = replay(operation == SyncOperation.UPDATE
+                ? update(UUID.randomUUID(), "TRANSACTION", id, 0, payload)
+                : deleteMutation(UUID.randomUUID(), "TRANSACTION", id, 0));
+
+        assertThat(fired).as("the forced point was reached").isTrue();
+        if (gone) {
+            assertRemoteDeleted(result);
+        } else {
+            assertUnchangedAnswer(failure, result);
+        }
+    }
+
+    private void armServiceWrite(SyncOperation operation, Answer<Object> answer) {
+        if (operation == SyncOperation.UPDATE) {
+            doAnswer(answer).when(transactionService).update(any(), any());
+        } else {
+            doAnswer(answer).when(transactionService).delete(any());
+        }
+    }
+
+    private static void assertUnchangedAnswer(Failure failure, JsonNode result) {
+        String status = result.get("status").stringValue();
+        switch (failure) {
+            case STALE_BASE_VERSION -> {
+                JsonNode conflict = result.get("conflict");
+                assertThat(conflict.get("conflictType").stringValue())
+                        .isEqualTo("VERSION_MISMATCH");
+                assertThat(conflict.get("serverVersion").asLong()).isEqualTo(1);
+                assertThat(conflict.get("serverSnapshot").get("description").stringValue())
+                        .isEqualTo("Outra");
+                assertThat(conflict.get("resolutionOptions")).hasSize(4);
+            }
+            case OPTIMISTIC_LOCK -> {
+                JsonNode conflict = result.get("conflict");
+                assertThat(conflict.get("conflictType").stringValue())
+                        .isEqualTo("VERSION_MISMATCH");
+                assertThat(conflict.get("resolutionOptions")).hasSize(4);
+            }
+            case NOT_FOUND -> assertError(result, "REJECTED",
+                    "SYNC_REFERENCE_NOT_FOUND", "Categoria não encontrada.");
+            case RULE -> assertError(result, "REJECTED", "SOME_RULE", "Regra recusada.");
+            case DEPENDENCY -> assertError(result, "DEPENDENCY_MISSING",
+                    "SYNC_DEPENDENCY_MISSING", "Ainda não sincronizado.");
+            case LAZY_REFERENCE -> assertError(result, "REJECTED", "SYNC_REFERENCE_NOT_FOUND",
+                    "Um registro relacionado não existe mais no servidor.");
+            case NONE -> assertThat(status).as(result.toString()).isEqualTo("APPLIED");
+        }
+    }
+
+    private static void assertError(JsonNode result, String status, String code, String detail) {
+        assertThat(result.get("status").stringValue()).as(result.toString()).isEqualTo(status);
+        assertThat(result.get("error").get("code").stringValue()).isEqualTo(code);
+        assertThat(result.get("error").get("detail").stringValue()).isEqualTo(detail);
+    }
+
+    @Test
+    void aTargetAlreadyGoneKeepsTheAnswerThatNamesIt() throws Exception {
+        long id = createTransactionOnline(user, foodCategory, "10.00", "Original");
+        deleteOnline("/api/transactions/{id}", id);
+
+        JsonNode result = replay(deleteMutation(UUID.randomUUID(), "TRANSACTION", id, 0));
+
+        assertRemoteDeleted(result);
+        assertThat(result.get("conflict").get("detail").stringValue())
+                .isEqualTo("Esta transação não existe mais no servidor.");
+    }
+
+    @Test
+    void anUnexpectedFailureUnderAnExistingTargetPropagatesUnchanged() throws Exception {
+        long id = createTransactionOnline(user, foodCategory, "10.00", "Original");
+        RuntimeException failure = new IllegalStateException("unexpected");
+        doThrow(failure).when(transactionService).update(any(), any());
+
+        assertThatThrownBy(() -> sync(user, update(UUID.randomUUID(), "TRANSACTION", id, 0,
+                transactionPayload(foodCategory, "20.00", "Editada"))))
+                .hasCause(failure);
+    }
+
+    @Test
+    void anUnexpectedFailureUnderAVanishedTargetIsARemoteDelete() throws Exception {
+        long id = createTransactionOnline(user, foodCategory, "10.00", "Original");
+        doAnswer(insteadOfFirstCall(() -> deleteOnline("/api/transactions/{id}", id),
+                new IllegalStateException("unexpected")))
+                .when(transactionService).update(any(), any());
+
+        assertRemoteDeleted(replay(update(UUID.randomUUID(), "TRANSACTION", id, 0,
+                transactionPayload(foodCategory, "20.00", "Editada"))));
+    }
+
+    // PostgreSQL refuses every query after a failed statement, so asking about
+    // the target there would replace the real failure with that refusal.
+    @Test
+    void aDatabaseFailureIsNotFollowedByAnotherQuery() throws Exception {
+        long id = createTransactionOnline(user, foodCategory, "10.00", "Original");
+        RuntimeException failure = new JDBCException("boom", new SQLException("boom"));
+        doThrow(failure).when(transactionService).update(any(), any());
+
+        assertThatThrownBy(() -> sync(user, update(UUID.randomUUID(), "TRANSACTION", id, 0,
+                transactionPayload(foodCategory, "20.00", "Editada"))))
+                .hasCause(failure);
+
+        verify(resolver, times(1)).findTransaction(any(), any());
+    }
+
+    /** Runs the deletion and throws on the first call; later calls are real. */
+    private static Answer<Object> insteadOfFirstCall(Runnable deletion, RuntimeException failure) {
+        AtomicBoolean armed = new AtomicBoolean(true);
+        return invocation -> {
+            // The deletion goes through this same stubbed service method.
+            if (!armed.getAndSet(false)) {
+                return realCall(invocation);
+            }
+            CompletableFuture.runAsync(deletion).join();
+            throw failure;
+        };
+    }
+
+    /**
+     * The spy's own default answer: callRealMethod() cannot reach the
+     * implementation behind a repository proxy.
+     */
+    private static Object realCall(InvocationOnMock invocation) throws Throwable {
+        return mockingDetails(invocation.getMock()).getMockCreationSettings()
+                .getDefaultAnswer().answer(invocation);
+    }
+
     /** Runs the real call, then commits the deletion elsewhere, once. */
     private Answer<Object> thenDelete(String path, long id) {
         return afterCall(1, () -> deleteOnline(path, id));
@@ -410,10 +608,7 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
     private static Answer<Object> afterCall(int call, Runnable deletion) {
         AtomicInteger calls = new AtomicInteger();
         return invocation -> {
-            // The spy's own default answer: callRealMethod() cannot reach the
-            // implementation behind a repository proxy.
-            Object real = mockingDetails(invocation.getMock()).getMockCreationSettings()
-                    .getDefaultAnswer().answer(invocation);
+            Object real = realCall(invocation);
             if (calls.incrementAndGet() == call) {
                 CompletableFuture.runAsync(deletion).join();
             }
