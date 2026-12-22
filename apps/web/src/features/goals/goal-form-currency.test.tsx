@@ -173,6 +173,51 @@ describe('goal create form', () => {
   })
 })
 
+describe('goal current amount', () => {
+  const INVALID = 'Informe um valor válido.'
+  const NEGATIVE = 'O valor atual não pode ser negativo.'
+
+  async function createWithCurrent(currency: 'BRL' | 'JPY', current: string) {
+    const fetchMock = mockApi(currency, BRL_GOAL)
+    renderPage()
+    const dialog = await openCreate()
+    await waitFor(() => expect(within(dialog).getByLabelText('Moeda')).toHaveValue(currency))
+
+    await userEvent.type(within(dialog).getByLabelText('Nome da meta'), 'Carro')
+    await userEvent.type(within(dialog).getByLabelText(`Valor alvo (${currency})`), '5000')
+    await userEvent.type(within(dialog).getByLabelText(`Valor atual (${currency})`), current)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Criar meta' }))
+    return { dialog, fetchMock }
+  }
+
+  it.each([
+    ['BRL', 'abc', INVALID],
+    ['BRL', '1,500', INVALID],
+    ['BRL', '1,500.00', INVALID],
+    ['BRL', '   ', INVALID],
+    ['BRL', '-5', NEGATIVE],
+    ['BRL', '-1.000', NEGATIVE],
+    ['JPY', '1,500', INVALID],
+    ['JPY', '01.500', INVALID],
+    ['JPY', 'abc', INVALID],
+    ['JPY', '-1.500', NEGATIVE],
+    ['JPY', '0.500', YEN_MESSAGE],
+  ] as const)('refuses the %s current amount "%s" with "%s"', async (currency, typed, message) => {
+    const { dialog, fetchMock } = await createWithCurrent(currency, typed)
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(message)
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+
+  it('sends 1.500 yen as 1500', async () => {
+    const { fetchMock } = await createWithCurrent('JPY', '1.500')
+
+    const calls = writes(fetchMock)
+    expect(calls).toHaveLength(1)
+    expect(bodyOf(calls[0])).toMatchObject({ currentAmount: 1500 })
+  })
+})
+
 describe('goal edit form', () => {
   it('has no currency selector and pre-fills a yen goal without centavos', async () => {
     mockApi('BRL', goal('JPY', { target: 500000, current: 1500 }))
