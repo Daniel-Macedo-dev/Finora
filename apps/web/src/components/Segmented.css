@@ -27,7 +27,8 @@
   min-width: 0;
   min-height: var(--target-min);
   padding: 0 var(--space-sm);
-  border: 0;
+  /* Kept on every option, so choosing one does not move the labels. */
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-secondary);
@@ -48,14 +49,20 @@
 }
 
 /* The chosen option is raised: the surface, a hairline and the soft shadow of a
-   raised layer (the dark theme has none, so the hairline carries it). */
+   raised layer. The dark theme has no shadow there (the token is `none`, which
+   must stand alone), so the hairline is a border of its own. */
 .segmented[data-datum] > .segmented-option[aria-pressed='true'] {
+  border-color: var(--border);
   background: var(--bg-surface);
   color: var(--ink-primary);
   font-weight: var(--fw-strong);
-  box-shadow:
-    0 0 0 1px var(--border),
-    var(--shadow-raised);
+  box-shadow: var(--shadow-raised);
+}
+
+/* The focus ring sits outside the option: above the neighbour that follows. */
+.segmented[data-datum] > .segmented-option:focus-visible {
+  position: relative;
+  z-index: 1;
 }
 
 .segmented[data-datum] .segmented-dot {
@@ -116,5 +123,30 @@
     transition:
       background-color var(--dur-hover) var(--ease),
       color var(--dur-hover) var(--ease);
+  }
+}
+
+/* High contrast: fills, shadows and the brass datum are flattened, so the chosen
+   option takes the system's selection colours. It opts out of the adjustment to
+   keep them behind its label, which also keeps the app's focus colour: that is
+   swapped for a system one. A transparent border is painted in this mode, so the
+   other options take the track's colour for theirs. */
+@media (forced-colors: active) {
+  .segmented[data-datum] > .segmented-option[aria-pressed='false'] {
+    border-color: Canvas;
+  }
+
+  .segmented[data-datum] > .segmented-option[aria-pressed='true'] {
+    /* The label is already drawn in this token: only the token changes here. */
+    --ink-primary: HighlightText;
+    --focus-ring: CanvasText;
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    box-shadow: none;
+  }
+
+  .segmented[data-datum] > .segmented-option[aria-pressed='true'] .segmented-dot {
+    background: HighlightText;
   }
 }

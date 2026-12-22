@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { colourOf, colourRules } from '../test/cascade'
+import { cssRules, declaredValue } from './cascadeForTests'
 import Segmented from './Segmented'
 
 const OPTIONS = [
@@ -87,6 +88,55 @@ describe('Segmented', () => {
       </div>,
     )
     expect(colourOf(screen.getByRole('button', { name: 'Claro' }), rules)).toBe('var(--brand-ink)')
+  })
+
+  describe('the edge of an option', () => {
+    const SHEETS = ['index.css', 'components/Segmented.css', 'features/settings/settings.css']
+
+    const chosenAndNot = () => {
+      render(<Harness />)
+      return ['Despesa', 'Receita'].map((name) => screen.getByRole('button', { name }))
+    }
+
+    it.each([SHEETS, [...SHEETS].reverse()])(
+      'is a real 1px border, seen only on the chosen one (%s first)',
+      (...order) => {
+        const rules = order.flatMap((path) => cssRules(path))
+        const [chosen, other] = chosenAndNot()
+        expect(declaredValue(chosen, 'border-top', rules)).toBe('1px solid transparent')
+        expect(declaredValue(other, 'border-top', rules)).toBe('1px solid transparent')
+        expect(declaredValue(chosen, 'border-color', rules)).toBe('var(--border)')
+        expect(declaredValue(other, 'border-color', rules)).toBe('transparent')
+        expect(declaredValue(chosen, 'box-shadow', rules)).toBe('var(--shadow-raised)')
+      },
+    )
+
+    it('lifts a focused option above its neighbour, so the ring is not painted over', async () => {
+      const user = userEvent.setup()
+      const rules = cssRules('components/Segmented.css')
+      const [chosen] = chosenAndNot()
+      await user.tab()
+      expect(chosen).toHaveFocus()
+      expect(declaredValue(chosen, 'position', rules)).toBe('relative')
+      expect(declaredValue(chosen, 'z-index', rules)).toBe('1')
+    })
+
+    it('marks the chosen option with system colours in forced-colours mode', () => {
+      const rules = SHEETS.flatMap((path) => cssRules(path, ['(forced-colors: active)']))
+      const [chosen, other] = chosenAndNot()
+      expect(declaredValue(chosen, 'forced-color-adjust', rules)).toBe('none')
+      expect(declaredValue(chosen, 'background', rules)).toBe('Highlight')
+      expect(declaredValue(chosen, 'color', rules)).toBe('var(--ink-primary)')
+      expect(declaredValue(chosen, '--ink-primary', rules)).toBe('HighlightText')
+      expect(declaredValue(chosen, 'border-color', rules)).toBe('Highlight')
+      expect(declaredValue(chosen, 'box-shadow', rules)).toBe('none')
+      // Opting out of the adjustment keeps the app's ring colour: it must be a system one.
+      expect(declaredValue(chosen, '--focus-ring', rules)).toBe('CanvasText')
+      expect(declaredValue(chosen.querySelector('.segmented-dot')!, 'background', rules)).toBe('HighlightText')
+      // A transparent border is painted in this mode, so the others take the track's colour.
+      expect(declaredValue(other, 'border-color', rules)).toBe('Canvas')
+      expect(declaredValue(other, 'forced-color-adjust', rules)).toBeUndefined()
+    })
   })
 
   it('hides the ornaments from assistive technology and keeps the tone dots decorative', () => {
