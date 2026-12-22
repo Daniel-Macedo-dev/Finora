@@ -114,6 +114,8 @@ interface AccountRowProps {
   account: Account
   archiving: boolean
   error: unknown
+  /** A delete refused after its confirmation was closed. */
+  deleteError: unknown
   onEdit: (account: Account) => void
   onToggleArchive: (account: Account) => void
   onDelete: (account: Account) => void
@@ -128,6 +130,7 @@ function AccountRow({
   account,
   archiving,
   error,
+  deleteError,
   onEdit,
   onToggleArchive,
   onDelete,
@@ -212,6 +215,11 @@ function AccountRow({
       {error != null && (
         <p role="alert" className="field-error account-error">
           {serverMessage(error)}
+        </p>
+      )}
+      {deleteError != null && (
+        <p role="alert" className="field-error account-error">
+          {serverMessage(deleteError)}
         </p>
       )}
     </li>
@@ -362,14 +370,17 @@ export default function AccountsPage() {
     )
   }
 
+  // Opening or closing the confirmation forgets the last outcome, but never of a
+  // delete still on its way: reset() would detach from it, dropping its mutate()
+  // callbacks and hiding its error.
   function openDelete(account: Account) {
     setNotice('')
-    deleteMutation.reset()
+    if (!deleteMutation.isPending) deleteMutation.reset()
     setDeleting(account)
   }
 
   function closeDelete() {
-    deleteMutation.reset()
+    if (!deleteMutation.isPending) deleteMutation.reset()
     setDeleting(null)
   }
 
@@ -379,7 +390,7 @@ export default function AccountsPage() {
     deleteMutation.mutate(target, {
       onSuccess: () => {
         focusRequest.current = { kind: 'list', removedId: target.id }
-        setDeleting(null)
+        setDeleting((current) => (current?.id === target.id ? null : current))
         setNotice(`Conta "${target.name}" excluída.`)
       },
     })
@@ -390,6 +401,9 @@ export default function AccountsPage() {
   const archived = accounts.filter((account) => account.archived)
   const archivingId = archiveMutation.isPending ? archiveMutation.variables?.account.id : undefined
   const archiveFailedId = archiveMutation.isError ? archiveMutation.variables?.account.id : undefined
+  // One mutation serves every row: its error belongs to the account it was sent
+  // for, and is shown on that row when the confirmation is no longer open.
+  const deleteFailedHere = deleteMutation.variables?.id === deleting?.id
 
   function renderRow(account: Account) {
     return (
@@ -398,6 +412,11 @@ export default function AccountsPage() {
         account={account}
         archiving={archivingId === account.id}
         error={archiveFailedId === account.id ? archiveMutation.error : null}
+        deleteError={
+          !deleteFailedHere && deleteMutation.variables?.id === account.id
+            ? deleteMutation.error
+            : null
+        }
         onEdit={openEdit}
         onToggleArchive={handleToggleArchive}
         onDelete={openDelete}
@@ -530,7 +549,7 @@ export default function AccountsPage() {
       <AccountDeleteDialog
         account={deleting}
         busy={deleteMutation.isPending}
-        error={deleteMutation.error}
+        error={deleteFailedHere ? deleteMutation.error : null}
         onConfirm={confirmDelete}
         onCancel={closeDelete}
       />
