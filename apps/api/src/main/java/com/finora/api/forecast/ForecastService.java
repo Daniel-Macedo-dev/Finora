@@ -175,11 +175,17 @@ public class ForecastService {
                 .map(Pending::effectiveDate)
                 .toList());
 
+        // Every saved invoice, one query. No horizon bound: a saved due date may
+        // lie past it while the cycle calculated today still falls inside.
+        List<CardInvoice> savedInvoices = invoices
+                .findAllByUserIdAndDueDateLessThanEqualOrderByDueDateAsc(userId, LATEST_DATE);
+
         List<ForecastDtos.ForecastEvent> events = new ArrayList<>();
         collectFutureTransactions(userId, today, end, events);
         collectRecurringAccountOccurrences(pending, question, today, events);
-        collectCardInvoices(userId, today, end, events);
-        collectProjectedRecurringCardPurchases(pending, question, today, end, events);
+        collectCardInvoices(userId, savedInvoices, today, end, events);
+        collectProjectedRecurringCardPurchases(
+                pending, question, savedInvoices, today, end, events);
 
         if (accountId != null) {
             Long filter = accountId;
@@ -272,7 +278,8 @@ public class ForecastService {
     }
 
     /** Outstanding invoice balances leave cash on their due dates. */
-    private void collectCardInvoices(Long userId, LocalDate today, LocalDate end,
+    private void collectCardInvoices(Long userId, List<CardInvoice> savedInvoices,
+                                     LocalDate today, LocalDate end,
                                      List<ForecastDtos.ForecastEvent> events) {
         Map<Long, BigDecimal> charges = new HashMap<>();
         for (Object[] row : installments.sumActiveGroupedByInvoiceForUser(userId)) {
@@ -285,8 +292,10 @@ public class ForecastService {
         for (Object[] row : payments.sumCompletedGroupedByInvoiceForUser(userId)) {
             paid.put((Long) row[0], (BigDecimal) row[1]);
         }
-        for (CardInvoice invoice : invoices
-                .findAllByUserIdAndDueDateLessThanEqualOrderByDueDateAsc(userId, end)) {
+        for (CardInvoice invoice : savedInvoices) {
+            if (invoice.getDueDate().isAfter(end)) {
+                continue;
+            }
             BigDecimal outstanding = charges.getOrDefault(invoice.getId(), BigDecimal.ZERO)
                     .subtract(paid.getOrDefault(invoice.getId(), BigDecimal.ZERO));
             if (outstanding.signum() <= 0) {
@@ -326,11 +335,22 @@ public class ForecastService {
      * is split by the real installment allocator and lands on the real cycle's
      * invoice due dates. Existing invoice rows only ever contain materialized
      * charges, so the two sources never overlap.
+     *
+     * <p>Posting reuses the invoice already saved for the card and reference
+     * month, so its due date is the real one; the calculated cycle still says
+     * when the money moves.
      */
     private void collectProjectedRecurringCardPurchases(Map<Commitment, List<Pending>> pending,
                                                         CommitmentOccurrenceConfirmation.Question question,
+                                                        List<CardInvoice> savedInvoices,
                                                         LocalDate today, LocalDate end,
                                                         List<ForecastDtos.ForecastEvent> events) {
+        Map<CardMonth, LocalDate> savedDueDates = new HashMap<>();
+        for (CardInvoice invoice : savedInvoices) {
+            savedDueDates.put(
+                    new CardMonth(invoice.getCard().getId(), invoice.getReferenceMonth()),
+                    invoice.getDueDate());
+        }
         pending.forEach((commitment, purchasesDue) -> {
             if (commitment.getTargetKind() != RecurrenceTarget.CREDIT_CARD_PURCHASE
                     || commitment.getCreditCard() == null) {
@@ -361,6 +381,8 @@ public class ForecastService {
                     if (cycle.dueDate().isAfter(end)) {
                         continue;
                     }
+                    LocalDate dueDate = savedDueDates.getOrDefault(
+                            new CardMonth(card.getId(), cycle.referenceMonth()), cycle.dueDate());
                     events.add(new ForecastDtos.ForecastEvent(
                             cashDate(cycle.dueDate(), today),
                             "%s (%d/%d) · %s".formatted(commitment.getDescription(),
@@ -376,8 +398,8 @@ public class ForecastService {
                             null,
                             card.getId(),
                             null,
-                            cycle.dueDate(),
-                            dueStatus(cycle.dueDate(), today),
+                            dueDate,
+                            dueStatus(dueDate, today),
                             occurrence.scheduledDate(),
                             likelyRecorded));
                 }
@@ -595,6 +617,10 @@ public class ForecastService {
                 List.copyOf(summaries),
                 sealed,
                 only == null ? List.of() : only.months());
+    }
+
+    /** What identifies an invoice: one per card and reference month. */
+    private record CardMonth(Long cardId, YearMonth month) {
     }
 
     /** One pending bill, however many events it splits into. */

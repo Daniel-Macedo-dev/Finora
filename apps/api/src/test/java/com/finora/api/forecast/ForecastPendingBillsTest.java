@@ -3,15 +3,23 @@ package com.finora.api.forecast;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
+import com.finora.api.creditcard.CreditCardRepository;
 import com.finora.api.creditcard.InvoiceCycleCalculator;
+import com.finora.api.creditcard.invoice.CardInvoice;
+import com.finora.api.creditcard.invoice.CardInvoiceRepository;
+import jakarta.persistence.EntityManagerFactory;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +41,15 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
 
     @Autowired
     private Clock clock;
+
+    @Autowired
+    private CardInvoiceRepository invoices;
+
+    @Autowired
+    private CreditCardRepository creditCards;
+
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
     private TestUser user;
     private Long expense;
@@ -287,6 +304,116 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
         assertProvisional(summary(forecast, "BRL"), false, 0, "0.00");
     }
 
+    @Test
+    void reconfiguringTheCardKeepsTheSavedInvoiceDueDate() throws Exception {
+        Card card = card(5, 10);
+        long bill = cardBill(card, expense, "30.00", today, 1);
+        purchase(card, "45.00", today);
+        send(user, put("/api/credit-cards/" + card.id()), cardJson(5, 15, accountId), 200);
+        var month = InvoiceCycleCalculator.cycleForPurchase(5, 10, today).referenceMonth();
+        LocalDate saved = InvoiceCycleCalculator.cycleFor(5, 10, month).dueDate();
+        LocalDate calculated = InvoiceCycleCalculator.cycleFor(5, 15, month).dueDate();
+
+        JsonNode forecast = forecast("days=120");
+
+        JsonNode projected = only(forecast, bill);
+        assertThat(projected.get("date").asString()).isEqualTo(calculated.toString());
+        assertThat(projected.get("dueDate").asString()).isEqualTo(saved.toString());
+        assertThat(forecast.get("events"))
+                .filteredOn(e -> e.get("source").asString().equals("CARD_INVOICE"))
+                .extracting(e -> e.get("dueDate").asString())
+                .containsExactly(saved.toString());
+        assertThat(summary(forecast, "BRL").get("closingBalance").decimalValue())
+                .isEqualByComparingTo("925.00");
+    }
+
+    @Test
+    void aSavedDueDateEarlierThanTheCalculatedOneIsLate() throws Exception {
+        Card card = card(today, today.plusDays(10));
+        LocalDate date = today.minusDays(3);
+        long bill = cardBill(card, expense, "30.00", date, 1);
+        var cycle = InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), date);
+        LocalDate saved = today.minusDays(5);
+        saveInvoice(user, card, cycle.referenceMonth(), saved);
+
+        JsonNode forecast = forecast("days=60");
+
+        assertPending(only(forecast, bill), later(cycle.dueDate(), today), saved, "LATE", false);
+        assertThat(summary(forecast, "BRL").get("closingBalance").decimalValue())
+                .isEqualByComparingTo("970.00");
+    }
+
+    @Test
+    void aSavedDueDateBeyondTheHorizonIsStillUsed() throws Exception {
+        Card card = card(today.plusDays(5), today.plusDays(12));
+        long bill = cardBill(card, expense, "30.00", today, 1);
+        var cycle = InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), today);
+        LocalDate saved = today.plusDays(90);
+        saveInvoice(user, card, cycle.referenceMonth(), saved);
+
+        JsonNode forecast = forecast("days=45");
+
+        assertPending(only(forecast, bill), cycle.dueDate(), saved, "AHEAD", false);
+    }
+
+    @Test
+    void onlyInstallmentsWithASavedInvoiceTakeItsDueDate() throws Exception {
+        Card card = card(today.plusDays(5), today.plusDays(12));
+        long bill = cardBill(card, expense, "90.00", today, 3);
+        var month = InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), today).referenceMonth();
+        List<String> calculated = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            calculated.add(InvoiceCycleCalculator.cycleFor(
+                    card.closingDay(), card.dueDay(), month.plusMonths(i)).dueDate().toString());
+        }
+        String saved = LocalDate.parse(calculated.get(1)).minusDays(3).toString();
+        saveInvoice(user, card, month.plusMonths(1), LocalDate.parse(saved));
+
+        List<JsonNode> events = eventsOf(forecast("days=180"), bill);
+
+        assertThat(events).extracting(e -> e.get("date").asString())
+                .containsExactlyElementsOf(calculated);
+        assertThat(events).extracting(e -> e.get("dueDate").asString())
+                .containsExactly(calculated.get(0), saved, calculated.get(2));
+    }
+
+    @Test
+    void anotherUsersInvoiceNeverDatesAnInstallment() throws Exception {
+        Card card = card(today.plusDays(5), today.plusDays(12));
+        long bill = cardBill(card, expense, "30.00", today, 1);
+        var cycle = InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), today);
+        TestUser other = registerUser();
+        long theirCard = create(other, "/api/credit-cards",
+                cardJson(card.closingDay(), card.dueDay(), account(other, "Outra", "BRL")));
+        saveInvoice(other, new Card(theirCard, card.closingDay(), card.dueDay()),
+                cycle.referenceMonth(), today.minusDays(5));
+
+        JsonNode forecast = forecast("days=60");
+
+        assertPending(only(forecast, bill), cycle.dueDate(), cycle.dueDate(), "AHEAD", false);
+    }
+
+    @Test
+    void cardBillsWithDistinctCategoriesAddNoQueries() throws Exception {
+        Card card = card(today.plusDays(5), today.plusDays(12));
+        cardBill(card, expense, "30.00", today, 1);
+        purchase(card, "45.00", today);
+        long withOne = forecastStatements();
+
+        for (int i = 0; i < 3; i++) {
+            long category = create(user, "/api/categories", """
+                    {"name": "Própria %d", "type": "EXPENSE"}
+                    """.formatted(i));
+            cardBill(card, category, "30.00", today, 1);
+        }
+
+        assertThat(forecastStatements()).isEqualTo(withOne);
+    }
+
     // ── assertions ───────────────────────────────────────────────────────────
 
     private static void assertPending(JsonNode event, LocalDate date, LocalDate due,
@@ -380,11 +507,50 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
     }
 
     private Card card(LocalDate closing, LocalDate due) throws Exception {
-        long id = create(user, "/api/credit-cards", """
+        return card(closing.getDayOfMonth(), due.getDayOfMonth());
+    }
+
+    private Card card(int closingDay, int dueDay) throws Exception {
+        long id = create(user, "/api/credit-cards", cardJson(closingDay, dueDay, accountId));
+        return new Card(id, closingDay, dueDay);
+    }
+
+    private static String cardJson(int closingDay, int dueDay, long payingAccount) {
+        return """
                 {"name": "Cartão", "brand": "VISA", "creditLimit": 5000.00,
                  "closingDay": %d, "dueDay": %d, "defaultPaymentAccountId": %d}
-                """.formatted(closing.getDayOfMonth(), due.getDayOfMonth(), accountId));
-        return new Card(id, closing.getDayOfMonth(), due.getDayOfMonth());
+                """.formatted(closingDay, dueDay, payingAccount);
+    }
+
+    private long cardBill(Card card, long category, String amount, LocalDate date,
+                          int installments) throws Exception {
+        return create(user, "/api/commitments", """
+                {"description": "No cartão", "amount": %s, "categoryId": %d, "cadence": "YEARLY",
+                 "startDate": "%s", "targetKind": "CREDIT_CARD_PURCHASE",
+                 "creditCardId": %d, "installmentCount": %d}
+                """.formatted(amount, category, date, card.id(), installments));
+    }
+
+    /** An invoice row with chosen snapshot dates, as an earlier card setup left it. */
+    private void saveInvoice(TestUser who, Card card, YearMonth month, LocalDate due) {
+        invoices.save(new CardInvoice(who.id(), creditCards.getReferenceById(card.id()),
+                month, due.minusDays(7), due));
+    }
+
+    private long forecastStatements() throws Exception {
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        try {
+            statistics.clear();
+            forecast("days=30");
+            return statistics.getPrepareStatementCount();
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
+    }
+
+    private static LocalDate later(LocalDate a, LocalDate b) {
+        return a.isAfter(b) ? a : b;
     }
 
     private void purchase(Card card, String amount, LocalDate date) throws Exception {

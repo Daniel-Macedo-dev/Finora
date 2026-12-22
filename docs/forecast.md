@@ -60,8 +60,11 @@ abaixo completam a resposta, para que a tela não recalcule regra de dinheiro:
 
 - `dueDate`: o vencimento real. Ocorrência de conta: a data efetiva (a
   reagendada, se houve reagendamento). Fatura: o vencimento da fatura. Compra
-  recorrente projetada: o vencimento do ciclo daquela parcela. Lançamento: a
-  data em que ocorreu.
+  recorrente projetada: o vencimento salvo da fatura daquele cartão e mês de
+  referência, se ela já existe (é nela que a compra vai cair, mesmo que os dias
+  do cartão tenham mudado depois); senão, o do ciclo calculado. `date` continua
+  vindo do ciclo calculado, então os dois podem diferir. Lançamento: a data em
+  que ocorreu.
 - `dueStatus`: `dueDate` comparado com hoje (`Clock` da API): `LATE`,
   `DUE_TODAY` ou `AHEAD`.
 - `scheduledDate`: a identidade da ocorrência usada em
