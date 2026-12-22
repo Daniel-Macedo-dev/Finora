@@ -94,6 +94,34 @@ describe('ActionMenu', () => {
     }
   })
 
+  it('does not scroll back to the last item once the focus has left it', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    // Hold the next frame, so the focus can move before it runs.
+    const frames: FrameRequestCallback[] = []
+    const frame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback) => frames.push(callback))
+    try {
+      render(<Harness />)
+      trigger().focus()
+      await userEvent.keyboard('{ArrowUp}')
+      await waitFor(() => expect(item('Excluir')).toHaveFocus())
+      await userEvent.keyboard('{Home}')
+      await waitFor(() => expect(item('Arquivar')).toHaveFocus())
+
+      scrolled.length = 0
+      frames.splice(0).forEach((callback) => callback(0))
+
+      expect(scrolled).not.toContain(item('Excluir'))
+    } finally {
+      frame.mockRestore()
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
   it('moves with the arrows (wrapping), Home, End and typeahead, and Escape returns', async () => {
     render(<Harness />)
     trigger().focus()

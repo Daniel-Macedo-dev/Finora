@@ -11,17 +11,24 @@ import { useEffect, useRef } from 'react'
  *
  * `requestedOnMount` is for a page arrived at by deleting what was on the last
  * one.
+ *
+ * `failed` is for a list replaced by its error state: there is nowhere to go,
+ * so the request is dropped instead of moving the focus on some later refetch.
  */
 export default function useFocusAfterDelete<
   Heading extends HTMLElement = HTMLHeadingElement,
   Empty extends HTMLElement = HTMLSpanElement,
->(busy: boolean, requestedOnMount = false) {
+>(busy: boolean, requestedOnMount = false, failed = false) {
   const headingRef = useRef<Heading>(null)
   const emptyActionRef = useRef<Empty>(null)
   const requested = useRef(requestedOnMount)
 
   useEffect(() => {
     if (!requested.current || busy) return
+    if (failed) {
+      requested.current = false
+      return
+    }
     const target = headingRef.current ?? emptyActionRef.current?.querySelector('button')
     if (!target) return
     if (document.activeElement === document.body) target.focus()

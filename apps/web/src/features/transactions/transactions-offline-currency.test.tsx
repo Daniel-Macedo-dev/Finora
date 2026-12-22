@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import type { WireEnvelope, WireResult } from '../../offline/outbox/replay'
-import { deleteVault } from '../../offline/vaultStorage'
+import { resealVault, unlockVault } from '../../offline/vaultCrypto'
+import { deleteVault, loadVault, saveVault } from '../../offline/vaultStorage'
 import { useVault, VaultProvider } from '../../offline/VaultProvider'
 import type { Account, Category } from '../shared/types'
 import TransactionsPage from './TransactionsPage'
@@ -709,5 +710,31 @@ describe('currency of a transaction created offline', () => {
 
     expect(harness.api.vault.entries[0].payload).not.toHaveProperty('currency')
     expect(harness.api.vault.entries[0].baseCurrency).toBe('BRL')
+  })
+
+  it('stays when the create is edited while it is being sent', async () => {
+    const harness = await offlinePage()
+    await create(harness, { description: 'Hotel', amount: '100', currency: 'USD' })
+    // The stored copy as it is while the request is out.
+    const stored = (await loadVault())!
+    const { payload, session } = await unlockVault(stored, password)
+    const inFlight = { ...payload.outbox[0], status: 'SYNCING' as const }
+    await saveVault(await resealVault({ ...payload, outbox: [inFlight] }, session))
+    await act(async () => {
+      await harness.api.vault.resync()
+    })
+
+    await saveEdit(harness, 'Hotel', 'Descrição', 'Pousada')
+
+    const [first, second] = harness.api.vault.entries
+    expect(harness.api.vault.entries).toHaveLength(2)
+    expect(first).toEqual(inFlight)
+    expect(second).toMatchObject({
+      operation: 'UPDATE',
+      payload: { amount: 100, description: 'Pousada', currency: 'USD' },
+    })
+    // The row is still the create's: the list does not project an edit that has
+    // no server id yet.
+    expect(await amountOf('Hotel')).toBe(formatMoney(-100, 'USD'))
   })
 })

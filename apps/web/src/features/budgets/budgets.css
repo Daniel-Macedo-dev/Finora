@@ -239,6 +239,13 @@
   border-bottom: none;
 }
 
+/* A refused delete, on its own line under the row it is about. */
+.budget-row > .budget-refusal {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .budget-category {
   grid-column: 1;
   grid-row: 1;

@@ -17,6 +17,10 @@ import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
 import {
@@ -244,7 +248,6 @@ export default function BudgetsPage() {
   const [month, setMonth] = useState(currentMonth())
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Budget | null>(null)
-  const [deleting, setDeleting] = useState<Budget | null>(null)
   const [form, setForm] = useState<BudgetFormState>({ categoryId: '', limit: '' })
   const [formError, setFormError] = useState<string | null>(null)
 
@@ -252,7 +255,12 @@ export default function BudgetsPage() {
   const categories = useCategories('EXPENSE')
   const createMutation = useCreateBudget()
   const updateMutation = useUpdateBudget()
-  const deleteMutation = useDeleteBudget()
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteBudget(),
+    idOf: (budget: Budget) => budget.id,
+    variablesOf: (budget: Budget) => budget,
+  })
+  const deleting = deletion.record
   const vault = useOptionalVault()
 
   // A category with a budget already queued offline counts as used: offering it
@@ -290,25 +298,6 @@ export default function BudgetsPage() {
     createMutation.reset()
     updateMutation.reset()
     setFormOpen(true)
-  }
-
-  function openDelete(budget: Budget) {
-    deleteMutation.reset()
-    setDeleting(budget)
-  }
-
-  function closeDelete() {
-    deleteMutation.reset()
-    setDeleting(null)
-  }
-
-  function handleDelete() {
-    if (!deleting) {
-      return
-    }
-    // The dialog stays open on a refusal so the reason is read next to the
-    // button that caused it, and the budget stays where it was.
-    deleteMutation.mutate(deleting, { onSuccess: () => setDeleting(null) })
   }
 
   function handleSubmit(event: FormEvent) {
@@ -416,6 +405,16 @@ export default function BudgetsPage() {
     .flatMap((budget) => budget.consumedTotals.converted?.missing ?? [])
   const totalOver = data?.totalRemaining != null && data.totalRemaining < 0
 
+  const refusals = placeRefusals(
+    deletion.lateRefusals,
+    budgets.isSuccess ? orderedRows.map((row) => row.item.id) : [],
+  )
+  const refusalNote = ({ id, record, error }: Refusal<Budget>) => (
+    <div key={id} role="alert" className="field-error budget-refusal">
+      Não foi possível excluir o orçamento de “{record.category.name}”: {errorMessage(error)}
+    </div>
+  )
+
   return (
     <>
       <PageHeader
@@ -433,6 +432,8 @@ export default function BudgetsPage() {
           </>
         }
       />
+
+      {refusals.unlisted.map(refusalNote)}
 
       {budgets.isPending ? (
         <LoadingCards variant="rows" count={4} />
@@ -591,7 +592,7 @@ export default function BudgetsPage() {
                       <button
                         type="button"
                         className="btn btn-ghost btn-icon"
-                        onClick={() => openDelete(budget)}
+                        onClick={() => deletion.open(budget)}
                         aria-label={`Excluir orçamento de ${budget.category.name}`}
                       >
                         <Trash2 size={16} aria-hidden="true" />
@@ -689,6 +690,7 @@ export default function BudgetsPage() {
                         )}
                       </>
                     )}
+                    {refusals.of(budget.id).map(refusalNote)}
                   </li>
                 )
               })}
@@ -749,31 +751,31 @@ export default function BudgetsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir orçamento" onClose={closeDelete}>
+      <Dialog open={deleting !== null} title="Excluir orçamento" onClose={deletion.close}>
         <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
           {`Excluir o orçamento de ${deleting?.category.name} deste mês?`}
         </p>
-        {deleteMutation.isError && (
+        {deletion.error != null && (
           <div role="alert" className="field-error" style={{ marginBottom: 'var(--space-4)' }}>
-            {errorMessage(deleteMutation.error)}
+            {errorMessage(deletion.error)}
           </div>
         )}
         <div className="form-footer">
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={closeDelete}
-            disabled={deleteMutation.isPending}
+            onClick={deletion.close}
+            disabled={deletion.sending}
           >
             Cancelar
           </button>
           <button
             type="button"
             className="btn btn-danger"
-            onClick={handleDelete}
-            disabled={deleteMutation.isPending}
+            onClick={() => deletion.send()}
+            disabled={deletion.sending || deletion.blocked}
           >
-            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+            {deletion.sending ? 'Aguarde…' : 'Excluir'}
           </button>
         </div>
       </Dialog>
