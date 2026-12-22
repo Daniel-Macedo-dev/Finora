@@ -8,6 +8,8 @@ import App from './App'
 import { ApiError } from './lib/api'
 import { AUTH_ME_KEY } from './features/auth/api'
 import { LoadingCards } from './components/states'
+import { AppErrorBoundary, ScreenErrorBoundary } from './components/ErrorBoundaries'
+import { rootErrorOptions } from './components/rootErrorOptions'
 import { watchSystemTheme } from './lib/theme'
 import { PwaProvider } from './pwa/PwaProvider'
 import { ConnectionProvider, createQueryClient } from './offline/connection'
@@ -41,20 +43,26 @@ keepSettingsCached(queryClient)
 
 watchSystemTheme()
 
-createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById('root')!, rootErrorOptions).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ConnectionProvider>
-        <VaultProvider>
-          <PwaProvider>
-            <BrowserRouter>
-              <Suspense fallback={<LoadingCards count={3} height={120} />}>
-                <App />
-              </Suspense>
-            </BrowserRouter>
-          </PwaProvider>
-        </VaultProvider>
-      </ConnectionProvider>
-    </QueryClientProvider>
+    {/* Last resort: only a failing provider gets this far. */}
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <ConnectionProvider>
+          <VaultProvider>
+            <PwaProvider>
+              <BrowserRouter>
+                {/* Below the providers, so a failing shell leaves the vault as it is. */}
+                <ScreenErrorBoundary>
+                  <Suspense fallback={<LoadingCards count={3} height={120} />}>
+                    <App />
+                  </Suspense>
+                </ScreenErrorBoundary>
+              </BrowserRouter>
+            </PwaProvider>
+          </VaultProvider>
+        </ConnectionProvider>
+      </QueryClientProvider>
+    </AppErrorBoundary>
   </StrictMode>,
 )

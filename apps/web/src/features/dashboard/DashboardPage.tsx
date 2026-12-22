@@ -468,7 +468,7 @@ function CommitmentsSection({ data }: { data: DashboardData }) {
     <Section title="Próximos compromissos" link={{ to: '/commitments', text: 'Ver recorrentes' }}>
       <ul className="dash-ups">
         {data.upcomingCommitments.slice(0, 5).map((commitment) => (
-          <li key={`${commitment.commitmentId}-${commitment.dueDate}`}>
+          <li key={`${commitment.commitmentId}-${commitment.scheduledDate ?? commitment.dueDate}`}>
             <span className="dash-up-date">{formatDate(commitment.dueDate)}</span>
             <span className="dash-up-name">{commitment.description}</span>
             <Money

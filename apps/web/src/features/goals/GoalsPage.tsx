@@ -14,7 +14,10 @@ import {
   currencyFractionDigits,
   currencyOptions,
   isCurrencyCode,
-  parseMoneyInput,
+  moneyInputText,
+  isBlankAmount,
+  readMoneyInput,
+  type MoneyReading,
   type CurrencyCode,
 } from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
@@ -75,23 +78,6 @@ const GOAL_GROUPS: Array<{ status: Goal['status']; title: string }> = [
   { status: 'ARCHIVED', title: 'Arquivadas' },
 ]
 
-/** The amount as it is typed: the currency's own fraction digits, with a comma. */
-function amountInputValue(value: number, currency: CurrencyCode): string {
-  return value.toFixed(currencyFractionDigits(currency)).replace('.', ',')
-}
-
-/**
- * Whether a refused amount was refused only because yen has no centavos: a
- * readable number that parseMoneyInput turned down for a zero-decimal currency.
- */
-function isYenCentavos(raw: string, currency: CurrencyCode): boolean {
-  return (
-    currencyFractionDigits(currency) === 0 && parseMoneyInput(raw, currencyOptions[0].code) !== null
-  )
-}
-
-const YEN_CENTAVOS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
-
 export default function GoalsPage() {
   const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
@@ -149,8 +135,8 @@ export default function GoalsPage() {
     setEditing(goal)
     setForm({
       name: goal.name,
-      target: amountInputValue(goal.targetAmount, goal.currency ?? fallbackCurrency),
-      current: amountInputValue(goal.currentAmount, goal.currency ?? fallbackCurrency),
+      target: moneyInputText(goal.targetAmount, goal.currency ?? fallbackCurrency),
+      current: moneyInputText(goal.currentAmount, goal.currency ?? fallbackCurrency),
       targetDate: isoToBr(goal.targetDate),
       archived: goal.status === 'ARCHIVED',
     })
@@ -169,29 +155,27 @@ export default function GoalsPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const target = parseMoneyInput(form.target, formCurrency)
-    const current = form.current ? parseMoneyInput(form.current, formCurrency) : 0
+    const invalidTarget = 'Informe um valor alvo maior que zero.'
+    const target: MoneyReading = isBlankAmount(form.target)
+      ? { error: invalidTarget }
+      : readMoneyInput(form.target, formCurrency)
+    // Nothing saved yet is a fair answer to an unfilled current amount.
+    const current: MoneyReading = isBlankAmount(form.current)
+      ? { value: 0 }
+      : readMoneyInput(form.current, formCurrency)
     if (!form.name.trim()) {
       setFormError('Informe o nome da meta.')
       return
     }
-    if (target === null || target <= 0) {
-      setFormError(
-        target === null && isYenCentavos(form.target, formCurrency)
-          ? YEN_CENTAVOS_MESSAGE
-          : 'Informe um valor alvo maior que zero.',
-      )
+    if (target.error !== undefined || target.value <= 0) {
+      setFormError(target.error ?? invalidTarget)
       return
     }
-    if (current === null) {
-      setFormError(
-        isYenCentavos(form.current, formCurrency)
-          ? YEN_CENTAVOS_MESSAGE
-          : 'Informe um valor válido.',
-      )
+    if (current.error !== undefined) {
+      setFormError(current.error)
       return
     }
-    if (current < 0) {
+    if (current.value < 0) {
       setFormError('O valor atual não pode ser negativo.')
       return
     }
@@ -206,8 +190,8 @@ export default function GoalsPage() {
       name: form.name.trim(),
       // A goal keeps its currency for life: only a create names one.
       ...(!editing && resolvedCurrency ? { currency: resolvedCurrency } : {}),
-      targetAmount: target,
-      currentAmount: current,
+      targetAmount: target.value,
+      currentAmount: current.value,
       targetDate,
       archived: form.archived,
     }
@@ -224,18 +208,17 @@ export default function GoalsPage() {
     if (!contributing) {
       return
     }
-    const amount = parseMoneyInput(contribution, contributionCurrency)
-    if (amount === null || amount === 0) {
-      setContributionError(
-        amount === null && isYenCentavos(contribution, contributionCurrency)
-          ? YEN_CENTAVOS_MESSAGE
-          : 'Informe um valor diferente de zero (negativo para retirar).',
-      )
+    const invalid = 'Informe um valor diferente de zero (negativo para retirar).'
+    const amount: MoneyReading = isBlankAmount(contribution)
+      ? { error: invalid }
+      : readMoneyInput(contribution, contributionCurrency)
+    if (amount.error !== undefined || amount.value === 0) {
+      setContributionError(amount.error ?? invalid)
       return
     }
     setContributionError(null)
     contributeMutation.mutate(
-      { id: contributing.id, amount },
+      { id: contributing.id, amount: amount.value },
       { onSuccess: () => setContributing(null) },
     )
   }

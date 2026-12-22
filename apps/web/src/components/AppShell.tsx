@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useId, useState, useSyncExternalStore } from 'react'
 import { matchPath, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LoadingCards } from './states'
+import { PageErrorBoundary } from './ErrorBoundaries'
 import Dialog from './Dialog'
 import { Wordmark } from './signature'
 import {
@@ -433,9 +434,11 @@ export default function AppShell() {
           </div>
         )}
         {offlineUnlocked && !offlineRouteSupported ? <OfflineUnavailable /> : (
-          <Suspense fallback={<LoadingCards count={3} height={120} />}>
-            <Outlet context={outletContext} />
-          </Suspense>
+          <PageErrorBoundary>
+            <Suspense fallback={<LoadingCards count={3} height={120} />}>
+              <Outlet context={outletContext} />
+            </Suspense>
+          </PageErrorBoundary>
         )}
       </main>
 

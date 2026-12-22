@@ -215,7 +215,7 @@ async function seedJpyEditing(page: Page): Promise<Scenario> {
     // The precision refusal replaces the field's hint while it is showing —
     // FormField deliberately never renders both, and the error carries the same
     // rule more urgently.
-    present: [/JPY não aceita centavos/, /Valor \(JPY\)/],
+    present: [/O iene não tem centavos/, /Valor \(JPY\)/],
     absent: [/não declarou uma moeda/],
     acknowledgement: false,
     async reopen(page) {
@@ -227,7 +227,7 @@ async function seedJpyEditing(page: Page): Promise<Scenario> {
       await expect(amount).toBeVisible()
       await amount.fill('100,50')
       await page.getByRole('button', { name: 'Salvar alterações' }).click()
-      await expect(page.getByRole('alert')).toContainText(/não aceita centavos/)
+      await expect(page.getByRole('alert')).toContainText(/não tem centavos/)
     },
   }
 }

@@ -10,9 +10,12 @@ import {
   currencyFractionDigits,
   currencyOptions,
   formatMoneyParts,
+  isBlankAmount,
   isCurrencyCode,
-  parseMoneyInput,
+  moneyInputText,
+  readMoneyInput,
   type CurrencyCode,
+  type MoneyReading,
 } from '../../lib/money'
 import { dotColor } from './categoryDot'
 import { todayIso } from '../../lib/month'
@@ -48,11 +51,7 @@ export default function TransactionForm({
   onCancel,
 }: TransactionFormProps) {
   const [type, setType] = useState<TransactionType>(initial?.type ?? 'EXPENSE')
-  const [amount, setAmount] = useState(
-    initial
-      ? initial.amount.toFixed(currencyFractionDigits(initial.currency)).replace('.', ',')
-      : '',
-  )
+  const [amount, setAmount] = useState(moneyInputText(initial?.amount, initial?.currency))
   const [description, setDescription] = useState(initial?.description ?? '')
   // Typed and shown as dd/mm/aaaa; converted to ISO only when the request is built.
   const [dateText, setDateText] = useState(isoToDisplay(initial?.date ?? todayIso()))
@@ -114,15 +113,13 @@ export default function TransactionForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const parsedAmount = parseMoneyInput(amount, currency)
+    const invalidAmount = 'Informe um valor maior que zero.'
+    const parsedAmount: MoneyReading = isBlankAmount(amount)
+      ? { error: invalidAmount }
+      : readMoneyInput(amount, currency)
     const nextErrors: FieldErrors = {}
-    if (parsedAmount === null || parsedAmount <= 0) {
-      // A zero-decimal currency refuses a fractional amount instead of rounding it.
-      const fractional =
-        parsedAmount === null && wholeUnits && parseMoneyInput(amount, 'BRL') !== null
-      nextErrors.amount = fractional
-        ? 'O iene não tem centavos: informe um valor inteiro.'
-        : 'Informe um valor maior que zero.'
+    if (parsedAmount.error !== undefined || parsedAmount.value <= 0) {
+      nextErrors.amount = parsedAmount.error ?? invalidAmount
     }
     if (!description.trim()) {
       nextErrors.description = 'Conte brevemente o que foi essa transação.'
@@ -150,7 +147,7 @@ export default function TransactionForm({
     }
     onSubmit({
       type,
-      amount: parsedAmount!,
+      amount: parsedAmount.value!,
       ...(chooseCurrency ? { currency } : {}),
       description: description.trim(),
       date: isoDate!,
@@ -226,7 +223,7 @@ export default function TransactionForm({
                 {/* The sign appears with the first digit, not before: an empty
                     field has no sign to show. */}
                 <span className="tx-amount-prefix" aria-hidden="true">
-                  {amount.trim() !== '' && (
+                  {!isBlankAmount(amount) && (
                     <span className="tx-amount-sign">{type === 'INCOME' ? '+' : '−'}</span>
                   )}
                   <span className="tx-amount-symbol">{currencySymbol}</span>
@@ -301,6 +298,10 @@ export default function TransactionForm({
                 onChange={(event) => setCategoryId(event.target.value)}
               >
                 <option value="">Escolher categoria</option>
+                {/* A record's own category stays visible while the list lacks it. */}
+                {initial && !chosenCategory && categoryId === String(initial.category.id) && (
+                  <option value={categoryId}>{initial.category.name}</option>
+                )}
                 {activeCategories.map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
@@ -325,6 +326,11 @@ export default function TransactionForm({
                   onChange={(event) => setAccountId(event.target.value)}
                 >
                   <option value="">Sem conta vinculada</option>
+                  {/* Without an option the select would read as "no account". */}
+                  {initial?.account &&
+                    !(accounts.data ?? []).some((account) => account.id === initial.account?.id) && (
+                      <option value={initial.account.id}>{initial.account.name}</option>
+                    )}
                   {openAccounts.map((account) => (
                     <option key={account.id} value={account.id}>
                       {account.name}

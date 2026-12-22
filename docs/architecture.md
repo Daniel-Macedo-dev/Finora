@@ -146,6 +146,39 @@ src/
 - **Estado local de UI** (formulários, diálogos, filtros) fica em `useState` no
   componente. Não há store global — não houve necessidade real.
 - Rotas com `React.lazy` (code-splitting); Recharts só carrega no dashboard.
+- **Erros de renderização** têm três barreiras (`react-error-boundary`, em
+  `components/ErrorBoundaries.tsx`): a da página, dentro do `AppShell`, que
+  mantém navegação, sincronização e as outras páginas; a da tela, abaixo dos
+  providers, para uma falha do shell ou de uma página fora dele, sem remontar o
+  `VaultProvider`; e a última, acima dos providers, que só oferece recarregar.
+  As duas primeiras se refazem quando o endereço (caminho ou busca) muda. A
+  tela de erro recebe o foco, é anunciada como alerta e não mostra nada da
+  mensagem do erro; o `createRoot` (`rootErrorOptions`) também a tira do
+  console, onde fica só a pilha de componentes. Falhas de requisição continuam
+  tratadas por cada página.
+- **Quando a falha vem do dado recebido**, a resposta ruim está em cache como
+  sucesso e o conteúdo quebra antes de poder pedir outra. Por isso “Tentar
+  novamente” (`components/useDataRetry.ts`) primeiro pede de novo o que está no
+  cache do React Query e só então redesenha, mostrando “Tentando…” por até 8 s.
+  A tela de erro também pergunta sozinha, uma vez por visita ao endereço, e a
+  cada “Tentar novamente” do aviso de conexão (ou quando o navegador volta a ter
+  rede), e nesses casos redesenha só se algo voltar diferente: assim sair e
+  voltar recupera. Uma recuperação pode melhorar o cache, nunca piorar: cada
+  `queryFn` é chamada uma vez, fora da entrada, e só uma resposta é guardada (na
+  sessão, o usuário ou `null` no 401). A falha não muda o que dá para ler, nem
+  durante o pedido; a entrada de sessão fica intacta e as demais ficam marcadas
+  como antigas. Resposta para entrada já limpa ou atualizada é descartada, e só a
+  pergunta mais nova sobre uma entrada pode guardar: se ela falhar, a anterior
+  continua descartada e outro “Tentar novamente” pergunta de novo. Uma resposta
+  não esconde uma invalidação: se a entrada estava invalidada quando ela chegou,
+  é guardada e continua marcada como antiga. Nada é removido do cache; ficam de
+  fora entradas sem `queryFn` (restauradas do cofre e ainda não lidas). Depois
+  de recuperar, o foco que se perdeu vai para o título da página (ou para o
+  `<main>`); durante o pedido o botão usa `aria-disabled` e mantém o foco.
+- `lazyPage` (`components/lazyPage.ts`) é o `React.lazy` das rotas: marca a
+  falha ao carregar o módulo de uma página, porque o `React.lazy` guarda a
+  rejeição e refazer a barreira não a recupera. Ver
+  [pwa-offline.md](pwa-offline.md).
 - Formatação de moeda/data/percentual é exclusiva de `lib/format.ts` (Intl pt-BR).
 - Tema claro/escuro/sistema via `data-theme` + tokens CSS; preferência no
   localStorage (nunca dados financeiros). A única outra preferência permitida ali,

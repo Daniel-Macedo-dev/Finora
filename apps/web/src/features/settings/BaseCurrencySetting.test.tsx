@@ -284,8 +284,15 @@ describe('SettingsPage: minimum cash buffer follows the base currency', () => {
     await userEvent.type(field, '1500,50')
     await userEvent.click(screen.getByRole('button', { name: 'Salvar premissas' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/jpy não tem centavos/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/o iene não tem centavos/i)
     expect(apiPut).not.toHaveBeenCalled()
+  })
+
+  it('never rounds a stored yen buffer with centavos in the field', async () => {
+    apiGet.mockResolvedValue({ ...SETTINGS, baseCurrency: 'JPY', minimumCashBuffer: 100.5 })
+    renderPage()
+
+    expect(await screen.findByLabelText('Reserva mínima de caixa (JPY)')).toHaveValue('100,50')
   })
 
   it('saves a whole-yen buffer as a number without touching the base', async () => {

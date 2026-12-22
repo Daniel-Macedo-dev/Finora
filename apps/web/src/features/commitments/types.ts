@@ -127,5 +127,7 @@ export interface UpcomingCommitments {
     category: { id: number; name: string; type: TransactionType }
     dueDate: string
     paymentMethod: PaymentMethod | null
+    /** Occurrence identity; absent in offline copies saved before it existed. */
+    scheduledDate?: string
   }>
 }

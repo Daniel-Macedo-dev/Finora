@@ -47,6 +47,8 @@ export interface UpcomingCommitment {
   category: { id: number; name: string; type: TransactionType }
   dueDate: string
   paymentMethod: PaymentMethod | null
+  /** Occurrence identity. Optional: older offline copies lack it. */
+  scheduledDate?: string
 }
 
 export interface GoalSnapshot {

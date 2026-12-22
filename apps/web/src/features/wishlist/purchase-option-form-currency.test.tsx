@@ -234,6 +234,34 @@ describe('purchase option form — USD item from the route', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Frete e taxas não podem ser negativos.')
     expect(onSubmit).not.toHaveBeenCalled()
   })
+
+  it('answers unreadable text in an amount with the shared words', async () => {
+    const onSubmit = await renderUsd()
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (USD)', '1,500')
+    submit()
+    expect(screen.getByRole('alert')).toHaveTextContent('Informe um valor numérico válido.')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('takes shipping and fees of only spaces as not filled: zero', async () => {
+    const onSubmit = await renderUsd()
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (USD)', '10')
+    type('Frete (USD)', '   ')
+    type('Taxas (USD)', '   ')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ shipping: 0, fees: 0 }))
+  })
+
+  it('takes a price of only spaces as not filled, with the price’s own words', async () => {
+    const onSubmit = await renderUsd()
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (USD)', '   ')
+    submit()
+    expect(screen.getByRole('alert')).toHaveTextContent('Informe o preço à vista.')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
 })
 
 describe('purchase option form — JPY item from the route', () => {
@@ -334,6 +362,27 @@ describe('purchase option form — amount parsing per currency', () => {
     expect(onSubmit).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent(NO_CENTS)
   })
+})
+
+describe('purchase option form — more than two decimals', () => {
+  it.each(['Preço total parcelado (USD)', 'Valor da parcela (USD)', 'Frete (USD)', 'Taxas (USD)'])(
+    'refuses them in %s, in the shared words',
+    async (label) => {
+      stubBackend({ item: itemOf('USD') })
+      const onSubmit = vi.fn()
+      renderForm({ onSubmit })
+      await screen.findByLabelText('Preço à vista (USD)')
+      type('Loja / vendedor', 'Loja')
+      chooseInstallment()
+      type('Preço total parcelado (USD)', '30')
+      type('Nº de parcelas', '3')
+      type('Valor da parcela (USD)', '10')
+      type(label, '10,1234')
+      submit()
+      expect(onSubmit).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert')).toHaveTextContent('Use no máximo duas casas decimais.')
+    },
+  )
 })
 
 describe('purchase option form — edit pre-fill', () => {

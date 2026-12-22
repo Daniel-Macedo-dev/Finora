@@ -13,7 +13,11 @@ export const FORECAST_SOURCE_LABELS: Record<ForecastSource, string> = {
   PROJECTED_RECURRING_CARD_PURCHASE: 'Compra recorrente projetada',
 }
 
+/** Where an event's real due date stands against today. */
+export type ForecastDueStatus = 'LATE' | 'DUE_TODAY' | 'AHEAD'
+
 export interface ForecastEvent {
+  /** When the money moves: today for anything already due. */
   date: string
   description: string
   amount: number
@@ -28,6 +32,14 @@ export interface ForecastEvent {
   invoiceId: number | null
   creditCardId: number | null
   balanceAfter: number | null
+  // Optional: an offline copy saved before these fields existed lacks them.
+  /** When it was really due (for a transaction, when it occurred). */
+  dueDate?: string
+  dueStatus?: ForecastDueStatus
+  /** Occurrence identity for the occurrence routes; null for invoices and transactions. */
+  scheduledDate?: string | null
+  /** An equal entry may already record this bill. */
+  likelyRecorded?: boolean
 }
 
 export interface ForecastMonth {
@@ -60,6 +72,15 @@ export interface ForecastCurrencySummary {
   /** Events that actually moved this balance; unassigned ones are reported apart. */
   assignedEventCount: number
   months: ForecastMonth[]
+  // Optional: an offline copy saved before these fields existed lacks them.
+  /** The balance at the end of the horizon counts a bill that may already be recorded. */
+  provisional?: boolean
+  /** Distinct such bills in that end balance, however many installments each has. */
+  likelyRecordedCount?: number
+  /** Their net inside that end balance, signed like an event's `amount`. */
+  likelyRecordedTotal?: number
+  /** Closings on or after this date are provisional; null when not provisional. */
+  provisionalFrom?: string | null
 }
 
 /**
