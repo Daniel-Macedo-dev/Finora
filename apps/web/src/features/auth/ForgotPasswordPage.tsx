@@ -35,7 +35,13 @@ export default function ForgotPasswordPage() {
 
   const navigate = useNavigate()
   const currentUser = useCurrentUser()
-  const recover = useRecover(setNewCode)
+  const recover = useRecover((code) => {
+    setNewCode(code)
+    // The form is done with: nothing secret typed into it is kept.
+    setRecoveryCode('')
+    setNewPassword('')
+    setConfirmNewPassword('')
+  })
 
   if (currentUser.data && !newCode && !recover.isPending) {
     return <Navigate to="/dashboard" replace />
@@ -84,11 +90,8 @@ export default function ForgotPasswordPage() {
       recover.reset()
       return
     }
-    recover.mutate({
-      username: username.trim(),
-      recoveryCode: recoveryCode.trim(),
-      newPassword,
-    })
+    // The code goes as typed: the API normalizes it and limits its raw length.
+    recover.mutate({ username: username.trim(), recoveryCode, newPassword })
   }
 
   const rejected = serverFieldErrors(recover.error, ['username', 'recoveryCode', 'newPassword'])
@@ -111,6 +114,8 @@ export default function ForgotPasswordPage() {
               autoCorrect="off"
               spellCheck={false}
               value={username}
+              // Locked while sending: an answer only ever speaks of what was sent.
+              readOnly={recover.isPending}
               onChange={(event) => {
                 setUsername(event.target.value)
                 clearError('username')
@@ -130,6 +135,7 @@ export default function ForgotPasswordPage() {
               autoCorrect="off"
               spellCheck={false}
               value={recoveryCode}
+              readOnly={recover.isPending}
               onChange={(event) => {
                 setRecoveryCode(event.target.value)
                 clearError('recoveryCode')
@@ -145,6 +151,7 @@ export default function ForgotPasswordPage() {
               autoComplete="new-password"
               subject="nova senha"
               value={newPassword}
+              readOnly={recover.isPending}
               onChange={(value) => {
                 setNewPassword(value)
                 clearError('newPassword')
@@ -156,6 +163,7 @@ export default function ForgotPasswordPage() {
               autoComplete="new-password"
               subject="confirmação da nova senha"
               value={confirmNewPassword}
+              readOnly={recover.isPending}
               onChange={(value) => {
                 setConfirmNewPassword(value)
                 clearError('confirmNewPassword')

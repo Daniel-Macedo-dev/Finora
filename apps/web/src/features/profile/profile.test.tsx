@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -54,16 +54,20 @@ function mockApi(routes: Record<string, () => Response | Promise<Response>>) {
   )
 }
 
-function renderProfile() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
-    <QueryClientProvider client={queryClient}>
+function renderProfileView() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <ProfilePage />
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  return queryClient
+  return { client, ...view }
+}
+
+function renderProfile() {
+  return renderProfileView().client
 }
 
 /** The recovery-code leaf of the record. */
@@ -521,5 +525,359 @@ describe('ProfilePage: Código de recuperação', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cancelar' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+const OTHER = {
+  id: 2,
+  displayName: 'Bia Outra',
+  username: 'bia.outra',
+  hasRecoveryCode: false,
+  createdAt: '2026-05-02T10:00:00Z',
+}
+
+/** An answer that stays on the way until the test releases it. */
+function held() {
+  let release: (response: Response) => void = () => {}
+  const answer = () => new Promise<Response>((resolve) => (release = resolve))
+  return { answer, release: (status: number, body: unknown) => release(jsonResponse(status, body)) }
+}
+
+/** Lets the released answer travel all the way to the screen. */
+async function arrive(client: QueryClient) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+  await waitFor(() => expect(client.isMutating()).toBe(0))
+}
+
+/** Everything the query and mutation caches hold, as text. */
+function cachedState(client: QueryClient): string {
+  return JSON.stringify([
+    client.getQueryCache().getAll().map((query) => query.state),
+    client.getMutationCache().getAll().map((mutation) => mutation.state),
+  ])
+}
+
+const CODE_FIELD = 'Senha atual para gerar o código'
+
+async function askForCode(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: /^Gerar/ }))
+  await user.type(screen.getByLabelText(CODE_FIELD), 'senha-atual-1')
+  await user.click(screen.getByRole('button', { name: 'Confirmar' }))
+}
+
+async function fillPasswords(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(await screen.findByLabelText('Senha atual'), 'senha-atual-1')
+  await user.type(screen.getByLabelText('Nova senha'), 'nova-senha-123')
+  await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-123')
+}
+
+async function saveName(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const field = await screen.findByLabelText('Nome de exibição')
+  await user.clear(field)
+  await user.type(field, name)
+  await user.click(screen.getByRole('button', { name: 'Salvar nome' }))
+}
+
+describe('ProfilePage: outra conta assume a tela', () => {
+  let session: unknown
+
+  function serve(routes: Parameters<typeof mockApi>[0] = {}) {
+    session = USER
+    mockApi({ '/auth/me': () => jsonResponse(200, session), ...routes })
+  }
+
+  /** What another tab signing in as someone else looks like: the next read differs. */
+  async function becomes(client: QueryClient, user: typeof OTHER) {
+    session = user
+    await act(() => client.refetchQueries({ queryKey: ['auth', 'me'] }))
+    await screen.findByText(user.displayName, { selector: 'p' })
+  }
+
+  function expectNothingOfTheFirst(client: QueryClient) {
+    expect(screen.queryByRole('group', { name: 'Seu código' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(CODE)
+    expect(screen.queryByLabelText(CODE_FIELD)).not.toBeInTheDocument()
+    expect(screen.getByText(WITHOUT_CODE)).toBeInTheDocument()
+    expect(client.getQueryData(['auth', 'me'])).toEqual(OTHER)
+    expect(cachedState(client)).not.toContain(CODE)
+  }
+
+  it('o código pedido pela primeira não chega à segunda', async () => {
+    const user = userEvent.setup()
+    const generation = held()
+    serve({ '/profile/recovery-code': generation.answer })
+    const client = renderProfile()
+    await askForCode(user)
+    await screen.findByRole('button', { name: 'Gerando…' })
+
+    await becomes(client, OTHER)
+    generation.release(200, { recoveryCode: CODE })
+    await arrive(client)
+
+    expectNothingOfTheFirst(client)
+  })
+
+  it('o código já na tela some quando a conta muda', async () => {
+    const user = userEvent.setup()
+    serve({ '/profile/recovery-code': () => jsonResponse(200, { recoveryCode: CODE }) })
+    const client = renderProfile()
+    await askForCode(user)
+    await screen.findByRole('group', { name: 'Seu código' })
+
+    await becomes(client, OTHER)
+
+    expectNothingOfTheFirst(client)
+  })
+
+  it('a recusa do pedido da primeira não aparece para a segunda', async () => {
+    const user = userEvent.setup()
+    const generation = held()
+    serve({ '/profile/recovery-code': generation.answer })
+    const client = renderProfile()
+    await askForCode(user)
+    await screen.findByRole('button', { name: 'Gerando…' })
+
+    await becomes(client, OTHER)
+    generation.release(422, { code: 'CURRENT_PASSWORD_INVALID' })
+    await arrive(client)
+
+    expectNothingOfTheFirst(client)
+  })
+
+  it('nada do que foi digitado passa para a segunda', async () => {
+    const user = userEvent.setup()
+    serve()
+    const client = renderProfile()
+    await fillPasswords(user)
+    await user.type(screen.getByLabelText('Nome de exibição'), ' rascunho')
+    await user.click(screen.getByRole('button', { name: 'Gerar código' }))
+    await user.type(screen.getByLabelText(CODE_FIELD), 'senha-atual-1')
+
+    await becomes(client, OTHER)
+
+    expect(screen.getByLabelText('Nome de exibição')).toHaveValue(OTHER.displayName)
+    expect(screen.getByLabelText('Senha atual')).toHaveValue('')
+    expect(screen.getByLabelText('Nova senha')).toHaveValue('')
+    expect(screen.getByLabelText('Confirmar nova senha')).toHaveValue('')
+    expect(screen.queryByLabelText(CODE_FIELD)).not.toBeInTheDocument()
+  })
+
+  it('o nome salvo pela primeira, respondido depois, não devolve a conta antiga', async () => {
+    const user = userEvent.setup()
+    const save = held()
+    serve({ '/profile': save.answer })
+    const client = renderProfile()
+    await saveName(user, 'Ana Nova')
+
+    await becomes(client, OTHER)
+    save.release(200, { ...USER, displayName: 'Ana Nova' })
+    await arrive(client)
+
+    expect(client.getQueryData(['auth', 'me'])).toEqual(OTHER)
+    expect(screen.getByText(OTHER.displayName, { selector: 'p' })).toBeInTheDocument()
+    expect(screen.queryByText('Nome atualizado.')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['o nome salvo', '/profile', (user: ReturnType<typeof userEvent.setup>) => saveName(user, 'Ana Nova')],
+    ['o código gerado', '/profile/recovery-code', askForCode],
+  ])('%s respondido depois que a sessão acabou não a traz de volta', async (_case, path, start) => {
+    const user = userEvent.setup()
+    const pending = held()
+    serve({ [path]: pending.answer })
+    const client = renderProfile()
+    await start(user)
+
+    act(() => void client.setQueryData(['auth', 'me'], null))
+    pending.release(200, { ...USER, recoveryCode: CODE })
+    await arrive(client)
+
+    expect(client.getQueryData(['auth', 'me'])).toBeNull()
+  })
+
+  it('a resposta do código da primeira não descarta a leitura da segunda que está a caminho', async () => {
+    const user = userEvent.setup()
+    const generation = held()
+    const read = held()
+    let reading = () => Promise.resolve(jsonResponse(200, USER))
+    mockApi({ '/auth/me': () => reading(), '/profile/recovery-code': generation.answer })
+    const client = renderProfile()
+    await askForCode(user)
+    await screen.findByRole('button', { name: 'Gerando…' })
+
+    reading = read.answer
+    act(() => void client.refetchQueries({ queryKey: ['auth', 'me'] }))
+    generation.release(200, { recoveryCode: CODE })
+    await arrive(client)
+    read.release(200, OTHER)
+
+    await screen.findByText(OTHER.displayName, { selector: 'p' })
+    expectNothingOfTheFirst(client)
+  })
+
+  it('o código gerado por uma conta não marca a outra como tendo código', async () => {
+    const user = userEvent.setup()
+    serve({ '/profile/recovery-code': () => jsonResponse(200, { recoveryCode: CODE }) })
+    const client = renderProfile()
+    await askForCode(user)
+    await screen.findByRole('group', { name: 'Seu código' })
+
+    await becomes(client, OTHER)
+
+    expect(client.getQueryData(['auth', 'me'])).toEqual(OTHER)
+  })
+})
+
+describe('ProfilePage: uma resposta mais antiga não apaga o código que existe', () => {
+  async function finishCodeStep(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole('group', { name: 'Seu código' })
+    await user.click(screen.getByRole('checkbox', { name: 'Guardei meu código em um lugar seguro' }))
+    await user.click(screen.getByRole('button', { name: 'Concluir' }))
+  }
+
+  it('nome salvo antes e respondido depois da primeira geração', async () => {
+    const user = userEvent.setup()
+    const save = held()
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile/recovery-code': () => jsonResponse(200, { recoveryCode: CODE }),
+      '/profile': save.answer,
+    })
+    const client = renderProfile()
+    await saveName(user, 'Ana Nova')
+    await askForCode(user)
+    await finishCodeStep(user)
+
+    save.release(200, { ...USER, displayName: 'Ana Nova', hasRecoveryCode: false })
+    await arrive(client)
+
+    expect(client.getQueryData(['auth', 'me'])).toMatchObject({
+      displayName: 'Ana Nova',
+      hasRecoveryCode: true,
+    })
+    expect(screen.getByText(WITH_CODE)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['que responde depois', false],
+    ['que só começa a responder com o valor antigo depois', true],
+  ])('leitura da sessão %s da geração', async (_case, startsAfter) => {
+    const user = userEvent.setup()
+    const read = held()
+    let reading = () => Promise.resolve(jsonResponse(200, USER))
+    mockApi({
+      '/auth/me': () => reading(),
+      '/profile/recovery-code': () => jsonResponse(200, { recoveryCode: CODE }),
+    })
+    const client = renderProfile()
+    await screen.findByRole('button', { name: 'Gerar código' })
+    reading = read.answer
+    const refetch = () => act(() => void client.refetchQueries({ queryKey: ['auth', 'me'] }))
+
+    if (!startsAfter) refetch()
+    await askForCode(user)
+    await finishCodeStep(user)
+    if (startsAfter) refetch()
+    read.release(200, { ...USER, displayName: 'Ana Relida' })
+
+    await screen.findByText('Ana Relida', { selector: 'p' })
+    expect(client.getQueryData(['auth', 'me'])).toMatchObject({ hasRecoveryCode: true })
+    expect(screen.getByText(WITH_CODE)).toBeInTheDocument()
+  })
+})
+
+describe('ProfilePage: senhas com o pedido a caminho', () => {
+  const PASSWORD_FIELDS = [
+    ['Senha atual', 'senha-atual-1'],
+    ['Nova senha', 'nova-senha-123'],
+    ['Confirmar nova senha', 'nova-senha-123'],
+  ]
+  const FORMS = [
+    {
+      name: 'gerar o código',
+      path: '/profile/recovery-code',
+      busy: 'Gerando…',
+      fields: [[CODE_FIELD, 'senha-atual-1']],
+      async send(user: ReturnType<typeof userEvent.setup>) {
+        await user.click(await screen.findByRole('button', { name: 'Gerar código' }))
+        await user.type(screen.getByLabelText(CODE_FIELD), 'senha-atual-1{Enter}')
+      },
+      success: { recoveryCode: CODE },
+    },
+    {
+      name: 'alterar a senha',
+      path: '/profile/password',
+      busy: 'Alterando…',
+      fields: PASSWORD_FIELDS,
+      async send(user: ReturnType<typeof userEvent.setup>) {
+        await fillPasswords(user)
+        await user.keyboard('{Enter}')
+      },
+      success: USER,
+    },
+  ]
+
+  describe.each(FORMS)('$name', (form) => {
+    function start() {
+      const pending = held()
+      mockApi({ '/auth/me': () => jsonResponse(200, USER), [form.path]: pending.answer })
+      return { pending, ...renderProfileView() }
+    }
+
+    function expectNoSecretCached(client: QueryClient) {
+      for (const secret of ['senha-atual-1', 'nova-senha-123', CODE]) {
+        expect(cachedState(client)).not.toContain(secret)
+      }
+    }
+
+    it('não deixa editar, mantém o foco, e o erro cai no que foi enviado', async () => {
+      const user = userEvent.setup()
+      const { pending, client } = start()
+      await form.send(user)
+      await screen.findByRole('button', { name: form.busy })
+
+      const [lastLabel] = form.fields[form.fields.length - 1]
+      expect(screen.getByLabelText(lastLabel)).toHaveFocus()
+      for (const [label, value] of form.fields) {
+        const field = screen.getByLabelText(label)
+        expect(field).toHaveAttribute('readonly')
+        expect(field).toBeEnabled()
+        await user.type(field, 'x')
+        expect(field).toHaveValue(value)
+      }
+
+      pending.release(422, { code: 'CURRENT_PASSWORD_INVALID' })
+      await arrive(client)
+
+      const [firstLabel, firstValue] = form.fields[0]
+      expectErrorUnderField(screen.getByLabelText(firstLabel), 'Senha atual incorreta.')
+      expect(screen.getByLabelText(firstLabel)).toHaveValue(firstValue)
+      for (const [label] of form.fields) {
+        expect(screen.getByLabelText(label)).not.toHaveAttribute('readonly')
+      }
+    })
+
+    it.each([
+      ['recusa', 422, { code: 'CURRENT_PASSWORD_INVALID' }],
+      ['sucesso', 200, form.success],
+    ])('não guarda senha em cache, nem ao sair da tela (%s)', async (_case, status, body) => {
+      const user = userEvent.setup()
+      const { pending, client, unmount } = start()
+      await form.send(user)
+      await screen.findByRole('button', { name: form.busy })
+      expectNoSecretCached(client)
+
+      unmount()
+      expectNoSecretCached(client)
+      pending.release(status, body)
+      await arrive(client)
+
+      expectNoSecretCached(client)
+      const sent = String(requestsTo(form.path)[0][1]?.body)
+      expect(sent).toContain('senha-atual-1')
+    })
   })
 })

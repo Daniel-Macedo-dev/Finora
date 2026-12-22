@@ -11,6 +11,7 @@ import { formatDate } from '../../lib/format'
 import { ApiError } from '../../lib/api'
 import { useChangePassword, useCurrentUser, useUpdateProfile } from '../auth/api'
 import PasswordInput from '../auth/PasswordInput'
+import type { AuthUser } from '../auth/types'
 import RecoveryCodeSection from './RecoveryCodeSection'
 import './profile.css'
 
@@ -39,7 +40,16 @@ function Seal({ initials }: { initials: string }) {
 }
 
 export default function ProfilePage() {
-  const currentUser = useCurrentUser()
+  const user = useCurrentUser().data
+  if (!user) {
+    return null // RequireAuth guarantees presence; hydration handled upstream.
+  }
+  // Everything typed, pending or shown here belongs to one account: if another
+  // one takes over the screen, it starts from nothing.
+  return <AccountRecord key={user.id} user={user} />
+}
+
+function AccountRecord({ user }: { user: AuthUser }) {
   const shell = useOutletContext<ShellOutletContext | null>()
   const updateProfile = useUpdateProfile()
   const changePassword = useChangePassword()
@@ -54,11 +64,6 @@ export default function ProfilePage() {
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const [passwordErrors, setPasswordErrors] = useState<PasswordErrors>({})
   const [passwordSaved, setPasswordSaved] = useState(false)
-
-  const user = currentUser.data
-  if (!user) {
-    return null // RequireAuth guarantees presence; hydration handled upstream.
-  }
 
   const nameValue = displayName ?? user.displayName
   const [mailbox, ...domain] = user.username.split('@')
@@ -234,6 +239,8 @@ export default function ProfilePage() {
               autoComplete="current-password"
               subject="senha atual"
               value={currentPassword}
+              // Locked while sending: an answer only ever speaks of what was sent.
+              readOnly={changePassword.isPending}
               onChange={(value) => {
                 setCurrentPassword(value)
                 clearPasswordError('currentPassword')
@@ -250,6 +257,7 @@ export default function ProfilePage() {
               autoComplete="new-password"
               subject="nova senha"
               value={newPassword}
+              readOnly={changePassword.isPending}
               onChange={(value) => {
                 setNewPassword(value)
                 clearPasswordError('newPassword')
@@ -261,6 +269,7 @@ export default function ProfilePage() {
               autoComplete="new-password"
               subject="confirmação da nova senha"
               value={confirmNewPassword}
+              readOnly={changePassword.isPending}
               onChange={(value) => {
                 setConfirmNewPassword(value)
                 clearPasswordError('confirmNewPassword')

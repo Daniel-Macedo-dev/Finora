@@ -90,6 +90,8 @@ export default function LoginPage() {
               autoCorrect="off"
               spellCheck={false}
               value={username}
+              // Locked while sending: an answer only ever speaks of what was sent.
+              readOnly={login.isPending}
               onChange={(event) => {
                 setUsername(event.target.value)
                 setErrors((current) => ({ ...current, username: undefined }))
@@ -101,6 +103,7 @@ export default function LoginPage() {
             <PasswordInput
               autoComplete="current-password"
               value={password}
+              readOnly={login.isPending}
               onChange={(value) => {
                 setPassword(value)
                 setErrors((current) => ({ ...current, password: undefined }))

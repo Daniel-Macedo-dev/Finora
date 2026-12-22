@@ -112,6 +112,7 @@ export default function RecoveryCodeSection({ hasCode }: { hasCode: boolean }) {
                   autoComplete="current-password"
                   subject="senha para gerar o código"
                   value={password}
+                  readOnly={generate.isPending}
                   onChange={(value) => {
                     setPassword(value)
                     setBlankError(undefined)

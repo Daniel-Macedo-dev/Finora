@@ -1,4 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef } from 'react'
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type MutateOptions,
+  type UseMutationOptions,
+} from '@tanstack/react-query'
 import { api, ApiError } from '../../lib/api'
 import type {
   AuthUser,
@@ -14,16 +21,29 @@ import { setOfflineUnlocked } from '../../offline/session'
 export const AUTH_ME_KEY = ['auth', 'me'] as const
 
 /**
+ * An account that has a recovery code never goes back to having none: there is
+ * only creating and replacing it. So for the same account, an answer saying
+ * otherwise is older than what is already known.
+ */
+function keepKnownCode(known: AuthUser | null | undefined, answer: AuthUser): AuthUser {
+  return known?.hasRecoveryCode && known.id === answer?.id
+    ? { ...answer, hasRecoveryCode: true }
+    : answer
+}
+
+/**
  * Server-owned authentication state. `data === null` means "definitely not
  * authenticated"; a network failure stays an error so the UI can distinguish
  * "logged out" from "API unreachable".
  */
 export function useCurrentUser() {
+  const queryClient = useQueryClient()
   return useQuery<AuthUser | null>({
     queryKey: AUTH_ME_KEY,
     queryFn: async () => {
       try {
-        return await api.get<AuthUser>('/auth/me')
+        const answer = await api.get<AuthUser>('/auth/me')
+        return keepKnownCode(queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY), answer)
       } catch (error) {
         if (error instanceof ApiError && error.isUnauthenticated) {
           return null
@@ -42,12 +62,40 @@ function resetForNewIdentity(queryClient: ReturnType<typeof useQueryClient>, use
   queryClient.setQueryData(AUTH_ME_KEY, user)
 }
 
+/**
+ * A mutation whose request carries a secret. React Query keeps a mutation's
+ * variables in its cache, so the request never goes in there: it waits here and
+ * is taken as it is sent. It also never waits for the network: a secret goes out
+ * when the person asks for it, or not at all.
+ */
+function useSecretMutation<Request, Answer, Context = unknown>(
+  send: (request: Request) => Promise<Answer>,
+  options?: Pick<UseMutationOptions<Answer, Error, void, Context>, 'onMutate' | 'onSuccess' | 'gcTime'>,
+) {
+  const waiting = useRef<Request[]>([])
+  const mutation = useMutation<Answer, Error, void, Context>({
+    ...options,
+    mutationFn: () => send(waiting.current.shift() as Request),
+    networkMode: 'always',
+    retry: false,
+  })
+  return {
+    error: mutation.error,
+    isPending: mutation.isPending,
+    reset: mutation.reset,
+    mutate: (request: Request, callbacks?: MutateOptions<Answer, Error, void, Context>) => {
+      waiting.current.push(request)
+      mutation.mutate(undefined, callbacks)
+    },
+  }
+}
+
 export function useLogin() {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (request: LoginRequest) => api.post<AuthUser>('/auth/login', request),
-    onSuccess: (user) => resetForNewIdentity(queryClient, user),
-  })
+  return useSecretMutation(
+    (request: LoginRequest) => api.post<AuthUser>('/auth/login', request),
+    { onSuccess: (user) => resetForNewIdentity(queryClient, user) },
+  )
 }
 
 /*
@@ -57,51 +105,51 @@ export function useLogin() {
 
 export function useRegister(onRecoveryCode: (code: string) => void) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (request: RegisterRequest): Promise<AuthUser> => {
+  return useSecretMutation(
+    async (request: RegisterRequest): Promise<AuthUser> => {
       const { recoveryCode, ...user } = await api.post<RegisterResponse>('/auth/register', request)
       onRecoveryCode(recoveryCode)
       return user
     },
-    onSuccess: (user) => resetForNewIdentity(queryClient, user),
-  })
+    { onSuccess: (user) => resetForNewIdentity(queryClient, user) },
+  )
 }
 
 /** Sets a new password with the recovery code. It does not sign anybody in. */
 export function useRecover(onRecoveryCode: (code: string) => void) {
-  return useMutation({
-    mutationFn: async (request: RecoverRequest) => {
+  return useSecretMutation(
+    async (request: RecoverRequest) => {
       const answer = await api.post<RecoveryCodeResponse>('/auth/recover', request)
       onRecoveryCode(answer.recoveryCode)
     },
-    // A recovery is sent when the person asks for it, or not at all: without
-    // this it would wait for the network and go out later on its own.
-    networkMode: 'always',
-    retry: false,
-    gcTime: 0,
-  })
+    { gcTime: 0 },
+  )
 }
 
 /** Creates the account's recovery code, replacing the one in force. */
 export function useGenerateRecoveryCode(onRecoveryCode: (code: string) => void) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (request: RecoveryCodeRequest) => {
+  return useSecretMutation(
+    async (request: RecoveryCodeRequest) => {
       const answer = await api.post<RecoveryCodeResponse>('/profile/recovery-code', request)
       onRecoveryCode(answer.recoveryCode)
     },
-    onSuccess: async () => {
-      // A session read already in flight would bring the old answer back.
-      await queryClient.cancelQueries({ queryKey: AUTH_ME_KEY })
-      queryClient.setQueryData<AuthUser | null>(
-        AUTH_ME_KEY,
-        (user) => user && { ...user, hasRecoveryCode: true },
-      )
+    {
+      onMutate: () => ({
+        accountId: queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY)?.id,
+      }),
+      // Only the account that asked has the code: by now the screen may belong
+      // to another one, or to nobody.
+      onSuccess: (_answer, _variables, context) => {
+        queryClient.setQueryData<AuthUser | null>(AUTH_ME_KEY, (user) =>
+          user && user.id === context.accountId
+            ? { ...user, hasRecoveryCode: true }
+            : user,
+        )
+      },
+      gcTime: 0,
     },
-    networkMode: 'always',
-    retry: false,
-    gcTime: 0,
-  })
+  )
 }
 
 /**
@@ -129,13 +177,17 @@ export function useUpdateProfile() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (request: { displayName: string }) => api.put<AuthUser>('/profile', request),
-    onSuccess: (user) => queryClient.setQueryData(AUTH_ME_KEY, user),
+    // The answer is about the account that saved: never put it over another one,
+    // nor bring back a session that has ended.
+    onSuccess: (answer) =>
+      queryClient.setQueryData<AuthUser | null>(AUTH_ME_KEY, (user) =>
+        user && user.id === answer.id ? keepKnownCode(user, answer) : user,
+      ),
   })
 }
 
 export function useChangePassword() {
-  return useMutation({
-    mutationFn: (request: { currentPassword: string; newPassword: string }) =>
-      api.post<AuthUser>('/profile/password', request),
-  })
+  return useSecretMutation((request: { currentPassword: string; newPassword: string }) =>
+    api.post<AuthUser>('/profile/password', request),
+  )
 }

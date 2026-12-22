@@ -741,6 +741,228 @@ describe('ForgotPasswordPage', () => {
   })
 })
 
+const RETURNED_CODE = 'M4N5P-6Q7R8-S9TVW-X0Y1Z'
+
+/** The three public forms that send a secret, and how each is filled and answered. */
+const SECRET_FORMS = [
+  {
+    name: 'login',
+    page: '/login',
+    endpoint: '/auth/login',
+    fields: [
+      ['Usuário', 'usuaria.teste'],
+      ['Senha', 'senha-longa-1'],
+    ],
+    busy: 'Entrando…',
+    leave: 'Criar conta',
+    secrets: ['senha-longa-1'],
+    refusal: { status: 401, body: { code: 'AUTH_INVALID_CREDENTIALS' } },
+    message: 'Usuário ou senha inválidos.',
+    success: { status: 200, body: AUTHENTICATED_USER },
+  },
+  {
+    name: 'cadastro',
+    page: '/register',
+    endpoint: '/auth/register',
+    fields: [
+      ['Nome', 'Ana Exemplo'],
+      ['Usuário', 'ana.exemplo'],
+      ['Senha', 'senha-longa-1'],
+      ['Confirmar senha', 'senha-longa-1'],
+    ],
+    busy: 'Criando conta…',
+    leave: 'Entrar',
+    secrets: ['senha-longa-1'],
+    refusal: { status: 422, body: { code: 'USERNAME_ALREADY_TAKEN' } },
+    message: 'Este usuário já existe. Tente entrar.',
+    success: { status: 201, body: { ...AUTHENTICATED_USER, recoveryCode: RETURNED_CODE } },
+  },
+  {
+    name: 'recuperação',
+    page: '/forgot-password',
+    endpoint: '/auth/recover',
+    fields: [
+      ['Usuário', 'usuaria.teste'],
+      ['Código de recuperação', CODE],
+      ['Nova senha', 'nova-senha-123'],
+      ['Confirmar nova senha', 'nova-senha-123'],
+    ],
+    busy: 'Redefinindo…',
+    leave: 'Voltar para entrar',
+    secrets: [CODE, 'nova-senha-123'],
+    refusal: { status: 401, body: { code: 'AUTH_RECOVERY_INVALID' } },
+    message: 'Usuário ou código de recuperação inválidos.',
+    success: { status: 200, body: { recoveryCode: RETURNED_CODE } },
+  },
+]
+
+describe.each(SECRET_FORMS)('formulário de $name com o pedido a caminho', (form) => {
+  /** Fills the form and sends it with Enter from its last field. */
+  async function send(user: ReturnType<typeof userEvent.setup>) {
+    for (const [label, value] of form.fields) {
+      await user.click(screen.getByLabelText(label))
+      await user.paste(value)
+    }
+    await user.keyboard('{Enter}')
+  }
+
+  /** The request stays on the way until the test releases it. */
+  function holdAnswer() {
+    let release: (response: Response) => void = () => {}
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => new Promise<Response>((resolve) => (release = resolve)),
+    })
+    return (status: number, body: unknown) => release(jsonResponse(status, body))
+  }
+
+  function expectNoSecretCached(client: QueryClient) {
+    for (const secret of [...form.secrets, RETURNED_CODE]) {
+      expect(cachedState(client)).not.toContain(secret)
+    }
+  }
+
+  it('não deixa editar, mantém o foco, e o erro cai no que foi enviado', async () => {
+    const user = userEvent.setup()
+    const release = holdAnswer()
+    renderAuthRoutes(form.page)
+    await send(user)
+    await screen.findByRole('button', { name: form.busy })
+
+    const [lastLabel] = form.fields[form.fields.length - 1]
+    expect(screen.getByLabelText(lastLabel)).toHaveFocus()
+    for (const [label, value] of form.fields) {
+      const field = screen.getByLabelText(label)
+      // Read-only, never disabled: a disabled field would drop the focus.
+      expect(field).toHaveAttribute('readonly')
+      expect(field).toBeEnabled()
+      await user.type(field, 'x')
+      await user.paste('colado')
+      expect(field).toHaveValue(value)
+    }
+
+    release(form.refusal.status, form.refusal.body)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(form.message)
+    for (const [label, value] of form.fields) {
+      expect(screen.getByLabelText(label)).toHaveValue(value)
+      expect(screen.getByLabelText(label)).not.toHaveAttribute('readonly')
+    }
+    await user.type(screen.getByLabelText(lastLabel), 'x')
+    expect(screen.getByLabelText(lastLabel)).not.toHaveValue(form.fields[form.fields.length - 1][1])
+  })
+
+  it('não guarda segredo em cache: a caminho e depois da recusa', async () => {
+    const user = userEvent.setup()
+    const release = holdAnswer()
+    const { client } = renderAuthRoutes(form.page)
+    await send(user)
+    await screen.findByRole('button', { name: form.busy })
+    expectNoSecretCached(client)
+
+    release(form.refusal.status, form.refusal.body)
+
+    await screen.findByRole('alert')
+    expectNoSecretCached(client)
+    // The request itself still carried them.
+    for (const secret of form.secrets) {
+      expect(JSON.stringify(bodySentTo(form.endpoint))).toContain(secret)
+    }
+  })
+
+  it.each([
+    ['recusa', form.refusal],
+    ['sucesso', form.success],
+  ])('não guarda segredo em cache ao sair da tela antes da resposta (%s)', async (_case, answer) => {
+    const user = userEvent.setup()
+    const release = holdAnswer()
+    const { client } = renderAuthRoutes(form.page)
+    await send(user)
+    await screen.findByRole('button', { name: form.busy })
+
+    await user.click(screen.getByRole('link', { name: form.leave }))
+    expect(screen.queryByRole('button', { name: form.busy })).not.toBeInTheDocument()
+    expectNoSecretCached(client)
+
+    release(answer.status, answer.body)
+
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expectNoSecretCached(client)
+  })
+
+  it('sem rede não fica na espera para ser enviado depois', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => {
+        throw new TypeError('fetch failed')
+      },
+    })
+    const { client } = renderAuthRoutes(form.page)
+    onlineManager.setOnline(false)
+
+    await send(user)
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expectNoSecretCached(client)
+    onlineManager.setOnline(true)
+    expect(requestsTo(form.endpoint)).toHaveLength(1)
+  })
+})
+
+describe('código de recuperação digitado', () => {
+  async function sendRecovery(user: ReturnType<typeof userEvent.setup>, typed: string) {
+    await user.type(screen.getByLabelText('Usuário'), 'usuaria.teste')
+    if (typed) {
+      await user.click(screen.getByLabelText('Código de recuperação'))
+      await user.paste(typed)
+    }
+    await user.type(screen.getByLabelText('Nova senha'), 'nova-senha-123')
+    await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-123')
+    await user.click(screen.getByRole('button', { name: 'Redefinir senha' }))
+  }
+
+  // The API normalizes and limits the length of what was typed: the form must
+  // not change it first.
+  it.each([
+    ['com espaços nas pontas', `  ${CODE}  `],
+    ['com tabulações nas pontas', `\t${CODE}\t`],
+    ['com espaços não separáveis nas pontas', `\u00a0${CODE}\u00a0`],
+    ['passando de 64 caracteres só por causa dos espaços', `${CODE}${' '.repeat(50)}`],
+    ['em minúsculas e sem hífens', CODE.toLowerCase().replaceAll('-', ' ')],
+  ])('vai como foi digitado: %s', async (_case, typed) => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/recover': () => jsonResponse(401, { code: 'AUTH_RECOVERY_INVALID' }),
+    })
+    renderAuthRoutes('/forgot-password')
+
+    await sendRecovery(user, typed)
+
+    await screen.findByRole('alert')
+    expect(bodySentTo('/auth/recover')).toMatchObject({ recoveryCode: typed })
+  })
+
+  it.each([
+    ['vazio', ''],
+    ['só com espaços', '    '],
+    ['só com espaços não separáveis', '\u00a0\u00a0'],
+  ])('campo %s continua pedindo o código, sem enviar', async (_case, typed) => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderAuthRoutes('/forgot-password')
+
+    await sendRecovery(user, typed)
+
+    expectErrorUnderField(
+      screen.getByLabelText('Código de recuperação'),
+      'Informe o código de recuperação.',
+    )
+    expectNoRequestTo('/auth/recover')
+  })
+})
+
 describe('RequireAuth', () => {
   function protectedApp() {
     return (

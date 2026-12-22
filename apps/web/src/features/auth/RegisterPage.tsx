@@ -27,6 +27,7 @@ const USERNAME_HINT =
 interface UsernameInputProps {
   value: string
   onChange: (value: string) => void
+  readOnly: boolean
   /** The server says this username already has an account. */
   duplicate: boolean
   /** Injected by FormField. */
@@ -44,6 +45,7 @@ interface UsernameInputProps {
 function UsernameInput({
   value,
   onChange,
+  readOnly,
   duplicate,
   id,
   'aria-invalid': ariaInvalid,
@@ -63,6 +65,7 @@ function UsernameInput({
         autoCorrect="off"
         spellCheck={false}
         value={value}
+        readOnly={readOnly}
         aria-invalid={ariaInvalid || duplicate ? true : undefined}
         aria-describedby={describedBy || undefined}
         onChange={(event) => onChange(event.target.value)}
@@ -86,7 +89,12 @@ export default function RegisterPage() {
 
   const navigate = useNavigate()
   const currentUser = useCurrentUser()
-  const register = useRegister(setRecoveryCode)
+  const register = useRegister((code) => {
+    setRecoveryCode(code)
+    // The form is done with: its passwords are not kept.
+    setPassword('')
+    setConfirmPassword('')
+  })
 
   // Signing up opens the session, but the person leaves this page only after
   // keeping the code.
@@ -160,6 +168,8 @@ export default function RegisterPage() {
               autoComplete="name"
               maxLength={100}
               value={displayName}
+              // Locked while sending: an answer only ever speaks of what was sent.
+              readOnly={register.isPending}
               onChange={(event) => {
                 setDisplayName(event.target.value)
                 clearError('displayName')
@@ -175,6 +185,7 @@ export default function RegisterPage() {
           >
             <UsernameInput
               value={username}
+              readOnly={register.isPending}
               duplicate={duplicateUsername && !errors.username}
               onChange={(value) => {
                 setUsername(value)
@@ -190,6 +201,7 @@ export default function RegisterPage() {
             <PasswordInput
               autoComplete="new-password"
               value={password}
+              readOnly={register.isPending}
               onChange={(value) => {
                 setPassword(value)
                 clearError('password')
@@ -201,6 +213,7 @@ export default function RegisterPage() {
               autoComplete="new-password"
               subject="confirmação da senha"
               value={confirmPassword}
+              readOnly={register.isPending}
               onChange={(value) => {
                 setConfirmPassword(value)
                 clearError('confirmPassword')
