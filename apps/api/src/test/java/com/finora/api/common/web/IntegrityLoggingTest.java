@@ -20,11 +20,15 @@ import org.junit.jupiter.api.Test;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * A constraint violation must be logged by its constraint name and SQLState
@@ -33,10 +37,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 class IntegrityLoggingTest extends AbstractIntegrationTest {
 
     private static final String SECRET_EMAIL = "vazamento.pii@exemplo.test";
-    private static final String CONSTRAINT = "uq_users_email";
+    private static final String SECRET_USERNAME = "vazamento.pii.exemplo.test";
+    private static final String CONSTRAINT = "uq_users_username";
 
     @MockitoSpyBean
     private UserRepository users;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private Logger handlerLogger;
     private ListAppender<ILoggingEvent> appender;
@@ -64,6 +72,14 @@ class IntegrityLoggingTest extends AbstractIntegrationTest {
         rootLogger.detachAppender(everything);
     }
 
+    private void removeCommittedAccount() {
+        String owner = "(select id from users where username = '" + SECRET_USERNAME + "')";
+        for (String table : new String[] {"categories", "app_settings", "notification_preferences"}) {
+            jdbc.update("delete from " + table + " where user_id = " + owner);
+        }
+        jdbc.update("delete from users where username = ?", SECRET_USERNAME);
+    }
+
     private String wholeLog() {
         StringBuilder all = new StringBuilder();
         for (ILoggingEvent event : everything.list) {
@@ -77,14 +93,14 @@ class IntegrityLoggingTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void noLoggerAtAllWritesTheEmailOnTheDuplicateRegistrationRace() throws Exception {
+    void noLoggerAtAllWritesTheUsernameOnTheDuplicateRegistrationRace() throws Exception {
         String body = """
-                {"displayName": "Primeira", "email": "%s", "password": "senha-segura-1"}
-                """.formatted(SECRET_EMAIL);
+                {"displayName": "Primeira", "username": "%s", "password": "senha-segura-1"}
+                """.formatted(SECRET_USERNAME);
         mockMvc.perform(post("/api/auth/register")
                         .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated());
-        doReturn(false).when(users).existsByEmail(any());
+        doReturn(false).when(users).existsByUsername(any());
 
         mockMvc.perform(post("/api/auth/register")
                         .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
@@ -93,7 +109,7 @@ class IntegrityLoggingTest extends AbstractIntegrationTest {
         // The sanitized record of the handler is still there...
         assertThat(wholeLog()).contains("constraint=" + CONSTRAINT);
         // ...and nothing else logged the row values (Hibernate's SQL error logger did).
-        assertThat(wholeLog()).doesNotContainIgnoringCase(SECRET_EMAIL);
+        assertThat(wholeLog()).doesNotContainIgnoringCase(SECRET_USERNAME);
         assertThat(wholeLog()).doesNotContainIgnoringCase("exemplo.test");
     }
 
@@ -108,34 +124,44 @@ class IntegrityLoggingTest extends AbstractIntegrationTest {
         return all.toString();
     }
 
+    /** Real commits: the account count is read after the rejected insert. */
     @Test
-    void aDuplicateEmailRaceLogsTheConstraintAndNeverTheEmail() throws Exception {
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void aDuplicateUsernameRaceLogsTheConstraintAndNeverTheUsername() throws Exception {
         String body = """
-                {"displayName": "Primeira", "email": "%s", "password": "senha-segura-1"}
-                """.formatted(SECRET_EMAIL);
-        mockMvc.perform(post("/api/auth/register")
-                        .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isCreated());
+                {"displayName": "Primeira", "username": "%s", "password": "senha-segura-1"}
+                """.formatted(SECRET_USERNAME);
+        try {
+            mockMvc.perform(post("/api/auth/register")
+                            .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isCreated());
 
-        // Lose the check-then-insert race: the pre-check says the e-mail is
-        // free, so the unique index is what rejects the second insert.
-        doReturn(false).when(users).existsByEmail(any());
+            // Lose the check-then-insert race: the pre-check says the username
+            // is free, so the unique index is what rejects the second insert.
+            doReturn(false).when(users).existsByUsername(any());
 
-        mockMvc.perform(post("/api/auth/register")
-                        .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.title").value("Conflito de dados"))
-                .andExpect(jsonPath("$.detail").value("A operação conflita com dados existentes."))
-                .andExpect(jsonPath("$.type").value("https://finora.app/errors/conflict"))
-                .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.code").doesNotExist());
+            mockMvc.perform(post("/api/auth/register")
+                            .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.title").value("Conflito de dados"))
+                    .andExpect(jsonPath("$.detail")
+                            .value("A operação conflita com dados existentes."))
+                    .andExpect(jsonPath("$.type").value("https://finora.app/errors/conflict"))
+                    .andExpect(jsonPath("$.status").value(409))
+                    .andExpect(jsonPath("$.code").doesNotExist());
 
-        String logged = everythingLogged();
-        assertThat(appender.list).anyMatch(e -> e.getLevel() == Level.WARN);
-        assertThat(logged).doesNotContainIgnoringCase(SECRET_EMAIL);
-        assertThat(logged).doesNotContainIgnoringCase("exemplo.test");
-        assertThat(logged).contains(CONSTRAINT).contains("23505");
-        assertThat(appender.list).allMatch(e -> e.getThrowableProxy() == null);
+            String logged = everythingLogged();
+            assertThat(appender.list).anyMatch(e -> e.getLevel() == Level.WARN);
+            assertThat(logged).doesNotContainIgnoringCase(SECRET_USERNAME);
+            assertThat(logged).doesNotContainIgnoringCase("exemplo.test");
+            assertThat(logged).contains(CONSTRAINT).contains("23505");
+            assertThat(appender.list).allMatch(e -> e.getThrowableProxy() == null);
+            // Exactly one account came out of the two requests.
+            assertThat(jdbc.queryForObject("select count(*) from users where username = ?",
+                    Integer.class, SECRET_USERNAME)).isEqualTo(1);
+        } finally {
+            removeCommittedAccount();
+        }
     }
 
     @Test

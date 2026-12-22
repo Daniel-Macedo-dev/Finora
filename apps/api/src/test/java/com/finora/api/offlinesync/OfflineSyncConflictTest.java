@@ -80,7 +80,7 @@ class OfflineSyncConflictTest extends OfflineSyncTestSupport {
 
         List<String> properties = snapshot.propertyStream().map(java.util.Map.Entry::getKey).toList();
         assertThat(properties).doesNotContain("userId", "user", "clientResourceId", "requestHash");
-        assertThat(snapshot.toString()).doesNotContain(user.email());
+        assertThat(snapshot.toString()).doesNotContain(user.username());
     }
 
     @Test

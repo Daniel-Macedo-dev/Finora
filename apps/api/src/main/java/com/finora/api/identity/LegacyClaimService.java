@@ -3,6 +3,7 @@ package com.finora.api.identity;
 import com.finora.api.common.error.BusinessRuleException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -31,13 +32,19 @@ public class LegacyClaimService {
 
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
+    private final RecoveryCodes recoveryCodes;
+    private final Clock clock;
     private final String configuredToken;
 
     public LegacyClaimService(UserRepository users,
                               PasswordEncoder passwordEncoder,
+                              RecoveryCodes recoveryCodes,
+                              Clock clock,
                               @Value("${finora.legacy-claim.token:}") String configuredToken) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
+        this.recoveryCodes = recoveryCodes;
+        this.clock = clock;
         this.configuredToken = configuredToken;
     }
 
@@ -48,29 +55,38 @@ public class LegacyClaimService {
     }
 
     @Transactional
-    public User claim(String token, String displayName, String email, String rawPassword) {
+    AccountWithRecoveryCode claim(String token, String displayName, String username,
+                                  String rawPassword) {
         if (configuredToken.isBlank()) {
             throw new BusinessRuleException("LEGACY_CLAIM_UNAVAILABLE",
                     "A migração de dados anteriores não está habilitada.");
         }
         User pending = users.findFirstByStatus(UserStatus.PENDING_LEGACY_CLAIM)
-                .orElseThrow(() -> new BusinessRuleException("LEGACY_CLAIM_UNAVAILABLE",
-                        "Não há dados anteriores aguardando migração."));
+                .orElseThrow(LegacyClaimService::nothingToClaim);
         if (!MessageDigest.isEqual(
                 configuredToken.getBytes(StandardCharsets.UTF_8),
                 token.getBytes(StandardCharsets.UTF_8))) {
             throw new BusinessRuleException(INVALID_TOKEN_CODE,
                     "Código de migração inválido.");
         }
-        String normalizedEmail = User.normalizeEmail(email);
-        if (users.existsByEmail(normalizedEmail)) {
-            throw new BusinessRuleException("EMAIL_ALREADY_REGISTERED",
-                    "Este e-mail já possui uma conta.");
+        String normalized = User.normalizeUsername(username);
+        if (users.existsByUsername(normalized)) {
+            throw RegistrationService.usernameTaken();
         }
-        pending.setDisplayName(displayName.trim());
-        pending.setEmail(normalizedEmail);
-        pending.setPasswordHash(passwordEncoder.encode(rawPassword));
-        pending.setStatus(UserStatus.ACTIVE);
-        return pending;
+        String code = recoveryCodes.generate();
+        int claimed = users.claimPending(pending.getId(), displayName.trim(), normalized,
+                passwordEncoder.encode(rawPassword), passwordEncoder.encode(code),
+                clock.instant());
+        if (claimed == 0) {
+            // A concurrent claim won.
+            throw nothingToClaim();
+        }
+        return new AccountWithRecoveryCode(
+                users.findById(pending.getId()).orElseThrow(), RecoveryCodes.grouped(code));
+    }
+
+    private static BusinessRuleException nothingToClaim() {
+        return new BusinessRuleException("LEGACY_CLAIM_UNAVAILABLE",
+                "Não há dados anteriores aguardando migração.");
     }
 }
