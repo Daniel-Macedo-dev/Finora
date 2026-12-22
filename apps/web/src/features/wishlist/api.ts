@@ -7,8 +7,9 @@ import {
   type CurrencyCode,
 } from '../../lib/money'
 import { localId } from '../../offline/outbox/projection'
-import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import { isQueued, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
+import { dropDeletedQueries } from '../credit-cards/api'
 import type {
   ExecutePurchaseRequest,
   ExecutePurchaseResponse,
@@ -435,7 +436,21 @@ export function useDeleteWishlistItem() {
       }
       return api.delete(`/wishlist/${item.id}`)
     },
-    onSuccess: () => invalidateItem(queryClient),
+    onSuccess: (result, item) => {
+      // Only queued: the server keeps the item until the queue is replayed.
+      if (isQueued(result)) {
+        invalidateItem(queryClient)
+        return
+      }
+      // Gone, and its page is still mounted: the ['wishlist'] prefix would
+      // refetch what that page observes, so this item is left out of it.
+      dropDeletedQueries(queryClient, ['wishlist', item.id])
+      queryClient.invalidateQueries({
+        queryKey: ['wishlist'],
+        predicate: (query) => query.queryKey[1] !== item.id,
+      })
+      queryClient.invalidateQueries({ queryKey: ['insights'] })
+    },
   })
 }
 
