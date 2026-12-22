@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError, queryString, type PageResponse } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
 import { isCurrencyCode } from '../../lib/money'
-import type { OutboxEntry } from '../../offline/outbox/types'
+import { LEGACY_BASE_CURRENCY, type OutboxEntry } from '../../offline/outbox/types'
 import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useAccounts } from '../shared/api'
@@ -62,7 +62,8 @@ function keepQueuedCurrency(
   // With an account the currency is the account's, so only the same one fits.
   // An entry that named neither was typed in the base recorded on it: that is
   // enough to check the account, never to write a currency into the payload.
-  const typedIn = named ?? (accountId == null ? create.baseCurrency : undefined)
+  const typedIn =
+    named ?? (accountId == null ? (create.baseCurrency ?? LEGACY_BASE_CURRENCY) : undefined)
   const target = currencyOf(request.accountId)
   if (typedIn && target && target !== typedIn) {
     const detail = `Este lançamento é em ${typedIn} e não pode ser movido para uma conta em ${target}.`
