@@ -76,7 +76,8 @@ class OccurrenceLinkMigrationTest {
                 flyway(postgres, "latest");
 
                 try (ResultSet rs = statement.executeQuery(
-                        "SELECT linked, transaction_id FROM commitment_occurrences")) {
+                        "SELECT linked, transaction_id FROM commitment_occurrences "
+                                + "WHERE transaction_id = 1")) {
                     rs.next();
                     assertThat(rs.getBoolean("linked")).isFalse();
                     assertThat(rs.getLong("transaction_id")).isEqualTo(1);
