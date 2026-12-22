@@ -181,6 +181,7 @@ export function localItemDetail(
 export function projectItem(
   item: WishlistItemDetail,
   entries: readonly OutboxEntry[],
+  mappings: readonly ResourceMapping[] = [],
 ): WishlistItemDetail {
   const edits = entries.filter((entry) => entry.operation === 'UPDATE')
   const [projected] = projectList([item], edits, 'WISHLIST_ITEM', (saved, entry) => {
@@ -202,7 +203,7 @@ export function projectItem(
       desiredDate: payload.desiredDate ?? null,
       status: payload.status ?? saved!.status,
     }
-  })
+  }, mappings)
   return projected.item
 }
 

@@ -623,7 +623,7 @@ export default function WishlistItemPage() {
       <Dialog open={editOpen} title="Editar item" onClose={() => setEditOpen(false)} wide>
         <WishlistItemForm
           key={data.id}
-          initial={localEntry ? data : projectItem(data, entries)}
+          initial={localEntry ? data : projectItem(data, entries, vault?.mappings)}
           busy={updateItem.isPending}
           submitError={updateItem.error}
           onSubmit={handleUpdate}

@@ -104,7 +104,7 @@ function withQueuedEdit(
       offerUrl: payload.offerUrl ?? null,
       notes: payload.notes ?? null,
     }
-  })
+  }, mappings)
   return projected.item
 }
 
