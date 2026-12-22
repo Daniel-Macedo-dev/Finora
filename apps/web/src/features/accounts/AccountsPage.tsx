@@ -18,6 +18,7 @@ import CurrencyStat from '../../components/CurrencyStat'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import type { CurrencyTotals } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
@@ -219,7 +220,7 @@ function AccountRow({
       )}
       {deleteError != null && (
         <p role="alert" className="field-error account-error">
-          {serverMessage(deleteError)}
+          Não foi possível excluir “{account.name}”: {serverMessage(deleteError)}
         </p>
       )}
     </li>
@@ -284,11 +285,15 @@ export default function AccountsPage() {
   // Archiving has its own mutation so that one row's pending or failed request
   // never disables or reports on another control.
   const archiveMutation = useUpdateAccount()
-  const deleteMutation = useDeleteAccount()
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteAccount(),
+    idOf: (account: Account) => account.id,
+    variablesOf: (account: Account) => account,
+  })
+  const deleting = deletion.record
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Account | null>(null)
-  const [deleting, setDeleting] = useState<Account | null>(null)
   const [notice, setNotice] = useState('')
   const [archivedOpen, setArchivedOpen] = useState(false)
 
@@ -370,29 +375,15 @@ export default function AccountsPage() {
     )
   }
 
-  // Opening or closing the confirmation forgets the last outcome, but never of a
-  // delete still on its way: reset() would detach from it, dropping its mutate()
-  // callbacks and hiding its error.
   function openDelete(account: Account) {
     setNotice('')
-    if (!deleteMutation.isPending) deleteMutation.reset()
-    setDeleting(account)
-  }
-
-  function closeDelete() {
-    if (!deleteMutation.isPending) deleteMutation.reset()
-    setDeleting(null)
+    deletion.open(account)
   }
 
   function confirmDelete() {
-    if (!deleting) return
-    const target = deleting
-    deleteMutation.mutate(target, {
-      onSuccess: () => {
-        focusRequest.current = { kind: 'list', removedId: target.id }
-        setDeleting((current) => (current?.id === target.id ? null : current))
-        setNotice(`Conta "${target.name}" excluída.`)
-      },
+    deletion.send((_data, target) => {
+      focusRequest.current = { kind: 'list', removedId: target.id }
+      setNotice(`Conta "${target.name}" excluída.`)
     })
   }
 
@@ -401,9 +392,6 @@ export default function AccountsPage() {
   const archived = accounts.filter((account) => account.archived)
   const archivingId = archiveMutation.isPending ? archiveMutation.variables?.account.id : undefined
   const archiveFailedId = archiveMutation.isError ? archiveMutation.variables?.account.id : undefined
-  // One mutation serves every row: its error belongs to the account it was sent
-  // for, and is shown on that row when the confirmation is no longer open.
-  const deleteFailedHere = deleteMutation.variables?.id === deleting?.id
 
   function renderRow(account: Account) {
     return (
@@ -413,9 +401,7 @@ export default function AccountsPage() {
         archiving={archivingId === account.id}
         error={archiveFailedId === account.id ? archiveMutation.error : null}
         deleteError={
-          !deleteFailedHere && deleteMutation.variables?.id === account.id
-            ? deleteMutation.error
-            : null
+          deletion.lateRefusals.find((refusal) => refusal.id === account.id)?.error ?? null
         }
         onEdit={openEdit}
         onToggleArchive={handleToggleArchive}
@@ -548,10 +534,11 @@ export default function AccountsPage() {
 
       <AccountDeleteDialog
         account={deleting}
-        busy={deleteMutation.isPending}
-        error={deleteFailedHere ? deleteMutation.error : null}
+        busy={deletion.sending}
+        blocked={deletion.blocked}
+        error={deletion.error}
         onConfirm={confirmDelete}
-        onCancel={closeDelete}
+        onCancel={deletion.close}
       />
     </div>
   )
