@@ -40,26 +40,6 @@ interface FieldErrors {
 /** Currency used only while the user's settings have not arrived. */
 const FALLBACK_CURRENCY: CurrencyCode = currencyOptions[0].code
 
-/** A pt-BR thousands-grouped whole number such as "1.500" or "12.000.000". */
-const GROUPED_INTEGER = /^\d{1,3}(\.\d{3})+$/
-
-/**
- * Parses the typed amount for a currency.
- *
- * <p>In a zero-decimal currency a "." can only be a thousands separator ("1.500"
- * is fifteen hundred yen), while the shared parser reads it as a decimal point.
- * The grouping is therefore dropped first; a fractional amount still comes back
- * null and is never rounded.
- */
-function parseAmount(raw: string, currency: CurrencyCode): number | null {
-  const trimmed = raw.trim()
-  const text =
-    currencyFractionDigits(currency) === 0 && GROUPED_INTEGER.test(trimmed)
-      ? trimmed.replace(/\./g, '')
-      : trimmed
-  return parseMoneyInput(text, currency)
-}
-
 export default function TransactionForm({
   initial,
   busy,
@@ -134,7 +114,7 @@ export default function TransactionForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const parsedAmount = parseAmount(amount, currency)
+    const parsedAmount = parseMoneyInput(amount, currency)
     const nextErrors: FieldErrors = {}
     if (parsedAmount === null || parsedAmount <= 0) {
       // A zero-decimal currency refuses a fractional amount instead of rounding it.

@@ -196,6 +196,24 @@ describe('TransactionForm — conta escolhida', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['0.500', 'O iene não tem centavos: informe um valor inteiro.'],
+    ['0.005', 'O iene não tem centavos: informe um valor inteiro.'],
+    ['01.500', 'Informe um valor maior que zero.'],
+    ['0.500.000', 'Informe um valor maior que zero.'],
+  ])('em ienes, não tira o ponto de "%s" para virar outro valor', async (typed, message) => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+    await pickAccount(user, 'Conta iene')
+
+    await user.type(screen.getByLabelText('Valor (JPY)'), typed)
+    await submit(user)
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByText(message)).toBeTruthy()
+  })
+
   it('mantém a mensagem de valor maior que zero para valor vazio', async () => {
     mockApi()
     const { onSubmit, user } = renderForm()
