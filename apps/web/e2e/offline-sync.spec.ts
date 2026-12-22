@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { expectSignOutReady, openGoTo, uniqueIdentity, type TestIdentity } from './helpers.ts'
+import { expectHome, expectSignOutReady, openGoTo, uniqueIdentity, type TestIdentity } from './helpers.ts'
 
 /**
  * Offline write, replay and conflict resolution, driven entirely through the
@@ -21,7 +21,7 @@ async function registerAndEnableVault(page: Page, identity: TestIdentity): Promi
   await page.getByLabel('Senha', { exact: true }).fill(identity.password)
   await page.getByLabel('Confirmar senha').fill(identity.password)
   await page.getByRole('button', { name: 'Criar conta' }).click()
-  await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+  await expectHome(page)
 
   await page.goto('/settings')
   await page.getByLabel('Senha offline (mínimo de 12 caracteres)').fill(OFFLINE_PASSWORD)
@@ -557,7 +557,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await otherPage.getByRole('button', { name: 'Entrar' }).click()
     // Wait for the session to actually exist: navigating while the login POST
     // is still in flight cancels it and lands back on /login.
-    await expect(otherPage.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(otherPage)
     await visit(otherPage, '/transactions')
     await otherPage.getByRole('button', { name: 'Ações de Disputada' }).click()
     await otherPage.getByRole('menuitem', { name: 'Editar' }).click()
@@ -613,7 +613,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await otherPage.getByRole('button', { name: 'Entrar' }).click()
     // Wait for the session to actually exist: navigating while the login POST
     // is still in flight cancels it and lands back on /login.
-    await expect(otherPage.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(otherPage)
     await visit(otherPage, '/transactions')
     await otherPage.getByRole('button', { name: 'Ações de Disputada' }).click()
     await otherPage.getByRole('menuitem', { name: 'Editar' }).click()

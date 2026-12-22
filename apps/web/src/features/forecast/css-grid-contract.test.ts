@@ -9,13 +9,13 @@ import { describe, expect, it } from 'vitest'
  *
  * It exists because of one failure class: a track with a fixed maximum
  * (`minmax(0, 18rem)`) or two wide fixed tracks next to the `1fr` title track
- * starve the title once the content area gets narrow (768px viewport, or
- * 901–1100px beside the 260px sidebar). Titles then collapse to a few pixels,
- * break in the middle of a word and run under the next column.
+ * starve the title once the content area gets narrow (a phone or a 768px
+ * viewport). Titles then collapse to a few pixels, break in the middle of a word
+ * and run under the next column.
  *
  * The model is deliberately plain:
- *  - content width = viewport − sidebar (above 900px) − page padding, capped at
- *    the page's maximum width;
+ *  - content width = viewport − the two page gutters, capped at the page's
+ *    maximum width (the frame is a top bar, so it takes no width);
  *  - a content-sized track (`auto`) is budgeted at AUTO_BUDGET, a track with a
  *    fixed maximum at that maximum: the worst case for the flexible tracks;
  *  - for each selector and viewport only the rules whose @media matches count,
@@ -31,8 +31,9 @@ const read = (...path: string[]) => readFileSync(join(here, ...path), 'utf8')
 
 const REM = 16
 const AUTO_BUDGET = 9 * REM
-const SIDEBAR = 260
-const PAGE_MAX = 1180
+// The frame's own numbers (index.css: --page-max-width and --page-gutter).
+const PAGE_MAX = 1080
+const gutterAt = (viewport: number) => (viewport >= 1100 ? 2 * REM : viewport >= 640 ? 1.5 * REM : REM)
 const VIEWPORTS = [390, 640, 768, 901, 960, 1024, 1100, 1280, 1440]
 
 /** Smallest width a flexible track may be given, by selector. Default: 8rem. */
@@ -257,10 +258,7 @@ function checkGrids(source: string): Verdict {
         problems.push(`${selector} at ${viewport}px: ${message}`)
       }
 
-      const content = Math.min(
-        PAGE_MAX,
-        viewport - (viewport > 900 ? SIDEBAR : 0) - 2 * (viewport > 900 ? 2 * REM : REM),
-      )
+      const content = Math.min(PAGE_MAX, viewport - 2 * gutterAt(viewport))
       const where = `${selector} at ${viewport}px (content ${content}px)`
       const flex = tracks.filter((t): t is Extract<Track, { kind: 'flex' }> => t.kind === 'flex')
       const fixed = tracks.reduce((sum, t) => sum + (t.kind === 'fixed' ? t.px : 0), 0)
@@ -320,8 +318,8 @@ describe('grid contract', () => {
           .forecast-event { grid-template-columns: ${FIVE_COLUMNS}; }
         }`
       const { problems } = checkGrids(bad)
+      expect(problems.some((p) => p.includes('at 640px') && p.includes('overflow'))).toBe(true)
       expect(problems.some((p) => p.includes('at 768px') && p.includes('overflow'))).toBe(true)
-      expect(problems.some((p) => p.includes('at 1024px') && p.includes('overflow'))).toBe(true)
     })
 
     it('rejects the real ledger when its breakpoint regresses to 640px', () => {
@@ -330,8 +328,8 @@ describe('grid contract', () => {
       expect(at).toBeGreaterThan(-1)
       const regressed = css.slice(0, at) + '@media (min-width: 640px)' + css.slice(at + '@media (min-width: 1280px)'.length)
       const { problems } = checkGrids(regressed)
+      expect(problems.some((p) => p.includes('.forecast-event') && p.includes('at 640px'))).toBe(true)
       expect(problems.some((p) => p.includes('.forecast-event') && p.includes('at 768px'))).toBe(true)
-      expect(problems.some((p) => p.includes('.forecast-event') && p.includes('at 1024px'))).toBe(true)
     })
 
     it('accepts the same five columns from 1280px, with a two-line row below it', () => {
@@ -345,7 +343,7 @@ describe('grid contract', () => {
 
     it('still rejects those five columns at 1280px when the gap is wide', () => {
       const bad = `
-        .forecast-event { display: grid; column-gap: 4rem; }
+        .forecast-event { display: grid; column-gap: 8rem; }
         @media (min-width: 1280px) {
           .forecast-event { grid-template-columns: ${FIVE_COLUMNS}; }
         }`
@@ -383,7 +381,7 @@ describe('grid contract', () => {
 
     it('keeps the title floor after a wide minimum has taken its room', () => {
       const bad = `
-        .row { display: grid; column-gap: var(--space-md); grid-template-columns: minmax(0, 1fr) minmax(40rem, 1fr); }`
+        .row { display: grid; column-gap: var(--space-md); grid-template-columns: minmax(0, 1fr) minmax(56rem, 1fr); }`
       const { problems } = checkGrids(bad)
       expect(problems.some((p) => p.includes('at 1024px') && p.includes('floor'))).toBe(true)
     })

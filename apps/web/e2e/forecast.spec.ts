@@ -165,7 +165,7 @@ test.describe('Cenário — Previsão de caixa', () => {
     await expect(page.getByText(/Saldo hoje/)).toBeVisible()
 
     // Dashboard integration: compact future-cash summary, no duplicate page.
-    await page.goto('/dashboard')
+    await page.goto('/month-summary')
     await expect(page.getByText('Caixa futuro (30 dias)')).toBeVisible()
     await expect(page.getByText('Saldo projetado')).toBeVisible()
     await expect(page.getByText(/Próximo recorrente:/)).toBeVisible()

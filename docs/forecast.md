@@ -202,7 +202,14 @@ requisição:
   nome da moeda e uma nota explicando que os valores não são somados entre
   moedas. A linha do tempo de eventos é única e ordenada, cada linha com sua
   própria moeda e o saldo daquela moeda.
-- **Dashboard**: seção compacta "Caixa futuro (30 dias)" — **um saldo projetado
+- **Extrato** (`/dashboard`, `features/home`): a primeira tela. Diz em frase
+  quanto há e se cobre os próximos 30 dias, mostra as contas que esperam
+  resposta (com a resposta e o desfazer na própria linha), o dia de hoje, o que
+  vem pela frente e uma régua de dias. A régua usa um `input type="range"`
+  nativo. Os saldos vêm da API; depois de uma leitura que falhou, o saldo
+  previsto antigo não é mostrado. "Desfazer" de uma conta lançada estorna o
+  lançamento, e o estorno é definitivo: a data não volta a esperar resposta.
+- **Resumo do mês** (`/month-summary`): seção compacta "Caixa futuro (30 dias)" — **um saldo projetado
   por moeda**, próximo recorrente, próxima obrigação de fatura, um alerta de
   primeira data negativa por moeda afetada e contagem de recorrências com falha.
   Usa o serviço de forecast como fonte única — o frontend não calcula projeção

@@ -1,0 +1,105 @@
+import { expect, test, type Page } from '@playwright/test'
+import { createAccount, isoFromToday, seedStatement } from './home-seed.ts'
+import { pageGet, pagePost, registerViaUi } from './helpers.ts'
+
+/**
+ * Captures of the first screen in its states. Opt-in, like the other visual
+ * suites: VISUAL_QA=1. Images go to HOME_SHOTS_DIR or `qa-screenshots`.
+ */
+const OUT = process.env.HOME_SHOTS_DIR ?? 'qa-screenshots'
+
+test.skip(!process.env.VISUAL_QA, 'capturas só com VISUAL_QA=1')
+test.setTimeout(180_000)
+// The failed-forecast capture answers the request itself.
+test.use({ serviceWorkers: 'block' })
+
+const VIEWS = [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]
+
+async function shoot(page: Page, state: string) {
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    for (const size of VIEWS) {
+      await page.setViewportSize(size)
+      await page.evaluate(() => window.dispatchEvent(new Event('resize')))
+      await page.waitForTimeout(250)
+      await page.screenshot({ path: `${OUT}/${state}_${size.width}_${theme}.png` })
+    }
+  }
+  await page.setViewportSize(VIEWS[0])
+  await page.emulateMedia({ colorScheme: 'light' })
+}
+
+const plan = (page: Page) => page.getByRole('article', { name: 'Plano de saúde familiar' })
+
+test('the statement in its states', async ({ page }) => {
+  await registerViaUi(page)
+  await page.goto('/dashboard')
+  await expect(page.getByRole('link', { name: 'Cadastrar a primeira conta' })).toBeVisible()
+  await shoot(page, 'empty')
+
+  await seedStatement(page)
+  await page.goto('/dashboard')
+  await expect(plan(page)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Sim, é o de/ })).toBeVisible()
+  await shoot(page, 'opening')
+
+  await page.goto('/month-summary')
+  await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+  await page.waitForTimeout(800)
+  await shoot(page, 'old-overview')
+  await page.goto('/dashboard')
+
+  await expect(page.getByText('Corrida de aplicativo')).toBeVisible()
+  const slider = page.getByRole('slider', { name: 'Dia do extrato' })
+  await slider.focus()
+  for (let step = 0; step < 14; step += 1) await page.keyboard.press('ArrowRight')
+  await expect(page.locator('li[data-chosen-mark]')).toBeInViewport()
+  await shoot(page, 'future-day')
+  await page.reload()
+
+  await plan(page).getByRole('button', { name: 'Ainda não' }).click()
+  await page.getByRole('article', { name: /Cartão Azul/ }).getByRole('button', { name: /Registrar pagamento de/ }).click()
+  await shoot(page, 'in-use')
+  await page.reload()
+
+  await plan(page).getByRole('button', { name: /Sim, lançar/ }).click()
+  await expect(plan(page).getByRole('button', { name: 'Desfazer' })).toBeVisible()
+  await shoot(page, 'recorded')
+
+  await page.route('**/api/forecast**', (route) => route.fulfill({ status: 500, json: { detail: 'falha' } }))
+  await page.reload()
+  await expect(page.getByTestId('lead')).toContainText('A previsão não carregou', { timeout: 20_000 })
+  await shoot(page, 'error')
+  await page.unroute('**/api/forecast**')
+
+  // Nothing pending: every waiting bill answered through the API.
+  const forecast = await (await pageGet(page, '/forecast?days=30')).json()
+  for (const event of forecast.events) {
+    if (event.dueStatus === 'AHEAD') continue
+    if (event.commitmentId && event.scheduledDate) {
+      await pagePost(page, `/commitments/${event.commitmentId}/occurrences/${event.scheduledDate}/skip`, {})
+    } else if (event.invoiceId) {
+      await pagePost(page, `/credit-cards/${event.creditCardId}/invoices/${event.invoiceId}/payments`, {
+        accountId: event.accountId,
+        amount: Math.abs(event.amount),
+        paidOn: isoFromToday(0),
+      })
+    }
+  }
+  await page.reload()
+  await expect(page.getByTestId('lead')).toContainText('Nenhuma conta esperando')
+  await shoot(page, 'nothing-pending')
+
+  await createAccount(page, 'Libras', 565, 'GBP')
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Informar cotação' })).toBeVisible()
+  await shoot(page, 'missing-rate')
+
+  await page.context().setOffline(true)
+  await expect(page.getByRole('button', { name: 'Tentar novamente' }).first()).toBeVisible()
+  await shoot(page, 'offline')
+  await page.context().setOffline(false)
+})

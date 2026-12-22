@@ -21,6 +21,11 @@ export function uniqueIdentity(prefix = 'user'): TestIdentity {
   }
 }
 
+/** The first screen is up: its heading is a sentence that depends on the data. */
+export async function expectHome(page: Page): Promise<void> {
+  await expect(page.getByRole('region', { name: 'Régua dos dias' })).toBeVisible()
+}
+
 /** Registers a user through the UI and lands on the authenticated dashboard. */
 export async function registerViaUi(page: Page, identity = uniqueIdentity()): Promise<TestIdentity> {
   await page.goto('/register')
@@ -29,7 +34,7 @@ export async function registerViaUi(page: Page, identity = uniqueIdentity()): Pr
   await page.getByLabel('Senha', { exact: true }).fill(identity.password)
   await page.getByLabel('Confirmar senha').fill(identity.password)
   await page.getByRole('button', { name: 'Criar conta' }).click()
-  await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+  await expectHome(page)
   return identity
 }
 
@@ -38,7 +43,7 @@ export async function loginViaUi(page: Page, identity: TestIdentity): Promise<vo
   await page.getByLabel('E-mail').fill(identity.email)
   await page.getByLabel('Senha', { exact: true }).fill(identity.password)
   await page.getByRole('button', { name: 'Entrar' }).click()
-  await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+  await expectHome(page)
 }
 
 /** Opens "Ir para…", which lists what is not in the top bar and holds sign-out. */

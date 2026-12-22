@@ -525,6 +525,15 @@ As datas dos cenários recorrentes são calculadas por offset a partir de hoje �
 as asserções derivam dos mesmos offsets, então o resultado independe do dia de
 execução. Localizadores acessíveis (roles e labels), sem seletores CSS frágeis.
 
+### Extrato (primeira tela)
+
+`src/features/home/home.test.tsx` cobre cada resposta, o desfazer, os erros, o
+saldo provisório, a cotação em falta, a previsão que falha, a conta vazia e o
+teclado. `e2e/home.spec.ts` paga uma fatura atrasada e lança uma conta atrasada
+e desfaz as duas, confere alvos de 44 px e ausência de rolagem horizontal em
+390 e 320 px e percorre a tela pelo teclado. `e2e/home-visual.spec.ts` captura
+os estados com `VISUAL_QA=1` (`HOME_SHOTS_DIR` muda o destino).
+
 ### QA visual
 
 ```bash

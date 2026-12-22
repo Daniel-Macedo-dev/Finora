@@ -128,7 +128,7 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     }
 
     // One RATE_STALE budget is neither healthy nor complete on the dashboard.
-    await page.goto('/dashboard')
+    await page.goto('/month-summary')
     const budgets = dashboardBudgets(page)
     await expect(budgets.getByText('Cotação antiga')).toBeVisible()
     await expect(budgets.getByText('Tudo sob controle')).toHaveCount(0)
@@ -150,7 +150,7 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     await expect(row.getByText('Restante indisponível')).toBeVisible()
     await expect(row.getByText(/Convertido a/)).toHaveCount(0)
 
-    await page.goto('/dashboard')
+    await page.goto('/month-summary')
     await expect(dashboardBudgets(page).getByText('Tudo sob controle')).toHaveCount(0)
   })
 
@@ -177,7 +177,7 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     await budget(page, 'Alimentação', 1000)
     await expense(page, 'Alimentação', 100, 'BRL')
 
-    await page.goto('/dashboard')
+    await page.goto('/month-summary')
 
     const budgets = dashboardBudgets(page)
     await expect(budgets.getByText('Tudo sob controle')).toBeVisible()

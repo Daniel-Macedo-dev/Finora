@@ -240,7 +240,11 @@ async function captureScreens(page: Page, seeded: Seeded, theme: Theme): Promise
       if (screen.currency === 'JPY' || screen.name === 'lista') {
         const yen =
           screen.name === 'lista' ? page.getByRole('link', { name: /Cartão Tóquio/ }) : main
-        await expect(yen.getByText(/JP¥\s?[\d.]+,\d/), `centavo de iene em ${where}`).toHaveCount(0)
+        // One amount element at a time: joined text would read the percentage
+        // beside an amount as its cents.
+        const amounts = await yen.locator('.money').allTextContents()
+        expect(amounts.filter((text) => /JP¥/.test(text)).length, `valores em iene em ${where}`).toBeGreaterThan(0)
+        expect(amounts.filter((text) => /JP¥\s?[\d.]+,\d/.test(text)), `centavo de iene em ${where}`).toEqual([])
       }
 
       const layout = await page.evaluate(() => {

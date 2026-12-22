@@ -818,7 +818,7 @@
 
 .tx-form-error {
   flex: none;
-  padding: var(--space-sm) var(--space-md) 0;
+  padding: var(--space-sm) var(--space-md) var(--space-3);
 }
 
 .tx-form > .form-footer {

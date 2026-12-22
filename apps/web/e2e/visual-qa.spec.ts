@@ -262,7 +262,7 @@ test('captura estados principais em todos os viewports', async ({ page }) => {
   const { itemId, emptyItemId, cardId, invoiceId, legacyCardId } = await seedDemoData(page)
 
   const pages: Array<[string, string]> = [
-    ['/dashboard', 'dashboard'],
+    ['/month-summary', 'dashboard'],
     ['/transactions', 'transactions'],
     ['/legacy-credit', 'legacy-credit'],
     ['/credit-cards', 'credit-cards'],
@@ -381,7 +381,7 @@ test('captura estados principais em todos os viewports', async ({ page }) => {
   // forecast screens.
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.addInitScript(() => localStorage.setItem('finora.theme', 'dark'))
-  await capture(page, '/dashboard', 'dashboard-dark', VIEWPORTS[0])
+  await capture(page, '/month-summary', 'dashboard-dark', VIEWPORTS[0])
   await capture(page, '/legacy-credit', 'legacy-credit-dark', VIEWPORTS[0])
   await page.getByRole('button', { name: 'Ver conversão' }).first().click()
   await page.waitForLoadState('networkidle')

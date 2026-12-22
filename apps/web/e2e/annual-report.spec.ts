@@ -176,7 +176,7 @@ test('o relatório é só do dono: outro usuário não vê os lançamentos dele'
 test('o item "Relatório anual" está na navegação e leva à tela', async ({ page }) => {
   await registerViaUi(page, uniqueIdentity('rep'))
 
-  await page.goto('/dashboard')
+  await page.goto('/month-summary')
   await goTo(page, 'Relatório anual')
 
   await expect(page).toHaveURL(/\/reports$/)

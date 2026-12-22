@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { goTo, openGoTo, uniqueIdentity } from './helpers.ts'
+import { expectHome, goTo, openGoTo, uniqueIdentity } from './helpers.ts'
 
 test.describe.serial('PWA e acesso offline seguro', () => {
   let context: BrowserContext
@@ -43,7 +43,7 @@ test.describe.serial('PWA e acesso offline seguro', () => {
     await page.getByRole('button', { name: 'Criar conta' }).click()
     const response = await responsePromise
     expect(response.status(), await response.text()).toBe(201)
-    await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(page)
     await page.goto('/settings')
     await expect(page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' })).toBeVisible()
   })

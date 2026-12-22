@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goTo, logoutViaUi, openGoTo, registerViaUi, uniqueIdentity } from './helpers.ts'
+import { expectHome, goTo, logoutViaUi, openGoTo, registerViaUi, uniqueIdentity } from './helpers.ts'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
@@ -12,7 +12,7 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
     await page.getByLabel('Senha', { exact: true }).fill(identity.password)
     await page.getByLabel('Confirmar senha').fill(identity.password)
     await page.getByRole('button', { name: 'Criar conta' }).click()
-    await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(page)
 
     // The four places are in sight on a phone too.
     const places = page.getByRole('navigation', { name: 'Navegação principal' })
@@ -50,6 +50,6 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
     await page.getByLabel('E-mail').fill(identity.email)
     await page.getByLabel('Senha', { exact: true }).fill(identity.password)
     await page.getByRole('button', { name: 'Entrar' }).click()
-    await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(page)
   })
 })

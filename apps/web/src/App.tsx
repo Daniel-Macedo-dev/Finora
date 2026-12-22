@@ -6,6 +6,7 @@ import RequireAuth from './features/auth/RequireAuth'
 const LoginPage = lazy(() => import('./features/auth/LoginPage'))
 const RegisterPage = lazy(() => import('./features/auth/RegisterPage'))
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'))
+const HomePage = lazy(() => import('./features/home/HomePage'))
 const TransactionsPage = lazy(() => import('./features/transactions/TransactionsPage'))
 const StatementImportsPage = lazy(
   () => import('./features/statement-imports/StatementImportsPage'),
@@ -45,7 +46,7 @@ export default function App() {
         }
       >
         <Route index element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/dashboard" element={<HomePage />} />
         <Route path="/month-summary" element={<DashboardPage />} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/statement-imports" element={<StatementImportsPage />} />

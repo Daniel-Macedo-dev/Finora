@@ -171,10 +171,10 @@ async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Pr
   for (const viewport of VIEWPORTS) {
     const where = `${scenario.state} @ ${viewport.name} / ${theme}`
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
-    await page.goto('/dashboard')
+    await page.goto('/month-summary')
     await page.waitForLoadState('networkidle')
 
-    await expect(page, where).toHaveURL(/\/dashboard$/)
+    await expect(page, where).toHaveURL(/\/month-summary$/)
     await expect(page.locator('html'), where).toHaveAttribute('data-theme', theme)
     const panel = page.getByRole('region', { name: 'Observações' })
     await expect(panel, where).toBeVisible()

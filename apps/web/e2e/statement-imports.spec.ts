@@ -388,7 +388,7 @@ test('the primary CSV flow completes at 390px', async ({ browser }) => {
   await createAccount(page)
 
   // Navigation through "Ir para…".
-  await page.goto('/dashboard')
+  await page.goto('/month-summary')
   await goTo(page, 'Importar extrato')
   await page.getByRole('button', { name: 'Importar extrato' }).first().click()
   await selectAccount(page, 'Conta Corrente')
