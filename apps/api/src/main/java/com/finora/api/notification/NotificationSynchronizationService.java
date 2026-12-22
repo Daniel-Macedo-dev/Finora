@@ -16,8 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 /** Synchronizes one owner's durable inbox from the authoritative due-event feed. */
 public class NotificationSynchronizationService {
-    static final int OVERDUE_LOOKBACK_DAYS = 30;
-
     private final NotificationRepository notifications;
     private final NotificationPreferencesService preferencesService;
     private final DueEventService dueEvents;
@@ -45,7 +43,8 @@ public class NotificationSynchronizationService {
         Instant now = Instant.now(clock);
         LocalDate today = LocalDate.now(clock);
         List<DueEvent> events = preferences.isEnabled()
-                ? dueEvents.eventsForUser(userId, today.minusDays(OVERDUE_LOOKBACK_DAYS),
+                ? dueEvents.eventsForUser(userId,
+                        today.minusDays(DueEventService.OVERDUE_LOOKBACK_DAYS),
                         today.plusDays(preferences.getUpcomingLeadDays()),
                         preferences.getUpcomingLeadDays()).events().stream()
                         .filter(event -> enabled(preferences, event.type())).toList()
