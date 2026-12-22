@@ -285,7 +285,16 @@ categoria com salvar-como-regra, revisão de duplicata lado a lado com
 duplicata exata bloqueada e possível duplicata com override explícito,
 inclusão/exclusão em lote, bloqueio de confirmação, resultado parcial,
 retentativa, histórico, confirmação de desfazer e bloqueio, invalidação de
-queries, nomes acessíveis.
+queries, nomes acessíveis; a importação esperando todo salvamento de linha e de
+conta, e a linha recusada ficando na tela pelo nome. As recusas das regras de
+categoria ficam em `category-rule-refusals.test.tsx`: resposta depois de fechar
+o diálogo (X e Escape; criar, salvar, ativar e excluir), cada recusa presa à sua
+regra, duas recusas ao mesmo tempo e a resposta atrasada que não fecha nem
+renomeia o formulário de outra regra.
+
+A confirmação de registro compartilhada (`useRecordConfirmation.test.tsx`) cobre
+o diálogo ocupado só para o registro enviado, a recusa que chega depois de
+fechar e fica presa ao seu registro, e o lugar dessas recusas numa lista.
 
 O gráfico de seis meses do dashboard (`dashboard-caderno.test.tsx`, bloco
 "gráfico de evolução") é um gráfico de linhas dentro do herói do mês: a linha

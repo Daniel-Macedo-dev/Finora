@@ -319,12 +319,31 @@ describe('CommitmentForm amount currency', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('keeps the generic message for a zero or unreadable amount', async () => {
+  it('refuses more than two decimals in the shared words', async () => {
     const onSubmit = renderForm()
     await ready()
-    await fillCommon('abc')
+    await fillCommon('10,1234')
     await userEvent.click(screen.getByRole('button', { name: 'Criar recorrente' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Informe um valor maior que zero.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use no máximo duas casas decimais.')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('never rounds a stored yen amount with centavos in the field', async () => {
+    renderForm({ editing: commitment({ amount: 100.5, currency: 'JPY' }) })
+    await ready()
+    expect(screen.getByLabelText('Valor (JPY)')).toHaveValue('100,50')
+  })
+
+  it.each([
+    ['abc', 'Informe um valor numérico válido.'],
+    ['0', 'Informe um valor maior que zero.'],
+    ['   ', 'Informe um valor maior que zero.'],
+  ])('answers the amount "%s" with "%s"', async (typed, message) => {
+    const onSubmit = renderForm()
+    await ready()
+    await fillCommon(typed)
+    await userEvent.click(screen.getByRole('button', { name: 'Criar recorrente' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(onSubmit).not.toHaveBeenCalled()
   })
 })

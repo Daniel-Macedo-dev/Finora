@@ -36,11 +36,41 @@ alargou colunas por especulação. A moeda é que decide quantas casas têm
 significado: `MoneyRules.validateScale` recusa `100,50` em JPY com
 `CURRENCY_FRACTION_INVALID` em vez de arredondar silenciosamente o que o usuário
 digitou, e `MoneyRules.normalize(valor, moeda)` reduz JPY a ienes inteiros antes
-de gravar. No front, `parseMoneyInput` aplica a mesma regra.
+de gravar. No front, a mesma regra está em `lib/money`, e todo formulário de
+dinheiro passa por ela.
 
 Na digitação de dinheiro valem `1234,56`, `1.234,56` (ponto de milhar), `1.500`
 (mil e quinhentos) e `1234.56`; texto que não é um valor claro (`1,500.00`,
 `1,500`) é recusado no campo, nunca adivinhado.
+
+`readMoneyInput(texto, moeda)` devolve o valor ou a recusa. O mesmo texto, na
+mesma moeda, é aceito ou recusado com as mesmas palavras em qualquer campo:
+
+| Caso | Mensagem |
+| --- | --- |
+| Texto preenchido que não é um valor | "Informe um valor numérico válido." |
+| Fração em iene | "O iene não tem centavos: informe um valor inteiro." |
+| Mais de duas casas | "Use no máximo duas casas decimais." |
+| Mais de 12 algarismos na parte inteira (`1000000000000`) | "Valor grande demais." |
+
+As casas são julgadas no texto digitado, antes de virar número: zeros no fim não
+contam (`0,500` vale em real e `100,00` em iene), e nenhum algarismo é perdido
+na conversão. O tamanho também: o limite é o do servidor
+(`@Digits(integer = 12, fraction = 2)`, `NUMERIC(14,2)`), e zeros à esquerda não
+contam (`000999999999999` é aceito).
+
+`isBlankAmount(texto)` diz se o campo ficou sem preencher (vazio ou só espaços),
+e cada formulário pergunta isso antes de ler. O que um campo vazio significa, e
+as palavras para vazio, zero e sinal, continuam em cada formulário, porque
+dependem do que o campo aceita.
+
+`moneyInputText(valor, moeda)` escreve um valor guardado no campo: as casas da
+moeda, com vírgula e sem separador de milhar (`10,50`; em iene, `1500`). Nunca
+arredonda: um valor com mais casas do que a moeda permite (iene `100,50`)
+aparece como está, para ser recusado e corrigido.
+
+Um formulário novo usa `isBlankAmount`, `readMoneyInput` e `moneyInputText` e
+não chama `parseMoneyInput` nem formata o campo com `toFixed`.
 
 ## Moeda nativa e moeda base
 

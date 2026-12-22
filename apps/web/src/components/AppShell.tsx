@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LoadingCards } from './states'
+import { PageErrorBoundary } from './ErrorBoundaries'
 import Dialog from './Dialog'
 import AppShellGoTo from './AppShellGoTo'
 import { useConnectionNotice } from './connectionNotice'
@@ -374,9 +375,11 @@ export default function AppShell() {
           </div>
         )}
         {offlineUnlocked && !offlineRouteSupported ? <OfflineUnavailable /> : (
-          <Suspense fallback={<LoadingCards count={3} height={120} />}>
-            <Outlet />
-          </Suspense>
+          <PageErrorBoundary>
+            <Suspense fallback={<LoadingCards count={3} height={120} />}>
+              <Outlet />
+            </Suspense>
+          </PageErrorBoundary>
         )}
       </main>
 

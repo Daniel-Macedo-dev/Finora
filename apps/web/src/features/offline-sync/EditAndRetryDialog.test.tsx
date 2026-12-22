@@ -157,7 +157,21 @@ describe('EditAndRetryDialog', () => {
     await user.type(field, '100,50')
     await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
-    expect(await screen.findByText('JPY não tem centavos: informe um valor inteiro.')).toBeVisible()
+    expect(await screen.findByText('O iene não tem centavos: informe um valor inteiro.')).toBeVisible()
+    expect(reviseAndRetry).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['BRL', 1.005, '1,005'],
+    ['JPY', 100.5, '100,50'],
+  ])('never rounds a queued %s amount of %s, and does not save it', async (currency, stored, shown) => {
+    const user = userEvent.setup()
+    renderDialog(entryOf('GOAL', { name: 'Viagem', targetAmount: stored, currency }))
+    expect(screen.getByLabelText(/^Valor alvo/)).toHaveValue(shown)
+
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+
+    expect(screen.getByLabelText(/^Valor alvo/)).toHaveAttribute('aria-invalid', 'true')
     expect(reviseAndRetry).not.toHaveBeenCalled()
   })
 
@@ -265,6 +279,21 @@ describe('EditAndRetryDialog', () => {
     expect(reviseAndRetry).not.toHaveBeenCalled()
   })
 
+  it('takes a required amount of only spaces as not filled, not as unreadable text', async () => {
+    const user = userEvent.setup()
+    renderDialog(
+      entryOf('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
+    )
+    const amount = screen.getByLabelText(/^Valor/)
+    await user.clear(amount)
+    await user.type(amount, '   ')
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeVisible()
+    expect(screen.queryByText('Informe um valor numérico válido.')).toBeNull()
+    expect(reviseAndRetry).not.toHaveBeenCalled()
+  })
+
   it('cancel closes without touching the entry', async () => {
     const user = userEvent.setup()
     const { onClose } = renderDialog(
@@ -339,7 +368,7 @@ describe('currency of a conflict the server answered without a snapshot', () => 
     await user.clear(field)
     await user.type(field, '100,50')
     await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
-    expect(await screen.findByText('JPY não tem centavos: informe um valor inteiro.')).toBeVisible()
+    expect(await screen.findByText('O iene não tem centavos: informe um valor inteiro.')).toBeVisible()
     expect(reviseAndRetry).not.toHaveBeenCalled()
 
     await user.clear(field)

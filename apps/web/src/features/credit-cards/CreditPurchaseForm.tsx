@@ -3,12 +3,18 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { currencyFractionDigits, formatMoney, parseMoneyInput } from '../../lib/money'
+import {
+  currencyFractionDigits,
+  formatMoney,
+  isBlankAmount,
+  moneyInputText,
+  readMoneyInput,
+  type MoneyReading,
+} from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import { dateHint } from './date-hint'
 import InstallmentPreview from './InstallmentPreview'
-import { amountInputValue, refusedAmountMessage } from './money-input'
 import type { CardPurchase, CreditCard, PurchaseRequest } from './types'
 
 interface CreditPurchaseFormProps {
@@ -41,7 +47,7 @@ export default function CreditPurchaseForm({
   const [categoryId, setCategoryId] = useState(initial ? String(initial.category.id) : '')
   const [purchaseDate, setPurchaseDate] = useState(initial?.purchaseDate ?? todayIso())
   const [totalAmount, setTotalAmount] = useState(
-    initial ? amountInputValue(initial.totalAmount, card.currency) : '',
+    moneyInputText(initial?.totalAmount, card.currency),
   )
   const [installmentCount, setInstallmentCount] = useState(
     initial ? String(initial.installmentCount) : '1',
@@ -55,7 +61,11 @@ export default function CreditPurchaseForm({
   )
 
   // A purchase is always in its card's currency; there is nothing to choose.
-  const parsedAmount = parseMoneyInput(totalAmount, card.currency)
+  const invalidAmount = 'Informe um valor maior que zero.'
+  const reading: MoneyReading = isBlankAmount(totalAmount)
+    ? { error: invalidAmount }
+    : readMoneyInput(totalAmount, card.currency)
+  const parsedAmount = reading.value ?? null
   const noCents = currencyFractionDigits(card.currency) === 0
   const parsedCount = Number(installmentCount)
 
@@ -65,14 +75,8 @@ export default function CreditPurchaseForm({
     if (!description.trim()) {
       nextErrors.description = 'Informe a descrição.'
     }
-    if (parsedAmount === null) {
-      nextErrors.totalAmount = refusedAmountMessage(
-        totalAmount,
-        card.currency,
-        'Informe um valor maior que zero.',
-      )
-    } else if (parsedAmount <= 0) {
-      nextErrors.totalAmount = 'Informe um valor maior que zero.'
+    if (parsedAmount === null || parsedAmount <= 0) {
+      nextErrors.totalAmount = reading.error ?? invalidAmount
     }
     if (!purchaseDate) {
       nextErrors.purchaseDate = 'Informe a data da compra.'

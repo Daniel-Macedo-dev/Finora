@@ -3,7 +3,13 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { currencyFractionDigits, parseMoneyInput, type CurrencyCode } from '../../lib/money'
+import {
+  currencyFractionDigits,
+  isBlankAmount,
+  readMoneyInput,
+  type CurrencyCode,
+  type MoneyReading,
+} from '../../lib/money'
 import { useCategories } from '../shared/api'
 import { ADJUSTMENT_KIND_LABELS, type AdjustmentKind, type AdjustmentRequest } from './types'
 
@@ -33,43 +39,16 @@ interface FieldErrors {
   categoryId?: string
 }
 
-/**
- * Yen is shown as "JP¥ 1.500", so that is how people type it. `parseMoneyInput`
- * reads a lone dot as a decimal point, which would turn 1.500 into 1,5 and
- * refuse it; for a currency with no centavos a dot followed by exactly three
- * digits can only be a thousands separator. A leading zero ("0.500", "01.500")
- * is not a valid first group, so those are left alone and refused by the parser
- * instead of being silently read as 500 or 1500.
- */
-function normalizeAmountInput(raw: string, currency: CurrencyCode): string {
-  const trimmed = raw.trim()
-  if (currencyFractionDigits(currency) === 0 && /^[1-9]\d{0,2}(\.\d{3})+$/.test(trimmed)) {
-    return trimmed.replace(/\./g, '')
+function validateAmount(raw: string, currency: CurrencyCode): MoneyReading {
+  const notPositive = 'Informe um valor maior que zero.'
+  if (isBlankAmount(raw)) {
+    return { error: notPositive }
   }
-  return trimmed
-}
-
-function validateAmount(raw: string, currency: CurrencyCode): { value?: number; error?: string } {
-  const digits = currencyFractionDigits(currency)
-  const value = parseMoneyInput(normalizeAmountInput(raw, currency), currency)
-  if (value === null) {
-    if (!raw.trim()) {
-      return { error: 'Informe um valor maior que zero.' }
-    }
-    // Would it parse as an ordinary two-decimal amount? Then only the centavos
-    // are wrong for this currency.
-    if (digits === 0 && parseMoneyInput(raw, 'BRL') !== null) {
-      return { error: `${currency} não tem centavos: informe um valor inteiro.` }
-    }
-    return { error: 'Informe um valor numérico válido.' }
+  const reading = readMoneyInput(raw, currency)
+  if (reading.error === undefined && reading.value <= 0) {
+    return { error: notPositive }
   }
-  if (value <= 0) {
-    return { error: 'Informe um valor maior que zero.' }
-  }
-  if (digits > 0 && Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) {
-    return { error: 'Use no máximo duas casas decimais.' }
-  }
-  return { value }
+  return reading
 }
 
 export default function InvoiceAdjustmentForm({
