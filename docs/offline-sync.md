@@ -333,8 +333,14 @@ deles. Mapeamentos de outro dono nunca são aceitos nem mesclados.
 ## Replay
 
 Só acontece com **todas** estas condições verdadeiras: aplicativo aberto, cofre
-desbloqueado, navegador online, sessão do servidor válida e do mesmo dono, e
+desbloqueado, API respondendo, sessão do servidor válida e do mesmo dono, e
 nenhum outro replay em andamento.
+
+O que decide se há conexão é a API responder, não o computador ter rede. O evento
+`offline` do navegador só faz o cliente perguntar à API uma vez (qualquer resposta
+HTTP conta), e `navigator.onLine` não decide nada sozinho. Com a API
+inalcançável, uma escrita fora da fila offline falha na hora, mantém o que foi
+digitado e não é reenviada depois; os dados já carregados continuam na tela.
 
 Gatilhos: "Sincronizar agora", retorno de conectividade, revalidação de sessão do
 mesmo dono e retomada de foco. **Não há polling** e nada dispara por render.
