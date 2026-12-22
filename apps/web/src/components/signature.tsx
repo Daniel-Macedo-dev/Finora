@@ -12,11 +12,17 @@ import './signature.css'
 /* ------------------------------------------------------------------ Marco */
 
 interface MarcoProps {
-  /** md: a 22px halo and a 10px ring (charts, timelines). sm: 16px and 8px, at text scale. */
-  size?: 'md' | 'sm'
   /**
-   * ring: the open centre of variant A. core: variant B's solid core, a 26px
-   * halo, a 16px ring with a graphite rim and an 8px solid brass centre.
+   * md: a 22px halo and a 10px ring (charts, timelines). sm: a 16px halo, at
+   * text scale. lg: a 26px halo (the solid core's large size).
+   */
+  size?: 'lg' | 'md' | 'sm'
+  /**
+   * ring: the open centre of variant A. core: variant B's solid core, in two
+   * sizes. lg (and the default md): a 26px halo, a 16px alabaster ring with a
+   * 1.5px graphite rim and an 8px solid brass centre. sm: a 16px halo, a 10px ring
+   * with a 1.25px rim and a 5px centre, which keeps its centre readable at text
+   * scale.
    */
   kind?: 'ring' | 'core'
   /** A filled centre instead of an open one: the louder datum (a critical alert). */

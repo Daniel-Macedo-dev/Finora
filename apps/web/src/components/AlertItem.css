@@ -1,0 +1,64 @@
+/* The alert item: the surface of a card, a hairline, and a solid 2px rule on the
+   left in the tone of the state. The rule is a flush bar inside the clipped box,
+   so the rounded corners trim it (never a border on a rounded box). The fill is
+   always the surface (no tinted wash) and nothing here is brass. The text is
+   --ink-primary and --ink-secondary, at least 4.5:1 on the surface in both themes. */
+
+.alert-item {
+  --alert-tone: var(--border-strong);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: var(--space-3) var(--space-md) var(--space-3) calc(var(--space-md) + 2px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.alert-item::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--alert-tone);
+  pointer-events: none;
+}
+
+.alert-item[data-tone='negative'] {
+  --alert-tone: var(--negative);
+}
+
+.alert-item[data-tone='warning'] {
+  --alert-tone: var(--warning);
+}
+
+.alert-item[data-tone='positive'] {
+  --alert-tone: var(--positive);
+}
+
+.alert-item[data-tone='info'] {
+  --alert-tone: var(--info);
+}
+
+.alert-item[data-tone='neutral'] {
+  --alert-tone: var(--border-strong);
+}
+
+.alert-item p {
+  color: var(--ink-secondary);
+}
+
+/* A link or an action of the item keeps its own width and a 44px target. */
+.alert-item > a,
+.alert-item > button {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  min-height: var(--target-min);
+}

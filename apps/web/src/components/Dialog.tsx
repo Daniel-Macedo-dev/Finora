@@ -65,7 +65,7 @@ export default function Dialog({ open, title, onClose, children, wide }: DialogP
         <h2 className="dialog-title">{title}</h2>
         <button
           type="button"
-          className="btn btn-ghost btn-icon"
+          className="dialog-close"
           onClick={onClose}
           aria-label="Fechar"
         >
