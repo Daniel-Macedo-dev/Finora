@@ -5,6 +5,7 @@ import Dialog from '../../components/Dialog'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
+import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
 import { currencyOptions, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import {
@@ -64,7 +65,6 @@ export default function ExchangeRatesPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<ExchangeRate | null>(null)
   const [formDefaults, setFormDefaults] = useState<{ from?: CurrencyCode; to?: CurrencyCode }>({})
-  const [deleting, setDeleting] = useState<ExchangeRate | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [notice, setNotice] = useState('')
 
@@ -77,10 +77,18 @@ export default function ExchangeRatesPage() {
   })
   const createMutation = useCreateExchangeRate()
   const updateMutation = useUpdateExchangeRate()
-  const deleteMutation = useDeleteExchangeRate()
+  const deletion = useRecordConfirmation({
+    mutation: useDeleteExchangeRate(),
+    idOf: (rate: ExchangeRate) => rate.id,
+    variablesOf: (rate: ExchangeRate) => rate,
+  })
+  const deleting = deletion.record
 
   const { headingRef, emptyActionRef, requestFocus } = useFocusAfterDelete(
     deleting !== null || list.isFetching,
+    false,
+    // Only then is the list replaced by the error state.
+    list.isError && !list.data,
   )
 
   const data = list.data
@@ -164,27 +172,14 @@ export default function ExchangeRatesPage() {
   }
 
   function openDelete(rate: ExchangeRate) {
-    deleteMutation.reset()
     setNotice('')
-    setDeleting(rate)
-  }
-
-  function closeDelete() {
-    deleteMutation.reset()
-    setDeleting(null)
+    deletion.open(rate)
   }
 
   function confirmDelete() {
-    if (!deleting || deleteMutation.isPending) {
-      return
-    }
-    const target = deleting
-    deleteMutation.mutate(target, {
-      onSuccess: () => {
-        requestFocus()
-        setDeleting(null)
-        setNotice(`Cotação ${describe(target)} excluída.`)
-      },
+    deletion.send((_data, sent) => {
+      requestFocus()
+      setNotice(`Cotação ${describe(sent)} excluída.`)
     })
   }
 
@@ -211,7 +206,7 @@ export default function ExchangeRatesPage() {
   )
 
   const showFilters = filtering || (data !== undefined && data.totalElements > 0)
-  const deleteFailure = deleteMutation.isError ? describeRateFailure(deleteMutation.error) : null
+  const deleteFailure = deletion.error != null ? describeRateFailure(deletion.error) : null
 
   return (
     <>
@@ -224,6 +219,13 @@ export default function ExchangeRatesPage() {
       <p role="status" className="fx-notice">
         {notice}
       </p>
+
+      {deletion.lateRefusals.map(({ id, record, error }) => (
+        <p key={id} role="alert" className="field-error">
+          Não foi possível excluir a cotação {describe(record)}:{' '}
+          {describeRateFailure(error).message}
+        </p>
+      ))}
 
       {pairs.length > 0 && (
         <section className="fx-latest" aria-labelledby="fx-latest-heading">
@@ -492,7 +494,7 @@ export default function ExchangeRatesPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the page
           behind a modal is inert, so the reason has to live in the dialog. */}
-      <Dialog open={deleting !== null} title="Excluir cotação" onClose={closeDelete}>
+      <Dialog open={deleting !== null} title="Excluir cotação" onClose={deletion.close}>
         <p className="fx-confirm-message">
           {deleting
             ? `Excluir a cotação ${describe(deleting)}? Essa ação não pode ser desfeita. Valores já gravados em contas e lançamentos não mudam.`
@@ -507,8 +509,8 @@ export default function ExchangeRatesPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={closeDelete}
-            disabled={deleteMutation.isPending}
+            onClick={deletion.close}
+            disabled={deletion.sending}
           >
             Cancelar
           </button>
@@ -516,9 +518,9 @@ export default function ExchangeRatesPage() {
             type="button"
             className="btn btn-danger"
             onClick={confirmDelete}
-            disabled={deleteMutation.isPending}
+            disabled={deletion.sending || deletion.blocked}
           >
-            {deleteMutation.isPending ? 'Aguarde…' : 'Excluir'}
+            {deletion.sending ? 'Aguarde…' : 'Excluir'}
           </button>
         </div>
       </Dialog>
