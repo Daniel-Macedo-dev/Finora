@@ -43,26 +43,33 @@ Na digitação de dinheiro valem `1234,56`, `1.234,56` (ponto de milhar), `1.500
 (mil e quinhentos) e `1234.56`; texto que não é um valor claro (`1,500.00`,
 `1,500`) é recusado no campo, nunca adivinhado.
 
-`readMoneyInput(texto, moeda, mensagemDoCampo)` devolve o valor ou a recusa. O
-mesmo texto, na mesma moeda, é aceito ou recusado com as mesmas palavras em
-qualquer campo:
+`readMoneyInput(texto, moeda)` devolve o valor ou a recusa. O mesmo texto, na
+mesma moeda, é aceito ou recusado com as mesmas palavras em qualquer campo:
 
 | Caso | Mensagem |
 | --- | --- |
-| Texto que não é um valor | a do próprio campo |
+| Texto preenchido que não é um valor | "Informe um valor numérico válido." |
 | Fração em iene | "O iene não tem centavos: informe um valor inteiro." |
-| Mais de duas casas, pelo valor (`0,500` vale em real) | "Use no máximo duas casas decimais." |
+| Mais de duas casas | "Use no máximo duas casas decimais." |
+| Valor que o número não guarda exatamente (`9007199254740993`) | "Valor grande demais." |
 
-Sinal, zero e campo obrigatório continuam em cada formulário, porque dependem do
-que o campo aceita.
+As casas são julgadas no texto digitado, antes de virar número: zeros no fim não
+contam (`0,500` vale em real e `100,00` em iene), e nenhum algarismo é perdido
+na conversão. O tamanho também: o valor só é aceito se o número o devolve como
+foi digitado.
+
+`isBlankAmount(texto)` diz se o campo ficou sem preencher (vazio ou só espaços),
+e cada formulário pergunta isso antes de ler. O que um campo vazio significa, e
+as palavras para vazio, zero e sinal, continuam em cada formulário, porque
+dependem do que o campo aceita.
 
 `moneyInputText(valor, moeda)` escreve um valor guardado no campo: as casas da
 moeda, com vírgula e sem separador de milhar (`10,50`; em iene, `1500`). Nunca
 arredonda: um valor com mais casas do que a moeda permite (iene `100,50`)
 aparece como está, para ser recusado e corrigido.
 
-Um formulário novo usa essas duas funções e não chama `parseMoneyInput` nem
-formata o campo com `toFixed`.
+Um formulário novo usa `isBlankAmount`, `readMoneyInput` e `moneyInputText` e
+não chama `parseMoneyInput` nem formata o campo com `toFixed`.
 
 ## Moeda nativa e moeda base
 
