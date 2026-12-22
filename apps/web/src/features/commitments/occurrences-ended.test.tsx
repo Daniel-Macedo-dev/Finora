@@ -55,7 +55,9 @@ const ended: Occurrence = {
   afterEnd: true,
 }
 
-const ENDED_TEXT = 'Conta encerrada antes desta data'
+const ENDED_TEXT = 'Depois do fim do recorrente (05/06/2026)'
+/** Matches the sentence with or without its date, for the absence checks. */
+const ENDED_PATTERN = /Depois do fim do recorrente/
 const PENDING_ACTIONS = ['Já está lançado', 'Executar', 'Tentar de novo', 'Pular', 'Reagendar']
 
 function json(body: unknown): Response {
@@ -66,7 +68,7 @@ function json(body: unknown): Response {
 }
 
 /** `server.row` is what the API answers now; a test changes it as the API would. */
-function renderDialog(row: Partial<Occurrence> = {}) {
+function renderDialog(row: Partial<Occurrence> = {}, definition: Commitment = commitment) {
   const server = { row: { ...ended, ...row } }
   const posts: string[] = []
   vi.stubGlobal(
@@ -89,7 +91,7 @@ function renderDialog(row: Partial<Occurrence> = {}) {
   const tree = (open: boolean) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <OccurrencesDialog commitment={open ? commitment : null} onClose={() => undefined} />
+        <OccurrencesDialog commitment={open ? definition : null} onClose={() => undefined} />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -122,13 +124,23 @@ describe('OccurrencesDialog: conta encerrada', () => {
     expect(screen.queryByText('Agendada')).not.toBeInTheDocument()
     expect(screen.queryByText('Já está lançado?')).not.toBeInTheDocument()
     expectNoPendingActions()
+    // The moved date may precede the end; the original one stays on the row.
+    expect(screen.getByText(/movida de/)).toBeInTheDocument()
+  })
+
+  it('leaves the date out when the list does not know the end yet', async () => {
+    renderDialog({}, { ...commitment, endDate: null })
+
+    expect(await screen.findByText('Depois do fim do recorrente')).toBeInTheDocument()
+    expect(screen.queryByText(/\(—\)/)).not.toBeInTheDocument()
+    expectNoPendingActions()
   })
 
   it('keeps every action for a row scheduled on the end date', async () => {
     renderDialog({ afterEnd: false })
 
     expect(await screen.findByText('Agendada')).toBeInTheDocument()
-    expect(screen.queryByText(ENDED_TEXT)).not.toBeInTheDocument()
+    expect(screen.queryByText(ENDED_PATTERN)).not.toBeInTheDocument()
     for (const name of ['Já está lançado', 'Executar', 'Pular', 'Reagendar']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
@@ -144,7 +156,7 @@ describe('OccurrencesDialog: conta encerrada', () => {
 
     expect(await screen.findByRole('button', { name: 'Executar' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reagendar' })).toBeInTheDocument()
-    expect(screen.queryByText(ENDED_TEXT)).not.toBeInTheDocument()
+    expect(screen.queryByText(ENDED_PATTERN)).not.toBeInTheDocument()
   })
 
   it('still undoes a link, then treats the pending row as ended', async () => {
@@ -163,7 +175,7 @@ describe('OccurrencesDialog: conta encerrada', () => {
   it('still reverses a posted row', async () => {
     const { posts } = renderDialog({ status: 'MATERIALIZED', transactionId: 7 })
     expect(await screen.findByText('Executada')).toBeInTheDocument()
-    expect(screen.queryByText(ENDED_TEXT)).not.toBeInTheDocument()
+    expect(screen.queryByText(ENDED_PATTERN)).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Estornar' }))
     const confirm = await screen.findByRole('dialog', { name: /estornar ocorrência/i })
@@ -190,7 +202,7 @@ describe('OccurrencesDialog: conta encerrada', () => {
     renderDialog({ status: 'SKIPPED' })
 
     expect(await screen.findByText('Pulada')).toBeInTheDocument()
-    expect(screen.queryByText(ENDED_TEXT)).not.toBeInTheDocument()
+    expect(screen.queryByText(ENDED_PATTERN)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reativar' })).not.toBeInTheDocument()
     expectNoPendingActions()
   })

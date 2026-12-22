@@ -703,9 +703,10 @@ table.data.occurrence-table td {
   table.data.reflow.occurrence-table tbody tr:last-child {
     background-image: none;
   }
+}
 
-  /* A sentence, not a status word: with large text it must wrap, not be cut. */
-  .occurrence-ended {
-    white-space: normal;
-  }
+/* A sentence, not a status word: it wraps instead of pushing the actions off
+   the sheet on a desktop, or being cut on a phone with large text. */
+.occurrence-ended {
+  white-space: normal;
 }

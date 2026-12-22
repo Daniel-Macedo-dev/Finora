@@ -321,7 +321,10 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                         >
                           {failed && <AlertOctagon size={13} aria-hidden="true" />}
                           {ended
-                            ? 'Conta encerrada antes desta data'
+                            ? // A list older than this answer may not know the end date yet.
+                              commitment.endDate
+                              ? `Depois do fim do recorrente (${formatDate(commitment.endDate)})`
+                              : 'Depois do fim do recorrente'
                             : occurrence.linked
                               ? 'Já lançada'
                               : asks
