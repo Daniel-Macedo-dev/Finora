@@ -90,7 +90,10 @@ function CommitmentEntry({ group }: { group: CommitmentGroup }) {
         </summary>
         <ul className="upcoming-dates">
           {group.items.map((item) => (
-            <li key={item.dueDate} className="upcoming-date-line">
+            <li
+              key={`${item.commitmentId}-${item.scheduledDate ?? item.dueDate}`}
+              className="upcoming-date-line"
+            >
               <span className="upcoming-date">{formatDate(item.dueDate)}</span>
               {!uniform && <Money value={item.amount} currency={item.currency} />}
             </li>
