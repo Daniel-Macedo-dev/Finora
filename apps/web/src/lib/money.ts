@@ -184,6 +184,25 @@ const BARE_FRACTION = /^-?[.,]\d+$/
 const AMBIGUOUS_AMOUNT = /^-?[1-9]\d{0,2},\d{3}$/
 
 /**
+ * The typed text as a plain dot decimal ("1234.56", "50.", "-.5"), or null when
+ * it has none of the accepted forms. Still text: no digit is lost here.
+ */
+function plainAmount(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (AMBIGUOUS_AMOUNT.test(trimmed)) {
+    return null
+  }
+  // Grouping is tried before the dot decimal: "1.500" is fifteen hundred.
+  if (GROUPED_AMOUNT.test(trimmed)) {
+    return trimmed.replace(/\./g, '').replace(',', '.')
+  }
+  if ([COMMA_AMOUNT, DOT_AMOUNT, BARE_FRACTION].some((form) => form.test(trimmed))) {
+    return trimmed.replace(',', '.')
+  }
+  return null
+}
+
+/**
  * Parses a typed money amount for a given currency. The whole text must have one
  * of these forms (an optional leading "-" included):
  * <ul>
@@ -202,20 +221,11 @@ export function parseMoneyInput(
   raw: string,
   currency: CurrencyCode,
 ): number | null {
-  const trimmed = raw.trim()
-  if (AMBIGUOUS_AMOUNT.test(trimmed)) {
+  const plain = plainAmount(raw)
+  if (plain === null) {
     return null
   }
-  // Grouping is tried before the dot decimal: "1.500" is fifteen hundred.
-  let normalized: string
-  if (GROUPED_AMOUNT.test(trimmed)) {
-    normalized = trimmed.replace(/\./g, '').replace(',', '.')
-  } else if ([COMMA_AMOUNT, DOT_AMOUNT, BARE_FRACTION].some((form) => form.test(trimmed))) {
-    normalized = trimmed.replace(',', '.')
-  } else {
-    return null
-  }
-  const value = Number(normalized)
+  const value = Number(plain)
   if (!Number.isFinite(value)) {
     return null
   }
@@ -223,6 +233,77 @@ export function parseMoneyInput(
     return null
   }
   return value
+}
+
+const UNREADABLE_MESSAGE = 'Informe um valor numérico válido.'
+const NO_CENTS_MESSAGE = 'O iene não tem centavos: informe um valor inteiro.'
+const TOO_MANY_DECIMALS_MESSAGE = 'Use no máximo duas casas decimais.'
+const TOO_LARGE_MESSAGE = 'Valor grande demais.'
+
+/** The server's limit: `@Digits(integer = 12, fraction = 2)`, NUMERIC(14,2). */
+const MAX_INTEGER_DIGITS = 12
+
+/** What a form gets from a typed amount: the value, or the words of its refusal. */
+export type MoneyReading = { value: number; error?: never } | { value?: never; error: string }
+
+/**
+ * Whether an amount field was left unfilled: nothing, or only spaces. Every form
+ * asks this before reading, and decides what an unfilled field means.
+ */
+export function isBlankAmount(raw: string): boolean {
+  return raw.trim() === ''
+}
+
+/**
+ * The one way a form reads a typed amount, so the same text in the same currency
+ * is accepted, refused and explained alike in every money field. Blank (see
+ * `isBlankAmount`), zero and sign stay with the form, which knows what its field
+ * allows.
+ *
+ * <p>The text is judged as typed, before it becomes a number: a number drops the
+ * digits it cannot hold, and would accept an amount nobody typed.
+ */
+export function readMoneyInput(raw: string, currency: CurrencyCode): MoneyReading {
+  const plain = plainAmount(raw)
+  if (plain === null) {
+    return { error: UNREADABLE_MESSAGE }
+  }
+  const [integer, fraction = ''] = plain.replace('-', '').split('.')
+  // Trailing zeros say nothing: "0,500" is half a real.
+  const decimals = fraction.replace(/0+$/, '')
+  if (currencyFractionDigits(currency) === 0 && decimals !== '') {
+    return { error: NO_CENTS_MESSAGE }
+  }
+  if (decimals.length > 2) {
+    return { error: TOO_MANY_DECIMALS_MESSAGE }
+  }
+  if (integer.replace(/^0+/, '').length > MAX_INTEGER_DIGITS) {
+    return { error: TOO_LARGE_MESSAGE }
+  }
+  return { value: Number(plain) }
+}
+
+/**
+ * A stored amount as the text of a money field: the currency's decimals with a
+ * comma, no grouping. It never rounds: a value with more decimals than its
+ * currency allows (yen 100,50) stays visible, to be refused and corrected. With
+ * no known currency the number is written as it is stored.
+ */
+export function moneyInputText(
+  value: number | null | undefined,
+  currency: CurrencyCode | null | undefined,
+): string {
+  if (value === null || value === undefined) {
+    return ''
+  }
+  // Only zeros may be added to the number's own digits: past some size toFixed
+  // writes others, which `readMoneyInput` would then refuse.
+  const exact = currency
+    ? [currencyFractionDigits(currency), 2]
+        .map((digits) => value.toFixed(digits))
+        .find((text) => (text.includes('.') ? text.replace(/\.?0+$/, '') : text) === String(value))
+    : undefined
+  return (exact ?? String(value)).replace('.', ',')
 }
 
 /**

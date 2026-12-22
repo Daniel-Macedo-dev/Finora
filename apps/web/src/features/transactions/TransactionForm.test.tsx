@@ -191,16 +191,30 @@ describe('TransactionForm — conta escolhida', () => {
     await user.type(screen.getByLabelText(`Valor (${code})`), typed)
     await submit(user)
 
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeTruthy()
+    expect(await screen.findByText('Informe um valor numérico válido.')).toBeTruthy()
     expect(screen.queryByText('O iene não tem centavos: informe um valor inteiro.')).toBeNull()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('trata um valor só com espaços como não preenchido', async () => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+    await pickAccount(user, 'Conta dólar')
+
+    await user.type(screen.getByLabelText('Valor (USD)'), '   ')
+    await submit(user)
+
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeTruthy()
+    expect(screen.queryByText('Informe um valor numérico válido.')).toBeNull()
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it.each([
     ['0.500', 'O iene não tem centavos: informe um valor inteiro.'],
     ['0.005', 'O iene não tem centavos: informe um valor inteiro.'],
-    ['01.500', 'Informe um valor maior que zero.'],
-    ['0.500.000', 'Informe um valor maior que zero.'],
+    ['01.500', 'Informe um valor numérico válido.'],
+    ['0.500.000', 'Informe um valor numérico válido.'],
   ])('em ienes, não tira o ponto de "%s" para virar outro valor', async (typed, message) => {
     mockApi()
     const { onSubmit, user } = renderForm()
@@ -212,6 +226,19 @@ describe('TransactionForm — conta escolhida', () => {
 
     expect(onSubmit).not.toHaveBeenCalled()
     expect(screen.getByText(message)).toBeTruthy()
+  })
+
+  it('recusa mais de duas casas decimais com a mensagem comum', async () => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+    await pickAccount(user, 'Conta dólar')
+
+    await user.type(screen.getByLabelText('Valor (USD)'), '10,1234')
+    await submit(user)
+
+    expect(await screen.findByText('Use no máximo duas casas decimais.')).toBeTruthy()
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('mantém a mensagem de valor maior que zero para valor vazio', async () => {
@@ -319,6 +346,19 @@ describe('TransactionForm — edição', () => {
 
     const input = screen.getByLabelText('Valor (JPY)') as HTMLInputElement
     expect(input.value).toBe('1500')
+  })
+
+  it.each([
+    ['JPY', 100.5, '100,50'],
+    ['BRL', 1.005, '1,005'],
+  ] as const)('não arredonda um valor %s gravado como %s', async (currency, stored, shown) => {
+    mockApi()
+    const { onSubmit, user } = renderForm(transaction({ amount: stored, currency }))
+    await screen.findByRole('option', { name: 'Alimentação' })
+
+    expect((screen.getByLabelText(`Valor (${currency})`) as HTMLInputElement).value).toBe(shown)
+    await user.click(screen.getByRole('button', { name: 'Salvar alterações' }))
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('preenche dólares com duas casas e vírgula', async () => {

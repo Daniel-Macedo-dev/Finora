@@ -155,6 +155,23 @@ describe('budget create form', () => {
   })
 })
 
+describe('budget limit that is not an amount', () => {
+  it.each([
+    ['1,500', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um limite maior que zero.'],
+  ])('answers "%s" with "%s" and sends nothing', async (typed, message) => {
+    const fetchMock = mockApi('USD', 500)
+    renderPage()
+    const dialog = await openCreate()
+
+    await userEvent.type(within(dialog).getByLabelText('Limite mensal (USD)'), typed)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Criar orçamento' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+})
+
 describe('budget edit form', () => {
   it('pre-fills a yen limit without centavos', async () => {
     mockApi('JPY', 1500)
@@ -162,6 +179,36 @@ describe('budget edit form', () => {
     const dialog = await openEdit()
     const field = within(dialog).getByLabelText('Limite mensal (JPY)')
     expect(field).toHaveValue('1500')
+  })
+
+  it.each([
+    ['JPY', 100.5, '100,50'],
+    ['BRL', 1.005, '1,005'],
+  ] as const)('never rounds a stored %s limit of %s in the field', async (currency, stored, shown) => {
+    const fetchMock = mockApi(currency, stored)
+    renderPage()
+    const dialog = await openEdit()
+    expect(within(dialog).getByLabelText(`Limite mensal (${currency})`)).toHaveValue(shown)
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }))
+
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument()
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+
+  it('refuses a limit with more than two decimals in the shared words', async () => {
+    const fetchMock = mockApi('USD', 1250.5)
+    renderPage()
+    const dialog = await openEdit()
+    const field = within(dialog).getByLabelText('Limite mensal (USD)')
+    await userEvent.clear(field)
+    await userEvent.type(field, '10,1234')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Use no máximo duas casas decimais.',
+    )
+    expect(writes(fetchMock)).toHaveLength(0)
   })
 
   it('pre-fills a dollar limit with two decimals', async () => {
