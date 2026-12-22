@@ -259,7 +259,7 @@ describe('editing an item that was created offline', () => {
   /** A vault whose queue is the REAL one, so create and update fold exactly as in production. */
   function setRealVault() {
     let payload: VaultPayload = emptyPayload(
-      { id: 1, displayName: 'Dona', email: 'owner@example.test' },
+      { id: 1, displayName: 'Dona', username: 'dona.sintetica' },
       '2026-07-01T00:00:00.000Z',
       [],
     )

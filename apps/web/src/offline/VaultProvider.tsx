@@ -281,7 +281,7 @@ export function VaultProvider({
       await fetchOfflineDataset(queryClient, currentMonth())
       const preparedAt = new Date().toISOString()
       const next = emptyPayload(
-        { id: user.id, displayName: user.displayName, email: user.email },
+        { id: user.id, displayName: user.displayName, username: user.username },
         preparedAt,
         serializeAllowedQueries(queryClient),
       )

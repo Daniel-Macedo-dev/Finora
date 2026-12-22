@@ -41,7 +41,7 @@ function vaultStub() {
     counts: vaultCounts,
     destructiveRisk: destructiveRiskOf(vaultState, vaultCounts.total),
     hasPendingWork: vaultCounts.total > 0,
-    owner: { id: 1, displayName: 'Dona', email: 'dona@finora.test' },
+    owner: { id: 1, displayName: 'Dona', username: 'dona.sintetica' },
     remove: removeVault,
     lock: vi.fn(),
     error: null,
@@ -64,7 +64,7 @@ vi.mock('./VaultProvider', () => ({
 }))
 
 vi.mock('../features/auth/api', () => ({
-  useCurrentUser: () => ({ data: { id: 1, displayName: 'Dona', email: 'dona@finora.test' } }),
+  useCurrentUser: () => ({ data: { id: 1, displayName: 'Dona', username: 'dona.sintetica' } }),
   useLogout: () => ({ mutate: logoutMutate, isPending: false }),
 }))
 

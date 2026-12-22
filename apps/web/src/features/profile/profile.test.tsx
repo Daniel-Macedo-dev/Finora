@@ -1,17 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProfilePage from './ProfilePage'
 import { initialsOf } from './initials'
 
+/** A migrated account: its username still looks like an e-mail and is shown as stored. */
 const USER = {
   id: 1,
   displayName: 'ana exemplo',
-  email: 'ana@example.com',
+  username: 'ana@example.com',
+  hasRecoveryCode: false,
   createdAt: '2026-03-14T10:00:00Z',
 }
+
+const CODE = '7K3QM-9TZ4A-BC2DE-F8GHJ'
+const WITH_CODE = 'Você tem um código de recuperação ativo.'
+const WITHOUT_CODE =
+  'Você não tem um código de recuperação. Se esquecer a senha, perderá o acesso a esta conta.'
 
 /** The field is flagged invalid and describedby points at its own message. */
 function expectErrorUnderField(field: HTMLElement, message: string) {
@@ -32,7 +39,7 @@ function jsonResponse(status: number, body: unknown): Response {
   })
 }
 
-function mockApi(routes: Record<string, () => Response>) {
+function mockApi(routes: Record<string, () => Response | Promise<Response>>) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -49,13 +56,23 @@ function mockApi(routes: Record<string, () => Response>) {
 
 function renderProfile() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <ProfilePage />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return queryClient
+}
+
+/** The recovery-code leaf of the record. */
+async function recoverySection(): Promise<HTMLElement> {
+  return screen.findByRole('region', { name: 'Código de recuperação' })
+}
+
+function requestsTo(path: string) {
+  return vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith(path))
 }
 
 beforeEach(() => {
@@ -318,4 +335,191 @@ describe('ProfilePage', () => {
       expect(screen.queryByText('Senha alterada com sucesso.')).not.toBeInTheDocument()
     },
   )
+
+  it('mostra o usuário no lugar do e-mail, mesmo com 255 caracteres', async () => {
+    const longName = `${'u'.repeat(242)}@example.test`
+    mockApi({ '/auth/me': () => jsonResponse(200, { ...USER, username: longName }) })
+    renderProfile()
+
+    const identity = await screen.findByRole('region', { name: 'Identidade' })
+    expect(identity).toHaveTextContent(`Usuário: ${longName}`)
+    // The page cuts it at two lines, so the whole value is also in the tooltip.
+    expect(within(identity).getByTitle(longName)).toHaveTextContent(longName)
+    expect(document.body).not.toHaveTextContent(/e-mail/i)
+  })
+
+  it('409 CREDENTIALS_CHANGED aparece como alerta no formulário de senha', async () => {
+    const user = userEvent.setup()
+    const detail = 'Seus dados de acesso mudaram em outra sessão. Tente de novo.'
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile/password': () => jsonResponse(409, { code: 'CREDENTIALS_CHANGED', detail }),
+    })
+    renderProfile()
+
+    await user.type(await screen.findByLabelText('Senha atual'), 'senha-atual-1')
+    await user.type(screen.getByLabelText('Nova senha'), 'nova-senha-123')
+    await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-123')
+    await user.click(screen.getByRole('button', { name: 'Alterar senha' }))
+
+    const form = screen.getByRole('region', { name: 'Alterar senha' })
+    expect(await within(form).findByRole('alert')).toHaveTextContent(detail)
+    expect(screen.getByLabelText('Senha atual')).not.toHaveAttribute('aria-invalid')
+  })
+})
+
+describe('ProfilePage: Código de recuperação', () => {
+  const FIELD = 'Senha atual para gerar o código'
+
+  it.each([
+    [true, WITH_CODE, 'Gerar novo código'],
+    [false, WITHOUT_CODE, 'Gerar código'],
+  ])('com hasRecoveryCode %s diz a situação e oferece o botão certo', async (has, status, action) => {
+    mockApi({ '/auth/me': () => jsonResponse(200, { ...USER, hasRecoveryCode: has }) })
+    renderProfile()
+
+    const section = await recoverySection()
+    expect(within(section).getByText(status)).toBeInTheDocument()
+    expect(within(section).getByRole('button', { name: action })).toBeInTheDocument()
+  })
+
+  it('o campo de senha só aparece depois do clique, e Cancelar fecha e limpa', async () => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(200, USER) })
+    renderProfile()
+    await recoverySection()
+    expect(screen.queryByLabelText(FIELD)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Gerar código' }))
+    const field = screen.getByLabelText(FIELD)
+    expect(field).toHaveFocus()
+    expect(field).toHaveAttribute('autocomplete', 'current-password')
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }))
+    expectErrorUnderField(field, 'Informe a senha atual.')
+    await user.type(field, 'senha-atual-1')
+
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByLabelText(FIELD)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const trigger = screen.getByRole('button', { name: 'Gerar código' })
+    expect(trigger).toHaveFocus()
+    await user.click(trigger)
+    expect(screen.getByLabelText(FIELD)).toHaveValue('')
+    expect(screen.getByLabelText(FIELD)).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('sem a senha, pede a senha atual e não envia nada', async () => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(200, USER) })
+    renderProfile()
+
+    await user.click(await screen.findByRole('button', { name: 'Gerar código' }))
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }))
+
+    expectErrorUnderField(screen.getByLabelText(FIELD), 'Informe a senha atual.')
+    expect(requestsTo('/profile/recovery-code')).toHaveLength(0)
+  })
+
+  async function generate(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: /^Gerar/ }))
+    await user.type(screen.getByLabelText(FIELD), 'senha-atual-1')
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }))
+  }
+
+  it('enquanto gera, mostra "Gerando…" e desativa os dois botões', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile/recovery-code': () => new Promise<Response>(() => {}),
+    })
+    renderProfile()
+
+    await generate(user)
+
+    expect(await screen.findByRole('button', { name: 'Gerando…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
+  })
+
+  it('mostra o código novo para guardar e volta como ativo, sem deixá-lo em cache', async () => {
+    const user = userEvent.setup()
+    // The session answer stays stale on purpose: the status must not wait for it.
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile/recovery-code': () => jsonResponse(200, { recoveryCode: CODE }),
+    })
+    const client = renderProfile()
+
+    await generate(user)
+
+    const section = await recoverySection()
+    expect(
+      await within(section).findByRole('heading', { name: 'Guarde seu código de recuperação' }),
+    ).toBeInTheDocument()
+    expect(within(section).getByRole('group', { name: 'Seu código' }).textContent).toBe(CODE)
+    expect(client.getQueryData(['auth', 'me'])).toMatchObject({ hasRecoveryCode: true })
+    expect(requestsTo('/auth/me')).toHaveLength(1)
+    expect(JSON.parse(String(requestsTo('/profile/recovery-code')[0][1]?.body))).toEqual({
+      currentPassword: 'senha-atual-1',
+    })
+
+    const done = within(section).getByRole('button', { name: 'Concluir' })
+    expect(done).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: 'Guardei meu código em um lugar seguro' }))
+    await user.click(done)
+
+    expect(screen.getByText(WITH_CODE)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Gerar novo código' })).toHaveFocus()
+    expect(document.body).not.toHaveTextContent(CODE)
+    expect(
+      JSON.stringify([
+        client.getQueryCache().getAll().map((query) => query.state),
+        client.getMutationCache().getAll().map((mutation) => mutation.state),
+      ]),
+    ).not.toContain(CODE)
+  })
+
+  it('422 CURRENT_PASSWORD_INVALID fica sob o campo', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile/recovery-code': () =>
+        jsonResponse(422, { code: 'CURRENT_PASSWORD_INVALID', detail: 'Senha atual incorreta.' }),
+    })
+    renderProfile()
+
+    await generate(user)
+
+    await waitFor(() =>
+      expectErrorUnderField(screen.getByLabelText(FIELD), 'Senha atual incorreta.'),
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it.each([
+    [
+      422,
+      'RECOVERY_CODE_CHANGED',
+      'O código de recuperação mudou. Atualize a página e tente de novo.',
+    ],
+    [500, undefined, 'Algo deu errado ao falar com o servidor.'],
+  ])('%s aparece como alerta da seção e o formulário continua aberto', async (status, code, detail) => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile/recovery-code': () => jsonResponse(status, code ? { code, detail } : {}),
+    })
+    renderProfile()
+
+    await generate(user)
+
+    const section = await recoverySection()
+    expect(await within(section).findByRole('alert')).toHaveTextContent(detail)
+    expect(screen.getByLabelText(FIELD)).toHaveValue('senha-atual-1')
+    expect(screen.getByLabelText(FIELD)).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByRole('button', { name: 'Confirmar' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

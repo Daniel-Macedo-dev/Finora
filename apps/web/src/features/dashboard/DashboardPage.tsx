@@ -20,6 +20,7 @@ import { useDashboard, useInsights } from './api'
 import TrendPanel from './TrendPanel'
 import CategoryBars from './CategoryBars'
 import InsightsPanel from './InsightsPanel'
+import RecoveryCodeNotice from './RecoveryCodeNotice'
 import ProgressBar from './ProgressBar'
 import { budgetTone } from './progress'
 import InvoiceStatusBadge from '../credit-cards/InvoiceStatusBadge'
@@ -653,6 +654,7 @@ export default function DashboardPage() {
   return (
     <>
       {header}
+      <RecoveryCodeNotice />
 
       {!hasAnyData ? (
         <EmptyState

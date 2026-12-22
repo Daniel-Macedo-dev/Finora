@@ -1,6 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '../../lib/api'
-import type { AuthUser, LoginRequest, RegisterRequest } from './types'
+import type {
+  AuthUser,
+  LoginRequest,
+  RecoverRequest,
+  RecoveryCodeRequest,
+  RecoveryCodeResponse,
+  RegisterRequest,
+  RegisterResponse,
+} from './types'
 import { setOfflineUnlocked } from '../../offline/session'
 
 export const AUTH_ME_KEY = ['auth', 'me'] as const
@@ -42,11 +50,57 @@ export function useLogin() {
   })
 }
 
-export function useRegister() {
+/*
+ * A recovery code is handed straight to the screen that shows it and is never
+ * returned by a mutation: no query or mutation cache ever holds it.
+ */
+
+export function useRegister(onRecoveryCode: (code: string) => void) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (request: RegisterRequest) => api.post<AuthUser>('/auth/register', request),
+    mutationFn: async (request: RegisterRequest): Promise<AuthUser> => {
+      const { recoveryCode, ...user } = await api.post<RegisterResponse>('/auth/register', request)
+      onRecoveryCode(recoveryCode)
+      return user
+    },
     onSuccess: (user) => resetForNewIdentity(queryClient, user),
+  })
+}
+
+/** Sets a new password with the recovery code. It does not sign anybody in. */
+export function useRecover(onRecoveryCode: (code: string) => void) {
+  return useMutation({
+    mutationFn: async (request: RecoverRequest) => {
+      const answer = await api.post<RecoveryCodeResponse>('/auth/recover', request)
+      onRecoveryCode(answer.recoveryCode)
+    },
+    // A recovery is sent when the person asks for it, or not at all: without
+    // this it would wait for the network and go out later on its own.
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+  })
+}
+
+/** Creates the account's recovery code, replacing the one in force. */
+export function useGenerateRecoveryCode(onRecoveryCode: (code: string) => void) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (request: RecoveryCodeRequest) => {
+      const answer = await api.post<RecoveryCodeResponse>('/profile/recovery-code', request)
+      onRecoveryCode(answer.recoveryCode)
+    },
+    onSuccess: async () => {
+      // A session read already in flight would bring the old answer back.
+      await queryClient.cancelQueries({ queryKey: AUTH_ME_KEY })
+      queryClient.setQueryData<AuthUser | null>(
+        AUTH_ME_KEY,
+        (user) => user && { ...user, hasRecoveryCode: true },
+      )
+    },
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
   })
 }
 

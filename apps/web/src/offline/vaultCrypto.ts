@@ -30,10 +30,23 @@ export interface OfflineQuery {
   dataUpdatedAt: number
 }
 
+/**
+ * Whose copy this is. Ownership is decided by `id` alone.
+ *
+ * A vault written now carries `username`; one written before usernames carries
+ * `email`, whose text is that account's username. Opening or re-sealing a vault
+ * keeps the owner exactly as stored; only preparing a new copy writes a new one.
+ */
 export interface VaultOwner {
   id: number
   displayName: string
-  email: string
+  username?: string
+  email?: string
+}
+
+/** The username of the copy's owner, whichever shape the vault was written in. */
+export function ownerUsername(owner: VaultOwner): string {
+  return owner.username ?? owner.email ?? ''
 }
 
 /**
@@ -134,7 +147,7 @@ function isOwner(value: unknown): value is VaultOwner {
     !!owner &&
     typeof owner.id === 'number' &&
     typeof owner.displayName === 'string' &&
-    typeof owner.email === 'string'
+    (typeof owner.username === 'string' || typeof owner.email === 'string')
   )
 }
 

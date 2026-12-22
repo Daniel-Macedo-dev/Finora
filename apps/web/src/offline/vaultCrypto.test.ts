@@ -4,6 +4,7 @@ import {
   DATA_SCHEMA_VERSION,
   emptyPayload,
   needsMigration,
+  ownerUsername,
   PBKDF2_ITERATIONS,
   resealVault,
   reopenVault,
@@ -11,9 +12,11 @@ import {
   VAULT_SCHEMA_VERSION,
   VaultError,
   type EncryptedVault,
+  type VaultOwner,
   type VaultPayload,
 } from './vaultCrypto'
 import { DEFAULT_SYNC_PREFERENCES, type OutboxEntry } from './outbox/types'
+import { LEGACY_OWNER_VAULT } from './legacyOwnerVault.fixture'
 
 const owner = { id: 42, displayName: 'Usuária Ç', email: 'synthetic@example.test' }
 const password = 'senha-local-segura'
@@ -320,5 +323,74 @@ describe('offline vault cryptography', () => {
     const { payload: again } = await unlockVault(legacy, password)
     expect(again.queries).toHaveLength(1)
     expect(again.outbox).toEqual([])
+  })
+})
+
+describe('dono do cofre', () => {
+  const oldOwner = { id: 7, displayName: 'Dona Antiga', email: 'antiga@example.test' }
+
+  /** Seals a payload whose owner has exactly this shape, valid or not. */
+  function sealWithOwner(shape: Record<string, unknown>): Promise<EncryptedVault> {
+    return sealLegacy(
+      { ...emptyPayload(oldOwner, '2026-07-25T12:00:00.000Z', []), owner: shape },
+      VAULT_SCHEMA_VERSION,
+    )
+  }
+
+  it('abre cofre com dono no formato antigo (email)', async () => {
+    const { payload: opened } = await unlockVault(LEGACY_OWNER_VAULT, password)
+
+    expect(opened.owner).toEqual(oldOwner)
+    expect(ownerUsername(opened.owner)).toBe('antiga@example.test')
+    expect(opened.outbox.map((entry) => entry.label)).toEqual(['Reserva'])
+  })
+
+  it('o formato novo, sem e-mail, vai e volta inteiro', async () => {
+    const newOwner: VaultOwner = { id: 42, displayName: 'Usuária Ç', username: 'usuaria.c' }
+    const next = emptyPayload(newOwner, '2026-07-25T12:00:00.000Z', [])
+    const { encrypted } = await createVault(next, password)
+
+    const { payload: opened } = await unlockVault(encrypted, password)
+
+    expect(opened).toEqual(next)
+    expect(opened.owner).not.toHaveProperty('email')
+    expect(ownerUsername(opened.owner)).toBe('usuaria.c')
+  })
+
+  it.each([
+    ['sem id', { displayName: 'Dona', username: 'dona' }],
+    ['sem nome de exibição', { id: 7, username: 'dona' }],
+    ['sem nenhum dos dois nomes de acesso', { id: 7, displayName: 'Dona' }],
+  ])('dono %s falha fechado', async (_case, shape) => {
+    await expect(unlockVault(await sealWithOwner(shape), password)).rejects.toBeInstanceOf(
+      VaultError,
+    )
+  })
+
+  it.each([
+    ['username', { id: 7, displayName: 'Dona', username: 'dona' }],
+    ['email', { id: 7, displayName: 'Dona', email: 'dona@example.test' }],
+  ])('dono só com %s abre: o outro nome é opcional', async (_field, shape) => {
+    const { payload: opened } = await unlockVault(await sealWithOwner(shape), password)
+
+    expect(opened.owner).toEqual(shape)
+  })
+
+  it('com os dois nomes, o usuário exibido é o username', () => {
+    expect(
+      ownerUsername({ id: 7, displayName: 'Dona', username: 'dona', email: 'x@example.test' }),
+    ).toBe('dona')
+  })
+
+  it('re-selar não reescreve o dono', async () => {
+    const { payload: opened, session } = await unlockVault(LEGACY_OWNER_VAULT, password)
+
+    const resealed = await resealVault(opened, session)
+    const { payload: again } = await unlockVault(resealed, password)
+
+    expect(again.owner).toEqual(oldOwner)
+    expect(again.owner).not.toHaveProperty('username')
+    expect(resealed.dataSchemaVersion).toBe(3)
+    expect(DATA_SCHEMA_VERSION).toBe(3)
   })
 })

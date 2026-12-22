@@ -3,7 +3,7 @@ import { emptyPayload, type VaultPayload } from '../vaultCrypto'
 import { backoffDelay, isDue, replayOnce, REPLAY_BATCH_SIZE, RETRY_POLICY, type WireResult } from './replay'
 import type { OutboxEntry } from './types'
 
-const owner = { id: 1, displayName: 'Dona', email: 'owner@example.test' }
+const owner = { id: 1, displayName: 'Dona', username: 'dona.sintetica' }
 
 function vault(entries: OutboxEntry[]): VaultPayload {
   return { ...emptyPayload(owner, '2026-07-01T00:00:00.000Z', []), outbox: entries }

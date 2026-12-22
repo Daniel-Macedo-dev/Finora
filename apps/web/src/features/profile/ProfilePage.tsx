@@ -11,6 +11,7 @@ import { formatDate } from '../../lib/format'
 import { ApiError } from '../../lib/api'
 import { useChangePassword, useCurrentUser, useUpdateProfile } from '../auth/api'
 import PasswordInput from '../auth/PasswordInput'
+import RecoveryCodeSection from './RecoveryCodeSection'
 import './profile.css'
 
 interface PasswordErrors {
@@ -60,7 +61,7 @@ export default function ProfilePage() {
   }
 
   const nameValue = displayName ?? user.displayName
-  const [mailbox, ...domain] = user.email.split('@')
+  const [mailbox, ...domain] = user.username.split('@')
 
   /**
    * Editing any password field ends the previous attempt: its own field error,
@@ -149,11 +150,13 @@ export default function ProfilePage() {
 
       <div className="profile-record">
       <section className="profile-holder" aria-label="Identidade">
-        <Seal initials={initialsOf(user.displayName.trim() || user.email)} />
+        <Seal initials={initialsOf(user.displayName.trim() || user.username)} />
         <div className="profile-identity">
           <p className="profile-name">{user.displayName}</p>
-          {/* A long address breaks before the "@", not in the middle of a word. */}
-          <p className="profile-email">
+          {/* A username that is an old address breaks before the "@", not in the
+              middle of a word. */}
+          <p className="profile-username" title={user.username}>
+            <span className="visually-hidden">Usuário: </span>
             {mailbox}
             <wbr />
             {domain.length > 0 && `@${domain.join('@')}`}
@@ -285,6 +288,8 @@ export default function ProfilePage() {
           </div>
         </form>
       </section>
+
+      <RecoveryCodeSection hasCode={user.hasRecoveryCode} />
       </div>
       </div>
     </div>

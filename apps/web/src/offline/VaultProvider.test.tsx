@@ -3,8 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VaultProvider, useVault } from './VaultProvider'
-import { deleteVault, loadVault } from './vaultStorage'
+import { deleteVault, loadVault, saveVault } from './vaultStorage'
 import { unlockVault } from './vaultCrypto'
+import { LEGACY_OWNER_VAULT } from './legacyOwnerVault.fixture'
 import type { WireResult } from './outbox/replay'
 import { resetCoordination } from './outbox/coordination'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
@@ -13,7 +14,8 @@ const password = 'senha-local-segura'
 const user = {
   id: 7,
   displayName: 'Dona',
-  email: 'owner@example.test',
+  username: 'dona.sintetica',
+  hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 
@@ -654,6 +656,72 @@ describe('vault outbox lifecycle', () => {
       )
     })
     expect(api.current!.entries[0].baseCurrency).toBe('USD')
+  })
+
+  describe('cofre criado antes do nome de usuário', () => {
+    const oldOwner = { id: 7, displayName: 'Dona Antiga', email: 'antiga@example.test' }
+
+    async function storedOwner() {
+      return (await unlockVault((await loadVault())!, password)).payload.owner
+    }
+
+    async function unlockLegacy() {
+      await saveVault(LEGACY_OWNER_VAULT)
+      const api = harness(async () => [])
+      await waitFor(() => expect(api.current?.state).toBe('LOCKED'))
+      await act(async () => {
+        await api.current!.unlock(password, true)
+      })
+      return api
+    }
+
+    it('o desbloqueio mantém a fila e o dono como estavam gravados', async () => {
+      const api = await unlockLegacy()
+
+      expect(api.current!.entries.map((entry) => entry.label)).toEqual(['Reserva'])
+      expect(api.current!.owner).toEqual(oldOwner)
+
+      // Queueing re-seals the record; the owner inside it is not rewritten.
+      await act(async () => {
+        await api.current!.queue({
+          resourceType: 'GOAL',
+          operation: 'CREATE',
+          clientResourceId: 'goal-2',
+          baseVersion: null,
+          payload: { name: 'Viagem' },
+          label: 'Viagem',
+        })
+      })
+      expect(await storedOwner()).toEqual(oldOwner)
+    })
+
+    it('atualizar a cópia grava o dono novo', async () => {
+      const api = await unlockLegacy()
+      // A copy holding unsynchronized work is never rebuilt, so the queue goes first.
+      await act(async () => {
+        await api.current!.discard(api.current!.entries[0].clientMutationId)
+      })
+
+      await act(async () => {
+        await api.current!.refresh(user, password)
+      })
+
+      const owner = await storedOwner()
+      expect(owner).toEqual({ id: 7, displayName: 'Dona', username: 'dona.sintetica' })
+      expect(owner).not.toHaveProperty('email')
+    })
+
+    it('a cópia continua sendo da mesma conta só pelo id', async () => {
+      await saveVault(LEGACY_OWNER_VAULT)
+      const api = harness(async () => [])
+      await waitFor(() => expect(api.current?.state).toBe('LOCKED'))
+
+      await act(async () => {
+        await expect(api.current!.refresh({ ...user, id: 8 }, password)).rejects.toThrow(
+          'Esta cópia offline pertence a outra conta e não será mesclada.',
+        )
+      })
+    })
   })
 
   it('removing the vault deletes the encrypted record and the queue with it', async () => {
