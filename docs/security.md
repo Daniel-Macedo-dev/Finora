@@ -318,3 +318,54 @@ agregados e gráfico filtram dono e item; IDs alheios respondem 404. URLs são
 metadados `http`/`https` validados, nunca buscados pelo servidor. O cliente não
 fornece dono, total nominal ou chave de série. Ver
 [wishlist-price-history.md](wishlist-price-history.md).
+
+## Dependências npm
+
+A instalação dos pacotes de `apps/web` e de `apps/desktop/shell`, local ou no CI,
+não deve trazer nem executar algo que ninguém escolheu. O `.npmrc` e o
+`package.json` de cada projeto impõem:
+
+- **Idade mínima.** Uma versão publicada há menos de 3 dias não é resolvida
+  (`min-release-age=3`).
+- **Scripts de instalação.** Um script de instalação de dependência que não esteja
+  listado em `allowScripts` faz a instalação falhar (`strict-allow-scripts=true`).
+- **Versões exatas.** As dependências diretas são fixadas em versão exata, e
+  `save-exact=true` mantém as novas assim.
+- **Versão do npm.** Um npm anterior ao 11.21.3 é recusado (`devEngines`); um npm
+  anterior ao 10.9 ignora essa regra. O CI instala o npm 12.2.3, uma versão fixa,
+  atualizada à mão nos workflows.
+
+O `npm ci` instala o que o lockfile já tem, então o limite de idade vale quando uma
+versão é resolvida, não a cada instalação.
+
+### Scripts de instalação decididos
+
+`false` em `allowScripts` significa revisado e negado.
+
+| Pacote | Projeto | Decisão | Motivo |
+|---|---|---|---|
+| `fsevents` | `apps/web` | negado | Auxiliar de observação de arquivos só para macOS. O projeto é compilado apenas em Windows e Linux, e o pacote já traz o binário pronto. |
+| `electron-winstaller` | `apps/desktop/shell` | negado | Só serve para instaladores Squirrel, e o Finora gera NSIS. É uma dependência transitiva do `electron-builder`. |
+
+### Aprovar um script
+
+Leia o script antes. Depois marque `"<name>": true` em `allowScripts` no
+`package.json` daquele projeto (ou rode `npm install-scripts approve <name>`),
+escreva o motivo na lista acima e faça um commit com as duas mudanças juntas.
+
+### Correção de segurança urgente
+
+Quando a versão corrigida tem menos de 3 dias, confira antes o aviso de segurança e
+quem publicou o pacote. Depois instale a versão exata, liberando só o que precisa:
+
+```bash
+npm --prefix apps/web install <pkg>@<exact> --min-release-age-exclude=<pkg>
+```
+
+Repita a flag para cada pacote transitivo recente de que a correção precise. Na
+casca, o comando é o mesmo com `--prefix apps/desktop/shell`. Explique o motivo na
+mensagem do commit e não altere o `.npmrc`. O CI passa porque o `npm ci` segue o
+lockfile.
+
+Referências: [configuração do npm](https://docs.npmjs.com/cli/v11/using-npm/config)
+e [changelog do npm](https://docs.npmjs.com/cli/v12/using-npm/changelog).
