@@ -222,7 +222,7 @@ test('JPY CSV renders whole yen and refuses a fractional row until it is correct
   await expect(table).not.toContainText('1.200,00')
   const fractional = page.getByRole('row', { name: /Ramen fracionado/ })
   await expect(fractional).toContainText('Inválido')
-  await expect(fractional).toContainText(/não tem centavos/)
+  await expect(fractional).toContainText(/não aceita centavos/)
 
   // The fractional row cannot be confirmed: only one of the two is ready, so
   // the row has to be corrected before it can become money.
