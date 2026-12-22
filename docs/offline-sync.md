@@ -362,8 +362,9 @@ servidor já pode ter visto. Uma entrada compactada recebe **nova**
 `clientMutationId`, porque é uma requisição diferente das que substituiu.
 
 Excluir um pai criado offline cancela os filhos enfileirados sob ele que nunca
-foram enviados. A exceção é a edição de uma observação de preço que já está no
-servidor e só estava ligada à opção cancelada: ela continua na fila sem o vínculo,
+foram enviados. A exceção é a edição de uma observação de preço que não existe
+por causa da opção cancelada (já está no servidor, ou foi criada sem ela) e só
+estava ligada a ela: a edição continua na fila sem o vínculo,
 com um aviso na entrada. Uma edição mais nova dessa observação, já sem essa opção,
 também continua na fila.
 
@@ -428,7 +429,7 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 
 - **nunca enviada, ou já respondida sem ser aplicada**: sai da fila e fica no
   histórico como descartada. Se for a criação de uma opção de compra, a edição de
-  uma observação já salva que estava ligada a ela continua na fila sem o vínculo,
+  uma observação já salva, ou criada sem ela, continua na fila sem o vínculo,
   com o aviso na entrada (também quando o servidor recusa uma criação já
   cancelada). O resto do que estava enfileirado sob a criação continua na fila;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra

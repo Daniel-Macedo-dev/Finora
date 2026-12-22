@@ -340,7 +340,9 @@ function withdraw(
   const untied = tiedPrices(outbox, creation)
   // The records that exist because of the creation: all their changes go.
   const family = [
-    ...outbox.filter((entry) => under.has(entry.clientMutationId) && !updatesServerRecord(entry)),
+    ...outbox.filter(
+      (entry) => under.has(entry.clientMutationId) && !updatesOtherRecord(outbox, under, entry),
+    ),
     creation,
   ]
   // Every queued change of those records, not only the ones that name a parent.
@@ -391,14 +393,28 @@ function withdraw(
   return { rest, removed: gone.map((entry) => entry.clientMutationId), entry: own }
 }
 
-/** A change of a record the server has, which exists whatever it is tied to. */
-function updatesServerRecord(entry: OutboxEntry): boolean {
-  return entry.operation === 'UPDATE' && entry.target.serverId != null
+/**
+ * An UPDATE of a record that does not exist because of the dropped creation:
+ * the server has it, or its own creation is queued and not under that one.
+ */
+function updatesOtherRecord(
+  outbox: OutboxEntry[],
+  under: Set<string>,
+  entry: OutboxEntry,
+): boolean {
+  return entry.operation === 'UPDATE'
+    && (entry.target.serverId != null
+      || outbox.some(
+        (own) =>
+          own.operation === 'CREATE'
+          && sameResource(own, entry)
+          && !under.has(own.clientMutationId),
+      ))
 }
 
 /**
- * Queued changes of prices the server has that are only tied to an option being
- * dropped: the record stays, so its change does too.
+ * Queued changes of prices that are only tied to an option being dropped: the
+ * record stays, so its change does too.
  */
 function tiedPrices(outbox: OutboxEntry[], creation: OutboxEntry): OutboxEntry[] {
   if (creation.resourceType !== 'PURCHASE_OPTION') return []
@@ -407,8 +423,7 @@ function tiedPrices(outbox: OutboxEntry[], creation: OutboxEntry): OutboxEntry[]
     (entry) =>
       under.has(entry.clientMutationId)
       && entry.resourceType === 'PRICE_SNAPSHOT'
-      && entry.operation === 'UPDATE'
-      && entry.target.serverId != null
+      && updatesOtherRecord(outbox, under, entry)
       && !mayBeOnServer(entry),
   )
 }
@@ -513,10 +528,10 @@ export function removeUnanswered(vault: VaultPayload, entry: OutboxEntry): Vault
   const gone = vault.outbox.filter((candidate, index) =>
     roots.some((root) =>
       root.candidate === candidate
-      // A saved record that is only tied to the creation keeps its other changes.
+      // A record that is only tied to the creation keeps its other changes.
       || (index >= root.index
         && (root.candidate.clientMutationId === entry.clientMutationId
-          || !updatesServerRecord(root.candidate))
+          || !updatesOtherRecord(vault.outbox, under, root.candidate))
         && sameRecord(root.candidate, candidate))),
   )
   return pruneMappings(

@@ -239,6 +239,46 @@ describe('a queued creation that is dropped with changes tied to it', () => {
     ])
   })
 
+  /** A new price sent with no answer, then edited onto an option queued after it. */
+  function repricedOnOption(): VaultPayload {
+    const price = {
+      resourceType: 'PRICE_SNAPSHOT',
+      clientResourceId: 'price-new',
+      baseVersion: null,
+      label: 'Loja A · 2026-07-01',
+    } as const
+    const sent = claimBatch(queueMutation(vault([]), {
+      ...price, operation: 'CREATE', payload: { item: { serverId: 3 }, basePrice: 80 },
+    }).payload)!
+    const withOption = queueMutation(sent, {
+      ...option, operation: 'CREATE', payload: { item: { serverId: 3 }, merchant: 'Loja A' },
+    }).payload
+    return queueMutation(withOption, {
+      ...price,
+      operation: 'UPDATE',
+      payload: { item: { serverId: 3 }, purchaseOption: tie, basePrice: 200 },
+      dependencies: ['option-1'],
+    }).payload
+  }
+
+  describe.each(drops.slice(0, 2))('%s', (_way, drop) => {
+    it.each([
+      ['never sent', (queued: VaultPayload) => queued],
+      ['sent with no answer', (queued: VaultPayload) => claimBatch(queued)!],
+    ])('unties the edit of an unanswered new price, option %s', (_when, send) => {
+      const queued = send(repricedOnOption())
+
+      // The drop helpers take the option's creation from the head of the queue.
+      const [price, creation, edit] = queued.outbox
+      const next = drop({ ...queued, outbox: [creation, price, edit] })
+
+      const kept = next.outbox.find((candidate) => candidate.operation === 'UPDATE')
+      expect(kept).toMatchObject(untiedPrice)
+      expect(kept?.payload).toEqual({ item: { serverId: 3 }, basePrice: 200 })
+      expect(next.outbox).toContainEqual(price)
+    })
+  })
+
   describe.each(drops)('%s', (_way, drop) => {
     it.each([
       ['no option', undefined],
