@@ -112,6 +112,26 @@ describe('a refused option change and a later accepted one', () => {
   })
 })
 
+describe('the options of an item that was sent while they waited', () => {
+  const sent = (serverId: number) => ({
+    resourceType: 'WISHLIST_ITEM' as const,
+    clientResourceId: 'item-1',
+    serverId,
+    serverVersion: 0,
+    mappedAt: '2026-07-01T00:00:00.000Z',
+  })
+
+  it('keeps an option that names the item by the client id it was created with', () => {
+    const rows = projectOptions(serverOptions, [optionEntry], 42, [sent(42)])
+
+    expect(rows.map((row) => row.item.merchant)).toEqual(['Loja A', 'Loja do servidor'])
+  })
+
+  it('leaves out an option of another item', () => {
+    expect(projectOptions(serverOptions, [optionEntry], 42, [sent(43)])).toHaveLength(1)
+  })
+})
+
 describe('offline wishlist item detail', () => {
   it('finds the queued creation a negative list id stands for', () => {
     const item = entry()
