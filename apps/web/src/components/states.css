@@ -103,6 +103,20 @@
   gap: var(--space-sm);
 }
 
+/* Busy, and looking as `.btn:disabled` does, while it keeps the focus. */
+.error-actions .btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.error-actions .btn[aria-disabled='true']:hover {
+  background: var(--bg-surface);
+}
+
+.error-actions .btn[aria-disabled='true']:active {
+  transform: none;
+}
+
 /* In place of the whole application, where there is no shell to set a column. */
 .error-screen {
   width: 100%;

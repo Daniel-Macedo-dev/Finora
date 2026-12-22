@@ -1,6 +1,6 @@
 // A page that crashes on the data it received: the bad answer sits in the cache
 // as a success, so drawing the page again is not enough to recover.
-import { StrictMode, Suspense } from 'react'
+import { StrictMode, Suspense, useEffect } from 'react'
 import { QueryClientProvider, useQuery, type QueryClient } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -8,9 +8,10 @@ import { Link, MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AUTH_ME_KEY, useCurrentUser } from '../features/auth/api'
 import RequireAuth from '../features/auth/RequireAuth'
-import { ApiError, NetworkError } from '../lib/api'
+import { api, ApiError, NetworkError } from '../lib/api'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../offline/connection'
 import { serializeAllowedQueries } from '../offline/queryPersistence'
+import { cssRules, declaredValue } from './cascadeForTests'
 import { PageErrorBoundary, ScreenErrorBoundary } from './ErrorBoundaries'
 import { lazyPage } from './lazyPage'
 
@@ -49,9 +50,11 @@ function Layout() {
         <Link to="/transactions">Transações</Link>
         <Link to="/goals">Metas</Link>
       </nav>
-      <PageErrorBoundary>
-        <Outlet />
-      </PageErrorBoundary>
+      <main>
+        <PageErrorBoundary>
+          <Outlet />
+        </PageErrorBoundary>
+      </main>
     </>
   )
 }
@@ -74,8 +77,16 @@ function app(path: string, page = <GoalsPage />) {
 }
 
 const retryButton = () => screen.getByRole('button', { name: 'Tentar novamente' })
+/** Not `disabled`, which would drop the focus: the button only says it is busy. */
+const BUSY = ['aria-disabled', 'true'] as const
 const opened = () => screen.findByRole('heading', { name: 'Metas' })
 const broken = () => screen.findByRole('heading', { name: 'Não foi possível abrir esta página' })
+function disabledButton() {
+  const button = document.createElement('button')
+  button.className = 'btn btn-secondary'
+  button.disabled = true
+  return button
+}
 /** Lets whatever is already on its way arrive. */
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)))
 
@@ -132,7 +143,7 @@ describe('a page that crashes because of the data it received', () => {
     await settle()
     expect(server.mock.calls.length).toBe(asked + 1)
     expect(await broken()).toHaveFocus()
-    expect(retryButton()).toBeEnabled()
+    expect(retryButton()).not.toHaveAttribute(...BUSY)
 
     answer = GOOD
     await user.click(retryButton())
@@ -165,12 +176,99 @@ describe('a page that crashes because of the data it received', () => {
 
     await user.click(retryButton())
     const waiting = screen.getByRole('button', { name: 'Tentando…' })
-    expect(waiting).toBeDisabled()
+    expect(waiting).toHaveAttribute(...BUSY)
+    expect(waiting).toHaveFocus()
     await user.click(waiting)
+    await user.keyboard('{Enter}')
     expect(server.mock.calls.length).toBe(asked + 1)
+    expect(waiting).toHaveFocus()
 
     await act(async () => arrive([{ name: 'Viagem' }]))
-    expect(await opened()).toBeInTheDocument()
+    expect(await opened()).toHaveFocus()
+  })
+
+  it('looks busy without being disabled', async () => {
+    const user = userEvent.setup()
+    await openBroken()
+    answer = SILENT
+
+    await user.click(retryButton())
+
+    const rules = [...cssRules('index.css'), ...cssRules('components/states.css')]
+    const waiting = screen.getByRole('button', { name: 'Tentando…' })
+    expect(declaredValue(waiting, 'opacity', rules)).toBe(declaredValue(disabledButton(), 'opacity', rules))
+    expect(declaredValue(waiting, 'cursor', rules)).toBe('not-allowed')
+  })
+
+  it('moves the focus to the page heading when it recovers by itself', async () => {
+    const user = userEvent.setup()
+    await openBroken()
+
+    await user.click(screen.getByRole('link', { name: 'Transações' }))
+    await settle()
+    answer = GOOD
+    await user.click(screen.getByRole('link', { name: 'Metas' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Metas' })).toHaveFocus())
+  })
+
+  it('moves the focus to the main region when the page has no heading', async () => {
+    const user = userEvent.setup()
+    function Untitled() {
+      const goals = useQuery({ queryKey: ['goals'], queryFn: server })
+      return <ul>{goals.data?.map((goal) => <li key={goal!.name}>{goal!.name}</li>)}</ul>
+    }
+    render(app('/goals', <Untitled />))
+    await broken()
+    await settle()
+
+    answer = GOOD
+    await user.click(retryButton())
+
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  })
+
+  it('leaves the focus where the person moved it while waiting', async () => {
+    const user = userEvent.setup()
+    await openBroken()
+    let arrive: (goals: Goals) => void = () => undefined
+    answer = () => new Promise<Goals>((resolve) => (arrive = resolve))
+
+    await user.click(retryButton())
+    const link = screen.getByRole('link', { name: 'Transações' })
+    act(() => link.focus())
+    await act(async () => arrive([{ name: 'Viagem' }]))
+
+    await opened()
+    expect(link).toHaveFocus()
+  })
+
+  it('does not write over a newer value stored while it was asking', async () => {
+    const user = userEvent.setup()
+    await openBroken()
+    let arrive: (goals: Goals) => void = () => undefined
+    answer = () => new Promise<Goals>((resolve) => (arrive = resolve))
+
+    await user.click(retryButton())
+    act(() => void client.setQueryData(['goals'], [{ name: 'Mais nova' }]))
+    await act(async () => arrive([{ name: 'Antiga' }]))
+
+    expect(await screen.findByText('Mais nova')).toBeInTheDocument()
+    expect(client.getQueryData(['goals'])).toEqual([{ name: 'Mais nova' }])
+  })
+
+  it('drops an answer for an entry that was cleared, as when another account signs in', async () => {
+    const user = userEvent.setup()
+    await openBroken()
+    let arrive: (goals: Goals) => void = () => undefined
+    answer = () => new Promise<Goals>((resolve) => (arrive = resolve))
+
+    await user.click(retryButton())
+    act(() => client.clear())
+    await act(async () => arrive([{ name: 'Da conta anterior' }]))
+    await settle()
+
+    expect(client.getQueryData(['goals'])).toBeUndefined()
   })
 
   it('stops waiting for a request that never answers', async () => {
@@ -180,10 +278,10 @@ describe('a page that crashes because of the data it received', () => {
     answer = SILENT
 
     await user.click(retryButton())
-    expect(screen.getByRole('button', { name: 'Tentando…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Tentando…' })).toHaveAttribute(...BUSY)
     await act(() => vi.advanceTimersByTimeAsync(10_000))
 
-    expect(retryButton()).toBeEnabled()
+    expect(retryButton()).not.toHaveAttribute(...BUSY)
     answer = GOOD
     await user.click(retryButton())
     expect(await opened()).toBeInTheDocument()
@@ -273,7 +371,7 @@ describe('what changes while the screen is asking', () => {
     await openWhileItAsks()
 
     await user.click(retryButton())
-    expect(screen.getByRole('button', { name: 'Tentando…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Tentando…' })).toHaveAttribute(...BUSY)
     expect(server).toHaveBeenCalledTimes(2)
 
     await act(async () => arrive([{ name: 'Viagem' }]))
@@ -341,20 +439,60 @@ describe('what retry leaves alone', () => {
     await settle()
     accounts.mockClear()
     session.mockClear()
+    const sessionEntry = client.getQueryState(['auth', 'me'])
 
     accounts.mockRejectedValue(new NetworkError())
+    session.mockRejectedValue(new NetworkError())
     answer = UNREACHABLE
     act(() => reportApiReachability(false))
     await user.click(retryButton())
     await settle()
 
     expect(await broken()).toBeInTheDocument()
-    expect(retryButton()).toBeEnabled()
+    expect(retryButton()).not.toHaveAttribute(...BUSY)
     expect(accounts).toHaveBeenCalled()
     expect(client.getQueryState(['accounts'])).toMatchObject({ status: 'success', data: ['Carteira'] })
     expect(client.getQueryData(['goals'])).toEqual([null])
-    // A session check that fails would replace the whole shell with a connection error.
-    expect(session).not.toHaveBeenCalled()
+    // Asked, and the entry not touched: a failed check in it would replace the whole shell.
+    expect(session).toHaveBeenCalled()
+    expect(client.getQueryState(['auth', 'me'])).toBe(sessionEntry)
+  })
+
+  it('leaves every readable copy untouched while it is asking', async () => {
+    const user = userEvent.setup()
+    const accounts = vi.fn(async (): Promise<string[]> => ['Carteira'])
+    await client.fetchQuery({ queryKey: ['accounts'], queryFn: accounts })
+    render(app('/goals'))
+    await broken()
+    await settle()
+    const before = [client.getQueryState(['accounts']), client.getQueryState(['goals'])]
+
+    accounts.mockImplementation(() => new Promise<string[]>(() => undefined))
+    answer = SILENT
+    await user.click(retryButton())
+
+    expect(client.getQueryState(['accounts'])).toBe(before[0])
+    expect(client.getQueryState(['goals'])).toBe(before[1])
+  })
+
+  it('counts a stored session answer as a successful check', async () => {
+    const user = userEvent.setup()
+    const session = vi.fn(async () => ({ id: 1 }))
+    session.mockRejectedValueOnce(new ApiError(500, 'Erro interno', 'Falha no servidor.'))
+    await client.fetchQuery({ queryKey: AUTH_ME_KEY, queryFn: session }).catch(() => undefined)
+    render(app('/goals'))
+    await broken()
+    await settle()
+    expect(client.getQueryState(AUTH_ME_KEY)).toMatchObject({ status: 'success', data: { id: 1 } })
+
+    // The session was good when the network drops, so it stays readable.
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+    session.mockRejectedValue(new NetworkError())
+    await user.click(screen.getByRole('link', { name: 'Transações' }))
+    act(() => void window.dispatchEvent(new Event('offline')))
+    await act(() => client.refetchQueries({ queryKey: AUTH_ME_KEY }))
+
+    expect(client.getQueryState(AUTH_ME_KEY)).toMatchObject({ status: 'success', data: { id: 1 } })
   })
 
   it('keeps the copy the vault saves when the server answers with an error', async () => {
@@ -409,6 +547,207 @@ describe('what retry leaves alone', () => {
   })
 })
 
+describe('a recovery that fails, with the session gate around the shell', () => {
+  const USER = { id: 1, displayName: 'Dona Ana', createdAt: null as string | null }
+  type Server = 'up' | 'HTTP 500' | 'unreachable' | 'silent'
+  let mode: Server
+  let goals: Goals
+  let me: typeof USER
+  /** True: the server stops answering well right after the next list of goals. */
+  let failsAfterGoals: boolean
+  let held: Array<(now: Server) => void>
+  let mounts: number
+
+  const respond = (path: string, now: Server): Response => {
+    if (now === 'unreachable') throw new TypeError('Failed to fetch')
+    if (now === 'HTTP 500') return Response.json({ title: 'Erro interno', detail: 'Falha.' }, { status: 500 })
+    return Response.json(path.endsWith('/auth/me') ? me : goals)
+  }
+
+  beforeEach(() => {
+    mode = 'up'
+    goals = [null]
+    me = USER
+    failsAfterGoals = false
+    held = []
+    mounts = 0
+    answer = () => api.get<Goals>('/goals')
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      if (mode === 'silent') {
+        return new Promise<Response>((resolve, reject) => held.push((now) => {
+          try {
+            resolve(respond(path, now))
+          } catch (error) {
+            reject(error)
+          }
+        }))
+      }
+      const response = respond(path, mode)
+      if (failsAfterGoals && path.endsWith('/goals')) mode = 'HTTP 500'
+      return response
+    }))
+    // As main.tsx.
+    client = createQueryClient({
+      queries: { staleTime: 30_000, retry: false },
+      onQueryError: (error) => {
+        if (error instanceof ApiError && error.isUnauthenticated) client.setQueryData(AUTH_ME_KEY, null)
+      },
+    })
+  })
+
+  /** Counts how many times the shell was put on screen. */
+  function Shell() {
+    useEffect(() => {
+      mounts += 1
+    }, [])
+    return <Layout />
+  }
+
+  function renderGated(page = <GoalsPage />) {
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectionProvider>
+          <MemoryRouter initialEntries={['/goals']}>
+            <Routes>
+              <Route path="/login" element={<h1>Entrar</h1>} />
+              <Route element={<RequireAuth><Shell /></RequireAuth>}>
+                <Route path="/goals" element={page} />
+                <Route path="/transactions" element={<h1>Transações</h1>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ConnectionProvider>
+      </QueryClientProvider>,
+    )
+  }
+
+  async function openGated(page?: React.ReactElement) {
+    renderGated(page)
+    await broken()
+    await settle()
+  }
+
+  const shellNeverLeft = () => {
+    expect(screen.getByRole('navigation')).toBeInTheDocument()
+    expect(mounts).toBe(1)
+    expect(client.getQueryState(AUTH_ME_KEY)).toMatchObject({ status: 'success', data: USER })
+  }
+
+  it.each(['HTTP 500', 'unreachable'] as const)('keeps the shell when retry finds the server %s', async (failure) => {
+    const user = userEvent.setup()
+    await openGated()
+
+    mode = failure
+    await user.click(retryButton())
+    await settle()
+
+    shellNeverLeft()
+    expect(await broken()).toBeInTheDocument()
+  })
+
+  it('keeps the shell when the question the screen asks by itself fails', async () => {
+    failsAfterGoals = true
+    await openGated()
+
+    expect(mode).toBe('HTTP 500')
+    shellNeverLeft()
+    expect(await broken()).toBeInTheDocument()
+  })
+
+  it.each(['HTTP 500', 'unreachable'] as const)(
+    'keeps the shell when the person has left before the answer arrives: %s',
+    async (failure) => {
+      const user = userEvent.setup()
+      await openGated()
+      const session = client.getQueryState(AUTH_ME_KEY)
+
+      mode = 'silent'
+      await user.click(retryButton())
+      expect(client.getQueryState(AUTH_ME_KEY)).toBe(session)
+
+      await user.click(screen.getByRole('link', { name: 'Transações' }))
+      await act(async () => held.forEach((release) => release(failure)))
+      await settle()
+
+      shellNeverLeft()
+      expect(screen.getByRole('heading', { name: 'Transações' })).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
+
+  it.each(['HTTP 500', 'unreachable'] as const)('opens at the second press, the first having found the server %s', async (failure) => {
+    const user = userEvent.setup()
+    await openGated()
+    mode = failure
+    await user.click(retryButton())
+    await settle()
+
+    mode = 'up'
+    goals = [{ name: 'Viagem' }]
+    await user.click(retryButton())
+
+    expect(await opened()).toHaveFocus()
+    shellNeverLeft()
+  })
+
+  /** What the connection banner's "Tentar novamente" sends, besides asking whether the API answers. */
+  const pressBanner = () => act(() => void window.dispatchEvent(new Event('finora:retry-connection')))
+
+  it('opens with one press of the connection banner once the server is back', async () => {
+    const user = userEvent.setup()
+    await openGated()
+    mode = 'unreachable'
+    await user.click(retryButton())
+    await settle()
+
+    mode = 'up'
+    goals = [{ name: 'Viagem' }]
+    pressBanner()
+
+    expect(await opened()).toBeInTheDocument()
+    shellNeverLeft()
+  })
+
+  it('does not draw again, or take the focus, when the banner brings nothing new', async () => {
+    render(app('/goals', <GoalsPage />))
+    await broken()
+    await settle()
+    const heading = await broken()
+    const link = screen.getByRole('link', { name: 'Transações' })
+    act(() => link.focus())
+    const asked = vi.mocked(fetch).mock.calls.length
+
+    pressBanner()
+    await settle()
+
+    expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(asked)
+    expect(screen.getByRole('heading', { name: 'Não foi possível abrir esta página' })).toBe(heading)
+    expect(link).toHaveFocus()
+  })
+
+  it.each(['HTTP 500', 'unreachable'] as const)(
+    'opens a page that reads the session at the second press: first %s',
+    async (failure) => {
+      const user = userEvent.setup()
+      function ProfilePage() {
+        const current = useCurrentUser()
+        return <h1>Desde {current.data!.createdAt!.slice(0, 4)}</h1>
+      }
+      await openGated(<ProfilePage />)
+      mode = failure
+      await user.click(retryButton())
+      await settle()
+
+      mode = 'up'
+      me = { ...USER, createdAt: '2025-03-14T12:00:00Z' }
+      await user.click(retryButton())
+
+      expect(await screen.findByRole('heading', { name: 'Desde 2025' })).toBeInTheDocument()
+      expect(mounts).toBe(1)
+    },
+  )
+})
+
 describe('a shell that crashes because of the data it received', () => {
   let displayName: string | null
 
@@ -420,7 +759,11 @@ describe('a shell that crashes because of the data it received', () => {
   function Shell() {
     const me = useCurrentUser()
     if (!me.data) return <p>Carregando</p>
-    return <h1>Olá, {me.data.displayName.trim()}</h1>
+    return (
+      <main>
+        <h1>Olá, {me.data.displayName.trim()}</h1>
+      </main>
+    )
   }
 
   async function openBrokenShell() {
@@ -447,7 +790,8 @@ describe('a shell that crashes because of the data it received', () => {
     displayName = 'Dona Ana'
     await user.click(retryButton())
 
-    expect(await screen.findByRole('heading', { name: 'Olá, Dona Ana' })).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { name: 'Olá, Dona Ana' })
+    await waitFor(() => expect(heading).toHaveFocus())
   })
 
   it('opens when the address changes, without a full reload', async () => {

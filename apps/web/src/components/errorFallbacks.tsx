@@ -15,9 +15,10 @@ const APP_TITLE = 'Não foi possível abrir o Finora'
  * offline: none of these writes anything, and the shell's sweep would otherwise
  * disable the only way out of the screen.
  */
-function ErrorAction({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+function ErrorAction({ label, onClick, busy }: { label: string; onClick: () => void; busy?: boolean }) {
   return (
-    <button type="button" className="btn btn-secondary" data-offline-allowed="true" onClick={onClick} disabled={disabled}>
+    // Not `disabled` while busy: that would drop the focus to the page's body.
+    <button type="button" className="btn btn-secondary" data-offline-allowed="true" onClick={onClick} aria-disabled={busy || undefined}>
       {label}
     </button>
   )
@@ -30,7 +31,7 @@ interface CrashProps extends FallbackProps {
 /** "Tentar novamente" after a crash: it asks the server again before drawing. */
 function RetryAction({ resetErrorBoundary, claimSecondChance }: Omit<CrashProps, 'error'>) {
   const { retry, retrying } = useDataRetry(resetErrorBoundary, claimSecondChance)
-  return <ErrorAction label={retrying ? 'Tentando…' : 'Tentar novamente'} onClick={retry} disabled={retrying} />
+  return <ErrorAction label={retrying ? 'Tentando…' : 'Tentar novamente'} onClick={retry} busy={retrying} />
 }
 
 /** Fetches the application again: the waiting version when there is one. */
