@@ -127,6 +127,27 @@ describe('excluir um orçamento e fechar a confirmação durante o envio', () =>
     expect(screen.getByRole('alert')).toHaveTextContent(DETAIL)
   })
 
+  it('recusa: fica na linha do orçamento e, em outro mês, acima da lista', async () => {
+    const writes = installApi()
+    renderPage()
+    await close(await send('Mercado'))
+    await writes[0].refuse()
+    const rowOf = () => screen.getByRole('heading', { name: 'Mercado' }).closest('li')
+
+    expect(rowOf()).toContainElement(await screen.findByRole('alert'))
+
+    // The stub answers with this month's budgets, so the next month lists none.
+    await userEvent.click(screen.getByRole('button', { name: 'Próximo mês' }))
+    const empty = await screen.findByText('Nenhum orçamento para este mês')
+    const above = screen.getByRole('alert')
+    expect(above).toHaveTextContent(`“Mercado”: ${DETAIL}`)
+    expect(above.compareDocumentPosition(empty)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mês anterior' }))
+    await screen.findByRole('heading', { name: 'Mercado' })
+    expect(rowOf()).toContainElement(screen.getByRole('alert'))
+  })
+
   it('o sucesso de um não fecha a confirmação de outro', async () => {
     const writes = installApi()
     renderPage()

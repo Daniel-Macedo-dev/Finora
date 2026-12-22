@@ -17,7 +17,10 @@ import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
-import useRecordConfirmation from '../../components/useRecordConfirmation'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { currentMonth } from '../../lib/month'
 import { formatDate, formatPercent } from '../../lib/format'
 import {
@@ -402,6 +405,16 @@ export default function BudgetsPage() {
     .flatMap((budget) => budget.consumedTotals.converted?.missing ?? [])
   const totalOver = data?.totalRemaining != null && data.totalRemaining < 0
 
+  const refusals = placeRefusals(
+    deletion.lateRefusals,
+    budgets.isSuccess ? orderedRows.map((row) => row.item.id) : [],
+  )
+  const refusalNote = ({ id, record, error }: Refusal<Budget>) => (
+    <div key={id} role="alert" className="field-error budget-refusal">
+      Não foi possível excluir o orçamento de “{record.category.name}”: {errorMessage(error)}
+    </div>
+  )
+
   return (
     <>
       <PageHeader
@@ -420,11 +433,7 @@ export default function BudgetsPage() {
         }
       />
 
-      {deletion.lateRefusals.map(({ id, record, error }) => (
-        <div key={id} role="alert" className="field-error">
-          Não foi possível excluir o orçamento de “{record.category.name}”: {errorMessage(error)}
-        </div>
-      ))}
+      {refusals.unlisted.map(refusalNote)}
 
       {budgets.isPending ? (
         <LoadingCards variant="rows" count={4} />
@@ -681,6 +690,7 @@ export default function BudgetsPage() {
                         )}
                       </>
                     )}
+                    {refusals.of(budget.id).map(refusalNote)}
                   </li>
                 )
               })}
