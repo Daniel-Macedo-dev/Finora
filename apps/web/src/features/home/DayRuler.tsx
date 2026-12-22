@@ -17,6 +17,8 @@ interface Props {
   /** The chosen day's balance line, already in words; `spoken` is its plain text. */
   line: ReactNode
   spoken: string
+  /** The forecast balance from today on, already in words. */
+  stretches: { from: string; to: string; balance: string; provisional: boolean }[]
 }
 
 const DAYS = Array.from({ length: SPAN_DAYS * 2 + 1 }, (_, index) => index - SPAN_DAYS)
@@ -38,7 +40,7 @@ function marksInWords(marks: DayMarks | undefined): string {
  * their marks while it is being used. The control is a native range input, so
  * arrows, Page Up/Down, Home, End, touch and screen readers come with it.
  */
-export default function DayRuler({ today, day, onDay, marks, line, spoken }: Props) {
+export default function DayRuler({ today, day, onDay, marks, line, spoken, stretches }: Props) {
   const id = useId()
   const [pointer, setPointer] = useState(false)
   const [focus, setFocus] = useState(false)
@@ -111,6 +113,20 @@ export default function DayRuler({ today, day, onDay, marks, line, spoken }: Pro
             )
           })}
         </div>
+        {stretches.length > 0 && (
+          <ol className="home-stretches" aria-label="Saldo previsto no fim do dia, por trecho">
+            {stretches.map((stretch) => (
+              <li key={stretch.from} data-chosen={(day >= stretch.from && day <= stretch.to) || undefined}>
+                <span>
+                  {dayMonth(stretch.from)}
+                  {stretch.to === stretch.from ? '' : ` a ${dayMonth(stretch.to)}`}
+                </span>{' '}
+                <b>{stretch.balance}</b>
+                {stretch.provisional ? <span className="visually-hidden">, provisório</span> : ''}
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
       <input
         className="home-range"

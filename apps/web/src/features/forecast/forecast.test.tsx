@@ -617,12 +617,12 @@ describe('forecast.css', () => {
     expect(toggle).toContain('min-height: var(--target-min)')
   })
 
-  it('pins the month headings while their rows scroll, under the top bar on a phone', async () => {
+  it('pins the month headings while their rows scroll, under the top bar at any width', async () => {
     const css = await loadCss()
     const heading = css.match(/\.forecast-month-heading\s*\{[^}]*\}/)?.[0] ?? ''
     expect(heading).toContain('position: sticky')
     expect(heading).toContain('top: var(--topbar-height)')
-    expect(css).toMatch(/@media \(min-width: 900px\)\s*\{\s*\.forecast-month-heading\s*\{\s*top: 0;/)
+    expect(css).not.toMatch(/\.forecast-month-heading\s*\{\s*top: 0;/)
   })
 
   it('underlines an event title only on hover or keyboard focus', async () => {

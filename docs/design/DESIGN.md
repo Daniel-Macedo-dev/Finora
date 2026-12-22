@@ -395,6 +395,17 @@ Sem conexão, só a cópia offline desbloqueada sem internet recebe lançamentos
 
 O estado normal é silencioso. O que foge dele aparece sem abrir nada: não lidas no sino, itens pendentes ou com falha no indicador de sincronização, faixa de sem conexão ou de nova versão e o aviso de modo offline no topo do conteúdo.
 
+### Extrato (primeira tela)
+
+Um extrato datado, do passado ao futuro: a frase (quanto há e se cobre o previsto), as contas que esperam resposta, hoje com a linha de anotar, e o que vem pela frente com o saldo depois de cada evento.
+
+- **Marcas**, iguais na lista e na régua, diferentes pela forma: losango cheio (atrasada), anel (espera resposta), quadrado tracejado (prevista), ponto (lançada). Uma palavra só para atraso: "atrasada".
+- **Latão** é apenas o marcador de dia.
+- **Régua:** em repouso é uma linha (dia e saldo, "provisório" quando a API diz). Aberta (ponteiro, toque ou teclado), mostra os dias, a legenda e o saldo de cada trecho em que ele não muda.
+- **Celular:** uma só borda esquerda; as marcas ficam na margem da página; nome e valor na mesma linha; o valor de uma conta nunca é maior que o saldo.
+- **Em repouso** nenhuma linha fica cortada pela régua, e o título de hoje aparece na primeira tela em 1440×900 e 390×844.
+- Cada valor aparece uma vez, fora a régua.
+
 ### Tabelas e listas
 
 Tabelas (`table.data`): cabeçalho fixo, linha de 44 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.

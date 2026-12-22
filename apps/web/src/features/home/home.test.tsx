@@ -231,6 +231,17 @@ describe('the statement', () => {
     expect(button('Plano de saúde', 'Não vou pagar')).toBeEnabled()
   })
 
+  it('gives every balance stretch of the open ruler its value', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(await screen.findByTestId('day-line'))
+    const list = screen.getByRole('list', { name: /por trecho/ })
+    const stretches = within(list).getAllByRole('listitem')
+    expect(stretches.length).toBeGreaterThan(1)
+    for (const stretch of stretches) expect(stretch).toHaveTextContent(/R\$/)
+  })
+
   it('says a balance is provisional while a bill may be recorded, and stops when it is answered', async () => {
     const user = userEvent.setup()
     renderHome()
@@ -398,7 +409,9 @@ describe('state changes', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(money('R$ 1.424,27')))
+    await waitFor(() => expect(screen.getByTestId('day-line')).toHaveTextContent(money('R$ 1.424,27')))
+    // The paragraph does not say the ruler's figure a second time.
+    expect(screen.getByTestId('lead')).not.toHaveTextContent(money('R$ 1.424,27'))
     server.forecastFails = true
     await user.click(button('Plano de saúde', /Sim, lançar/))
     await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(/não atualizou/))

@@ -9,8 +9,8 @@
 /* ---------- page layout ---------- */
 
 /* The layout answers to the width of the column it sits in, not the window:
-   the sidebar takes 260px from the window, so a 1000px window leaves the page
-   only about 680px, too little for an index beside the content. */
+   the column is narrower than the window, and below 44rem there is no room for
+   an index beside the content. */
 .settings-page {
   container: settings / inline-size;
 }
@@ -116,7 +116,7 @@
 
   .settings-index {
     position: sticky;
-    top: var(--space-xl);
+    top: calc(var(--topbar-height) + var(--space-md));
   }
 
   .settings-index-label {

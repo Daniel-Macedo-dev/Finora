@@ -337,6 +337,13 @@ Cada um tem um único lugar no código, e qualquer um pode mudar depois:
 
 Ver [data-export.md](data-export.md) e [multi-currency-core.md](multi-currency-core.md).
 
+### Primeira tela: Extrato
+
+Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
+as contas que esperam resposta respondidas na própria linha e uma régua de dias.
+A visão geral anterior segue em "Resumo do mês" (`/month-summary`). Ver
+[forecast.md](forecast.md) e [design/DESIGN.md](design/DESIGN.md).
+
 ## Aplicativo para Windows
 
 O Finora ganhou um aplicativo para Windows (Electron, API com PostgreSQL embutido,

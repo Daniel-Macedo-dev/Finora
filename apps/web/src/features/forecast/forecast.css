@@ -182,8 +182,8 @@
   min-width: 0;
 }
 
-/* Two columns only where each has at least 20rem: with the sidebar that is from
-   1280px. */
+/* Two columns only on wide windows, from 1280px, where each has well over
+   20rem. */
 @media (min-width: 1280px) {
   .forecast-hero {
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
@@ -643,12 +643,6 @@ table.data.forecast-months th {
   line-height: var(--lh-body-md);
 }
 
-@media (min-width: 900px) {
-  .forecast-month-heading {
-    top: 0;
-  }
-}
-
 /* A number of rows, not of money. */
 .forecast-month-count {
   font-size: var(--fs-caption);
@@ -842,8 +836,7 @@ table.data.forecast-months th {
   white-space: nowrap;
 }
 
-/* Below 1280px the content area is at most ~950px wide (and ~700px beside the
-   sidebar), too narrow for five columns: the two-line row above keeps the title
+/* Below 1280px the content area can be too narrow for five columns: the two-line row above keeps the title
    as wide as the screen allows. The ledger line starts where the title still
    gets at least 280px: title and source share what the fixed date, amount and
    balance columns leave, and neither has a fixed maximum. */

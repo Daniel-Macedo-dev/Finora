@@ -479,18 +479,6 @@
     scroll-padding-top: calc(var(--topbar-height) + var(--space-sm));
   }
 
-  /* For the same reason, what a page pins to the top pins under the header. */
-  .app-shell .forecast-month-heading,
-  .app-shell .report-month-title {
-    top: var(--topbar-height);
-  }
-
-  .app-shell .settings-index,
-  .app-shell .commitments-upcoming,
-  .app-shell .wishlist-detail-facts {
-    top: calc(var(--topbar-height) + var(--space-md));
-  }
-
   .shell-bar {
     align-items: stretch;
     min-height: 4.25rem;

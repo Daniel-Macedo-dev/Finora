@@ -15,7 +15,7 @@ import DayRuler, { type DayMarks } from './DayRuler'
 import WaitingRow, { type RowState } from './WaitingRow'
 import WriteLine from './WriteLine'
 import {
-  addDays, balanceOn, billKey, CURRENCY_OF, dayMonth, IN_CURRENCY, isProvisionalOn, monthShort, SPAN_DAYS,
+  addDays, balanceOn, balanceStretches, billKey, CURRENCY_OF, dayMonth, IN_CURRENCY, isProvisionalOn, monthShort, SPAN_DAYS,
   waitingBills, weekday,
 } from './model'
 import './home.css'
@@ -49,7 +49,10 @@ function Entries({ entries, chosen }: { entries: Transaction[]; chosen: string }
       {entries.map((entry) => (
         <li key={entry.id} data-row data-chosen={entry.date === chosen || undefined}>
           <span className="home-entry-date">{dayMonth(entry.date)}</span>
-          <span className="home-entry-name">{entry.description}</span>
+          <span className="home-entry-name">
+            <span className="home-mark" data-mark="entry" aria-hidden="true" />
+            {entry.description}
+          </span>
           <span className="home-entry-amount">
             {signed(entry.type === 'INCOME' ? entry.amount : -entry.amount, entry.currency)}
           </span>
@@ -188,21 +191,19 @@ export default function HomePage() {
     )
   }
 
-  const todayClosing = summary ? balanceOn(summary, events, today) : undefined
   const lead: string[] = []
   if (forecast.isError && !forecast.data) {
     lead.push('A previsão não carregou, então não dá para dizer até quando o dinheiro dura.')
   } else if (oldForecast) {
     lead.push('A previsão não atualizou depois da última mudança, então os saldos previstos não aparecem.')
   } else if (summary && !past) {
-    const unsure = ', ainda provisório: há conta que talvez já esteja lançada'
-    if (!future && todayClosing !== undefined) {
-      const closing = main && todayClosing === main.amount ? 'nesse mesmo valor' : `em ${formatMoney(todayClosing, currency)}`
-      lead.push(`Hoje termina ${closing}${isProvisionalOn(summary, today) ? unsure : ''}.`)
-    } else if (provisional) {
+    // Today's closing figure is the ruler's; here only what it cannot say.
+    if (!future && isProvisionalOn(summary, today)) {
+      lead.push('Hoje ainda é provisório: há conta talvez já lançada.')
+    } else if (future && provisional) {
       lead.push('Há conta que talvez já esteja lançada.')
     }
-    if (!future && !empty) lead.push(`O menor saldo previsto é em ${dayMonth(summary.lowestBalanceDate)}.`)
+    if (!future && !empty) lead.push(`Menor saldo previsto em ${dayMonth(summary.lowestBalanceDate)}.`)
   }
   if (forecast.data && !empty) {
     const count = waiting.size
@@ -227,7 +228,20 @@ export default function HomePage() {
   for (const event of ahead) mark(event.date, 'ahead')
   for (const entry of entries) mark(entry.date, 'entry')
 
-  const dayName = day === today ? `Hoje ${dayMonth(day)}` : `${weekday(day)} ${dayMonth(day)}`
+  // Short on purpose: the ruler at rest is one line, on a phone too.
+  const dayName = day === today ? `Hoje ${dayMonth(day)}` : `${weekday(day).slice(0, 3)} ${dayMonth(day)}`
+  const stretches = summary ? balanceStretches(summary, events, today, end) : []
+  const shownBalance = past ? (
+    'sem saldo guardado'
+  ) : chosenBalance === undefined ? (
+    'saldo indisponível'
+  ) : (
+    <>
+      {formatMoney(chosenBalance, currency)}
+      <span className="visually-hidden"> no fim do dia</span>
+      {provisional ? ' provisório' : ''}
+    </>
+  )
   const spoken = past
     ? 'sem saldo guardado'
     : chosenBalance === undefined
@@ -342,11 +356,12 @@ export default function HomePage() {
         <Stretch entries={stretch(cuts.length)} chosen={day} />
 
         <section className="home-today-section" aria-labelledby="home-today">
+          {/* Apart, so that the fold never takes today's heading along with its form. */}
+          <h2 id="home-today" data-row>
+            Hoje, {weekday(today)} {dayMonth(today)}
+            {summary && isProvisionalOn(summary, today) && <span className="home-provisional">saldo provisório</span>}
+          </h2>
           <div data-row>
-            <h2 id="home-today">
-              Hoje, {weekday(today)} {dayMonth(today)}
-              {summary && isProvisionalOn(summary, today) && <span className="home-provisional">saldo provisório</span>}
-            </h2>
             <WriteLine baseCurrency={base} />
           </div>
           <Entries entries={todays} chosen={day === today ? '' : day} />
@@ -401,10 +416,16 @@ export default function HomePage() {
         onDay={setDay}
         marks={marks}
         spoken={spoken}
+        stretches={stretches.map((stretch) => ({
+          from: stretch.from,
+          to: stretch.to,
+          balance: formatMoney(stretch.balance, currency),
+          provisional: !!summary && isProvisionalOn(summary, stretch.from),
+        }))}
         line={
           <>
             <span>{dayName}</span>
-            <span className="home-day-balance">{spoken}</span>
+            <span className="home-day-balance">{shownBalance}</span>
           </>
         }
       />

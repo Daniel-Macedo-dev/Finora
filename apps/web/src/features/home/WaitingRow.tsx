@@ -336,7 +336,7 @@ export default function WaitingRow({ event, state, stillWaiting, commitment, off
               {plannedOnly
                 ? 'Esta conta é só de planejamento. '
                 : `Sim registra ${income ? 'a receita' : 'a despesa'}${where ? ` em ${where}` : ''}. `}
-              Ainda não: nada é registrado. Não vou {income ? 'receber' : 'pagar'}: sai da previsão.
+              Ainda não: nada muda. Não vou {income ? 'receber' : 'pagar'}: sai da previsão.
             </p>
           </>
         )}
@@ -434,7 +434,7 @@ function Later({ income, disabled, describedBy, noteId, primary, onBack, onMove 
           Mudar a data
         </button>
       </form>
-      <button ref={primary} type="button" className="home-link" data-offline-allowed="true" onClick={onBack}>
+      <button ref={primary} type="button" className="home-link home-back" data-offline-allowed="true" onClick={onBack}>
         Voltar à pergunta
       </button>
     </>

@@ -34,6 +34,33 @@ async function shoot(page: Page, state: string) {
 
 const plan = (page: Page) => page.getByRole('article', { name: 'Plano de saúde familiar' })
 
+test.describe('from the offline copy', () => {
+  // Reopening with no network needs the service worker.
+  test.use({ serviceWorkers: 'allow' })
+
+  test('the statement opens and says it cannot answer', async ({ page }) => {
+    const password = 'senha-offline-sintetica'
+    await registerViaUi(page)
+    await seedStatement(page)
+    await page.goto('/settings')
+    await page.getByLabel('Senha offline (mínimo de 12 caracteres)').fill(password)
+    await page.getByLabel('Confirmar senha offline').fill(password)
+    await page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' }).click()
+    await expect(page.getByText('Acesso offline ativado neste dispositivo.')).toBeVisible({ timeout: 20_000 })
+    await page.goto('/dashboard')
+    await expect(plan(page)).toBeVisible()
+    await page.evaluate(async () => Boolean(await navigator.serviceWorker.ready))
+
+    await page.context().setOffline(true)
+    await page.reload()
+    await page.getByLabel('Senha offline').fill(password)
+    await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()
+    await expect(page.getByText(/Dados salvos em/)).toBeVisible()
+    await expect(plan(page)).toContainText('Responder precisa de conexão.')
+    await shoot(page, 'offline-copy')
+  })
+})
+
 test('the statement in its states', async ({ page }) => {
   await registerViaUi(page)
   await page.goto('/dashboard')
@@ -45,6 +72,19 @@ test('the statement in its states', async ({ page }) => {
   await expect(plan(page)).toBeVisible()
   await expect(page.getByRole('button', { name: /Sim, é o de/ })).toBeVisible()
   await shoot(page, 'opening')
+  // With bills waiting, today is still in the first screen, above the ruler.
+  for (const size of VIEWS) {
+    await page.setViewportSize(size)
+    const today = await page.getByRole('heading', { name: /^Hoje,/ }).boundingBox()
+    const ruler = await page.getByRole('region', { name: 'Régua dos dias' }).boundingBox()
+    expect(today!.y + today!.height).toBeLessThanOrEqual(ruler!.y)
+  }
+  await page.setViewportSize(VIEWS[0])
+  // The open ruler, with its marks and balance stretches.
+  await page.getByTestId('day-line').click()
+  await shoot(page, 'ruler-open')
+  await page.reload()
+  await expect(plan(page)).toBeVisible()
 
   await page.goto('/month-summary')
   await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
@@ -67,6 +107,8 @@ test('the statement in its states', async ({ page }) => {
 
   await plan(page).getByRole('button', { name: /Sim, lançar/ }).click()
   await expect(plan(page).getByRole('button', { name: 'Desfazer' })).toBeVisible()
+  // The answer reaches the sentence without a reload.
+  await expect(page.getByTestId('lead')).toContainText('2 contas esperam')
   await shoot(page, 'recorded')
 
   await page.route('**/api/forecast**', (route) => route.fulfill({ status: 500, json: { detail: 'falha' } }))

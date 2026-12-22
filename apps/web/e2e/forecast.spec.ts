@@ -281,6 +281,8 @@ test.describe('Cenário — Recorrentes e previsão no celular (390px)', () => {
       })
     ).json()
 
+    // The first screen already read the accounts, before this one existed.
+    await page.reload()
     await goTo(page, 'Recorrentes')
     await expect(page.getByRole('heading', { name: 'Recorrentes' })).toBeVisible()
 

@@ -64,7 +64,7 @@ export default function WriteLine({ baseCurrency }: { baseCurrency: CurrencyCode
       <label htmlFor={`${id}-what`}>com</label>
       <input id={`${id}-what`} className="input" placeholder="o quê?" maxLength={200} autoComplete="off" value={description} onChange={(e) => setDescription(e.target.value)} />
       <label htmlFor={`${id}-account`}>pela</label>
-      <select id={`${id}-account`} className="select" value={chosen} onChange={(e) => setAccountId(e.target.value)}>
+      <select id={`${id}-account`} className="select home-write-account" value={chosen} onChange={(e) => setAccountId(e.target.value)}>
         {open.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         <option value="">Sem conta</option>
       </select>
