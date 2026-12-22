@@ -6,6 +6,8 @@ import com.finora.api.commitment.RecurrenceCalculator;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.web.PageResponse;
+import com.finora.api.commitment.occurrence.OccurrenceDtos.LinkCandidate;
+import com.finora.api.commitment.occurrence.OccurrenceDtos.LinkRequest;
 import com.finora.api.commitment.occurrence.OccurrenceDtos.OccurrencePreviewResponse;
 import com.finora.api.commitment.occurrence.OccurrenceDtos.OccurrenceResponse;
 import com.finora.api.commitment.occurrence.OccurrenceDtos.ProcessDueResponse;
@@ -49,6 +51,8 @@ public class OccurrenceService {
     private final TransactionRepository transactions;
     private final CardPurchaseService cardPurchases;
     private final OccurrenceMaterializer materializer;
+    private final OccurrenceLinker linker;
+    private final OccurrenceEntryMatcher matcher;
     private final CurrentUserProvider currentUser;
     private final Clock clock;
 
@@ -57,8 +61,12 @@ public class OccurrenceService {
                              TransactionRepository transactions,
                              CardPurchaseService cardPurchases,
                              OccurrenceMaterializer materializer,
+                             OccurrenceLinker linker,
+                             OccurrenceEntryMatcher matcher,
                              CurrentUserProvider currentUser,
                              Clock clock) {
+        this.linker = linker;
+        this.matcher = matcher;
         this.occurrences = occurrences;
         this.commitments = commitments;
         this.transactions = transactions;
@@ -180,6 +188,11 @@ public class OccurrenceService {
             throw new BusinessRuleException("OCCURRENCE_NOT_MATERIALIZED",
                     "Apenas ocorrências executadas podem ser estornadas.");
         }
+        // Reversal deletes what the app posted; a linked entry is the person's.
+        if (occurrence.isLinked()) {
+            throw new BusinessRuleException("OCCURRENCE_LINKED",
+                    "Esta ocorrência está vinculada a um lançamento seu. Desfaça o vínculo.");
+        }
         if (occurrence.getTransactionId() != null) {
             Transaction transaction = transactions
                     .findByIdAndUserId(occurrence.getTransactionId(), userId)
@@ -194,6 +207,55 @@ public class OccurrenceService {
         }
         occurrence.markReversed(clock.instant());
         return OccurrenceResponse.from(occurrence);
+    }
+
+    // ── linking an entry the person already recorded ──────────────────────────
+
+    /** Entries offered for one occurrence; none unless it is still pending. */
+    @Transactional(readOnly = true)
+    public List<LinkCandidate> linkCandidates(Long commitmentId, LocalDate scheduledDate) {
+        Long userId = currentUser.currentUserId();
+        Commitment commitment = find(userId, commitmentId);
+        CommitmentOccurrence row = occurrences
+                .findByCommitmentIdAndScheduledDateAndUserId(commitmentId, scheduledDate, userId)
+                .orElse(null);
+        if (row == null && RecurrenceCalculator
+                .occurrencesBetween(commitment, scheduledDate, scheduledDate).isEmpty()) {
+            return List.of();
+        }
+        if (row != null && row.getStatus() != OccurrenceStatus.SCHEDULED
+                && row.getStatus() != OccurrenceStatus.FAILED) {
+            return List.of();
+        }
+        LocalDate effective = row != null ? row.getEffectiveDate() : scheduledDate;
+        return matcher.candidates(commitment, effective,
+                        matcher.freeEntries(userId, effective, effective))
+                .stream()
+                .map(entry -> new LinkCandidate(entry.source(), entry.id(), entry.description(),
+                        entry.date(), entry.amount(), entry.currency(),
+                        matcher.likely(commitment, effective, entry)))
+                .toList();
+    }
+
+    public OccurrenceResponse link(Long commitmentId, LocalDate scheduledDate,
+                                   LinkRequest request) {
+        Long userId = currentUser.currentUserId();
+        CommitmentOccurrence linked;
+        try {
+            linked = linker.link(userId, commitmentId, scheduledDate,
+                    request.transactionId(), request.cardPurchaseId());
+        } catch (DataIntegrityViolationException race) {
+            // Lost a race for the occurrence row or the entry: the second look
+            // sees the winner and answers with its typed error.
+            linked = linker.link(userId, commitmentId, scheduledDate,
+                    request.transactionId(), request.cardPurchaseId());
+        }
+        return OccurrenceResponse.from(linked);
+    }
+
+    public OccurrenceResponse unlink(Long commitmentId, LocalDate scheduledDate) {
+        return OccurrenceResponse.from(
+                linker.unlink(currentUser.currentUserId(), commitmentId, scheduledDate));
     }
 
     // ── materialization funnel ────────────────────────────────────────────────

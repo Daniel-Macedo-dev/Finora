@@ -6,6 +6,8 @@ import com.finora.api.commitment.RecurrenceCalculator;
 import com.finora.api.commitment.RecurrenceTarget;
 import com.finora.api.commitment.occurrence.CommitmentOccurrence;
 import com.finora.api.commitment.occurrence.CommitmentOccurrenceRepository;
+import com.finora.api.commitment.occurrence.OccurrenceEntryMatcher;
+import com.finora.api.commitment.occurrence.OccurrenceEntryMatcher.Entry;
 import com.finora.api.commitment.occurrence.OccurrenceStatus;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.format.PtBrFormat;
@@ -55,6 +57,7 @@ public class DueEventService {
     private final InvoiceService invoiceService;
     private final ForecastService forecastService;
     private final CurrentUserProvider currentUser;
+    private final OccurrenceEntryMatcher matcher;
     private final Clock clock;
 
     public DueEventService(CommitmentRepository commitments,
@@ -63,7 +66,9 @@ public class DueEventService {
                            InvoiceService invoiceService,
                            ForecastService forecastService,
                            CurrentUserProvider currentUser,
+                           OccurrenceEntryMatcher matcher,
                            Clock clock) {
+        this.matcher = matcher;
         this.commitments = commitments;
         this.occurrences = occurrences;
         this.cards = cards;
@@ -109,6 +114,8 @@ public class DueEventService {
             overlay.computeIfAbsent(occurrence.getCommitment().getId(), key -> new HashMap<>())
                     .put(occurrence.getScheduledDate(), occurrence);
         }
+        // Loaded once for every bill of the window, never per occurrence.
+        List<Entry> freeEntries = matcher.freeEntries(userId, start, today);
         for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
             Map<LocalDate, CommitmentOccurrence> persisted =
                     overlay.getOrDefault(commitment.getId(), Map.of());
@@ -127,7 +134,14 @@ public class DueEventService {
                 if (status != OccurrenceStatus.SCHEDULED) {
                     continue;
                 }
-                if (effective.isBefore(today)) {
+                boolean pendingBill = effective.equals(today) || (effective.isBefore(today)
+                        && commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY);
+                if (pendingBill && matcher.candidates(commitment, effective, freeEntries).stream()
+                        .anyMatch(entry -> matcher.likely(commitment, effective, entry))) {
+                    events.add(recurringEvent(commitment, date, effective,
+                            DueEventType.RECURRING_CONFIRM_POSTED, DueEventSeverity.INFO,
+                            "\"%s\" já está lançado?".formatted(commitment.getDescription())));
+                } else if (effective.isBefore(today)) {
                     // A projection-only definition has nothing to execute, so a
                     // past occurrence is plain history — never "overdue".
                     if (commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY) {

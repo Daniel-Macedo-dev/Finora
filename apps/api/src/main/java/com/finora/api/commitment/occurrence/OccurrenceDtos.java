@@ -1,6 +1,8 @@
 package com.finora.api.commitment.occurrence;
 
+import com.finora.api.common.money.CurrencyCode;
 import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -27,11 +29,12 @@ public final class OccurrenceDtos {
             String failureCode,
             String failureMessage,
             Instant materializedAt,
-            Instant reversedAt) {
+            Instant reversedAt,
+            boolean linked) {
 
         static OccurrenceResponse virtualScheduled(Long commitmentId, LocalDate date) {
             return new OccurrenceResponse(commitmentId, date, date, OccurrenceStatus.SCHEDULED,
-                    false, false, null, null, null, null, null, null);
+                    false, false, null, null, null, null, null, null, false);
         }
 
         static OccurrenceResponse from(CommitmentOccurrence occurrence) {
@@ -47,8 +50,24 @@ public final class OccurrenceDtos {
                     occurrence.getFailureCode(),
                     occurrence.getFailureMessage(),
                     occurrence.getMaterializedAt(),
-                    occurrence.getReversedAt());
+                    occurrence.getReversedAt(),
+                    occurrence.isLinked());
         }
+    }
+
+    /** An entry offered for "já está lançado"; {@code source} says which id to send back. */
+    public record LinkCandidate(
+            OccurrenceEntryMatcher.EntrySource source,
+            Long id,
+            String description,
+            LocalDate date,
+            BigDecimal amount,
+            CurrencyCode currency,
+            boolean likely) {
+    }
+
+    /** Exactly one of the two ids. */
+    public record LinkRequest(Long transactionId, Long cardPurchaseId) {
     }
 
     public record OccurrencePreviewResponse(

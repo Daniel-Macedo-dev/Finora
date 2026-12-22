@@ -91,7 +91,8 @@ public class NotificationSynchronizationService {
 
     private static boolean enabled(NotificationPreferences p, DueEventType type) {
         return switch (type) {
-            case RECURRING_DUE_SOON, RECURRING_DUE_TODAY, RECURRING_OVERDUE -> p.isRecurringDueEnabled();
+            case RECURRING_DUE_SOON, RECURRING_DUE_TODAY, RECURRING_OVERDUE,
+                    RECURRING_CONFIRM_POSTED -> p.isRecurringDueEnabled();
             case RECURRING_FAILED -> p.isExecutionFailureEnabled();
             case INVOICE_DUE_SOON, INVOICE_DUE_TODAY, INVOICE_OVERDUE -> p.isInvoiceDueEnabled();
             case INSUFFICIENT_CASH_PROJECTED -> p.isCashRiskEnabled();
