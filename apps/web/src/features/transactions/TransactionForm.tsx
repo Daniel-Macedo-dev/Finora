@@ -223,7 +223,7 @@ export default function TransactionForm({
                 {/* The sign appears with the first digit, not before: an empty
                     field has no sign to show. */}
                 <span className="tx-amount-prefix" aria-hidden="true">
-                  {amount.trim() !== '' && (
+                  {!isBlankAmount(amount) && (
                     <span className="tx-amount-sign">{type === 'INCOME' ? '+' : '−'}</span>
                   )}
                   <span className="tx-amount-symbol">{currencySymbol}</span>
