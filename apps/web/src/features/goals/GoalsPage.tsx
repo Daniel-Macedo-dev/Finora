@@ -265,7 +265,9 @@ export default function GoalsPage() {
         currentAmount,
         remainingAmount,
         percentAchieved: null,
-        targetDate: payload.targetDate ?? base?.targetDate ?? null,
+        // The payload is the whole record: a date it does not carry was cleared.
+        // (An absent current amount or archive flag, the server keeps.)
+        targetDate: payload.targetDate ?? null,
         status: archived ? ('ARCHIVED' as const) : ('IN_PROGRESS' as const),
         suggestedMonthlyContribution: null,
         version: base?.version ?? 0,

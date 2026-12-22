@@ -109,21 +109,21 @@ export default function WishlistPage() {
     (base, entry) => {
       if (entry.operation === 'DELETE') return base
       const payload = entry.payload as Partial<WishlistItemRequest>
+      // A queued payload is the whole record: what it does not carry was
+      // cleared. The status is the exception: the server keeps it when unnamed.
       if (base) {
+        const targetPrice = payload.targetPrice ?? null
         return {
           ...base,
           name: String(payload.name ?? base.name),
-          notes: payload.notes ?? base.notes,
-          referencePrice: payload.referencePrice ?? base.referencePrice,
-          targetPrice: payload.targetPrice ?? base.targetPrice,
+          notes: payload.notes ?? null,
+          referencePrice: payload.referencePrice ?? null,
+          targetPrice,
           // The flag was computed by the server on the old target; once a queued
           // edit moves the target it no longer describes the one on screen.
-          targetReached:
-            payload.targetPrice != null && payload.targetPrice !== base.targetPrice
-              ? null
-              : base.targetReached,
+          targetReached: targetPrice !== base.targetPrice ? null : base.targetReached,
           priority: payload.priority ?? base.priority,
-          desiredDate: payload.desiredDate ?? base.desiredDate,
+          desiredDate: payload.desiredDate ?? null,
           status: payload.status ?? base.status,
         }
       }
