@@ -164,7 +164,7 @@ class CsvStatementParserTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"10.50", "1234.56", "1.23,45", "1..234,56", ".500,00",
-        "1.500.00", "1,5.000", "10.50-"})
+        "1.500.00", "1,5.000", "1,5.0", "10.50-"})
     void refusesMisplacedDotThousandsSeparator(String cell) {
         assertInvalidAmount(singleAmount(cell, Separator.COMMA, Separator.DOT));
     }

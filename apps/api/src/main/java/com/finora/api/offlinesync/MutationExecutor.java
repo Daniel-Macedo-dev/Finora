@@ -7,11 +7,14 @@ import com.finora.api.offlinesync.MutationHandler.AppliedMutation;
 import com.finora.api.offlinesync.MutationHandler.MutationCommand;
 import com.finora.api.offlinesync.OfflineSyncDtos.MutationEnvelope;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.OptimisticLockException;
 import com.finora.api.settings.SettingsService;
 import jakarta.persistence.PersistenceContext;
+import java.sql.SQLException;
 import org.hibernate.StaleStateException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaObjectRetrievalFailureException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -68,11 +71,13 @@ public class MutationExecutor {
     public AppliedMutation applyAndRecord(Long userId, MutationEnvelope envelope,
                                           MutationHandler handler, Object canonicalPayload,
                                           String requestHash) {
-        if (handler.baseSensitive(envelope.operation(), canonicalPayload)) {
-            requireObservedBase(userId, envelope);
-        }
         AppliedMutation applied;
+        // Whatever can refuse the mutation before its receipt belongs in here,
+        // so that one place decides what a deleted target answers.
         try {
+            if (handler.baseSensitive(envelope.operation(), canonicalPayload)) {
+                requireObservedBase(userId, envelope);
+            }
             applied = handler.apply(new MutationCommand(userId, envelope.operation(),
                     envelope.target(), envelope.baseVersion(), canonicalPayload, resolver,
                     entityManager::flush, observedBase(envelope)));
@@ -81,17 +86,11 @@ public class MutationExecutor {
             // a retryable transport failure — for a mutation that must never be
             // retried blindly.
             entityManager.flush();
-        } catch (ObjectOptimisticLockingFailureException | OptimisticLockException
-                 | StaleStateException e) {
-            // The row changed — or vanished — between the version comparison and
-            // the flush. Hibernate reports this in three shapes depending on the
-            // path; all three mean the same thing to the user, and all three
-            // must become the same typed conflict rather than a server error.
-            throw new SyncConflictException(ConflictType.VERSION_MISMATCH,
-                    "Este registro foi alterado no servidor enquanto a sincronização acontecia.",
-                    null, null, java.util.List.of(ResolutionOption.KEEP_SERVER,
-                            ResolutionOption.APPLY_LOCAL, ResolutionOption.EDIT_AND_RETRY,
-                            ResolutionOption.DISCARD_LOCAL));
+            // An update that changed nothing writes nothing, so it gets this far
+            // even when its record was deleted while it ran.
+            if (envelope.operation() == SyncOperation.UPDATE) {
+                requireTargetNotDeleted(userId, envelope);
+            }
         } catch (DataIntegrityViolationException e) {
             // A concurrent request created the same resource first: the
             // owner-scoped partial unique index on client_resource_id caught it.
@@ -99,13 +98,13 @@ public class MutationExecutor {
                     "Este registro já foi criado por outra sincronização.",
                     null, null, java.util.List.of(ResolutionOption.KEEP_SERVER,
                             ResolutionOption.DISCARD_LOCAL));
-        } catch (BusinessRuleException e) {
-            throw new SyncRejectedException(e.getCode(), e.getMessage());
-        } catch (NotFoundException e) {
-            // Owner-scoped lookups already turned "another user's" into
-            // "absent", so this only ever means a referenced resource of the
-            // owner's own is gone.
-            throw new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND", e.getMessage());
+        } catch (RuntimeException e) {
+            // Whatever failed, a deleted target is what the user has to resolve,
+            // so that is asked before the failure is read as anything else.
+            if (!isRemoteDelete(e) && !isDatabaseError(e)) {
+                requireTargetNotDeleted(userId, envelope);
+            }
+            throw answerFor(e);
         }
 
         MutationReceipt receipt = new MutationReceipt(userId, envelope.clientMutationId(),
@@ -120,6 +119,73 @@ public class MutationExecutor {
         // inside this transaction, instead of at an unrelated commit later.
         receipts.saveAndFlush(receipt);
         return applied;
+    }
+
+    /** What a failure answers once its target is known not to be the problem. */
+    private static RuntimeException answerFor(RuntimeException failure) {
+        if (failure instanceof ObjectOptimisticLockingFailureException
+                || failure instanceof OptimisticLockException
+                || failure instanceof StaleStateException) {
+            // The row changed between the version comparison and the flush.
+            // Hibernate reports this in three shapes depending on the path; all
+            // three must become the same typed conflict, not a server error.
+            return new SyncConflictException(ConflictType.VERSION_MISMATCH,
+                    "Este registro foi alterado no servidor enquanto a sincronização acontecia.",
+                    null, null, java.util.List.of(ResolutionOption.KEEP_SERVER,
+                            ResolutionOption.APPLY_LOCAL, ResolutionOption.EDIT_AND_RETRY,
+                            ResolutionOption.DISCARD_LOCAL));
+        }
+        if (failure instanceof BusinessRuleException rule) {
+            return new SyncRejectedException(rule.getCode(), rule.getMessage());
+        }
+        if (failure instanceof NotFoundException) {
+            // A resource the mutation refers to is missing. Owner-scoped lookups
+            // already turned "another user's" into "absent".
+            return new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND", failure.getMessage());
+        }
+        if (failure instanceof EntityNotFoundException
+                || failure instanceof JpaObjectRetrievalFailureException) {
+            // The same, found out by Hibernate while loading a lazy reference.
+            // Its message names Java classes, so it is not shown.
+            return new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND",
+                    "Um registro relacionado não existe mais no servidor.");
+        }
+        return failure;
+    }
+
+    /** The handler already found the target gone, and said so in its own words. */
+    private static boolean isRemoteDelete(RuntimeException failure) {
+        return failure instanceof SyncConflictException conflict
+                && conflict.getConflictType() == ConflictType.REMOTE_DELETED;
+    }
+
+    /** PostgreSQL aborts the transaction on a failed statement: no query may follow. */
+    private static boolean isDatabaseError(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Answers REMOTE_DELETED for an UPDATE or DELETE whose own target was
+     * deleted while it ran. Returns normally when the target is still there.
+     *
+     * <p>The persistence context is discarded first, without flushing, so a
+     * half-applied change never reaches the database and a cached entity cannot
+     * answer for a deleted row. Only call this once nothing is left to write:
+     * after the flush, or on the way to throwing.
+     */
+    private void requireTargetNotDeleted(Long userId, MutationEnvelope envelope) {
+        if (envelope.operation() == SyncOperation.CREATE) {
+            return;
+        }
+        entityManager.clear();
+        if (!resolver.targetExists(userId, envelope.resourceType(), envelope.target())) {
+            throw ResourceResolver.remoteDeleted("Este registro não existe mais no servidor.");
+        }
     }
 
     /**

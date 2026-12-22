@@ -172,9 +172,12 @@ public class WishlistService {
         PurchaseOption option = options
                 .findByIdAndItemIdAndItemUserId(optionId, itemId, currentUser.currentUserId())
                 .orElseThrow(() -> new NotFoundException("Opção de compra", optionId));
-        priceSnapshots.clearOptionLink(optionId);
+        // Delete first: clearOptionLink empties the persistence context, and
+        // deleting a detached option already removed elsewhere does nothing at
+        // all. Flushed here, a lost race fails instead of passing as success.
         options.delete(option);
         options.flush();
+        priceSnapshots.clearOptionLink(optionId);
     }
 
     /**
