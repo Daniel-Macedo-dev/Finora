@@ -1,13 +1,15 @@
-import { Fragment, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { Fragment, useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ChevronDown, Ellipsis, FileUp, ListFilter, Plus } from 'lucide-react'
+import ActionMenu from '../../components/ActionMenu'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { HorizonteEmBranco, Marco, Regua } from '../../components/signature'
+import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import { currentMonth } from '../../lib/month'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
@@ -137,7 +139,6 @@ export default function TransactionsPage() {
   // is what the first screen shows.
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
-  const [menuFor, setMenuFor] = useState<number | null>(null)
 
   // Debounce free-text search so typing doesn't fire one request per key.
   const debouncedSearch = useDebouncedValue(search)
@@ -163,6 +164,10 @@ export default function TransactionsPage() {
   const createMutation = useCreateTransaction()
   const updateMutation = useUpdateTransaction()
   const deleteMutation = useDeleteTransaction()
+  const { headingRef, emptyActionRef, requestFocus } = useFocusAfterDelete<
+    HTMLHeadingElement,
+    HTMLDivElement
+  >(deleting !== null || transactions.isFetching)
 
   function resetToFirstPage() {
     setPage(0)
@@ -192,7 +197,6 @@ export default function TransactionsPage() {
   }
 
   function openEdit(transaction: Transaction) {
-    setMenuFor(null)
     setEditing(transaction)
     createMutation.reset()
     updateMutation.reset()
@@ -215,7 +219,6 @@ export default function TransactionsPage() {
   }
 
   function openDelete(transaction: Transaction) {
-    setMenuFor(null)
     deleteMutation.reset()
     setDeleting(transaction)
   }
@@ -232,40 +235,11 @@ export default function TransactionsPage() {
     // The dialog stays open on a refusal so the reason is read next to the
     // button that caused it, and the row stays where it was.
     deleteMutation.mutate(deleting, {
-      onSuccess: () => setDeleting(null),
+      onSuccess: () => {
+        requestFocus()
+        setDeleting(null)
+      },
     })
-  }
-
-  // The row menu closes on Escape and on a press anywhere outside it.
-  useEffect(() => {
-    if (menuFor === null) return
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuFor(null)
-        document.getElementById(`tx-menu-button-${menuFor}`)?.focus()
-      }
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      if (!(event.target as Element | null)?.closest('[data-tx-menu]')) setMenuFor(null)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('pointerdown', onPointerDown)
-    }
-  }, [menuFor])
-
-  /** Up and down move between the items of the open menu. */
-  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    event.preventDefault()
-    const items = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    )
-    const index = items.indexOf(document.activeElement as HTMLElement)
-    const next = event.key === 'ArrowDown' ? index + 1 : index - 1
-    items[(next + items.length) % items.length]?.focus()
   }
 
   const data = transactions.data
@@ -441,9 +415,11 @@ export default function TransactionsPage() {
       ) : transactions.isError ? (
         <ErrorState error={transactions.error} onRetry={() => transactions.refetch()} />
       ) : emptyLedger ? (
-        <EmptyLedger month={month} onCreate={openCreate} />
+        <div ref={emptyActionRef}>
+          <EmptyLedger month={month} onCreate={openCreate} />
+        </div>
       ) : data && rows.length === 0 ? (
-        <div className="tx-nomatch" role="status">
+        <div ref={emptyActionRef} className="tx-nomatch" role="status">
           <HorizonteEmBranco />
           <h2 className="tx-nomatch-title">Nada por aqui com esses filtros</h2>
           <p className="tx-nomatch-body">
@@ -515,7 +491,9 @@ export default function TransactionsPage() {
               <p className="tx-count">{countText}</p>
             </div>
 
-            <h2 className="visually-hidden">Lista de transações</h2>
+            <h2 ref={headingRef} tabIndex={-1} className="visually-hidden">
+              Lista de transações
+            </h2>
             {days.map((day, dayIndex) => (
               <Fragment key={day.date}>
                 <h3 className="tx-day" data-first={dayIndex === 0 ? '' : undefined}>
@@ -532,7 +510,6 @@ export default function TransactionsPage() {
                     <li
                       key={transaction.id}
                       className={pending ? 'tx-row tx-pending' : 'tx-row'}
-                      data-menu-open={menuFor === transaction.id ? 'true' : undefined}
                       data-glide={glideOf.has(transaction.id) ? '' : undefined}
                       style={
                         glideOf.has(transaction.id)
@@ -599,62 +576,30 @@ export default function TransactionsPage() {
                         signed={transaction.type === 'INCOME'}
                         plus
                       />
-                      <div className="tx-menu" data-tx-menu="" data-reveal="">
-                        <button
-                          type="button"
-                          id={`tx-menu-button-${transaction.id}`}
-                          className="btn btn-ghost btn-icon tx-menu-button"
-                          aria-haspopup="menu"
-                          aria-expanded={menuFor === transaction.id}
-                          aria-label={`Ações de ${transaction.description}`}
-                          onClick={() =>
-                            setMenuFor((current) => (current === transaction.id ? null : transaction.id))
+                      <div className="tx-menu" data-reveal="">
+                        <ActionMenu
+                          label={`Ações de ${transaction.description}`}
+                          trigger={
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon tx-menu-button"
+                              aria-label={`Ações de ${transaction.description}`}
+                            >
+                              <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
+                            </button>
                           }
-                        >
-                          <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
-                        </button>
-                        {menuFor === transaction.id && (
-                          <div
-                            className="tx-menu-list"
-                            role="menu"
-                            aria-label={`Ações de ${transaction.description}`}
-                            onKeyDown={onMenuKeyDown}
-                          >
-                            {/* A converted source is a protected audit record: the
-                                backend rejects edits and deletion, so the actions
-                                are not offered. */}
-                            {transaction.financiallyActive ? (
-                              <>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="tx-menu-item"
-                                  autoFocus
-                                  onClick={() => openEdit(transaction)}
-                                >
-                                  Editar
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="tx-menu-item"
-                                  onClick={() => openDelete(transaction)}
-                                >
-                                  Excluir
-                                </button>
-                              </>
-                            ) : (
-                              <Link
-                                role="menuitem"
-                                className="tx-menu-item"
-                                to="/legacy-credit"
-                                autoFocus
-                              >
-                                Ver conversão
-                              </Link>
-                            )}
-                          </div>
-                        )}
+                          // A converted source is a protected audit record: the
+                          // backend rejects edits and deletion, so the actions
+                          // are not offered.
+                          items={
+                            transaction.financiallyActive
+                              ? [
+                                  { label: 'Editar', onSelect: () => openEdit(transaction) },
+                                  { label: 'Excluir', onSelect: () => openDelete(transaction) },
+                                ]
+                              : [{ label: 'Ver conversão', to: '/legacy-credit' }]
+                          }
+                        />
                       </div>
                     </li>
                   ))}

@@ -98,7 +98,11 @@ describe('contrato da folha de estilo de transações', () => {
   })
 
   it('o menu da linha cabe "Ver conversão" (cerca de 139 px) em toda largura', () => {
-    const list = rules.filter((rule) => /\.tx-menu-list$/.test(rule.selector))
+    const menuCss = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../../components/ActionMenu.css'),
+      'utf8',
+    )
+    const list = parse(menuCss).filter((rule) => /\.action-menu$/.test(rule.selector))
     expect(list.length).toBeGreaterThan(0)
     const widths = list.flatMap((rule) =>
       [...rule.body.matchAll(/min-width\s*:\s*([\d.]+)rem/g)].map((match) => parseFloat(match[1]) * 16),

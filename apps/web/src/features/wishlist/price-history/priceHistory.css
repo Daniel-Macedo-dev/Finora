@@ -344,68 +344,10 @@
   inset: calc((var(--target-min) - 1lh) / -2) calc(var(--space-xs) * -1);
 }
 
-/* ---------- the row's actions menu ---------- */
-
-.row-menu {
-  position: relative;
-  display: inline-block;
-}
-
 .price-table .row-menu-button {
+  /* The trigger of the row's actions menu. */
   min-width: var(--target-min);
   min-height: var(--target-min);
-}
-
-.row-menu-list {
-  position: absolute;
-  inset-block-start: 100%;
-  inset-inline-end: 0;
-  z-index: 20;
-  min-width: 11rem;
-  margin: var(--space-xs) 0 0;
-  padding: var(--space-xs);
-  list-style: none;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-raised);
-}
-
-.row-menu-item {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: var(--target-min);
-  padding: 0 var(--space-md);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink-primary);
-  font: inherit;
-  font-size: var(--fs-body-md);
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-
-.row-menu-item:hover,
-.row-menu-item:focus-visible {
-  background: var(--bg-subtle);
-}
-
-.row-menu-item:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.row-menu-item-danger {
-  color: var(--negative);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .row-menu-item {
-    transition: background-color var(--dur-hover) var(--ease);
-  }
 }
 
 .price-more {

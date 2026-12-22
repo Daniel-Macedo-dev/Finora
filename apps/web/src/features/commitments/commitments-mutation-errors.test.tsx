@@ -145,7 +145,7 @@ describe.each([409, 422])('pausar recorrente recusado pela API (%i)', (status) =
     expect(within(row).getByText('Academia')).toBeInTheDocument()
     expect(within(row).queryByText('Pausado')).not.toBeInTheDocument()
     await openMenu('Academia')
-    expect(within(row).getByRole('menuitem', { name: 'Pausar' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Pausar' })).toBeInTheDocument()
   })
 })
 
@@ -170,7 +170,7 @@ describe('pausar recorrente com resposta em andamento', () => {
     // The menu closed on selection; opening it again shows the item locked.
     await userEvent.click(trigger)
     const pause = screen.getByRole('menuitem', { name: 'Pausar' })
-    await waitFor(() => expect(pause).toBeDisabled())
+    await waitFor(() => expect(pause).toHaveAttribute('aria-disabled', 'true'))
     await userEvent.click(pause)
     expect(
       callsTo(fetchMock, 'POST').filter(([url]) => String(url).endsWith('/commitments/5/pause')),
@@ -200,7 +200,7 @@ describe('pausar recorrente com resposta em andamento', () => {
 
     await openMenu('Streaming')
     const second = screen.getByRole('menuitem', { name: 'Pausar' })
-    await waitFor(() => expect(second).toBeDisabled())
+    await waitFor(() => expect(second).toHaveAttribute('aria-disabled', 'true'))
     await userEvent.click(second)
     expect(callsTo(fetchMock, 'POST')).toHaveLength(1)
 
@@ -253,6 +253,6 @@ describe('retomar recorrente recusado pela API', () => {
     expect(await within(row).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
     expect(within(row).getByText('Pausado')).toBeInTheDocument()
     await openMenu('Academia')
-    expect(within(row).getByRole('menuitem', { name: 'Retomar' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Retomar' })).toBeInTheDocument()
   })
 })
