@@ -664,6 +664,11 @@ describe('the refined shared components', () => {
     expect(indexCss).not.toMatch(/share a size, a colour/)
   })
 
+  it('states in DESIGN.md that a muted line keeps the symbol and cents in its own ink', () => {
+    const money = designMd.slice(designMd.indexOf('### Valor monetário'), designMd.indexOf('## Layout'))
+    expect(money).toContain('Numa linha apagada')
+  })
+
   describe('the footer of a form in a dialog', () => {
     const DIVIDER = '1px solid var(--border)'
     const SHARED = { margin: 'var(--space-md)', padding: 'var(--space-md)', border: DIVIDER }

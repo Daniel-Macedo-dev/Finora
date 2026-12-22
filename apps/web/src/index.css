@@ -1020,6 +1020,38 @@ input[type='radio']:disabled {
   font-size: max(var(--fs-tick), 0.92em);
 }
 
+/* On a muted line the secondary ink would be stronger than the integer, so the
+   symbol and the cents inherit the line's ink. These are the muted lines that
+   hold an amount; one whose amount is put back in full ink (.cc-usage,
+   .cc-utilization-legend) stays out. It sits before the tone mix, which wins on
+   a toned amount. */
+.stat-footnote .money-sym,
+.stat-footnote .money-dec,
+.dash-note .money-sym,
+.dash-note .money-dec,
+.dash-of .money-sym,
+.dash-of .money-dec,
+.cc-featured-total .money-sym,
+.cc-featured-total .money-dec,
+.cc-row-cancelled .money-sym,
+.cc-row-cancelled .money-dec,
+.account-opening .money-sym,
+.account-opening .money-dec,
+.forecast-event-balance .money-sym,
+.forecast-event-balance .money-dec,
+.si-row-excluded .money-sym,
+.si-row-excluded .money-dec {
+  color: inherit;
+}
+
+/* The invoice total is muted only where the card's table stacks. */
+@container cc-host (max-width: 639.98px) {
+  .cc-total-cell .money-sym,
+  .cc-total-cell .money-dec {
+    color: inherit;
+  }
+}
+
 .money-positive,
 .money[data-tone='positive'] {
   color: var(--positive);
