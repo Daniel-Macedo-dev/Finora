@@ -105,7 +105,7 @@ async function sync(page: Page) {
 
 interface Scenario {
   state: 'brl' | 'estrangeira' | 'jpy' | 'mista'
-  email: string
+  username: string
   /** Titles that must be on screen, one row each. */
   titles: string[]
   /** Money that must be legible, exactly as the currency renders it. */
@@ -125,7 +125,7 @@ async function seedBrl(page: Page): Promise<Scenario> {
   await sync(page)
   return {
     state: 'brl',
-    email: identity.email,
+    username: identity.username,
     titles: ['Internet do escritório', 'Plano de saúde'],
     amounts: [/R\$\s?189,90/, /R\$\s?1\.250,00/],
     allowsReais: true,
@@ -142,7 +142,7 @@ async function seedForeign(page: Page): Promise<Scenario> {
   await sync(page)
   return {
     state: 'estrangeira',
-    email: identity.email,
+    username: identity.username,
     titles: ['Assinatura de software', 'Hospedagem do site'],
     amounts: [/US\$\s?82,40/, /US\$\s?1\.200,00/],
     allowsReais: false,
@@ -159,7 +159,7 @@ async function seedYen(page: Page): Promise<Scenario> {
   await sync(page)
   return {
     state: 'jpy',
-    email: identity.email,
+    username: identity.username,
     titles: ['Aluguel do estúdio', 'Transporte mensal'],
     amounts: [/128\.000/, /9\.800/],
     allowsReais: false,
@@ -182,7 +182,7 @@ async function seedMixed(page: Page): Promise<Scenario> {
   await sync(page)
   return {
     state: 'mista',
-    email: identity.email,
+    username: identity.username,
     titles: ['Aluguel em reais', 'Aluguel em dólares'],
     // Each currency's own shortfall, and never their sum.
     amounts: [/-R\$\s?400,00/, /-US\$\s?250,00/],
@@ -193,7 +193,7 @@ async function seedMixed(page: Page): Promise<Scenario> {
 
 async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Promise<void> {
   const me = await (await page.request.get(`${API}/auth/me`)).json()
-  expect(me.email, 'usuário autenticado do cenário').toBe(scenario.email)
+  expect(me.username, 'usuário autenticado do cenário').toBe(scenario.username)
 
   for (const viewport of VIEWPORTS) {
     const where = `${scenario.state} @ ${viewport.name} / ${theme}`

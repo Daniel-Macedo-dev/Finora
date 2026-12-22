@@ -128,7 +128,7 @@ async function mapCsv(page: Page) {
 
 interface Scenario {
   state: 'csv-usd' | 'ofx-sem-moeda' | 'jpy-edicao'
-  email: string
+  username: string
   filename: string
   /** Currency every amount in the frame must be denominated in. */
   currency: 'USD' | 'JPY'
@@ -156,7 +156,7 @@ async function seedCsvUsd(page: Page): Promise<Scenario> {
   await assignAllCategories(page)
   return {
     state: 'csv-usd',
-    email: identity.email,
+    username: identity.username,
     filename: 'extrato-internacional.csv',
     currency: 'USD',
     sourceLabel: 'Moeda da conta de destino',
@@ -178,7 +178,7 @@ async function seedOfxAssumed(page: Page): Promise<Scenario> {
   await assignAllCategories(page)
   return {
     state: 'ofx-sem-moeda',
-    email: identity.email,
+    username: identity.username,
     filename: 'extrato-sem-moeda.ofx',
     currency: 'USD',
     sourceLabel: 'Moeda da conta (arquivo não declarou)',
@@ -204,7 +204,7 @@ async function seedJpyEditing(page: Page): Promise<Scenario> {
   await assignAllCategories(page)
   return {
     state: 'jpy-edicao',
-    email: identity.email,
+    username: identity.username,
     filename: 'extrato-iene.csv',
     currency: 'JPY',
     sourceLabel: 'Moeda da conta de destino',
@@ -241,7 +241,7 @@ async function openFirstBatch(page: Page) {
 
 async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Promise<void> {
   const me = await (await page.request.get(`${API}/auth/me`)).json()
-  expect(me.email, 'usuário autenticado do cenário').toBe(scenario.email)
+  expect(me.username, 'usuário autenticado do cenário').toBe(scenario.username)
 
   for (const viewport of VIEWPORTS) {
     const where = `${scenario.state} @ ${viewport.name} / ${theme}`
