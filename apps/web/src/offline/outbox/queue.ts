@@ -1,5 +1,6 @@
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
+import { localId } from './projection'
 import {
   isActive,
   isSendable,
@@ -36,6 +37,8 @@ export type QueueRejection =
   | 'QUEUE_TOO_LARGE'
   | 'PAYLOAD_TOO_LARGE'
   | 'DELETE_PENDING'
+  | 'RECORD_UNAVAILABLE'
+  | 'CREATE_UNRESOLVED'
 
 export interface QueueResult {
   payload: VaultPayload
@@ -63,6 +66,12 @@ const REJECTION_MESSAGES: Record<QueueRejection, string> = {
   PAYLOAD_TOO_LARGE: 'Esta alteração é grande demais para ser guardada offline.',
   DELETE_PENDING:
     'Este registro já está marcado para exclusão offline. Descarte a exclusão antes de editá-lo.',
+  RECORD_UNAVAILABLE:
+    'Este registro não pode mais ser alterado aqui: ele foi excluído ou já saiu da cópia offline. '
+    + 'Conecte-se e atualize os dados antes de tentar de novo.',
+  CREATE_UNRESOLVED:
+    'A criação deste registro ainda não foi aceita pelo servidor. Resolva-a na central de '
+    + 'sincronização antes de alterá-lo ou excluí-lo.',
 }
 
 function reject(reason: QueueRejection): never {
@@ -103,6 +112,90 @@ function isCompactable(entry: OutboxEntry): boolean {
 }
 
 /**
+ * The version a kept mapping carries once the queue has deleted the record. The
+ * server's versions start at zero, and null is what some creations answer.
+ */
+const DELETED_VERSION = -1
+
+/**
+ * Restates a change in terms of what is stored now.
+ *
+ * The request was built from a screen, which may be older than the queue: the
+ * record it shows as pending may have been created, updated or deleted since.
+ * This runs on the stored vault, inside the write lock, and refuses what the
+ * server could only refuse later.
+ */
+function asStored(vault: VaultPayload, request: QueueRequest): QueueRequest {
+  if (request.operation === 'CREATE') return request
+  let named = request
+  // A row that existed only in the queue is listed under a negative id, which
+  // is not a server id. Its own identity is found again from that number.
+  if (named.serverId != null && named.serverId < 0) {
+    const listId = named.serverId
+    const known = [...vault.resourceMappings, ...vault.outbox].find(
+      (candidate) =>
+        candidate.resourceType === named.resourceType
+        && localId(candidate.clientResourceId) === listId,
+    )
+    named = {
+      ...named,
+      clientResourceId: known?.clientResourceId ?? named.clientResourceId,
+      serverId: undefined,
+      baseVersion: null,
+    }
+  }
+
+  // One record can be mapped twice: under the id it was created with and, once
+  // edited as a server row, under its server id.
+  const mappings = vault.resourceMappings.filter(
+    (mapping) =>
+      mapping.resourceType === named.resourceType
+      && (mapping.clientResourceId === named.clientResourceId
+        || mapping.serverId === named.serverId),
+  )
+  if (mappings.some((mapping) => mapping.serverVersion === DELETED_VERSION)) {
+    reject('RECORD_UNAVAILABLE')
+  }
+
+  const serverId =
+    named.serverId
+    ?? mappings[0]?.serverId
+    ?? vault.outbox.find((entry) => sameResource(entry, named) && entry.target.serverId != null)
+      ?.target.serverId
+
+  if (serverId == null) {
+    const creations = vault.outbox.filter(
+      (entry) => sameResource(entry, named) && entry.operation === 'CREATE',
+    )
+    if (creations.length === 0) reject('RECORD_UNAVAILABLE')
+    if (creations.every((entry) => entry.status === 'CONFLICT' || entry.status === 'FAILED_PERMANENT')) {
+      reject('CREATE_UNRESOLVED')
+    }
+    return named
+  }
+
+  // A change already waiting for this server record, under either identity, is
+  // the one to fold into.
+  const waiting = vault.outbox.filter(
+    (entry) => entry.resourceType === named.resourceType && isCompactable(entry),
+  )
+  const sibling = waiting.some((entry) => sameResource(entry, named))
+    ? undefined
+    : waiting.find((entry) => entry.target.serverId === serverId)
+
+  return {
+    ...named,
+    clientResourceId: sibling?.clientResourceId ?? named.clientResourceId,
+    serverId,
+    // A screen that only knew the client id never saw a server version.
+    baseVersion:
+      named.serverId != null
+        ? named.baseVersion
+        : Math.max(0, ...mappings.map((mapping) => mapping.serverVersion ?? 0)),
+  }
+}
+
+/**
  * Folds a new change into the queue.
  *
  * Compaction is not an optimization here — it is what keeps the queue honest.
@@ -116,12 +209,13 @@ function isCompactable(entry: OutboxEntry): boolean {
  */
 export function queueMutation(
   vault: VaultPayload,
-  request: QueueRequest,
+  asked: QueueRequest,
   now = new Date().toISOString(),
 ): QueueResult {
-  if (serializedSize(request.payload) > OUTBOX_LIMITS.maxPayloadBytes) {
+  if (serializedSize(asked.payload) > OUTBOX_LIMITS.maxPayloadBytes) {
     reject('PAYLOAD_TOO_LARGE')
   }
+  const request = asStored(vault, asked)
 
   const own = vault.outbox.filter(
     (entry) => sameResource(entry, request) && isCompactable(entry),
@@ -371,10 +465,53 @@ export function rememberMapping(
 }
 
 /**
- * Drops mappings no active entry and no history record still refers to.
+ * Records in the mappings what the server applied to one record.
  *
- * Mappings are small but unbounded otherwise, and a mapping is only useful
- * while something can still name the resource by its client id.
+ * Every identity the record is mapped under follows it: a screen may still name
+ * it by the first one. Versions only grow, and a deletion is final.
+ */
+export function recordApplied(
+  vault: VaultPayload,
+  applied: Pick<OutboxEntry, 'resourceType' | 'clientResourceId' | 'operation'>,
+  serverId: number,
+  version: number | null,
+  at: string,
+): VaultPayload {
+  const same = vault.resourceMappings.filter(
+    (mapping) =>
+      mapping.resourceType === applied.resourceType
+      && (mapping.serverId === serverId || mapping.clientResourceId === applied.clientResourceId),
+  )
+  const versions = [version, ...same.map((mapping) => mapping.serverVersion)].filter(
+    (value): value is number => value != null,
+  )
+  const deleted = applied.operation === 'DELETE' || versions.includes(DELETED_VERSION)
+  const serverVersion = deleted
+    ? DELETED_VERSION
+    : versions.length > 0
+      ? Math.max(...versions)
+      : null
+  const identities = new Set([
+    ...same.map((mapping) => mapping.clientResourceId),
+    applied.clientResourceId,
+  ])
+  return [...identities].reduce(
+    (next, clientResourceId) =>
+      rememberMapping(next, {
+        resourceType: applied.resourceType,
+        clientResourceId,
+        serverId,
+        serverVersion,
+        mappedAt: at,
+      }),
+    vault,
+  )
+}
+
+/**
+ * Keeps every mapping the queue refers to, and the newest of the others up to a
+ * limit: a screen that has not caught up may still name a record by its client
+ * id after nothing queued does.
  */
 export function pruneMappings(vault: VaultPayload): VaultPayload {
   const referenced = new Set<string>()
@@ -382,10 +519,17 @@ export function pruneMappings(vault: VaultPayload): VaultPayload {
     referenced.add(entry.clientResourceId)
     entry.dependencies.forEach((id) => referenced.add(id))
   }
+  const settled = new Set(
+    vault.resourceMappings
+      .filter((mapping) => !referenced.has(mapping.clientResourceId))
+      .reverse()
+      .sort((left, right) => right.mappedAt.localeCompare(left.mappedAt))
+      .slice(0, OUTBOX_LIMITS.maxSettledMappings),
+  )
   return {
     ...vault,
-    resourceMappings: vault.resourceMappings.filter((mapping) =>
-      referenced.has(mapping.clientResourceId),
+    resourceMappings: vault.resourceMappings.filter(
+      (mapping) => referenced.has(mapping.clientResourceId) || settled.has(mapping),
     ),
   }
 }

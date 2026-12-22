@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createVault, emptyPayload, resealVault, unlockVault, type VaultPayload } from '../vaultCrypto'
 import { useOptionalVault } from '../VaultProvider'
 import { useOfflineOutbox } from './useOutbox'
+import { localId } from './projection'
 import {
   archive,
   collectDependents,
@@ -412,10 +413,96 @@ describe('resource mappings', () => {
     expect(resolveTarget(update('BUDGET'), resourceMappings)).toEqual({ clientResourceId: '5' })
   })
 
-  it('drops mappings nothing refers to any more', () => {
+  it('keeps a mapping nothing refers to, for a screen that still shows the creation', () => {
     const withMapping = rememberMapping(vault([entry({ clientResourceId: 'item' })]), mapping)
     expect(pruneMappings(withMapping).resourceMappings).toHaveLength(1)
-    expect(pruneMappings({ ...withMapping, outbox: [] }).resourceMappings).toHaveLength(0)
+    expect(pruneMappings({ ...withMapping, outbox: [] }).resourceMappings).toEqual([mapping])
+  })
+
+  /** Mappings nothing refers to, oldest first, one more than are kept. */
+  function overflowing(): ResourceMapping[] {
+    return Array.from({ length: OUTBOX_LIMITS.maxSettledMappings + 1 }, (_, index) => ({
+      ...mapping,
+      clientResourceId: `item-${index}`,
+      serverId: index + 1,
+      mappedAt: new Date(Date.UTC(2026, 6, 1, 0, 0, index)).toISOString(),
+    }))
+  }
+
+  it('drops the oldest mappings past the limit, never one still referred to', () => {
+    const kept = pruneMappings(vault([], overflowing())).resourceMappings
+    expect(kept).toHaveLength(OUTBOX_LIMITS.maxSettledMappings)
+    expect(kept.map((item) => item.clientResourceId)).not.toContain('item-0')
+
+    const referred = pruneMappings(
+      vault([entry({ clientResourceId: 'item-0' })], overflowing()),
+    ).resourceMappings
+    expect(referred).toHaveLength(OUTBOX_LIMITS.maxSettledMappings + 1)
+  })
+
+  it.each(['UPDATE', 'DELETE'] as const)(
+    'refuses an %s of a creation whose mapping is no longer kept',
+    (operation) => {
+      const pruned = pruneMappings(vault([], overflowing()))
+      expect(() =>
+        queueMutation(
+          pruned,
+          request({ resourceType: 'WISHLIST_ITEM', clientResourceId: 'item-0', operation }),
+        ),
+      ).toThrow('não pode mais ser alterado')
+    },
+  )
+
+  it.each(['CONFLICT', 'FAILED_PERMANENT'] as const)(
+    'refuses to change a record whose creation ended as %s',
+    (status) => {
+      const stored = vault([entry({ status })])
+      for (const operation of ['UPDATE', 'DELETE'] as const) {
+        expect(() => queueMutation(stored, request({ operation }))).toThrow(
+          'ainda não foi aceita pelo servidor',
+        )
+      }
+    },
+  )
+
+  const recorded: ResourceMapping = {
+    resourceType: 'TRANSACTION',
+    clientResourceId: 'resource-a',
+    serverId: 42,
+    serverVersion: 3,
+    mappedAt: '2026-07-01T00:00:00.000Z',
+  }
+
+  /** What a screen sends for a row it only knows by the negative list id. */
+  const byListId = request({
+    operation: 'UPDATE',
+    clientResourceId: String(localId('resource-a')),
+    serverId: localId('resource-a'),
+    baseVersion: 0,
+  })
+
+  it('follows the negative list id of a row recorded meanwhile', () => {
+    const queued = queueMutation(vault([], [recorded]), byListId).entry
+    expect(queued).toMatchObject({
+      clientResourceId: 'resource-a',
+      target: { serverId: 42 },
+      baseVersion: 3,
+    })
+  })
+
+  it('refuses a negative list id nothing is known about', () => {
+    expect(() => queueMutation(vault(), byListId)).toThrow('não pode mais ser alterado')
+  })
+
+  it('folds an edit by client id into the one queued under the server id', () => {
+    const byServerId = queueMutation(
+      vault([], [recorded]),
+      request({ operation: 'UPDATE', clientResourceId: '42', serverId: 42, baseVersion: 3 }),
+    )
+    const byClientId = queueMutation(byServerId.payload, request({ operation: 'UPDATE' }))
+
+    expect(byClientId.payload.outbox).toHaveLength(1)
+    expect(byClientId.payload.outbox[0]).toMatchObject({ target: { serverId: 42 }, baseVersion: 3 })
   })
 })
 

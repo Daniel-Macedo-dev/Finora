@@ -4,7 +4,7 @@ import {
   archive,
   collectDependents,
   orderForReplay,
-  rememberMapping,
+  recordApplied,
   resolveTarget,
   sameResource,
 } from './queue'
@@ -234,13 +234,7 @@ export async function replayOnce(
         version: result.version,
       })
       if (result.resourceId != null) {
-        next = rememberMapping(next, {
-          resourceType: entry.resourceType,
-          clientResourceId: entry.clientResourceId,
-          serverId: result.resourceId,
-          serverVersion: result.version,
-          mappedAt: now(),
-        })
+        next = recordApplied(next, entry, result.resourceId, result.version, now())
       }
       const current = next.outbox.find(
         (candidate) => candidate.clientMutationId === entry.clientMutationId,
@@ -347,15 +341,7 @@ export function mergeReplay(
     }
 
     const { serverId, version } = applied
-    if (serverId != null) {
-      next = rememberMapping(next, {
-        resourceType: before.resourceType,
-        clientResourceId: before.clientResourceId,
-        serverId,
-        serverVersion: version,
-        mappedAt: now,
-      })
-    }
+    if (serverId != null) next = recordApplied(next, before, serverId, version, now)
     // Any earlier record says the change was dropped here; the server has it.
     const recorded = next.syncHistory.some((record) => record.clientMutationId === id)
     next = archive(

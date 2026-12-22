@@ -140,6 +140,11 @@ export const OUTBOX_LIMITS = {
   maxEntries: 200,
   /** Completed entries kept for the local sync log. */
   maxHistory: 100,
+  /**
+   * Mappings kept after nothing queued refers to them, newest first: one full
+   * queue drained, for a screen that still shows what was sent.
+   */
+  maxSettledMappings: 200,
   /** Serialized size of one payload; the server rejects anything larger too. */
   maxPayloadBytes: 64 * 1024,
   /** Serialized size of the whole active queue. */

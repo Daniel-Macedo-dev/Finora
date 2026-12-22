@@ -277,7 +277,8 @@ export function VaultProvider({
    * Every writer of an open copy goes through here, one at a time, and `change`
    * receives the record as it is stored now: a payload read before a wait, or
    * held by another tab, may be older than what was saved since. Returning null
-   * writes nothing. Resolves to what the change started from or produced.
+   * writes nothing and shows that stored record. Resolves to what the change
+   * started from or produced.
    *
    * The old ciphertext is only replaced once the new one exists, so a failure
    * anywhere in encrypt-or-write leaves the previous record readable. Losing a
@@ -295,7 +296,10 @@ export function VaultProvider({
         if (!stored) throw new Error(missingMessage)
         const current = await reopenVault(stored, active)
         const next = change(current)
-        if (!next) return current
+        if (!next) {
+          if (sameCopy()) setDecrypted(current)
+          return current
+        }
         const encrypted = await resealVault(next, active)
         // Locked meanwhile: the record may since have been rewritten or deleted.
         if (!sameCopy()) throw new Error(lockedMessage)
@@ -656,18 +660,21 @@ export function VaultProvider({
     }
   }, [holdCopy, lock, queryClient, save, send, signedInAsOther, state])
 
-  /** Resolves to false, writing nothing, when the entry is no longer queued. */
+  /**
+   * Resolves to false, writing nothing, when the entry is no longer queued or
+   * `change` returns null: `change` sees the entry as it is stored by then.
+   */
   const mutateEntry = useCallback(
-    async (clientMutationId: string, change: (entry: OutboxEntry) => OutboxEntry) => {
+    async (clientMutationId: string, change: (entry: OutboxEntry) => OutboxEntry | null) => {
       let found = false
       await save((current) => {
         refuseOtherAccount(current.owner)
         const entry = current.outbox.find(
           (candidate) => candidate.clientMutationId === clientMutationId,
         )
-        if (!entry) return null
+        const replacement = entry ? change(entry) : null
+        if (!replacement) return null
         found = true
-        const replacement = change(entry)
         return {
           ...current,
           outbox: current.outbox.map((candidate) =>
@@ -683,15 +690,20 @@ export function VaultProvider({
 
   const retry = useCallback(
     async (clientMutationId: string) => {
-      await mutateEntry(clientMutationId, (entry) => ({
-        ...entry,
-        status: 'PENDING',
-        // The mutation id is intentionally kept: the server must be able to
-        // recognise this as the same request it may already have applied.
-        nextAttemptAt: null,
-        lastError: null,
-        updatedAt: new Date().toISOString(),
-      }))
+      await mutateEntry(clientMutationId, (entry) =>
+        // A verdict recorded since the person clicked stays.
+        entry.status === 'FAILED_RETRYABLE' || entry.status === 'BLOCKED'
+          ? {
+              ...entry,
+              status: 'PENDING',
+              // The mutation id is intentionally kept: the server must be able
+              // to recognise this as the same request it may already have applied.
+              nextAttemptAt: null,
+              lastError: null,
+              updatedAt: new Date().toISOString(),
+            }
+          : null,
+      )
     },
     [mutateEntry],
   )

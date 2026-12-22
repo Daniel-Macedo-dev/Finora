@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VaultProvider, useVault } from './VaultProvider'
-import { deleteVault, loadVault } from './vaultStorage'
-import { unlockVault } from './vaultCrypto'
+import { deleteVault, loadVault, saveVault } from './vaultStorage'
+import { resealVault, unlockVault } from './vaultCrypto'
 import type { WireResult } from './outbox/replay'
 import { resetCoordination, withWriteLock } from './outbox/coordination'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
@@ -1072,6 +1072,313 @@ describe('vault outbox lifecycle', () => {
           api.current!.reviseAndRetry(first, { name: 'Outra' }, { expectedCurrency: null }),
         ).rejects.toThrow('não está mais na fila')
       })
+    })
+
+    /**
+     * Answers as the server does for the cases here: an UPDATE or DELETE names a
+     * record that exists and the version it is at, or it is not applied.
+     */
+    /** Client resource id → the id the fake server gave it. */
+    const created = new Map<string, number>()
+
+    function fakeServer() {
+      const versions = new Map<number, number>()
+      let nextId = 500
+      created.clear()
+      return async (envelopes: Envelope[]): Promise<WireResult[]> =>
+        envelopes.map((envelope) => {
+          const { clientMutationId, resourceType, operation, target, baseVersion } = envelope
+          const answer = (resourceId: number, version: number | null): WireResult => ({
+            ...appliedResult(clientMutationId, resourceId),
+            resourceType,
+            operation,
+            version,
+          })
+          if (operation === 'CREATE') {
+            nextId += 1
+            versions.set(nextId, 0)
+            created.set(target.clientResourceId!, nextId)
+            return answer(nextId, 0)
+          }
+          const id = target.serverId
+          if (id === undefined || baseVersion === undefined) {
+            return {
+              ...conflictResult(clientMutationId, resourceType),
+              status: 'REJECTED',
+              conflict: null,
+              error: { code: 'SYNC_BASE_VERSION_REQUIRED', detail: 'Informe a versão.' },
+            }
+          }
+          const version = versions.get(id)
+          if (version !== baseVersion) return conflictResult(clientMutationId, resourceType)
+          if (operation === 'DELETE') {
+            versions.delete(id)
+            return answer(id, null)
+          }
+          versions.set(id, version + 1)
+          return answer(id, version + 1)
+        })
+    }
+
+    async function setupServer() {
+      const send = vi.fn(fakeServer())
+      const api = await enabledVault(send as never)
+      return { api, send }
+    }
+
+    /** A second tab, showing the queue as it is stored right now. */
+    async function otherTab() {
+      const other = harness(async () => [])
+      await waitFor(() => expect(other.current?.state).toBe('LOCKED'))
+      await act(async () => {
+        await other.current!.unlock(password, true)
+      })
+      return other
+    }
+
+    type Request = ReturnType<typeof goalCreate>
+
+    async function queueIn(api: Api, request: Request) {
+      await act(async () => {
+        await api.current!.queue(request)
+      })
+    }
+
+    async function replayAll(api: Api) {
+      await act(async () => {
+        await api.current!.replay()
+      })
+    }
+
+    const edit: Request = { ...goalCreate('g0'), operation: 'UPDATE' }
+    const removal: Request = { ...goalCreate('g0'), operation: 'DELETE', payload: {} }
+
+    const sentFor = (send: { mock: { calls: [Envelope[]][] } }, operation: string) =>
+      send.mock.calls
+        .flatMap(([envelopes]) => envelopes)
+        .filter((envelope) => envelope.operation === operation)
+
+    const serverIdOf = (resource: string) => created.get(resource)!
+
+    /**
+     * Queues `first` and enough goals for a second batch, opens the other tab on
+     * that queue, then records the first batch and holds the second in flight.
+     */
+    async function firstBatchRecorded(first: Request) {
+      const server = fakeServer()
+      const send = vi.fn(server)
+      const api = await enabledVault(send as never)
+      await queueIn(api, first)
+      await add(api, ...Array.from({ length: 20 }, (_, index) => `filler-${index}`))
+      const other = await otherTab()
+
+      let release = () => {}
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      send.mockImplementationOnce(server).mockImplementationOnce(async (envelopes) => {
+        await gate
+        return server(envelopes)
+      })
+      let run: Promise<unknown> = Promise.resolve()
+      act(() => {
+        run = api.current!.replay()
+      })
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+      const finish = async () => {
+        await act(async () => {
+          release()
+          await run
+        })
+      }
+      return { api, other, send, finish }
+    }
+
+    it.each([
+      ['edit', edit],
+      ['deletion', removal],
+    ])(
+      'sends a stale tab %s of a creation already recorded with its server id and version',
+      async (_name, request) => {
+        const { api, other, send, finish } = await firstBatchRecorded(goalCreate('g0'))
+
+        await queueIn(other, request)
+        await finish()
+
+        expect(sentFor(send, request.operation)).toEqual([
+          expect.objectContaining({
+            target: { serverId: serverIdOf('g0') },
+            baseVersion: 0,
+          }),
+        ])
+        const stored = await storedPayload()
+        expect(stored.outbox).toHaveLength(0)
+        expect(stored.syncHistory[0]).toMatchObject({
+          operation: request.operation,
+          outcome: 'APPLIED',
+        })
+        expect(api.current!.entries).toHaveLength(0)
+      },
+    )
+
+    it('sends a new option for an item recorded meanwhile under its client id', async () => {
+      const item: Request = { ...goalCreate('item'), resourceType: 'WISHLIST_ITEM' }
+      const { other, send, finish } = await firstBatchRecorded(item)
+
+      await queueIn(other, {
+        ...goalCreate('option'),
+        resourceType: 'PURCHASE_OPTION',
+        payload: { item: { clientResourceId: 'item' } },
+        dependencies: ['item'],
+      })
+      await finish()
+
+      expect(
+        send.mock.calls
+          .flatMap(([envelopes]) => envelopes)
+          .filter((envelope) => envelope.resourceType === 'PURCHASE_OPTION'),
+      ).toEqual([
+        expect.objectContaining({ payload: { item: { clientResourceId: 'item' } } }),
+      ])
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    /** `g0` created on the server while the other tab still shows it as pending. */
+    async function createdBehindTheOtherTab() {
+      const { api, send } = await setupServer()
+      await queueIn(api, goalCreate('g0'))
+      const other = await otherTab()
+      await replayAll(api)
+      return { api, other, send, serverId: serverIdOf('g0') }
+    }
+
+    it('gives a second stale edit the version the first one produced', async () => {
+      const { api, other, send } = await createdBehindTheOtherTab()
+
+      for (let round = 0; round < 2; round += 1) {
+        await queueIn(other, edit)
+        await replayAll(api)
+      }
+
+      expect(sentFor(send, 'UPDATE').map((envelope) => envelope.baseVersion)).toEqual([0, 1])
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    it('follows an update applied under the server id of that creation', async () => {
+      const { api, other, send, serverId } = await createdBehindTheOtherTab()
+
+      await queueIn(api, { ...edit, clientResourceId: String(serverId), serverId, baseVersion: 0 })
+      await replayAll(api)
+      await queueIn(other, edit)
+      await replayAll(api)
+
+      expect(sentFor(send, 'UPDATE').map((envelope) => envelope.baseVersion)).toEqual([0, 1])
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    async function refused(api: Api, request: Request) {
+      const before = await loadVault()
+      await act(async () => {
+        await expect(api.current!.queue(request)).rejects.toThrow('não pode mais ser alterado')
+      })
+      expect(await loadVault()).toStrictEqual(before)
+    }
+
+    it('refuses a change to a record already deleted on the server through the queue', async () => {
+      const { api, other, serverId } = await createdBehindTheOtherTab()
+      const byServerId = { clientResourceId: String(serverId), serverId, baseVersion: 0 }
+
+      await queueIn(api, { ...removal, ...byServerId })
+      await replayAll(api)
+
+      await refused(other, edit)
+      await refused(other, removal)
+      await refused(other, { ...edit, ...byServerId })
+    })
+
+    it('refuses a change to a record it knows nothing about', async () => {
+      const { api } = await setupServer()
+
+      await refused(api, edit)
+      await refused(api, removal)
+    })
+
+    it.each([
+      ['a conflict', 'CONFLICT', 'CONFLICT'],
+      ['a refusal', 'REJECTED', 'FAILED_PERMANENT'],
+    ] as const)('keeps %s recorded before a stale retry', async (_name, status, kept) => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      send.mockImplementationOnce(async () => {
+        throw new Error('conexão perdida')
+      })
+      await replayAll(api)
+      const other = await otherTab()
+      expect(other.current!.entries[0].status).toBe('FAILED_RETRYABLE')
+      send.mockImplementationOnce(async (envelopes) => [
+        { ...conflictResult(envelopes[0].clientMutationId, 'GOAL'), status },
+      ])
+      await replayAll(api)
+
+      await act(async () => {
+        await other.current!.retry(idOf(other, 'first'))
+      })
+
+      expect((await storedPayload()).outbox[0].status).toBe(kept)
+      expect(other.current!.entries[0].status).toBe(kept)
+    })
+
+    it.each(['FAILED_RETRYABLE', 'BLOCKED'] as const)('retries a %s entry', async (status) => {
+      const { api, send } = await setup()
+      await queueIn(api, {
+        ...goalCreate('first'),
+        dependencies: status === 'BLOCKED' ? ['never-queued'] : [],
+      })
+      send.mockImplementationOnce(async () => {
+        throw new Error('conexão perdida')
+      })
+      await replayAll(api)
+      expect(api.current!.entries[0].status).toBe(status)
+
+      await act(async () => {
+        await api.current!.retry(idOf(api, 'first'))
+      })
+
+      expect(api.current!.entries[0].status).toBe('PENDING')
+    })
+
+    it('opens and syncs a copy that kept only the mappings its queue names', async () => {
+      const { api, send } = await setupServer()
+      await add(api, 'g0')
+      await replayAll(api)
+      const serverId = serverIdOf('g0')
+      await queueIn(api, { ...edit, clientResourceId: 'g0', serverId, baseVersion: 0 })
+      // As the older version stored it: nothing but what the queue refers to.
+      const stored = (await loadVault())!
+      const { payload, session } = await unlockVault(stored, password)
+      await saveVault(
+        await resealVault(
+          {
+            ...payload,
+            resourceMappings: payload.resourceMappings.filter((mapping) =>
+              payload.outbox.some((entry) => entry.clientResourceId === mapping.clientResourceId),
+            ),
+          },
+          session,
+        ),
+      )
+      act(() => api.current!.lock())
+      await act(async () => {
+        await api.current!.unlock(password, true)
+      })
+
+      await queueIn(api, edit)
+      await replayAll(api)
+
+      expect(sentFor(send, 'UPDATE')).toEqual([
+        expect.objectContaining({ target: { serverId }, baseVersion: 0 }),
+      ])
+      expect(api.current!.entries).toHaveLength(0)
     })
 
     it('refreshes what a direct transaction write refreshes after applying', async () => {

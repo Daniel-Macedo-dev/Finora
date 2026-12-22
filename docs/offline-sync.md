@@ -349,9 +349,19 @@ vez de um lote que se reenvia para sempre.
 ## Mapeamentos de recurso
 
 Depois de `APPLIED` ou `ALREADY_APPLIED`, o cliente guarda
-`clientResourceId → serverId` criptografado. Mapeamentos são owner-bound,
-idempotentes e coletados quando nenhuma operação ativa ou histórica precisa mais
-deles. Mapeamentos de outro dono nunca são aceitos nem mesclados.
+`clientResourceId → serverId` criptografado. Mapeamentos são owner-bound e
+idempotentes. Ficam os que a fila referencia e, além deles, os 200 mais recentes,
+porque outra aba pode ainda mostrar como pendente o que já foi enviado. A versão
+guardada acompanha as alterações aplicadas depois, e uma exclusão aplicada fica
+marcada no próprio mapeamento (versão `-1`). Mapeamentos de outro dono nunca são
+aceitos nem mesclados.
+
+Editar ou excluir é decidido sobre a fila armazenada, não sobre o que a tela
+mostrava (`queue.ts`). Se a criação já foi registrada, o pedido vira `UPDATE` ou
+`DELETE` com o id e a versão do servidor. É recusado na hora, sem mudar a fila,
+quando o registro foi excluído pela fila, quando não há id do servidor,
+mapeamento nem criação pendente, ou quando a criação está em conflito ou foi
+recusada.
 
 Na fila e nos mapeamentos, um recurso é identificado pelo **tipo junto com o
 `clientResourceId`**. Um registro que veio do servidor usa o próprio id ali, e
@@ -384,7 +394,9 @@ enfileirado, descartado, resolvido ou ajustado nesse meio-tempo permanece. Se a
 entrada enviada saiu da fila e o servidor a aplicou, isso fica registrado: uma
 edição que a tinha substituído passa a partir do que foi aplicado, e uma criação
 cancelada por uma exclusão vira um `DELETE` na fila. Se o envio falha, a fila
-fica como a pessoa a deixou.
+fica como a pessoa a deixou. "Tentar novamente" só vale para uma entrada que
+ainda está com falha temporária ou bloqueada quando a gravação acontece: um
+conflito ou uma recusa registrados nesse meio-tempo permanecem.
 
 As outras operações também não devolvem à tela uma cópia bloqueada durante a
 espera. Preparar ou recriar a cópia compara a conta depois de baixar os dados.
