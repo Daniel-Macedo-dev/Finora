@@ -156,11 +156,18 @@ src/
   sucesso e o conteúdo quebra antes de poder pedir outra. Por isso “Tentar
   novamente” (`components/useDataRetry.ts`) primeiro pede de novo o que está no
   cache do React Query e só então redesenha, mostrando “Tentando…” por até 8 s.
-  A tela de erro também pergunta sozinha, uma vez por visita ao endereço, e
-  redesenha só se algo voltar diferente: assim sair e voltar recupera. Nada é
-  removido do cache, e uma cópia boa continua boa (e gravável no cofre) se o
-  servidor responder com erro; ficam de fora entradas sem `queryFn` (restauradas do cofre
-  e ainda não lidas) e, sem conexão com a API, a consulta de sessão.
+  A tela de erro também pergunta sozinha, uma vez por visita ao endereço, e a
+  cada “Tentar novamente” do aviso de conexão (ou quando o navegador volta a ter
+  rede), e nesses casos redesenha só se algo voltar diferente: assim sair e
+  voltar recupera. Uma recuperação pode melhorar o cache, nunca piorar: cada
+  `queryFn` é chamada uma vez, fora da entrada, e só uma resposta é guardada (na
+  sessão, o usuário ou `null` no 401). A falha não muda o que dá para ler, nem
+  durante o pedido; a entrada de sessão fica intacta e as demais ficam marcadas
+  como antigas. Resposta para entrada já limpa ou atualizada é descartada. Nada é
+  removido do cache; ficam de fora entradas sem `queryFn` (restauradas do cofre e
+  ainda não lidas). Depois de recuperar, o foco que se perdeu vai para o título
+  da página (ou para o `<main>`); durante o pedido o botão usa `aria-disabled` e
+  mantém o foco.
 - `lazyPage` (`components/lazyPage.ts`) é o `React.lazy` das rotas: marca a
   falha ao carregar o módulo de uma página, porque o `React.lazy` guarda a
   rejeição e refazer a barreira não a recupera. Ver
