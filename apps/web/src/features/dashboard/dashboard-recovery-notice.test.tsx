@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -239,6 +239,40 @@ describe('aviso de conta sem código de recuperação', () => {
     renderDashboard({ me: () => json(account(19)) })
     expect(await screen.findByRole('note')).toBeInTheDocument()
   })
+
+  it.each([
+    ['com o armazenamento funcionando', 30, false],
+    ['com o armazenamento falhando', 40, true],
+  ])(
+    'a dispensa de uma conta não esconde o aviso da que assumiu a tela, %s',
+    async (_case, first, blocked) => {
+      const user = userEvent.setup()
+      if (blocked) {
+        const refuse = () => {
+          throw new Error('SecurityError')
+        }
+        vi.stubGlobal('localStorage', storageStub({ getItem: refuse, setItem: refuse }))
+      }
+      const { client } = renderDashboard({ me: () => json(account(first)) })
+      const becomes = (id: number) =>
+        act(() => void client.setQueryData(['auth', 'me'], account(id)))
+      await user.click(await screen.findByRole('button', { name: 'Dispensar' }))
+
+      becomes(first + 1)
+      expect(await screen.findByRole('note')).toHaveTextContent(TEXT)
+
+      // Back and forth: each account keeps its own answer.
+      becomes(first)
+      await waitFor(() => expect(screen.queryByRole('note')).not.toBeInTheDocument())
+      becomes(first + 1)
+      await user.click(await screen.findByRole('button', { name: 'Dispensar' }))
+      expect(screen.queryByRole('note')).not.toBeInTheDocument()
+      becomes(first)
+      await waitFor(() => expect(screen.queryByRole('note')).not.toBeInTheDocument())
+      becomes(first + 2)
+      expect(await screen.findByRole('note')).toBeInTheDocument()
+    },
+  )
 
   it('respeita a dispensa já guardada neste navegador', async () => {
     storage.setItem('finora.recoveryNoticeDismissed.20', 'true')

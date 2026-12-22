@@ -51,17 +51,19 @@ export default function RecoveryCodeNotice() {
   const user = useCurrentUser().data
   const online = useIsOnline()
   const vault = useOptionalVault()
-  const [justDismissed, setJustDismissed] = useState(false)
+  // Which account was answered, not just that one was: another may take over the
+  // screen while this stays mounted.
+  const [dismissedId, setDismissedId] = useState<number | null>(null)
   const dismissedRef = useRef<HTMLSpanElement>(null)
 
   // The button is gone with the notice: keep the keyboard where it was.
   useEffect(() => {
-    if (justDismissed) {
+    if (dismissedId !== null) {
       dismissedRef.current?.focus()
     }
-  }, [justDismissed])
+  }, [dismissedId])
 
-  if (justDismissed) {
+  if (dismissedId !== null && dismissedId === user?.id) {
     return (
       <span ref={dismissedRef} tabIndex={-1} className="visually-hidden">
         Aviso dispensado.
@@ -99,7 +101,7 @@ export default function RecoveryCodeNotice() {
               data-offline-allowed="true"
               onClick={() => {
                 dismiss(accountId)
-                setJustDismissed(true)
+                setDismissedId(accountId)
               }}
             >
               Dispensar
