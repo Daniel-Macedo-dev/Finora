@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { API } from './env.ts'
-import { apiSession, categoryId, pageGet, pagePost, pagePut, registerViaUi } from './helpers.ts'
+import { apiSession, categoryId, goTo, pageGet, pagePost, pagePut, registerViaUi } from './helpers.ts'
 
 /**
  * Statement-import journeys: CSV mapping with Brazilian formats, OFX in both
@@ -379,10 +379,9 @@ test('the primary CSV flow completes at 390px', async ({ browser }) => {
   await registerViaUi(page)
   await createAccount(page)
 
-  // Navigation through the mobile drawer.
+  // Navigation through "Ir para…".
   await page.goto('/dashboard')
-  await page.getByRole('button', { name: 'Mais' }).click()
-  await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Importar extrato' }).click()
+  await goTo(page, 'Importar extrato')
   await page.getByRole('button', { name: 'Importar extrato' }).first().click()
   await selectAccount(page, 'Conta Corrente')
   await page.getByLabel('Arquivo do extrato').setInputFiles({

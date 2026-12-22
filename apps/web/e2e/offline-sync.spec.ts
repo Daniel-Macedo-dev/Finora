@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { uniqueIdentity, type TestIdentity } from './helpers.ts'
+import { expectSignOutReady, openGoTo, uniqueIdentity, type TestIdentity } from './helpers.ts'
 
 /**
  * Offline write, replay and conflict resolution, driven entirely through the
@@ -390,6 +390,7 @@ test.describe.serial('Fila de mutações offline', () => {
     await goOfflineAndUnlock(context, page)
     await createTransactionOffline(page, 'Pendente ao sair', '5,00')
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(
       page.getByRole('heading', { name: 'Sair com alterações offline pendentes' }),
@@ -414,6 +415,7 @@ test.describe.serial('Fila de mutações offline', () => {
     // driven by what the queue actually holds, so it has to be readable.
     await visit(page, '/offline-sync')
     await expect(page.getByText('Pendente ao sair', { exact: true })).toBeVisible()
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     // Two stages, and the first one deliberately destroys nothing.
     await page.getByRole('button', { name: 'Descartar alterações e sair' }).click()
@@ -841,9 +843,7 @@ async function vaultRecordExists(page: Page): Promise<boolean> {
 async function reloadIntoLockedVault(page: Page, path = '/transactions'): Promise<void> {
   await page.goto(path)
   await expect(page.locator('#main-content')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByRole('button', { name: 'Sair da conta' })).toBeEnabled({
-    timeout: 20_000,
-  })
+  await expectSignOutReady(page)
 }
 
 /** Unlocks through the sync centre's own form — no extra password screen. */
@@ -884,6 +884,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     const page = await context.newPage()
     await lockedVaultWithPendingWork(context, page, 'Presa no cofre')
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(
       page.getByRole('heading', { name: 'A cópia offline está bloqueada' }),
@@ -907,6 +908,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     const page = await context.newPage()
     await lockedVaultWithPendingWork(context, page, 'Revisada antes de sair')
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await page.getByRole('button', { name: 'Desbloquear e verificar' }).click()
     await expect(page).toHaveURL(/\/offline-sync/)
@@ -938,6 +940,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
       await route.continue()
     })
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await page.getByRole('button', { name: 'Descartar cópia e sair' }).click()
     await expect(page.getByRole('heading', { name: 'Excluir a cópia offline e sair' })).toBeVisible()
@@ -970,6 +973,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     await registerAndEnableVault(page, uniqueIdentity('locked-empty'))
     await reloadIntoLockedVault(page)
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(
       page.getByRole('heading', { name: 'A cópia offline está bloqueada' }),
@@ -1050,6 +1054,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
       await route.continue()
     })
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await page.getByRole('button', { name: 'Descartar cópia e sair' }).click()
     await page.getByRole('button', { name: 'Excluir e sair definitivamente' }).click()

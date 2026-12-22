@@ -8,7 +8,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { API } from './env.ts'
-import { registerViaUi } from './helpers.ts'
+import { closeGoTo, expectSignOutReady, openGoTo, registerViaUi } from './helpers.ts'
 import { resolvePgContainer } from './pg.ts'
 
 /**
@@ -512,9 +512,8 @@ async function captureState(page: Page, state: string, theme: Theme, ready: Loca
     })
   }
 
-  // Back to the widest before anything else is driven. VIEWPORTS ends at 390px,
-  // where the sign-out control lives inside a closed drawer and simply is not
-  // on screen for the next step to click.
+  // Back to the widest before anything else is driven, so every next step
+  // starts from the same layout.
   await page.setViewportSize({ width: VIEWPORTS[0].width, height: VIEWPORTS[0].height })
   expect(
     await page.evaluate(() => window.innerWidth),
@@ -630,7 +629,7 @@ async function setAutoReplay(page: Page, enabled: boolean): Promise<void> {
 async function reloadLocked(page: Page, path: string): Promise<void> {
   await page.goto(path)
   await expect(page.locator('#main-content')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByRole('button', { name: 'Sair da conta' })).toBeEnabled({ timeout: 20_000 })
+  await expectSignOutReady(page)
 }
 
 for (const theme of THEMES) {
@@ -709,6 +708,7 @@ for (const theme of THEMES) {
       page.getByRole('heading', { name: 'Cópia offline bloqueada' }),
     )
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await captureState(
       page,
@@ -721,6 +721,7 @@ for (const theme of THEMES) {
     await captureState(page, 'destructive-final', theme, page.getByText('Essa ação não pode ser desfeita.'))
     await page.getByRole('button', { name: 'Voltar' }).click()
     await page.getByRole('button', { name: 'Cancelar' }).click()
+    await closeGoTo(page)
 
     // The same decision with the queue readable, which is the one case that can
     // state exact numbers.
@@ -728,6 +729,7 @@ for (const theme of THEMES) {
     await expect(page.getByText('Alteração presa na cópia local', { exact: true })).toBeVisible({
       timeout: 20_000,
     })
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await captureState(
       page,
@@ -736,6 +738,7 @@ for (const theme of THEMES) {
       page.getByRole('heading', { name: 'Sair com alterações offline pendentes' }),
     )
     await page.getByRole('button', { name: 'Cancelar' }).click()
+    await closeGoTo(page)
 
     await page.getByRole('button', { name: /^Descartar:/ }).first().click()
     await captureState(

@@ -1,6 +1,6 @@
 import { expect, request as playwrightRequest, test, type Page } from '@playwright/test'
 import { API } from './env.ts'
-import { apiSession, registerViaUi } from './helpers.ts'
+import { apiSession, logoutViaUi, registerViaUi } from './helpers.ts'
 
 async function addIncome(page: Page, amount: string, description: string) {
   await page.goto('/transactions')
@@ -25,8 +25,7 @@ test.describe('Cenário — Isolamento entre usuários', () => {
     ).toBeVisible()
 
     // Logout, register user B.
-    await page.getByRole('button', { name: 'Sair da conta' }).click()
-    await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
+    await logoutViaUi(page)
     await registerViaUi(page)
 
     // B's dashboard is empty and never mentions A's data.
@@ -91,8 +90,7 @@ test.describe('Cenário — Isolamento entre usuários', () => {
     await expect(dialog).toBeHidden()
 
     // B logs in fresh and sees an empty wishlist.
-    await page.getByRole('button', { name: 'Sair da conta' }).click()
-    await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
+    await logoutViaUi(page)
     await registerViaUi(page)
     await page.goto('/wishlist')
     await expect(page.getByText('Câmera da Alice')).toHaveCount(0)

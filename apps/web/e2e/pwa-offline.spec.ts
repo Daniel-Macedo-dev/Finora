@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { uniqueIdentity } from './helpers.ts'
+import { goTo, openGoTo, uniqueIdentity } from './helpers.ts'
 
 test.describe.serial('PWA e acesso offline seguro', () => {
   let context: BrowserContext
@@ -98,7 +98,7 @@ test.describe.serial('PWA e acesso offline seguro', () => {
   })
 
   test('rota não preparada explica como recuperar acesso', async () => {
-    await page.getByRole('link', { name: 'Importar extrato' }).click()
+    await goTo(page, 'Importar extrato')
     await expect(page.getByRole('heading', { name: 'Conteúdo indisponível offline' })).toBeVisible()
     await expect(page.getByText('Conecte-se e atualize os dados offline.')).toBeVisible()
   })
@@ -111,6 +111,7 @@ test.describe.serial('PWA e acesso offline seguro', () => {
     // Reconnecting reloads, which drops the in-memory key, so the copy is
     // locked by the time this runs — its queue is unreadable and signing out
     // says so rather than deleting on the assumption that it is empty.
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(page.getByRole('heading', { name: 'A cópia offline está bloqueada' })).toBeVisible()
     await page.getByRole('button', { name: 'Descartar cópia e sair' }).click()

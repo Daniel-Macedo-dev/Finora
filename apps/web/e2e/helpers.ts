@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { API } from './env.ts'
 
 let userCounter = 0
@@ -41,7 +41,36 @@ export async function loginViaUi(page: Page, identity: TestIdentity): Promise<vo
   await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
 }
 
+/** Opens "Ir para…", which lists what is not in the top bar and holds sign-out. */
+export async function openGoTo(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Ir para…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ir para' })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+export async function closeGoTo(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Ir para' })
+  await dialog.getByRole('button', { name: 'Fechar' }).click()
+  await expect(dialog).toBeHidden()
+}
+
+/** Waits until the vault has settled enough for signing out to be offered. */
+export async function expectSignOutReady(page: Page): Promise<void> {
+  await openGoTo(page)
+  await expect(page.getByRole('button', { name: 'Sair da conta' })).toBeEnabled({ timeout: 20_000 })
+  await closeGoTo(page)
+}
+
+/** Goes to a destination listed by "Ir para…". */
+export async function goTo(page: Page, label: string): Promise<void> {
+  const dialog = await openGoTo(page)
+  await dialog.getByRole('link', { name: label, exact: true }).click()
+  await expect(dialog).toBeHidden()
+}
+
 export async function logoutViaUi(page: Page): Promise<void> {
+  await openGoTo(page)
   await page.getByRole('button', { name: 'Sair da conta' }).click()
   await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
 }

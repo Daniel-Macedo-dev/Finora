@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { loginViaUi, pageGet, pagePost, pagePut, registerViaUi, uniqueIdentity } from './helpers.ts'
+import { goTo, loginViaUi, pageGet, pagePost, pagePut, registerViaUi, uniqueIdentity } from './helpers.ts'
 import type { TestIdentity } from './helpers.ts'
 
 /**
@@ -303,7 +303,7 @@ test.describe('Moeda base e fila offline', () => {
       // navigating inside the app: a reload would drop the in-memory key and
       // the device would only know it holds something unreadable.
       await reconnect(context, page)
-      await page.getByRole('link', { name: 'Configurações' }).first().click()
+      await goTo(page, 'Configurações')
       await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible()
 
       const select = baseCurrencySelect(page)
@@ -341,7 +341,7 @@ test.describe('Moeda base e fila offline', () => {
       expect(settings.baseCurrencyChangeable).toBe(false)
       expect(settings.baseCurrency).toBe('BRL')
 
-      await page.getByRole('link', { name: 'Configurações' }).first().click()
+      await goTo(page, 'Configurações')
       await expect(baseCurrencySelect(page)).toHaveAttribute('aria-disabled', 'true', {
         timeout: 20_000,
       })
