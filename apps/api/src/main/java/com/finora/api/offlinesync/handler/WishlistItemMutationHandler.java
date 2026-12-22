@@ -73,6 +73,14 @@ public class WishlistItemMutationHandler implements MutationHandler {
     }
 
     @Override
+    public void requireReferences(Long userId, SyncOperation operation,
+                                  Object canonicalPayload, ResourceResolver resolver) {
+        if (canonicalPayload instanceof WishlistItemRequest request) {
+            resolver.requireCategory(userId, request.categoryId());
+        }
+    }
+
+    @Override
     public AppliedMutation apply(MutationCommand command) {
         return switch (command.operation()) {
             case CREATE -> create(command);

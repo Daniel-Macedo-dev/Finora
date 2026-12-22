@@ -66,6 +66,18 @@ public class PurchaseOptionMutationHandler implements MutationHandler {
     }
 
     @Override
+    public void requireReferences(Long userId, SyncOperation operation,
+                                  Object canonicalPayload, ResourceResolver resolver) {
+        if (canonicalPayload instanceof OptionPayload payload) {
+            // An update ignores the item: the option already knows its parent.
+            if (operation == SyncOperation.CREATE && payload.item() != null) {
+                resolver.requireParentItem(userId, payload.item());
+            }
+            resolver.requireCard(userId, payload.creditCardId());
+        }
+    }
+
+    @Override
     public AppliedMutation apply(MutationCommand command) {
         return switch (command.operation()) {
             case CREATE -> create(command);

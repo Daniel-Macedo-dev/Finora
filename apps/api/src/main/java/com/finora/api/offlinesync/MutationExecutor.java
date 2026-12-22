@@ -12,13 +12,18 @@ import jakarta.persistence.OptimisticLockException;
 import com.finora.api.settings.SettingsService;
 import jakarta.persistence.PersistenceContext;
 import java.sql.SQLException;
+import java.util.Set;
 import org.hibernate.StaleStateException;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.jpa.JpaObjectRetrievalFailureException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -38,20 +43,39 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class MutationExecutor {
 
+    /**
+     * The unique rules that mean "this very record is already there": the
+     * identity a client gave it, and a budget's month and category. Any other
+     * violated rule is something else and must not be reported as that.
+     */
+    private static final Set<String> SAME_RECORD_TWICE = Set.of(
+            "uq_transactions_user_client_resource",
+            "uq_budgets_user_client_resource",
+            "uq_budgets_user_month_category",
+            "uq_goals_user_client_resource",
+            "uq_wishlist_items_user_client_resource",
+            "uq_purchase_options_user_client_resource",
+            "uq_price_snapshots_user_request");
+
     private final MutationReceiptRepository receipts;
     private final ResourceResolver resolver;
     private final ObjectMapper mapper;
     private final SettingsService settings;
+    private final TransactionTemplate anotherTransaction;
 
     @PersistenceContext
     private EntityManager entityManager;
 
     public MutationExecutor(MutationReceiptRepository receipts, ResourceResolver resolver,
-                            ObjectMapper mapper, SettingsService settings) {
+                            ObjectMapper mapper, SettingsService settings,
+                            PlatformTransactionManager transactionManager) {
         this.receipts = receipts;
         this.resolver = resolver;
         this.mapper = mapper;
         this.settings = settings;
+        this.anotherTransaction = new TransactionTemplate(transactionManager);
+        this.anotherTransaction.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
@@ -91,18 +115,12 @@ public class MutationExecutor {
             if (envelope.operation() == SyncOperation.UPDATE) {
                 requireTargetNotDeleted(userId, envelope);
             }
-        } catch (DataIntegrityViolationException e) {
-            // A concurrent request created the same resource first: the
-            // owner-scoped partial unique index on client_resource_id caught it.
-            throw new SyncConflictException(ConflictType.RESOURCE_ALREADY_EXISTS,
-                    "Este registro já foi criado por outra sincronização.",
-                    null, null, java.util.List.of(ResolutionOption.KEEP_SERVER,
-                            ResolutionOption.DISCARD_LOCAL));
         } catch (RuntimeException e) {
-            // Whatever failed, a deleted target is what the user has to resolve,
-            // so that is asked before the failure is read as anything else.
-            if (!isRemoteDelete(e) && !isDatabaseError(e)) {
-                requireTargetNotDeleted(userId, envelope);
+            // Whatever failed, something deleted is what the user has to
+            // resolve, so that is asked before the failure is read as anything
+            // else.
+            if (!isRemoteDelete(e)) {
+                requireNothingDeleted(userId, envelope, handler, canonicalPayload, e);
             }
             throw answerFor(e);
         }
@@ -121,7 +139,7 @@ public class MutationExecutor {
         return applied;
     }
 
-    /** What a failure answers once its target is known not to be the problem. */
+    /** What a failure answers once nothing it names is known to be gone. */
     private static RuntimeException answerFor(RuntimeException failure) {
         if (failure instanceof ObjectOptimisticLockingFailureException
                 || failure instanceof OptimisticLockException
@@ -150,6 +168,18 @@ public class MutationExecutor {
             return new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND",
                     "Um registro relacionado não existe mais no servidor.");
         }
+        if (isIntegrityViolation(failure)) {
+            // The constraint name decides the answer and never leaves here.
+            String constraint = violatedConstraint(failure);
+            if (constraint != null && SAME_RECORD_TWICE.contains(constraint)) {
+                return new SyncConflictException(ConflictType.RESOURCE_ALREADY_EXISTS,
+                        "Este registro já foi criado por outra sincronização.",
+                        null, null, java.util.List.of(ResolutionOption.KEEP_SERVER,
+                                ResolutionOption.DISCARD_LOCAL));
+            }
+            return new SyncRejectedException("SYNC_CONFLICTING_WRITE",
+                    "A operação conflita com outros dados no servidor e não foi aplicada.");
+        }
         return failure;
     }
 
@@ -167,6 +197,63 @@ public class MutationExecutor {
             }
         }
         return false;
+    }
+
+    private static boolean isIntegrityViolation(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof DataIntegrityViolationException
+                    || cause instanceof ConstraintViolationException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String violatedConstraint(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation) {
+                return violation.getConstraintName();
+            }
+        }
+        return null;
+    }
+
+    /** Whether the database itself reported refusing a statement. */
+    private static boolean isRefusedStatement(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && sql.getSQLState() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Throws the answer for a deletion behind a failure: the mutation's own
+     * target first, then — when the failure can be explained by one — whatever
+     * else it names. Returns normally when the failure stands for itself.
+     *
+     * <p>A refused statement leaves this transaction aborted, so the question
+     * is asked in another one. A database error that reports no SQL state says
+     * nothing about what happened, and is left alone.
+     */
+    private void requireNothingDeleted(Long userId, MutationEnvelope envelope,
+                                       MutationHandler handler, Object canonicalPayload,
+                                       RuntimeException failure) {
+        boolean integrity = isIntegrityViolation(failure);
+        Runnable lookup = () -> {
+            requireTargetNotDeleted(userId, envelope);
+            if (integrity || failure instanceof NotFoundException) {
+                entityManager.clear();
+                handler.requireReferences(userId, envelope.operation(), canonicalPayload,
+                        resolver);
+            }
+        };
+        if (integrity || isRefusedStatement(failure)) {
+            anotherTransaction.executeWithoutResult(status -> lookup.run());
+        } else if (!isDatabaseError(failure)) {
+            lookup.run();
+        }
     }
 
     /**
