@@ -338,8 +338,9 @@ function withdraw(
 ): { rest: OutboxEntry[]; removed: string[]; entry: OutboxEntry | null } {
   const under = collectDependents(outbox, creation.clientResourceId)
   const untied = tiedPrices(outbox, creation)
+  // The records that exist because of the creation: all their changes go.
   const family = [
-    ...outbox.filter((entry) => under.has(entry.clientMutationId) && !untied.includes(entry)),
+    ...outbox.filter((entry) => under.has(entry.clientMutationId) && !updatesServerRecord(entry)),
     creation,
   ]
   // Every queued change of those records, not only the ones that name a parent.
@@ -388,6 +389,11 @@ function withdraw(
   })
 
   return { rest, removed: gone.map((entry) => entry.clientMutationId), entry: own }
+}
+
+/** A change of a record the server has, which exists whatever it is tied to. */
+function updatesServerRecord(entry: OutboxEntry): boolean {
+  return entry.operation === 'UPDATE' && entry.target.serverId != null
 }
 
 /**
@@ -505,7 +511,13 @@ export function removeUnanswered(vault: VaultPayload, entry: OutboxEntry): Vault
       : [],
   )
   const gone = vault.outbox.filter((candidate, index) =>
-    roots.some((root) => index >= root.index && sameRecord(root.candidate, candidate)),
+    roots.some((root) =>
+      root.candidate === candidate
+      // A saved record that is only tied to the creation keeps its other changes.
+      || (index >= root.index
+        && (root.candidate.clientMutationId === entry.clientMutationId
+          || !updatesServerRecord(root.candidate))
+        && sameRecord(root.candidate, candidate))),
   )
   return pruneMappings(
     gone.reduce(

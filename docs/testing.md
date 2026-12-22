@@ -865,6 +865,7 @@ continua visível sem nenhuma aceita). Essa última regra também é testada em
 `replay.test.ts` cobre também a opção cancelada com uma edição de preço ligada a
 ela (ou descartada, ou recusada depois de cancelada), a exclusão do que o servidor
 já não tem, a fila danificada em `claimBatch` e a criação editada durante o envio.
+Cobre ainda a edição mais nova de um preço salvo, que fica na fila sem a opção.
 `queued-edits-local-id.test.tsx` cobre os formulários depois de uma edição recusada
 seguida de outra aceita.
 

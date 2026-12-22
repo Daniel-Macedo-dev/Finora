@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyPayload, type VaultPayload } from '../vaultCrypto'
-import { archive, discardEntry, orderForReplay, queueMutation, type QueueRequest } from './queue'
+import {
+  archive,
+  discardEntry,
+  orderForReplay,
+  queueMutation,
+  removeUnanswered,
+  type QueueRequest,
+} from './queue'
 import {
   backoffDelay,
   claimBatch,
@@ -199,6 +206,49 @@ describe('a queued creation that is dropped with changes tied to it', () => {
     const after = await refused(cancelled)
 
     expect(after.outbox).toMatchObject([untiedPrice])
+  })
+
+  /** Everything sent with no answer, then the saved price edited again. */
+  function editedAgain(purchaseOption?: { serverId: number }): VaultPayload {
+    return queueMutation(claimBatch(queuedOption())!, {
+      resourceType: 'PRICE_SNAPSHOT',
+      operation: 'UPDATE',
+      clientResourceId: '9',
+      serverId: 9,
+      baseVersion: 2,
+      payload: { item: { serverId: 3 }, ...(purchaseOption ? { purchaseOption } : {}), basePrice: 200 },
+      dependencies: [],
+      label: 'Loja A · 2026-07-01',
+    }).payload
+  }
+
+  const drops: [string, (queued: VaultPayload) => VaultPayload][] = [
+    ['cancelling the option', (queued) =>
+      queueMutation(queued, { ...option, operation: 'DELETE', payload: {} }).payload],
+    ['discarding its creation', (queued) => discardEntry(queued, queued.outbox[0], 'DISCARDED')],
+    ['removing its unanswered creation', (queued) => removeUnanswered(queued, queued.outbox[0])],
+  ]
+
+  it('sends the newer edit when the server refuses the cancelled creation', async () => {
+    const cancelled = queueMutation(editedAgain(), { ...option, operation: 'DELETE', payload: {} })
+
+    const after = await refused(cancelled.payload)
+
+    expect(after.outbox).toMatchObject([
+      { operation: 'UPDATE', status: 'PENDING', baseVersion: 2, payload: { basePrice: 200 } },
+    ])
+  })
+
+  describe.each(drops)('%s', (_way, drop) => {
+    it.each([
+      ['no option', undefined],
+      ['another option', { serverId: 12 }],
+    ])('keeps a newer edit of the saved price with %s', (_link, purchaseOption) => {
+      const queued = editedAgain(purchaseOption)
+      const newer = queued.outbox.at(-1)!
+
+      expect(drop(queued).outbox).toContainEqual(newer)
+    })
   })
 })
 
