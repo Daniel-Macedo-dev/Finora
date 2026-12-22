@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createVault, emptyPayload, resealVault, unlockVault, type VaultPayload } from '../vaultCrypto'
 import { useOptionalVault } from '../VaultProvider'
 import { useOfflineOutbox } from './useOutbox'
+import { localId } from './projection'
 import {
   archive,
   collectDependents,
@@ -62,6 +63,36 @@ function entry(overrides: Partial<OutboxEntry> = {}): OutboxEntry {
 }
 
 describe('outbox compaction', () => {
+  it('keeps apart records of different types that share a server id', () => {
+    // A record the server named is identified by its id, which other types repeat.
+    const five = { clientResourceId: '5', serverId: 5 }
+    const goal = queueMutation(
+      vault(),
+      request({ ...five, resourceType: 'GOAL', operation: 'UPDATE', baseVersion: 2 }),
+    )
+    const both = queueMutation(
+      goal.payload,
+      request({ ...five, operation: 'UPDATE', baseVersion: 7 }),
+    )
+
+    expect(both.payload.outbox.map((item) => [item.resourceType, item.baseVersion])).toEqual([
+      ['GOAL', 2],
+      ['TRANSACTION', 7],
+    ])
+    expect(both.removed).toEqual([])
+
+    // Nor does the deletion of one stand in the way of editing the other.
+    const deleted = queueMutation(
+      vault(),
+      request({ ...five, resourceType: 'BUDGET', operation: 'DELETE', baseVersion: 0, payload: {} }),
+    )
+    const edited = queueMutation(
+      deleted.payload,
+      request({ ...five, operation: 'UPDATE', baseVersion: 7 }),
+    )
+    expect(edited.payload.outbox.map((item) => item.operation)).toEqual(['DELETE', 'UPDATE'])
+  })
+
   it('folds a create and a later edit into one create', () => {
     const created = queueMutation(vault(), request())
     const edited = queueMutation(
@@ -353,7 +384,12 @@ describe('resource mappings', () => {
     const create = entry({ operation: 'CREATE', clientResourceId: 'item' })
     expect(resolveTarget(create, [mapping])).toEqual({ clientResourceId: 'item' })
 
-    const update = entry({ operation: 'UPDATE', clientResourceId: 'item', target: {} })
+    const update = entry({
+      resourceType: 'WISHLIST_ITEM',
+      operation: 'UPDATE',
+      clientResourceId: 'item',
+      target: {},
+    })
     expect(resolveTarget(update, [mapping])).toEqual({ serverId: 55 })
   })
 
@@ -364,10 +400,109 @@ describe('resource mappings', () => {
     expect(twice.resourceMappings[0].serverVersion).toBe(1)
   })
 
-  it('drops mappings nothing refers to any more', () => {
+  it('keeps and follows one mapping per type when two records share an id', () => {
+    const item = { ...mapping, clientResourceId: '5', serverId: 5 }
+    const goal: ResourceMapping = { ...item, resourceType: 'GOAL', serverId: 6 }
+    const { resourceMappings } = rememberMapping(rememberMapping(vault(), item), goal)
+
+    expect(resourceMappings).toEqual([item, goal])
+    const update = (resourceType: OutboxEntry['resourceType']) =>
+      entry({ resourceType, operation: 'UPDATE', clientResourceId: '5', target: {} })
+    expect(resolveTarget(update('GOAL'), resourceMappings)).toEqual({ serverId: 6 })
+    expect(resolveTarget(update('WISHLIST_ITEM'), resourceMappings)).toEqual({ serverId: 5 })
+    expect(resolveTarget(update('BUDGET'), resourceMappings)).toEqual({ clientResourceId: '5' })
+  })
+
+  it('keeps a mapping nothing refers to, for a screen that still shows the creation', () => {
     const withMapping = rememberMapping(vault([entry({ clientResourceId: 'item' })]), mapping)
     expect(pruneMappings(withMapping).resourceMappings).toHaveLength(1)
-    expect(pruneMappings({ ...withMapping, outbox: [] }).resourceMappings).toHaveLength(0)
+    expect(pruneMappings({ ...withMapping, outbox: [] }).resourceMappings).toEqual([mapping])
+  })
+
+  /** Mappings nothing refers to, oldest first, one more than are kept. */
+  function overflowing(): ResourceMapping[] {
+    return Array.from({ length: OUTBOX_LIMITS.maxSettledMappings + 1 }, (_, index) => ({
+      ...mapping,
+      clientResourceId: `item-${index}`,
+      serverId: index + 1,
+      mappedAt: new Date(Date.UTC(2026, 6, 1, 0, 0, index)).toISOString(),
+    }))
+  }
+
+  it('drops the oldest mappings past the limit, never one still referred to', () => {
+    const kept = pruneMappings(vault([], overflowing())).resourceMappings
+    expect(kept).toHaveLength(OUTBOX_LIMITS.maxSettledMappings)
+    expect(kept.map((item) => item.clientResourceId)).not.toContain('item-0')
+
+    const referred = pruneMappings(
+      vault([entry({ clientResourceId: 'item-0' })], overflowing()),
+    ).resourceMappings
+    expect(referred).toHaveLength(OUTBOX_LIMITS.maxSettledMappings + 1)
+  })
+
+  it.each(['UPDATE', 'DELETE'] as const)(
+    'refuses an %s of a creation whose mapping is no longer kept',
+    (operation) => {
+      const pruned = pruneMappings(vault([], overflowing()))
+      expect(() =>
+        queueMutation(
+          pruned,
+          request({ resourceType: 'WISHLIST_ITEM', clientResourceId: 'item-0', operation }),
+        ),
+      ).toThrow('não pode mais ser alterado')
+    },
+  )
+
+  it.each(['CONFLICT', 'FAILED_PERMANENT'] as const)(
+    'refuses to change a record whose creation ended as %s',
+    (status) => {
+      const stored = vault([entry({ status })])
+      for (const operation of ['UPDATE', 'DELETE'] as const) {
+        expect(() => queueMutation(stored, request({ operation }))).toThrow(
+          'ainda não foi aceita pelo servidor',
+        )
+      }
+    },
+  )
+
+  const recorded: ResourceMapping = {
+    resourceType: 'TRANSACTION',
+    clientResourceId: 'resource-a',
+    serverId: 42,
+    serverVersion: 3,
+    mappedAt: '2026-07-01T00:00:00.000Z',
+  }
+
+  /** What a screen sends for a row it only knows by the negative list id. */
+  const byListId = request({
+    operation: 'UPDATE',
+    clientResourceId: String(localId('resource-a')),
+    serverId: localId('resource-a'),
+    baseVersion: 0,
+  })
+
+  it('follows the negative list id of a row recorded meanwhile', () => {
+    const queued = queueMutation(vault([], [recorded]), byListId).entry
+    expect(queued).toMatchObject({
+      clientResourceId: 'resource-a',
+      target: { serverId: 42 },
+      baseVersion: 3,
+    })
+  })
+
+  it('refuses a negative list id nothing is known about', () => {
+    expect(() => queueMutation(vault(), byListId)).toThrow('não pode mais ser alterado')
+  })
+
+  it('folds an edit by client id into the one queued under the server id', () => {
+    const byServerId = queueMutation(
+      vault([], [recorded]),
+      request({ operation: 'UPDATE', clientResourceId: '42', serverId: 42, baseVersion: 3 }),
+    )
+    const byClientId = queueMutation(byServerId.payload, request({ operation: 'UPDATE' }))
+
+    expect(byClientId.payload.outbox).toHaveLength(1)
+    expect(byClientId.payload.outbox[0]).toMatchObject({ target: { serverId: 42 }, baseVersion: 3 })
   })
 })
 

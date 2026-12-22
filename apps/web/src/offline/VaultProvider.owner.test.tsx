@@ -408,8 +408,11 @@ describe('replaying after the session became another account', () => {
     Object.defineProperty(navigator, 'locks', {
       configurable: true,
       value: {
-        request: async (_name: string, _options: unknown, work: (lock: object) => unknown) => {
-          await granted
+        // Only the replay's turn is held back. A write lock is asked for
+        // without options, so the callback is whatever comes last.
+        request: async (name: string, ...rest: unknown[]) => {
+          if (name === 'finora-offline-sync-replay') await granted
+          const work = rest.at(-1) as (lock: object) => unknown
           return work({})
         },
       },

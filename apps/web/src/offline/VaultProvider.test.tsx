@@ -4,11 +4,13 @@ import { act, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VaultProvider, useVault } from './VaultProvider'
 import { deleteVault, loadVault, saveVault } from './vaultStorage'
-import { unlockVault } from './vaultCrypto'
+import { resealVault, unlockVault } from './vaultCrypto'
 import { LEGACY_OWNER_VAULT } from './legacyOwnerVault.fixture'
 import type { WireResult } from './outbox/replay'
-import { resetCoordination } from './outbox/coordination'
+import { resetCoordination, withWriteLock } from './outbox/coordination'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
+import { AUTH_ME_KEY } from '../features/auth/api'
+import { OTHER_ACCOUNT_MESSAGE } from './vaultOwner'
 
 const password = 'senha-local-segura'
 const user = {
@@ -721,6 +723,847 @@ describe('vault outbox lifecycle', () => {
           'Esta cópia offline pertence a outra conta e não será mesclada.',
         )
       })
+    })
+  })
+
+  describe('changes made while a sync is in flight', () => {
+    type Envelope = {
+      clientMutationId: string
+      resourceType: WireResult['resourceType']
+      operation: WireResult['operation']
+      target: { serverId?: number; clientResourceId?: string }
+      baseVersion?: number
+    }
+    type Api = ReturnType<typeof harness>
+
+    const applyAll = (envelopes: Envelope[]): WireResult[] =>
+      envelopes.map((envelope, index) => appliedResult(envelope.clientMutationId, 42 + index))
+
+    function goalCreate(id: string): Parameters<ReturnType<typeof useVault>['queue']>[0] {
+      return {
+        resourceType: 'GOAL',
+        operation: 'CREATE',
+        clientResourceId: id,
+        baseVersion: null,
+        payload: { name: id },
+        label: id,
+      }
+    }
+
+    async function add(api: Api, ...ids: string[]) {
+      for (const id of ids) {
+        await act(async () => {
+          await api.current!.queue(goalCreate(id))
+        })
+      }
+    }
+
+    const idOf = (api: Api, resource: string) =>
+      api.current!.entries.find((entry) => entry.clientResourceId === resource)!.clientMutationId
+
+    const sentIds = (send: { mock: { calls: [Envelope[]][] } }) =>
+      send.mock.calls.flatMap(([envelopes]) => envelopes.map((envelope) => envelope.clientMutationId))
+
+    async function storedPayload() {
+      return (await unlockVault((await loadVault())!, password)).payload
+    }
+
+    /** Starts a replay whose next batch stays in flight until `finish` is called. */
+    async function replayHeld(
+      api: Api,
+      send: ReturnType<typeof vi.fn<(envelopes: Envelope[]) => Promise<WireResult[]>>>,
+      answer: (envelopes: Envelope[]) => WireResult[] = applyAll,
+    ) {
+      let release = () => {}
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      send.mockImplementationOnce(async (envelopes) => {
+        await gate
+        return answer(envelopes)
+      })
+      const before = send.mock.calls.length
+      let run: Promise<unknown> = Promise.resolve()
+      act(() => {
+        run = api.current!.replay()
+        run.catch(() => {})
+      })
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(before + 1))
+      return async () => {
+        await act(async () => {
+          release()
+          await run
+        })
+      }
+    }
+
+    async function setup() {
+      const send = vi.fn(async (envelopes: Envelope[]) => applyAll(envelopes))
+      const api = await enabledVault(send as never)
+      return { api, send }
+    }
+
+    it('keeps a change queued during the send and sends every mutation once', async () => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      const first = idOf(api, 'first')
+      const finish = await replayHeld(api, send)
+
+      await add(api, 'second')
+      const second = idOf(api, 'second')
+      await finish()
+
+      expect(sentIds(send)).toEqual([first, second])
+      expect(api.current!.entries).toHaveLength(0)
+      const stored = await storedPayload()
+      expect(stored.outbox).toHaveLength(0)
+      expect(stored.syncHistory.map((record) => record.clientMutationId).sort()).toEqual(
+        [first, second].sort(),
+      )
+      expect(stored.syncPreferences.lastSyncAt).not.toBeNull()
+    })
+
+    it('keeps an unsent entry discarded during the send', async () => {
+      const { api, send } = await setup()
+      send.mockImplementationOnce(async (envelopes) => [
+        conflictResult(envelopes[0].clientMutationId),
+      ])
+      await add(api, 'conflicted')
+      await act(async () => {
+        await api.current!.replay()
+      })
+      const conflicted = idOf(api, 'conflicted')
+      await add(api, 'pending')
+      const pending = idOf(api, 'pending')
+      const finish = await replayHeld(api, send)
+
+      await act(async () => {
+        await api.current!.discard(conflicted)
+      })
+      await finish()
+
+      expect(sentIds(send)).toEqual([conflicted, pending])
+      expect(api.current!.entries).toHaveLength(0)
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    it('records an entry discarded while being sent as applied, because it was', async () => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      const first = idOf(api, 'first')
+      const finish = await replayHeld(api, send)
+
+      await act(async () => {
+        await api.current!.discard(first)
+      })
+      await finish()
+
+      expect(sentIds(send)).toEqual([first])
+      const stored = await storedPayload()
+      expect(stored.outbox).toHaveLength(0)
+      expect(stored.syncHistory.map((record) => record.outcome)).toEqual(['APPLIED'])
+    })
+
+    it('does not bring back an entry discarded while a send that fails', async () => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      const finish = await replayHeld(api, send, () => {
+        throw new Error('conexão perdida')
+      })
+
+      await act(async () => {
+        await api.current!.discard(idOf(api, 'first'))
+      })
+      await finish()
+
+      expect(api.current!.entries).toHaveLength(0)
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    it.each(['KEEP_SERVER', 'APPLY_LOCAL'] as const)(
+      'keeps a conflict resolved with %s during the send',
+      async (action) => {
+        const { api, send } = await setup()
+        send.mockImplementationOnce(async (envelopes) => [
+          conflictResult(envelopes[0].clientMutationId),
+        ])
+        await add(api, 'conflicted')
+        await act(async () => {
+          await api.current!.replay()
+        })
+        const conflicted = idOf(api, 'conflicted')
+        await add(api, 'pending')
+        const pending = idOf(api, 'pending')
+        const finish = await replayHeld(api, send)
+
+        await act(async () => {
+          await api.current!.resolve(conflicted, action)
+        })
+        const retried = action === 'APPLY_LOCAL' ? [idOf(api, 'conflicted')] : []
+        await finish()
+
+        expect(sentIds(send)).toEqual([conflicted, pending, ...retried])
+        expect(api.current!.entries).toHaveLength(0)
+        expect((await storedPayload()).outbox).toHaveLength(0)
+      },
+    )
+
+    it('keeps auto-sync switched off during the send', async () => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      const finish = await replayHeld(api, send)
+
+      await act(async () => {
+        await api.current!.setAutoSync(false)
+      })
+      await finish()
+
+      expect(api.current!.autoSync).toBe(false)
+      const { syncPreferences } = await storedPayload()
+      expect(syncPreferences.autoSync).toBe(false)
+      expect(syncPreferences.lastSyncAt).not.toBeNull()
+    })
+
+    it('sends an edit made to a creation in flight as an update of what was created', async () => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      const finish = await replayHeld(api, send)
+
+      await act(async () => {
+        await api.current!.queue({ ...goalCreate('first'), operation: 'UPDATE' })
+      })
+      const edited = idOf(api, 'first')
+      await finish()
+
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(send.mock.calls[1][0]).toEqual([
+        expect.objectContaining({
+          clientMutationId: edited,
+          operation: 'UPDATE',
+          target: { serverId: 42 },
+          baseVersion: 0,
+        }),
+      ])
+    })
+
+    it('deletes on the server a creation the person deleted while it was in flight', async () => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      const finish = await replayHeld(api, send)
+
+      await act(async () => {
+        await api.current!.queue({ ...goalCreate('first'), operation: 'DELETE', payload: {} })
+      })
+      expect(api.current!.entries).toHaveLength(0)
+      await finish()
+
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(send.mock.calls[1][0]).toEqual([
+        expect.objectContaining({ operation: 'DELETE', target: { serverId: 42 }, baseVersion: 0 }),
+      ])
+      expect(api.current!.entries).toHaveLength(0)
+    })
+
+    it('deletes the option before an edited item, both deleted while being created', async () => {
+      const { api, send } = await setup()
+      type Request = ReturnType<typeof goalCreate>
+      const item: Request = { ...goalCreate('item'), resourceType: 'WISHLIST_ITEM' }
+      const option: Request = {
+        ...goalCreate('option'),
+        resourceType: 'PURCHASE_OPTION',
+        dependencies: ['item'],
+      }
+      for (const request of [item, option, { ...item, operation: 'UPDATE' as const }]) {
+        await act(async () => {
+          await api.current!.queue(request)
+        })
+      }
+      const finish = await replayHeld(api, send)
+      // As the server does: an item takes its options along, so deleting an
+      // option after its item is a conflict.
+      let itemGone = false
+      send.mockImplementation(async (envelopes) =>
+        envelopes.map((envelope) => {
+          const { clientMutationId, resourceType } = envelope
+          if (resourceType === 'WISHLIST_ITEM') itemGone = true
+          else if (itemGone) return conflictResult(clientMutationId, resourceType)
+          return { ...appliedResult(clientMutationId, envelope.target.serverId!), resourceType }
+        }),
+      )
+
+      await act(async () => {
+        await api.current!.queue({ ...item, operation: 'DELETE', payload: {} })
+      })
+      await finish()
+
+      expect(send.mock.calls[1][0].map((envelope) => envelope.resourceType)).toEqual([
+        'PURCHASE_OPTION',
+        'WISHLIST_ITEM',
+      ])
+      expect(api.current!.entries).toHaveLength(0)
+    })
+
+    it('keeps what another tab queued and discarded while this one was sending', async () => {
+      const { api, send } = await setup()
+      send.mockImplementationOnce(async (envelopes) => [
+        conflictResult(envelopes[0].clientMutationId),
+      ])
+      await add(api, 'conflicted')
+      await act(async () => {
+        await api.current!.replay()
+      })
+      const conflicted = idOf(api, 'conflicted')
+      await add(api, 'pending')
+      const pending = idOf(api, 'pending')
+
+      const other = harness(async () => [])
+      await waitFor(() => expect(other.current?.state).toBe('LOCKED'))
+      await act(async () => {
+        await other.current!.unlock(password, true)
+      })
+      const finish = await replayHeld(api, send)
+
+      await add(other, 'from-the-other-tab')
+      const added = idOf(other, 'from-the-other-tab')
+      await act(async () => {
+        await other.current!.discard(conflicted)
+      })
+      await finish()
+
+      expect(sentIds(send)).toEqual([conflicted, pending, added])
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    it('does not write over another tab changes when this tab saves its own', async () => {
+      const { api } = await setup()
+      const other = harness(async () => [])
+      await waitFor(() => expect(other.current?.state).toBe('LOCKED'))
+      await act(async () => {
+        await other.current!.unlock(password, true)
+      })
+
+      await add(other, 'from-the-other-tab')
+      await add(api, 'from-this-tab')
+
+      expect((await storedPayload()).outbox.map((entry) => entry.label)).toEqual([
+        'from-the-other-tab',
+        'from-this-tab',
+      ])
+    })
+
+    it('keeps both of two changes saved at the same moment', async () => {
+      const { api } = await setup()
+
+      await act(async () => {
+        await Promise.all([
+          api.current!.queue(goalCreate('one')),
+          api.current!.queue(goalCreate('two')),
+        ])
+      })
+
+      expect((await storedPayload()).outbox.map((entry) => entry.label)).toEqual(['one', 'two'])
+    })
+
+    it('writes under a Web Lock of its own, waiting for it', async () => {
+      const { api } = await setup()
+      const request = vi.fn(async (_name: string, work: () => unknown) => work())
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+      try {
+        await add(api, 'first')
+      } finally {
+        Reflect.deleteProperty(navigator, 'locks')
+      }
+
+      // Two arguments: no options, so nothing like `ifAvailable`.
+      expect(request.mock.calls).toEqual([['finora-offline-vault-write', expect.any(Function)]])
+    })
+
+    it.each([
+      ['deleted', false],
+      ['deleted and prepared again', true],
+    ])('writes nothing over a copy another tab %s during the send', async (_name, again) => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      const other = harness(async () => [])
+      await waitFor(() => expect(other.current?.state).toBe('LOCKED'))
+      const finish = await replayHeld(api, send)
+
+      await act(async () => {
+        await other.current!.remove()
+        if (again) await other.current!.enable(user, password)
+      })
+      const stored = await loadVault()
+      await finish().catch(() => {})
+
+      expect(await loadVault()).toStrictEqual(stored)
+    })
+
+    it('refuses to rebuild the copy over a change queued while it was downloading', async () => {
+      const { api } = await setup()
+      let queued = false
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          if (!queued) {
+            queued = true
+            await api.current!.queue(goalCreate('during-the-download'))
+          }
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }),
+      )
+
+      await act(async () => {
+        await expect(api.current!.refresh(user, password)).rejects.toThrow('pendentes')
+      })
+
+      expect((await storedPayload()).outbox).toHaveLength(1)
+    })
+
+    it('says a revision was not saved when the entry is no longer queued', async () => {
+      const { api } = await setup()
+      await add(api, 'first')
+      const first = idOf(api, 'first')
+      const other = harness(async () => [])
+      await waitFor(() => expect(other.current?.state).toBe('LOCKED'))
+      await act(async () => {
+        await other.current!.unlock(password, true)
+      })
+      await act(async () => {
+        await other.current!.discard(first)
+      })
+
+      await act(async () => {
+        await expect(
+          api.current!.reviseAndRetry(first, { name: 'Outra' }, { expectedCurrency: null }),
+        ).rejects.toThrow('não está mais na fila')
+      })
+    })
+
+    /**
+     * Answers as the server does for the cases here: an UPDATE or DELETE names a
+     * record that exists and the version it is at, or it is not applied.
+     */
+    /** Client resource id → the id the fake server gave it. */
+    const created = new Map<string, number>()
+
+    function fakeServer() {
+      const versions = new Map<number, number>()
+      let nextId = 500
+      created.clear()
+      return async (envelopes: Envelope[]): Promise<WireResult[]> =>
+        envelopes.map((envelope) => {
+          const { clientMutationId, resourceType, operation, target, baseVersion } = envelope
+          const answer = (resourceId: number, version: number | null): WireResult => ({
+            ...appliedResult(clientMutationId, resourceId),
+            resourceType,
+            operation,
+            version,
+          })
+          if (operation === 'CREATE') {
+            nextId += 1
+            versions.set(nextId, 0)
+            created.set(target.clientResourceId!, nextId)
+            return answer(nextId, 0)
+          }
+          const id = target.serverId
+          if (id === undefined || baseVersion === undefined) {
+            return {
+              ...conflictResult(clientMutationId, resourceType),
+              status: 'REJECTED',
+              conflict: null,
+              error: { code: 'SYNC_BASE_VERSION_REQUIRED', detail: 'Informe a versão.' },
+            }
+          }
+          const version = versions.get(id)
+          if (version !== baseVersion) return conflictResult(clientMutationId, resourceType)
+          if (operation === 'DELETE') {
+            versions.delete(id)
+            return answer(id, null)
+          }
+          versions.set(id, version + 1)
+          return answer(id, version + 1)
+        })
+    }
+
+    async function setupServer() {
+      const send = vi.fn(fakeServer())
+      const api = await enabledVault(send as never)
+      return { api, send }
+    }
+
+    /** A second tab, showing the queue as it is stored right now. */
+    async function otherTab() {
+      const other = harness(async () => [])
+      await waitFor(() => expect(other.current?.state).toBe('LOCKED'))
+      await act(async () => {
+        await other.current!.unlock(password, true)
+      })
+      return other
+    }
+
+    type Request = ReturnType<typeof goalCreate>
+
+    async function queueIn(api: Api, request: Request) {
+      await act(async () => {
+        await api.current!.queue(request)
+      })
+    }
+
+    async function replayAll(api: Api) {
+      await act(async () => {
+        await api.current!.replay()
+      })
+    }
+
+    const edit: Request = { ...goalCreate('g0'), operation: 'UPDATE' }
+    const removal: Request = { ...goalCreate('g0'), operation: 'DELETE', payload: {} }
+
+    const sentFor = (send: { mock: { calls: [Envelope[]][] } }, operation: string) =>
+      send.mock.calls
+        .flatMap(([envelopes]) => envelopes)
+        .filter((envelope) => envelope.operation === operation)
+
+    const serverIdOf = (resource: string) => created.get(resource)!
+
+    /**
+     * Queues `first` and enough goals for a second batch, opens the other tab on
+     * that queue, then records the first batch and holds the second in flight.
+     */
+    async function firstBatchRecorded(first: Request) {
+      const server = fakeServer()
+      const send = vi.fn(server)
+      const api = await enabledVault(send as never)
+      await queueIn(api, first)
+      await add(api, ...Array.from({ length: 20 }, (_, index) => `filler-${index}`))
+      const other = await otherTab()
+
+      let release = () => {}
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      send.mockImplementationOnce(server).mockImplementationOnce(async (envelopes) => {
+        await gate
+        return server(envelopes)
+      })
+      let run: Promise<unknown> = Promise.resolve()
+      act(() => {
+        run = api.current!.replay()
+      })
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+      const finish = async () => {
+        await act(async () => {
+          release()
+          await run
+        })
+      }
+      return { api, other, send, finish }
+    }
+
+    it.each([
+      ['edit', edit],
+      ['deletion', removal],
+    ])(
+      'sends a stale tab %s of a creation already recorded with its server id and version',
+      async (_name, request) => {
+        const { api, other, send, finish } = await firstBatchRecorded(goalCreate('g0'))
+
+        await queueIn(other, request)
+        await finish()
+
+        expect(sentFor(send, request.operation)).toEqual([
+          expect.objectContaining({
+            target: { serverId: serverIdOf('g0') },
+            baseVersion: 0,
+          }),
+        ])
+        const stored = await storedPayload()
+        expect(stored.outbox).toHaveLength(0)
+        expect(stored.syncHistory[0]).toMatchObject({
+          operation: request.operation,
+          outcome: 'APPLIED',
+        })
+        expect(api.current!.entries).toHaveLength(0)
+      },
+    )
+
+    it('sends a new option for an item recorded meanwhile under its client id', async () => {
+      const item: Request = { ...goalCreate('item'), resourceType: 'WISHLIST_ITEM' }
+      const { other, send, finish } = await firstBatchRecorded(item)
+
+      await queueIn(other, {
+        ...goalCreate('option'),
+        resourceType: 'PURCHASE_OPTION',
+        payload: { item: { clientResourceId: 'item' } },
+        dependencies: ['item'],
+      })
+      await finish()
+
+      expect(
+        send.mock.calls
+          .flatMap(([envelopes]) => envelopes)
+          .filter((envelope) => envelope.resourceType === 'PURCHASE_OPTION'),
+      ).toEqual([
+        expect.objectContaining({ payload: { item: { clientResourceId: 'item' } } }),
+      ])
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    /** `g0` created on the server while the other tab still shows it as pending. */
+    async function createdBehindTheOtherTab() {
+      const { api, send } = await setupServer()
+      await queueIn(api, goalCreate('g0'))
+      const other = await otherTab()
+      await replayAll(api)
+      return { api, other, send, serverId: serverIdOf('g0') }
+    }
+
+    it('gives a second stale edit the version the first one produced', async () => {
+      const { api, other, send } = await createdBehindTheOtherTab()
+
+      for (let round = 0; round < 2; round += 1) {
+        await queueIn(other, edit)
+        await replayAll(api)
+      }
+
+      expect(sentFor(send, 'UPDATE').map((envelope) => envelope.baseVersion)).toEqual([0, 1])
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    it('follows an update applied under the server id of that creation', async () => {
+      const { api, other, send, serverId } = await createdBehindTheOtherTab()
+
+      await queueIn(api, { ...edit, clientResourceId: String(serverId), serverId, baseVersion: 0 })
+      await replayAll(api)
+      await queueIn(other, edit)
+      await replayAll(api)
+
+      expect(sentFor(send, 'UPDATE').map((envelope) => envelope.baseVersion)).toEqual([0, 1])
+      expect((await storedPayload()).outbox).toHaveLength(0)
+    })
+
+    async function refused(api: Api, request: Request) {
+      const before = await loadVault()
+      await act(async () => {
+        await expect(api.current!.queue(request)).rejects.toThrow('não pode mais ser alterado')
+      })
+      expect(await loadVault()).toStrictEqual(before)
+    }
+
+    it('refuses a change to a record already deleted on the server through the queue', async () => {
+      const { api, other, serverId } = await createdBehindTheOtherTab()
+      const byServerId = { clientResourceId: String(serverId), serverId, baseVersion: 0 }
+
+      await queueIn(api, { ...removal, ...byServerId })
+      await replayAll(api)
+
+      await refused(other, edit)
+      await refused(other, removal)
+      await refused(other, { ...edit, ...byServerId })
+    })
+
+    it('refuses a change to a record it knows nothing about', async () => {
+      const { api } = await setupServer()
+
+      await refused(api, edit)
+      await refused(api, removal)
+    })
+
+    it.each([
+      ['a conflict', 'CONFLICT', 'CONFLICT'],
+      ['a refusal', 'REJECTED', 'FAILED_PERMANENT'],
+    ] as const)('keeps %s recorded before a stale retry', async (_name, status, kept) => {
+      const { api, send } = await setup()
+      await add(api, 'first')
+      send.mockImplementationOnce(async () => {
+        throw new Error('conexão perdida')
+      })
+      await replayAll(api)
+      const other = await otherTab()
+      expect(other.current!.entries[0].status).toBe('FAILED_RETRYABLE')
+      send.mockImplementationOnce(async (envelopes) => [
+        { ...conflictResult(envelopes[0].clientMutationId, 'GOAL'), status },
+      ])
+      await replayAll(api)
+
+      await act(async () => {
+        await other.current!.retry(idOf(other, 'first'))
+      })
+
+      expect((await storedPayload()).outbox[0].status).toBe(kept)
+      expect(other.current!.entries[0].status).toBe(kept)
+    })
+
+    it.each(['FAILED_RETRYABLE', 'BLOCKED'] as const)('retries a %s entry', async (status) => {
+      const { api, send } = await setup()
+      await queueIn(api, {
+        ...goalCreate('first'),
+        dependencies: status === 'BLOCKED' ? ['never-queued'] : [],
+      })
+      send.mockImplementationOnce(async () => {
+        throw new Error('conexão perdida')
+      })
+      await replayAll(api)
+      expect(api.current!.entries[0].status).toBe(status)
+
+      await act(async () => {
+        await api.current!.retry(idOf(api, 'first'))
+      })
+
+      expect(api.current!.entries[0].status).toBe('PENDING')
+    })
+
+    it('opens and syncs a copy that kept only the mappings its queue names', async () => {
+      const { api, send } = await setupServer()
+      await add(api, 'g0')
+      await replayAll(api)
+      const serverId = serverIdOf('g0')
+      await queueIn(api, { ...edit, clientResourceId: 'g0', serverId, baseVersion: 0 })
+      // As the older version stored it: nothing but what the queue refers to.
+      const stored = (await loadVault())!
+      const { payload, session } = await unlockVault(stored, password)
+      await saveVault(
+        await resealVault(
+          {
+            ...payload,
+            resourceMappings: payload.resourceMappings.filter((mapping) =>
+              payload.outbox.some((entry) => entry.clientResourceId === mapping.clientResourceId),
+            ),
+          },
+          session,
+        ),
+      )
+      act(() => api.current!.lock())
+      await act(async () => {
+        await api.current!.unlock(password, true)
+      })
+
+      await queueIn(api, edit)
+      await replayAll(api)
+
+      expect(sentFor(send, 'UPDATE')).toEqual([
+        expect.objectContaining({ target: { serverId }, baseVersion: 0 }),
+      ])
+      expect(api.current!.entries).toHaveLength(0)
+    })
+
+    it('refreshes what a direct transaction write refreshes after applying', async () => {
+      const { api } = await setup()
+      await add(api, 'first')
+      const keys = [['accounts-overview'], ['reports', 'annual', 2026], ['forecast', 30, 5]]
+      keys.forEach((key) => api.client.setQueryData(key, {}))
+
+      await act(async () => {
+        await api.current!.replay()
+      })
+
+      expect(keys.map((key) => api.client.getQueryState(key)?.isInvalidated)).toEqual([
+        true,
+        true,
+        true,
+      ])
+    })
+  })
+
+  describe('another account arriving while a write waits for its turn', () => {
+    const goal: Parameters<ReturnType<typeof useVault>['queue']>[0] = {
+      resourceType: 'GOAL',
+      operation: 'CREATE',
+      clientResourceId: 'goal-1',
+      baseVersion: null,
+      payload: { name: 'Reserva' },
+      label: 'Reserva',
+    }
+
+    /** Asks for `write` behind a held write lock, then signs the other account in. */
+    async function writeAcrossAccounts(
+      api: Awaited<ReturnType<typeof enabledVault>>,
+      write: () => Promise<unknown>,
+    ) {
+      let release = () => {}
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const held = withWriteLock(() => gate)
+      let outcome: unknown
+      await act(async () => {
+        const asked = write().catch((error: unknown) => error)
+        api.client.setQueryData(AUTH_ME_KEY, { ...user, id: 8, displayName: 'Outra' })
+        release()
+        await held
+        outcome = await asked
+      })
+      return outcome
+    }
+
+    async function expectRefused(
+      api: Awaited<ReturnType<typeof enabledVault>>,
+      outcome: unknown,
+      stored: Awaited<ReturnType<typeof loadVault>>,
+    ) {
+      expect(await loadVault()).toStrictEqual(stored)
+      expect(outcome).toEqual(new Error(OTHER_ACCOUNT_MESSAGE))
+      expect(api.current!.state).toBe('LOCKED')
+      expect(api.current!.error).toBe(OTHER_ACCOUNT_MESSAGE)
+      expect(api.current!.entries).toHaveLength(0)
+    }
+
+    it('stores no new change', async () => {
+      const api = await enabledVault()
+      const stored = await loadVault()
+
+      const outcome = await writeAcrossAccounts(api, () => api.current!.queue(goal))
+
+      await expectRefused(api, outcome, stored)
+    })
+
+    it('stores no revision', async () => {
+      const api = await enabledVault()
+      await act(async () => {
+        await api.current!.queue(goal)
+      })
+      const [entry] = api.current!.entries
+      const stored = await loadVault()
+
+      const outcome = await writeAcrossAccounts(api, () =>
+        api.current!.reviseAndRetry(
+          entry.clientMutationId,
+          { name: 'Meta de outra conta', currency: 'BRL' },
+          { expectedCurrency: 'BRL' },
+        ),
+      )
+
+      await expectRefused(api, outcome, stored)
+    })
+
+    type Vault = ReturnType<typeof useVault>
+
+    it.each<[string, (vault: Vault, id: string) => Promise<void>]>([
+      ['retry', (vault, id) => vault.retry(id)],
+      ['discard', (vault, id) => vault.discard(id)],
+      ['decision to keep the server value', (vault, id) => vault.resolve(id, 'KEEP_SERVER')],
+      ['decision to apply the local value', (vault, id) => vault.resolve(id, 'APPLY_LOCAL')],
+      ['decision to discard the local value', (vault, id) => vault.resolve(id, 'DISCARD_LOCAL')],
+      ['sync preference', (vault) => vault.setAutoSync(false)],
+    ])('stores no %s', async (_name, write) => {
+      const api = await enabledVault((async (envelopes: { clientMutationId: string }[]) =>
+        envelopes.map((envelope) => conflictResult(envelope.clientMutationId, 'GOAL'))) as never)
+      await act(async () => {
+        await api.current!.queue(goal)
+      })
+      await act(async () => {
+        await api.current!.replay()
+      })
+      const [entry] = api.current!.entries
+      const stored = await loadVault()
+
+      const outcome = await writeAcrossAccounts(api, () =>
+        write(api.current!, entry.clientMutationId),
+      )
+
+      await expectRefused(api, outcome, stored)
     })
   })
 
