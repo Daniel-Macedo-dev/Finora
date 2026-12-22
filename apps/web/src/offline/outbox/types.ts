@@ -102,6 +102,24 @@ export interface OutboxEntry {
   conflict: OutboxConflict | null
   /** Short human label ("Mercado", "Alimentação · jul/2026") shown in the queue. */
   label: string
+  /**
+   * Present while the server certainly holds nothing of this entry: it was never
+   * handed to the transport. Removed in storage before the first send. Absent,
+   * including on entries written by v0.0.1, means it may have been sent.
+   */
+  notOnServer?: true
+  /** A deletion of a record the person removed before its creation was answered. */
+  undoesCreation?: true
+  /**
+   * Set only on the copy the screens read, never stored: a creation still being
+   * asked about, whose deletion waits behind it.
+   */
+  withdrawn?: true
+  /**
+   * Set only on the copy the screens read, never stored: a change waiting for an
+   * earlier one of the same record to be answered.
+   */
+  waiting?: true
 }
 
 export interface ResourceMapping {
@@ -112,7 +130,13 @@ export interface ResourceMapping {
   mappedAt: string
 }
 
-export type SyncOutcome = 'APPLIED' | 'DISCARDED' | 'KEPT_SERVER' | 'FAILED'
+export type SyncOutcome =
+  | 'APPLIED'
+  | 'DISCARDED'
+  | 'KEPT_SERVER'
+  | 'FAILED'
+  /** Taken off this device with no answer: the server may hold it. */
+  | 'REMOVED_UNCONFIRMED'
 
 export interface SyncHistoryEntry {
   clientMutationId: string

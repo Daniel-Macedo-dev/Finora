@@ -35,15 +35,25 @@ import {
 } from './queryPersistence'
 import { setOfflineUnlocked } from './session'
 import {
-  archive,
   countByStatus,
+  discardEntry,
   hasUnsyncedWork,
+  mayBeOnServer,
   observedBaseCurrency,
   pruneMappings,
   queueMutation,
+  removeUnanswered,
+  screenEntries,
   type QueueRequest,
 } from './outbox/queue'
-import { mergeReplay, replayOnce, type ReplayOutcome, type SendBatch } from './outbox/replay'
+import {
+  claimBatch,
+  mergeReplay,
+  replayOnce,
+  retriesExhausted,
+  type ReplayOutcome,
+  type SendBatch,
+} from './outbox/replay'
 import { broadcast, withReplayLock, withWriteLock } from './outbox/coordination'
 import {
   newId,
@@ -154,7 +164,11 @@ interface VaultContextValue {
   queue(request: QueueRequest): Promise<OutboxEntry | null>
   replay(): Promise<ReplayOutcome | null>
   retry(clientMutationId: string): Promise<void>
-  discard(clientMutationId: string): Promise<void>
+  /**
+   * With `removeUnconfirmed`, takes an entry whose retries ran out off this
+   * device; does nothing if, as stored, they have not.
+   */
+  discard(clientMutationId: string, options?: { removeUnconfirmed?: boolean }): Promise<void>
   resolve(clientMutationId: string, action: ResolutionOption): Promise<void>
   /**
    * Saves the user's revision of a refused change and queues it again.
@@ -603,14 +617,17 @@ export function VaultProvider({
           }
           return results
         }
-        // What is stored now, which may be ahead of what this tab last showed.
-        let queued = await save(() => null)
+        // What is stored now, which may be ahead of what this tab last showed,
+        // with the next batch marked as sent before it leaves.
+        const claim = () => save(claimBatch)
+        let queued = await claim()
         if (!stillMine()) return null
         // Saved after every batch, and only its results: the queue may have
         // changed during the send, and the next batch starts from what it is.
         const record = async (sent: VaultPayload, result: ReplayOutcome) => {
           // A copy closed since the run began is not written over. What was sent
-          // stays queued, and the server recognises the same mutation ids.
+          // stays queued, marked as sent, so no later change in any tab removes
+          // it, and the server recognises the same mutation ids.
           if (!sameCopy()) return
           // Stored even if another account signed in, so it is not sent again.
           queued = await save((stored) => pruneMappings(mergeReplay(stored, sent, result)))
@@ -622,7 +639,8 @@ export function VaultProvider({
         let rejected = outcome.rejected
         for (let round = 1; round < MAX_ROUNDS; round += 1) {
           if (outcome.transportError || outcome.applied === 0 || !stillMine()) break
-          const sent = queued
+          const sent = await claim()
+          if (!stillMine()) break
           const next = await replayOnce(sent, observingSend)
           if (!next.sent) break
           outcome = next
@@ -695,6 +713,8 @@ export function VaultProvider({
         entry.status === 'FAILED_RETRYABLE' || entry.status === 'BLOCKED'
           ? {
               ...entry,
+              // A blocked entry was not applied, so it may still be changed.
+              ...(entry.status === 'BLOCKED' ? { notOnServer: true as const } : {}),
               status: 'PENDING',
               // The mutation id is intentionally kept: the server must be able
               // to recognise this as the same request it may already have applied.
@@ -708,20 +728,32 @@ export function VaultProvider({
     [mutateEntry],
   )
 
-  /** Drops an entry, recording why; the screens then show the server's view. */
+  /**
+   * Drops an entry, recording why; the screens then show the server's view. One
+   * the server may hold is not dropped while the app is still asking about it:
+   * see `discardEntry`.
+   */
   const dropEntry = useCallback(
-    async (clientMutationId: string, outcome: 'DISCARDED' | 'KEPT_SERVER') => {
-      let found = false
+    async (
+      clientMutationId: string,
+      outcome: 'DISCARDED' | 'KEPT_SERVER',
+      removeUnconfirmed = false,
+    ) => {
+      let changed = false
       await save((current) => {
         refuseOtherAccount(current.owner)
         const entry = current.outbox.find(
           (candidate) => candidate.clientMutationId === clientMutationId,
         )
-        if (!entry) return null
-        found = true
-        return pruneMappings(archive(current, entry, outcome))
+        // What the person agreed to holds only while the stored entry still
+        // is what the dialog described.
+        if (!entry || (removeUnconfirmed && !retriesExhausted(entry))) return null
+        changed = true
+        return removeUnconfirmed
+          ? removeUnanswered(current, entry)
+          : discardEntry(current, entry, outcome)
       })
-      if (!found) return
+      if (!changed) return
       queryClient.invalidateQueries({ predicate: (query) => isAllowedOfflineKey(query.queryKey) })
       broadcast({ type: 'QUEUE_CHANGED' })
     },
@@ -729,7 +761,8 @@ export function VaultProvider({
   )
 
   const discard = useCallback(
-    (clientMutationId: string) => dropEntry(clientMutationId, 'DISCARDED'),
+    (clientMutationId: string, options?: { removeUnconfirmed?: boolean }) =>
+      dropEntry(clientMutationId, 'DISCARDED', options?.removeUnconfirmed),
     [dropEntry],
   )
 
@@ -750,17 +783,22 @@ export function VaultProvider({
       }
 
       if (action === 'APPLY_LOCAL') {
-        await mutateEntry(clientMutationId, (candidate) => ({
-          ...candidate,
-          clientMutationId: newId(),
-          baseVersion: candidate.conflict?.serverVersion ?? candidate.baseVersion,
-          status: 'PENDING',
-          attemptCount: 0,
-          nextAttemptAt: null,
-          lastError: null,
-          conflict: null,
-          updatedAt: new Date().toISOString(),
-        }))
+        await mutateEntry(clientMutationId, (candidate) =>
+          mayBeOnServer(candidate)
+            ? null
+            : {
+                ...candidate,
+                clientMutationId: newId(),
+                baseVersion: candidate.conflict?.serverVersion ?? candidate.baseVersion,
+                status: 'PENDING',
+                attemptCount: 0,
+                nextAttemptAt: null,
+                lastError: null,
+                conflict: null,
+                notOnServer: true,
+                updatedAt: new Date().toISOString(),
+              },
+        )
       }
       // EDIT_AND_RETRY is completed by reviseAndRetry once the form is saved.
     },
@@ -796,7 +834,10 @@ export function VaultProvider({
       // After the read above, so an account that arrived during it counts too.
       const open = payloadRef.current
       if (open) refuseOtherAccount(open.owner)
+      let alreadySent = false
       const saved = await mutateEntry(clientMutationId, (entry) => {
+        alreadySent = mayBeOnServer(entry)
+        if (alreadySent) return null
         const { baseCurrency: _stale, ...rest } = entry
         void _stale
         return {
@@ -810,9 +851,15 @@ export function VaultProvider({
           nextAttemptAt: null,
           lastError: null,
           conflict: null,
+          notOnServer: true,
           updatedAt: new Date().toISOString(),
         }
       })
+      if (alreadySent) {
+        throw new Error(
+          'Esta alteração já foi enviada e pode estar no servidor. Sincronize antes de editá-la.',
+        )
+      }
       // Returning normally would tell the form that what was typed is queued.
       if (!saved) throw new Error('Esta alteração não está mais na fila e não foi salva.')
     },
@@ -854,7 +901,8 @@ export function VaultProvider({
 
   const counts = useMemo(() => (payload ? countByStatus(payload) : EMPTY_COUNTS), [payload])
   const entries = useMemo(
-    () => (payload ? payload.outbox.filter((entry) => entry.status !== 'APPLIED') : []),
+    () =>
+      payload ? screenEntries(payload.outbox.filter((entry) => entry.status !== 'APPLIED')) : [],
     [payload],
   )
 
