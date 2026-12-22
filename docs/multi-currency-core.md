@@ -95,7 +95,7 @@ O replay offline aplica o mesmo protocolo. Uma mutação dependente da base
 base que o aparelho viu (`baseCurrency` no envelope; ausente é lido como BRL) e,
 antes de gravar, o executor a compara com `baseCurrencyForWrite` sob a trava
 compartilhada. Se diferem, a resposta é `CONFLICT` `BASE_CURRENCY_CHANGED` sem
-gravar nem criar recibo (`MutationExecutor.java:71-73,139-150`). Detalhes do
+gravar nem criar recibo (`MutationExecutor.requireObservedBase`). Detalhes do
 envelope e da fila em [offline-sync.md](offline-sync.md#moeda-base-e-mutações-dependentes-dela).
 
 ## V15 e imutabilidade
