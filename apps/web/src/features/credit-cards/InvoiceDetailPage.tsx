@@ -9,7 +9,10 @@ import { EmptyState, ErrorState, errorMessage } from '../../components/states'
 import { MiniCard } from '../../components/signature'
 import { useCategories } from '../shared/api'
 import { dotColorByName } from '../transactions/categoryDot'
-import useRecordConfirmation from '../../components/useRecordConfirmation'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { formatDate, formatMonth } from '../../lib/format'
 import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
@@ -96,6 +99,26 @@ export default function InvoiceDetailPage() {
 
   const cardName = card.data?.name ?? 'Cartão'
 
+  const adjustmentRefusals = placeRefusals(
+    adjustmentReversal.lateRefusals,
+    data.adjustments.map((line) => line.id),
+  )
+  const adjustmentRefusalNote = ({ id, record, error }: Refusal<InvoiceAdjustmentLine>) => (
+    <div key={id} role="alert" className="field-error">
+      Não foi possível estornar o ajuste “{record.description}”: {errorMessage(error)}
+    </div>
+  )
+  const paymentRefusals = placeRefusals(
+    paymentReversal.lateRefusals,
+    data.payments.map((payment) => payment.id),
+  )
+  const paymentRefusalNote = ({ id, record, error }: Refusal<InvoicePaymentLine>) => (
+    <div key={id} role="alert" className="field-error">
+      Não foi possível estornar o pagamento de {formatDate(record.paidOn)} ({record.accountName}):{' '}
+      {errorMessage(error)}
+    </div>
+  )
+
   return (
     <div className="cc-invoice-page">
       <InvoiceBreadcrumb cardId={cardId} cardName={cardName} />
@@ -146,11 +169,7 @@ export default function InvoiceDetailPage() {
         <h2 id="cc-lines-heading" className="cc-section-title">
           Lançamentos
         </h2>
-        {adjustmentReversal.lateRefusals.map(({ id, record, error }) => (
-          <div key={id} role="alert" className="field-error">
-            Não foi possível estornar o ajuste “{record.description}”: {errorMessage(error)}
-          </div>
-        ))}
+        {adjustmentRefusals.unlisted.map(adjustmentRefusalNote)}
         {data.installments.length === 0 && data.adjustments.length === 0 ? (
           <EmptyState title="Fatura sem lançamentos" />
         ) : (
@@ -255,6 +274,7 @@ export default function InvoiceDetailPage() {
                           </button>
                         )}
                       </div>
+                      {adjustmentRefusals.of(line.id).map(adjustmentRefusalNote)}
                     </td>
                     <td data-secondary data-empty data-label="Data da compra" />
                     <td data-secondary data-label="Categoria">
@@ -300,12 +320,7 @@ export default function InvoiceDetailPage() {
         <h2 id="cc-payments-heading" className="cc-section-title">
           Pagamentos
         </h2>
-        {paymentReversal.lateRefusals.map(({ id, record, error }) => (
-          <div key={id} role="alert" className="field-error">
-            Não foi possível estornar o pagamento de {formatDate(record.paidOn)} (
-            {record.accountName}): {errorMessage(error)}
-          </div>
-        ))}
+        {paymentRefusals.unlisted.map(paymentRefusalNote)}
         {data.payments.length === 0 ? (
           <EmptyState
             title="Nenhum pagamento registrado nesta fatura ainda."
@@ -337,6 +352,7 @@ export default function InvoiceDetailPage() {
                     <td data-label="Data">{formatDate(payment.paidOn)}</td>
                     <td data-secondary data-label="Conta">
                       {payment.accountName}
+                      {paymentRefusals.of(payment.id).map(paymentRefusalNote)}
                     </td>
                     <td data-secondary data-label="Situação">
                       {payment.status === 'REVERSED' ? (

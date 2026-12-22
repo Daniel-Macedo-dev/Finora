@@ -18,7 +18,10 @@ import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
-import useRecordConfirmation from '../../components/useRecordConfirmation'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { formatDate, formatMonth } from '../../lib/format'
 import CardUtilization, { CardMark } from './CardUtilization'
 import { CardPageLoading } from './CreditCardLoading'
@@ -380,6 +383,16 @@ export default function CreditCardDetailPage() {
   const identityName = issuerName || brandLabel
   const identityMeta = [issuerName ? brandLabel : '', digits].filter(Boolean).join(' ')
 
+  const purchaseRefusals = placeRefusals(
+    cancellation.lateRefusals,
+    purchases.isSuccess ? purchases.data.content.map((purchase) => purchase.id) : [],
+  )
+  const purchaseRefusalNote = ({ id, record, error }: Refusal<CardPurchase>) => (
+    <div key={id} role="alert" className="field-error">
+      Não foi possível cancelar “{record.description}”: {errorMessage(error)}
+    </div>
+  )
+
   return (
     <>
       <p className="cc-back">
@@ -504,11 +517,7 @@ export default function CreditCardDetailPage() {
         >
           Compras
         </h2>
-        {cancellation.lateRefusals.map(({ id, record, error }) => (
-          <div key={id} role="alert" className="field-error">
-            Não foi possível cancelar “{record.description}”: {errorMessage(error)}
-          </div>
-        ))}
+        {purchaseRefusals.unlisted.map(purchaseRefusalNote)}
         {purchases.isPending ? (
           <LoadingCards variant="table" count={3} />
         ) : purchases.isError ? (
@@ -563,6 +572,7 @@ export default function CreditCardDetailPage() {
                             </span>
                           )}
                         </div>
+                        {purchaseRefusals.of(purchase.id).map(purchaseRefusalNote)}
                       </td>
                       <td data-secondary data-label="Categoria">
                         <span

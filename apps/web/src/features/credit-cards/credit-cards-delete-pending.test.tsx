@@ -103,7 +103,7 @@ function installApi() {
   let purchases = [purchase(1, 'Passagem'), purchase(2, 'Hotel')]
   let invoice = INVOICE
   const writes: Array<{ succeed: () => Promise<void>; refuse: () => Promise<void> }> = []
-  const server = { writes, listDown: false }
+  const server = { writes, listDown: false, paged: false }
 
   function apply(method: string, path: string): Response {
     if (method === 'DELETE') {
@@ -154,7 +154,14 @@ function installApi() {
       if (path === '/credit-cards/1') return json(cards[0])
       if (path === '/credit-cards/1/invoices/9') return json(invoice)
       if (path === '/credit-cards/1/purchases') {
-        return json({ content: purchases, page: 0, size: 10, totalElements: 2, totalPages: 1 })
+        const page = Number(new URL(String(input), 'http://test').searchParams.get('page') ?? 0)
+        return json({
+          content: page === 0 ? purchases : [purchase(3, 'Seguro viagem')],
+          page,
+          size: 10,
+          totalElements: server.paged ? 11 : 2,
+          totalPages: server.paged ? 2 : 1,
+        })
       }
       return json([])
     }),
@@ -286,6 +293,30 @@ describe('cancelar uma compra e fechar a confirmação durante o envio', () => {
     expect(screen.getByRole('dialog')).not.toHaveTextContent(DETAIL)
   })
 
+  it('recusa: fica na linha da compra e, em outra página, acima da lista', async () => {
+    const server = installApi()
+    server.paged = true
+    renderAt('/credit-cards/1')
+    await close(await sendCancel('Passagem'), closeWithX)
+    await server.writes[0].refuse()
+    const rowOf = () => screen.getByRole('button', { name: 'Cancelar Passagem' }).closest('tr')
+
+    expect(rowOf()).toContainElement(await screen.findByRole('alert'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Próxima' }))
+    await screen.findByText('Seguro viagem')
+    const above = screen.getByRole('alert')
+    expect(above).toHaveTextContent(`“Passagem”: ${DETAIL}`)
+    expect(above.closest('tr')).toBeNull()
+    expect(
+      above.compareDocumentPosition(screen.getByRole('table', { name: 'Compras do cartão' })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+    await screen.findByText('Passagem')
+    expect(rowOf()).toContainElement(screen.getByRole('alert'))
+  })
+
   it('a recusa de uma não aparece na confirmação de outra', async () => {
     const server = installApi()
     renderAt('/credit-cards/1')
@@ -373,6 +404,18 @@ describe.each([
     await userEvent.click(screen.getByRole('button', { name: first }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByRole('dialog')).not.toHaveTextContent(DETAIL)
+  })
+
+  it('recusa: o motivo aparece na linha do registro', async () => {
+    const server = installApi()
+    renderAt('/credit-cards/1/invoices/9')
+    await sendFirst(closeWithX)
+
+    await server.writes[0].refuse()
+
+    expect(screen.getByRole('button', { name: first }).closest('tr')).toContainElement(
+      await screen.findByRole('alert'),
+    )
   })
 
   it('a recusa de um não aparece na confirmação de outro', async () => {
