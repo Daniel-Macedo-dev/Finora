@@ -71,11 +71,13 @@ public class MutationExecutor {
     public AppliedMutation applyAndRecord(Long userId, MutationEnvelope envelope,
                                           MutationHandler handler, Object canonicalPayload,
                                           String requestHash) {
-        if (handler.baseSensitive(envelope.operation(), canonicalPayload)) {
-            requireObservedBase(userId, envelope);
-        }
         AppliedMutation applied;
+        // Whatever can refuse the mutation before its receipt belongs in here,
+        // so that one place decides what a deleted target answers.
         try {
+            if (handler.baseSensitive(envelope.operation(), canonicalPayload)) {
+                requireObservedBase(userId, envelope);
+            }
             applied = handler.apply(new MutationCommand(userId, envelope.operation(),
                     envelope.target(), envelope.baseVersion(), canonicalPayload, resolver,
                     entityManager::flush, observedBase(envelope)));
@@ -84,6 +86,11 @@ public class MutationExecutor {
             // a retryable transport failure — for a mutation that must never be
             // retried blindly.
             entityManager.flush();
+            // An update that changed nothing writes nothing, so it gets this far
+            // even when its record was deleted while it ran.
+            if (envelope.operation() == SyncOperation.UPDATE) {
+                requireTargetNotDeleted(userId, envelope);
+            }
         } catch (DataIntegrityViolationException e) {
             // A concurrent request created the same resource first: the
             // owner-scoped partial unique index on client_resource_id caught it.
@@ -98,12 +105,6 @@ public class MutationExecutor {
                 requireTargetNotDeleted(userId, envelope);
             }
             throw answerFor(e);
-        }
-
-        // An update that changed nothing writes nothing, so it gets this far
-        // even when its record was deleted while it ran.
-        if (envelope.operation() == SyncOperation.UPDATE) {
-            requireTargetNotDeleted(userId, envelope);
         }
 
         MutationReceipt receipt = new MutationReceipt(userId, envelope.clientMutationId(),

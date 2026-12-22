@@ -39,6 +39,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.orm.jpa.JpaObjectRetrievalFailureException;
@@ -78,6 +79,9 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
 
     @MockitoSpyBean
     private PriceSnapshotRepository snapshotRepository;
+
+    @Autowired
+    private MutationReceiptRepository receipts;
 
     private TestUser user;
     private Long foodCategory;
@@ -369,6 +373,37 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
             assertThat(result.get("error").get("code").stringValue())
                     .isEqualTo("OPTION_CASH_WITH_INSTALLMENTS");
         }
+    }
+
+    // The base-currency refusal comes before the handler ever looks the target up.
+    // Only a budget UPDATE meets it: no DELETE is base sensitive.
+
+    @ParameterizedTest(name = "target gone: {0}")
+    @ValueSource(booleans = {true, false})
+    void aChangedBaseYieldsToTheDeletionOfItsTarget(boolean deleted) throws Exception {
+        changeBaseTo(user, "USD");
+        String budget = "{\"month\":\"2026-07\",\"categoryId\":%d,\"limitAmount\":900.00}"
+                .formatted(foodCategory);
+        long id = postForId("/api/budgets", budget);
+        if (deleted) {
+            deleteOnline("/api/budgets/{id}", id);
+        }
+        UUID mutationId = UUID.randomUUID();
+
+        JsonNode result = replay(withBase(update(mutationId, "BUDGET", id, 0, budget), "BRL"));
+
+        if (deleted) {
+            assertRemoteDeleted(result);
+        } else {
+            assertThat(result.get("status").stringValue()).isEqualTo("CONFLICT");
+            JsonNode conflict = result.get("conflict");
+            assertThat(conflict.get("conflictType").stringValue())
+                    .isEqualTo("BASE_CURRENCY_CHANGED");
+            assertThat(conflict.get("resolutionOptions").valueStream()
+                    .map(JsonNode::stringValue))
+                    .containsExactlyInAnyOrder("EDIT_AND_RETRY", "DISCARD_LOCAL");
+        }
+        assertThat(receipts.findByUserIdAndClientMutationId(user.id(), mutationId)).isEmpty();
     }
 
     // Only the reference is gone: the target is still there to be edited.
