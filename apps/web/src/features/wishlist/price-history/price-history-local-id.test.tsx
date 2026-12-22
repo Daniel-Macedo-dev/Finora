@@ -4,9 +4,19 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { todayIso } from '../../../lib/month'
+import { localId } from '../../../offline/outbox/projection'
 import { QueueRejectedError } from '../../../offline/outbox/queue'
 import type { PurchaseOption } from '../types'
+import CaptureOptionPriceDialog from './CaptureOptionPriceDialog'
 import PriceHistorySection from './PriceHistorySection'
+
+// The mappings a send leaves behind; no vault at all until a test sets them.
+const vault = vi.hoisted(() => ({ mappings: [] as unknown[] }))
+vi.mock('../../../offline/VaultProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../offline/VaultProvider')>()),
+  useOptionalVault: () =>
+    vault.mappings.length ? { state: 'UNLOCKED_ONLINE', entries: [], mappings: vault.mappings } : null,
+}))
 
 const WAITING =
   'Este registro ainda está aguardando envio. Envie-o pela central de sincronização e tente de novo.'
@@ -50,6 +60,7 @@ let requests: string[] = []
 
 beforeEach(() => {
   offline.enqueue = null
+  vault.mappings = []
   requests = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -118,5 +129,93 @@ describe('price history and rows that only exist in the queue', () => {
 
     expect(await screen.findByText('Nenhum preço observado')).toBeInTheDocument()
     expect(requests.filter((request) => request.includes('purchaseOptionId=-41'))).toEqual([])
+  })
+})
+
+describe('a filter whose option is gone', () => {
+  const SENT_OPTION: PurchaseOption = { ...LOCAL_OPTION, id: 91 }
+
+  async function filteredByQueuedOption() {
+    const id = localId('o1')
+    const queued = { ...LOCAL_OPTION, id }
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const section = (options: PurchaseOption[]) => (
+      <QueryClientProvider client={client}>
+        <PriceHistorySection itemId={7} options={options} currency="BRL" />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(section([queued]))
+    const person = userEvent.setup()
+    await screen.findByText('Loja 1')
+    await person.selectOptions(screen.getByLabelText('Opção'), String(id))
+    await screen.findByText('Nenhum preço observado')
+    requests = []
+    return { show: (options: PurchaseOption[]) => rerender(section(options)) }
+  }
+
+  const asked = (part: string) => requests.filter((request) => request.includes(part))
+
+  it('is cleared, so the select and the rows agree', async () => {
+    const { show } = await filteredByQueuedOption()
+
+    show([SENT_OPTION])
+
+    expect(screen.getByLabelText('Opção')).toHaveValue('')
+    expect(await screen.findByText('Loja 1')).toBeInTheDocument()
+    expect(screen.queryByText('Nenhum preço observado')).not.toBeInTheDocument()
+  })
+
+  it('follows the option to its server id, in the select, the rows and the chart', async () => {
+    vault.mappings = [{ resourceType: 'PURCHASE_OPTION', clientResourceId: 'o1', serverId: 91 }]
+    const { show } = await filteredByQueuedOption()
+
+    show([SENT_OPTION])
+
+    expect(screen.getByLabelText('Opção')).toHaveValue('91')
+    expect(await screen.findByText('Loja 1')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(asked('price-snapshots?purchaseOptionId=91')).toHaveLength(1)
+      expect(asked('price-history-series?purchaseOptionId=91')).toHaveLength(1)
+    })
+  })
+})
+
+describe('a failed save of an observation', () => {
+  const RAW = 'QuotaExceededError: raw'
+
+  it('is said in the screen’s words, not the error’s', async () => {
+    offline.enqueue = () => Promise.reject(new Error(RAW))
+    const person = renderSection()
+
+    await person.click(await screen.findByRole('button', { name: 'Registrar preço' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Registrar preço' }))
+    await person.type(dialog.getByLabelText('Loja'), 'Loja 2')
+    await person.type(dialog.getByLabelText('Preço'), '10')
+    await person.click(dialog.getByRole('button', { name: 'Salvar no histórico' }))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Ocorreu um erro inesperado.')
+    expect(dialog.queryByText(RAW)).not.toBeInTheDocument()
+  })
+
+  it('is said the same way when capturing the current price', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('not json', {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    })))
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <CaptureOptionPriceDialog
+          itemId={7} option={{ ...LOCAL_OPTION, id: 11 }} currency="BRL" onClose={() => {}}
+        />
+      </QueryClientProvider>,
+    )
+    const person = userEvent.setup()
+    const dialog = within(await screen.findByRole('dialog'))
+
+    await person.click(dialog.getByRole('button', { name: 'Salvar no histórico' }))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Ocorreu um erro inesperado.')
   })
 })
