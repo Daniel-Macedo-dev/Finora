@@ -20,7 +20,7 @@ import TransactionDialog from '../features/transactions/TransactionDialog'
 import { useTransactions } from '../features/transactions/api'
 import { usePurchaseAnalysis } from '../features/wishlist/api'
 import { api } from '../lib/api'
-import { ConnectionProvider } from '../offline/connection'
+import { ConnectionProvider, createQueryClient, reportApiReachability } from '../offline/connection'
 import { contrast } from '../test/color'
 import { DESTINATION_GROUPS, PLACES } from './appShellDestinations'
 
@@ -75,22 +75,22 @@ const CATEGORY = { id: 1, name: 'Alimentação', type: 'EXPENSE', active: true, 
 const posted: string[] = []
 /** Paths the frame and the page under it read, in the order they were asked. */
 const read: string[] = []
-/** Set by a test whose server cannot be reached for writes. */
-let writesFail = false
+/** Set while no request gets an answer. */
+let unreachable = false
 
 function stubApi() {
   posted.length = 0
   read.length = 0
-  writesFail = false
+  unreachable = false
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? 'GET'
+      if (unreachable) throw new TypeError('Failed to fetch')
       if (method === 'GET') read.push(new URL(url, 'http://test').pathname.replace(/^\/api/, ''))
-      if (method !== 'GET') {
-        if (writesFail) throw new TypeError('Failed to fetch')
-        if (url.endsWith('/transactions') || url.includes('/transactions/')) posted.push(String(init?.body))
+      if (method !== 'GET' && (url.endsWith('/transactions') || url.includes('/transactions/'))) {
+        posted.push(String(init?.body))
       }
       const body = url.includes('/categories') ? [CATEGORY]
         : url.includes('/settings') ? { baseCurrency: 'BRL' }
@@ -100,17 +100,25 @@ function stubApi() {
   )
 }
 
-/** The browser's own signals, which both the frame and the query client hear. */
+// Offline is "the API does not answer". The browser's flag only picks between
+// the two wordings the provider has for that.
 function setOnLine(online: boolean) {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
 }
 function goOffline() {
+  unreachable = true
   setOnLine(false)
-  act(() => { window.dispatchEvent(new Event('offline')) })
+  act(() => { reportApiReachability(false) })
+}
+/** The API stops answering while the computer still has a network. */
+function loseApi() {
+  unreachable = true
+  act(() => { reportApiReachability(false) })
 }
 function goOnline() {
+  unreachable = false
   setOnLine(true)
-  act(() => { window.dispatchEvent(new Event('online')) })
+  act(() => { reportApiReachability(true) })
 }
 
 function Page() {
@@ -125,7 +133,7 @@ function Page() {
 }
 
 function renderShell(path = '/dashboard', page = <Page />) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = createQueryClient({ queries: { retry: false } })
   return render(
     <QueryClientProvider client={client}>
       <ConnectionProvider>
@@ -521,35 +529,23 @@ describe('Anotar gasto without a connection', () => {
     expect(JSON.parse(posted[0])).toMatchObject({ description: 'Café', categoryId: 1 })
   })
 
-  it('does not send from an unlocked copy once the browser said offline, and saves when back', async () => {
+  it('queues from an unlocked copy when the API stops answering with the form open', async () => {
     vaultState = 'UNLOCKED_OFFLINE'
     const user = userEvent.setup()
     renderShell('/accounts')
     await openExpense(user)
     await typeExpense(user)
     await chooseCategory(user)
-    // React Query would hold the queued write until the connection returns.
     goOffline()
     await save(user)
 
-    const dialog = expenseDialog()
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      /recarregue o Finora.*senha offline.*o que está digitado aqui se perde/,
-    )
-    expect(within(dialog).queryByRole('button', { name: 'Salvando…' })).not.toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeEnabled()
-    expect(within(dialog).getByLabelText('Descrição')).toHaveValue('Café')
-    expect(queue).not.toHaveBeenCalled()
-    expect(posted).toHaveLength(0)
-
-    goOnline()
-    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
-    await save(user)
     await closed()
     expect(queue).toHaveBeenCalledTimes(1)
+    expect(queue.mock.calls[0][0]).toMatchObject({ resourceType: 'TRANSACTION', operation: 'CREATE' })
+    expect(posted).toHaveLength(0)
   })
 
-  it('lets Cancelar close the refused dialog of an unlocked copy', async () => {
+  it('lets Cancelar close the dialog of an unlocked copy offline without queueing', async () => {
     vaultState = 'UNLOCKED_OFFLINE'
     const user = userEvent.setup()
     renderShell('/accounts')
@@ -560,32 +556,15 @@ describe('Anotar gasto without a connection', () => {
     expect(queue).not.toHaveBeenCalled()
   })
 
-  it('still queues from a copy unlocked after reloading without a connection', async () => {
-    vaultState = 'UNLOCKED_OFFLINE'
-    // How the copy is unlocked offline: the app was loaded with no connection.
-    setOnLine(false)
-    const user = userEvent.setup()
-    renderShell('/accounts')
-    await openExpense(user)
-    await typeExpense(user)
-    await chooseCategory(user)
-    await save(user)
-    await closed()
-    expect(queue).toHaveBeenCalledTimes(1)
-    expect(posted).toHaveLength(0)
-  })
-
   it('lets a write fail with a message, not hang, while reconnecting', async () => {
     vaultState = 'LOCKED'
     const user = userEvent.setup()
     renderShell('/accounts')
-    goOffline()
-    goOnline()
-    expect(document.querySelector('.connection-banner')).toHaveTextContent('Reconectando ao Finora…')
     await openExpense(user)
     await typeExpense(user)
     await chooseCategory(user)
-    writesFail = true
+    loseApi()
+    expect(document.querySelector('.connection-banner')).toHaveTextContent('Reconectando ao Finora…')
     await save(user)
     expect(await within(expenseDialog()).findByRole('alert')).toBeInTheDocument()
     expect(within(expenseDialog()).getByRole('button', { name: 'Adicionar transação' })).toBeEnabled()
@@ -611,11 +590,9 @@ describe('Anotar gasto without a connection', () => {
         </ConnectionProvider>
       </QueryClientProvider>,
     )
-    // The form's own reads are still in flight: their answers, arriving after
-    // the browser went offline, must not let the save through.
-    goOffline()
     await waitFor(() => expect(read).toContain('/settings'))
     await screen.findByRole('option', { name: 'Alimentação' })
+    goOffline()
     await user.click(screen.getByRole('button', { name: 'Salvar alterações' }))
     expect(screen.getByRole('alert')).toHaveTextContent(/não tem cópia offline/)
     expect(screen.queryByRole('button', { name: 'Salvando…' })).not.toBeInTheDocument()
@@ -634,26 +611,26 @@ describe('what the frame says offline', () => {
     expect(banner()).not.toHaveTextContent(/ficam na fila/)
   })
 
-  it('keeps the queue sentence for a copy unlocked after reloading without a connection', () => {
+  it('keeps the queue sentence for a copy unlocked after reloading without a connection', async () => {
     vaultState = 'UNLOCKED_OFFLINE'
+    unreachable = true
     setOnLine(false)
     renderShell('/budgets')
-    expect(banner()).toHaveTextContent('ficam na fila até a conexão voltar')
+    await waitFor(() => expect(banner()).toHaveTextContent('ficam na fila até a conexão voltar'))
   })
 
-  it.each(['/budgets', '/dashboard', '/accounts'])(
-    'promises no queue on %s once the browser said offline to an unlocked copy',
-    (route) => {
+  it.each([
+    ['/budgets', /As alterações desta tela ficam na fila/],
+    ['/dashboard', /continua entrando na fila/],
+    ['/accounts', /continua entrando na fila/],
+  ])(
+    'still promises the queue on %s when the API is lost with an unlocked copy open',
+    (route, promise) => {
       vaultState = 'UNLOCKED_OFFLINE'
       renderShell(route)
       goOffline()
-      expect(banner()).toHaveTextContent(/nada entra na fila agora/)
-      const notice = document.querySelector('.offline-context')!
-      expect(notice).toHaveTextContent(/Nada entra na fila agora: recarregue o Finora/)
-      for (const promise of [/ficam na fila/, /continua entrando/]) {
-        expect(banner()).not.toHaveTextContent(promise)
-        expect(notice).not.toHaveTextContent(promise)
-      }
+      expect(banner()).toHaveTextContent('ficam na fila até a conexão voltar')
+      expect(document.querySelector('.offline-context')).toHaveTextContent(promise)
     },
   )
 

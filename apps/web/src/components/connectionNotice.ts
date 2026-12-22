@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from 'react'
-import { onlineManager } from '@tanstack/react-query'
 import { useConnection, type ConnectionState } from '../offline/connection'
 import { useOptionalVault, type VaultState } from '../offline/VaultProvider'
 
@@ -8,29 +6,15 @@ export interface ConnectionNotice {
   banner: string
   /** Why a form cannot save now; null when a save is sent or queued. */
   refusal: string | null
-  /** Said wherever a queue would be promised, when an unlocked copy cannot take writes. */
-  noQueue?: string
 }
 
 const WAIT = 'Deixe esta janela aberta e salve quando a conexão voltar.'
 const UNLOCK = 'Para anotar sem internet, recarregue o Finora e digite a senha offline (o que está digitado aqui se perde).'
 
-function noticeFor(
-  state: ConnectionState,
-  vault: VaultState | undefined,
-  held: boolean,
-): ConnectionNotice | null {
-  if (held && vault === 'UNLOCKED_OFFLINE') {
-    return {
-      banner: 'Sem conexão. Ela caiu com o Finora já aberto, então nada entra na fila agora.',
-      refusal: `Sem conexão, e ela caiu com o Finora já aberto: a fila não recebe lançamentos agora. ${WAIT} ${UNLOCK}`,
-      noQueue: 'Nada entra na fila agora: recarregue o Finora e digite a senha offline.',
-    }
-  }
-  const connection = held ? 'OFFLINE' : state
-  if (connection === 'ONLINE') return null
+function noticeFor(state: ConnectionState, vault: VaultState | undefined): ConnectionNotice | null {
+  if (state === 'ONLINE') return null
   // A request sent now either arrives or fails with a message; nothing waits.
-  if (connection === 'RECONNECTING') return { banner: 'Reconectando ao Finora…', refusal: null }
+  if (state === 'RECONNECTING') return { banner: 'Reconectando ao Finora…', refusal: null }
   switch (vault) {
     case 'UNLOCKED_OFFLINE':
       return {
@@ -60,14 +44,11 @@ function noticeFor(
 
 /**
  * What the app says about the connection, decided in one place so the banner, the
- * offline label and the forms never disagree. Only a copy unlocked without a
- * connection queues, and only while React Query still runs writes: after the
- * browser says offline it holds them, queued ones included.
+ * offline label and the forms never disagree. Writes are never held: a request is
+ * sent at once, and only a copy unlocked without a connection queues it.
  */
 export function useConnectionNotice(): ConnectionNotice | null {
   const { state } = useConnection()
   const vault = useOptionalVault()
-  // Asked directly: a late answer can put the connection state back to ONLINE.
-  const held = !useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline())
-  return noticeFor(state, vault?.state, held)
+  return noticeFor(state, vault?.state)
 }

@@ -145,7 +145,7 @@ export default function AppShell() {
   const accountRef = useRef<HTMLDivElement>(null)
   const location = useLocation()
   const connection = useConnection()
-  const notice = useConnectionNotice()
+  const banner = useConnectionNotice()?.banner
   const pwa = usePwa()
   const vault = useVault()
   useReplayTriggers()
@@ -288,7 +288,7 @@ export default function AppShell() {
       {connection.state !== 'ONLINE' && (
         <div className="connection-banner" role="status" aria-live="polite">
           {connection.state === 'OFFLINE' ? <WifiOff size={18} strokeWidth={1.8} aria-hidden="true" /> : <RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" />}
-          <span>{notice?.banner}</span>
+          <span>{banner}</span>
           <button type="button" className="btn btn-secondary" onClick={connection.retry}>Tentar novamente</button>
         </div>
       )}
@@ -355,7 +355,7 @@ export default function AppShell() {
         {offlineUnlocked && (
           <div className="offline-context" role="status">
             {/* The label is about this page only: "Anotar gasto" queues from any
-                of them, unless the notice says nothing can. */}
+                of them. */}
             <strong>
               {offlineWritableRoute
                 ? 'Modo offline'
@@ -366,9 +366,9 @@ export default function AppShell() {
             <span>Dados salvos em {vault.updatedAt ? new Date(vault.updatedAt).toLocaleString('pt-BR') : 'data desconhecida'}.</span>
             <span>
               {offlineRouteSupported && !offlineWritableRoute && 'Os valores podem estar desatualizados. '}
-              {notice?.noQueue ?? (offlineWritableRoute
+              {offlineWritableRoute
                 ? 'As alterações desta tela ficam na fila até a conexão voltar.'
-                : '“Anotar gasto” continua entrando na fila.')}
+                : '“Anotar gasto” continua entrando na fila.'}
             </span>
             <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
           </div>
