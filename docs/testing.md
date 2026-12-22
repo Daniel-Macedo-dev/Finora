@@ -329,6 +329,16 @@ fixam o nome acessível, que descreve o intervalo de valores e diz o que é a
 linha tracejada, a legenda explícita das duas linhas, a tabela equivalente para
 quem não vê o gráfico e a proporção entre os valores.
 
+A edição offline de um item já salvo no servidor
+(`wishlist-item-queued-edit.test.tsx`, fila e replay reais) cobre a página e o
+formulário partindo da edição pendente, o campo limpo que continua limpo, a
+recusa nomeada como `Conflito` ou `Falha`, o descarte que volta aos valores do
+servidor e a opção ainda na fila depois que o item foi enviado. Em
+`open-form-sync-local-id.test.tsx`, a edição de observação aberta durante o envio
+salva o vínculo com o id do servidor. Em `OfflineSyncPage.test.tsx`, o diálogo de
+uma edição ou exclusão já enviada só informa, com um botão, e não descarta nada,
+mesmo quando a recusa chega com ele aberto.
+
 O contrato visual (`foundation-css.test.ts`) lê o front matter de
 `docs/design/DESIGN.md` e exige que cada token de cor da folha de estilo esteja
 nele com o mesmo valor, nos dois temas, além dos raios, do espaçamento e dos
