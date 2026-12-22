@@ -1067,7 +1067,9 @@ input[type='radio']:disabled {
 [data-moment] .money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
 [data-moment] .money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec,
 [data-moment] .t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
-[data-moment] .t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec {
+[data-moment] .t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec,
+[data-moment].t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
+[data-moment].t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec {
   color: var(--ink-secondary);
 }
 

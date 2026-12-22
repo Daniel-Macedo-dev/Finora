@@ -140,6 +140,16 @@ describe('the colour of an amount reaches its integer', () => {
     expect(colourOf(onTray.dec, rules)).toBe(SECONDARY)
   })
 
+  it('takes the tray ink when the tray is itself the display parent', () => {
+    const { sym, dec } = parts(
+      <div data-moment="" className="t-display">
+        <Money value={5} currency="BRL" />
+      </div>,
+    )
+    expect(colourOf(sym, rules)).toBe(SECONDARY)
+    expect(colourOf(dec, rules)).toBe(SECONDARY)
+  })
+
   // A tier or a tray sets the ink of an untoned prefix and cents; it never takes
   // the tone away from a toned amount, however the tone was given.
   const tones = {
