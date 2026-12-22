@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import type { SettingsData } from '../settings/BaseCurrencySetting'
 import type {
   Commitment,
   CommitmentRequest,
+  LinkCandidate,
   Occurrence,
   OccurrencePreview,
   ProcessDueResult,
@@ -40,6 +41,9 @@ export function useOccurrencePreview(commitmentId: number | null, from: string, 
         `/commitments/${commitmentId}/occurrences?from=${from}&to=${to}`,
       ),
     enabled: commitmentId !== null,
+    // Entries change on other screens: never answer a reopening from cache.
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
 }
 
@@ -128,6 +132,53 @@ export function useOccurrenceAction(commitmentId: number | null) {
     // A failed materialization still persists a FAILED occurrence, so the
     // refresh must happen on settle, not only on success.
     onSettled: () => invalidateFinancialRecords(queryClient),
+  })
+}
+
+/** Entries offered for the given pending occurrences, one query per date. */
+export function useLinkCandidates(commitmentId: number | null, dates: string[]) {
+  return useQueries({
+    queries: dates.map((date) => ({
+      queryKey: ['commitments', commitmentId, 'link-candidates', date],
+      queryFn: () =>
+        api.get<LinkCandidate[]>(
+          `/commitments/${commitmentId}/occurrences/${date}/link-candidates`,
+        ),
+      enabled: commitmentId !== null,
+      staleTime: 0,
+      refetchOnMount: 'always' as const,
+    })),
+  })
+}
+
+/**
+ * Linking and unlinking. The promise returned on settle holds the caller's
+ * callbacks until the rows are refreshed, so focus can land on the new button.
+ */
+export function useOccurrenceLink(commitmentId: number | null) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ date, entry }: { date: string; entry: LinkCandidate | null }) =>
+      api.post<Occurrence>(
+        `/commitments/${commitmentId}/occurrences/${date}/${entry ? 'link' : 'unlink'}`,
+        entry
+          ? { [entry.source === 'CARD_PURCHASE' ? 'cardPurchaseId' : 'transactionId']: entry.id }
+          : {},
+      ),
+    onSettled: async (_, error) => {
+      if (!error) {
+        // The inbox is persisted: reconcile it before reading it again. The
+        // link is already saved, so a failure here is not the person's error.
+        await api.post('/notifications/sync').catch(() => undefined)
+      }
+      // A refusal also means something changed elsewhere, so refresh either way.
+      await Promise.all(
+        [
+          'commitments', 'notifications', 'forecast', 'dashboard', 'insights', 'transactions',
+          'accounts', 'credit-cards', 'budgets', 'reports',
+        ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      )
+    },
   })
 }
 

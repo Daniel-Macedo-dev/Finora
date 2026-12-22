@@ -68,6 +68,7 @@ function invalidateCardData(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ['insights'] })
   queryClient.invalidateQueries({ queryKey: ['budgets'] })
   queryClient.invalidateQueries({ queryKey: ['accounts'] })
+  queryClient.invalidateQueries({ queryKey: ['forecast'] })
 }
 
 export function useCreateCreditCard() {
@@ -139,6 +140,7 @@ export function useDeleteCreditCard() {
       queryClient.invalidateQueries({ queryKey: ['insights'] })
       queryClient.invalidateQueries({ queryKey: ['budgets'] })
       queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['forecast'] })
     },
   })
 }

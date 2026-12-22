@@ -1,6 +1,9 @@
 package com.finora.api.commitment.occurrence;
 
+import com.finora.api.commitment.occurrence.OccurrenceDtos.LinkCandidate;
+import com.finora.api.commitment.occurrence.OccurrenceDtos.LinkRequest;
 import com.finora.api.commitment.occurrence.OccurrenceDtos.OccurrencePreviewResponse;
+import java.util.List;
 import com.finora.api.commitment.occurrence.OccurrenceDtos.OccurrenceResponse;
 import com.finora.api.commitment.occurrence.OccurrenceDtos.ProcessDueResponse;
 import com.finora.api.commitment.occurrence.OccurrenceDtos.RescheduleRequest;
@@ -88,6 +91,28 @@ public class OccurrenceController {
             @PathVariable Long id,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return service.reverse(id, date);
+    }
+
+    @GetMapping("/{id}/occurrences/{date}/link-candidates")
+    public List<LinkCandidate> linkCandidates(
+            @PathVariable Long id,
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return service.linkCandidates(id, date);
+    }
+
+    @PostMapping("/{id}/occurrences/{date}/link")
+    public OccurrenceResponse link(
+            @PathVariable Long id,
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestBody LinkRequest request) {
+        return service.link(id, date, request);
+    }
+
+    @PostMapping("/{id}/occurrences/{date}/unlink")
+    public OccurrenceResponse unlink(
+            @PathVariable Long id,
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return service.unlink(id, date);
     }
 
     /** Deterministic processing trigger for the authenticated user. */

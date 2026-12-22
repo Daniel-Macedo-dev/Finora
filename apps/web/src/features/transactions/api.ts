@@ -29,6 +29,7 @@ function invalidateFinancialData(queryClient: ReturnType<typeof useQueryClient>)
   queryClient.invalidateQueries({ queryKey: ['insights'] })
   queryClient.invalidateQueries({ queryKey: ['budgets'] })
   queryClient.invalidateQueries({ queryKey: ['accounts'] })
+  queryClient.invalidateQueries({ queryKey: ['forecast'] })
 }
 
 /** The queued form of a request: plain JSON, exactly what the endpoint expects. */

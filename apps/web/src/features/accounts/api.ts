@@ -47,6 +47,7 @@ function invalidate(queryClient: QueryClient): Promise<unknown> {
     queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY }),
     queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
     queryClient.invalidateQueries({ queryKey: ['insights'] }),
+    queryClient.invalidateQueries({ queryKey: ['forecast'] }),
   ])
 }
 

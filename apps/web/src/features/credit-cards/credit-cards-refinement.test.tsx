@@ -126,6 +126,68 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/* ---------- forecast refresh ---------- */
+
+describe('card writes and the cached forecast', () => {
+  const FORECAST = ['forecast', 30, null]
+  const PURCHASE = {
+    id: 9,
+    description: 'Assinatura sintética',
+    purchaseDate: '2031-03-02',
+    category: { id: 1, name: 'Lazer', type: 'EXPENSE' },
+    installmentCount: 1,
+    totalAmount: 40,
+    status: 'ACTIVE',
+  }
+
+  function renderWithForecast() {
+    stubApi({
+      '/auth/csrf': () => ({}),
+      '/credit-cards/1': () => cardOf(),
+      '/credit-cards/1/invoices': () => [],
+      '/credit-cards/1/purchases': () => ({
+        ...EMPTY_PURCHASES,
+        content: [PURCHASE],
+        totalElements: 1,
+        totalPages: 1,
+      }),
+      '/credit-cards/1/purchases/9/cancel': () => ({ ...PURCHASE, status: 'CANCELLED' }),
+    })
+    const { client } = renderAt(
+      <Routes>
+        <Route path="/credit-cards/:cardId" element={<CreditCardDetailPage />} />
+        <Route path="/credit-cards" element={<p>Lista de cartões</p>} />
+      </Routes>,
+      '/credit-cards/1',
+    )
+    client.setQueryData(FORECAST, {})
+    return client
+  }
+
+  it('invalidates it when a linked purchase is cancelled', async () => {
+    const client = renderWithForecast()
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Cancelar Assinatura sintética' }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Cancelar compra' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar compra' }))
+
+    await waitFor(() => expect(client.getQueryState(FORECAST)?.isInvalidated).toBe(true))
+  })
+
+  it('invalidates it when the card is deleted', async () => {
+    const client = renderWithForecast()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Mais ações' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Excluir cartão' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Excluir cartão' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }))
+
+    await waitFor(() => expect(client.getQueryState(FORECAST)?.isInvalidated).toBe(true))
+  })
+})
+
 /* ---------- "Mais ações" menu ---------- */
 
 describe('card page actions menu', () => {

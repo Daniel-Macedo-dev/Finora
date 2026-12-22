@@ -48,6 +48,10 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
    nunca subtrai caixa na data da compra. Linhas de fatura existentes contêm
    apenas cobranças materializadas, então as duas fontes nunca se sobrepõem.
 
+Uma ocorrência vinculada a um lançamento já registrado ("já está lançado") conta
+só pelo lançamento. Enquanto a pessoa não confirma, a conta pendente continua na
+previsão, mesmo havendo um lançamento provável.
+
 ## Exclusões deliberadas
 
 Itens de desejo, limites de orçamento, metas e sugestões da análise de compra

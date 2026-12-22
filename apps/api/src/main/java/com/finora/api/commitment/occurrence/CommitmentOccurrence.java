@@ -57,6 +57,9 @@ public class CommitmentOccurrence extends AuditableEntity {
     @Column(name = "card_purchase_id")
     private Long cardPurchaseId;
 
+    @Column(nullable = false)
+    private boolean linked;
+
     @Column(name = "failure_code", length = 60)
     private String failureCode;
 
@@ -89,6 +92,25 @@ public class CommitmentOccurrence extends AuditableEntity {
         this.materializedAt = when;
         this.failureCode = null;
         this.failureMessage = null;
+    }
+
+    /** Ties an entry the person recorded; the app created nothing. */
+    public void markLinked(Long transactionId, Long cardPurchaseId, Instant when) {
+        markMaterialized(transactionId, cardPurchaseId, false, when);
+        this.linked = true;
+    }
+
+    /** Back to pending; the entry itself stays as it is. */
+    public void unlink() {
+        this.status = OccurrenceStatus.SCHEDULED;
+        this.transactionId = null;
+        this.cardPurchaseId = null;
+        this.materializedAt = null;
+        this.linked = false;
+    }
+
+    public boolean isLinked() {
+        return linked;
     }
 
     public void markFailed(String code, String message) {
