@@ -342,6 +342,21 @@ describe('creating an invoice adjustment', () => {
     expect(adjustmentPosts(calls)).toHaveLength(0)
   })
 
+  it.each([
+    ['JPY', '10,50', 'O iene não tem centavos: informe um valor inteiro.'],
+    ['BRL', '-10,1234', 'Use no máximo duas casas decimais.'],
+  ] as const)('refuses %s "%s" in the words every money field uses', async (currency, typed, message) => {
+    const { calls } = renderInvoice(currency)
+    const form = await openAdjustmentForm()
+    await userEvent.type(form.getByLabelText('Descrição'), 'Tarifa')
+    await userEvent.type(form.getByLabelText(`Valor (${currency})`), typed)
+    await chooseCategory(form)
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    expect(await form.findByText(message)).toBeInTheDocument()
+    expect(adjustmentPosts(calls)).toHaveLength(0)
+  })
+
   it('accepts a grouped whole yen amount and posts it as an integer', async () => {
     const { calls } = renderInvoice('JPY', {
       'POST /credit-cards/1/invoices/9/adjustments': (call) => ({

@@ -3,11 +3,15 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
-import { currencyFractionDigits, formatMoney, parseMoneyInput } from '../../lib/money'
+import {
+  currencyFractionDigits,
+  formatMoney,
+  readMoneyInput,
+  type MoneyReading,
+} from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useAccounts } from '../shared/api'
 import { dateHint } from './date-hint'
-import { refusedAmountMessage } from './money-input'
 import type { InvoiceSummary, PaymentRequest } from './types'
 
 interface InvoicePaymentFormProps {
@@ -61,21 +65,19 @@ export default function InvoicePaymentForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const value =
-      mode === 'full' ? invoice.outstandingAmount : parseMoneyInput(amount, invoice.currency)
+    const invalidAmount = 'Informe um valor maior que zero.'
+    // The full amount is the server's figure: it is sent as it is, never re-read.
+    const reading: MoneyReading =
+      mode === 'full'
+        ? { value: invoice.outstandingAmount }
+        : readMoneyInput(amount, invoice.currency, invalidAmount)
     const nextErrors: FieldErrors = {}
     if (!accountId) {
       nextErrors.accountId = 'Selecione a conta que pagará a fatura.'
     }
-    if (value === null) {
-      nextErrors.amount = refusedAmountMessage(
-        amount,
-        invoice.currency,
-        'Informe um valor maior que zero.',
-      )
-    } else if (value <= 0) {
-      nextErrors.amount = 'Informe um valor maior que zero.'
-    } else if (value > invoice.outstandingAmount) {
+    if (reading.error !== undefined || reading.value <= 0) {
+      nextErrors.amount = reading.error ?? invalidAmount
+    } else if (reading.value > invoice.outstandingAmount) {
       nextErrors.amount = `O pagamento não pode exceder o valor em aberto (${formatMoney(invoice.outstandingAmount, invoice.currency)}).`
     }
     if (!paidOn) {
@@ -87,7 +89,7 @@ export default function InvoicePaymentForm({
     }
     onSubmit({
       accountId: Number(accountId),
-      amount: value!,
+      amount: reading.value!,
       paidOn,
       notes: notes.trim() || null,
     })
