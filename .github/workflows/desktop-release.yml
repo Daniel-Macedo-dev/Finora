@@ -192,7 +192,7 @@ jobs:
             --verify-tag \
             --latest=false \
             --title "Finora $VERSION" \
-            --notes "Unsigned Windows installer. Windows SmartScreen shows a warning on first run; this is expected. Draft until tested: do not publish before testing." \
+            --notes-file "docs/releases/$VERSION.md" \
             "release-assets/Finora-Setup-$VERSION.exe" \
             "release-assets/Finora-Setup-$VERSION.exe.sig" \
             "release-assets/Finora-Setup-$VERSION.exe.blockmap" \
