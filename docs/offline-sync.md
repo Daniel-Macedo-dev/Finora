@@ -336,14 +336,14 @@ Só acontece com **todas** estas condições verdadeiras: aplicativo aberto, cof
 desbloqueado, API respondendo, sessão do servidor válida e do mesmo dono, e
 nenhum outro replay em andamento.
 
+Gatilhos: "Sincronizar agora", retorno de conectividade, revalidação de sessão do
+mesmo dono e retomada de foco. **Não há polling** e nada dispara por render.
+
 O que decide se há conexão é a API responder, não o computador ter rede. O evento
 `offline` do navegador só faz o cliente perguntar à API uma vez (qualquer resposta
 HTTP conta), e `navigator.onLine` não decide nada sozinho. Com a API
 inalcançável, uma escrita fora da fila offline falha na hora, mantém o que foi
 digitado e não é reenviada depois; os dados já carregados continuam na tela.
-
-Gatilhos: "Sincronizar agora", retorno de conectividade, revalidação de sessão do
-mesmo dono e retomada de foco. **Não há polling** e nada dispara por render.
 
 Não há replay no Service Worker e não há Background Sync: a chave de criptografia
 existe apenas na memória do aplicativo, então nenhum dos dois conseguiria decifrar
