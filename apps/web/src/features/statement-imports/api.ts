@@ -242,10 +242,11 @@ export function useUndoBatch() {
 
 /* ---------- category-mapping rules ---------- */
 
-export function useCategoryRules() {
+export function useCategoryRules(enabled = true) {
   return useQuery({
     queryKey: ['category-mapping-rules'],
     queryFn: () => api.get<CategoryRule[]>('/category-mapping-rules'),
+    enabled,
   })
 }
 

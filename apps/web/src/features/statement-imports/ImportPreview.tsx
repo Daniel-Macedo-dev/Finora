@@ -347,10 +347,12 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
       </div>
 
       {refusedSaves.map(({ itemId, error }) => (
-        <p key={itemId} className="field-error" role="alert">
+        <p key={itemId} className="field-error si-refusal" role="alert">
           {rowName(itemId)}: {errorMessage(error)}
         </p>
       ))}
+      {/* Stays mounted when closed: a rule refused afterwards is shown here. */}
+      <CategoryRuleManager open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
       <div className="table-wrap sticky si-ledger si-items">
         <table className="data reflow si-table">
@@ -491,7 +493,6 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
           onClose={() => setReviewingItem(null)}
         />
       )}
-      {rulesOpen && <CategoryRuleManager onClose={() => setRulesOpen(false)} />}
     </>
   )
 }
