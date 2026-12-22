@@ -377,11 +377,18 @@ function supersede(
           operation: 'CREATE',
           target: { clientResourceId: entry.clientResourceId },
           baseVersion: null,
+          // As when folding: the currency the person started from stands, so a
+          // base changed since is still refused and left for them to decide.
+          baseCurrency: refused.baseCurrency,
           dependencies: refused.dependencies,
           createdAt: refused.createdAt,
         }]
       }
-      return [{ ...entry, baseVersion: mayExist ? 0 : refused.baseVersion }]
+      return [{
+        ...entry,
+        baseVersion: mayExist ? 0 : refused.baseVersion,
+        baseCurrency: refused.baseCurrency,
+      }]
     }),
   }
 }
