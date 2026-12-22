@@ -215,7 +215,7 @@ describe('the actions menu of a row', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
-  it('has a button and items that are at least 44px tall', () => {
+  it('has a button that is at least 44px tall', () => {
     // jsdom has no layout: the size is a rule of the stylesheet.
     const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'priceHistory.css'), 'utf8')
     const body = (selector: RegExp) => {
@@ -224,7 +224,6 @@ describe('the actions menu of a row', () => {
     }
     expect(body(/^\.price-table \.row-menu-button$/)).toMatch(/min-height:\s*var\(--target-min\)/)
     expect(body(/^\.price-table \.row-menu-button$/)).toMatch(/min-width:\s*var\(--target-min\)/)
-    expect(body(/^\.row-menu-item$/)).toMatch(/min-height:\s*var\(--target-min\)/)
   })
 
   it('opens the edit dialog of its own row', async () => {

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useDeferredValue, useRef, useState, type FormEvent } from 'react'
-import { ExternalLink, Plus, TrendingDown, TrendingUp } from 'lucide-react'
+import { ExternalLink, MoreHorizontal, Plus, TrendingDown, TrendingUp } from 'lucide-react'
+import ActionMenu from '../../../components/ActionMenu'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
@@ -13,7 +14,6 @@ import { amountInput, isFractionOfWholeCurrency, NO_CENTS_MESSAGE, useCreatePric
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
 import type { PriceSnapshot, PurchaseOption, PurchaseOptionKind } from '../types'
 import { createRequestId } from './requestId'
-import RowActionsMenu from './RowActionsMenu'
 import '../wishlist.css'
 import './priceHistory.css'
 
@@ -121,10 +121,14 @@ export default function PriceHistorySection({ itemId, options, offline, currency
         <td role="cell" className="price-col-payment">{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
         <td role="cell" className="price-col-total">{formatMoney(row.nominalCost, currency)}</td>
         {hasOffers && <td role="cell" className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>}
-        <td role="cell" className="price-col-actions"><RowActionsMenu label={`Ações da observação de ${row.merchant}`} actions={[
-          { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(row) },
-          { label: 'Excluir', accessibleName: `Excluir observação de ${row.merchant}`, danger: true, onSelect: () => setDeleting(row) },
-        ]} /></td>
+        <td role="cell" className="price-col-actions"><ActionMenu label={`Ações da observação de ${row.merchant}`}
+          trigger={<button type="button" className="btn btn-ghost btn-icon row-menu-button" aria-label={`Ações da observação de ${row.merchant}`}>
+            <MoreHorizontal size={18} aria-hidden="true" />
+          </button>}
+          items={[
+            { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(row) },
+            { label: 'Excluir', accessibleName: `Excluir observação de ${row.merchant}`, danger: true, onSelect: () => setDeleting(row) },
+          ]} /></td>
       </tr>)}</tbody></table></div>
       {rows.length > COLLAPSED_ROWS && <button type="button" className="btn btn-ghost price-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
         {showAll ? 'Mostrar menos' : `Ver todas (${rows.length})`}</button>}

@@ -613,14 +613,12 @@ describe('accounts.css', () => {
     expect(css).not.toMatch(/--text-(xs|sm|md|lg|xl)\b|--space-[1-7]\b/)
   })
 
-  it('keeps the row actions and the menu items at 44px and the balance on one line', async () => {
+  it('keeps the row actions at 44px and the balance on one line', async () => {
     const css = await loadCss()
     const actions = css.match(/\.account-actions \.btn\s*\{[^}]*\}/)?.[0] ?? ''
     expect(actions).toContain('min-height: var(--target-min)')
     const trigger = css.match(/\.account-actions \.account-menu-trigger\s*\{[^}]*\}/)?.[0] ?? ''
     expect(trigger).toContain('min-width: var(--target-min)')
-    const item = css.match(/\.account-menu-item\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(item).toContain('min-height: var(--target-min)')
     const balance = css.match(/\.account-balance\s*\{[^}]*\}/)?.[0] ?? ''
     expect(balance).toContain('white-space: nowrap')
   })

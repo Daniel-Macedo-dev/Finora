@@ -405,7 +405,8 @@
    on its left, the datum's colour, quiet and never a box. */
 @media (hover: hover) {
   .tx-row:hover,
-  .tx-row:focus-within {
+  .tx-row:focus-within,
+  .tx-row:has([aria-expanded='true']) {
     background: var(--bg-subtle);
     box-shadow: inset 2px 0 0 var(--brand);
   }
@@ -529,7 +530,6 @@
 }
 
 .tx-menu {
-  position: relative;
   grid-area: menu;
   grid-row: 1 / span 2;
 }
@@ -552,39 +552,6 @@
   color: var(--ink-primary);
 }
 
-.tx-menu-list {
-  position: absolute;
-  top: 100%;
-  right: var(--space-sm);
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  min-width: 10rem;
-  padding: var(--space-xs);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-}
-
-.tx-menu-item {
-  display: flex;
-  align-items: center;
-  min-height: var(--target-min);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-primary);
-  font: inherit;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.tx-menu-item:hover {
-  background: var(--bg-subtle);
-}
-
 /* The menu button appears on hover and focus where there is a pointer; on a
    phone it is always there. data-reveal marks the revealing element. */
 @media (hover: hover) and (pointer: fine) and (min-width: 640px) and (prefers-reduced-motion: no-preference) {
@@ -594,7 +561,7 @@
 
   .tx-row:hover .tx-menu,
   .tx-row:focus-within .tx-menu,
-  .tx-row[data-menu-open='true'] .tx-menu {
+  .tx-row .tx-menu:has([aria-expanded='true']) {
     opacity: 1;
   }
 }

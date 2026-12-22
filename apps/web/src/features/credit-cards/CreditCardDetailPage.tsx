@@ -1,11 +1,4 @@
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useEffect,
-  type KeyboardEvent,
-} from 'react'
+import { useId, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   Archive,
@@ -18,6 +11,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react'
+import ActionMenu from '../../components/ActionMenu'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
@@ -48,218 +42,6 @@ import {
   type PurchaseRequest,
 } from './types'
 import './credit-cards.css'
-
-/* ---------- the "Mais ações" menu ---------- */
-
-/** Room kept between the menu and the edge of the window. */
-const EDGE_GAP = 8
-
-/**
- * The card page's secondary actions in one menu: edit, archive or restore, and
- * delete as visible words. A real menu button: aria-haspopup/aria-expanded on
- * the trigger, role=menu/menuitem inside, Enter/Space (the native button) opens
- * it, arrows/Home/End move, Escape and an outside click close it, and focus goes
- * back to the trigger.
- */
-function CardActionsMenu({
-  archived,
-  onEdit,
-  onToggleArchive,
-  onDelete,
-}: {
-  archived: boolean
-  onEdit: () => void
-  onToggleArchive: () => void
-  onDelete: () => void
-}) {
-  const menuId = useId()
-  const [open, setOpen] = useState(false)
-  const wrapperRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  // Where focus lands when the menu opens: the first item, or the last when it
-  // is opened with the up arrow.
-  const entry = useRef<'first' | 'last'>('first')
-
-  function items() {
-    return Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ??
-        [],
-    )
-  }
-
-  function close(returnFocus: boolean) {
-    setOpen(false)
-    if (returnFocus) {
-      triggerRef.current?.focus()
-    }
-  }
-
-  // The menu hangs from the trigger's right edge; when that would push it past
-  // the left edge of the window (the trigger sits at the start of a wrapped
-  // row) it hangs from the left edge instead. Measured before paint.
-  useLayoutEffect(() => {
-    const menu = menuRef.current
-    const trigger = triggerRef.current
-    if (!open || !menu || !trigger) {
-      return
-    }
-    const room = trigger.getBoundingClientRect().right - menu.offsetWidth
-    menu.dataset.align = room < EDGE_GAP ? 'start' : 'end'
-  }, [open])
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    const list = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ??
-        [],
-    )
-    const target = entry.current === 'last' ? list[list.length - 1] : list[0]
-    target?.focus()
-  }, [open])
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    function onPointerDown(event: PointerEvent) {
-      if (!wrapperRef.current?.contains(event.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open])
-
-  function openMenu(from: 'first' | 'last') {
-    entry.current = from
-    setOpen(true)
-  }
-
-  function onTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (open) {
-      return
-    }
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      openMenu('first')
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      openMenu('last')
-    }
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (!open) {
-      return
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      close(true)
-      return
-    }
-    if (event.key === 'Tab') {
-      // Focus moves on by itself; the menu just gets out of the way.
-      setOpen(false)
-      return
-    }
-    if (!menuRef.current?.contains(event.target as Node)) {
-      return
-    }
-    const list = items()
-    if (list.length === 0) {
-      return
-    }
-    const current = list.indexOf(document.activeElement as HTMLButtonElement)
-    let next: number | null = null
-    if (event.key === 'ArrowDown') {
-      next = (current + 1) % list.length
-    } else if (event.key === 'ArrowUp') {
-      next = (current - 1 + list.length) % list.length
-    } else if (event.key === 'Home') {
-      next = 0
-    } else if (event.key === 'End') {
-      next = list.length - 1
-    }
-    if (next !== null) {
-      event.preventDefault()
-      list[next].focus()
-    }
-  }
-
-  // Focus goes back to the trigger first: a dialog opened by the item remembers
-  // the focused element as the one to return to when it closes.
-  function choose(action: () => void) {
-    close(true)
-    action()
-  }
-
-  return (
-    <div className="cc-menu" ref={wrapperRef} onKeyDown={onKeyDown}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="btn btn-secondary cc-menu-trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => (open ? setOpen(false) : openMenu('first'))}
-        onKeyDown={onTriggerKeyDown}
-      >
-        Mais ações
-        <ChevronDown size={16} aria-hidden="true" className="cc-menu-chevron" />
-      </button>
-      {open && (
-        <div
-          ref={menuRef}
-          id={menuId}
-          role="menu"
-          aria-label="Ações do cartão"
-          data-align="end"
-          className="cc-menu-list"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="cc-menu-item"
-            onClick={() => choose(onEdit)}
-          >
-            <Pencil size={16} aria-hidden="true" />
-            Editar
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="cc-menu-item"
-            onClick={() => choose(onToggleArchive)}
-          >
-            {archived ? (
-              <ArchiveRestore size={16} aria-hidden="true" />
-            ) : (
-              <Archive size={16} aria-hidden="true" />
-            )}
-            {archived ? 'Desarquivar' : 'Arquivar'}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="cc-menu-item cc-menu-item-danger"
-            onClick={() => choose(onDelete)}
-          >
-            <Trash2 size={16} aria-hidden="true" />
-            Excluir cartão
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
 
 /* ---------- invoices: featured, overdue, future, history ---------- */
 
@@ -610,14 +392,40 @@ export default function CreditCardDetailPage() {
                 Nova compra
               </button>
             )}
-            <CardActionsMenu
-              archived={data.archived}
-              onEdit={() => setEditOpen(true)}
-              onToggleArchive={() => setArchiveConfirm(true)}
-              onDelete={() => {
-                deleteCard.reset()
-                setDeleteConfirm(true)
-              }}
+            <ActionMenu
+              label="Ações do cartão"
+              trigger={
+                <button type="button" className="btn btn-secondary cc-menu-trigger">
+                  Mais ações
+                  <ChevronDown size={16} aria-hidden="true" className="cc-menu-chevron" />
+                </button>
+              }
+              items={[
+                {
+                  label: 'Editar',
+                  icon: <Pencil size={16} aria-hidden="true" />,
+                  onSelect: () => setEditOpen(true),
+                },
+                {
+                  label: data.archived ? 'Desarquivar' : 'Arquivar',
+                  icon: data.archived ? (
+                    <ArchiveRestore size={16} aria-hidden="true" />
+                  ) : (
+                    <Archive size={16} aria-hidden="true" />
+                  ),
+                  onSelect: () => setArchiveConfirm(true),
+                },
+                {
+                  label: 'Excluir cartão',
+                  icon: <Trash2 size={16} aria-hidden="true" />,
+                  danger: true,
+                  divided: true,
+                  onSelect: () => {
+                    deleteCard.reset()
+                    setDeleteConfirm(true)
+                  },
+                },
+              ]}
             />
           </div>
         }

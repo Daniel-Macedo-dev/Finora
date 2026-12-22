@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Upload } from 'lucide-react'
+import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import ActionMenu from '../../components/ActionMenu'
 import Dialog from '../../components/Dialog'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
@@ -16,7 +17,6 @@ import { describeRateFailure } from './messages'
 import { summarizePairs } from './pairs'
 import { formatRateFixed, pairLabel } from './rate'
 import RateForm from './RateForm'
-import RateRowMenu from './RateRowMenu'
 import RateSparkline from './RateSparkline'
 import type { ExchangeRate, ExchangeRateCreateRequest, ImportResult } from './types'
 import './exchange-rates.css'
@@ -426,10 +426,31 @@ export default function ExchangeRatesPage() {
                         {formatRateFixed(rate.rate)}
                       </td>
                       <td data-actions>
-                        <RateRowMenu
-                          description={describe(rate)}
-                          onEdit={() => openEdit(rate)}
-                          onDelete={() => openDelete(rate)}
+                        <ActionMenu
+                          label={`Ações da cotação ${describe(rate)}`}
+                          trigger={
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon fx-menu-trigger"
+                              aria-label={`Ações da cotação ${describe(rate)}`}
+                            >
+                              <Ellipsis size={20} aria-hidden="true" />
+                            </button>
+                          }
+                          items={[
+                            {
+                              label: 'Editar',
+                              icon: <Pencil size={16} aria-hidden="true" />,
+                              onSelect: () => openEdit(rate),
+                            },
+                            {
+                              label: 'Excluir',
+                              icon: <Trash2 size={16} aria-hidden="true" />,
+                              danger: true,
+                              divided: true,
+                              onSelect: () => openDelete(rate),
+                            },
+                          ]}
                         />
                       </td>
                     </tr>

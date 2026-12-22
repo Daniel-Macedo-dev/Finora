@@ -4,10 +4,16 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   History,
+  Pause,
+  Pencil,
+  Play,
   Plus,
   RefreshCw,
+  Trash2,
 } from 'lucide-react'
+import ActionMenu from '../../components/ActionMenu'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
@@ -15,7 +21,6 @@ import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
-import CommitmentActionsMenu from './CommitmentActionsMenu'
 import CommitmentForm from './CommitmentForm'
 import OccurrencesDialog from './OccurrencesDialog'
 import UpcomingList from './UpcomingList'
@@ -309,15 +314,51 @@ export default function CommitmentsPage() {
                         <History size={16} aria-hidden="true" />
                         Ocorrências
                       </button>
-                      <CommitmentActionsMenu
-                        description={commitment.description}
-                        active={commitment.active}
-                        toggleDisabled={activeMutation.isPending}
-                        onToggleActive={() =>
-                          activeMutation.mutate({ id: commitment.id, active: !commitment.active })
+                      <ActionMenu
+                        label={`Ações de ${commitment.description}`}
+                        trigger={
+                          <button
+                            type="button"
+                            className="btn btn-ghost commitment-menu-trigger"
+                            aria-label={`Mais ações de ${commitment.description}`}
+                          >
+                            Mais ações
+                            <ChevronDown
+                              size={16}
+                              aria-hidden="true"
+                              className="commitment-menu-chevron"
+                            />
+                          </button>
                         }
-                        onEdit={() => openEdit(commitment)}
-                        onDelete={() => openDelete(commitment)}
+                        items={[
+                          {
+                            label: commitment.active ? 'Pausar' : 'Retomar',
+                            icon: commitment.active ? (
+                              <Pause size={16} aria-hidden="true" />
+                            ) : (
+                              <Play size={16} aria-hidden="true" />
+                            ),
+                            // Pause/resume in flight anywhere on the page: the item waits.
+                            disabled: activeMutation.isPending,
+                            onSelect: () =>
+                              activeMutation.mutate({
+                                id: commitment.id,
+                                active: !commitment.active,
+                              }),
+                          },
+                          {
+                            label: 'Editar',
+                            icon: <Pencil size={16} aria-hidden="true" />,
+                            onSelect: () => openEdit(commitment),
+                          },
+                          {
+                            label: 'Excluir',
+                            icon: <Trash2 size={16} aria-hidden="true" />,
+                            danger: true,
+                            divided: true,
+                            onSelect: () => openDelete(commitment),
+                          },
+                        ]}
                       />
                     </div>
                   </li>

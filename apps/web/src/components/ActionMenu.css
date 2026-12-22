@@ -1,0 +1,79 @@
+/* A raised object: a hairline, one soft shadow (none in the dark theme) and
+   concentric corners (10px around 6px items with 4px between). Radix places it
+   and flips it; the z-index puts it above the phone tab bar (40) and under the
+   sticky page header (50). */
+.action-menu {
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  min-width: 12.5rem;
+  max-width: calc(100vw - 2 * var(--space-md));
+  padding: var(--space-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+}
+
+.action-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-sm);
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+  line-height: var(--lh-body-md);
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.action-menu-item svg {
+  flex: none;
+}
+
+.action-menu-item:hover:not([data-disabled]) {
+  background: var(--bg-subtle);
+}
+
+/* The ring goes inside the item so the menu border never clips it. */
+.action-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Waiting for an answer: still readable (no opacity), not clickable. */
+.action-menu-item[data-disabled] {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* The destructive item, in the error colour (6.5:1 on the menu surface in light,
+   7.8:1 in dark). */
+.action-menu-item-danger {
+  color: var(--negative);
+}
+
+.action-menu-item-divided {
+  margin-top: var(--space-sm);
+}
+
+.action-menu-item-divided::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-xs) - 1px);
+  inset-inline: var(--space-sm);
+  height: 1px;
+  background: var(--border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .action-menu-item {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease);
+  }
+}
