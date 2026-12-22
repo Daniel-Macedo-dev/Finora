@@ -59,6 +59,152 @@ function result(overrides: Partial<WireResult> = {}): WireResult {
   }
 }
 
+describe('cancelling a queued option that a price edit was tied to', () => {
+  it('keeps the price change of the server record, without the tie, and says so', async () => {
+    const option = {
+      resourceType: 'PURCHASE_OPTION',
+      clientResourceId: 'option-1',
+      baseVersion: null,
+      label: 'Loja A',
+    } as const
+    let queued = queueMutation(vault([]), {
+      ...option,
+      operation: 'CREATE',
+      payload: { item: { serverId: 3 }, merchant: 'Loja A' },
+    }).payload
+    queued = queueMutation(queued, {
+      resourceType: 'PRICE_SNAPSHOT',
+      operation: 'UPDATE',
+      clientResourceId: '9',
+      serverId: 9,
+      baseVersion: 2,
+      payload: {
+        item: { serverId: 3 },
+        purchaseOption: { clientResourceId: 'option-1' },
+        basePrice: 80,
+      },
+      dependencies: ['option-1'],
+      label: 'Loja A · 2026-07-01',
+    }).payload
+
+    queued = queueMutation(queued, { ...option, operation: 'DELETE', payload: {} }).payload
+
+    expect(queued.outbox).toMatchObject([
+      {
+        resourceType: 'PRICE_SNAPSHOT',
+        status: 'PENDING',
+        baseVersion: 2,
+        dependencies: [],
+        lastError: { detail: expect.stringContaining('sem o vínculo') },
+      },
+    ])
+    const send = vi.fn<SendBatch>(async () => [])
+    await replayOnce(queued, send)
+    expect(send.mock.calls[0][0][0].payload).toEqual({ item: { serverId: 3 }, basePrice: 80 })
+  })
+})
+
+describe('claiming a batch from a damaged queue', () => {
+  it('returns when the marks never settle', () => {
+    const damaged = vault([
+      entry({ dependencies: ['resource-1'], notOnServer: true }),
+      entry({ clientMutationId: 'mutation-2', operation: 'UPDATE', notOnServer: true }),
+    ])
+    // Read once per round: a loop with no end fails here instead of hanging.
+    let rounds = 0
+    damaged.resourceMappings.map = () => {
+      rounds += 1
+      if (rounds > 50) throw new Error('claimBatch did not return')
+      return []
+    }
+
+    const claimed = claimBatch(damaged)!
+
+    expect(claimed.outbox).toHaveLength(2)
+    expect(claimed.outbox.some((candidate) => candidate.notOnServer)).toBe(false)
+  })
+})
+
+describe('a deletion of what the server no longer has', () => {
+  const deletion = () =>
+    entry({
+      resourceType: 'PURCHASE_OPTION',
+      operation: 'DELETE',
+      target: { serverId: 7 },
+      clientResourceId: '7',
+      baseVersion: 3,
+      payload: {},
+    })
+  const conflict = (conflictType: 'REMOTE_DELETED' | 'VERSION_MISMATCH'): SendBatch =>
+    async () => [
+      result({
+        status: 'CONFLICT',
+        resourceId: null,
+        version: null,
+        conflict: {
+          conflictType,
+          localBaseVersion: 3,
+          serverVersion: null,
+          serverSnapshot: null,
+          resolutionOptions: ['DISCARD_LOCAL'],
+          detail: 'Mudou no servidor.',
+        },
+      }),
+    ]
+
+  it('leaves the queue as done', async () => {
+    const queued = vault([deletion()])
+    const outcome = await replayOnce(queued, conflict('REMOTE_DELETED'))
+    const merged = mergeReplay(queued, queued, outcome)
+
+    expect(merged.outbox).toEqual([])
+    expect(merged.syncHistory).toMatchObject([{ outcome: 'APPLIED' }])
+    expect(outcome.conflicts).toBe(0)
+  })
+
+  it('stays in conflict when the record was changed there', async () => {
+    const queued = vault([deletion()])
+    const outcome = await replayOnce(queued, conflict('VERSION_MISMATCH'))
+
+    expect(mergeReplay(queued, queued, outcome).outbox).toMatchObject([{ status: 'CONFLICT' }])
+  })
+})
+
+describe('a creation edited while it is being sent', () => {
+  it('sends the edit with the version the server answered, and it is accepted', async () => {
+    const creation = {
+      resourceType: 'TRANSACTION',
+      clientResourceId: 'resource-1',
+      baseVersion: null,
+      label: 'Mercado',
+    } as const
+    const queued = queueMutation(vault([]), {
+      ...creation,
+      operation: 'CREATE',
+      payload: { amount: 10 },
+    }).payload
+    const claimed = claimBatch(queued)!
+    const id = claimed.outbox[0].clientMutationId
+    const outcome = await replayOnce(claimed, async () => [result({ clientMutationId: id })])
+    const edited = queueMutation(claimed, {
+      ...creation,
+      operation: 'UPDATE',
+      payload: { amount: 12 },
+    }).payload
+    const merged = mergeReplay(edited, claimed, outcome)
+
+    const send = vi.fn<SendBatch>(async ([envelope]) => [
+      result({ clientMutationId: envelope.clientMutationId, operation: 'UPDATE', version: 1 }),
+    ])
+    const second = await replayOnce(merged, send)
+
+    expect(send.mock.calls[0][0]).toMatchObject([
+      { operation: 'UPDATE', target: { serverId: 42 }, baseVersion: 0, payload: { amount: 12 } },
+    ])
+    expect(second.payload.outbox).toEqual([])
+  })
+})
+
 describe('replay', () => {
   it('applies a mutation, maps its server id and archives it', async () => {
     const outcome = await replayOnce(vault([entry()]), async () => [result()])

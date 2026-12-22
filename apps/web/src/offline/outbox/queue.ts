@@ -337,18 +337,32 @@ function withdraw(
   now: string,
 ): { rest: OutboxEntry[]; removed: string[]; entry: OutboxEntry | null } {
   const under = collectDependents(outbox, creation.clientResourceId)
+  // A price of a record the server has, only tied to the option being cancelled:
+  // the record stays, so its change does too.
+  const untied = outbox.filter(
+    (entry) =>
+      creation.resourceType === 'PURCHASE_OPTION'
+      && under.has(entry.clientMutationId)
+      && entry.resourceType === 'PRICE_SNAPSHOT'
+      && entry.operation === 'UPDATE'
+      && entry.target.serverId != null
+      && !mayBeOnServer(entry),
+  )
   const family = [
-    ...outbox.filter((entry) => under.has(entry.clientMutationId)),
+    ...outbox.filter((entry) => under.has(entry.clientMutationId) && !untied.includes(entry)),
     creation,
   ]
   // Every queued change of those records, not only the ones that name a parent.
   const gone = outbox.filter(
     (entry) =>
       !mayBeOnServer(entry)
+      && !untied.includes(entry)
       && (under.has(entry.clientMutationId)
         || family.some((member) => sameResource(member, entry) && isCompactable(entry))),
   )
-  let rest = outbox.filter((entry) => !gone.includes(entry))
+  let rest = outbox
+    .filter((entry) => !gone.includes(entry))
+    .map((entry) => (untied.includes(entry) ? untie(entry, creation.clientResourceId, now) : entry))
 
   const depth = (entry: OutboxEntry) => collectDependents(outbox, entry.clientResourceId).size
   const createdSomewhere = family
@@ -384,6 +398,28 @@ function withdraw(
   })
 
   return { rest, removed: gone.map((entry) => entry.clientMutationId), entry: own }
+}
+
+/** The same change without its link to a cancelled option, saying so on the entry. */
+function untie(entry: OutboxEntry, optionId: string, now: string): OutboxEntry {
+  const { purchaseOption: _cancelled, ...payload } = entry.payload
+  void _cancelled
+  return {
+    ...entry,
+    // A different request than the one it was: it gets its own key.
+    clientMutationId: newId(),
+    payload,
+    dependencies: entry.dependencies.filter((id) => id !== optionId),
+    status: entry.status === 'BLOCKED' ? 'PENDING' : entry.status,
+    updatedAt: now,
+    notOnServer: true,
+    lastError: {
+      code: 'SYNC_LINK_REMOVED',
+      detail:
+        'A opção de compra ligada a esta observação foi cancelada. A alteração do preço '
+        + 'continua na fila, sem o vínculo com a opção.',
+    },
+  }
 }
 
 /**

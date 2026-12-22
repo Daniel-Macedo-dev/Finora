@@ -145,16 +145,27 @@ export function claimBatch(vault: VaultPayload): VaultPayload | null {
   // redone until they match what is ready with them in place.
   let marks: string[] = []
   let outbox = vault.outbox
+  const markSent = (ids: string[]) =>
+    vault.outbox.map((entry) => (ids.includes(entry.clientMutationId) ? asSent(entry) : entry))
+  // A damaged queue can go round the same sets for ever: then all of them are marked.
+  const tried = new Set<string>()
+  const everMarked = new Set<string>()
   for (;;) {
     const batch = orderForReplay(outbox, vault.resourceMappings)
       .ready.slice(0, REPLAY_BATCH_SIZE)
       .map((entry) => entry.clientMutationId)
       .filter((id) => unsent.has(id))
     if (batch.length === marks.length && batch.every((id) => marks.includes(id))) break
+    const key = [...batch].sort().join()
+    if (tried.has(key)) {
+      marks = [...everMarked]
+      outbox = markSent(marks)
+      break
+    }
+    tried.add(key)
+    batch.forEach((id) => everMarked.add(id))
     marks = batch
-    outbox = vault.outbox.map((entry) =>
-      marks.includes(entry.clientMutationId) ? asSent(entry) : entry,
-    )
+    outbox = markSent(marks)
   }
   return marks.length === 0 ? null : { ...vault, outbox }
 }
@@ -262,15 +273,21 @@ export async function replayOnce(
       continue
     }
 
-    if (result.status === 'APPLIED' || result.status === 'ALREADY_APPLIED') {
+    // A deletion of what the server no longer has: what was asked for is done.
+    const alreadyGone =
+      entry.operation === 'DELETE' && result.conflict?.conflictType === 'REMOTE_DELETED'
+    if (result.status === 'APPLIED' || result.status === 'ALREADY_APPLIED' || alreadyGone) {
       applied += 1
+      const serverId =
+        result.resourceId
+        ?? (alreadyGone ? (resolveTarget(entry, next.resourceMappings).serverId ?? null) : null)
       accepted.push({
         clientMutationId: entry.clientMutationId,
-        serverId: result.resourceId,
+        serverId,
         version: result.version,
       })
-      if (result.resourceId != null) {
-        next = recordApplied(next, entry, result.resourceId, result.version, now())
+      if (serverId != null) {
+        next = recordApplied(next, entry, serverId, result.version, now())
       }
       const current = next.outbox.find(
         (candidate) => candidate.clientMutationId === entry.clientMutationId,
