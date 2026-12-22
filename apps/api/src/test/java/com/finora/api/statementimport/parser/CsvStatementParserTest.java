@@ -15,6 +15,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Pure CSV parsing tests over synthetic fixtures only — encodings,
@@ -157,6 +160,84 @@ class CsvStatementParserTest {
         assertThat(result.entries().get(0).absoluteAmount()).isEqualByComparingTo("1234567.89");
         assertThat(result.entries().get(1).type()).isEqualTo(TransactionType.EXPENSE);
         assertThat(result.entries().get(1).absoluteAmount()).isEqualByComparingTo("123.45");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10.50", "1234.56", "1.23,45", "1..234,56", ".500,00",
+        "1.500.00", "1,5.000", "10.50-"})
+    void refusesMisplacedDotThousandsSeparator(String cell) {
+        assertInvalidAmount(singleAmount(cell, Separator.COMMA, Separator.DOT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.500,00", "00.500"})
+    void refusesLeadingZeroGroupBecauseNoFormatterWritesItAndDotDecimalWouldReadItThousandfold(
+            String cell) {
+        assertInvalidAmount(singleAmount(cell, Separator.COMMA, Separator.DOT));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "1.500,00    | INCOME  | 1500.00",
+        "1500,00     | INCOME  | 1500.00",
+        "1.500       | INCOME  | 1500",
+        "R$ 1.234,56 | INCOME  | 1234.56",
+        "-1.234,56   | EXPENSE | 1234.56",
+        "1.234,56-   | EXPENSE | 1234.56"})
+    void acceptsWellPlacedDotThousandsSeparator(String cell, TransactionType type, String amount) {
+        var entry = singleAmount(cell, Separator.COMMA, Separator.DOT);
+        assertThat(entry.issues()).isEmpty();
+        assertThat(entry.type()).isEqualTo(type);
+        assertThat(entry.absoluteAmount()).isEqualByComparingTo(amount);
+    }
+
+    @Test
+    void appliesTheSameGroupingRuleToCommaThousandsSeparator() {
+        assertInvalidAmount(singleAmount("10,50", Separator.DOT, Separator.COMMA));
+
+        var valid = singleAmount("1,500.00", Separator.DOT, Separator.COMMA);
+        assertThat(valid.issues()).isEmpty();
+        assertThat(valid.absoluteAmount()).isEqualByComparingTo("1500.00");
+    }
+
+    @Test
+    void refusesMisplacedSeparatorInDebitAndCreditColumns() {
+        byte[] content = """
+                05/06/2026;Débito torto;10.50;
+                06/06/2026;Crédito torto;;10.50
+                """.getBytes(StandardCharsets.UTF_8);
+        var config = new CsvMappingConfig(CsvEncoding.UTF_8, CsvDelimiter.SEMICOLON, false,
+                "dd/MM/yyyy", Separator.COMMA, Separator.DOT, 0, 1, null, 2, 3, null, null);
+
+        var entries = CsvStatementParser.parse(content, config).entries();
+
+        assertThat(entries).hasSize(2).allSatisfy(CsvStatementParserTest::assertInvalidAmount);
+    }
+
+    @Test
+    void reportsLongestGroupedCellAsRowIssueWhileLongerOnesStopAtTheFieldLimit() {
+        String longest = "1" + ".000".repeat((StatementLimits.MAX_FIELD_LENGTH - 1) / 4);
+        assertInvalidAmount(singleAmount(longest, Separator.COMMA, Separator.DOT));
+
+        assertThatThrownBy(() -> singleAmount("1" + ".000".repeat(2_000),
+                Separator.COMMA, Separator.DOT))
+                .hasFieldOrPropertyWithValue("code", "STATEMENT_CSV_FIELD_TOO_LONG");
+    }
+
+    private static StatementEntry singleAmount(String cell, Separator decimal,
+                                               Separator thousands) {
+        byte[] content = ("05/06/2026;Linha;" + cell + "\n").getBytes(StandardCharsets.UTF_8);
+        var config = new CsvMappingConfig(CsvEncoding.UTF_8, CsvDelimiter.SEMICOLON, false,
+                "dd/MM/yyyy", decimal, thousands, 0, 1, 2, null, null, null, null);
+        return CsvStatementParser.parse(content, config).entries().getFirst();
+    }
+
+    private static void assertInvalidAmount(StatementEntry entry) {
+        assertThat(entry.issues())
+                .extracting(ValidationIssue::code)
+                .containsExactly("STATEMENT_ROW_INVALID_AMOUNT");
+        assertThat(entry.absoluteAmount()).isNull();
+        assertThat(entry.type()).isNull();
     }
 
     @Test
