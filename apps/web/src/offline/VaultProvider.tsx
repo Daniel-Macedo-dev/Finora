@@ -538,10 +538,12 @@ export function VaultProvider({
   )
 
   /**
-   * New content is only taken from the copy owner: stored here, what another
-   * account typed would later be sent as the owner's.
+   * What a person types or decides is only taken from the copy owner: stored
+   * here, what another account did would later be sent as the owner's. Every
+   * such write asks again inside the write lock, since the account may change
+   * while it waits for its turn.
    */
-  const refuseNewContent = useCallback(
+  const refuseOtherAccount = useCallback(
     (owner: VaultPayload['owner']) => {
       if (!signedInAsOther(owner, state === 'UNLOCKED_ONLINE')) return
       refuse()
@@ -554,9 +556,10 @@ export function VaultProvider({
     async (request: QueueRequest) => {
       const current = payloadRef.current
       if (!current) throw new Error(lockedMessage)
-      refuseNewContent(current.owner)
+      refuseOtherAccount(current.owner)
       let queued: OutboxEntry | null = null
       await save((stored) => {
+        refuseOtherAccount(stored.owner)
         const result = queueMutation(stored, request)
         queued = result.entry
         return result.payload
@@ -564,7 +567,7 @@ export function VaultProvider({
       broadcast({ type: 'QUEUE_CHANGED' })
       return queued
     },
-    [refuseNewContent, save],
+    [refuseOtherAccount, save],
   )
 
   const replay = useCallback(async (): Promise<ReplayOutcome | null> => {
@@ -658,6 +661,7 @@ export function VaultProvider({
     async (clientMutationId: string, change: (entry: OutboxEntry) => OutboxEntry) => {
       let found = false
       await save((current) => {
+        refuseOtherAccount(current.owner)
         const entry = current.outbox.find(
           (candidate) => candidate.clientMutationId === clientMutationId,
         )
@@ -674,7 +678,7 @@ export function VaultProvider({
       if (found) broadcast({ type: 'QUEUE_CHANGED' })
       return found
     },
-    [save],
+    [refuseOtherAccount, save],
   )
 
   const retry = useCallback(
@@ -697,6 +701,7 @@ export function VaultProvider({
     async (clientMutationId: string, outcome: 'DISCARDED' | 'KEPT_SERVER') => {
       let found = false
       await save((current) => {
+        refuseOtherAccount(current.owner)
         const entry = current.outbox.find(
           (candidate) => candidate.clientMutationId === clientMutationId,
         )
@@ -708,7 +713,7 @@ export function VaultProvider({
       queryClient.invalidateQueries({ predicate: (query) => isAllowedOfflineKey(query.queryKey) })
       broadcast({ type: 'QUEUE_CHANGED' })
     },
-    [queryClient, save],
+    [queryClient, refuseOtherAccount, save],
   )
 
   const discard = useCallback(
@@ -778,7 +783,7 @@ export function VaultProvider({
       }
       // After the read above, so an account that arrived during it counts too.
       const open = payloadRef.current
-      if (open) refuseNewContent(open.owner)
+      if (open) refuseOtherAccount(open.owner)
       const saved = await mutateEntry(clientMutationId, (entry) => {
         const { baseCurrency: _stale, ...rest } = entry
         void _stale
@@ -799,18 +804,18 @@ export function VaultProvider({
       // Returning normally would tell the form that what was typed is queued.
       if (!saved) throw new Error('Esta alteração não está mais na fila e não foi salva.')
     },
-    [mutateEntry, queryClient, refuseNewContent, state],
+    [mutateEntry, queryClient, refuseOtherAccount, state],
   )
 
   const setAutoSync = useCallback(
     async (value: boolean) => {
       if (!payloadRef.current) return
-      await save((current) => ({
-        ...current,
-        syncPreferences: { ...current.syncPreferences, autoSync: value },
-      }))
+      await save((current) => {
+        refuseOtherAccount(current.owner)
+        return { ...current, syncPreferences: { ...current.syncPreferences, autoSync: value } }
+      })
     },
-    [save],
+    [refuseOtherAccount, save],
   )
 
   useEffect(() => {

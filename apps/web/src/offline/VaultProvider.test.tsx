@@ -6,8 +6,10 @@ import { VaultProvider, useVault } from './VaultProvider'
 import { deleteVault, loadVault } from './vaultStorage'
 import { unlockVault } from './vaultCrypto'
 import type { WireResult } from './outbox/replay'
-import { resetCoordination } from './outbox/coordination'
+import { resetCoordination, withWriteLock } from './outbox/coordination'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
+import { AUTH_ME_KEY } from '../features/auth/api'
+import { OTHER_ACCOUNT_MESSAGE } from './vaultOwner'
 
 const password = 'senha-local-segura'
 const user = {
@@ -659,6 +661,7 @@ describe('vault outbox lifecycle', () => {
   describe('changes made while a sync is in flight', () => {
     type Envelope = {
       clientMutationId: string
+      resourceType: WireResult['resourceType']
       operation: WireResult['operation']
       target: { serverId?: number; clientResourceId?: string }
       baseVersion?: number
@@ -893,6 +896,45 @@ describe('vault outbox lifecycle', () => {
       expect(api.current!.entries).toHaveLength(0)
     })
 
+    it('deletes the option before an edited item, both deleted while being created', async () => {
+      const { api, send } = await setup()
+      type Request = ReturnType<typeof goalCreate>
+      const item: Request = { ...goalCreate('item'), resourceType: 'WISHLIST_ITEM' }
+      const option: Request = {
+        ...goalCreate('option'),
+        resourceType: 'PURCHASE_OPTION',
+        dependencies: ['item'],
+      }
+      for (const request of [item, option, { ...item, operation: 'UPDATE' as const }]) {
+        await act(async () => {
+          await api.current!.queue(request)
+        })
+      }
+      const finish = await replayHeld(api, send)
+      // As the server does: an item takes its options along, so deleting an
+      // option after its item is a conflict.
+      let itemGone = false
+      send.mockImplementation(async (envelopes) =>
+        envelopes.map((envelope) => {
+          const { clientMutationId, resourceType } = envelope
+          if (resourceType === 'WISHLIST_ITEM') itemGone = true
+          else if (itemGone) return conflictResult(clientMutationId, resourceType)
+          return { ...appliedResult(clientMutationId, envelope.target.serverId!), resourceType }
+        }),
+      )
+
+      await act(async () => {
+        await api.current!.queue({ ...item, operation: 'DELETE', payload: {} })
+      })
+      await finish()
+
+      expect(send.mock.calls[1][0].map((envelope) => envelope.resourceType)).toEqual([
+        'PURCHASE_OPTION',
+        'WISHLIST_ITEM',
+      ])
+      expect(api.current!.entries).toHaveLength(0)
+    })
+
     it('keeps what another tab queued and discarded while this one was sending', async () => {
       const { api, send } = await setup()
       send.mockImplementationOnce(async (envelopes) => [
@@ -1047,6 +1089,106 @@ describe('vault outbox lifecycle', () => {
         true,
         true,
       ])
+    })
+  })
+
+  describe('another account arriving while a write waits for its turn', () => {
+    const goal: Parameters<ReturnType<typeof useVault>['queue']>[0] = {
+      resourceType: 'GOAL',
+      operation: 'CREATE',
+      clientResourceId: 'goal-1',
+      baseVersion: null,
+      payload: { name: 'Reserva' },
+      label: 'Reserva',
+    }
+
+    /** Asks for `write` behind a held write lock, then signs the other account in. */
+    async function writeAcrossAccounts(
+      api: Awaited<ReturnType<typeof enabledVault>>,
+      write: () => Promise<unknown>,
+    ) {
+      let release = () => {}
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const held = withWriteLock(() => gate)
+      let outcome: unknown
+      await act(async () => {
+        const asked = write().catch((error: unknown) => error)
+        api.client.setQueryData(AUTH_ME_KEY, { ...user, id: 8, displayName: 'Outra' })
+        release()
+        await held
+        outcome = await asked
+      })
+      return outcome
+    }
+
+    async function expectRefused(
+      api: Awaited<ReturnType<typeof enabledVault>>,
+      outcome: unknown,
+      stored: Awaited<ReturnType<typeof loadVault>>,
+    ) {
+      expect(await loadVault()).toStrictEqual(stored)
+      expect(outcome).toEqual(new Error(OTHER_ACCOUNT_MESSAGE))
+      expect(api.current!.state).toBe('LOCKED')
+      expect(api.current!.error).toBe(OTHER_ACCOUNT_MESSAGE)
+      expect(api.current!.entries).toHaveLength(0)
+    }
+
+    it('stores no new change', async () => {
+      const api = await enabledVault()
+      const stored = await loadVault()
+
+      const outcome = await writeAcrossAccounts(api, () => api.current!.queue(goal))
+
+      await expectRefused(api, outcome, stored)
+    })
+
+    it('stores no revision', async () => {
+      const api = await enabledVault()
+      await act(async () => {
+        await api.current!.queue(goal)
+      })
+      const [entry] = api.current!.entries
+      const stored = await loadVault()
+
+      const outcome = await writeAcrossAccounts(api, () =>
+        api.current!.reviseAndRetry(
+          entry.clientMutationId,
+          { name: 'Meta de outra conta', currency: 'BRL' },
+          { expectedCurrency: 'BRL' },
+        ),
+      )
+
+      await expectRefused(api, outcome, stored)
+    })
+
+    type Vault = ReturnType<typeof useVault>
+
+    it.each<[string, (vault: Vault, id: string) => Promise<void>]>([
+      ['retry', (vault, id) => vault.retry(id)],
+      ['discard', (vault, id) => vault.discard(id)],
+      ['decision to keep the server value', (vault, id) => vault.resolve(id, 'KEEP_SERVER')],
+      ['decision to apply the local value', (vault, id) => vault.resolve(id, 'APPLY_LOCAL')],
+      ['decision to discard the local value', (vault, id) => vault.resolve(id, 'DISCARD_LOCAL')],
+      ['sync preference', (vault) => vault.setAutoSync(false)],
+    ])('stores no %s', async (_name, write) => {
+      const api = await enabledVault((async (envelopes: { clientMutationId: string }[]) =>
+        envelopes.map((envelope) => conflictResult(envelope.clientMutationId, 'GOAL'))) as never)
+      await act(async () => {
+        await api.current!.queue(goal)
+      })
+      await act(async () => {
+        await api.current!.replay()
+      })
+      const [entry] = api.current!.entries
+      const stored = await loadVault()
+
+      const outcome = await writeAcrossAccounts(api, () =>
+        write(api.current!, entry.clientMutationId),
+      )
+
+      await expectRefused(api, outcome, stored)
     })
   })
 
