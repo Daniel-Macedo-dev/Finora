@@ -376,6 +376,17 @@ resposta:
   retrato do servidor pode ser a própria criação, então a mudança seguinte é
   enviada ao registro pelo `clientResourceId`, na versão 0.
 
+Uma entrada recusada ou em conflito fica na fila até a pessoa decidir, mas deixa
+de cobrir a linha quando uma mudança posterior do mesmo registro é aceita (o
+mapeamento é mais novo que a recusa, ou a linha do servidor já tem uma versão
+maior). Ela continua explicada em "Sincronização offline" e pode ser removida.
+Sem mudança aceita depois, a linha segue mostrando o que foi recusado, para ser
+corrigido.
+
+Uma criação enfileirada sem `baseCurrency`, sem moeda e sem conta conta como
+digitada em BRL, como no servidor, e não pode ser movida para uma conta de outra
+moeda.
+
 Enquanto não há resposta, a linha e o formulário de um registro criado na fila
 mostram a edição que espera atrás da criação (`asEdited` em `projection.ts`); a
 entrada de criação continua com o que foi enviado.

@@ -848,6 +848,13 @@ não importa nenhum formatador só de BRL. O cenário entre dois contextos reais
 (aparelho offline contra aparelho que troca a base) não é coberto aqui: é do
 E2E.
 
+`transactions-offline-currency.test.tsx` cobre ainda, pela fila e pelo replay: a
+entrada antiga sem `baseCurrency` presa ao BRL, os centavos de um valor antigo sob
+base sem centavos e a mudança recusada que não cobre uma posterior aceita (e
+continua visível sem nenhuma aceita). Essa última regra também é testada em
+`goals-offline-edit.test.tsx`, `wishlist-list-currency.test.tsx` e
+`offlineDetail.test.ts`.
+
 Frontend: `queue.test.ts` (compactação, cancelamento em cascata, limites,
 ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de conexão,
 backoff, recusa permanente, conflito, dependência e lote limitado),
