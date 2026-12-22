@@ -12,7 +12,7 @@ import { setOfflineUnlocked } from './session'
 import { useVault, VaultProvider } from './VaultProvider'
 import { deleteVault } from './vaultStorage'
 
-const owner = { id: 7, displayName: 'Dona', email: 'owner@example.test', createdAt: '2026-07-01T00:00:00Z' }
+const owner = { id: 7, displayName: 'Dona', username: 'owner', hasRecoveryCode: true, createdAt: '2026-07-01T00:00:00Z' }
 const password = 'senha-local-segura'
 
 const server = { up: true, sessionStatus: 200, sessionChecks: 0 }

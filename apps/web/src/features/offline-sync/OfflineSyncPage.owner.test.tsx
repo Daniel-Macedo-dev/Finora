@@ -26,13 +26,13 @@ const message =
 const accountA = {
   id: 7,
   displayName: 'Ana',
-  email: 'ana@example.test',
+  username: 'ana', hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 const accountB = {
   id: 8,
   displayName: 'Bia',
-  email: 'bia@example.test',
+  username: 'bia', hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 
