@@ -1055,6 +1055,17 @@ td > .si-refusal:last-child {
 }
 
 @media (min-width: 640px) {
+  /* Seven columns in a 640px dialog: the .si-table cell padding lets them fit,
+     and the rule, not the columns after it, takes whatever width is left. */
+  .si-rules table.data th,
+  .si-rules table.data td {
+    padding-inline: var(--space-sm);
+  }
+
+  .si-rules th:first-child {
+    width: 100%;
+  }
+
   .si-rules th.si-end,
   .si-rules td.si-end {
     text-align: right;
