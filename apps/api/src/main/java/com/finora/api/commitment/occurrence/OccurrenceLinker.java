@@ -76,17 +76,27 @@ public class OccurrenceLinker {
                             || occurrences.findByTransactionIdAndUserId(transactionId, userId)
                                     .isPresent());
         } else {
-            CardPurchase entry = entityManager.find(CardPurchase.class, cardPurchaseId,
-                    LockModeType.PESSIMISTIC_WRITE);
-            if (entry == null || !entry.getUserId().equals(userId)) {
-                throw new NotFoundException("Compra", cardPurchaseId);
-            }
+            // The owner is part of the locking query: no one else's row is locked.
+            CardPurchase entry = entityManager.createQuery("""
+                            select p from CardPurchase p
+                            where p.id = :id and p.userId = :userId
+                            """, CardPurchase.class)
+                    .setParameter("id", cardPurchaseId)
+                    .setParameter("userId", userId)
+                    .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                    .getResultStream()
+                    .findFirst()
+                    .orElseThrow(() -> new NotFoundException("Compra", cardPurchaseId));
             check(commitment, occurrence, EntrySource.CARD_PURCHASE, entry.getCard().getId(),
                     CategoryType.EXPENSE, entry.getCard().getCurrency(), entry.getPurchaseDate(),
                     entry.getStatus() == PurchaseStatus.ACTIVE,
                     entry.getCommitmentId() != null
                             || occurrences.findByCardPurchaseIdAndUserId(cardPurchaseId, userId)
-                                    .isPresent());
+                                    .isPresent()
+                            // Converted from an entry that already settles a bill.
+                            || entry.getLegacyTransactionId() != null
+                            && occurrences.findByTransactionIdAndUserId(
+                                    entry.getLegacyTransactionId(), userId).isPresent());
         }
         occurrence.markLinked(transactionId, cardPurchaseId, clock.instant());
         occurrences.flush();

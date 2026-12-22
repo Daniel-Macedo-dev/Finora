@@ -53,10 +53,12 @@ public class OccurrenceService {
     private final OccurrenceMaterializer materializer;
     private final OccurrenceLinker linker;
     private final OccurrenceEntryMatcher matcher;
+    private final CommitmentOccurrenceConfirmation confirmation;
     private final CurrentUserProvider currentUser;
     private final Clock clock;
 
     public OccurrenceService(CommitmentOccurrenceRepository occurrences,
+                             CommitmentOccurrenceConfirmation confirmation,
                              CommitmentRepository commitments,
                              TransactionRepository transactions,
                              CardPurchaseService cardPurchases,
@@ -65,6 +67,7 @@ public class OccurrenceService {
                              OccurrenceEntryMatcher matcher,
                              CurrentUserProvider currentUser,
                              Clock clock) {
+        this.confirmation = confirmation;
         this.linker = linker;
         this.matcher = matcher;
         this.occurrences = occurrences;
@@ -105,18 +108,32 @@ public class OccurrenceService {
         persisted.values().forEach(row -> items.add(OccurrenceResponse.from(row)));
         items.sort(Comparator.comparing(OccurrenceResponse::effectiveDate)
                 .thenComparing(OccurrenceResponse::scheduledDate));
+        var question = confirmation.forOwner(userId, from);
+        items.replaceAll(item -> item.answered(
+                question.asks(commitment, item.status(), item.effectiveDate())));
         return new OccurrencePreviewResponse(from, to, items);
     }
 
     @Transactional(readOnly = true)
     public PageResponse<OccurrenceResponse> history(Long commitmentId, int page, int size) {
         Long userId = currentUser.currentUserId();
-        find(userId, commitmentId);
-        return PageResponse.from(occurrences
-                .findAllByCommitmentIdAndUserIdOrderByScheduledDateDesc(
-                        commitmentId, userId,
-                        PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100)))
-                .map(OccurrenceResponse::from));
+        Commitment commitment = find(userId, commitmentId);
+        var rows = occurrences.findAllByCommitmentIdAndUserIdOrderByScheduledDateDesc(
+                commitmentId, userId,
+                PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100)));
+        var question = confirmation.forOwner(userId, rows.stream()
+                .map(CommitmentOccurrence::getEffectiveDate)
+                .min(Comparator.naturalOrder())
+                .orElseGet(() -> LocalDate.now(clock)));
+        return PageResponse.from(rows.map(row -> OccurrenceResponse.from(row).answered(
+                question.asks(commitment, row.getStatus(), row.getEffectiveDate()))));
+    }
+
+    private OccurrenceResponse answered(Long userId, Commitment commitment,
+                                        CommitmentOccurrence row) {
+        return OccurrenceResponse.from(row).answered(confirmation
+                .forOwner(userId, row.getEffectiveDate())
+                .asks(commitment, row.getStatus(), row.getEffectiveDate()));
     }
 
     // ── lifecycle actions (authenticated user) ────────────────────────────────
@@ -152,7 +169,7 @@ public class OccurrenceService {
                     "Esta ocorrência não está pulada.");
         }
         occurrence.markScheduled();
-        return OccurrenceResponse.from(occurrence);
+        return answered(userId, commitment, occurrence);
     }
 
     /** Moves the effective date; the identity (scheduled date) never changes. */
@@ -168,7 +185,7 @@ public class OccurrenceService {
                     "Apenas ocorrências pendentes podem ser reagendadas.");
         }
         occurrence.setEffectiveDate(newDate);
-        return OccurrenceResponse.from(occurrence);
+        return answered(userId, commitment, occurrence);
     }
 
     /**
@@ -253,9 +270,11 @@ public class OccurrenceService {
         return OccurrenceResponse.from(linked);
     }
 
+    @Transactional
     public OccurrenceResponse unlink(Long commitmentId, LocalDate scheduledDate) {
-        return OccurrenceResponse.from(
-                linker.unlink(currentUser.currentUserId(), commitmentId, scheduledDate));
+        Long userId = currentUser.currentUserId();
+        CommitmentOccurrence row = linker.unlink(userId, commitmentId, scheduledDate);
+        return answered(userId, find(userId, commitmentId), row);
     }
 
     // ── materialization funnel ────────────────────────────────────────────────

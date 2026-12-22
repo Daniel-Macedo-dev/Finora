@@ -76,7 +76,8 @@ public class OccurrenceEntryMatcher {
                           and p.status = com.finora.api.creditcard.purchase.PurchaseStatus.ACTIVE
                           and p.purchaseDate between :start and :end
                           and not exists (select o.id from CommitmentOccurrence o
-                                          where o.cardPurchaseId = p.id)
+                                          where o.cardPurchaseId = p.id
+                                             or o.transactionId = p.legacyTransactionId)
                         """, Object[].class)
                 .setParameter("userId", userId)
                 .setParameter("start", start)

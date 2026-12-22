@@ -1,6 +1,7 @@
 package com.finora.api.commitment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -52,6 +53,26 @@ class OccurrenceLinkMigrationTest {
                         VALUES (1, 1, '2026-05-05', '2026-05-05', 'MATERIALIZED', 1, now())
                         """);
 
+                // A second bill the app itself posted: its triggers must leave it alone.
+                statement.execute("""
+                        INSERT INTO credit_cards
+                            (user_id, name, brand, credit_limit, closing_day, due_day, currency)
+                        VALUES (1, 'Cartão', 'VISA', 500, 10, 17, 'BRL')
+                        """);
+                statement.execute("""
+                        INSERT INTO credit_card_purchases
+                            (user_id, card_id, category_id, description, purchase_date,
+                             total_amount, installment_count)
+                        VALUES (1, 1, (SELECT id FROM categories WHERE name = 'Conta de casa'),
+                                'gerada no cartão', '2026-06-05', 99.90, 1)
+                        """);
+                statement.execute("""
+                        INSERT INTO commitment_occurrences
+                            (user_id, commitment_id, scheduled_date, effective_date, status,
+                             card_purchase_id, materialized_at)
+                        VALUES (1, 1, '2026-06-05', '2026-06-05', 'MATERIALIZED', 1, now())
+                        """);
+
                 flyway(postgres, "latest");
 
                 try (ResultSet rs = statement.executeQuery(
@@ -68,11 +89,26 @@ class OccurrenceLinkMigrationTest {
                         VALUES (1, 'k', 'e', 'RECURRING_CONFIRM_POSTED', 'INFO', '2026-05-05',
                                 't', 'COMMITMENT', '/commitments', now(), now(), now(), 'BRL')
                         """);
-                statement.execute("UPDATE commitment_occurrences SET linked = TRUE");
+                // Not linked: the delete trigger does nothing and the FK still protects it,
+                // and cancelling its purchase changes nothing.
+                assertThatThrownBy(() -> statement.execute("DELETE FROM transactions WHERE id = 1"))
+                        .hasMessageContaining("fk_commitment_occurrences_transaction_owner");
+                statement.execute(
+                        "UPDATE credit_card_purchases SET status = 'CANCELLED' WHERE id = 1");
+                try (ResultSet rs = statement.executeQuery("""
+                        SELECT count(*) FROM commitment_occurrences
+                        WHERE status = 'MATERIALIZED' AND materialized_at IS NOT NULL
+                          AND (transaction_id = 1 OR card_purchase_id = 1)
+                        """)) {
+                    rs.next();
+                    assertThat(rs.getLong(1)).isEqualTo(2);
+                }
+                statement.execute("UPDATE commitment_occurrences SET linked = TRUE "
+                        + "WHERE transaction_id = 1");
                 statement.execute("DELETE FROM transactions WHERE id = 1");
                 try (ResultSet rs = statement.executeQuery("""
                         SELECT status, linked, transaction_id, materialized_at
-                        FROM commitment_occurrences
+                        FROM commitment_occurrences WHERE scheduled_date = '2026-05-05'
                         """)) {
                     rs.next();
                     assertThat(rs.getString("status")).isEqualTo("SCHEDULED");

@@ -5,9 +5,8 @@ import com.finora.api.commitment.CommitmentRepository;
 import com.finora.api.commitment.RecurrenceCalculator;
 import com.finora.api.commitment.RecurrenceTarget;
 import com.finora.api.commitment.occurrence.CommitmentOccurrence;
+import com.finora.api.commitment.occurrence.CommitmentOccurrenceConfirmation;
 import com.finora.api.commitment.occurrence.CommitmentOccurrenceRepository;
-import com.finora.api.commitment.occurrence.OccurrenceEntryMatcher;
-import com.finora.api.commitment.occurrence.OccurrenceEntryMatcher.Entry;
 import com.finora.api.commitment.occurrence.OccurrenceStatus;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.format.PtBrFormat;
@@ -57,7 +56,7 @@ public class DueEventService {
     private final InvoiceService invoiceService;
     private final ForecastService forecastService;
     private final CurrentUserProvider currentUser;
-    private final OccurrenceEntryMatcher matcher;
+    private final CommitmentOccurrenceConfirmation confirmation;
     private final Clock clock;
 
     public DueEventService(CommitmentRepository commitments,
@@ -66,9 +65,9 @@ public class DueEventService {
                            InvoiceService invoiceService,
                            ForecastService forecastService,
                            CurrentUserProvider currentUser,
-                           OccurrenceEntryMatcher matcher,
+                           CommitmentOccurrenceConfirmation confirmation,
                            Clock clock) {
-        this.matcher = matcher;
+        this.confirmation = confirmation;
         this.commitments = commitments;
         this.occurrences = occurrences;
         this.cards = cards;
@@ -115,7 +114,7 @@ public class DueEventService {
                     .put(occurrence.getScheduledDate(), occurrence);
         }
         // Loaded once for every bill of the window, never per occurrence.
-        List<Entry> freeEntries = matcher.freeEntries(userId, start, today);
+        var question = confirmation.forOwner(userId, start);
         for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
             Map<LocalDate, CommitmentOccurrence> persisted =
                     overlay.getOrDefault(commitment.getId(), Map.of());
@@ -125,6 +124,13 @@ public class DueEventService {
                         ? occurrence.getStatus()
                         : OccurrenceStatus.SCHEDULED;
                 LocalDate effective = occurrence != null ? occurrence.getEffectiveDate() : date;
+                // Asked first: a bill probably paid is not late, failed or due.
+                if (question.asks(commitment, status, effective)) {
+                    events.add(recurringEvent(commitment, date, effective,
+                            DueEventType.RECURRING_CONFIRM_POSTED, DueEventSeverity.INFO,
+                            "\"%s\" já está lançado?".formatted(commitment.getDescription())));
+                    continue;
+                }
                 if (status == OccurrenceStatus.FAILED) {
                     events.add(recurringEvent(commitment, date, effective,
                             DueEventType.RECURRING_FAILED, DueEventSeverity.CRITICAL,
@@ -134,14 +140,7 @@ public class DueEventService {
                 if (status != OccurrenceStatus.SCHEDULED) {
                     continue;
                 }
-                boolean pendingBill = effective.equals(today) || (effective.isBefore(today)
-                        && commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY);
-                if (pendingBill && matcher.candidates(commitment, effective, freeEntries).stream()
-                        .anyMatch(entry -> matcher.likely(commitment, effective, entry))) {
-                    events.add(recurringEvent(commitment, date, effective,
-                            DueEventType.RECURRING_CONFIRM_POSTED, DueEventSeverity.INFO,
-                            "\"%s\" já está lançado?".formatted(commitment.getDescription())));
-                } else if (effective.isBefore(today)) {
+                if (effective.isBefore(today)) {
                     // A projection-only definition has nothing to execute, so a
                     // past occurrence is plain history — never "overdue".
                     if (commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY) {

@@ -3,20 +3,29 @@ package com.finora.api.commitment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Propagation;
@@ -29,6 +38,12 @@ class OccurrenceLinkIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private Clock clock;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     private TestUser user;
     private Long expense;
@@ -145,7 +160,8 @@ class OccurrenceLinkIntegrationTest extends AbstractIntegrationTest {
         assertThat(read("/api/notifications").toString()).contains("RECURRING_CONFIRM_POSTED");
         long count = transactionCount();
         double balance = balance();
-        String forecastBefore = read("/api/forecast?days=30").get("byCurrency").toString();
+        // 1000 opening - 99.90 entry = 900.10 cash; the pending bill takes it to 800.20.
+        assertThat(closingBalance()).isEqualByComparingTo("800.20");
 
         Reply linked = link(bill, entry);
 
@@ -156,8 +172,7 @@ class OccurrenceLinkIntegrationTest extends AbstractIntegrationTest {
         assertThat(dueTypes(bill)).isEmpty();
         assertThat(send(user, post("/api/notifications/sync"), null).status()).isEqualTo(200);
         assertThat(read("/api/notifications").toString()).doesNotContain("Internet");
-        assertThat(read("/api/forecast?days=30").get("byCurrency").toString())
-                .isNotEqualTo(forecastBefore);
+        assertThat(closingBalance()).isEqualByComparingTo("900.10");
         assertThat(transactionCount()).isEqualTo(count);
         assertThat(balance()).isEqualTo(balance);
         assertThat(read("/api/transactions/" + entry).get("commitmentId").isNull()).isTrue();
@@ -172,8 +187,7 @@ class OccurrenceLinkIntegrationTest extends AbstractIntegrationTest {
         assertThat(unlinked.body().get("transactionId").isNull()).isTrue();
         assertThat(transactionCount()).isEqualTo(count);
         assertThat(dueTypes(bill)).containsExactly("RECURRING_CONFIRM_POSTED");
-        assertThat(read("/api/forecast?days=30").get("byCurrency").toString())
-                .isEqualTo(forecastBefore);
+        assertThat(closingBalance()).isEqualByComparingTo("800.20");
         assertRefused(send(user, post(occurrence(bill, "unlink")), null),
                 "OCCURRENCE_NOT_LINKED");
     }
@@ -240,6 +254,171 @@ class OccurrenceLinkIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(List.of(a.get().status(), b.get().status()))
                 .containsExactlyInAnyOrder(200, 422);
+        boolean firstWon = a.get().status() == 200;
+        assertRefused(firstWon ? b.get() : a.get(), "OCCURRENCE_ALREADY_MATERIALIZED");
+        JsonNode persisted = item(bill, due);
+        assertThat(persisted.get("transactionId").asLong()).isEqualTo(firstWon ? first : second);
+        assertThat(persisted.get("linked").asBoolean()).isTrue();
+    }
+
+    private BigDecimal closingBalance() throws Exception {
+        return read("/api/forecast?days=30").get("byCurrency").get(0)
+                .get("closingBalance").decimalValue();
+    }
+
+    private JsonNode item(long bill, LocalDate date) throws Exception {
+        return read("/api/commitments/%d/occurrences?from=%s&to=%s".formatted(bill, date, date))
+                .get("occurrences").get(0);
+    }
+
+    private void markFailed(long bill) throws Exception {
+        assertThat(send(user, post(occurrence(bill, "skip")), null).status()).isEqualTo(200);
+        jdbc.update("""
+                update commitment_occurrences
+                set status = 'FAILED', failure_code = 'ACCOUNT_ARCHIVED', failure_message = 'x'
+                where commitment_id = ?
+                """, bill);
+    }
+
+    @Test
+    void failedBillWithLikelyEntryIsAQuestionNotAFailure() throws Exception {
+        long bill = bill("99.90");
+        markFailed(bill);
+        assertThat(dueTypes(bill)).containsExactly("RECURRING_FAILED");
+        assertThat(item(bill, due).get("confirmationDue").asBoolean()).isFalse();
+
+        entry("99.90", due);
+
+        assertThat(dueTypes(bill)).containsExactly("RECURRING_CONFIRM_POSTED");
+        assertThat(item(bill, due).get("confirmationDue").asBoolean()).isTrue();
+    }
+
+    @Test
+    void upcomingBillWithLikelyEntryIsAlreadyAQuestion() throws Exception {
+        due = today.plusDays(1);
+        long bill = bill("99.90");
+        assertThat(dueTypes(bill)).containsExactly("RECURRING_DUE_SOON");
+        assertThat(item(bill, due).get("confirmationDue").asBoolean()).isFalse();
+
+        entry("99.90", today);
+
+        assertThat(dueTypes(bill)).containsExactly("RECURRING_CONFIRM_POSTED");
+        assertThat(item(bill, due).get("confirmationDue").asBoolean()).isTrue();
+    }
+
+    @Test
+    void purchaseConvertedFromALinkedEntryCannotSettleASecondBill() throws Exception {
+        long card = create("/api/credit-cards", """
+                {"name": "Cartão", "brand": "VISA", "creditLimit": 500.00,
+                 "closingDay": 10, "dueDay": 17}
+                """);
+        long source = entry("39.90", due);
+        assertThat(link(bill("39.90"), source).status()).isEqualTo(200);
+        long purchase = create("/api/credit-cards/%d/purchases".formatted(card), """
+                {"description": "Convertida", "categoryId": %d, "purchaseDate": "%s",
+                 "totalAmount": 39.90, "installmentCount": 1}
+                """.formatted(expense, due));
+        jdbc.update("update credit_card_purchases set legacy_transaction_id = ? where id = ?",
+                source, purchase);
+        long cardBill = create("/api/commitments", """
+                {"description": "Streaming", "amount": 39.90, "categoryId": %d,
+                 "cadence": "YEARLY", "startDate": "%s", "targetKind": "CREDIT_CARD_PURCHASE",
+                 "creditCardId": %d, "installmentCount": 1}
+                """.formatted(expense, due, card));
+
+        assertThat(read(occurrence(cardBill, "link-candidates"))).isEmpty();
+        assertRefused(send(user, post(occurrence(cardBill, "link")),
+                "{\"cardPurchaseId\": %d}".formatted(purchase)), "OCCURRENCE_LINK_ENTRY_TAKEN");
+    }
+
+    @Test
+    void anotherUsersPurchaseIsNeverLocked() throws Exception {
+        TestUser other = registerUser();
+        long card = send(other, post("/api/credit-cards"), """
+                {"name": "Alheio", "brand": "VISA", "creditLimit": 500.00,
+                 "closingDay": 10, "dueDay": 17}
+                """).body().get("id").asLong();
+        long theirs = send(other, post("/api/credit-cards/%d/purchases".formatted(card)), """
+                {"description": "Alheia", "categoryId": %d, "purchaseDate": "%s",
+                 "totalAmount": 39.90, "installmentCount": 1}
+                """.formatted(categoryId(other, "Assinaturas", CategoryType.EXPENSE), due))
+                .body().get("id").asLong();
+        long bill = bill("39.90");
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            holder.createStatement().execute(
+                    "select 1 from credit_card_purchases where id = " + theirs + " for update");
+            CompletableFuture<Integer> answer = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return send(user, post(occurrence(bill, "link")),
+                            "{\"cardPurchaseId\": %d}".formatted(theirs)).status();
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            });
+            try {
+                assertThat(answer.get(10, TimeUnit.SECONDS)).isEqualTo(404);
+            } finally {
+                holder.rollback();
+            }
+        }
+    }
+
+    @Test
+    void undoingAStatementImportReturnsTheLinkedBillToPending() throws Exception {
+        long bill = bill("99.90");
+        long batch = importStatement();
+        long imported = read("/api/transactions").get("content").get(0).get("id").asLong();
+        assertThat(link(bill, imported).status()).isEqualTo(200);
+
+        assertThat(send(user, post("/api/statement-imports/%d/undo".formatted(batch)), null)
+                .status()).isEqualTo(200);
+
+        assertThat(item(bill, due).get("status").asString()).isEqualTo("SCHEDULED");
+        assertThat(item(bill, due).get("linked").asBoolean()).isFalse();
+        assertThat(transactionCount()).isZero();
+
+        // Imported again it is a new entry: offered, never tied by itself.
+        importStatement();
+        assertThat(read(occurrence(bill, "link-candidates"))).hasSize(1);
+        assertThat(item(bill, due).get("status").asString()).isEqualTo("SCHEDULED");
+    }
+
+    private long importStatement() throws Exception {
+        String ofx = """
+                OFXHEADER:100
+                DATA:OFXSGML
+
+                <OFX>
+                <BANKMSGSRSV1><STMTTRNRS><STMTRS>
+                <CURDEF>BRL
+                <BANKTRANLIST>
+                <STMTTRN>
+                <TRNTYPE>DEBIT
+                <DTPOSTED>%s
+                <TRNAMT>-99.90
+                <FITID>FIT-LINK-1
+                <NAME>Fibra
+                </STMTTRN>
+                </BANKTRANLIST>
+                </STMTRS></STMTTRNRS></BANKMSGSRSV1>
+                </OFX>
+                """.formatted(due.format(DateTimeFormatter.BASIC_ISO_DATE));
+        MvcResult upload = mockMvc.perform(multipart("/api/statement-imports")
+                        .file(new MockMultipartFile("file", "extrato.ofx",
+                                "application/octet-stream", ofx.getBytes(StandardCharsets.UTF_8)))
+                        .param("accountId", String.valueOf(accountId))
+                        .cookie(user.session()).with(csrf()))
+                .andReturn();
+        JsonNode batch = objectMapper.readTree(
+                upload.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        long id = batch.get("id").asLong();
+        long itemId = batch.get("items").get(0).get("id").asLong();
+        assertThat(send(user, patch("/api/statement-imports/%d/items/%d".formatted(id, itemId)),
+                "{\"selectedCategoryId\": %d}".formatted(expense)).status()).isEqualTo(200);
+        assertThat(send(user, post("/api/statement-imports/%d/confirm".formatted(id)), null)
+                .status()).isEqualTo(200);
+        return id;
     }
 
     private Reply attempt(long bill, long entry) {
