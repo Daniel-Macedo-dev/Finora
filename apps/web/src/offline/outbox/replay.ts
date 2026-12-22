@@ -1,6 +1,13 @@
 import type { CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
-import { archive, orderForReplay, rememberMapping, resolveTarget, sameResource } from './queue'
+import {
+  archive,
+  collectDependents,
+  orderForReplay,
+  rememberMapping,
+  resolveTarget,
+  sameResource,
+} from './queue'
 import {
   newId,
   type ConflictType,
@@ -73,6 +80,8 @@ export interface ReplayOutcome {
   sent: boolean
   /** What the server now holds for each mutation it applied in this batch. */
   accepted: AcceptedMutation[]
+  /** Mutation ids the server gave a result for; other verdicts were reached here. */
+  answered: string[]
 }
 
 export interface AcceptedMutation {
@@ -162,6 +171,7 @@ export async function replayOnce(
       transportError: null,
       sent: false,
       accepted: [],
+      answered: [],
     }
   }
 
@@ -195,6 +205,7 @@ export async function replayOnce(
       transportError: detail,
       sent: true,
       accepted: [],
+      answered: [],
     }
   }
 
@@ -283,7 +294,16 @@ export async function replayOnce(
     ...next,
     syncPreferences: { ...next.syncPreferences, lastSyncAt: now() },
   }
-  return { payload: next, applied, conflicts, rejected, transportError: null, sent: true, accepted }
+  return {
+    payload: next,
+    applied,
+    conflicts,
+    rejected,
+    transportError: null,
+    sent: true,
+    accepted,
+    answered: [...byId.keys()],
+  }
 }
 
 /**
@@ -291,7 +311,9 @@ export async function replayOnce(
  *
  * A send takes long enough for the person, or another tab, to change the queue.
  * So the payload the batch was taken from (`sent`) is never written back: only
- * what this round changed is carried over to `current`, by mutation id.
+ * what this round changed is carried over to `current`, by mutation id. An entry
+ * changed during the send only takes an answer from the server: a failed send
+ * and the verdicts reached here were about what it was before.
  *
  * An entry that left the queue meanwhile stays gone, but if the server applied
  * it that is a fact to record, and what replaced it has to follow from it.
@@ -305,6 +327,7 @@ export function mergeReplay(
   const results = new Map(outcome.payload.outbox.map((entry) => [entry.clientMutationId, entry]))
   const accepted = new Map(outcome.accepted.map((item) => [item.clientMutationId, item]))
   const known = new Set(sent.outbox.map((entry) => entry.clientMutationId))
+  const answered = new Set(outcome.answered)
   const deletions: OutboxEntry[] = []
   let next = current
 
@@ -315,7 +338,11 @@ export function mergeReplay(
 
     if (!applied) {
       const after = results.get(id)
-      if (present && after && after !== before) next = withEntry(next, id, () => after)
+      if (!present || !after || after === before) continue
+      // By content: `current` is read from storage again, in other objects.
+      const changedMeanwhile = JSON.stringify(present) !== JSON.stringify(before)
+      if (changedMeanwhile && !answered.has(id)) continue
+      next = withEntry(next, id, () => after)
       continue
     }
 
@@ -385,10 +412,14 @@ export function mergeReplay(
     }
   }
 
-  // Children were sent after their parents, so they are deleted before them.
+  // Children are deleted before their parents. A parent has every dependent of
+  // its child, and the child too, so the fewer dependents go first. They are
+  // counted over what was sent: a link need not be among the deletions.
+  const dependents = (entry: OutboxEntry) =>
+    collectDependents(sent.outbox, entry.clientResourceId).size
   const queuedAt = Date.parse(now)
   const ordered = deletions
-    .reverse()
+    .sort((left, right) => dependents(left) - dependents(right))
     .map((entry, index) => ({ ...entry, createdAt: new Date(queuedAt + index).toISOString() }))
 
   const { lastSyncAt } = outcome.payload.syncPreferences

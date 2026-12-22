@@ -424,6 +424,217 @@ describe('merging a round into the queue as it is now', () => {
     },
   )
 
+  // Attempt 8 is the last one: landing it on what the person asked for again
+  // would end the automatic sending of it.
+  const lastAttempt = vault([
+    entry({
+      status: 'FAILED_RETRYABLE',
+      attemptCount: RETRY_POLICY.maxAttempts - 1,
+      nextAttemptAt: '2026-07-01T00:00:00.000Z',
+      lastError: { code: 'SYNC_TRANSPORT_FAILED', detail: 'sem rede' },
+    }),
+  ])
+  const retriedSince: OutboxEntry = {
+    ...lastAttempt.outbox[0],
+    status: 'PENDING',
+    nextAttemptAt: null,
+    lastError: null,
+    updatedAt: '2026-07-01T00:00:05.000Z',
+  }
+  const editedSince: OutboxEntry = {
+    ...lastAttempt.outbox[0],
+    payload: { amount: 12 },
+    updatedAt: '2026-07-01T00:00:05.000Z',
+  }
+  const lost = async (): Promise<WireResult[]> => {
+    throw new Error('conexão perdida')
+  }
+  const unanswered = async (): Promise<WireResult[]> => []
+  /** What storage hands back: the same content in other objects. */
+  const reread = (payload: VaultPayload) => JSON.parse(JSON.stringify(payload)) as VaultPayload
+
+  it.each([
+    ['a retry', 'the transport failed', retriedSince, lost],
+    ['a retry', 'there was no answer', retriedSince, unanswered],
+    ['an edit', 'the transport failed', editedSince, lost],
+    ['an edit', 'there was no answer', editedSince, unanswered],
+  ])('keeps %s made during a send when %s', async (_action, _failure, since, send) => {
+    const outcome = await replayOnce(lastAttempt, send)
+
+    const merged = mergeReplay(reread({ ...lastAttempt, outbox: [since] }), lastAttempt, outcome)
+
+    expect(merged.outbox).toEqual([since])
+  })
+
+  it('counts a failed send against an entry nobody touched, though read again', async () => {
+    const outcome = await replayOnce(lastAttempt, lost)
+
+    const [only] = mergeReplay(reread(lastAttempt), lastAttempt, outcome).outbox
+
+    expect(only.attemptCount).toBe(RETRY_POLICY.maxAttempts)
+    expect(only.nextAttemptAt).toBeNull()
+  })
+
+  it('still takes a conflict the server reports for an entry changed during the send', async () => {
+    const outcome = await replayOnce(lastAttempt, async () => [
+      result({
+        status: 'CONFLICT',
+        resourceId: null,
+        result: null,
+        conflict: {
+          conflictType: 'VERSION_MISMATCH',
+          localBaseVersion: null,
+          serverVersion: 3,
+          serverSnapshot: null,
+          resolutionOptions: ['KEEP_SERVER', 'DISCARD_LOCAL'],
+          detail: 'Alterado em outro dispositivo.',
+        },
+      }),
+    ])
+
+    const merged = mergeReplay({ ...lastAttempt, outbox: [retriedSince] }, lastAttempt, outcome)
+
+    expect(merged.outbox[0].status).toBe('CONFLICT')
+    expect(merged.outbox[0].conflict?.serverVersion).toBe(3)
+  })
+
+  // Verdicts reached on this device, before anything is sent.
+  const orphan = entry({
+    clientMutationId: 'm-orphan',
+    clientResourceId: 'orphan',
+    dependencies: ['gone'],
+  })
+  const left = entry({ clientMutationId: 'm-a', clientResourceId: 'a', dependencies: ['b'] })
+  const right = entry({ clientMutationId: 'm-b', clientResourceId: 'b', dependencies: ['a'] })
+  const bystander = entry({ clientMutationId: 'm-sent', clientResourceId: 'sent' })
+
+  it.each([
+    ['a missing parent', [orphan], 'BLOCKED'],
+    ['a dependency cycle', [left, right], 'FAILED_PERMANENT'],
+  ] as const)(
+    'puts the verdict for %s only on what nobody changed during the send',
+    async (_cause, held, verdict) => {
+      const queued = vault([...held, bystander])
+      const outcome = await replayOnce(queued, async () => [
+        result({ clientMutationId: 'm-sent' }),
+      ])
+      const [first, ...others] = held
+      const changed: OutboxEntry = {
+        ...first,
+        payload: { amount: 12 },
+        updatedAt: '2026-07-01T00:00:05.000Z',
+      }
+
+      const untouched = mergeReplay(reread(queued), queued, outcome)
+      const merged = mergeReplay(
+        reread({ ...queued, outbox: [changed, ...others, bystander] }),
+        queued,
+        outcome,
+      )
+
+      expect(untouched.outbox.map((item) => item.status)).toEqual(held.map(() => verdict))
+      expect(merged.outbox[0]).toEqual(changed)
+      expect(merged.outbox.slice(1).map((item) => item.status)).toEqual(others.map(() => verdict))
+    },
+  )
+
+  it.each([
+    ['DEPENDENCY_MISSING', 'BLOCKED'],
+    ['REJECTED', 'FAILED_PERMANENT'],
+  ] as const)(
+    'still takes a %s answer from the server for an entry changed during the send',
+    async (status, expected) => {
+      const outcome = await replayOnce(lastAttempt, async () => [
+        result({
+          status,
+          resourceId: null,
+          result: null,
+          error: { code: 'SYNC_ANSWER', detail: 'Resposta do servidor.' },
+        }),
+      ])
+
+      const merged = mergeReplay({ ...lastAttempt, outbox: [retriedSince] }, lastAttempt, outcome)
+
+      expect(merged.outbox[0].status).toBe(expected)
+      expect(merged.outbox[0].lastError?.code).toBe('SYNC_ANSWER')
+    },
+  )
+
+  it('deletes the option first although the edited item was stored after it', async () => {
+    // Editing a pending creation moves it to the end and keeps its creation time.
+    const created = vault([
+      entry({
+        clientMutationId: 'm-option',
+        resourceType: 'PURCHASE_OPTION',
+        clientResourceId: 'option',
+        dependencies: ['item'],
+        createdAt: '2026-07-01T00:00:02.000Z',
+      }),
+      entry({
+        clientMutationId: 'm-item',
+        resourceType: 'WISHLIST_ITEM',
+        clientResourceId: 'item',
+        createdAt: '2026-07-01T00:00:01.000Z',
+      }),
+    ])
+    const outcome = await replayOnce(created, async () => [
+      result({ clientMutationId: 'm-item', resourceId: 1 }),
+      result({ clientMutationId: 'm-option', resourceId: 2 }),
+    ])
+
+    const merged = mergeReplay({ ...created, outbox: [] }, created, outcome)
+    const send = vi.fn(async () => [] as WireResult[])
+    await replayOnce(merged, send)
+
+    const [batch] = send.mock.calls[0] as unknown as [Record<string, unknown>[]]
+    expect(batch).toMatchObject([
+      { operation: 'DELETE', resourceType: 'PURCHASE_OPTION', target: { serverId: 2 } },
+      { operation: 'DELETE', resourceType: 'WISHLIST_ITEM', target: { serverId: 1 } },
+    ])
+  })
+
+  // item -> option -> price snapshot; the snapshot names only its option.
+  const item = entry({
+    clientMutationId: 'm-item',
+    resourceType: 'WISHLIST_ITEM',
+    clientResourceId: 'item',
+  })
+  const option = entry({
+    clientMutationId: 'm-option',
+    resourceType: 'PURCHASE_OPTION',
+    clientResourceId: 'option',
+    dependencies: ['item'],
+  })
+  const snapshot = entry({
+    clientMutationId: 'm-snapshot',
+    resourceType: 'PRICE_SNAPSHOT',
+    clientResourceId: 'snapshot',
+    dependencies: ['option'],
+  })
+
+  it.each([
+    ['the whole chain was', [], ['PRICE_SNAPSHOT', 'PURCHASE_OPTION', 'WISHLIST_ITEM']],
+    ['all but the item was', [item], ['PRICE_SNAPSHOT', 'PURCHASE_OPTION']],
+  ])(
+    'deletes by dependency, children first, when %s cancelled meanwhile',
+    async (_cancelled, kept, expected) => {
+      const created = vault([snapshot, item, option])
+      const outcome = await replayOnce(created, async (envelopes) =>
+        envelopes.map((envelope, index) =>
+          result({ clientMutationId: envelope.clientMutationId, resourceId: index + 1 }),
+        ),
+      )
+      // Held in another order than sent: only the dependencies may decide.
+      const shuffled = { ...outcome, accepted: [...outcome.accepted].reverse() }
+
+      const merged = mergeReplay({ ...created, outbox: kept }, created, shuffled)
+
+      expect(merged.outbox.map((item) => [item.operation, item.resourceType])).toEqual(
+        expected.map((resourceType) => ['DELETE', resourceType]),
+      )
+    },
+  )
+
   it('deletes children before their parent when both creations were cancelled meanwhile', async () => {
     const created = vault([
       entry({
