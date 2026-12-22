@@ -123,6 +123,30 @@ venceu offline.
 Não há orfanamento silencioso: o vínculo ocorrência↔artefato é limpo na mesma
 transação do desfazimento.
 
+## Já está lançado (V19)
+
+Uma conta que a pessoa já registrou (digitada ou importada do extrato) pode ser
+vinculada à ocorrência. Nada é criado, o lançamento não é alterado e nada é
+vinculado sem confirmação. A ocorrência fica `MATERIALIZED`, com `transactionId`
+ou `cardPurchaseId` e `linked = true`; o lançamento não recebe `commitment_id`.
+
+- `GET .../occurrences/{data}/link-candidates`: lançamentos livres do mesmo
+  dono, tipo e moeda, ativos, não gerados pelo app, a até 31 dias da data
+  efetiva (compras do cartão quando o destino é cartão). `likely` = valor exato
+  a até 7 dias (3 na recorrência semanal).
+- `POST .../link` (`transactionId` ou `cardPurchaseId`): só `SCHEDULED` ou
+  `FAILED`. Lançamento alheio ou inexistente responde 404.
+- `POST .../unlink`: volta a `SCHEDULED` e mantém o lançamento. `reverse`
+  recusa ocorrência vinculada, porque apagaria o lançamento da pessoa.
+
+Excluir o lançamento (inclusive ao desfazer importação ou no replay offline) ou
+cancelar a compra devolve a ocorrência a pendente, por gatilhos no banco.
+Editar o lançamento mantém o vínculo. Vincular exige conexão.
+
+Conta vencida ou de hoje com lançamento provável gera o evento
+`RECURRING_CONFIRM_POSTED` (informativo, "já está lançado?") no lugar de
+atrasada/vence hoje. Ele segue a preferência de recorrentes.
+
 ## API
 
 Todas as rotas são owner-scoped — o identificador de outro usuário se comporta
