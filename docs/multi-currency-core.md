@@ -287,7 +287,9 @@ campo pelo mesmo motivo.
   disponibilidade tipada: um item estrangeiro ou um contexto incompleto em moeda
   base sem cotação devolve `EXCHANGE_RATE_REQUIRED` em vez de `BUY`/`WAIT`; com
   cotação ela é convertida e cita a taxa e a data, e as mensagens de uma análise
-  disponível são formatadas na moeda base real, não em BRL. Ver
+  disponível são formatadas na moeda base real, não em BRL. A despesa média
+  inclui o cartão, como no painel, então um cartão estrangeiro com despesa na
+  janela do histórico também exige cotação. Ver
   [purchase-analysis.md](purchase-analysis.md).
 - **Insights** — regras nativas de cartão continuam visíveis e na moeda do
   cartão sob qualquer razão misto; regras agregadas rodam quando os operandos estão
