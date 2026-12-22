@@ -7,6 +7,7 @@ import com.finora.api.notification.NotificationPreferences;
 import com.finora.api.notification.NotificationPreferencesRepository;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
@@ -37,16 +38,22 @@ public class CommitmentOccurrenceConfirmation {
     }
 
     /**
-     * Loads the owner's free entries once for occurrences from {@code from}
-     * on. Ask within the caller's transaction.
+     * Loads the owner's free entries once for the occurrences being evaluated.
+     * Their effective dates, not the window the caller asked for, decide which
+     * entries are read. Ask within the caller's transaction.
      */
-    public Question forOwner(Long userId, LocalDate from) {
+    public Question forOwner(Long userId, Collection<LocalDate> effectiveDates) {
         LocalDate today = LocalDate.now(clock);
         LocalDate latest = today.plusDays(preferences.findByUserId(userId)
                 .orElseGet(() -> NotificationPreferences.withDefaults(userId))
                 .getUpcomingLeadDays());
-        List<Entry> free = matcher.freeEntries(userId,
-                from.isAfter(latest) ? latest : from, latest);
+        var askable = effectiveDates.stream()
+                .filter(date -> !date.isAfter(latest))
+                .sorted()
+                .toList();
+        List<Entry> free = askable.isEmpty()
+                ? List.of()
+                : matcher.freeEntries(userId, askable.getFirst(), askable.getLast());
         return (commitment, status, effective) -> commitment.isActive()
                 && (status == OccurrenceStatus.SCHEDULED || status == OccurrenceStatus.FAILED)
                 && !effective.isAfter(latest)

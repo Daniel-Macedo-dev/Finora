@@ -307,6 +307,22 @@ class OccurrenceLinkIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void theEntryWindowFollowsTheOccurrenceNotTheCaller() throws Exception {
+        due = today;
+        long bill = bill("99.90");
+        LocalDate moved = today.minusDays(40);
+        assertThat(send(user, post(occurrence(bill, "reschedule")),
+                "{\"newDate\": \"%s\"}".formatted(moved)).status()).isEqualTo(200);
+        entry("99.90", moved);
+
+        // Default due feed, notification sync and preview must give one answer.
+        assertThat(dueTypes(bill)).containsExactly("RECURRING_CONFIRM_POSTED");
+        assertThat(send(user, post("/api/notifications/sync"), null).status()).isEqualTo(200);
+        assertThat(read("/api/notifications").toString()).contains("RECURRING_CONFIRM_POSTED");
+        assertThat(item(bill, due).get("confirmationDue").asBoolean()).isTrue();
+    }
+
+    @Test
     void purchaseConvertedFromALinkedEntryCannotSettleASecondBill() throws Exception {
         long card = create("/api/credit-cards", """
                 {"name": "Cartão", "brand": "VISA", "creditLimit": 500.00,

@@ -108,7 +108,9 @@ public class OccurrenceService {
         persisted.values().forEach(row -> items.add(OccurrenceResponse.from(row)));
         items.sort(Comparator.comparing(OccurrenceResponse::effectiveDate)
                 .thenComparing(OccurrenceResponse::scheduledDate));
-        var question = confirmation.forOwner(userId, from);
+        var question = confirmation.forOwner(userId, items.stream()
+                .map(OccurrenceResponse::effectiveDate)
+                .toList());
         items.replaceAll(item -> item.answered(
                 question.asks(commitment, item.status(), item.effectiveDate())));
         return new OccurrencePreviewResponse(from, to, items);
@@ -123,8 +125,7 @@ public class OccurrenceService {
                 PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100)));
         var question = confirmation.forOwner(userId, rows.stream()
                 .map(CommitmentOccurrence::getEffectiveDate)
-                .min(Comparator.naturalOrder())
-                .orElseGet(() -> LocalDate.now(clock)));
+                .toList());
         return PageResponse.from(rows.map(row -> OccurrenceResponse.from(row).answered(
                 question.asks(commitment, row.getStatus(), row.getEffectiveDate()))));
     }
@@ -132,7 +133,7 @@ public class OccurrenceService {
     private OccurrenceResponse answered(Long userId, Commitment commitment,
                                         CommitmentOccurrence row) {
         return OccurrenceResponse.from(row).answered(confirmation
-                .forOwner(userId, row.getEffectiveDate())
+                .forOwner(userId, List.of(row.getEffectiveDate()))
                 .asks(commitment, row.getStatus(), row.getEffectiveDate()));
     }
 
