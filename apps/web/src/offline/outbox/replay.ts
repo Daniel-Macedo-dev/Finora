@@ -9,6 +9,7 @@ import {
   resolveTarget,
   sameRecord,
   sameResource,
+  untieFrom,
 } from './queue'
 import {
   newId,
@@ -533,6 +534,16 @@ export function mergeReplay(
           undoesCreation: true,
         })
       }
+    }
+  }
+
+  // A creation cancelled during its send and then refused has just left the
+  // queue: a saved price sent with it, and so still tied, is untied.
+  for (const before of sent.outbox) {
+    const id = before.clientMutationId
+    if (before.operation !== 'CREATE' || !answered.has(id) || accepted.has(id)) continue
+    if (!next.outbox.some((entry) => sameResource(entry, before))) {
+      next = untieFrom(next, before)
     }
   }
 

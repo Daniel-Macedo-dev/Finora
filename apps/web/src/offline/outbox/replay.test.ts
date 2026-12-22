@@ -104,6 +104,104 @@ describe('cancelling a queued option that a price edit was tied to', () => {
   })
 })
 
+describe('a queued creation that is dropped with changes tied to it', () => {
+  const option = {
+    resourceType: 'PURCHASE_OPTION',
+    clientResourceId: 'option-1',
+    baseVersion: null,
+    label: 'Loja A',
+  } as const
+  const tie = { clientResourceId: 'option-1' }
+  const untiedPrice = {
+    resourceType: 'PRICE_SNAPSHOT',
+    operation: 'UPDATE',
+    status: 'PENDING',
+    dependencies: [],
+    lastError: { code: 'SYNC_LINK_REMOVED' },
+  }
+
+  /** A new option, with a saved price moved to it and a new one noted on it. */
+  function queuedOption(): VaultPayload {
+    let queued = queueMutation(vault([]), {
+      ...option,
+      operation: 'CREATE',
+      payload: { item: { serverId: 3 }, merchant: 'Loja A' },
+    }).payload
+    const price = {
+      resourceType: 'PRICE_SNAPSHOT',
+      payload: { item: { serverId: 3 }, purchaseOption: tie, basePrice: 80 },
+      dependencies: ['option-1'] as string[],
+      label: 'Loja A · 2026-07-01',
+    } as const
+    queued = queueMutation(queued, {
+      ...price, operation: 'UPDATE', clientResourceId: '9', serverId: 9, baseVersion: 2,
+    }).payload
+    return queueMutation(queued, {
+      ...price, operation: 'CREATE', clientResourceId: 'price-new', baseVersion: null,
+    }).payload
+  }
+
+  /** The server refuses the option, and so misses it for what was tied to it. */
+  const refuse: SendBatch = async (envelopes) =>
+    envelopes.map((envelope) =>
+      result({
+        clientMutationId: envelope.clientMutationId,
+        status: envelope.resourceType === 'PURCHASE_OPTION' ? 'REJECTED' : 'DEPENDENCY_MISSING',
+        resourceId: null,
+        version: null,
+      }))
+
+  async function refused(queued: VaultPayload): Promise<VaultPayload> {
+    const claimed = claimBatch(queued) ?? queued
+    return mergeReplay(claimed, claimed, await replayOnce(claimed, refuse))
+  }
+
+  it.each([
+    ['never sent', async () => queuedOption()],
+    ['refused by the server', async () => refused(queuedOption())],
+  ])('discarding a creation %s only unties the saved price', async (_when, prepare) => {
+    const queued = await prepare()
+
+    const next = discardEntry(queued, queued.outbox[0], 'DISCARDED')
+
+    expect(next.outbox).toMatchObject([untiedPrice, { operation: 'CREATE' }])
+    expect(next.outbox[1]).toEqual(queued.outbox[2])
+    expect(next.syncHistory.map((record) => record.outcome)).toEqual(['DISCARDED'])
+    const send = vi.fn<SendBatch>(async () => [])
+    await replayOnce(next, send)
+    expect(send.mock.calls[0][0][0].payload).toEqual({ item: { serverId: 3 }, basePrice: 80 })
+  })
+
+  it('keeps the queued options of a discarded item', () => {
+    let queued = queueMutation(vault([]), {
+      resourceType: 'WISHLIST_ITEM',
+      operation: 'CREATE',
+      clientResourceId: 'item-1',
+      baseVersion: null,
+      payload: { name: 'Notebook' },
+      label: 'Notebook',
+    }).payload
+    queued = queueMutation(queued, {
+      ...option,
+      operation: 'CREATE',
+      payload: { item: { clientResourceId: 'item-1' } },
+      dependencies: ['item-1'],
+    }).payload
+
+    expect(discardEntry(queued, queued.outbox[0], 'DISCARDED').outbox).toEqual([queued.outbox[1]])
+  })
+
+  it('unties the price when the server refuses a creation cancelled during its send', async () => {
+    // Sent with no answer: the option may be on the server, and so may the prices.
+    const claimed = claimBatch(queuedOption())!
+    const cancelled = queueMutation(claimed, { ...option, operation: 'DELETE', payload: {} }).payload
+
+    const after = await refused(cancelled)
+
+    expect(after.outbox).toMatchObject([untiedPrice])
+  })
+})
+
 describe('claiming a batch from a damaged queue', () => {
   it('returns when the marks never settle', () => {
     const damaged = vault([

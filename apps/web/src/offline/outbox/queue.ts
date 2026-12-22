@@ -337,17 +337,7 @@ function withdraw(
   now: string,
 ): { rest: OutboxEntry[]; removed: string[]; entry: OutboxEntry | null } {
   const under = collectDependents(outbox, creation.clientResourceId)
-  // A price of a record the server has, only tied to the option being cancelled:
-  // the record stays, so its change does too.
-  const untied = outbox.filter(
-    (entry) =>
-      creation.resourceType === 'PURCHASE_OPTION'
-      && under.has(entry.clientMutationId)
-      && entry.resourceType === 'PRICE_SNAPSHOT'
-      && entry.operation === 'UPDATE'
-      && entry.target.serverId != null
-      && !mayBeOnServer(entry),
-  )
+  const untied = tiedPrices(outbox, creation)
   const family = [
     ...outbox.filter((entry) => under.has(entry.clientMutationId) && !untied.includes(entry)),
     creation,
@@ -400,6 +390,38 @@ function withdraw(
   return { rest, removed: gone.map((entry) => entry.clientMutationId), entry: own }
 }
 
+/**
+ * Queued changes of prices the server has that are only tied to an option being
+ * dropped: the record stays, so its change does too.
+ */
+function tiedPrices(outbox: OutboxEntry[], creation: OutboxEntry): OutboxEntry[] {
+  if (creation.resourceType !== 'PURCHASE_OPTION') return []
+  const under = collectDependents(outbox, creation.clientResourceId)
+  return outbox.filter(
+    (entry) =>
+      under.has(entry.clientMutationId)
+      && entry.resourceType === 'PRICE_SNAPSHOT'
+      && entry.operation === 'UPDATE'
+      && entry.target.serverId != null
+      && !mayBeOnServer(entry),
+  )
+}
+
+/**
+ * Unties those changes once the creation has left the queue without reaching the
+ * server. Everything else queued under it stays as it is.
+ */
+export function untieFrom(vault: VaultPayload, creation: OutboxEntry): VaultPayload {
+  const tied = tiedPrices(vault.outbox, creation)
+  const now = new Date().toISOString()
+  return {
+    ...vault,
+    outbox: vault.outbox.map((entry) =>
+      tied.includes(entry) ? untie(entry, creation.clientResourceId, now) : entry,
+    ),
+  }
+}
+
 /** The same change without its link to a cancelled option, saying so on the entry. */
 function untie(entry: OutboxEntry, optionId: string, now: string): OutboxEntry {
   const { purchaseOption: _cancelled, ...payload } = entry.payload
@@ -434,7 +456,10 @@ export function discardEntry(
   entry: OutboxEntry,
   outcome: 'DISCARDED' | 'KEPT_SERVER',
 ): VaultPayload {
-  if (!mayBeOnServer(entry)) return pruneMappings(archive(vault, entry, outcome))
+  if (!mayBeOnServer(entry)) {
+    const dropped = archive(vault, entry, outcome)
+    return pruneMappings(entry.operation === 'CREATE' ? untieFrom(dropped, entry) : dropped)
+  }
   const creation = entry.operation === 'CREATE'
   const next = creation
     ? queueMutation(vault, {
