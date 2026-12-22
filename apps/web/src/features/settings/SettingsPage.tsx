@@ -4,7 +4,7 @@ import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { api } from '../../lib/api'
-import { parseMoneyInput } from '../../lib/format'
+import { parsePercentInput } from '../../lib/format'
 import { currencyFractionDigits, parseMoneyInput as parseCurrencyInput } from '../../lib/money'
 import { applyThemePreference, getThemePreference, type ThemePreference } from '../../lib/theme'
 import { useVault } from '../../offline/VaultProvider'
@@ -140,7 +140,7 @@ export default function SettingsPage() {
     }
     const buffer = parseCurrencyInput(form.buffer, baseCurrency)
     const maxRatio = Number(form.maxRatio)
-    const rate = parseMoneyInput(form.rate)
+    const rate = parsePercentInput(form.rate)
     const warning = Number(form.warning)
     // Any separator followed by digits is either a fraction or a thousands dot
     // that the parser would read as one ("1.000" → 1). Neither belongs in a
@@ -169,7 +169,9 @@ export default function SettingsPage() {
     updateMutation.mutate({
       minimumCashBuffer: buffer,
       maxInstallmentCommitmentRatio: maxRatio / 100,
-      monthlyOpportunityRate: rate / 100,
+      // Drops float noise only (0.07 / 100 is 0.0006999999999999999): the API
+      // refuses more than 6 decimals, and a rate typed with too many still is.
+      monthlyOpportunityRate: Number((rate / 100).toFixed(12)),
       budgetWarningThreshold: warning / 100,
     })
   }

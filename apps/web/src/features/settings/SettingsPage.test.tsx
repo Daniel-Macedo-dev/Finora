@@ -12,11 +12,11 @@ import type { VaultState } from '../../offline/VaultProvider'
  * local copy to delete.
  */
 
-const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }))
+const { apiGet, apiPut } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPut: vi.fn() }))
 
 vi.mock('../../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api')>()
-  return { ...actual, api: { get: apiGet, put: vi.fn() } }
+  return { ...actual, api: { get: apiGet, put: apiPut } }
 })
 
 let vaultState: VaultState = 'ABSENT'
@@ -224,6 +224,47 @@ describe('SettingsPage: the notification permission box', () => {
 
     expect(wrapper()).toHaveAttribute('data-permission', 'unsupported')
   })
+})
+
+describe('SettingsPage: the typed assumptions', () => {
+  beforeEach(() => {
+    apiPut.mockReset()
+    apiPut.mockResolvedValue(SETTINGS)
+  })
+
+  async function save() {
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar premissas' }))
+  }
+
+  // Several print a long floating tail. The API refuses more than 6 decimals,
+  // so the stored rate has to go back exactly: 0.000011 and 0.000027 do not
+  // survive a bare * 100 then / 100.
+  it.each([0.000001, 0.000011, 0.000027, 0.0007, 0.07, 0.14, 0.2])(
+    'saves the rate %j the page itself printed, untouched',
+    async (monthlyOpportunityRate) => {
+      apiGet.mockResolvedValue({ ...SETTINGS, monthlyOpportunityRate })
+      renderPage()
+      await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+      await save()
+
+      expect(apiPut).toHaveBeenCalledTimes(1)
+      expect(apiPut.mock.calls[0][1].monthlyOpportunityRate).toBe(monthlyOpportunityRate)
+    },
+  )
+
+  it.each(['1,500.00', '1,500'])(
+    'refuses the unclear reserve %s and sends nothing',
+    async (typed) => {
+      renderPage()
+      const field = await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+      await userEvent.clear(field)
+      await userEvent.type(field, typed)
+      await save()
+
+      expect(screen.getByText('A reserva mínima não pode ser negativa.')).toBeInTheDocument()
+      expect(apiPut).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('SettingsPage: when the settings cannot be read', () => {
