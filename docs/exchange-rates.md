@@ -221,8 +221,9 @@ O que a tela faz:
   resultado mostra as contagens que o servidor devolveu.
 
 A taxa nunca vira número no navegador: é texto do teclado ao pedido (`rate.ts`).
-Vírgula ou ponto aceitos na digitação ("5,4321" vira "5.4321"), pontos antes da
-vírgula são milhar. Mais de 10 casas segue como foi digitado, e a API responde
+Vírgula ou ponto aceitos na digitação ("5,4321" vira "5.4321"); antes da vírgula,
+só dígitos ou milhar bem agrupado com pontos, e depois dela só dígitos ("1,500.00"
+é recusado). Mais de 10 casas segue como foi digitado, e a API responde
 `EXCHANGE_RATE_INVALID`. Na exibição, zeros à direita do armazenamento de 10 casas
 somem, mas ficam pelo menos 2 casas ("5,00").
 

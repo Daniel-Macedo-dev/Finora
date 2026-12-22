@@ -4,12 +4,13 @@ import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { api } from '../../lib/api'
-import { parseMoneyInput } from '../../lib/format'
+import { parsePercentInput } from '../../lib/format'
 import { currencyFractionDigits, parseMoneyInput as parseCurrencyInput } from '../../lib/money'
 import { applyThemePreference, getThemePreference, type ThemePreference } from '../../lib/theme'
 import { useVault } from '../../offline/VaultProvider'
 import './settings.css'
 import NotificationPreferences from '../notifications/NotificationPreferences'
+import { isFractionOfWholeCurrency } from '../wishlist/api'
 import BaseCurrencySetting, { type SettingsData as Settings } from './BaseCurrencySetting'
 import CategoryManager from './CategoryManager'
 import DataExportSettings from './DataExportSettings'
@@ -140,16 +141,17 @@ export default function SettingsPage() {
     }
     const buffer = parseCurrencyInput(form.buffer, baseCurrency)
     const maxRatio = Number(form.maxRatio)
-    const rate = parseMoneyInput(form.rate)
+    const rate = parsePercentInput(form.rate)
     const warning = Number(form.warning)
-    // Any separator followed by digits is either a fraction or a thousands dot
-    // that the parser would read as one ("1.000" → 1). Neither belongs in a
-    // currency without centavos, so ask for a plain integer instead of guessing.
-    if (currencyFractionDigits(baseCurrency) === 0 && /[.,]\d/.test(form.buffer.trim())) {
-      setFormError(`${baseCurrency} não tem centavos: informe a reserva mínima em valor inteiro.`)
+    if (buffer === null) {
+      setFormError(
+        isFractionOfWholeCurrency(form.buffer, baseCurrency)
+          ? `${baseCurrency} não tem centavos: informe a reserva mínima em valor inteiro.`
+          : 'Informe um valor válido para a reserva mínima.',
+      )
       return
     }
-    if (buffer === null || buffer < 0) {
+    if (buffer < 0) {
       setFormError('A reserva mínima não pode ser negativa.')
       return
     }
@@ -169,7 +171,9 @@ export default function SettingsPage() {
     updateMutation.mutate({
       minimumCashBuffer: buffer,
       maxInstallmentCommitmentRatio: maxRatio / 100,
-      monthlyOpportunityRate: rate / 100,
+      // Drops float noise only (0.07 / 100 is 0.0006999999999999999): the API
+      // refuses more than 6 decimals, and a rate typed with too many still is.
+      monthlyOpportunityRate: Number((rate / 100).toFixed(12)),
       budgetWarningThreshold: warning / 100,
     })
   }

@@ -101,4 +101,45 @@ describe('parseRateInput', () => {
     expect(parseRateInput('1e3')).toBeNull()
     expect(parseRateInput('5,4,3')).toBeNull()
   })
+
+  it.each([
+    // A rate normally has many places, so three after a comma are not ambiguous.
+    ['5,432', '5.432'],
+    ['1,500', '1.500'],
+    ['0,500', '0.500'],
+    ['1234,5', '1234.5'],
+    ['1.234.567,89', '1234567.89'],
+    ['1.500', '1.500'],
+    ['01.500', '01.500'],
+  ])('reads %j as the decimal text %j', (raw, expected) => {
+    expect(parseRateInput(raw)).toBe(expected)
+  })
+
+  it.each([
+    '1,500.00',
+    '1,234.56',
+    '1,234,567',
+    '1,234,567.89',
+    '5,4321.0',
+    '1.23,4',
+    '1.50,00',
+    '12.34,5',
+    '01.500,5',
+    '0.500,5',
+    '1.2.3',
+    '0.500.000',
+    '1e3',
+    '0x10',
+    'Infinity',
+    'NaN',
+    '+5',
+    'R$ 10',
+    '1 500,00',
+    '--5',
+    '-',
+    ',',
+    '.',
+  ])('refuses %j', (raw) => {
+    expect(parseRateInput(raw)).toBeNull()
+  })
 })

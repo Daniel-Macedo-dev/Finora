@@ -12,11 +12,11 @@ import type { VaultState } from '../../offline/VaultProvider'
  * local copy to delete.
  */
 
-const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }))
+const { apiGet, apiPut } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPut: vi.fn() }))
 
 vi.mock('../../lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api')>()
-  return { ...actual, api: { get: apiGet, put: vi.fn() } }
+  return { ...actual, api: { get: apiGet, put: apiPut } }
 })
 
 let vaultState: VaultState = 'ABSENT'
@@ -223,6 +223,91 @@ describe('SettingsPage: the notification permission box', () => {
     await screen.findByLabelText('Reserva mínima de caixa (BRL)')
 
     expect(wrapper()).toHaveAttribute('data-permission', 'unsupported')
+  })
+})
+
+describe('SettingsPage: the typed assumptions', () => {
+  beforeEach(() => {
+    apiPut.mockReset()
+    apiPut.mockResolvedValue(SETTINGS)
+  })
+
+  async function save() {
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar premissas' }))
+  }
+
+  // Several print a long floating tail. The API refuses more than 6 decimals,
+  // so the stored rate has to go back exactly: 0.000011 and 0.000027 do not
+  // survive a bare * 100 then / 100.
+  it.each([0.000001, 0.000011, 0.000027, 0.0007, 0.07, 0.14, 0.2])(
+    'saves the rate %j the page itself printed, untouched',
+    async (monthlyOpportunityRate) => {
+      apiGet.mockResolvedValue({ ...SETTINGS, monthlyOpportunityRate })
+      renderPage()
+      await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+      await save()
+
+      expect(apiPut).toHaveBeenCalledTimes(1)
+      expect(apiPut.mock.calls[0][1].monthlyOpportunityRate).toBe(monthlyOpportunityRate)
+    },
+  )
+
+  it.each(['1,500.00', '1,500'])(
+    'refuses the unclear reserve %s and sends nothing',
+    async (typed) => {
+      renderPage()
+      const field = await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+      await userEvent.clear(field)
+      await userEvent.type(field, typed)
+      await save()
+
+      expect(screen.getByText('Informe um valor válido para a reserva mínima.')).toBeInTheDocument()
+      expect(apiPut).not.toHaveBeenCalled()
+    },
+  )
+
+  async function saveReserve(baseCurrency: 'BRL' | 'JPY', typed: string) {
+    apiGet.mockResolvedValue({ ...SETTINGS, baseCurrency })
+    renderPage()
+    const field = await screen.findByLabelText(`Reserva mínima de caixa (${baseCurrency})`)
+    await userEvent.clear(field)
+    if (typed) await userEvent.type(field, typed)
+    await save()
+  }
+
+  const INVALID = 'Informe um valor válido para a reserva mínima.'
+  const NEGATIVE = 'A reserva mínima não pode ser negativa.'
+  const NO_CENTS = 'JPY não tem centavos: informe a reserva mínima em valor inteiro.'
+
+  it.each([
+    ['BRL', '', INVALID],
+    ['BRL', 'abc', INVALID],
+    ['BRL', '1.2.3', INVALID],
+    ['BRL', '-5', NEGATIVE],
+    ['BRL', '-1.000', NEGATIVE],
+    ['JPY', '1,500', INVALID],
+    ['JPY', '1,500.00', INVALID],
+    ['JPY', '01.500', INVALID],
+    ['JPY', 'abc', INVALID],
+    ['JPY', '-1.500', NEGATIVE],
+    ['JPY', '1,50', NO_CENTS],
+    ['JPY', '0.500', NO_CENTS],
+  ] as const)('refuses the %s reserve "%s" with "%s"', async (currency, typed, message) => {
+    await saveReserve(currency, typed)
+
+    expect(screen.getByText(message)).toBeInTheDocument()
+    expect(apiPut).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['JPY', '1.500', 1500],
+    ['JPY', '1.000.000', 1000000],
+    ['BRL', '1.500', 1500],
+  ] as const)('saves the %s reserve "%s" as %d', async (currency, typed, expected) => {
+    await saveReserve(currency, typed)
+
+    expect(apiPut).toHaveBeenCalledTimes(1)
+    expect(apiPut.mock.calls[0][1].minimumCashBuffer).toBe(expected)
   })
 })
 

@@ -172,29 +172,49 @@ export function formatMoneyParts(
   return { sign, symbol, integer, decimals }
 }
 
+/** pt-BR grouping ("1.234.567", never starting with 0), with an optional comma fraction. */
+const GROUPED_AMOUNT = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/
+/** Digits with an optional comma fraction: "10", "1234,56", "0,500", "50,". */
+const COMMA_AMOUNT = /^-?\d+(,\d*)?$/
+/** A plain dot decimal ("1234.56", "0.005", "50."), with no leading zero ("01.500"). */
+const DOT_AMOUNT = /^-?(0|[1-9]\d*)\.\d*$/
+/** A fraction still without its zero: ",5" or ".5". */
+const BARE_FRACTION = /^-?[.,]\d+$/
+/** "1,500": fifteen hundred in the en-US format, one and a half in pt-BR. */
+const AMBIGUOUS_AMOUNT = /^-?[1-9]\d{0,2},\d{3}$/
+
 /**
- * Parses a pt-BR money input ("1.234,56", "1.500" as 1500, or "1234.56") for a given currency.
+ * Parses a typed money amount for a given currency. The whole text must have one
+ * of these forms (an optional leading "-" included):
+ * <ul>
+ *   <li>digits with an optional comma fraction: "10", "1234,56", "0,500";</li>
+ *   <li>pt-BR grouping: "1.500" (1500), "1.234,56";</li>
+ *   <li>a plain dot decimal: "1234.56", "0.500" (half, not a grouping);</li>
+ *   <li>the unfinished forms met while typing: "50,", "50.", ",5", ".5".</li>
+ * </ul>
  *
- * <p>"0.500" is not a grouping (it reads as 0.5), while "-1.000" is -1000.
- *
- * <p>Returns null for anything unparseable, and for a fractional amount in a
- * zero-decimal currency: silently rounding 100,50 JPY to 101 would change what
- * the user typed.
+ * <p>Returns null for anything else: a visible error is better than a guess.
+ * That includes "1,500.00" and "1,500", which would be read a thousand times too
+ * small, and a fractional amount in a zero-decimal currency: silently rounding
+ * 100,50 JPY to 101 would change what the user typed.
  */
 export function parseMoneyInput(
   raw: string,
   currency: CurrencyCode,
 ): number | null {
   const trimmed = raw.trim()
-  if (!trimmed) {
+  if (AMBIGUOUS_AMOUNT.test(trimmed)) {
     return null
   }
-  // A thousands grouping never starts with 0 ("0.500" is half, not 500) and may be negative.
-  const grouped = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(trimmed)
-  const normalized =
-    grouped || trimmed.includes(',')
-      ? trimmed.replace(/\./g, '').replace(',', '.')
-      : trimmed
+  // Grouping is tried before the dot decimal: "1.500" is fifteen hundred.
+  let normalized: string
+  if (GROUPED_AMOUNT.test(trimmed)) {
+    normalized = trimmed.replace(/\./g, '').replace(',', '.')
+  } else if ([COMMA_AMOUNT, DOT_AMOUNT, BARE_FRACTION].some((form) => form.test(trimmed))) {
+    normalized = trimmed.replace(',', '.')
+  } else {
+    return null
+  }
   const value = Number(normalized)
   if (!Number.isFinite(value)) {
     return null

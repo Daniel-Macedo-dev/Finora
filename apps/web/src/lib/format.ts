@@ -46,15 +46,16 @@ export function formatPercent(value: number | null | undefined): string {
   return `${decimal.format(value)}%`
 }
 
-/** Parses a pt-BR money input ("1.234,56" or "1234.56") into a number. */
-export function parseMoneyInput(raw: string): number | null {
+/**
+ * Parses a typed percentage. A percentage has no thousands grouping, so one
+ * comma or one dot is always the decimal separator ("1,5" and "1.5" are 1.5,
+ * "1.500" is 1.5). Two separators, an exponent, hex or any other text give null.
+ */
+export function parsePercentInput(raw: string): number | null {
   const trimmed = raw.trim()
-  if (!trimmed) {
+  if (!/^-?(\d+([.,]\d*)?|[.,]\d+)$/.test(trimmed)) {
     return null
   }
-  const normalized = trimmed.includes(',')
-    ? trimmed.replace(/\./g, '').replace(',', '.')
-    : trimmed
-  const value = Number(normalized)
+  const value = Number(trimmed.replace(',', '.'))
   return Number.isFinite(value) ? value : null
 }

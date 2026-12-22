@@ -72,7 +72,10 @@ export default function AccountForm({
     const opening = balance.trim() === '' ? 0 : parseMoneyInput(balance, currency)
     if (opening === null) {
       setBalanceError(
-        currencyFractionDigits(currency) === 0
+        // Readable with two decimals (the first catalogue currency) but refused
+        // here: only then are centavos the problem.
+        currencyFractionDigits(currency) === 0 &&
+          parseMoneyInput(balance, currencyOptions[0].code) !== null
           ? 'O iene não tem centavos: informe um valor inteiro.'
           : 'Informe um saldo inicial válido.',
       )
