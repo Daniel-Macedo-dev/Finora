@@ -104,13 +104,17 @@ async function assignAllCategories(page: Page) {
     const select = selects.nth(index)
     if ((await select.inputValue()) === '') {
       const label = await select.getAttribute('aria-label')
+      // The row has no item id in the DOM: its save is the one carrying the chosen category.
+      const chosen = Number(await select.locator('option').nth(1).getAttribute('value'))
       const saved = page.waitForResponse(
         (response) =>
           response.request().method() === 'PATCH'
-          && /\/statement-imports\/\d+\/items\/\d+$/.test(response.url()),
+          && /\/statement-imports\/\d+\/items\/\d+$/.test(response.url())
+          && response.request().postDataJSON().selectedCategoryId === chosen,
       )
       await select.selectOption({ index: 1 })
-      await saved
+      const response = await saved
+      expect(response.ok(), `${label}: ${response.status()} ${await response.text()}`).toBeTruthy()
       await expect(page.getByLabel(label as string, { exact: true })).not.toHaveValue('')
     }
   }
