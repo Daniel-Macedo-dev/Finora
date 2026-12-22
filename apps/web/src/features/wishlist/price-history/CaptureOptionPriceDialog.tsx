@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
 import FormField from '../../../components/FormField'
+import { errorMessage } from '../../../components/states'
 import { todayIso } from '../../../lib/month'
 import { formatMoney, type CurrencyCode } from '../../../lib/money'
 import { useCaptureOptionPrice } from '../api'
@@ -92,7 +93,7 @@ export default function CaptureOptionPriceDialog({ itemId, option, currency, onC
           {/* The actions stay in view while the fields scroll (wishlist.css), so a
               refusal from the server is shown here, beside them. */}
           <div className="wishlist-form-foot">
-            {mutation.isError && <p className="form-error" role="alert">{mutation.error.message}</p>}
+            {mutation.isError && <p className="form-error" role="alert">{errorMessage(mutation.error)}</p>}
             <FormActions busy={mutation.isPending} submitLabel="Salvar no histórico" onCancel={onClose} />
           </div>
         </form>

@@ -3,7 +3,7 @@ import { api, ApiError, queryString, type PageResponse } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
 import { isCurrencyCode } from '../../lib/money'
 import { LEGACY_BASE_CURRENCY, type OutboxEntry } from '../../offline/outbox/types'
-import { useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import { assertServerIds, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useAccounts } from '../shared/api'
 import type { Account } from '../shared/types'
@@ -134,6 +134,7 @@ export function useUpdateTransaction() {
           label: request.description,
         })
       }
+      assertServerIds(id)
       return api.put<Transaction>(`/transactions/${id}`, request)
     },
     onSuccess: () => invalidateFinancialData(queryClient),
@@ -159,6 +160,7 @@ export function useDeleteTransaction() {
           label: transaction.description,
         })
       }
+      assertServerIds(transaction.id)
       return api.delete(`/transactions/${transaction.id}`)
     },
     onSuccess: () => invalidateFinancialData(queryClient),

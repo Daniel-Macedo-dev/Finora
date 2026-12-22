@@ -228,6 +228,9 @@ cliente não é autoridade: uma alteração offline não vence por ser "mais nov
   entrada que pode estar no servidor segue outra regra: ver
   [Descartar](#descartar).
 
+Uma operação recusada sem conflito (`FAILED_PERMANENT`) também oferece "Editar e
+tentar de novo" na própria linha, quando tem algum campo editável.
+
 Exclusão remota nunca recria o recurso automaticamente. Conflito de unicidade
 nunca transforma um `CREATE` em `UPDATE` silenciosamente — o caso concreto é dois
 aparelhos criando o orçamento da mesma categoria e mês.
@@ -311,11 +314,18 @@ fazer `switch` nele e mostra `detail` e `resolutionOptions`, então um aparelho
 atrasado não quebra.
 
 A comparação do conflito (`ConflictComparison.tsx`) formata as duas colunas numa
-só moeda, resolvida na ordem: retrato do servidor, payload enfileirado, moeda do
-item pai (só para opção de compra e histórico de preço) e, por último, BRL para
-dado legado sem moeda em lugar nenhum (`ConflictComparison.tsx:195-207`). Essa
-é a única constante BRL que sobrou ali, a mesma regra de leitura da migração V2
-→ V3.
+só moeda, resolvida na ordem: retrato do servidor, payload enfileirado e o dono
+dos valores (o item pai, para opção de compra e histórico de preço; a conta,
+para o lançamento que nomeia uma; o próprio registro, para a edição de uma meta,
+de um item ou de um lançamento sem conta; a moeda base, para criações, orçamentos
+e recusas por troca de base). O formulário de "Editar e tentar de novo" usa a
+mesma ordem. Enquanto a moeda da conta ou do registro não é conhecida, nenhuma
+outra entra no lugar: os valores aparecem sem moeda e o formulário não salva. O
+mesmo vale para a base de uma criação ou de um orçamento carimbado. BRL só resta,
+na leitura, para dado antigo sem moeda em lugar nenhum: a edição de lançamento ou
+de orçamento enfileirada sem carimbo, por exemplo (`useEntryCurrencyState`). Essa
+é a única constante BRL que sobrou ali, a mesma regra de leitura da migração
+V2 → V3.
 
 ## Fila local
 
@@ -459,7 +469,32 @@ mostrava (`queue.ts`). Se a criação já foi registrada, o pedido vira `UPDATE`
 `DELETE` com o id e a versão do servidor. É recusado na hora, sem mudar a fila,
 quando o registro foi excluído pela fila, quando não há id do servidor,
 mapeamento nem criação pendente, ou quando a criação está em conflito ou foi
-recusada.
+recusada. A tela mostra a mensagem dessa recusa onde a ação foi feita.
+
+De volta à conexão, uma linha que ainda espera envio continua listada com o id
+local negativo. Esse id **nunca vai para a API**, na URL ou no corpo: editar,
+excluir ou criar algo sob ela é recusado com o pedido de enviá-la pela central
+de sincronização, e nada entra na fila (`assertServerIds`, em `useOutbox.ts`).
+Vale também para as leituras: sob um id local a consulta falha sem chamar o
+servidor nem repetir (`serverRead`). Abrir o endereço de um item local que não
+está mais na fila mostra "Item não encontrado".
+
+Um formulário aberto enquanto a fila é enviada continua na tela com o que foi
+digitado. Nas metas, orçamentos e transações, salvar é recusado como acima. Na
+lista de desejos a página não troca com o formulário aberto, e salvar vai para o
+id do servidor que o mapeamento registrou.
+
+Na fila, um pai é nomeado pelo id do servidor ou, se foi criado offline, pelo
+`clientResourceId`, do qual a operação passa a depender (`parentRef`). Um número
+local que não corresponde a nada é recusado, e o vínculo de uma observação com a
+opção só some quando a pessoa o remove. Uma exclusão não depende de nada, mesmo
+quando substitui uma edição que dependia. "Editar e tentar de novo" não
+acrescenta dependências: se o pai gravado como número local não for encontrado ou
+não estiver entre elas, o salvamento é recusado.
+
+Como a nova edição substitui a que está na fila, o formulário de um item ou de
+uma observação de preço já salvos no servidor abre com a edição pendente aplicada
+sobre o registro.
 
 Na fila e nos mapeamentos, um recurso é identificado pelo **tipo junto com o
 `clientResourceId`**. Um registro que veio do servidor usa o próprio id ali, e

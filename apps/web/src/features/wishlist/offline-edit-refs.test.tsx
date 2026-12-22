@@ -411,7 +411,12 @@ describe('editing something that is still waiting to be sent', () => {
     })
 
     expect(entryOf('PURCHASE_OPTION').payload).toEqual({ item: { serverId: 7 }, ...OPTION })
-    expect(entryOf('PRICE_SNAPSHOT').payload).toEqual({ item: { serverId: 7 }, ...SNAPSHOT })
+    // The link the edit states is kept: without it the server would clear it.
+    expect(entryOf('PRICE_SNAPSHOT').payload).toEqual({
+      item: { serverId: 7 },
+      purchaseOption: { serverId: 11 },
+      ...SNAPSHOT,
+    })
   })
 })
 

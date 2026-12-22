@@ -10,6 +10,13 @@ import {
   type CurrencyCode,
 } from '../../lib/money'
 import type { OutboxEntry } from '../../offline/outbox/types'
+import {
+  findClientId,
+  isLocalId,
+  knownResources,
+  LocalRecordError,
+  type ParentRef,
+} from '../../offline/outbox/useOutbox'
 import { SETTINGS_KEY } from '../../offline/queryPersistence'
 import { useVault } from '../../offline/VaultProvider'
 import { BaseCurrencyChangedError } from './BaseCurrencyChangedError'
@@ -87,6 +94,44 @@ function parseField(raw: string, field: EditableField, currency: CurrencyCode): 
   return { value: trimmed }
 }
 
+/**
+ * A queue saved by an older version can name a parent by its list number. The
+ * parent's currency could not be found that way, and the server would not know
+ * it: it is named by its client id instead.
+ *
+ * `unsendable` when such a change cannot go back to the queue: a parent is not
+ * found, or one is named here that the change does not wait for, and a revision
+ * carries no dependencies to add it.
+ */
+function withNamedParents(
+  entry: OutboxEntry,
+  known: ReturnType<typeof knownResources>,
+): { entry: OutboxEntry; unsendable: boolean } {
+  const payload = { ...entry.payload }
+  let renamed = false
+  let unsendable = false
+  for (const [key, resourceType] of PARENTS) {
+    const serverId = (payload[key] as ParentRef | undefined)?.serverId
+    if (serverId == null || !isLocalId(serverId)) continue
+    const clientResourceId = findClientId(serverId, resourceType, known)
+    if (!clientResourceId) {
+      unsendable = true
+      continue
+    }
+    payload[key] = { clientResourceId }
+    renamed = true
+    if (!entry.dependencies.includes(clientResourceId)) unsendable = true
+  }
+  return { entry: renamed ? { ...entry, payload } : entry, unsendable }
+}
+
+const UNSENT_PARENT = new LocalRecordError().message
+
+const PARENTS = [
+  ['item', 'WISHLIST_ITEM'],
+  ['purchaseOption', 'PURCHASE_OPTION'],
+] as const
+
 interface EditFormProps {
   entry: OutboxEntry
   onClose: () => void
@@ -94,26 +139,42 @@ interface EditFormProps {
   onBusyChange: (busy: boolean) => void
 }
 
-function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
+function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
   const vault = useVault()
   const queryClient = useQueryClient()
+  const { entry, unsendable } = withNamedParents(queued, knownResources(vault))
   // The one denomination of this form: what it draws, what it validates the
   // typed amounts in, and what it hands to `reviseAndRetry`. It is read once,
   // here; the save does not look anything up again.
-  const { currency, resolved, awaitingParent, awaitingBase, checkingBase } =
-    useEntryCurrencyState(entry)
+  const {
+    currency,
+    resolved,
+    awaitingParent,
+    awaitingBase,
+    awaitingAccount,
+    awaitingRecord,
+    checkingBase,
+  } = useEntryCurrencyState(entry)
   // `currency` is null when there is no denomination to type amounts in: a
-  // child whose parent is unknown, or a new root whose base is unknown. No
-  // currency is invented for either.
+  // child whose parent is unknown, a new root whose base is unknown, a
+  // transaction whose account is unknown, or an edit of a record that is not
+  // known. No currency is invented for any.
   const reasonId = useId()
   // Why the save is off, said in words and tied to the button by aria-describedby.
+  // A parent that cannot be found will never give its currency: say that instead.
   const reason = awaitingParent
-    ? 'Aguardando a moeda do item para salvar.'
+    ? unsendable
+      ? UNSENT_PARENT
+      : 'Aguardando a moeda do item para salvar.'
     : checkingBase
       ? 'Verificando a moeda base antes de salvar.'
       : awaitingBase
         ? 'A moeda base ainda não é conhecida. Conecte-se para salvar.'
-        : null
+        : awaitingAccount
+          ? 'A moeda da conta ainda não é conhecida. Conecte-se para salvar.'
+          : awaitingRecord
+            ? 'A moeda deste registro ainda não é conhecida. Conecte-se para salvar.'
+            : null
   const fields = editableFieldsOf(entry)
   // The state alone is not a guard: two submits in the same tick both read the
   // value from before the first one re-rendered.
@@ -126,6 +187,7 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [refused, setRefused] = useState(false)
   /** The base a save found, when it is not the one the form was drawn in. */
   const [movedTo, setMovedTo] = useState<CurrencyCode | null>(null)
 
@@ -163,6 +225,10 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
     }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
+    if (unsendable) {
+      setRefused(true)
+      return
+    }
 
     submitting.current = true
     setBusy(true)
@@ -235,6 +301,12 @@ function EditForm({ entry, onClose, onBusyChange }: EditFormProps) {
         {failed && (
           <p role="alert" className="field-error">
             Não foi possível salvar a alteração. Tente novamente.
+          </p>
+        )}
+
+        {refused && (
+          <p role="alert" className="field-error">
+            {UNSENT_PARENT}
           </p>
         )}
 
