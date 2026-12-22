@@ -314,12 +314,16 @@ atrasado não quebra.
 A comparação do conflito (`ConflictComparison.tsx`) formata as duas colunas numa
 só moeda, resolvida na ordem: retrato do servidor, payload enfileirado e o dono
 dos valores (o item pai, para opção de compra e histórico de preço; a conta,
-para o lançamento que nomeia uma; a moeda base, para os demais). O formulário de
-"Editar e tentar de novo" usa a mesma ordem. Enquanto a moeda da conta não é
-conhecida, nenhuma outra entra no lugar: os valores aparecem sem moeda e o
-formulário não salva. BRL só resta, na leitura, para dado legado sem moeda em
-lugar nenhum (`useEntryCurrencyState`). Essa é a única constante BRL que sobrou
-ali, a mesma regra de leitura da migração V2 → V3.
+para o lançamento que nomeia uma; o próprio registro, para a edição de uma meta,
+de um item ou de um lançamento sem conta; a moeda base, para criações, orçamentos
+e recusas por troca de base). O formulário de "Editar e tentar de novo" usa a
+mesma ordem. Enquanto a moeda da conta ou do registro não é conhecida, nenhuma
+outra entra no lugar: os valores aparecem sem moeda e o formulário não salva. O
+mesmo vale para a base de uma criação ou de um orçamento carimbado. BRL só resta,
+na leitura, para dado antigo sem moeda em lugar nenhum: a edição de lançamento ou
+de orçamento enfileirada sem carimbo, por exemplo (`useEntryCurrencyState`). Essa
+é a única constante BRL que sobrou ali, a mesma regra de leitura da migração
+V2 → V3.
 
 ## Fila local
 
@@ -404,7 +408,14 @@ id do servidor que o mapeamento registrou.
 Na fila, um pai é nomeado pelo id do servidor ou, se foi criado offline, pelo
 `clientResourceId`, do qual a operação passa a depender (`parentRef`). Um número
 local que não corresponde a nada é recusado, e o vínculo de uma observação com a
-opção só some quando a pessoa o remove.
+opção só some quando a pessoa o remove. Uma exclusão não depende de nada, mesmo
+quando substitui uma edição que dependia. "Editar e tentar de novo" não
+acrescenta dependências: se o pai gravado como número local não for encontrado ou
+não estiver entre elas, o salvamento é recusado.
+
+Como a nova edição substitui a que está na fila, o formulário de um item ou de
+uma observação de preço já salvos no servidor abre com a edição pendente aplicada
+sobre o registro.
 
 Na fila e nos mapeamentos, um recurso é identificado pelo **tipo junto com o
 `clientResourceId`**. Um registro que veio do servidor usa o próprio id ali, e
