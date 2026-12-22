@@ -199,7 +199,7 @@ export default function WishlistItemPage() {
   // options come straight out of the queue and are all pending by definition.
   const optionRows = localEntry
     ? data.options.map((option) => ({ item: option, pending: 'CREATED' as const }))
-    : projectOptions(data.options, entries, itemId)
+    : projectOptions(data.options, entries, itemId, vault?.mappings)
 
   const optionRefusals = placeRefusals(
     optionDeletion.lateRefusals,

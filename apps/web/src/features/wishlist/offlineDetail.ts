@@ -182,6 +182,7 @@ export function projectOptions(
   serverOptions: readonly PurchaseOption[],
   entries: readonly OutboxEntry[],
   itemId: number,
+  mappings: readonly ResourceMapping[] = [],
 ): Projected<PurchaseOption>[] {
   const serverIds = new Set(serverOptions.map((option) => option.id))
   const relevant = entries.filter((entry) => {
@@ -196,5 +197,5 @@ export function projectOptions(
   const shown = relevant.map((entry) =>
     entry.operation === 'CREATE' ? asEdited(entry, entries) : entry,
   )
-  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom)
+  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom, mappings)
 }

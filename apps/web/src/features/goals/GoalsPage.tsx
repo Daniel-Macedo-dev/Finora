@@ -273,6 +273,7 @@ export default function GoalsPage() {
         version: base?.version ?? 0,
       }
     },
+    vault?.mappings,
   )
 
   const today = todayIso()

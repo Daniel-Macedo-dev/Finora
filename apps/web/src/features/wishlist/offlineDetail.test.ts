@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { localId } from '../../offline/outbox/projection'
+import { queueMutation } from '../../offline/outbox/queue'
+import { replayOnce, type WireEnvelope } from '../../offline/outbox/replay'
+import { emptyPayload } from '../../offline/vaultCrypto'
 import type { OutboxEntry } from '../../offline/outbox/types'
 import type { PurchaseOption } from './types'
 import {
@@ -66,6 +69,48 @@ const serverOptions: PurchaseOption[] = [
     version: 3,
   },
 ]
+
+describe('a refused option change and a later accepted one', () => {
+  it('leaves the server option as it is', async () => {
+    let vault = emptyPayload(
+      { id: 1, displayName: 'Dona', email: 'owner@example.test' },
+      '2026-07-01T00:00:00.000Z',
+      [],
+    )
+    const change = async (merchant: string, status: 'APPLIED' | 'REJECTED', at: string) => {
+      vault = queueMutation(vault, {
+        resourceType: 'PURCHASE_OPTION',
+        operation: 'UPDATE',
+        clientResourceId: '7',
+        serverId: 7,
+        baseVersion: 3,
+        payload: { merchant, kind: 'CASH', basePrice: 500 },
+        label: merchant,
+      }).payload
+      const send = async (envelopes: WireEnvelope[]) =>
+        envelopes.map((envelope) => ({
+          clientMutationId: envelope.clientMutationId,
+          resourceType: envelope.resourceType,
+          operation: envelope.operation,
+          status,
+          clientResourceId: null,
+          resourceId: 7,
+          version: 3,
+          result: null,
+          conflict: null,
+          error: null,
+        }))
+      vault = (await replayOnce(vault, send, () => at)).payload
+    }
+
+    await change('Loja recusada', 'REJECTED', '2026-07-01T00:00:00.000Z')
+    await change('Loja do servidor', 'APPLIED', '2026-07-02T00:00:00.000Z')
+
+    const rows = projectOptions(serverOptions, vault.outbox, 1, vault.resourceMappings)
+    expect(rows).toEqual([{ item: serverOptions[0], pending: null, entry: null }])
+    expect(vault.outbox).toMatchObject([{ status: 'FAILED_PERMANENT' }])
+  })
+})
 
 describe('offline wishlist item detail', () => {
   it('finds the queued creation a negative list id stands for', () => {
