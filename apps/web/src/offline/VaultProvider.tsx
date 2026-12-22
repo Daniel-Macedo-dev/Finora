@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { AUTH_ME_KEY } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
 import { isCurrencyCode, type CurrencyCode } from '../lib/money'
@@ -52,6 +53,7 @@ import {
 } from './outbox/types'
 import { sendMutations } from './outbox/transport'
 import { destructiveRiskOf, type DestructiveRisk } from './destructiveRisk'
+import { isOtherAccount, OTHER_ACCOUNT_MESSAGE } from './vaultOwner'
 
 export type VaultState =
   | 'LOADING'
@@ -301,6 +303,13 @@ export function VaultProvider({
     [queryClient, setDecrypted],
   )
 
+  /** Reads the cached session only; never asks the server. */
+  const signedInAsOther = useCallback(
+    (owner: VaultPayload['owner']) =>
+      isOtherAccount(queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY), owner),
+    [queryClient],
+  )
+
   const enable = useCallback(
     async (user: AuthUser, password: string) => {
       if (await loadVault()) {
@@ -315,6 +324,7 @@ export function VaultProvider({
     async (password: string, online: boolean) => {
       setState('UNLOCKING')
       setError(null)
+      let refused = false
       try {
         const encrypted = await loadVault()
         if (!encrypted) {
@@ -322,23 +332,28 @@ export function VaultProvider({
           return
         }
         const { payload: decrypted, session: opened } = await unlockVault(encrypted, password)
-        session.current = opened
-        hydrateAllowedQueries(queryClient, decrypted.queries, { includeSettings: !online })
-        setDecrypted(decrypted)
-        setUpdatedAt(decrypted.preparedAt)
-        setSize(encryptedSize(encrypted))
-        setOfflineUnlocked(!online)
-        setState(online ? 'UNLOCKED_ONLINE' : 'UNLOCKED_OFFLINE')
-        if (needsMigration(encrypted)) {
-          // Persist the upgraded shape now that it decrypted cleanly. If this
-          // write fails the old record survives untouched and the migration is
-          // simply retried on the next unlock.
-          try {
-            await persist(decrypted)
-          } catch {
-            setError(
-              'Não foi possível atualizar o formato da cópia offline. Ela continua utilizável.',
-            )
+        // Checked before anything keeps the key or reaches the cache. The
+        // cache belongs to the signed-in account, so it is left as it is.
+        refused = online && signedInAsOther(decrypted.owner)
+        if (!refused) {
+          session.current = opened
+          hydrateAllowedQueries(queryClient, decrypted.queries, { includeSettings: !online })
+          setDecrypted(decrypted)
+          setUpdatedAt(decrypted.preparedAt)
+          setSize(encryptedSize(encrypted))
+          setOfflineUnlocked(!online)
+          setState(online ? 'UNLOCKED_ONLINE' : 'UNLOCKED_OFFLINE')
+          if (needsMigration(encrypted)) {
+            // Persist the upgraded shape now that it decrypted cleanly. If this
+            // write fails the old record survives untouched and the migration
+            // is simply retried on the next unlock.
+            try {
+              await persist(decrypted)
+            } catch {
+              setError(
+                'Não foi possível atualizar o formato da cópia offline. Ela continua utilizável.',
+              )
+            }
           }
         }
       } catch {
@@ -348,8 +363,14 @@ export function VaultProvider({
         setError(genericError)
         throw new Error(genericError)
       }
+      if (refused) {
+        setState('LOCKED')
+        setError(OTHER_ACCOUNT_MESSAGE)
+        // Rejects like a wrong password, so the forms drop what was typed.
+        throw new Error(OTHER_ACCOUNT_MESSAGE)
+      }
     },
-    [persist, queryClient, setDecrypted],
+    [persist, queryClient, setDecrypted, signedInAsOther],
   )
 
   const refresh = useCallback(
@@ -392,13 +413,9 @@ export function VaultProvider({
     (user: AuthUser | null) => {
       if (state !== 'UNLOCKED_OFFLINE') return true
       const current = payloadRef.current
-      if (!user || !current || user.id !== current.owner.id) {
+      if (!user || !current || isOtherAccount(user, current.owner)) {
         lock()
-        setError(
-          user
-            ? 'A sessão online pertence a outra conta. A cópia offline permaneceu bloqueada e não foi mesclada.'
-            : null,
-        )
+        setError(user ? OTHER_ACCOUNT_MESSAGE : null)
         return false
       }
       setOfflineUnlocked(false)
@@ -430,6 +447,16 @@ export function VaultProvider({
     setReplaying(true)
     try {
       return await withReplayLock(async () => {
+        // The session can change hands while the copy is open, so the owner is
+        // compared here, before each further batch and once more at the end.
+        const refuse = () => {
+          lock()
+          setError(OTHER_ACCOUNT_MESSAGE)
+        }
+        if (signedInAsOther(current.owner)) {
+          refuse()
+          return null
+        }
         broadcast({ type: 'REPLAY_STARTED' })
         // A queue longer than one batch is drained in place rather than left
         // for the next trigger: making the user press "sync" once per twenty
@@ -453,6 +480,7 @@ export function VaultProvider({
         let rejected = outcome.rejected
         for (let round = 1; round < MAX_ROUNDS; round += 1) {
           if (outcome.transportError || outcome.applied === 0) break
+          if (signedInAsOther(current.owner)) break
           const next = await replayOnce(outcome.payload, observingSend)
           if (!next.sent) break
           outcome = next
@@ -463,6 +491,11 @@ export function VaultProvider({
         const totals = { ...outcome, applied, conflicts, rejected }
         await persist(pruneMappings(totals.payload))
         broadcast({ type: 'REPLAY_FINISHED', applied, conflicts })
+        // What the owner already sent is stored first, so it is not sent again.
+        if (signedInAsOther(current.owner)) {
+          refuse()
+          return totals
+        }
         // A refused base currency proves the cached one is stale.
         if (baseCurrencyChanged) refreshSettingsInBackground(queryClient)
         if (applied > 0) {
@@ -475,7 +508,7 @@ export function VaultProvider({
     } finally {
       setReplaying(false)
     }
-  }, [persist, queryClient, send, state])
+  }, [lock, persist, queryClient, send, signedInAsOther, state])
 
   const mutateEntry = useCallback(
     async (clientMutationId: string, change: (entry: OutboxEntry) => OutboxEntry) => {
