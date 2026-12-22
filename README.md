@@ -147,8 +147,16 @@ dados, desinstalação e atualizações: [`docs/desktop.md`](docs/desktop.md).
 
 ## Como rodar
 
-Requisitos: **Java 21**, **Node 20+**, **Docker** (Compose v2). Maven e browsers do
-Playwright são obtidos automaticamente.
+Requisitos: **Java 21**, **Node 22.13 ou mais novo na linha 22** (ou 24+), **npm
+11.21.3 ou mais novo**, **Docker** (Compose v2). Maven e browsers do Playwright são obtidos
+automaticamente.
+
+O Node 22 vem com um npm mais antigo, que a instalação recusa. Atualize-o a partir
+da raiz do repositório:
+
+```bash
+npm install -g npm@11.21.3
+```
 
 ```bash
 # 1. Banco de dados (porta 5433 para não conflitar com um PostgreSQL nativo)

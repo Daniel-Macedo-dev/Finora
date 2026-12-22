@@ -222,9 +222,9 @@ async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Pr
       await expect(list.getByText(amount).first(), `${amount} em ${where}`).toBeVisible()
     }
     await expect(
-      page.locator('.notification-severity').first(),
+      list.first().getByText(/^(Informativa|Atenção|Crítica)$/),
       `severidade em texto em ${where}`,
-    ).toHaveText(/Informativa|Atenção|Crítica/)
+    ).toBeVisible()
 
     // Foreign money must never wear a reais symbol.
     if (!scenario.allowsReais) {
