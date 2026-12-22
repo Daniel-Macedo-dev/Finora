@@ -194,6 +194,19 @@ export default function SyncEntryRow({
             {expanded ? 'Ocultar comparação' : 'Resolver conflito'}
           </button>
         )}
+        {/* A refusal that is not a conflict has no comparison to resolve, so
+            the edit is offered on the row itself. */}
+        {entry.status === 'FAILED_PERMANENT' && canEditAndRetry(entry) && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            aria-label={`Editar e tentar de novo: ${entry.label}`}
+            disabled={busy}
+            onClick={() => onEditAndRetry(entry)}
+          >
+            {RESOLUTION_LABELS.EDIT_AND_RETRY}
+          </button>
+        )}
         {(entry.status === 'FAILED_RETRYABLE' || entry.status === 'BLOCKED') && (
           <button
             type="button"
