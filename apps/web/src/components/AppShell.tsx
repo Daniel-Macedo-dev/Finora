@@ -36,6 +36,7 @@ import OfflineUnavailable from '../offline/OfflineUnavailable'
 import { UNSUPPORTED_OFFLINE_MESSAGE } from '../offline/outbox/useOutbox'
 import SyncIndicator from '../features/offline-sync/SyncIndicator'
 import { useReplayTriggers } from '../features/offline-sync/useReplayTriggers'
+import { initialsOf } from '../features/profile/initials'
 
 interface NavItem {
   to: string
@@ -138,17 +139,6 @@ function NavGroups({ onNavigate }: { onNavigate?: () => void }) {
       ))}
     </>
   )
-}
-
-/** "Helena Moreira Duarte" as "HM": the first letters of the first two words. */
-function initialsOf(name: string): string {
-  const letters = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word.charAt(0).toUpperCase())
-    .join('')
-  return letters || '?'
 }
 
 /** The first name only, so it is never cut mid-word. */
