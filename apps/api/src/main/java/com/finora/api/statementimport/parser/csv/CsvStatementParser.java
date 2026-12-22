@@ -27,6 +27,16 @@ public final class CsvStatementParser {
     /** After thousands separators are removed and the decimal becomes '.'. */
     private static final Pattern CANONICAL_AMOUNT = Pattern.compile("[+-]?\\d{1,12}(\\.\\d{1,2})?");
 
+    /**
+     * Where a thousands separator may sit: a first group of 1–3 digits not
+     * starting with zero, then groups of exactly 3, all before the decimal
+     * separator. Three groups already reach the 12-digit limit.
+     */
+    private static final Pattern DOT_GROUPED =
+            Pattern.compile("[+-]?[1-9]\\d{0,2}(?:\\.\\d{3}){1,3}+(?:,\\d*+)?");
+    private static final Pattern COMMA_GROUPED =
+            Pattern.compile("[+-]?[1-9]\\d{0,2}(?:,\\d{3}){1,3}+(?:\\.\\d*+)?");
+
     private CsvStatementParser() {
     }
 
@@ -166,15 +176,18 @@ public final class CsvStatementParser {
         if (value.endsWith("-")) {
             value = "-" + value.substring(0, value.length() - 1);
         }
+        boolean misgrouped = false;
         if (config.thousandsSeparator() == CsvMappingConfig.Separator.DOT) {
+            misgrouped = value.contains(".") && !DOT_GROUPED.matcher(value).matches();
             value = value.replace(".", "");
         } else if (config.thousandsSeparator() == CsvMappingConfig.Separator.COMMA) {
+            misgrouped = value.contains(",") && !COMMA_GROUPED.matcher(value).matches();
             value = value.replace(",", "");
         }
         if (config.decimalSeparator() == CsvMappingConfig.Separator.COMMA) {
             value = value.replace(',', '.');
         }
-        if (!CANONICAL_AMOUNT.matcher(value).matches()) {
+        if (misgrouped || !CANONICAL_AMOUNT.matcher(value).matches()) {
             issues.add(new ValidationIssue("STATEMENT_ROW_INVALID_AMOUNT",
                     "O valor da linha não corresponde ao formato selecionado."));
             return null;
