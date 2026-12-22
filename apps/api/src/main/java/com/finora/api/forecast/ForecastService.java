@@ -512,6 +512,10 @@ public class ForecastService {
             }
             state.assignedEvents++;
             if (event.likelyRecorded()) {
+                // Events arrive in date order: the first one seen is the earliest.
+                if (state.provisionalFrom == null) {
+                    state.provisionalFrom = event.date();
+                }
                 state.likelyRecorded.add(
                         new Bill(event.commitmentId(), event.scheduledDate()));
                 state.likelyRecordedTotal = state.likelyRecordedTotal.add(event.amount());
@@ -562,7 +566,8 @@ public class ForecastService {
                         months(state.monthly, currency),
                         !state.likelyRecorded.isEmpty(),
                         state.likelyRecorded.size(),
-                        MoneyRules.normalize(state.likelyRecordedTotal, currency))));
+                        MoneyRules.normalize(state.likelyRecordedTotal, currency),
+                        state.provisionalFrom)));
 
         // The scalar contract survives only where it still means something: one
         // currency. A mixed forecast leaves every scalar null rather than
@@ -611,6 +616,7 @@ public class ForecastService {
         private int assignedEvents;
         private final Set<Bill> likelyRecorded = new HashSet<>();
         private BigDecimal likelyRecordedTotal = BigDecimal.ZERO;
+        private LocalDate provisionalFrom;
         private final Map<YearMonth, BigDecimal[]> monthly = new LinkedHashMap<>();
 
         private Running(BigDecimal opening, LocalDate today) {

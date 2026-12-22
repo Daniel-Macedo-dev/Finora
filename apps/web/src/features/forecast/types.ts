@@ -73,12 +73,14 @@ export interface ForecastCurrencySummary {
   assignedEventCount: number
   months: ForecastMonth[]
   // Optional: an offline copy saved before these fields existed lacks them.
-  /** This balance counts a bill that may already be recorded. */
+  /** The balance at the end of the horizon counts a bill that may already be recorded. */
   provisional?: boolean
-  /** Distinct such bills, however many installments each has. */
+  /** Distinct such bills in that end balance, however many installments each has. */
   likelyRecordedCount?: number
-  /** Their net inside this balance, signed like an event's `amount`. */
+  /** Their net inside that end balance, signed like an event's `amount`. */
   likelyRecordedTotal?: number
+  /** Closings on or after this date are provisional; null when not provisional. */
+  provisionalFrom?: string | null
 }
 
 /**

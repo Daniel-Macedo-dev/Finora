@@ -93,11 +93,16 @@ public final class ForecastDtos {
      *
      * @param assignedEventCount events that actually moved this balance;
      *     unassigned ones are reported apart because no account settles them
-     * @param provisional this balance counts a bill that may already be recorded
+     * @param provisional the balance at the END of the horizon counts a bill
+     *     that may already be recorded
      * @param likelyRecordedCount distinct such bills (definition and scheduled
-     *     date), however many installments each has
-     * @param likelyRecordedTotal their net inside this balance, signed like
-     *     an event's {@code amount}
+     *     date) in the balance at the END of the horizon, however many
+     *     installments each has
+     * @param likelyRecordedTotal their net inside the balance at the END of the
+     *     horizon, signed like an event's {@code amount}
+     * @param provisionalFrom {@code date} of the earliest such event: closing
+     *     balances on or after it are provisional, earlier ones are not; null
+     *     when not provisional
      */
     public record ForecastCurrencySummary(
             String currency,
@@ -115,7 +120,8 @@ public final class ForecastDtos {
             List<ForecastMonth> months,
             boolean provisional,
             int likelyRecordedCount,
-            BigDecimal likelyRecordedTotal) {
+            BigDecimal likelyRecordedTotal,
+            LocalDate provisionalFrom) {
     }
 
     /**

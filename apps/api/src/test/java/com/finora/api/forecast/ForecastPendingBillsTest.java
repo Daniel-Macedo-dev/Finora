@@ -188,6 +188,40 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
             assertThat(events.get(i).get("likelyRecorded").asBoolean()).isTrue();
         }
         assertProvisional(summary(forecast, "BRL"), true, 1, "-90.00");
+        assertProvisionalFrom(summary(forecast, "BRL"), first.dueDate());
+    }
+
+    @Test
+    void aLateBillMakesTheBalanceProvisionalFromToday() throws Exception {
+        bill("Internet", "99.90", today.minusDays(2));
+        entry(user, accountId, expense, "99.90", today.minusDays(2));
+
+        assertProvisionalFrom(summary(forecast("days=30"), "BRL"), today);
+    }
+
+    @Test
+    void aBillAheadMakesTheBalanceProvisionalFromItsDateNotFromToday() throws Exception {
+        bill("Internet", "99.90", today.plusDays(3));
+        entry(user, accountId, expense, "99.90", today);
+
+        JsonNode summary = summary(forecast("days=30"), "BRL");
+
+        assertProvisional(summary, true, 1, "-99.90");
+        assertProvisionalFrom(summary, today.plusDays(3));
+    }
+
+    @Test
+    void theEarliestLikelyBillDatesTheProvisionalBalance() throws Exception {
+        bill("Depois", "50.00", today.plusDays(5));
+        bill("Antes", "60.00", today.plusDays(2));
+        bill("Sem lançamento", "70.00", today);
+        entry(user, accountId, expense, "50.00", today);
+        entry(user, accountId, expense, "60.00", today);
+
+        JsonNode summary = summary(forecast("days=30"), "BRL");
+
+        assertProvisional(summary, true, 2, "-110.00");
+        assertProvisionalFrom(summary, today.plusDays(2));
     }
 
     @Test
@@ -202,6 +236,11 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
 
         assertThat(only(forecast, bill).get("likelyRecorded").asBoolean()).isTrue();
         assertProvisional(summary(forecast, "BRL"), false, 0, "0.00");
+
+        // The unassigned event of today never dates a balance it does not move.
+        bill("Internet", "99.90", today.plusDays(3));
+        entry(user, accountId, expense, "99.90", today);
+        assertProvisionalFrom(summary(forecast("days=30"), "BRL"), today.plusDays(3));
     }
 
     @Test
@@ -218,6 +257,7 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
         JsonNode forecast = forecast("days=30");
 
         assertProvisional(summary(forecast, "BRL"), true, 1, "-99.90");
+        assertProvisionalFrom(summary(forecast, "BRL"), today);
         assertProvisional(summary(forecast, "USD"), false, 0, "0.00");
         assertThat(summary(forecast, "USD").get("closingBalance").decimalValue())
                 .isEqualByComparingTo("960.00");
@@ -272,6 +312,13 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
         assertThat(summary.get("likelyRecordedCount").asInt()).isEqualTo(count);
         assertThat(summary.get("likelyRecordedTotal").decimalValue())
                 .isEqualByComparingTo(total);
+        if (!provisional) {
+            assertThat(summary.get("provisionalFrom").isNull()).isTrue();
+        }
+    }
+
+    private static void assertProvisionalFrom(JsonNode summary, LocalDate from) {
+        assertThat(summary.get("provisionalFrom").asString()).isEqualTo(from.toString());
     }
 
     private void assertQuestion(long bill, String closing) throws Exception {

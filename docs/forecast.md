@@ -76,13 +76,18 @@ abaixo completam a resposta, para que a tela não recalcule regra de dinheiro:
 ## Saldo provisório
 
 Cada entrada de `byCurrency` diz se o seu saldo conta uma conta que talvez já
-esteja lançada:
+esteja lançada. Os três primeiros campos se referem ao saldo no **fim** do
+horizonte (`closingBalance`), não ao de hoje:
 
 - `provisional`: há ao menos uma;
 - `likelyRecordedCount`: quantas contas distintas (recorrente + data
   agendada). Uma compra em N parcelas conta uma vez;
-- `likelyRecordedTotal`: o líquido desses eventos dentro do saldo corrente,
-  com o mesmo sinal de `amount` (só as parcelas dentro do horizonte).
+- `likelyRecordedTotal`: o líquido desses eventos dentro desse saldo final,
+  com o mesmo sinal de `amount` (só as parcelas dentro do horizonte);
+- `provisionalFrom`: a `date` do primeiro evento assim. Os fechamentos dessa
+  data em diante são provisórios; os anteriores, não. `null` quando o saldo não
+  é provisório. Uma conta atrasada entra hoje; uma compra no cartão, no
+  vencimento da primeira parcela.
 
 Só contam eventos que movem o saldo: os sem conta ficam de fora, mesmo com
 `likelyRecorded`. Sem essas contas: `false`, `0` e zero. O filtro por conta vale
@@ -139,8 +144,8 @@ negativo em USD nunca marca o saldo em BRL.
 - `unassignedInflows` / `unassignedOutflows`;
 - `assignedEventCount`;
 - `months` (entradas, saídas, líquido, saldo ao fim do mês);
-- `provisional`, `likelyRecordedCount`, `likelyRecordedTotal` (ver
-  [Saldo provisório](#saldo-provisório)).
+- `provisional`, `likelyRecordedCount`, `likelyRecordedTotal`,
+  `provisionalFrom` (ver [Saldo provisório](#saldo-provisório)).
 
 ### Escalares legados
 
