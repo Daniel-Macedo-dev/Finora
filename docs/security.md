@@ -381,6 +381,28 @@ está aprovado hoje, então nenhum passo do CI precisa de `rebuild`.
 As entradas `false` que existem trazem só o nome, sem versão
 (`"fsevents": false`): a negação vale para qualquer versão do pacote.
 
+### Avisos que ficam
+
+Estes pacotes ainda aparecem no `npm audit`, porque a correção só existe em uma
+versão maior nova. Todos são ferramentas de build ou de empacotamento, que rodam
+na máquina do mantenedor e no CI. `npm audit --omit=dev` não aponta nada nos dois
+projetos.
+
+| Pacote | Projeto | Por que não chega a quem usa o Finora |
+|---|---|---|
+| `glob` | `apps/web` | Só lista, no build, os arquivos do próprio projeto para o Service Worker. |
+| `minimatch` | `apps/web` | É usado pelo `glob` no build, com padrões que vêm do próprio projeto. |
+| `workbox-build` | `apps/web` | Gera o Service Worker no build e é marcado só por causa do `glob`. |
+| `vite-plugin-pwa` | `apps/web` | É marcado só por causa do `workbox-build`; o módulo de registro que ele põe no aplicativo não usa `glob`. |
+| `tar` | `apps/desktop/shell` | No empacotamento, abre as ferramentas que o `electron-builder` baixa das releases dele, conferidas por SHA-256 que vem no próprio pacote. |
+| `plist` | `apps/desktop/shell` | Lê e grava arquivos do empacotamento para macOS, que o Finora não gera. |
+| `minimatch` | `apps/desktop/shell` | Aplica os padrões de arquivos do `electron-builder.yml` aos arquivos do próprio projeto. |
+| `electron-builder`, `app-builder-lib`, `dmg-builder`, `electron-builder-squirrel-windows`, `@electron/osx-sign`, `@electron/universal` | `apps/desktop/shell` | São marcados por dependerem dos três acima; montam o instalador e não vão dentro dele. |
+
+O `overrides` de `semver` em `apps/desktop/shell` existe porque o
+`electron-updater` e o `app-builder-lib` pedem `~7.7.3`, faixa que não inclui a
+correção (7.8.6). Ele pode sair quando os dois aceitarem 7.8.6 ou mais novo.
+
 ### Correção de segurança urgente
 
 Quando a versão corrigida tem menos de 3 dias, confira antes o aviso de segurança e
