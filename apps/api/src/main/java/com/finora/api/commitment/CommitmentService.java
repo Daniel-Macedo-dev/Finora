@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -94,8 +95,10 @@ public class CommitmentService {
     }
 
     /**
-     * Projects the occurrences of active definitions due between {@code from}
-     * (inclusive) and the end of the window of {@code months} months.
+     * Lists the pending occurrences of active definitions whose effective date
+     * falls between {@code from} (inclusive) and the end of the window of
+     * {@code months} months. Posted, linked, skipped and reversed occurrences
+     * are settled and leave the list.
      */
     @Transactional(readOnly = true)
     public UpcomingResponse upcoming(LocalDate from, int months) {
@@ -108,9 +111,21 @@ public class CommitmentService {
     public UpcomingResponse upcomingForUser(Long userId, LocalDate from, int months) {
         int window = Math.clamp(months, 1, 12);
         LocalDate to = YearMonth.from(from).plusMonths(window - 1L).atEndOfMonth();
+        // One query covers every definition: rows scheduled in the window or
+        // rescheduled into it.
+        Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay = occurrences
+                .findAllByUserTouchingWindow(userId, from, to).stream()
+                .collect(Collectors.groupingBy(o -> o.getCommitment().getId(),
+                        Collectors.toMap(CommitmentOccurrence::getScheduledDate,
+                                Function.identity())));
         List<UpcomingCommitment> items = new ArrayList<>();
         for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
-            for (LocalDate due : RecurrenceCalculator.occurrencesBetween(commitment, from, to)) {
+            for (PendingOccurrences.Pending pending : PendingOccurrences.between(
+                    commitment, overlay.getOrDefault(commitment.getId(), Map.of()), from, to)) {
+                LocalDate due = pending.effectiveDate();
+                if (due.isBefore(from) || due.isAfter(to)) {
+                    continue;
+                }
                 items.add(new UpcomingCommitment(
                         commitment.getId(),
                         commitment.getDescription(),
@@ -118,7 +133,8 @@ public class CommitmentService {
                         commitment.getCurrency().name(),
                         toCategory(commitment.getCategory()),
                         due,
-                        commitment.getPaymentMethod()));
+                        commitment.getPaymentMethod(),
+                        pending.scheduledDate()));
             }
         }
         items.sort(Comparator.comparing(UpcomingCommitment::dueDate)
