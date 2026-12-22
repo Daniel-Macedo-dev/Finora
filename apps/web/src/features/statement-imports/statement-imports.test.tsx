@@ -308,7 +308,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 type Route = {
   method: string
   match: (url: string) => boolean
-  respond: (init?: RequestInit) => Response
+  respond: (init?: RequestInit) => Response | Promise<Response>
 }
 
 /** Routes evaluated in order; the first method+url match wins. */
@@ -592,6 +592,45 @@ describe('ImportDetail preview', () => {
       const patch = calls.find((call) => call.method === 'PATCH')
       expect(patch?.body).toEqual({ selectedCategoryId: 9 })
     })
+  })
+
+  it('holds a second change to a row until the first item save is answered', async () => {
+    const uncategorized = { ...BASE_ITEM, selectedCategoryId: null, selectedCategoryName: null }
+    let releaseFirst: (response: Response) => void = () => undefined
+    const first = new Promise<Response>((resolve) => {
+      releaseFirst = resolve
+    })
+    let patchCount = 0
+    const calls = mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse({ ...BATCH, items: [uncategorized] }),
+      },
+      {
+        method: 'PATCH',
+        match: (url) => url.includes('/items/11'),
+        respond: () => {
+          patchCount += 1
+          return patchCount === 1 ? first : jsonResponse(uncategorized)
+        },
+      },
+    ])
+    const patches = () => calls.filter((call) => call.method === 'PATCH')
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    const select = await screen.findByLabelText('Categoria de Padaria São João')
+    await within(select).findByRole('option', { name: 'Transporte' })
+    await userEvent.selectOptions(select, '1')
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    await userEvent.selectOptions(select, '2')
+    // Give an unqueued second save the chance to reach fetch before counting.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(patches()).toHaveLength(1)
+
+    releaseFirst(jsonResponse(uncategorized))
+    await waitFor(() => expect(patches()).toHaveLength(2))
+    expect(patches()[1].body).toEqual({ selectedCategoryId: 2 })
   })
 
   it('excludes the visible rows in bulk', async () => {
@@ -909,6 +948,170 @@ describe('Confirmation and undo', () => {
     expect(
       screen.getByRole('button', { name: 'Desfazer importação de Padaria São João' }),
     ).toBeInTheDocument()
+  })
+})
+
+/* ---------- saves still on their way ---------- */
+
+describe('Saves and import in flight', () => {
+  const FIRST = BASE_ITEM
+  const SECOND: StatementItem = { ...BASE_ITEM, id: 16, description: 'Mercado Central' }
+  const TWO_ROWS: BatchDetail = {
+    ...BATCH,
+    totals: { ...TOTALS, includedPendingCount: 2, unmappedCategoryCount: 0 },
+    items: [FIRST, SECOND],
+  }
+  const IMPORT_BUTTON = /Importar 2 lançamentos/
+
+  function deferred() {
+    let resolve: (response: Response) => void = () => undefined
+    const promise = new Promise<Response>((done) => {
+      resolve = done
+    })
+    return { promise, resolve }
+  }
+
+  /** Every write is held until the test answers it. */
+  function mockHeldWrites() {
+    const first = deferred()
+    const second = deferred()
+    const account = deferred()
+    const confirm = deferred()
+    let firstSaves = 0
+    const calls = mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse(TWO_ROWS),
+      },
+      {
+        method: 'PATCH',
+        match: (url) => url.includes('/items/11'),
+        respond: () => {
+          firstSaves += 1
+          return firstSaves === 1 ? first.promise : jsonResponse(FIRST)
+        },
+      },
+      { method: 'PATCH', match: (url) => url.includes('/items/16'), respond: () => second.promise },
+      {
+        method: 'PATCH',
+        match: (url) => url.endsWith('/statement-imports/1'),
+        respond: () => account.promise,
+      },
+      { method: 'POST', match: (url) => url.includes('/confirm'), respond: () => confirm.promise },
+    ])
+    const writes = () =>
+      calls
+        .filter((call) => call.method !== 'GET')
+        .map((call) => `${call.method} ${call.url.slice(call.url.indexOf('/statement-imports'))}`)
+    return { calls, writes, first, second, account, confirm }
+  }
+
+  async function categorySelect(description: string) {
+    const select = await screen.findByLabelText(`Categoria de ${description}`)
+    await within(select).findByRole('option', { name: 'Transporte' })
+    return select
+  }
+
+  it('keeps the import closed until every item save, sent or queued, is answered', async () => {
+    const { writes, first, second } = mockHeldWrites()
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+    const selectA = await categorySelect('Padaria São João')
+    const selectB = await categorySelect('Mercado Central')
+    const importButton = screen.getByRole('button', { name: IMPORT_BUTTON })
+    await userEvent.click(importButton)
+    const dialog = within(screen.getByRole('dialog'))
+
+    await userEvent.selectOptions(selectA, '2')
+    await userEvent.selectOptions(selectB, '2')
+
+    await waitFor(() => expect(importButton).toBeDisabled())
+    expect(dialog.getByRole('button', { name: 'Aguarde…' })).toBeDisabled()
+
+    first.resolve(jsonResponse(FIRST))
+    await waitFor(() => expect(writes()).toHaveLength(2))
+    expect(importButton).toBeDisabled()
+
+    second.resolve(jsonResponse(SECOND))
+    await waitFor(() => expect(importButton).toBeEnabled())
+    expect(dialog.getByRole('button', { name: 'Criar transações' })).toBeEnabled()
+  })
+
+  it('sends the account change only after the open item save, and the import waits for it', async () => {
+    const { writes, first, account } = mockHeldWrites()
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+    const selectA = await categorySelect('Padaria São João')
+    const destination = screen.getByLabelText('Conta de destino')
+    await within(destination).findByRole('option', { name: /Conta internacional/ })
+
+    await userEvent.selectOptions(selectA, '2')
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    await userEvent.selectOptions(destination, '5')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(writes()).toEqual(['PATCH /statement-imports/1/items/11'])
+
+    first.resolve(jsonResponse(FIRST))
+    await waitFor(() => expect(writes()).toContain('PATCH /statement-imports/1'))
+    expect(screen.getByRole('button', { name: IMPORT_BUTTON })).toBeDisabled()
+
+    account.resolve(jsonResponse(TWO_ROWS))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: IMPORT_BUTTON })).toBeEnabled(),
+    )
+  })
+
+  it('keeps a refused row on screen, by name, until that row is saved again', async () => {
+    const { calls, writes, first, second } = mockHeldWrites()
+    const reads = () =>
+      calls.filter((call) => call.method === 'GET' && call.url.endsWith('/statement-imports/1'))
+        .length
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+    const selectA = await categorySelect('Padaria São João')
+    const selectB = await categorySelect('Mercado Central')
+    await userEvent.selectOptions(selectA, '2')
+    await userEvent.selectOptions(selectB, '2')
+    const readsBefore = reads()
+
+    first.resolve(jsonResponse({ detail: 'O registro foi alterado por outra operação.' }, 409))
+    await waitFor(() => expect(writes()).toHaveLength(2))
+    // The row goes back to what the server has, read again after the refusal.
+    await waitFor(() => expect(reads()).toBeGreaterThan(readsBefore))
+    expect(selectA).toHaveValue('1')
+    second.resolve(jsonResponse(SECOND))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: IMPORT_BUTTON })).toBeEnabled(),
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Padaria São João: O registro foi alterado por outra operação.',
+    )
+
+    await userEvent.selectOptions(selectA, '2')
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('does not take changes to rows or account while the import is on its way', async () => {
+    const { writes, confirm } = mockHeldWrites()
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+    const selectA = await categorySelect('Padaria São João')
+    await userEvent.click(screen.getByRole('button', { name: IMPORT_BUTTON }))
+    await userEvent.click(screen.getByRole('button', { name: 'Criar transações' }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+
+    const controls = [
+      selectA,
+      screen.getByLabelText('Conta de destino'),
+      screen.getByRole('checkbox', { name: 'Incluir Padaria São João' }),
+      screen.getByRole('button', { name: 'Editar Padaria São João' }),
+      screen.getByRole('button', { name: 'Excluir visíveis' }),
+    ]
+    for (const control of controls) {
+      await waitFor(() => expect(control).toBeDisabled())
+    }
+
+    confirm.resolve(
+      jsonResponse({ batchId: 1, batchStatus: 'COMPLETED', results: [], totals: TOTALS }),
+    )
+    await waitFor(() => expect(selectA).toBeEnabled())
   })
 })
 

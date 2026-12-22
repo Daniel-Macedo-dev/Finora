@@ -3,7 +3,7 @@ import { errorMessage } from '../../components/states'
 import { currencyLabel } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS } from '../shared/types'
 import { useAccounts } from '../shared/api'
-import { useChangeAccount } from './api'
+import { useChangeAccount, useIsImporting } from './api'
 import type { BatchDetail } from './types'
 
 interface DestinationAccountFieldProps {
@@ -26,6 +26,7 @@ interface DestinationAccountFieldProps {
 export default function DestinationAccountField({ batch }: DestinationAccountFieldProps) {
   const accounts = useAccounts()
   const changeAccount = useChangeAccount()
+  const importing = useIsImporting()
   // The select lives in a definition list rather than a FormField, so the hint
   // and the currency refusal are associated by hand — without this, a reader
   // reaching the control hears its label and nothing about the constraint.
@@ -78,7 +79,7 @@ export default function DestinationAccountField({ batch }: DestinationAccountFie
           title={selectedLabel}
           aria-describedby={changeAccount.isError ? `${hintId} ${errorId}` : hintId}
           aria-invalid={changeAccount.isError ? true : undefined}
-          disabled={changeAccount.isPending || eligible.length === 0}
+          disabled={changeAccount.isPending || importing || eligible.length === 0}
           onChange={(event) =>
             changeAccount.mutate({ batchId: batch.id, accountId: Number(event.target.value) })
           }

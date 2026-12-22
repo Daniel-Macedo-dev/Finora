@@ -107,13 +107,17 @@ async function assignAllCategories(page: Page) {
     const select = selects.nth(index)
     if ((await select.inputValue()) === '') {
       const label = await select.getAttribute('aria-label')
+      // The row has no item id in the DOM: its save is the one carrying the chosen category.
+      const chosen = Number(await select.locator('option').nth(1).getAttribute('value'))
       const saved = page.waitForResponse(
         (response) =>
           response.request().method() === 'PATCH'
-          && /\/statement-imports\/\d+\/items\/\d+$/.test(response.url()),
+          && /\/statement-imports\/\d+\/items\/\d+$/.test(response.url())
+          && response.request().postDataJSON().selectedCategoryId === chosen,
       )
       await select.selectOption({ index: 1 })
-      await saved
+      const response = await saved
+      expect(response.ok(), `${label}: ${response.status()} ${await response.text()}`).toBeTruthy()
       await expect(page.getByLabel(label as string, { exact: true })).not.toHaveValue('')
     }
   }
@@ -460,6 +464,8 @@ test('duplicate review, categories and undo all work on a foreign-currency impor
   await expect(dialog).toContainText('US$')
   await expect(dialog).not.toContainText('R$')
   await dialog.getByRole('button', { name: /Importar mesmo assim/ }).click()
+  // It closes only once the decision is saved.
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await assignAllCategories(page)
   await confirmImport(page)

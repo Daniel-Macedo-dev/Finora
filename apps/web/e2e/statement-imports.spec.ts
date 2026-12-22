@@ -100,11 +100,17 @@ async function assignAllCategories(page: Page) {
     const select = selects.nth(index)
     if ((await select.inputValue()) === '') {
       const label = await select.getAttribute('aria-label')
-      const saved = page.waitForResponse((response) =>
-        response.request().method() === 'PATCH' && /\/statement-imports\/\d+\/items\/\d+$/.test(response.url()),
+      // The row has no item id in the DOM: its save is the one carrying the chosen category.
+      const chosen = Number(await select.locator('option').nth(1).getAttribute('value'))
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PATCH'
+          && /\/statement-imports\/\d+\/items\/\d+$/.test(response.url())
+          && response.request().postDataJSON().selectedCategoryId === chosen,
       )
       await select.selectOption({ index: 1 })
-      await saved
+      const response = await saved
+      expect(response.ok(), `${label}: ${response.status()} ${await response.text()}`).toBeTruthy()
       // Each assignment refetches the batch; resolve a fresh node and wait for persistence.
       await expect(page.getByLabel(label!, { exact: true })).not.toHaveValue('')
     }
@@ -217,17 +223,9 @@ test('possible duplicate against a manual transaction requires the explicit over
   // Side-by-side review, then the explicit decision.
   await page.getByRole('button', { name: /Possível duplicata/ }).click()
   await expect(page.getByText('Transação existente no Finora')).toBeVisible()
-  const decided = page.waitForResponse((response) =>
-    response.request().method() === 'PATCH' && /\/statement-imports\/\d+\/items\/\d+$/.test(response.url()),
-  )
   await page.getByRole('button', { name: 'Importar mesmo assim' }).click()
-  // The row is versioned: a category sent while the decision is still being
-  // saved is refused, so wait for the decision to be stored and shown.
-  expect((await decided).ok()).toBeTruthy()
-  await expect(page.getByRole('dialog')).toBeHidden()
-  await expect(
-    page.getByRole('button', { name: /Possível duplicata.*importar mesmo assim/ }),
-  ).toBeVisible()
+  // It closes only once the decision is saved.
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await assignAllCategories(page)
   await confirmImport(page)
