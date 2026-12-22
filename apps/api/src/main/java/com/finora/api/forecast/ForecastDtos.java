@@ -39,7 +39,9 @@ public final class ForecastDtos {
      *     billing card — never from the request
      * @param balanceAfter projected balance <em>of this event's currency</em>
      *     after it; null for unassigned events
-     * @param date when the money moves: today for anything already due
+     * @param date when the money moves: today for anything already due; for a
+     *     projected installment, the latest of today, {@code dueDate} and the
+     *     purchase's effective date
      * @param dueDate when it was really due (or, for a transaction, occurred);
      *     for a projected installment, the saved invoice's due date when the
      *     card already has one for that month, else the calculated cycle's

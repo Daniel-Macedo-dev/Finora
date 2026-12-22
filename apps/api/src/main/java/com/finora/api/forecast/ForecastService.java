@@ -378,15 +378,17 @@ public class ForecastService {
                             ? first
                             : InvoiceCycleCalculator.cycleFor(card.getClosingDay(),
                                     card.getDueDay(), first.referenceMonth().plusMonths(i));
-                    // The one due date of this installment: the horizon, the
-                    // cash date and the status all follow it.
+                    // The invoice's due date: the horizon and the status follow it.
                     LocalDate dueDate = savedDueDates.getOrDefault(
                             new CardMonth(card.getId(), cycle.referenceMonth()), cycle.dueDate());
                     if (dueDate.isAfter(end)) {
                         continue;
                     }
+                    // A saved due date can precede the purchase (the card's days
+                    // changed since): money never leaves before the purchase.
+                    LocalDate payable = purchaseDate.isAfter(dueDate) ? purchaseDate : dueDate;
                     events.add(new ForecastDtos.ForecastEvent(
-                            cashDate(dueDate, today),
+                            cashDate(payable, today),
                             "%s (%d/%d) · %s".formatted(commitment.getDescription(),
                                     i + 1, amounts.size(), card.getName()),
                             MoneyRules.normalize(amounts.get(i).negate(), card.getCurrency()),

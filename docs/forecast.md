@@ -46,8 +46,9 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
    mesma que a materialização registra). O vencimento de cada parcela é o salvo
    na fatura daquele cartão e mês, se ela já existe; senão, o calculado com os
    dias atuais do cartão. Parcela que vence hoje ou já venceu entra datada de
-   hoje; parcela com vencimento depois de `fim` fica de fora. A compra em si
-   nunca subtrai caixa na data da compra. Linhas de fatura existentes contêm
+   hoje, ou da compra, se ela for posterior; parcela com vencimento depois de
+   `fim` fica de fora. A compra em si nunca subtrai caixa antes do vencimento
+   da fatura. Linhas de fatura existentes contêm
    apenas cobranças materializadas, então as duas fontes nunca se sobrepõem.
 
 Uma ocorrência vinculada a um lançamento já registrado ("já está lançado") conta
@@ -57,8 +58,9 @@ marcado como provisório.
 
 ## O que cada evento diz sobre a conta
 
-`date` é quando o dinheiro se move: o que já venceu entra em hoje. Os campos
-abaixo completam a resposta, para que a tela não recalcule regra de dinheiro:
+`date` é quando o dinheiro se move: o que já venceu entra em hoje; na parcela
+projetada, é a maior data entre hoje, `dueDate` e a data efetiva da compra. Os
+campos abaixo completam a resposta, para que a tela não recalcule regra de dinheiro:
 
 - `dueDate`: o vencimento real. Ocorrência de conta: a data efetiva (a
   reagendada, se houve reagendamento). Fatura: o vencimento da fatura. Compra
@@ -90,8 +92,8 @@ horizonte (`closingBalance`), não ao de hoje:
   com o mesmo sinal de `amount` (só as parcelas dentro do horizonte);
 - `provisionalFrom`: a `date` do primeiro evento assim. Os fechamentos dessa
   data em diante são provisórios; os anteriores, não. `null` quando o saldo não
-  é provisório. Uma conta atrasada entra hoje; uma compra no cartão, no
-  vencimento da primeira parcela.
+  é provisório. Uma conta atrasada entra hoje; uma compra no cartão, na `date`
+  da primeira parcela.
 
 Só contam eventos que movem o saldo: os sem conta ficam de fora, mesmo com
 `likelyRecorded`. Sem essas contas: `false`, `0` e zero. O filtro por conta vale
