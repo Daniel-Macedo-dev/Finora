@@ -5,7 +5,10 @@ import Dialog from '../../components/Dialog'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
-import useRecordConfirmation from '../../components/useRecordConfirmation'
+import useRecordConfirmation, {
+  placeRefusals,
+  type Refusal,
+} from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
 import { currencyOptions, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import {
@@ -208,6 +211,17 @@ export default function ExchangeRatesPage() {
   const showFilters = filtering || (data !== undefined && data.totalElements > 0)
   const deleteFailure = deletion.error != null ? describeRateFailure(deletion.error) : null
 
+  // `rows` is exactly what the table lists: it is empty while there is no table.
+  const refusals = placeRefusals(
+    deletion.lateRefusals,
+    rows.map((rate) => rate.id),
+  )
+  const refusalNote = ({ id, record, error }: Refusal<ExchangeRate>) => (
+    <p key={id} role="alert" className="field-error">
+      Não foi possível excluir a cotação {describe(record)}: {describeRateFailure(error).message}
+    </p>
+  )
+
   return (
     <>
       <PageHeader
@@ -220,12 +234,7 @@ export default function ExchangeRatesPage() {
         {notice}
       </p>
 
-      {deletion.lateRefusals.map(({ id, record, error }) => (
-        <p key={id} role="alert" className="field-error">
-          Não foi possível excluir a cotação {describe(record)}:{' '}
-          {describeRateFailure(error).message}
-        </p>
-      ))}
+      {refusals.unlisted.map(refusalNote)}
 
       {pairs.length > 0 && (
         <section className="fx-latest" aria-labelledby="fx-latest-heading">
@@ -408,6 +417,7 @@ export default function ExchangeRatesPage() {
                           <span>{pairLabel(rate.from, rate.to)}</span>
                           {badge && <span className="badge badge-neutral">{badge}</span>}
                         </div>
+                        {refusals.of(rate.id).map(refusalNote)}
                       </td>
                       <td data-label="Data" data-secondary>
                         {formatDate(rate.rateDate)}

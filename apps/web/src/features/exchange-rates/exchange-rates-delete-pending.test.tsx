@@ -41,11 +41,20 @@ function installApi() {
           })
         })
       }
-      return json({ content: rows, page: 0, size: 20, totalElements: rows.length, totalPages: 1 })
+      const page = Number(new URL(String(input), 'http://test').searchParams.get('page') ?? 0)
+      return json({
+        content: page === 0 ? rows : [rate(3, 'GBP')],
+        page,
+        size: 20,
+        totalElements: paging.on ? 21 : rows.length,
+        totalPages: paging.on ? 2 : 1,
+      })
     }),
   )
   return writes
 }
+
+const paging = { on: false }
 
 function renderPage() {
   const client = new QueryClient({
@@ -61,6 +70,7 @@ function renderPage() {
 }
 
 afterEach(() => {
+  paging.on = false
   vi.unstubAllGlobals()
 })
 
@@ -108,5 +118,30 @@ describe('excluir uma cotação e fechar a confirmação durante o envio', () =>
     await waitFor(() => expect(confirm).toBeEnabled())
     await close(other)
     expect(screen.getByRole('alert')).toHaveTextContent('USD')
+  })
+
+  it('recusa: fica na linha da cotação e, em outra página, acima da lista', async () => {
+    const writes = installApi()
+    paging.on = true
+    renderPage()
+    await close(await send('USD'))
+    await writes[0].refuse()
+    const rowOf = () =>
+      screen.getByRole('button', { name: /^Ações da cotação USD/ }).closest('tr')
+
+    expect(rowOf()).toContainElement(await screen.findByRole('alert'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Próxima' }))
+    await screen.findByRole('button', { name: /^Ações da cotação GBP/ })
+    const above = screen.getByRole('alert')
+    expect(above).toHaveTextContent(/USD.*BRL de 10\/03\/2026/)
+    expect(above.closest('tr')).toBeNull()
+    expect(above.compareDocumentPosition(screen.getByRole('table'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+    await screen.findByRole('button', { name: /^Ações da cotação USD/ })
+    expect(rowOf()).toContainElement(screen.getByRole('alert'))
   })
 })
