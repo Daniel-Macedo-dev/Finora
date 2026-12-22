@@ -43,6 +43,7 @@ beforeEach(async () => {
       const path = String(input).replace(/^.*\/api/, '')
       const method = init?.method ?? 'GET'
       if (method !== 'GET') writes.push(`${method} ${path}`)
+      if (path === '/auth/me') return new Response(JSON.stringify(user))
       const body = path.startsWith('/settings')
         ? { baseCurrency: 'BRL' }
         : path.startsWith('/categories')

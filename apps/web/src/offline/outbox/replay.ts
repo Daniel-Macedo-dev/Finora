@@ -81,6 +81,14 @@ export function isQueueOwnerRefusal(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'SYNC_ACCOUNT_MISMATCH'
 }
 
+/**
+ * Whether the server turned the batch away because nobody is signed in. It
+ * answers that before applying any of it.
+ */
+export function isSessionEnd(error: unknown): boolean {
+  return error instanceof ApiError && error.isUnauthenticated
+}
+
 export interface ReplayOutcome {
   payload: VaultPayload
   applied: number
@@ -262,8 +270,9 @@ export async function replayOnce(
   try {
     results = await send(envelopes, vault.owner.id)
   } catch (error) {
-    // Refused for whose it is: nothing was tried, so no attempt is recorded.
-    if (isQueueOwnerRefusal(error)) throw error
+    // Refused for whose it is, or for having no session: nothing was tried, so no
+    // attempt is recorded.
+    if (isQueueOwnerRefusal(error) || isSessionEnd(error)) throw error
     // The batch may or may not have been applied — that is precisely the
     // ambiguity receipts exist for. Marking these failed would be a guess;
     // marking them retryable lets the same mutation ids ask the server.

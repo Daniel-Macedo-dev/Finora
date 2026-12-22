@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../../lib/api'
 import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import { setOfflineUnlocked } from '../../offline/session'
@@ -93,6 +94,11 @@ async function answer(input: unknown, init?: RequestInit): Promise<Response> {
         }
       }),
     })
+  }
+  // The reads that tell whose cookie they were made with: one of the dataset,
+  // and views only a screen asks for.
+  if (url.endsWith('/goals') || url.includes('/wishlist/') || url.includes('month=2025-01')) {
+    return json([{ of: server.cookie?.username }])
   }
   return json([])
 }
@@ -436,6 +442,110 @@ describe('A4: the same account again', () => {
     expect(second.ref.vault.state).toBe('UNLOCKED_ONLINE')
     expect(second.ref.vault.entries).toHaveLength(0)
   })
+})
+
+describe('preparing a copy when the account cannot be confirmed', () => {
+  const unconfirmed =
+    'Não foi possível confirmar a conta conectada, então nada foi salvo. Tente novamente.'
+  const failures: Array<[string, 'network' | 500]> = [
+    ['a network error', 'network'],
+    ['a 500', 500],
+  ]
+
+  it.each(failures)('creates none after %s', async (_name, failure) => {
+    const context = tab()
+    await waitFor(() => expect(context.ref.vault.state).toBe('ABSENT'))
+    server.cookie = accountB
+    server.sessionFailure = failure
+
+    await act(async () => {
+      await expect(context.ref.vault.enable(accountA, password)).rejects.toThrow(unconfirmed)
+    })
+
+    expect(await loadVault()).toBeNull()
+    expect(context.ref.vault.state).toBe('ABSENT')
+    expect(context.client.getQueryData(AUTH_ME_KEY)).toEqual(accountA)
+  })
+
+  it.each(failures)(
+    'leaves the stored record and the open copy as they were on a refresh after %s',
+    async (_name, failure) => {
+      const { ref } = await openCopyOfA()
+      const stored = await loadVault()
+      server.cookie = accountB
+      server.sessionFailure = failure
+
+      await act(async () => {
+        await expect(ref.vault.refresh(accountA, password)).rejects.toThrow(unconfirmed)
+      })
+
+      expect(await loadVault()).toStrictEqual(stored)
+      expect(ref.vault.state).toBe('UNLOCKED_ONLINE')
+      expect(ref.vault.owner?.id).toBe(accountA.id)
+    },
+  )
+
+  it('does not store on the next try what the unconfirmed one had read', async () => {
+    const context = tab()
+    await waitFor(() => expect(context.ref.vault.state).toBe('ABSENT'))
+    server.cookie = accountB
+    server.sessionFailure = 500
+    await act(async () => {
+      await expect(context.ref.vault.enable(accountA, password)).rejects.toThrow(unconfirmed)
+    })
+
+    server.cookie = accountA
+    server.sessionFailure = null
+    await act(async () => {
+      await context.ref.vault.enable(accountA, password)
+    })
+
+    const { payload } = await unlockVault((await loadVault())!, password)
+    expect(payload.queries.find((query) => query.queryKey[0] === 'goals')?.data).toEqual([
+      { of: 'ana' },
+    ])
+  })
+})
+
+describe('preparing a copy over what screens had cached', () => {
+  /** Views the preparation does not ask for by itself. */
+  const views: Array<[readonly unknown[], string]> = [
+    [['wishlist', 5], '/wishlist/5'],
+    [['wishlist', 5, 'price-history', 0], '/wishlist/5/price-history?page=0'],
+    [['budgets', '2025-01'], '/budgets?month=2025-01'],
+  ]
+
+  it.each(['enable', 'refresh'] as const)(
+    'stores on %s nothing another account cookie had answered',
+    async (how) => {
+      const context = how === 'refresh' ? await openCopyOfA() : tab()
+      const { client, ref } = context
+      if (how === 'enable') await waitFor(() => expect(ref.vault.state).toBe('ABSENT'))
+      server.cookie = accountB
+      await act(async () => {
+        for (const [queryKey, path] of views) {
+          await client.fetchQuery({ queryKey, queryFn: () => api.get(path) })
+        }
+        // Put there with no way to ask for it again.
+        client.setQueryData(['dashboard', '2025-01'], [{ of: 'bia' }])
+      })
+      server.cookie = accountA
+
+      await act(async () => {
+        await ref.vault[how](accountA, password)
+      })
+
+      const { payload } = await unlockVault((await loadVault())!, password)
+      expect(JSON.stringify(payload.queries)).not.toContain('bia')
+      // The views are still prepared, read again as the owner's.
+      for (const [queryKey] of views) {
+        expect(
+          payload.queries.find((query) => JSON.stringify(query.queryKey) === JSON.stringify(queryKey))
+            ?.data,
+        ).toEqual([{ of: 'ana' }])
+      }
+    },
+  )
 })
 
 describe('preparing a copy when the cached account is no longer the session', () => {

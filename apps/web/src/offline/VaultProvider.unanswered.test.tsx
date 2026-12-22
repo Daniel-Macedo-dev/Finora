@@ -330,8 +330,8 @@ beforeEach(async () => {
   resetCoordination()
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      new Response(JSON.stringify([]), {
+    vi.fn(async (input: unknown) =>
+      new Response(JSON.stringify(String(input).endsWith('/auth/me') ? owner : []), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),

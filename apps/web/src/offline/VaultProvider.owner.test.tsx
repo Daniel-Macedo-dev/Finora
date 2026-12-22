@@ -127,10 +127,11 @@ function cacheSnapshot(client: QueryClient) {
 beforeEach(async () => {
   await deleteVault()
   resetCoordination()
+  // The browser's cookie is A's; preparing a copy asks the server to confirm it.
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      new Response(JSON.stringify([]), {
+    vi.fn(async (input: unknown) =>
+      new Response(JSON.stringify(String(input).endsWith('/auth/me') ? accountA : []), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),

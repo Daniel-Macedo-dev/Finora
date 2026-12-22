@@ -55,6 +55,7 @@ function stubServer() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
+      if (String(input).endsWith('/auth/me')) return new Response(JSON.stringify(user))
       const isSettings = String(input).includes('/settings')
       if (isSettings) settingsRequests += 1
       const body = isSettings ? { baseCurrency: serverBase } : []

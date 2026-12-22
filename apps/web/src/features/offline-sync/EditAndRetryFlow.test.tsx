@@ -81,6 +81,7 @@ beforeEach(async () => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.endsWith('/auth/me')) return new Response(JSON.stringify(user))
       if (url.includes('/settings')) settingsRequests += 1
       const body = url.includes('/settings')
         ? settingsBody

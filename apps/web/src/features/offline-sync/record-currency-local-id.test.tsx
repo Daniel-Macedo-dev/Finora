@@ -39,6 +39,7 @@ beforeEach(async () => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input).replace(/^.*\/api/, '')
+      if (path === '/auth/me') return new Response(JSON.stringify(user))
       const body = path.startsWith('/settings') ? { baseCurrency: 'BRL' } : (answers[path] ?? [])
       return new Response(JSON.stringify(body), {
         status: 200,

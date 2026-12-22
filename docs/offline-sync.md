@@ -384,7 +384,8 @@ as gravadas pela v0.0.1, é tratada como possivelmente enviada.
 Um lote que com certeza não passou não fica marcado por causa da conta. O replay
 pergunta quem está conectado antes de marcar cada lote. Se a sessão mudar
 durante a gravação da marca, ou se a API recusar o lote com
-`SYNC_ACCOUNT_MISMATCH`, ele retira só as marcas que aquela gravação pôs: o que
+`SYNC_ACCOUNT_MISMATCH` ou `401` (nos dois casos nada foi aplicado), ele retira
+só as marcas que aquela gravação pôs: o que
 um envio anterior sem resposta já tinha marcado continua marcado. O que foi
 enfileirado atrás nesse intervalo é compactado como se a marca nunca tivesse
 existido. Se a pessoa ou o temporizador bloqueou a cópia, nada é gravado e a
@@ -528,11 +529,16 @@ do servidor) não muda nada.
 Um login feito em outra aba não altera o que esta aba tem em memória. Por isso o
 aplicativo pergunta ao servidor quem está conectado antes de cada lote da fila e
 depois de baixar os dados de uma cópia nova ou recriada. Se a resposta é outra
-conta, ou nenhuma, a cópia é bloqueada e nada é enviado nem gravado. Se não há
-resposta, o envio segue e quem decide é a API: o lote leva `ownerUserId`, e com a
-recusa `SYNC_ACCOUNT_MISMATCH` as entradas continuam pendentes, sem tentativa
-registrada, o cofre é bloqueado e a tela diz por quê. O envio manual e o
-automático passam pelo mesmo caminho.
+conta, ou nenhuma, a cópia é bloqueada e nada é enviado nem gravado.
+
+Se não há resposta (falha de rede, erro do servidor), o envio e a preparação
+seguem regras diferentes. O envio segue e quem decide é a API: o lote leva
+`ownerUserId`, e com a recusa `SYNC_ACCOUNT_MISMATCH` as entradas continuam
+pendentes, sem tentativa registrada, o cofre é bloqueado e a tela diz por quê. O
+envio manual e o automático passam pelo mesmo caminho. Já a preparação ou
+atualização da cópia **não grava nada**, porque o servidor não confere depois de
+quem são os dados lidos: o registro anterior e a cópia aberta ficam como estavam,
+sem bloqueio (não é troca de conta), e a tela pede para tentar novamente.
 
 Um replay pertence à cópia como estava aberta quando ele foi pedido. Depois de
 cada espera (a vez entre replays, o envio, a gravação) ele confere se ela ainda é
@@ -587,8 +593,9 @@ de exigir ação do usuário.
 suportada, conflito de chave de idempotência, conflito de versão ou exclusão
 remota. Repetir qualquer uma delas falharia de forma idêntica para sempre.
 
-Um 401 ou sessão expirada bloqueia a cópia e leva ao fluxo de segurança
-existente. A fila **não** é descartada.
+Um 401 ou sessão expirada, inclusive na resposta ao próprio envio do lote,
+bloqueia a cópia e leva ao fluxo de segurança existente. A fila **não** é
+descartada e nenhuma tentativa é registrada.
 
 Quando a rede falha depois do envio, as entradas voltam para "retentável", não
 para "falhou": assumir falha seria um palpite, e assumir sucesso esconderia
@@ -620,6 +627,13 @@ categorias do dono nas três chaves que os formulários usam (`all`, `EXPENSE` e
 `INCOME`). `useCategories(type)` guarda em cache por tipo, e os formulários que
 enfileiram pedem por tipo — cachear só a lista sem tipo deixava os selects vazios
 offline e, como categoria é obrigatória, nada podia ser enfileirado.
+
+A cópia só grava o que foi lido durante a própria preparação, antes de a conta
+ser confirmada: o cache das telas pode guardar respostas dadas ao cookie de
+outra conta. As visões que a lista não pede (detalhe e histórico dos últimos
+itens vistos, outros meses) são lidas de novo por quem as leu antes. Uma visão
+que não pode ser lida de novo fica fora da cópia, inclusive a que veio de uma
+cópia anterior e nenhuma tela abriu desde o desbloqueio.
 
 Continuam fora: conteúdo de arquivos de extrato, coleções de itens de importação,
 páginas ilimitadas de transações, histórico ilimitado de faturas e notificações,

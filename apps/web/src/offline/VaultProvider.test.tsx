@@ -89,13 +89,13 @@ function conflictResult(
 beforeEach(async () => {
   await deleteVault()
   resetCoordination()
-  // The dataset fetch is the only network the provider does while enabling.
+  // While enabling, the provider reads the dataset and confirms the account.
   vi.stubGlobal(
     'fetch',
     // A fresh Response per call: a body can only be read once, and enabling
     // the vault fetches the whole prepared dataset.
-    vi.fn(async () =>
-      new Response(JSON.stringify([]), {
+    vi.fn(async (input: unknown) =>
+      new Response(JSON.stringify(String(input).endsWith('/auth/me') ? user : []), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -424,6 +424,7 @@ describe('vault outbox lifecycle', () => {
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: unknown) => {
+          if (String(input).endsWith('/auth/me')) return new Response(JSON.stringify(user))
           const body = String(input).includes('/settings') ? { baseCurrency } : []
           return new Response(JSON.stringify(body), {
             status: 200,
@@ -609,6 +610,7 @@ describe('vault outbox lifecycle', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: unknown) => {
+        if (String(input).endsWith('/auth/me')) return new Response(JSON.stringify(user))
         const body = String(input).includes('/settings') ? { baseCurrency: 'BRL' } : []
         return new Response(JSON.stringify(body), {
           status: 200,
@@ -1132,12 +1134,12 @@ describe('vault outbox lifecycle', () => {
       let queued = false
       vi.stubGlobal(
         'fetch',
-        vi.fn(async () => {
+        vi.fn(async (input: unknown) => {
           if (!queued) {
             queued = true
             await api.current!.queue(goalCreate('during-the-download'))
           }
-          return new Response(JSON.stringify([]), {
+          return new Response(JSON.stringify(String(input).endsWith('/auth/me') ? user : []), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           })

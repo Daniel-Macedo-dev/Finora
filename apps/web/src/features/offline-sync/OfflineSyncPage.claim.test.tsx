@@ -348,6 +348,24 @@ describe('B1: an entry that never left is not left marked as sent', () => {
     expect(releaseClaim(claimBatch(queued)!, queued)).toEqual(queued)
   })
 
+  it('locks and keeps the entry, unmarked, when the send itself answers 401', async () => {
+    const context = await openCopyOfA()
+    await queueGoal(context, 'CREATE')
+    // The session ends between the question and the send.
+    server.afterSessionRead = () => {
+      server.cookie = null
+    }
+
+    await sync(context)
+
+    expect(server.posts).toHaveLength(1)
+    expect(context.ref.vault.state).toBe('LOCKED')
+    expect(context.client.getQueryData(AUTH_ME_KEY)).toBeNull()
+    expect(await storedQueue()).toMatchObject([
+      { status: 'PENDING', attemptCount: 0, lastError: null, notOnServer: true },
+    ])
+  })
+
   it('claims nothing in a copy locked and reopened since the run began', async () => {
     const context = await openCopyOfA()
     await queueGoal(context, 'CREATE')

@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { QueryCache, QueryClient, useQueryClient } from '@tanstack/react-query'
 import { AUTH_ME_KEY, readSessionAccount } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
@@ -49,6 +49,7 @@ import {
 import {
   claimBatch,
   isQueueOwnerRefusal,
+  isSessionEnd,
   mergeReplay,
   releaseClaim,
   replayOnce,
@@ -193,6 +194,8 @@ const genericError =
 const lockedMessage = 'A cópia offline está bloqueada.'
 const missingMessage = 'A cópia offline não existe mais.'
 const sessionEndedMessage = 'A sessão terminou. Entre novamente para preparar a cópia offline.'
+const unconfirmedMessage =
+  'Não foi possível confirmar a conta conectada, então nada foi salvo. Tente novamente.'
 
 const EMPTY_COUNTS: VaultCounts = {
   total: 0,
@@ -437,12 +440,36 @@ export function VaultProvider({
         }
         if (!sameCopy()) throw new Error(lockedMessage)
       }
+      // Only what is read from here on is stored: the app's cache may hold what
+      // another account's cookie was answered. It is read into a cache of its
+      // own, which reacts to errors as the app's does, so a 401 ends the session.
+      const reading = new QueryClient({
+        queryCache: new QueryCache(queryClient.getQueryCache().config),
+        defaultOptions: queryClient.getDefaultOptions(),
+      })
+      // Views screens had cached that the dataset does not list, such as the
+      // items last opened, are asked again by whoever read them.
+      const views = serializeAllowedQueries(queryClient).map(({ queryKey }) => ({
+        queryKey,
+        queryFn: queryClient.getQueryCache().find({ queryKey, exact: true })?.options.queryFn,
+      }))
+      let queries: ReturnType<typeof serializeAllowedQueries>
       try {
-        await fetchOfflineDataset(queryClient, currentMonth())
+        await fetchOfflineDataset(reading, currentMonth())
+        // A view that cannot be read again is left out of the copy.
+        await Promise.allSettled(
+          views.map(async ({ queryKey, queryFn }) => {
+            if (typeof queryFn !== 'function') return
+            await reading.ensureQueryData({ queryKey, queryFn, retry: false })
+          }),
+        )
+        queries = serializeAllowedQueries(reading)
       } catch (error) {
-        // A session change closes the copy and cancels the fetch: say that.
+        // The session may have changed meanwhile: say that.
         ensureStillMine()
         throw error
+      } finally {
+        reading.clear()
       }
       ensureStillMine()
       // Another tab may have changed the cookie without this tab's cache knowing,
@@ -453,11 +480,14 @@ export function VaultProvider({
       }
       ensureStillMine()
       if (account === null) throw new Error(sessionEndedMessage)
+      // What was read is stored as the owner's and no server check follows, as
+      // one does for a batch. Not an account change: nothing is locked.
+      if (account === undefined) throw new Error(unconfirmedMessage)
       const preparedAt = new Date().toISOString()
       const next = emptyPayload(
         { id: user.id, displayName: user.displayName, username: user.username },
         preparedAt,
-        serializeAllowedQueries(queryClient),
+        queries,
       )
       const { encrypted, session: created } = await createVault(next, password, createdAt)
       // Round-trips the record before trusting it: a vault that cannot be read
@@ -485,6 +515,14 @@ export function VaultProvider({
       session.current = created
       closedBySession.current = null
       closedBecause.current = lockedMessage
+      // The screens show what the copy holds, unless they have read it since.
+      hydrateAllowedQueries(
+        queryClient,
+        queries.filter(
+          ({ queryKey, dataUpdatedAt }) =>
+            (queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) <= dataUpdatedAt,
+        ),
+      )
       setDecrypted(next)
       setState('UNLOCKED_ONLINE')
       setError(null)
@@ -739,7 +777,7 @@ export function VaultProvider({
           } catch (error) {
             // Refused whole, nothing applied. Released while the replay lock is
             // held, so no other run has sent these entries meanwhile.
-            if (isQueueOwnerRefusal(error)) await release()
+            if (isQueueOwnerRefusal(error) || isSessionEnd(error)) await release()
             throw error
           }
         }
@@ -795,6 +833,11 @@ export function VaultProvider({
       if (isQueueOwnerRefusal(error)) {
         if (sameCopy()) refuse(current.owner)
         else if (!session.current) setError(OTHER_ACCOUNT_MESSAGE)
+        return null
+      }
+      if (isSessionEnd(error)) {
+        // Telling the cache closes the copy.
+        if (sameCopy()) queryClient.setQueryData(AUTH_ME_KEY, null)
         return null
       }
       // A closed copy just ends its run; there is nothing left to report on.
