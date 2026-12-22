@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
-import { act, renderHook, waitFor } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import useRecordConfirmation from './useRecordConfirmation'
+import useRecordConfirmation, { placeRefusals, type Refusal } from './useRecordConfirmation'
 
 interface Row {
   id: number
@@ -131,5 +132,146 @@ describe('useRecordConfirmation', () => {
     await send(B)
     await answer(1, 'succeed')
     expect(state().record).toBeNull()
+  })
+})
+
+type Requests = Array<{ succeed: () => void; refuse: () => void }>
+
+/** A list wired as the pages are: one record on each of two pages at a time, or both. */
+function List({ requests }: { requests: Requests }) {
+  const [rows, setRows] = useState([A, B])
+  const [hidden, setHidden] = useState(false)
+  const deletion = useRecordConfirmation<Row, number, number>({
+    mutation: useMutation({
+      mutationFn: (id: number) =>
+        new Promise<number>((resolve, reject) => {
+          requests.push({ succeed: () => resolve(id), refuse: () => reject(REFUSED) })
+        }),
+    }),
+    idOf: (row) => row.id,
+    variablesOf: (row) => row.id,
+  })
+  const shown = hidden ? [] : rows
+  const refusals = placeRefusals(
+    deletion.lateRefusals,
+    shown.map((row) => row.id),
+  )
+  const note = ({ id, record }: Refusal<Row>) => (
+    <p key={id} role="alert">
+      Recusado: {record.name}
+    </p>
+  )
+  return (
+    <>
+      <button type="button" onClick={() => setHidden((value) => !value)}>
+        Trocar página
+      </button>
+      {refusals.unlisted.map(note)}
+      <ul>
+        {shown.map((row) => (
+          <li key={row.id}>
+            <button type="button" onClick={() => deletion.open(row)}>
+              Excluir {row.name}
+            </button>
+            {refusals.of(row.id).map(note)}
+          </li>
+        ))}
+      </ul>
+      {deletion.record && (
+        <div role="dialog">
+          <button
+            type="button"
+            onClick={() =>
+              deletion.send((id) => setRows((list) => list.filter((row) => row.id !== id)))
+            }
+          >
+            Confirmar
+          </button>
+          <button type="button" onClick={deletion.close}>
+            Fechar
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+describe('placeRefusals in a list', () => {
+  function renderList() {
+    const requests: Requests = []
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <List requests={requests} />
+      </QueryClientProvider>,
+    )
+    const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
+    /** Confirms the delete of a row and closes the dialog before the answer. */
+    const send = async (row: Row) => {
+      await press(`Excluir ${row.name}`)
+      await press('Confirmar')
+      await press('Fechar')
+    }
+    const answer = (index: number, how: 'succeed' | 'refuse') =>
+      act(async () => requests[index][how]())
+    const rowOf = (row: Row) =>
+      screen.getByRole('button', { name: `Excluir ${row.name}` }).closest('li')!
+    return { press, send, answer, rowOf }
+  }
+
+  it('S1: a refusal after the dialog closed is inside the listed row', async () => {
+    const { send, answer, rowOf } = renderList()
+    await send(A)
+
+    await answer(0, 'refuse')
+
+    expect(rowOf(A)).toContainElement(await screen.findByRole('alert'))
+  })
+
+  it('S2: rows changed before the answer: above the list, then in the row, never twice', async () => {
+    const { press, send, answer, rowOf } = renderList()
+    await send(A)
+    await press('Trocar página')
+
+    await answer(0, 'refuse')
+
+    const above = await screen.findByRole('alert')
+    expect(above).toHaveTextContent('Recusado: A')
+    expect(above.compareDocumentPosition(screen.getByRole('list'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+
+    await press('Trocar página')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(rowOf(A)).toContainElement(screen.getByRole('alert'))
+  })
+
+  it('S3: two refused records each keep their own message in their row', async () => {
+    const { send, answer, rowOf } = renderList()
+    await send(A)
+    await answer(0, 'refuse')
+    await send(B)
+
+    await answer(1, 'refuse')
+
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    expect(within(rowOf(A)).getByRole('alert')).toHaveTextContent('Recusado: A')
+    expect(within(rowOf(B)).getByRole('alert')).toHaveTextContent('Recusado: B')
+  })
+
+  it('S4: deleted again with success, the old message leaves with the row', async () => {
+    const { send, answer } = renderList()
+    await send(A)
+    await answer(0, 'refuse')
+    await screen.findByRole('alert')
+    await send(A)
+
+    await answer(1, 'succeed')
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Excluir A' })).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

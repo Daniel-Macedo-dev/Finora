@@ -19,6 +19,19 @@ export interface Refusal<TRecord> {
 }
 
 /**
+ * Where a list shows its late refusals: each in the row of its record while that
+ * row is on screen (`of`), and above the list only when it is not (`unlisted`),
+ * so a refusal is shown exactly once and never lost.
+ */
+export function placeRefusals<TRecord>(refusals: Refusal<TRecord>[], listedIds: RecordId[]) {
+  const listed = new Set(listedIds)
+  return {
+    of: (id: RecordId) => refusals.filter((refusal) => refusal.id === id),
+    unlisted: refusals.filter((refusal) => !listed.has(refusal.id)),
+  }
+}
+
+/**
  * The confirmation of one record and the mutation it sends, for a mutation that
  * serves every record of a page. The dialog may be closed, or opened about
  * another record, while the request is still on its way.
