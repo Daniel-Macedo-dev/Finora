@@ -703,4 +703,9 @@ table.data.occurrence-table td {
   table.data.reflow.occurrence-table tbody tr:last-child {
     background-image: none;
   }
+
+  /* A sentence, not a status word: with large text it must wrap, not be cut. */
+  .occurrence-ended {
+    white-space: normal;
+  }
 }
