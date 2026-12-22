@@ -163,11 +163,14 @@ src/
   `queryFn` é chamada uma vez, fora da entrada, e só uma resposta é guardada (na
   sessão, o usuário ou `null` no 401). A falha não muda o que dá para ler, nem
   durante o pedido; a entrada de sessão fica intacta e as demais ficam marcadas
-  como antigas. Resposta para entrada já limpa ou atualizada é descartada. Nada é
-  removido do cache; ficam de fora entradas sem `queryFn` (restauradas do cofre e
-  ainda não lidas). Depois de recuperar, o foco que se perdeu vai para o título
-  da página (ou para o `<main>`); durante o pedido o botão usa `aria-disabled` e
-  mantém o foco.
+  como antigas. Resposta para entrada já limpa ou atualizada é descartada, e só a
+  pergunta mais nova sobre uma entrada pode guardar: se ela falhar, a anterior
+  continua descartada e outro “Tentar novamente” pergunta de novo. Uma resposta
+  não esconde uma invalidação: se a entrada estava invalidada quando ela chegou,
+  é guardada e continua marcada como antiga. Nada é removido do cache; ficam de
+  fora entradas sem `queryFn` (restauradas do cofre e ainda não lidas). Depois
+  de recuperar, o foco que se perdeu vai para o título da página (ou para o
+  `<main>`); durante o pedido o botão usa `aria-disabled` e mantém o foco.
 - `lazyPage` (`components/lazyPage.ts`) é o `React.lazy` das rotas: marca a
   falha ao carregar o módulo de uma página, porque o `React.lazy` guarda a
   rejeição e refazer a barreira não a recupera. Ver
