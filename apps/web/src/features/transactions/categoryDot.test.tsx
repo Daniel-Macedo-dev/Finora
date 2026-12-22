@@ -73,6 +73,27 @@ describe('the category palette', () => {
     return (hue * 60 + 360) % 360
   }
 
+  /** A colour as OKLab [L, a, b]: `oklch()` is polar OKLab, `#rrggbb` goes through linear sRGB. */
+  function oklabOf(value: string): [number, number, number] {
+    const oklch = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(value)
+    if (oklch) {
+      const hue = (Number(oklch[3]) * Math.PI) / 180
+      return [Number(oklch[1]), Number(oklch[2]) * Math.cos(hue), Number(oklch[2]) * Math.sin(hue)]
+    }
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const channel = parseInt(value.slice(i, i + 2), 16) / 255
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    })
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ]
+  }
+
   // The seeded categories, by id: Moradia, Alimentação, Transporte, Saúde,
   // Educação, Lazer, Compras, Assinaturas, Outros (despesa), Salário, Freelance
   // and Outros (receita).
@@ -103,6 +124,42 @@ describe('the category palette', () => {
       const b = hueOf(tokenIn(block, dotColor(id + 1)))
       const gap = Math.abs(a - b)
       expect(Math.min(gap, 360 - gap), `ids ${id} and ${id + 1}`).toBeGreaterThanOrEqual(90)
+    }
+  })
+
+  // Hues 30 degrees apart are too close on their own, so lightness separates
+  // them: no two of the twelve marks, for any pair of ids, are closer than 0.09.
+  it.each([
+    ['light', lightBlock],
+    ['dark', darkBlock],
+  ] as const)('keeps every pair of the twelve seeded ids at least 0.09 apart in OKLab in the %s theme', (_theme, block) => {
+    const labs = seededIds.map((id) => oklabOf(tokenIn(block, dotColor(id))))
+    for (let i = 0; i < labs.length; i++) {
+      for (let j = i + 1; j < labs.length; j++) {
+        const distance = Math.hypot(labs[i][0] - labs[j][0], labs[i][1] - labs[j][1], labs[i][2] - labs[j][2])
+        expect(distance, `ids ${i + 1} and ${j + 1}`).toBeGreaterThanOrEqual(0.09)
+      }
+    }
+  })
+
+  // Housing, food, transport, leisure, shopping and subscriptions (ids 1, 2, 3,
+  // 6, 7 and 8) are read side by side, so they never share a family of hue.
+  it.each([
+    ['light', lightBlock],
+    ['dark', darkBlock],
+  ] as const)('keeps the categories read side by side at least 55 degrees of hue apart in the %s theme', (_theme, block) => {
+    const together = [1, 2, 3, 6, 7, 8]
+    // The hue on the OKLCH wheel the tokens are laid out on, in both themes.
+    const hue = (id: number) => {
+      const [, a, b] = oklabOf(tokenIn(block, dotColor(id)))
+      return ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360
+    }
+    for (const first of together) {
+      for (const second of together.filter((id) => id > first)) {
+        const gap = Math.abs(hue(first) - hue(second))
+        // The dark values are rounded to hex, which moves a hue by a few degrees.
+        expect(Math.min(gap, 360 - gap), `ids ${first} and ${second}`).toBeGreaterThanOrEqual(55)
+      }
     }
   })
 

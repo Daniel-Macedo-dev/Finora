@@ -533,6 +533,85 @@ describe('the refined shared components', () => {
     expect(rule(signatureCss, '.marco.marco-core.marco-sm .marco-ring::after')).toMatch(/width: 5px;\s*height: 5px/)
   })
 
+  describe('the alert item', () => {
+    const alertCss = readFileSync(join(srcDir, 'components', 'AlertItem.css'), 'utf8')
+    const TONE_RULES = [
+      ['negative', 'negative'],
+      ['warning', 'warning'],
+      ['positive', 'positive'],
+      ['info', 'info'],
+      ['neutral', 'border-strong'],
+    ] as const
+
+    it.each(TONE_RULES)('draws the %s rule in var(--%s)', (tone, token) => {
+      expect(rule(alertCss, `.alert-item[data-tone='${tone}']`)).toContain(`--alert-tone: var(--${token})`)
+    })
+
+    it('is the plain surface with a 2px flush bar, no tinted fill and no brass', () => {
+      const item = rule(alertCss, '.alert-item')
+      expect(item).toContain('background: var(--bg-surface)')
+      expect(item).toContain('overflow: hidden')
+      expect(item).not.toMatch(/border-(top|left)/)
+      const bar = rule(alertCss, '.alert-item::before')
+      expect(bar).toContain('width: 2px')
+      expect(bar).toContain('background: var(--alert-tone)')
+      expect(alertCss).not.toMatch(/--brand|gradient|-soft/)
+      // The tone colours the rule only, never the text or the fill.
+      expect(alertCss.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/(^|[;{\s])(color|background):\s*var\(--(negative|warning|positive|info)/)
+    })
+
+    it.each(['light', 'dark'] as const)('keeps its text and its rules readable on the surface in the %s theme', (theme) => {
+      const surface = colourOf(theme, 'bg-surface')
+      for (const ink of ['ink-primary', 'ink-secondary']) {
+        expect(contrast(colourOf(theme, ink), surface), `${ink} on the surface`).toBeGreaterThanOrEqual(4.5)
+      }
+      for (const [, token] of TONE_RULES) {
+        expect(contrast(colourOf(theme, token), surface), `${token} rule on the surface`).toBeGreaterThanOrEqual(3)
+      }
+    })
+  })
+
+  describe('the segmented control', () => {
+    const segmentedCss = readFileSync(join(srcDir, 'components', 'Segmented.css'), 'utf8')
+
+    it('raises the chosen option without a coloured bottom border or a brass inset', () => {
+      const active = rule(segmentedCss, ".segmented-option[aria-pressed='true']")
+      expect(active).toContain('background: var(--bg-surface)')
+      expect(active).not.toMatch(/border-bottom|inset|--brand/)
+      expect(rule(segmentedCss, '.segmented[data-datum]')).toContain('background: var(--bg-subtle)')
+      expect(rule(segmentedCss, '.segmented-option')).toContain('min-height: var(--target-min)')
+      expect(segmentedCss).not.toMatch(/border-bottom/)
+    })
+
+    it('keeps the shared focus ring: nothing removes or replaces the outline', () => {
+      expect(segmentedCss).not.toMatch(/outline/)
+    })
+
+    it('scopes every rule to the component, apart from a page sheet with the same class names', () => {
+      const bare = segmentedCss.replace(/\/\*[\s\S]*?\*\//g, '')
+      const selectors = [...bare.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((match) => match[1].trim().split(','))
+      expect(selectors.length).toBeGreaterThan(8)
+      for (const selector of selectors) {
+        expect(selector.trim()).toMatch(/^\.segmented\[data-datum\]/)
+      }
+    })
+
+    it('draws a calibrated 1px rule and an 8px solid-core brass datum under the options', () => {
+      expect(rule(segmentedCss, '.segmented-rule')).toMatch(/height: 1px;[\s\S]*background: var\(--border-rule\)/)
+      const core = rule(segmentedCss, '.segmented-datum-core')
+      expect(core).toMatch(/width: 8px;\s*height: 8px/)
+      expect(core).toContain('background: var(--brand)')
+      expect(rule(segmentedCss, '.segmented-datum')).toContain('translateX(calc(var(--segmented-index, 0) * 100%))')
+    })
+
+    it('slides the datum only inside the no-preference motion block', () => {
+      const block = segmentedCss.slice(segmentedCss.indexOf('@media (prefers-reduced-motion: no-preference)'))
+      expect(block).toMatch(/\.segmented-datum\s*\{[^}]*transition:\s*transform/)
+      const outside = withoutNoPreferenceBlocks(segmentedCss)
+      expect(outside).not.toMatch(/transition/)
+    })
+  })
+
   it('declares twelve category tokens in both themes', () => {
     for (const theme of ['light', 'dark'] as const) {
       const tokens = tokensOf(theme)

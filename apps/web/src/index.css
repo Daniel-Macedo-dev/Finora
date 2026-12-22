@@ -241,21 +241,23 @@
   --chart-grid: oklch(0.916 0.01 82);
   --chart-axis: oklch(0.495 0.011 80);
 
-  /* Category palette: twelve marks on twelve hues 30 degrees apart, so no two
-     of the seeded categories share a colour. Each keeps 3:1 on the card and the
-     page. A mark only: the name is always printed beside it. */
-  --cat-1: oklch(0.6 0.14 25);
-  --cat-2: oklch(0.6 0.14 55);
-  --cat-3: oklch(0.6 0.12 85);
-  --cat-4: oklch(0.6 0.135 115);
-  --cat-5: oklch(0.6 0.14 145);
-  --cat-6: oklch(0.6 0.11 175);
-  --cat-7: oklch(0.6 0.1 205);
-  --cat-8: oklch(0.6 0.125 235);
-  --cat-9: oklch(0.6 0.14 265);
-  --cat-10: oklch(0.6 0.14 295);
-  --cat-11: oklch(0.6 0.14 325);
-  --cat-12: oklch(0.6 0.14 355);
+  /* Category palette: twelve marks on twelve hues 30 degrees apart, alternating
+     a lighter (0.62) and a darker (0.52) tone, so hues that sit close are told
+     apart by lightness too: every pair is at least 0.09 apart in OKLab. Each keeps
+     3:1 on the card and the page. A mark only: the name is always printed beside
+     it. */
+  --cat-1: oklch(0.62 0.15 25);
+  --cat-2: oklch(0.52 0.125 55);
+  --cat-3: oklch(0.62 0.125 85);
+  --cat-4: oklch(0.52 0.115 115);
+  --cat-5: oklch(0.62 0.15 145);
+  --cat-6: oklch(0.52 0.095 175);
+  --cat-7: oklch(0.62 0.105 205);
+  --cat-8: oklch(0.52 0.11 235);
+  --cat-9: oklch(0.62 0.15 265);
+  --cat-10: oklch(0.52 0.15 295);
+  --cat-11: oklch(0.62 0.15 325);
+  --cat-12: oklch(0.52 0.15 355);
 
   --focus-ring: oklch(0.205 0.008 75);
   /* The soft halo of an invalid field in focus: the border carries the 3:1. */
@@ -339,24 +341,25 @@
   --chart-2: #bcc1c7;
   --chart-3: #9aa0a8;
   --chart-4: #8c929a;
-  --chart-5: #7d838b;
+  --chart-5: #777d85;
   --chart-other: #6f757d;
   --chart-grid: #2a2d32;
   --chart-axis: #9aa0a8;
 
-  /* Real hues in the dark theme too: lighter marks, 7:1 on the card. */
-  --cat-1: #f28881;
-  --cat-2: #e99355;
-  --cat-3: #d0a43a;
-  --cat-4: #a8b44b;
-  --cat-5: #73c076;
-  --cat-6: #2dc5a6;
-  --cat-7: #0dc1d0;
-  --cat-8: #47b7f1;
-  --cat-9: #82a8fd;
-  --cat-10: #b199f4;
-  --cat-11: #d48dd8;
-  --cat-12: #ea86af;
+  /* Real hues in the dark theme too, alternating a lighter and a darker tone
+     like the light theme, all at least 5:1 on the card. */
+  --cat-1: #ffaba3;
+  --cat-2: #dd7b2b;
+  --cat-3: #f0bb3b;
+  --cat-4: #96a212;
+  --cat-5: #81dd85;
+  --cat-6: #15b194;
+  --cat-7: #00ddef;
+  --cat-8: #16a4e2;
+  --cat-9: #a9c4fc;
+  --cat-10: #a083ea;
+  --cat-11: #f5a1f9;
+  --cat-12: #de6d9d;
 
   --focus-ring: #eceef0;
   --negative-halo: oklch(0.77 0.13 25 / 0.3);
