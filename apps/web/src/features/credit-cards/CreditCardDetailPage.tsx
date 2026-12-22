@@ -17,6 +17,7 @@ import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import { formatDate, formatMonth } from '../../lib/format'
 import CardUtilization, { CardMark } from './CardUtilization'
 import { CardPageLoading } from './CreditCardLoading'
@@ -286,6 +287,10 @@ export default function CreditCardDetailPage() {
   const createPurchase = useCreatePurchase(cardId)
   const updatePurchase = useUpdatePurchase(cardId)
   const cancelPurchase = useCancelPurchase(cardId)
+  // A cancelled purchase stays listed but loses its row's buttons.
+  const { headingRef: purchasesHeadingRef, requestFocus } = useFocusAfterDelete(
+    cancelling !== null || purchases.isFetching,
+  )
 
   // The header stays through loading and failure so the page never loses its
   // title or its way back; the body is shaped like the loaded page.
@@ -358,7 +363,8 @@ export default function CreditCardDetailPage() {
     // On refusal (e.g. the card is in use) the dialog stays open and shows the
     // server's reason; only a successful delete leaves this page.
     deleteCard.mutate(cardId, {
-      onSuccess: () => navigate('/credit-cards', { replace: true }),
+      onSuccess: () =>
+        navigate('/credit-cards', { replace: true, state: { focusAfterDelete: true } }),
     })
   }
 
@@ -478,7 +484,12 @@ export default function CreditCardDetailPage() {
       </section>
 
       <section className="cc-section" aria-labelledby="cc-purchases-heading">
-        <h2 id="cc-purchases-heading" className="cc-section-title">
+        <h2
+          id="cc-purchases-heading"
+          ref={purchasesHeadingRef}
+          tabIndex={-1}
+          className="cc-section-title"
+        >
           Compras
         </h2>
         {purchases.isPending ? (
@@ -648,6 +659,7 @@ export default function CreditCardDetailPage() {
           if (cancelling) {
             cancelPurchase.mutate(cancelling.id, {
               onSuccess: () => {
+                requestFocus()
                 setCancelling(null)
                 cancelPurchase.reset()
               },

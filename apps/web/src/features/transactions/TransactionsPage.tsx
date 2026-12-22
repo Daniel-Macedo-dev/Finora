@@ -9,6 +9,7 @@ import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { HorizonteEmBranco, Marco, Regua } from '../../components/signature'
+import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import { currentMonth } from '../../lib/month'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
@@ -163,6 +164,10 @@ export default function TransactionsPage() {
   const createMutation = useCreateTransaction()
   const updateMutation = useUpdateTransaction()
   const deleteMutation = useDeleteTransaction()
+  const { headingRef, emptyActionRef, requestFocus } = useFocusAfterDelete<
+    HTMLHeadingElement,
+    HTMLDivElement
+  >(deleting !== null || transactions.isFetching)
 
   function resetToFirstPage() {
     setPage(0)
@@ -230,7 +235,10 @@ export default function TransactionsPage() {
     // The dialog stays open on a refusal so the reason is read next to the
     // button that caused it, and the row stays where it was.
     deleteMutation.mutate(deleting, {
-      onSuccess: () => setDeleting(null),
+      onSuccess: () => {
+        requestFocus()
+        setDeleting(null)
+      },
     })
   }
 
@@ -407,9 +415,11 @@ export default function TransactionsPage() {
       ) : transactions.isError ? (
         <ErrorState error={transactions.error} onRetry={() => transactions.refetch()} />
       ) : emptyLedger ? (
-        <EmptyLedger month={month} onCreate={openCreate} />
+        <div ref={emptyActionRef}>
+          <EmptyLedger month={month} onCreate={openCreate} />
+        </div>
       ) : data && rows.length === 0 ? (
-        <div className="tx-nomatch" role="status">
+        <div ref={emptyActionRef} className="tx-nomatch" role="status">
           <HorizonteEmBranco />
           <h2 className="tx-nomatch-title">Nada por aqui com esses filtros</h2>
           <p className="tx-nomatch-body">
@@ -481,7 +491,9 @@ export default function TransactionsPage() {
               <p className="tx-count">{countText}</p>
             </div>
 
-            <h2 className="visually-hidden">Lista de transações</h2>
+            <h2 ref={headingRef} tabIndex={-1} className="visually-hidden">
+              Lista de transações
+            </h2>
             {days.map((day, dayIndex) => (
               <Fragment key={day.date}>
                 <h3 className="tx-day" data-first={dayIndex === 0 ? '' : undefined}>

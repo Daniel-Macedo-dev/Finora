@@ -19,6 +19,7 @@ import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
 import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import CommitmentForm from './CommitmentForm'
@@ -70,6 +71,10 @@ export default function CommitmentsPage() {
   const deleteMutation = useDeleteCommitment()
   const activeMutation = useSetCommitmentActive()
   const processDue = useProcessDue()
+  // The list has no heading of its own: its labelled region stands for it.
+  const { headingRef, emptyActionRef, requestFocus } = useFocusAfterDelete<HTMLElement>(
+    deleting !== null || commitments.isFetching,
+  )
 
   function openCreate() {
     setEditing(null)
@@ -103,7 +108,12 @@ export default function CommitmentsPage() {
     }
     // Closes only on success: a refusal (history already executed) is read
     // inside the dialog, next to the button that caused it.
-    deleteMutation.mutate(deleting.id, { onSuccess: () => setDeleting(null) })
+    deleteMutation.mutate(deleting.id, {
+      onSuccess: () => {
+        requestFocus()
+        setDeleting(null)
+      },
+    })
   }
 
   function handleSubmit(request: CommitmentRequest) {
@@ -183,10 +193,12 @@ export default function CommitmentsPage() {
           title="Nenhum recorrente cadastrado"
           description="Cadastre salários, assinaturas e contas fixas para projetar o caixa e executar lançamentos automaticamente."
           action={
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} aria-hidden="true" />
-              Novo recorrente
-            </button>
+            <span ref={emptyActionRef}>
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} aria-hidden="true" />
+                Novo recorrente
+              </button>
+            </span>
           }
         />
       ) : commitments.data ? (
@@ -222,7 +234,12 @@ export default function CommitmentsPage() {
           </section>
 
         <div className="commitments-layout">
-          <section aria-label="Recorrentes cadastrados" className="commitments-main">
+          <section
+            ref={headingRef}
+            tabIndex={-1}
+            aria-label="Recorrentes cadastrados"
+            className="commitments-main"
+          >
             <ul className="commitment-list">
               {commitments.data.map((commitment) => {
                 const status = statusOf(commitment)

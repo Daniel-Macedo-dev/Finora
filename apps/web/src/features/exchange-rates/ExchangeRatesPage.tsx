@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import ActionMenu from '../../components/ActionMenu'
 import Dialog from '../../components/Dialog'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import { formatDate } from '../../lib/format'
 import { currencyOptions, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import {
@@ -78,9 +79,9 @@ export default function ExchangeRatesPage() {
   const updateMutation = useUpdateExchangeRate()
   const deleteMutation = useDeleteExchangeRate()
 
-  const headingRef = useRef<HTMLHeadingElement>(null)
-  const emptyActionRef = useRef<HTMLSpanElement>(null)
-  const focusAfterDelete = useRef(false)
+  const { headingRef, emptyActionRef, requestFocus } = useFocusAfterDelete(
+    deleting !== null || list.isFetching,
+  )
 
   const data = list.data
   const rows = data?.content ?? []
@@ -103,19 +104,6 @@ export default function ExchangeRatesPage() {
       setPage((current) => Math.max(0, current - 1))
     }
   }, [pastEnd])
-
-  // The row that held the focus is gone once the list refreshes, which would drop
-  // the keyboard on <body>: it moves to the list title (or the empty-state action).
-  useEffect(() => {
-    if (!focusAfterDelete.current || list.isFetching) {
-      return
-    }
-    const target = headingRef.current ?? emptyActionRef.current?.querySelector('button')
-    if (target) {
-      target.focus()
-      focusAfterDelete.current = false
-    }
-  })
 
   function changeFilter(apply: () => void) {
     apply()
@@ -193,7 +181,7 @@ export default function ExchangeRatesPage() {
     const target = deleting
     deleteMutation.mutate(target, {
       onSuccess: () => {
-        focusAfterDelete.current = true
+        requestFocus()
         setDeleting(null)
         setNotice(`Cotação ${describe(target)} excluída.`)
       },

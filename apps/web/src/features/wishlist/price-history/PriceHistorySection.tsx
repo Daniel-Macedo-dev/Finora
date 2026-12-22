@@ -6,6 +6,7 @@ import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
 import FormField from '../../../components/FormField'
 import { EmptyState, ErrorState, LoadingCards } from '../../../components/states'
+import useFocusAfterDelete from '../../../components/useFocusAfterDelete'
 import { formatDate } from '../../../lib/format'
 import { todayIso } from '../../../lib/month'
 import { currencyFractionDigits, formatMoney, parseMoneyInput, type CurrencyCode } from '../../../lib/money'
@@ -61,6 +62,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   const summary = usePriceHistorySummary(itemId)
   const chart = usePriceHistoryChart(itemId, filters)
   const remove = useDeletePriceSnapshot(itemId)
+  const { headingRef, requestFocus } = useFocusAfterDelete(deleting !== null || history.isFetching)
 
   /** A new page or a new filter starts the list collapsed again. */
   function restart(change: () => void) {
@@ -78,7 +80,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
 
   return <section id="historico-de-precos" className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
     <div className="wishlist-detail-section-header">
-      <div><h2 id="price-history-title">Histórico de preços</h2>
+      <div><h2 id="price-history-title" ref={headingRef} tabIndex={-1}>Histórico de preços</h2>
         <p className="price-lede">Observações manuais; opções atuais continuam sendo a fonte da análise.</p></div>
       <button className="btn btn-primary" type="button" onClick={() => setFormOpen(true)}>
         <Plus size={16} aria-hidden="true" /> Registrar preço
@@ -138,7 +140,7 @@ export default function PriceHistorySection({ itemId, options, offline, currency
 
     <SnapshotDialog key={`${editing?.id ?? 'new'}-${formOpen}`} itemId={itemId} options={options} offline={offline} currency={currency} open={formOpen || editing !== null} initial={editing} onClose={() => { setFormOpen(false); setEditing(null) }} />
     <ConfirmDialog open={deleting !== null} title="Excluir observação" message={`Excluir a observação de ${deleting?.merchant ?? ''} em ${deleting ? formatDate(deleting.observedOn) : ''}? A opção atual não será alterada.`}
-      confirmLabel="Excluir observação" danger busy={remove.isPending} onCancel={() => setDeleting(null)} onConfirm={() => deleting && remove.mutate(deleting, { onSuccess: () => setDeleting(null) })} />
+      confirmLabel="Excluir observação" danger busy={remove.isPending} onCancel={() => setDeleting(null)} onConfirm={() => deleting && remove.mutate(deleting, { onSuccess: () => { requestFocus(); setDeleting(null) } })} />
   </section>
 }
 

@@ -166,6 +166,13 @@
   border-radius: var(--radius-lg);
 }
 
+/* The list heading takes the focus after a delete. It is hidden from view, so
+   the panel it names draws the ring. */
+.tx-panel:has(> h2:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 @media (min-width: 900px) {
   .tx-panel {
     --tx-pad: var(--space-20);

@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { CircleAlert, Plus } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState } from '../../components/states'
+import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import { formatDate, formatMonth } from '../../lib/format'
 import CardUtilization, { CardMark } from './CardUtilization'
 import { CardTilesLoading } from './CreditCardLoading'
@@ -147,6 +148,13 @@ export default function CreditCardsPage() {
   const [formOpen, setFormOpen] = useState(false)
   const cards = useCreditCards()
   const createMutation = useCreateCreditCard()
+  // Deleting a card happens on its own page, which then lands here. The list
+  // has no heading of its own: its labelled region stands for it.
+  const arrival = useLocation().state as { focusAfterDelete?: boolean } | null
+  const { headingRef, emptyActionRef } = useFocusAfterDelete<HTMLElement>(
+    cards.isFetching,
+    arrival?.focusAfterDelete === true,
+  )
 
   function openCreate() {
     createMutation.reset()
@@ -179,20 +187,27 @@ export default function CreditCardsPage() {
           title="Nenhum cartão cadastrado"
           description="Cadastre um cartão para acompanhar faturas, parcelas e limite disponível."
           action={
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} aria-hidden="true" />
-              Adicionar cartão
-            </button>
+            <span ref={emptyActionRef}>
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} aria-hidden="true" />
+                Adicionar cartão
+              </button>
+            </span>
           }
         />
       ) : cards.data ? (
         <>
           <CardsSummary cards={cards.data} />
-          <div className="cc-grid">
+          <section
+            ref={headingRef}
+            tabIndex={-1}
+            aria-label="Cartões cadastrados"
+            className="cc-grid"
+          >
             {orderCards(cards.data).map((card) => (
               <CardSummaryTile key={card.id} card={card} />
             ))}
-          </div>
+          </section>
         </>
       ) : null}
 
