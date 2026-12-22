@@ -10,10 +10,12 @@ import {
   currencyFractionDigits,
   currencyOptions,
   formatMoneyParts,
+  isBlankAmount,
   isCurrencyCode,
   moneyInputText,
   readMoneyInput,
   type CurrencyCode,
+  type MoneyReading,
 } from '../../lib/money'
 import { dotColor } from './categoryDot'
 import { todayIso } from '../../lib/month'
@@ -112,7 +114,9 @@ export default function TransactionForm({
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const invalidAmount = 'Informe um valor maior que zero.'
-    const parsedAmount = readMoneyInput(amount, currency, invalidAmount)
+    const parsedAmount: MoneyReading = isBlankAmount(amount)
+      ? { error: invalidAmount }
+      : readMoneyInput(amount, currency)
     const nextErrors: FieldErrors = {}
     if (parsedAmount.error !== undefined || parsedAmount.value <= 0) {
       nextErrors.amount = parsedAmount.error ?? invalidAmount

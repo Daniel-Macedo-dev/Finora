@@ -314,6 +314,17 @@ describe('creating an invoice adjustment', () => {
     expect(adjustmentPosts(calls)).toHaveLength(0)
   })
 
+  it('takes an amount of only spaces as not filled, not as unreadable text', async () => {
+    const { calls } = renderInvoice('BRL')
+    const form = await openAdjustmentForm()
+    await userEvent.type(form.getByLabelText('Valor (BRL)'), '   ')
+    await userEvent.click(form.getByRole('button', { name: 'Registrar ajuste' }))
+
+    expect(await form.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(form.queryByText('Informe um valor numérico válido.')).toBeNull()
+    expect(adjustmentPosts(calls)).toHaveLength(0)
+  })
+
   it('refuses a description over 200 characters', async () => {
     const { calls } = renderInvoice('BRL')
     const form = await openAdjustmentForm()

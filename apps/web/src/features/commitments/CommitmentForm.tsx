@@ -7,10 +7,12 @@ import {
   currencyFractionDigits,
   currencyLabel,
   currencyOptions,
+  isBlankAmount,
   isCurrencyCode,
   moneyInputText,
   readMoneyInput,
   type CurrencyCode,
+  type MoneyReading,
 } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useAccounts, useCategories } from '../shared/api'
@@ -134,7 +136,9 @@ export default function CommitmentForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const amount = readMoneyInput(form.amount, currency, 'Informe um valor maior que zero.')
+    const amount: MoneyReading = isBlankAmount(form.amount)
+      ? { error: 'Informe um valor maior que zero.' }
+      : readMoneyInput(form.amount, currency)
     if (!form.description.trim()) {
       setFormError('Informe a descrição.')
       return

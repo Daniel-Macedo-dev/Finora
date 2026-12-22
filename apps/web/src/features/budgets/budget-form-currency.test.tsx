@@ -155,6 +155,23 @@ describe('budget create form', () => {
   })
 })
 
+describe('budget limit that is not an amount', () => {
+  it.each([
+    ['1,500', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um limite maior que zero.'],
+  ])('answers "%s" with "%s" and sends nothing', async (typed, message) => {
+    const fetchMock = mockApi('USD', 500)
+    renderPage()
+    const dialog = await openCreate()
+
+    await userEvent.type(within(dialog).getByLabelText('Limite mensal (USD)'), typed)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Criar orçamento' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+})
+
 describe('budget edit form', () => {
   it('pre-fills a yen limit without centavos', async () => {
     mockApi('JPY', 1500)

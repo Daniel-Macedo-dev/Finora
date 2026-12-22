@@ -7,10 +7,12 @@ import { errorMessage } from '../../components/states'
 import { api } from '../../lib/api'
 import {
   currencyFractionDigits,
+  isBlankAmount,
   isCurrencyCode,
   moneyInputText,
   readMoneyInput,
   type CurrencyCode,
+  type MoneyReading,
 } from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useCreditCards } from '../credit-cards/api'
@@ -156,13 +158,18 @@ export default function PurchaseOptionForm({
         kind === 'CASH'
           ? 'Informe o preço à vista.'
           : 'Informe o preço total parcelado (soma de todas as parcelas).'
-      const typedPrice = readMoneyInput(basePrice, currency, invalidPrice)
+      const typedPrice: MoneyReading = isBlankAmount(basePrice)
+        ? { error: invalidPrice }
+        : readMoneyInput(basePrice, currency)
       price = typedPrice.value ?? null
       if (price === null || price <= 0) {
         found.basePrice = typedPrice.error ?? invalidPrice
       }
-      const typedShipping = readMoneyInput(shipping || '0', currency, 'Informe um valor válido.')
-      const typedFees = readMoneyInput(fees || '0', currency, 'Informe um valor válido.')
+      // No shipping or no fees is nothing to add.
+      const readExtra = (raw: string): MoneyReading =>
+        isBlankAmount(raw) ? { value: 0 } : readMoneyInput(raw, currency)
+      const typedShipping = readExtra(shipping)
+      const typedFees = readExtra(fees)
       shippingValue = typedShipping.value ?? null
       feesValue = typedFees.value ?? null
       if (shippingValue === null || shippingValue < 0) {
@@ -174,7 +181,9 @@ export default function PurchaseOptionForm({
       if (kind === 'INSTALLMENT') {
         count = installmentCount ? Number(installmentCount) : null
         const invalidAmount = 'Informe o valor de cada parcela.'
-        const typedAmount = readMoneyInput(installmentAmount, currency, invalidAmount)
+        const typedAmount: MoneyReading = isBlankAmount(installmentAmount)
+          ? { error: invalidAmount }
+          : readMoneyInput(installmentAmount, currency)
         amount = typedAmount.value ?? null
         if (!count || count < 1 || !Number.isInteger(count)) {
           found.installmentCount = 'Informe o número de parcelas.'

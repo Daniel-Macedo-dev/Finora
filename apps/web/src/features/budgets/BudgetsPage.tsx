@@ -24,7 +24,9 @@ import {
   currencyOptions,
   emptyTotals,
   moneyInputText,
+  isBlankAmount,
   readMoneyInput,
+  type MoneyReading,
   type AppliedRate,
   type CurrencyCode,
   type MissingRate,
@@ -309,7 +311,9 @@ export default function BudgetsPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const limit = readMoneyInput(form.limit, limitCurrency, 'Informe um limite maior que zero.')
+    const limit: MoneyReading = isBlankAmount(form.limit)
+      ? { error: 'Informe um limite maior que zero.' }
+      : readMoneyInput(form.limit, limitCurrency)
     if (!form.categoryId) {
       setFormError('Selecione a categoria.')
       return

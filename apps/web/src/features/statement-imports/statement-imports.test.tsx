@@ -653,9 +653,13 @@ describe('ImportDetail preview', () => {
     ).not.toBeInTheDocument()
   })
 
-  it.each(['1,500.00', '1,500'])(
-    'refuses the unclear amount %s in the editor with the field error and no request',
-    async (typed) => {
+  it.each([
+    ['1,500.00', 'Informe um valor numérico válido.'],
+    ['1,500', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um valor maior que zero.'],
+  ])(
+    'refuses the amount "%s" in the editor with "%s" and no request',
+    async (typed, message) => {
       const calls = mockApi()
       renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
 
@@ -665,15 +669,15 @@ describe('ImportDetail preview', () => {
       await userEvent.type(field, typed)
       await userEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }))
 
-      expect(screen.getByText('Informe um valor maior que zero.')).toBeInTheDocument()
+      expect(screen.getByText(message)).toBeInTheDocument()
       expect(field).toHaveAttribute('aria-invalid', 'true')
       expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
     },
   )
 
   it.each([
-    ['1,500', 'Informe um valor maior que zero.'],
-    ['1,500.00', 'Informe um valor maior que zero.'],
+    ['1,500', 'Informe um valor numérico válido.'],
+    ['1,500.00', 'Informe um valor numérico válido.'],
     ['100,50', 'O iene não tem centavos: informe um valor inteiro.'],
   ])('refuses the yen amount %s in the editor with its own message and no request', async (typed, message) => {
     const yenItem = { ...BASE_ITEM, currency: 'JPY', amount: 1200, originalAmount: 1200 }

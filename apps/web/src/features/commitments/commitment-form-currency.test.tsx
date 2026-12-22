@@ -334,12 +334,16 @@ describe('CommitmentForm amount currency', () => {
     expect(screen.getByLabelText('Valor (JPY)')).toHaveValue('100,50')
   })
 
-  it('keeps the generic message for a zero or unreadable amount', async () => {
+  it.each([
+    ['abc', 'Informe um valor numérico válido.'],
+    ['0', 'Informe um valor maior que zero.'],
+    ['   ', 'Informe um valor maior que zero.'],
+  ])('answers the amount "%s" with "%s"', async (typed, message) => {
     const onSubmit = renderForm()
     await ready()
-    await fillCommon('abc')
+    await fillCommon(typed)
     await userEvent.click(screen.getByRole('button', { name: 'Criar recorrente' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Informe um valor maior que zero.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(onSubmit).not.toHaveBeenCalled()
   })
 })

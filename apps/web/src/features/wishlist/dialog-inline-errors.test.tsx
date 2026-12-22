@@ -212,7 +212,7 @@ describe('"Registrar preço": amounts typed the Brazilian way', () => {
     const bodies = renderRecording()
     fireEvent.change(screen.getByLabelText(label), { target: { value: 'abc' } })
     submitSnapshot()
-    expectInvalid(label, 'Informe um valor válido.')
+    expectInvalid(label, 'Informe um valor numérico válido.')
     expect(screen.getByLabelText(label)).toHaveFocus()
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(bodies).toHaveLength(0)
@@ -228,9 +228,18 @@ describe('"Registrar preço": amounts typed the Brazilian way', () => {
     fireEvent.change(screen.getByLabelText('Parcelas'), { target: { value: '10' } })
     fireEvent.change(screen.getByLabelText('Valor da parcela'), { target: { value: '9x' } })
     submitSnapshot()
-    expectInvalid('Preço', 'Informe um valor válido.')
-    expectInvalid('Valor da parcela', 'Informe um valor válido.')
+    expectInvalid('Preço', 'Informe um valor numérico válido.')
+    expectInvalid('Valor da parcela', 'Informe um valor numérico válido.')
     expect(bodies).toHaveLength(0)
+  })
+
+  it('takes shipping and fees of only spaces as not filled: zero', async () => {
+    const bodies = renderRecording()
+    fireEvent.change(screen.getByLabelText('Frete'), { target: { value: '   ' } })
+    fireEvent.change(screen.getByLabelText('Taxas'), { target: { value: '   ' } })
+    submitSnapshot()
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({ shipping: 0, fees: 0 })
   })
 
   it('shows a stored amount with the decimal comma when editing', () => {

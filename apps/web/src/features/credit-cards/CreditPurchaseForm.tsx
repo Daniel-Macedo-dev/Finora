@@ -6,8 +6,10 @@ import { ApiError } from '../../lib/api'
 import {
   currencyFractionDigits,
   formatMoney,
+  isBlankAmount,
   moneyInputText,
   readMoneyInput,
+  type MoneyReading,
 } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
@@ -60,7 +62,9 @@ export default function CreditPurchaseForm({
 
   // A purchase is always in its card's currency; there is nothing to choose.
   const invalidAmount = 'Informe um valor maior que zero.'
-  const reading = readMoneyInput(totalAmount, card.currency, invalidAmount)
+  const reading: MoneyReading = isBlankAmount(totalAmount)
+    ? { error: invalidAmount }
+    : readMoneyInput(totalAmount, card.currency)
   const parsedAmount = reading.value ?? null
   const noCents = currencyFractionDigits(card.currency) === 0
   const parsedCount = Number(installmentCount)

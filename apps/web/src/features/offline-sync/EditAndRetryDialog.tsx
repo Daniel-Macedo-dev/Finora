@@ -4,6 +4,7 @@ import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import {
   currencyFractionDigits,
+  isBlankAmount,
   moneyInputText,
   readMoneyInput,
   type CurrencyCode,
@@ -49,10 +50,10 @@ function missing(field: EditableField): string {
 }
 
 function parseMoney(raw: string, field: EditableField, currency: CurrencyCode): Parsed {
-  if (!raw.trim()) {
+  if (isBlankAmount(raw)) {
     return field.required ? { error: 'Informe um valor maior que zero.' } : {}
   }
-  const reading = readMoneyInput(raw, currency, 'Informe um valor numérico válido.')
+  const reading = readMoneyInput(raw, currency)
   if (reading.error !== undefined) return reading
   if ((field.required || field.positive) && reading.value <= 0) {
     return { error: 'Informe um valor maior que zero.' }

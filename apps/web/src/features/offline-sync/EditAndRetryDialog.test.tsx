@@ -279,6 +279,21 @@ describe('EditAndRetryDialog', () => {
     expect(reviseAndRetry).not.toHaveBeenCalled()
   })
 
+  it('takes a required amount of only spaces as not filled, not as unreadable text', async () => {
+    const user = userEvent.setup()
+    renderDialog(
+      entryOf('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
+    )
+    const amount = screen.getByLabelText(/^Valor/)
+    await user.clear(amount)
+    await user.type(amount, '   ')
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeVisible()
+    expect(screen.queryByText('Informe um valor numérico válido.')).toBeNull()
+    expect(reviseAndRetry).not.toHaveBeenCalled()
+  })
+
   it('cancel closes without touching the entry', async () => {
     const user = userEvent.setup()
     const { onClose } = renderDialog(

@@ -191,16 +191,30 @@ describe('TransactionForm — conta escolhida', () => {
     await user.type(screen.getByLabelText(`Valor (${code})`), typed)
     await submit(user)
 
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeTruthy()
+    expect(await screen.findByText('Informe um valor numérico válido.')).toBeTruthy()
     expect(screen.queryByText('O iene não tem centavos: informe um valor inteiro.')).toBeNull()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('trata um valor só com espaços como não preenchido', async () => {
+    mockApi()
+    const { onSubmit, user } = renderForm()
+    await fillRest(user)
+    await pickAccount(user, 'Conta dólar')
+
+    await user.type(screen.getByLabelText('Valor (USD)'), '   ')
+    await submit(user)
+
+    expect(await screen.findByText('Informe um valor maior que zero.')).toBeTruthy()
+    expect(screen.queryByText('Informe um valor numérico válido.')).toBeNull()
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it.each([
     ['0.500', 'O iene não tem centavos: informe um valor inteiro.'],
     ['0.005', 'O iene não tem centavos: informe um valor inteiro.'],
-    ['01.500', 'Informe um valor maior que zero.'],
-    ['0.500.000', 'Informe um valor maior que zero.'],
+    ['01.500', 'Informe um valor numérico válido.'],
+    ['0.500.000', 'Informe um valor numérico válido.'],
   ])('em ienes, não tira o ponto de "%s" para virar outro valor', async (typed, message) => {
     mockApi()
     const { onSubmit, user } = renderForm()

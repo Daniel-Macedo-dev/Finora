@@ -385,12 +385,15 @@ describe('CreditCardForm currency', () => {
     expect(await screen.findByText(YEN_NO_CENTS)).toBeInTheDocument()
   })
 
-  it('keeps the existing message for a value that is not a number', async () => {
+  it.each([
+    ['abc', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um limite maior que zero.'],
+  ])('answers the limit "%s" with "%s"', async (typed, message) => {
     const onSubmit = renderCardForm({ baseCurrency: 'JPY' })
     await screen.findByLabelText('Limite (JPY)')
-    await fillAndSubmit('Limite (JPY)', 'abc')
+    await fillAndSubmit('Limite (JPY)', typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um limite maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 
@@ -488,11 +491,14 @@ describe('CreditPurchaseForm currency', () => {
     expect(await screen.findByText(YEN_NO_CENTS)).toBeInTheDocument()
   })
 
-  it('keeps the existing message for a value that is not a number', async () => {
+  it.each([
+    ['abc', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um valor maior que zero.'],
+  ])('answers the total "%s" with "%s"', async (typed, message) => {
     const onSubmit = renderPurchaseForm(cardOf('JPY'))
-    await fillAndSubmit('Valor total (JPY)', 'abc')
+    await fillAndSubmit('Valor total (JPY)', typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 
@@ -513,7 +519,7 @@ describe('CreditPurchaseForm currency', () => {
     const onSubmit = renderPurchaseForm(cardOf(currency))
     await fillAndSubmit(`Valor total (${currency})`, typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText('Informe um valor numérico válido.')).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 
@@ -595,11 +601,14 @@ describe('InvoicePaymentForm currency', () => {
     expect(await screen.findByText(YEN_NO_CENTS)).toBeInTheDocument()
   })
 
-  it('keeps the existing message for a value that is not a number', async () => {
+  it.each([
+    ['abc', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um valor maior que zero.'],
+  ])('answers the partial amount "%s" with "%s"', async (typed, message) => {
     const onSubmit = await renderPaymentForm(invoiceOf('JPY', 20000), 3)
-    await payPartial('Valor parcial (JPY)', 'abc')
+    await payPartial('Valor parcial (JPY)', typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 
@@ -619,7 +628,7 @@ describe('InvoicePaymentForm currency', () => {
     const onSubmit = await renderPaymentForm(invoiceOf(currency, 20000), accountId)
     await payPartial(`Valor parcial (${currency})`, typed)
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(await screen.findByText('Informe um valor maior que zero.')).toBeInTheDocument()
+    expect(await screen.findByText('Informe um valor numérico válido.')).toBeInTheDocument()
     expect(screen.queryByText(YEN_NO_CENTS)).toBeNull()
   })
 

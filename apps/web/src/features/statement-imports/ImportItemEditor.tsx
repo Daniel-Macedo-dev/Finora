@@ -4,7 +4,13 @@ import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
-import { currencyFractionDigits, moneyInputText, readMoneyInput } from '../../lib/money'
+import {
+  currencyFractionDigits,
+  isBlankAmount,
+  moneyInputText,
+  readMoneyInput,
+  type MoneyReading,
+} from '../../lib/money'
 import { useCategories } from '../shared/api'
 import { useCreateCategoryRule, usePatchItem } from './api'
 import type { StatementItem, TransactionType } from './types'
@@ -47,7 +53,9 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const invalidAmount = 'Informe um valor maior que zero.'
-    const parsedAmount = readMoneyInput(amount, currency, invalidAmount)
+    const parsedAmount: MoneyReading = isBlankAmount(amount)
+      ? { error: invalidAmount }
+      : readMoneyInput(amount, currency)
     setLocalError(null)
     setAmountError(null)
     if (!description.trim()) {

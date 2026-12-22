@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/api'
 import {
   currencyFractionDigits,
   formatMoney,
+  isBlankAmount,
   readMoneyInput,
   type MoneyReading,
 } from '../../lib/money'
@@ -70,7 +71,9 @@ export default function InvoicePaymentForm({
     const reading: MoneyReading =
       mode === 'full'
         ? { value: invoice.outstandingAmount }
-        : readMoneyInput(amount, invoice.currency, invalidAmount)
+        : isBlankAmount(amount)
+          ? { error: invalidAmount }
+          : readMoneyInput(amount, invoice.currency)
     const nextErrors: FieldErrors = {}
     if (!accountId) {
       nextErrors.accountId = 'Selecione a conta que pagará a fatura.'

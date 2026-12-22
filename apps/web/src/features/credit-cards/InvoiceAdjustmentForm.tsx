@@ -5,6 +5,7 @@ import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
 import {
   currencyFractionDigits,
+  isBlankAmount,
   readMoneyInput,
   type CurrencyCode,
   type MoneyReading,
@@ -40,10 +41,10 @@ interface FieldErrors {
 
 function validateAmount(raw: string, currency: CurrencyCode): MoneyReading {
   const notPositive = 'Informe um valor maior que zero.'
-  if (!raw.trim()) {
+  if (isBlankAmount(raw)) {
     return { error: notPositive }
   }
-  const reading = readMoneyInput(raw, currency, 'Informe um valor numérico válido.')
+  const reading = readMoneyInput(raw, currency)
   if (reading.error === undefined && reading.value <= 0) {
     return { error: notPositive }
   }

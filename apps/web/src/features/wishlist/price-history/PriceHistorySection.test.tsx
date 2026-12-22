@@ -71,7 +71,7 @@ describe('SnapshotDialog unclear amounts', () => {
     fireEvent.change(screen.getByLabelText(label), { target: { value: typed } })
     fireEvent.click(screen.getByRole('button', { name: 'Salvar no histórico' }))
 
-    expect(screen.getByText('Informe um valor válido.')).toBeInTheDocument()
+    expect(screen.getByText('Informe um valor numérico válido.')).toBeInTheDocument()
     expect(screen.getByLabelText(label)).toHaveAttribute('aria-invalid', 'true')
     expect(fetchSpy).not.toHaveBeenCalled()
     vi.unstubAllGlobals()

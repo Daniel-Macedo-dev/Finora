@@ -6,9 +6,11 @@ import {
   currencyFractionDigits,
   currencyLabel,
   currencyOptions,
+  isBlankAmount,
   isCurrencyCode,
   readMoneyInput,
   type CurrencyCode,
+  type MoneyReading,
 } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
 import { serverMessage } from './api'
@@ -69,11 +71,10 @@ export default function AccountForm({
       return
     }
 
-    const opening = readMoneyInput(
-      balance.trim() === '' ? '0' : balance,
-      currency,
-      'Informe um saldo inicial válido.',
-    )
+    // An unfilled balance is an account that starts empty.
+    const opening: MoneyReading = isBlankAmount(balance)
+      ? { value: 0 }
+      : readMoneyInput(balance, currency)
     if (opening.error !== undefined) {
       setBalanceError(opening.error)
       return

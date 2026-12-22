@@ -234,6 +234,34 @@ describe('purchase option form — USD item from the route', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Frete e taxas não podem ser negativos.')
     expect(onSubmit).not.toHaveBeenCalled()
   })
+
+  it('answers unreadable text in an amount with the shared words', async () => {
+    const onSubmit = await renderUsd()
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (USD)', '1,500')
+    submit()
+    expect(screen.getByRole('alert')).toHaveTextContent('Informe um valor numérico válido.')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('takes shipping and fees of only spaces as not filled: zero', async () => {
+    const onSubmit = await renderUsd()
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (USD)', '10')
+    type('Frete (USD)', '   ')
+    type('Taxas (USD)', '   ')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ shipping: 0, fees: 0 }))
+  })
+
+  it('takes a price of only spaces as not filled, with the price’s own words', async () => {
+    const onSubmit = await renderUsd()
+    type('Loja / vendedor', 'Loja')
+    type('Preço à vista (USD)', '   ')
+    submit()
+    expect(screen.getByRole('alert')).toHaveTextContent('Informe o preço à vista.')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
 })
 
 describe('purchase option form — JPY item from the route', () => {

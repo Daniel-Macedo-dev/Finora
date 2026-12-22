@@ -14,7 +14,9 @@ import {
   currencyOptions,
   isCurrencyCode,
   moneyInputText,
+  isBlankAmount,
   readMoneyInput,
+  type MoneyReading,
   type CurrencyCode,
 } from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
@@ -167,8 +169,13 @@ export default function GoalsPage() {
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const invalidTarget = 'Informe um valor alvo maior que zero.'
-    const target = readMoneyInput(form.target, formCurrency, invalidTarget)
-    const current = readMoneyInput(form.current || '0', formCurrency, 'Informe um valor válido.')
+    const target: MoneyReading = isBlankAmount(form.target)
+      ? { error: invalidTarget }
+      : readMoneyInput(form.target, formCurrency)
+    // Nothing saved yet is a fair answer to an unfilled current amount.
+    const current: MoneyReading = isBlankAmount(form.current)
+      ? { value: 0 }
+      : readMoneyInput(form.current, formCurrency)
     if (!form.name.trim()) {
       setFormError('Informe o nome da meta.')
       return
@@ -215,7 +222,9 @@ export default function GoalsPage() {
       return
     }
     const invalid = 'Informe um valor diferente de zero (negativo para retirar).'
-    const amount = readMoneyInput(contribution, contributionCurrency, invalid)
+    const amount: MoneyReading = isBlankAmount(contribution)
+      ? { error: invalid }
+      : readMoneyInput(contribution, contributionCurrency)
     if (amount.error !== undefined || amount.value === 0) {
       setContributionError(amount.error ?? invalid)
       return

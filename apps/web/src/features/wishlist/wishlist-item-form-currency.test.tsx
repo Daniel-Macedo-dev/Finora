@@ -122,13 +122,33 @@ describe('wishlist item form — create in the base currency (USD)', () => {
     )
   })
 
-  it('keeps refusing an invalid price with the same message', async () => {
+  it('answers unreadable text in a price with the shared words', async () => {
     const onSubmit = await renderUsd()
     type('Nome do item', 'Camera')
     type('Preço alvo (USD)', 'abc')
     submit()
     expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Informe um valor numérico válido.')
+  })
+
+  it('keeps the field’s own words for a negative price', async () => {
+    const onSubmit = await renderUsd()
+    type('Nome do item', 'Camera')
+    type('Preço alvo (USD)', '-5')
+    submit()
+    expect(onSubmit).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('Preço alvo inválido.')
+  })
+
+  it('takes prices of only spaces as not filled: no price', async () => {
+    const onSubmit = await renderUsd()
+    type('Nome do item', 'Camera')
+    type('Preço de referência (USD)', '   ')
+    type('Preço alvo (USD)', '   ')
+    submit()
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ referencePrice: null, targetPrice: null }),
+    )
   })
 })
 

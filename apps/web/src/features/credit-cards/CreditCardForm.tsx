@@ -7,10 +7,12 @@ import {
   currencyFractionDigits,
   currencyLabel,
   currencyOptions,
+  isBlankAmount,
   isCurrencyCode,
   moneyInputText,
   readMoneyInput,
   type CurrencyCode,
+  type MoneyReading,
 } from '../../lib/money'
 import { useBaseCurrency } from '../commitments/api'
 import { useAccounts } from '../shared/api'
@@ -93,7 +95,9 @@ export default function CreditCardForm({
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const invalidLimit = 'Informe um limite maior que zero.'
-    const parsedLimit = readMoneyInput(creditLimit, currency, invalidLimit)
+    const parsedLimit: MoneyReading = isBlankAmount(creditLimit)
+      ? { error: invalidLimit }
+      : readMoneyInput(creditLimit, currency)
     const closing = Number(closingDay)
     const due = Number(dueDay)
     const nextErrors: FieldErrors = {}

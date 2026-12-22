@@ -8,6 +8,7 @@ import {
   currencyFractionDigits,
   currencyLabel,
   currencyOptions,
+  isBlankAmount,
   isCurrencyCode,
   moneyInputText,
   readMoneyInput,
@@ -45,14 +46,14 @@ interface WishlistItemFormProps {
   onCancel: () => void
 }
 
-/** A blank price is no price; a negative one is as invalid as unreadable text. */
+/** A blank price is no price; a negative one is refused in the field's own words. */
 function readOptionalPrice(
   raw: string,
   currency: CurrencyCode,
   invalid: string,
 ): { value: number | null; error?: string } {
-  if (!raw) return { value: null }
-  const reading = readMoneyInput(raw, currency, invalid)
+  if (isBlankAmount(raw)) return { value: null }
+  const reading = readMoneyInput(raw, currency)
   if (reading.error !== undefined) return { value: null, error: reading.error }
   return reading.value < 0 ? { value: null, error: invalid } : reading
 }

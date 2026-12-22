@@ -5,7 +5,7 @@ import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { api } from '../../lib/api'
 import { parsePercentInput } from '../../lib/format'
-import { moneyInputText, readMoneyInput } from '../../lib/money'
+import { isBlankAmount, moneyInputText, readMoneyInput, type MoneyReading } from '../../lib/money'
 import { applyThemePreference, getThemePreference, type ThemePreference } from '../../lib/theme'
 import { useVault } from '../../offline/VaultProvider'
 import './settings.css'
@@ -135,11 +135,9 @@ export default function SettingsPage() {
     if (!baseCurrency) {
       return
     }
-    const buffer = readMoneyInput(
-      form.buffer,
-      baseCurrency,
-      'Informe um valor válido para a reserva mínima.',
-    )
+    const buffer: MoneyReading = isBlankAmount(form.buffer)
+      ? { error: 'Informe um valor válido para a reserva mínima.' }
+      : readMoneyInput(form.buffer, baseCurrency)
     const maxRatio = Number(form.maxRatio)
     const rate = parsePercentInput(form.rate)
     const warning = Number(form.warning)

@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, LoadingCards } from '../../../components/states
 import useFocusAfterDelete from '../../../components/useFocusAfterDelete'
 import { formatDate } from '../../../lib/format'
 import { todayIso } from '../../../lib/month'
-import { currencyFractionDigits, formatMoney, moneyInputText, readMoneyInput, type CurrencyCode } from '../../../lib/money'
+import { currencyFractionDigits, formatMoney, isBlankAmount, moneyInputText, readMoneyInput, type CurrencyCode } from '../../../lib/money'
 import { useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
   usePriceHistoryChart, usePriceHistorySummary, useUpdatePriceSnapshot } from '../api'
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
@@ -167,8 +167,8 @@ const SNAPSHOT_FIELD_ORDER = ['merchant', 'basePrice', 'shipping', 'fees', 'coun
  * rule as every other money field. Blank is fine unless it is required.
  */
 function amountError(raw: string, currency: CurrencyCode, required: boolean, missing: string): string | undefined {
-  if (raw.trim() === '') return required ? missing : undefined
-  const reading = readMoneyInput(raw, currency, 'Informe um valor válido.')
+  if (isBlankAmount(raw)) return required ? missing : undefined
+  const reading = readMoneyInput(raw, currency)
   if (reading.error !== undefined) return reading.error
   if (required ? reading.value <= 0 : reading.value < 0) return required ? missing : 'O valor não pode ser negativo.'
   return undefined
@@ -176,7 +176,7 @@ function amountError(raw: string, currency: CurrencyCode, required: boolean, mis
 
 /** The amount in a field already checked by `amountError`; blank reads as null. */
 function amountValue(raw: string, currency: CurrencyCode): number | null {
-  return readMoneyInput(raw, currency, '').value ?? null
+  return readMoneyInput(raw, currency).value ?? null
 }
 
 function isWebLink(raw: string): boolean {

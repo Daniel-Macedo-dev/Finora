@@ -174,7 +174,7 @@ describe('goal create form', () => {
 })
 
 describe('goal current amount', () => {
-  const INVALID = 'Informe um valor válido.'
+  const INVALID = 'Informe um valor numérico válido.'
   const NEGATIVE = 'O valor atual não pode ser negativo.'
 
   async function createWithCurrent(currency: 'BRL' | 'JPY', current: string) {
@@ -194,7 +194,6 @@ describe('goal current amount', () => {
     ['BRL', 'abc', INVALID],
     ['BRL', '1,500', INVALID],
     ['BRL', '1,500.00', INVALID],
-    ['BRL', '   ', INVALID],
     ['BRL', '-5', NEGATIVE],
     ['BRL', '-1.000', NEGATIVE],
     ['JPY', '1,500', INVALID],
@@ -207,6 +206,14 @@ describe('goal current amount', () => {
 
     expect(within(dialog).getByRole('alert')).toHaveTextContent(message)
     expect(writes(fetchMock)).toHaveLength(0)
+  })
+
+  it('takes a current amount of only spaces as not filled: zero', async () => {
+    const { fetchMock } = await createWithCurrent('BRL', '   ')
+
+    const calls = writes(fetchMock)
+    expect(calls).toHaveLength(1)
+    expect(bodyOf(calls[0])).toMatchObject({ currentAmount: 0 })
   })
 
   it('sends 1.500 yen as 1500', async () => {
@@ -302,6 +309,40 @@ describe('goal edit form', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(YEN_MESSAGE)
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+})
+
+describe('goal amounts that are not amounts', () => {
+  it.each([
+    ['1,500', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um valor alvo maior que zero.'],
+  ])('answers the target "%s" with "%s"', async (typed, message) => {
+    const fetchMock = mockApi('USD', BRL_GOAL)
+    renderPage()
+    const dialog = await openCreate()
+    await waitFor(() => expect(within(dialog).getByLabelText('Moeda')).toHaveValue('USD'))
+
+    await userEvent.type(within(dialog).getByLabelText('Nome da meta'), 'Carro')
+    await userEvent.type(within(dialog).getByLabelText('Valor alvo (USD)'), typed)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Criar meta' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
+    expect(writes(fetchMock)).toHaveLength(0)
+  })
+
+  it.each([
+    ['1,500', 'Informe um valor numérico válido.'],
+    ['   ', 'Informe um valor diferente de zero (negativo para retirar).'],
+  ])('answers the contribution "%s" with "%s"', async (typed, message) => {
+    const fetchMock = mockApi('USD', goal('USD', { target: 5000, current: 0 }))
+    renderPage()
+    const dialog = await openContribute()
+
+    await userEvent.type(within(dialog).getByLabelText('Valor do aporte (USD)'), typed)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Registrar' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
     expect(writes(fetchMock)).toHaveLength(0)
   })
 })

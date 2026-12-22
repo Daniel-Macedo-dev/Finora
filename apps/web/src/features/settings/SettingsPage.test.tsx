@@ -261,7 +261,7 @@ describe('SettingsPage: the typed assumptions', () => {
       await userEvent.type(field, typed)
       await save()
 
-      expect(screen.getByText('Informe um valor válido para a reserva mínima.')).toBeInTheDocument()
+      expect(screen.getByText('Informe um valor numérico válido.')).toBeInTheDocument()
       expect(apiPut).not.toHaveBeenCalled()
     },
   )
@@ -275,14 +275,16 @@ describe('SettingsPage: the typed assumptions', () => {
     await save()
   }
 
-  const INVALID = 'Informe um valor válido para a reserva mínima.'
+  const BLANK = 'Informe um valor válido para a reserva mínima.'
+  const INVALID = 'Informe um valor numérico válido.'
   const NEGATIVE = 'A reserva mínima não pode ser negativa.'
   const NO_CENTS = 'O iene não tem centavos: informe um valor inteiro.'
   const TWO_DECIMALS = 'Use no máximo duas casas decimais.'
 
   it.each([
     ['BRL', '10,1234', TWO_DECIMALS],
-    ['BRL', '', INVALID],
+    ['BRL', '', BLANK],
+    ['BRL', '   ', BLANK],
     ['BRL', 'abc', INVALID],
     ['BRL', '1.2.3', INVALID],
     ['BRL', '-5', NEGATIVE],
