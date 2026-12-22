@@ -295,6 +295,103 @@ class OccurrenceEndedBillTest extends AbstractIntegrationTest {
         assertThat(nextDueDate(bill)).isEqualTo(today.plusDays(8).toString());
     }
 
+    // ── what the occurrence answers ──────────────────────────────────────────
+
+    @Test
+    void theAnswerSaysTheOccurrenceIsAfterTheEndAndAsksNothing() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        LocalDate start = today.minusDays(6);
+        long bill = endedBill(Target.ACCOUNT, scheduled);
+        likelyEntry();
+
+        for (JsonNode row : List.of(previewed(bill, scheduled), historical(bill, scheduled))) {
+            assertThat(row.get("afterEnd").asBoolean()).isTrue();
+            assertThat(row.get("confirmationDue").asBoolean()).isFalse();
+            assertThat(row.get("status").asString()).isEqualTo("SCHEDULED");
+        }
+
+        update(bill, Target.ACCOUNT, start, scheduled, null);
+
+        for (JsonNode row : List.of(previewed(bill, scheduled), historical(bill, scheduled))) {
+            assertThat(row.get("afterEnd").asBoolean()).isFalse();
+            assertThat(row.get("confirmationDue").asBoolean()).isTrue();
+        }
+    }
+
+    @Test
+    void theEndDateItselfIsNotAfterTheEnd() throws Exception {
+        LocalDate scheduled = today.plusDays(5);
+        long bill = monthly(Target.ACCOUNT, today.minusDays(1), scheduled);
+        move(bill, scheduled, today);
+        end(bill, scheduled);
+        likelyEntry();
+
+        JsonNode row = previewed(bill, scheduled);
+        assertThat(row.get("afterEnd").asBoolean()).isFalse();
+        assertThat(row.get("confirmationDue").asBoolean()).isTrue();
+    }
+
+    @Test
+    void everyActionAnswersThatTheOccurrenceIsAfterTheEnd() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        long bill = endedBill(Target.ACCOUNT, scheduled);
+        long entry = likelyEntry();
+
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "reschedule")),
+                "{\"newDate\": \"%s\"}".formatted(today), 200));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "skip")), null, 200));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "unskip")), null, 200));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "link")),
+                "{\"transactionId\": %d}".formatted(entry), 200));
+        assertAfterEnd(previewed(bill, scheduled));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "unlink")), null, 200));
+    }
+
+    @Test
+    void anOccurrencePostedBeforeTheBillEndedCanStillBeReversed() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        long bill = monthly(Target.ACCOUNT, today.minusDays(1), scheduled);
+        JsonNode posted = send(post(occurrence(bill, scheduled, "materialize")), null, 200);
+        assertThat(posted.get("afterEnd").asBoolean()).isFalse();
+        end(bill, today);
+
+        assertAfterEnd(previewed(bill, scheduled));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "reverse")), null, 200));
+    }
+
+    private static void assertAfterEnd(JsonNode row) {
+        assertThat(row.get("afterEnd").asBoolean()).as(row.toString()).isTrue();
+        assertThat(row.get("confirmationDue").asBoolean()).isFalse();
+    }
+
+    /** An unlinked entry that matches the bill today, so the API would ask about it. */
+    private long likelyEntry() throws Exception {
+        return create("/api/transactions", """
+                {"type": "EXPENSE", "amount": 10.00, "description": "Já paga", "date": "%s",
+                 "categoryId": %d, "accountId": %d}
+                """.formatted(today, expense, accountId));
+    }
+
+    private JsonNode previewed(long bill, LocalDate scheduled) throws Exception {
+        String url = "/api/commitments/%d/occurrences?from=%s&to=%s"
+                .formatted(bill, today.minusDays(31), today.plusDays(60));
+        return rowOf(read(url).get("occurrences"), scheduled);
+    }
+
+    private JsonNode historical(long bill, LocalDate scheduled) throws Exception {
+        String url = "/api/commitments/%d/occurrences/history".formatted(bill);
+        return rowOf(read(url).get("content"), scheduled);
+    }
+
+    private static JsonNode rowOf(JsonNode rows, LocalDate scheduled) {
+        for (JsonNode row : rows) {
+            if (row.get("scheduledDate").asString().equals(scheduled.toString())) {
+                return row;
+            }
+        }
+        throw new AssertionError("no occurrence scheduled on " + scheduled);
+    }
+
     // ── next due date ────────────────────────────────────────────────────────
 
     @Test
