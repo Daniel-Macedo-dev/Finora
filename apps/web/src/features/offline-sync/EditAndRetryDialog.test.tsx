@@ -157,7 +157,21 @@ describe('EditAndRetryDialog', () => {
     await user.type(field, '100,50')
     await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
 
-    expect(await screen.findByText('JPY não tem centavos: informe um valor inteiro.')).toBeVisible()
+    expect(await screen.findByText('O iene não tem centavos: informe um valor inteiro.')).toBeVisible()
+    expect(reviseAndRetry).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['BRL', 1.005, '1,005'],
+    ['JPY', 100.5, '100,50'],
+  ])('never rounds a queued %s amount of %s, and does not save it', async (currency, stored, shown) => {
+    const user = userEvent.setup()
+    renderDialog(entryOf('GOAL', { name: 'Viagem', targetAmount: stored, currency }))
+    expect(screen.getByLabelText(/^Valor alvo/)).toHaveValue(shown)
+
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+
+    expect(screen.getByLabelText(/^Valor alvo/)).toHaveAttribute('aria-invalid', 'true')
     expect(reviseAndRetry).not.toHaveBeenCalled()
   })
 
@@ -339,7 +353,7 @@ describe('currency of a conflict the server answered without a snapshot', () => 
     await user.clear(field)
     await user.type(field, '100,50')
     await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
-    expect(await screen.findByText('JPY não tem centavos: informe um valor inteiro.')).toBeVisible()
+    expect(await screen.findByText('O iene não tem centavos: informe um valor inteiro.')).toBeVisible()
     expect(reviseAndRetry).not.toHaveBeenCalled()
 
     await user.clear(field)
