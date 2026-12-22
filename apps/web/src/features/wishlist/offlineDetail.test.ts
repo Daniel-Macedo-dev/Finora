@@ -197,6 +197,44 @@ describe('purchase option projection', () => {
     expect(projectOptions(serverOptions, [other], 7)).toHaveLength(1)
   })
 
+  const editBehind = (create: OutboxEntry, payload: Record<string, unknown>): OutboxEntry => ({
+    ...create,
+    clientMutationId: `${create.clientMutationId}-edit`,
+    operation: 'UPDATE',
+    payload,
+  })
+
+  it('shows the edits waiting behind an unanswered local item and its option', () => {
+    const item = entry()
+    const detail = localItemDetail(
+      [
+        item,
+        optionEntry,
+        editBehind(item, { name: 'Notebook novo', priority: 'LOW' }),
+        editBehind(optionEntry, { merchant: 'Loja B', basePrice: 90 }),
+      ],
+      item,
+      'BRL',
+    )
+
+    expect([detail.name, detail.priority]).toEqual(['Notebook novo', 'LOW'])
+    expect(detail.options.map((option) => [option.merchant, option.nominalCost]))
+      .toEqual([['Loja B', 90]])
+  })
+
+  it('shows the edit waiting behind an unanswered option of a server item', () => {
+    const created = {
+      ...optionEntry,
+      dependencies: [],
+      payload: { ...optionEntry.payload, item: { serverId: 7 } },
+    }
+    const edit = editBehind(created, { merchant: 'Loja B', basePrice: 90 })
+
+    const rows = projectOptions(serverOptions, [created, edit], 7)
+
+    expect(rows.map((row) => row.item.merchant)).toEqual(['Loja B', 'Loja do servidor'])
+  })
+
   it('lays a queued edit over the server option and keeps its id', () => {
     const edit = entry({
       resourceType: 'PURCHASE_OPTION',

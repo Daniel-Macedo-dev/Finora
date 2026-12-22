@@ -733,8 +733,7 @@ describe('currency of a transaction created offline', () => {
       operation: 'UPDATE',
       payload: { amount: 100, description: 'Pousada', currency: 'USD' },
     })
-    // The row is still the create's: the list does not project an edit that has
-    // no server id yet.
-    expect(await amountOf('Hotel')).toBe(formatMoney(-100, 'USD'))
+    // The row is the create as the edit waiting behind it left it.
+    expect(await amountOf('Pousada')).toBe(formatMoney(-100, 'USD'))
   })
 })

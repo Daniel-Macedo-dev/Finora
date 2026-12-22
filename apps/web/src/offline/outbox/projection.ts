@@ -79,6 +79,32 @@ export function isUnanswered(entry: OutboxEntry): boolean {
 }
 
 /**
+ * A queued creation as the person last left it, for the screens to show.
+ *
+ * While its send has no answer, a later edit cannot be folded into it and waits
+ * behind it, with no server id to lay it over a row. The edit carries the whole
+ * record, except that not every form names the currency, which never changes.
+ */
+export function asEdited(creation: OutboxEntry, entries: readonly OutboxEntry[]): OutboxEntry {
+  const edit = entries
+    .filter(
+      (entry) =>
+        entry.operation === 'UPDATE'
+        && entry.resourceType === creation.resourceType
+        && entry.clientResourceId === creation.clientResourceId
+        && isUnanswered(entry),
+    )
+    .at(-1)
+  if (!edit) return creation
+  const { currency } = creation.payload
+  return {
+    ...creation,
+    payload: { ...(currency === undefined ? {} : { currency }), ...edit.payload },
+    label: edit.label,
+  }
+}
+
+/**
  * Combines the last server snapshot with the queue.
  *
  * Locally created resources appear first (they are the newest thing the user
@@ -114,7 +140,8 @@ export function projectList<T extends { id: number }>(
     return [{ item: projected, pending: stateFor(entry), entry }]
   })
 
-  const created: Projected<T>[] = creations.flatMap((entry) => {
+  const created: Projected<T>[] = creations.flatMap((creation) => {
+    const entry = asEdited(creation, relevant)
     const item = build(null, entry)
     return item ? [{ item, pending: stateFor(entry), entry }] : []
   })

@@ -160,20 +160,18 @@ function changes(later: OutboxEntry, created: OutboxEntry): boolean {
  * The queue as the screens and the automatic triggers read it.
  *
  * A change waiting behind an unanswered one is marked `waiting`: it is not due
- * before that one is. A creation still being asked about shows what the person
- * did to it since: deleted, it is marked `withdrawn` and no longer counts as
- * anything's child; edited, it carries the newer values.
+ * before that one is. A creation still being asked about that the person has
+ * since deleted is marked `withdrawn` and no longer counts as anything's child.
+ * One edited since keeps what was sent: see `asEdited` for what the rows show.
  */
 export function screenEntries(entries: OutboxEntry[]): OutboxEntry[] {
   return entries.map((entry, index) => {
     if (waitsForAnswer(entries, index)) return { ...entry, waiting: true }
     if (entry.operation !== 'CREATE') return entry
-    const later = entries.filter((candidate) => changes(candidate, entry))
-    if (later.some((candidate) => candidate.operation === 'DELETE')) {
-      return { ...entry, withdrawn: true, dependencies: [] }
-    }
-    const edit = later.at(-1)
-    return edit ? { ...entry, payload: edit.payload, label: edit.label } : entry
+    const deleted = entries.some(
+      (candidate) => candidate.operation === 'DELETE' && changes(candidate, entry),
+    )
+    return deleted ? { ...entry, withdrawn: true, dependencies: [] } : entry
   })
 }
 
