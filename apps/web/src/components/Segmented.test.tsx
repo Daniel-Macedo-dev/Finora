@@ -90,6 +90,34 @@ describe('Segmented', () => {
     expect(colourOf(screen.getByRole('button', { name: 'Claro' }), rules)).toBe('var(--brand-ink)')
   })
 
+  // jsdom never matches `:active`, so the press rules are matched with it taken off.
+  describe('the press effect of the Settings page sheet', () => {
+    const pressRules = () =>
+      cssRules('features/settings/settings.css', ['(prefers-reduced-motion: no-preference)']).flatMap((rule) => {
+        const selectors = rule.selectors.filter((selector) => selector.includes(':active'))
+        return selectors.length ? [{ ...rule, selectors: selectors.map((s) => s.replaceAll(':active', '')) }] : []
+      })
+
+    it('does not reach the options of this component', () => {
+      render(<Harness />)
+      for (const option of screen.getAllByRole('button')) {
+        expect(declaredValue(option, 'transform', pressRules())).toBeUndefined()
+      }
+    })
+
+    it('stays on the options of the Settings page', () => {
+      render(
+        <div role="group" aria-label="Tema" className="segmented">
+          <button type="button" className="segmented-option" aria-pressed="false">
+            Escuro
+          </button>
+        </div>,
+      )
+      const option = screen.getByRole('button', { name: 'Escuro' })
+      expect(declaredValue(option, 'transform', pressRules())).toBe('scale(var(--press-scale))')
+    })
+  })
+
   describe('the edge of an option', () => {
     const SHEETS = ['index.css', 'components/Segmented.css', 'features/settings/settings.css']
 

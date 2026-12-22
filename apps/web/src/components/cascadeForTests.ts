@@ -33,9 +33,10 @@ export function splitTopLevel(text: string, separator: ',' | ';' | ' '): string[
 }
 
 /**
- * The style rules of a sheet at a `src`-relative path. The rules of an @media
- * block are kept only when its condition is listed in `media`; other at-rules
- * (keyframes, font faces) are left out.
+ * The style rules of a sheet at a `src`-relative path. The rules of an @media or
+ * @container block are kept only when its condition is listed in `media` (a
+ * container condition with its name: `cc-host (max-width: 639.98px)`); other
+ * at-rules (keyframes, font faces) are left out.
  */
 export function cssRules(path: string, media: string[] = []): CssRule[] {
   const css = readFileSync(join(srcDir, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -48,8 +49,9 @@ export function cssRules(path: string, media: string[] = []): CssRule[] {
       if (char === '{' && depth++ === 0) continue
       if (char === '}' && --depth === 0) {
         const name = head.slice(head.lastIndexOf(';') + 1).trim()
-        if (name.startsWith('@media')) {
-          if (media.includes(name.slice('@media'.length).trim())) read(body)
+        const conditional = /^@(media|container)\b/.exec(name)
+        if (conditional) {
+          if (media.includes(name.slice(conditional[0].length).trim())) read(body)
         } else if (!name.startsWith('@')) {
           rules.push({
             selectors: splitTopLevel(name, ','),
@@ -132,4 +134,17 @@ export function declaredValue(element: Element, property: string, rules: CssRule
     }
   }
   return winner?.value
+}
+
+/**
+ * The value an inherited property (such as `color`) takes on the element: its
+ * own winning declaration, or the nearest ancestor's while it has none or says
+ * `inherit`.
+ */
+export function inheritedValue(element: Element, property: string, rules: CssRule[]): string | undefined {
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const value = declaredValue(node, property, rules)
+    if (value !== undefined && value !== 'inherit') return value
+  }
+  return undefined
 }
