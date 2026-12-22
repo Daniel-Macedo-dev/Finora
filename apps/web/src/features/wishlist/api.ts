@@ -334,6 +334,8 @@ export function useDeletePriceSnapshot(itemId: number) {
           ...(local ? {} : { serverId: snapshot.id }),
           baseVersion: local ? null : (snapshot.version ?? 0),
           payload: {},
+          // Named, or the delete would keep what a folded edit was waiting for.
+          dependencies: [],
           label: `${snapshot.merchant} · ${snapshot.observedOn}`,
         })
       }
@@ -635,6 +637,7 @@ export function useDeleteOption(itemId: number) {
           ...(local ? {} : { serverId: option.id }),
           baseVersion: local ? null : (option.version ?? 0),
           payload: {},
+          dependencies: [],
           label: option.merchant,
         })
       }

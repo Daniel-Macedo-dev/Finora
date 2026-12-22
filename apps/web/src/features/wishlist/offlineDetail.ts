@@ -173,6 +173,39 @@ export function localItemDetail(
 }
 
 /**
+ * A server item as its queued edit left it, for the form whose save replaces
+ * that edit. The payload is the whole record, except for the status, which an
+ * edit that does not name it leaves alone.
+ */
+export function projectItem(
+  item: WishlistItemDetail,
+  entries: readonly OutboxEntry[],
+): WishlistItemDetail {
+  const edits = entries.filter((entry) => entry.operation === 'UPDATE')
+  const [projected] = projectList([item], edits, 'WISHLIST_ITEM', (saved, entry) => {
+    const payload = entry.payload as Partial<WishlistItemRequest>
+    const categoryId = payload.categoryId ?? null
+    return {
+      ...saved!,
+      name: payload.name ?? saved!.name,
+      notes: payload.notes ?? null,
+      category:
+        categoryId === null
+          ? null
+          : saved!.category?.id === categoryId
+            ? saved!.category
+            : { id: categoryId, name: '', type: 'EXPENSE' as const },
+      referencePrice: payload.referencePrice ?? null,
+      targetPrice: payload.targetPrice ?? null,
+      priority: payload.priority ?? saved!.priority,
+      desiredDate: payload.desiredDate ?? null,
+      status: payload.status ?? saved!.status,
+    }
+  })
+  return projected.item
+}
+
+/**
  * The options of a server-backed item with the queue laid over them.
  *
  * Only creations that name *this* item are folded in, so a pending option for a

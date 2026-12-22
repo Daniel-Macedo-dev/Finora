@@ -97,10 +97,16 @@ const serverItem = (options: unknown[]) => ({
 let writes: { request: string; body: Record<string, unknown> }[] = []
 /** Set by a test to make the item's own read fail, as when the connection drops. */
 let itemReadFails = false
+/** The options the server's item answers with. */
+let serverOptions: unknown[] = [option]
+/** Set by a test to make the settings unreadable. */
+let settingsFail = false
 
 beforeEach(() => {
   writes = []
   itemReadFails = false
+  serverOptions = [option]
+  settingsFail = false
   store.state = 'UNLOCKED_OFFLINE'
   store.payload = emptyPayload(
     { id: 1, displayName: 'Dona', email: 'owner@example.test' },
@@ -120,9 +126,10 @@ beforeEach(() => {
       }
       // The analysis is not what is under test: its section may say it failed.
       if (path.endsWith('/analysis')) return new Response('{}', { status: 404 })
+      if (settingsFail && path.startsWith('/settings')) return new Response('{}', { status: 500 })
       const body =
         path === `/wishlist/${SERVER_ITEM_ID}`
-          ? serverItem([option])
+          ? serverItem(serverOptions)
           : path.startsWith('/settings')
             ? { baseCurrency: 'BRL' }
             : path.includes('price-history-series')
@@ -154,11 +161,11 @@ function Where() {
 
 let client: QueryClient
 
-function renderPage(id: number) {
+function renderPage(id: number, { cachedSettings = true } = {}) {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  client.setQueryData(['settings'], { baseCurrency: 'BRL' })
+  if (cachedSettings) client.setQueryData(['settings'], { baseCurrency: 'BRL' })
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/wishlist/${id}`]}>
@@ -316,6 +323,134 @@ describe('a form open on an item created offline when the queue is sent', () => 
     await person.click(dialog.getByRole('button', { name: 'Adicionar opção' }))
     expect(await dialog.findByRole('alert')).toHaveTextContent(WAITING)
     expect(sent()).toEqual([])
+  })
+})
+
+const queueYenItem = () =>
+  queue({
+    resourceType: 'WISHLIST_ITEM',
+    clientResourceId: 'item-1',
+    payload: { name: 'Notebook', priority: 'HIGH', currency: 'JPY' },
+  })
+
+const formText = (dialog: Awaited<ReturnType<typeof dialogNamed>>) =>
+  dialog.getByLabelText(/Preço à vista/).closest('form')!.textContent
+
+describe('the currency of an option form open when the queue is sent', () => {
+  it('stays the yen of the item for a new option, and saves it on the server item', async () => {
+    queueYenItem()
+    const person = renderPage(ITEM_ID)
+    await person.click(screen.getByRole('button', { name: 'Nova opção' }))
+    const dialog = await dialogNamed('Nova opção de compra')
+    await person.type(dialog.getByLabelText('Loja / vendedor'), 'Loja B')
+    await person.type(dialog.getByLabelText(/Preço à vista/), '1500')
+    expect(formText(dialog)).toContain('(JPY)')
+
+    await syncOnline()
+
+    expect(formText(dialog)).toContain('(JPY)')
+    expect(formText(dialog)).not.toContain('(BRL)')
+    await person.click(dialog.getByRole('button', { name: 'Adicionar opção' }))
+    await waitFor(() => expect(sent()).toEqual([`POST /wishlist/${SERVER_ITEM_ID}/options`]))
+    expect(writes[0].body).toMatchObject({ basePrice: 1500 })
+  })
+
+  it('stays the yen of the item for an edited option, and saves it on the server option', async () => {
+    queueYenItem()
+    queueOption({ clientResourceId: 'item-1' })
+    const person = renderPage(ITEM_ID)
+    await person.click(screen.getByRole('button', { name: 'Editar opção de Loja A' }))
+    const dialog = await dialogNamed(/Editar opção/)
+    await person.clear(dialog.getByLabelText(/Preço à vista/))
+    await person.type(dialog.getByLabelText(/Preço à vista/), '1500')
+
+    await syncOnline()
+
+    expect(formText(dialog)).toContain('(JPY)')
+    expect(formText(dialog)).not.toContain('(BRL)')
+    await person.click(dialog.getByRole('button', { name: 'Salvar opção' }))
+    await waitFor(() =>
+      expect(sent()).toEqual([`PUT /wishlist/${SERVER_ITEM_ID}/options/${SERVER_OPTION_ID}`]),
+    )
+    expect(writes[0].body).toMatchObject({ basePrice: 1500 })
+  })
+
+  it.each([
+    ['option', 'Nova opção', 'Nova opção de compra', /Preço à vista/],
+    ['observation', 'Registrar preço', 'Registrar preço', /^Preço$/],
+  ])(
+    'is the one a sent item was queued in for a new %s, though the base has moved',
+    async (kind, opener, title, price) => {
+      queueItem()
+      const person = renderPage(ITEM_ID)
+      await person.click(screen.getByRole('button', { name: opener }))
+      const dialog = await dialogNamed(title)
+      await person.type(dialog.getByLabelText(price), '80')
+      client.setQueryData(['settings'], { baseCurrency: 'JPY' })
+
+      await syncOnline()
+
+      const form = dialog.getByLabelText(price).closest('form')!
+      // Reais have centavos, yen does not: the field still asks for them.
+      expect(dialog.getByLabelText(price)).toHaveAttribute('inputmode', 'decimal')
+      if (kind === 'option') expect(form.textContent).toContain('(BRL)')
+      expect(form.textContent).not.toContain('(JPY)')
+    },
+  )
+
+  it('is none, and nothing is saved, when neither the item nor the base names one', async () => {
+    settingsFail = true
+    queueItem()
+    const person = renderPage(ITEM_ID, { cachedSettings: false })
+    await person.click(screen.getByRole('button', { name: 'Nova opção' }))
+    const dialog = await dialogNamed('Nova opção de compra')
+    await person.type(dialog.getByLabelText('Loja / vendedor'), 'Loja B')
+    await person.type(dialog.getByLabelText(/Preço à vista/), '80')
+
+    expect(formText(dialog)).not.toContain('(BRL)')
+    await person.click(dialog.getByRole('button', { name: 'Adicionar opção' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Moeda do item indisponível.')
+    expect(vaultPayload().outbox).toHaveLength(1)
+  })
+})
+
+describe('a chosen option sent before the item is read again', () => {
+  async function chosenThenSent() {
+    serverOptions = []
+    store.state = 'UNLOCKED_ONLINE'
+    queueOption({ serverId: SERVER_ITEM_ID })
+    const person = renderPage(SERVER_ITEM_ID)
+    await person.click(await screen.findByRole('button', { name: 'Registrar preço' }))
+    const dialog = await dialogNamed('Registrar preço')
+    const select = dialog.getByLabelText('Associar a uma opção atual')
+    await person.selectOptions(select, String(OPTION_ID))
+
+    itemReadFails = true
+    await syncOnline()
+    return { person, dialog, select }
+  }
+
+  it('stays on screen, and is saved under its server id', async () => {
+    const { person, dialog, select } = await chosenThenSent()
+
+    expect(select).toHaveValue(String(OPTION_ID))
+    expect(select).toHaveDisplayValue(/Loja A/)
+    await person.click(dialog.getByRole('button', { name: 'Salvar no histórico' }))
+
+    await waitFor(() =>
+      expect(sent()).toEqual([`POST /wishlist/${SERVER_ITEM_ID}/price-snapshots`]),
+    )
+    expect(writes[0].body).toMatchObject({ purchaseOptionId: SERVER_OPTION_ID })
+  })
+
+  it('can still be taken off', async () => {
+    const { person, dialog, select } = await chosenThenSent()
+
+    await person.selectOptions(select, '')
+    await person.click(dialog.getByRole('button', { name: 'Salvar no histórico' }))
+
+    await waitFor(() => expect(sent()).toHaveLength(1))
+    expect(writes[0].body).toMatchObject({ purchaseOptionId: null })
   })
 })
 
