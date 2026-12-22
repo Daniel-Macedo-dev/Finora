@@ -29,8 +29,11 @@ trabalho é delimitado por um pedido explícito do mantenedor.
 - Instalar o web: `npm --prefix apps/web ci`.
 - Web: `npm --prefix apps/web run lint`, `run typecheck`, `run test`,
   `run build` e, depois do build, `run verify:pwa`.
-- API: `apps/api/mvnw -f apps/api/pom.xml -B verify` (no Windows,
-  `apps\api\mvnw.cmd`). Exige Docker (Testcontainers).
+- API: localmente, só as classes de teste alteradas e as dos chamadores,
+  `apps/api/mvnw -f apps/api/pom.xml -B test -Dtest=...` (no Windows,
+  `apps\api\mvnw.cmd`). Exige Docker (Testcontainers). A suíte completa
+  (`mvnw verify`) é o check obrigatório do CI "Backend (tests + verify)", não um
+  passo local.
 - E2E: a suíte grava dados (registra usuários e altera transações via
   `docker exec`), então roda contra um Postgres descartável, nunca contra o
   banco de desenvolvimento. Suba o container
@@ -43,8 +46,8 @@ trabalho é delimitado por um pedido explícito do mantenedor.
   `docker rm finora-e2e-<id>`. Ver `docs/testing.md`, seção E2E.
 - QA visual: `VISUAL_QA=1` nas suítes `e2e/*visual*.spec.ts`; as capturas vão
   para `qa-screenshots/`, que não é versionado.
-- O aceite usa a forma do CI (`mvnw verify` e `verify:pwa`), não só o
-  `scripts/verify.ps1`.
+- O aceite usa a forma do CI (o check "Backend (tests + verify)" para a API e
+  `verify:pwa` para o web), não só o `scripts/verify.ps1`.
 
 ## Convenções do repositório
 

@@ -227,6 +227,13 @@ relaxar nenhuma asserção.
   interrompe; ocorrência pulada não regenera; **concorrência real** — dois
   processadores com `CountDownLatch` sobre o mesmo banco não criam dois
   artefatos (constraint de identidade + lock).
+- **Ocorrência movida e fim** (`OccurrenceEndedBillTest`, relógio controlado):
+  recorrente encerrado não lança ocorrência movida (conta e cartão, pelo serviço
+  e por `process-due`), nem por execução manual; pular e reativar, ou pausar e
+  retomar, não a traz de volta; agendada até o fim e movida para depois lança no
+  dia novo; antecipada lança uma vez; tirar ou adiar o fim a devolve; horizonte
+  da automação; listas de próximos, previsão e `nextDueDate` acompanham movidas,
+  puladas e lançadas.
 - **Forecast** (`ForecastApiIntegrationTest`): saldo de abertura; transações
   futuras reais; recorrentes projetados; fatura corrente e futura no
   vencimento; compra recorrente projetada no ciclo real; pagamento parcial
