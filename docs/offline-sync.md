@@ -309,11 +309,14 @@ fazer `switch` nele e mostra `detail` e `resolutionOptions`, então um aparelho
 atrasado não quebra.
 
 A comparação do conflito (`ConflictComparison.tsx`) formata as duas colunas numa
-só moeda, resolvida na ordem: retrato do servidor, payload enfileirado, moeda do
-item pai (só para opção de compra e histórico de preço) e, por último, BRL para
-dado legado sem moeda em lugar nenhum (`ConflictComparison.tsx:195-207`). Essa
-é a única constante BRL que sobrou ali, a mesma regra de leitura da migração V2
-→ V3.
+só moeda, resolvida na ordem: retrato do servidor, payload enfileirado e o dono
+dos valores (o item pai, para opção de compra e histórico de preço; a conta,
+para o lançamento que nomeia uma; a moeda base, para os demais). O formulário de
+"Editar e tentar de novo" usa a mesma ordem. Enquanto a moeda da conta não é
+conhecida, nenhuma outra entra no lugar: os valores aparecem sem moeda e o
+formulário não salva. BRL só resta, na leitura, para dado legado sem moeda em
+lugar nenhum (`useEntryCurrencyState`). Essa é a única constante BRL que sobrou
+ali, a mesma regra de leitura da migração V2 → V3.
 
 ## Fila local
 
@@ -380,7 +383,16 @@ mostrava (`queue.ts`). Se a criação já foi registrada, o pedido vira `UPDATE`
 `DELETE` com o id e a versão do servidor. É recusado na hora, sem mudar a fila,
 quando o registro foi excluído pela fila, quando não há id do servidor,
 mapeamento nem criação pendente, ou quando a criação está em conflito ou foi
-recusada.
+recusada. A tela mostra a mensagem dessa recusa onde a ação foi feita.
+
+De volta à conexão, uma linha que ainda espera envio continua listada com o id
+local negativo. Esse id **nunca vai para a API**, na URL ou no corpo: editar,
+excluir ou criar algo sob ela é recusado com o pedido de enviá-la pela central
+de sincronização, e nada entra na fila (`assertServerIds`, em `useOutbox.ts`).
+Vale também para o formulário que estava aberto enquanto a fila era enviada, e
+para as leituras: sob um id local a consulta falha sem chamar o servidor nem
+repetir (`serverRead`). Abrir o endereço de um item local que não está mais na
+fila mostra "Item não encontrado".
 
 Na fila e nos mapeamentos, um recurso é identificado pelo **tipo junto com o
 `clientResourceId`**. Um registro que veio do servidor usa o próprio id ali, e
