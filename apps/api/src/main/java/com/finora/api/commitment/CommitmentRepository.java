@@ -2,6 +2,7 @@ package com.finora.api.commitment;
 
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,6 +11,8 @@ public interface CommitmentRepository extends JpaRepository<Commitment, Long> {
 
     List<Commitment> findAllByUserIdOrderByActiveDescDescriptionAsc(Long userId);
 
+    /** With the category, which every caller that walks the definitions reads. */
+    @EntityGraph(attributePaths = "category")
     List<Commitment> findAllByUserIdAndActiveTrue(Long userId);
 
     Optional<Commitment> findByIdAndUserId(Long id, Long userId);
