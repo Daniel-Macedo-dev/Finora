@@ -4,12 +4,12 @@ import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.ConflictException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.error.TooManyAttemptsException;
+import com.finora.api.common.error.ViolatedConstraint;
 import com.finora.api.exchangerate.ExchangeRate;
 import java.net.URI;
 import java.sql.SQLException;
 import java.util.List;
 import org.hibernate.JDBCException;
-import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -139,13 +139,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail handleIntegrity(DataIntegrityViolationException ex) {
-        String constraint = null;
+        String constraint = ViolatedConstraint.nameIn(ex, MAX_CAUSE_DEPTH);
         String sqlState = null;
         Throwable cause = ex;
         for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
-            if (constraint == null) {
-                constraint = constraintNameOf(cause);
-            }
             if (sqlState == null && cause instanceof JDBCException jdbc) {
                 sqlState = jdbc.getSQLState();
             }
@@ -163,34 +160,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     private static final int MAX_CAUSE_DEPTH = 10;
-    private static final String POSTGRES_EXCEPTION = "org.postgresql.util.PSQLException";
-
-    private static String constraintNameOf(Throwable cause) {
-        if (cause instanceof ConstraintViolationException hibernate) {
-            return hibernate.getConstraintName();
-        }
-        if (POSTGRES_EXCEPTION.equals(cause.getClass().getName())) {
-            return postgresConstraintName(cause);
-        }
-        return null;
-    }
-
-    /**
-     * {@code PSQLException#getServerErrorMessage().getConstraint()}, read
-     * reflectively because the PostgreSQL driver is a runtime-only dependency.
-     */
-    private static String postgresConstraintName(Throwable psql) {
-        try {
-            Object serverMessage = psql.getClass().getMethod("getServerErrorMessage").invoke(psql);
-            if (serverMessage == null) {
-                return null;
-            }
-            Object constraint = serverMessage.getClass().getMethod("getConstraint").invoke(serverMessage);
-            return constraint instanceof String name ? name : null;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return null;
-        }
-    }
 
     private static FieldValidationError toFieldError(FieldError error) {
         return new FieldValidationError(error.getField(), error.getDefaultMessage());

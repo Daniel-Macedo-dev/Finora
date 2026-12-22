@@ -2,6 +2,7 @@ package com.finora.api.statementimport;
 
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.error.ViolatedConstraint;
 import com.finora.api.statementimport.StatementImportDtos.ConfirmRequest;
 import com.finora.api.statementimport.StatementImportDtos.ConfirmResponse;
 import com.finora.api.statementimport.StatementImportDtos.ItemResult;
@@ -195,41 +196,16 @@ public class StatementConfirmationService {
      * null-safe: a field the chain does not expose stays {@code null}.
      */
     static ConstraintDiagnostics diagnose(Throwable error) {
-        String constraint = null;
+        String constraint = ViolatedConstraint.nameIn(error, MAX_CAUSE_DEPTH);
         String sqlState = null;
         Throwable cause = error;
         for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
-            if (constraint == null) {
-                constraint = constraintNameOf(cause);
-            }
             if (sqlState == null && cause instanceof SQLException sql) {
                 sqlState = sql.getSQLState();
             }
             cause = cause.getCause() == cause ? null : cause.getCause();
         }
         return new ConstraintDiagnostics(constraint, sqlState);
-    }
-
-    private static String constraintNameOf(Throwable cause) {
-        if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
-            return violation.getConstraintName();
-        }
-        // The PostgreSQL driver is a runtime-only dependency, so it is read
-        // reflectively: PSQLException#getServerErrorMessage().getConstraint().
-        if ("org.postgresql.util.PSQLException".equals(cause.getClass().getName())) {
-            try {
-                Object serverMessage = cause.getClass().getMethod("getServerErrorMessage")
-                        .invoke(cause);
-                if (serverMessage != null) {
-                    Object name = serverMessage.getClass().getMethod("getConstraint")
-                            .invoke(serverMessage);
-                    return name instanceof String text ? text : null;
-                }
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // Unavailable detail: fall back to the SQLState alone.
-            }
-        }
-        return null;
     }
 
 }

@@ -204,7 +204,7 @@ Tipos: `VERSION_MISMATCH`, `REMOTE_DELETED`, `RESOURCE_ALREADY_EXISTS`,
 a mutação foi criada e a atual (nas filhas da lista de desejos, a moeda do item),
 e só duas ações, `EDIT_AND_RETRY` e `DISCARD_LOCAL`. Não há "Aplicar minha
 alteração": aplicar o mesmo número sob outra moeda é exatamente a reinterpretação
-silenciosa que este conflito impede. `MutationExecutor.java:205-231`.
+silenciosa que este conflito impede. `MutationExecutor.java:284-310`.
 
 A resposta traz o tipo, a versão local, a versão do servidor, um retrato público
 do recurso (a mesma forma que o endpoint dele devolve) e as ações válidas. Nunca
@@ -232,24 +232,43 @@ aparelhos criando o orçamento da mesma categoria e mês.
 
 `REMOTE_DELETED` vale também quando a exclusão chega **durante** a repetição. Num
 `UPDATE` ou `DELETE`, uma falha dentro da transação da mutação, antes do recibo
-(inclusive a moeda base trocada), faz o servidor procurar o alvo. Se ele não
-existe mais, a resposta é `REMOTE_DELETED`, nunca `REJECTED`,
+(inclusive a moeda base trocada e a recusa do banco), faz o servidor procurar o
+alvo. Se ele não existe mais, a resposta é `REMOTE_DELETED`, nunca `REJECTED`,
 `DEPENDENCY_MISSING`, `VERSION_MISMATCH` nem `BASE_CURRENCY_CHANGED`. Se existe,
-vale a resposta da própria falha: categoria ou conta que sumiu segue
-`SYNC_REFERENCE_NOT_FOUND`; opção de compra referenciada que sumiu,
-`SYNC_DEPENDENCY_NOT_FOUND` (por id do servidor) ou `DEPENDENCY_MISSING` (por id
-do cliente). Todo `UPDATE` também confere o alvo antes do recibo, o que cobre o
-que não muda nada. Uma exclusão confirmada depois dessa conferência vale como
-"alterar, depois excluir": a resposta continua `APPLIED`.
+vale a resposta da própria falha. Todo `UPDATE` também confere o alvo antes do
+recibo, o que cobre o que não muda nada. Uma exclusão confirmada depois dessa
+conferência vale como "alterar, depois excluir": a resposta continua `APPLIED`.
+
+O mesmo vale para o que a mutação **referencia**, inclusive num `CREATE`: a
+resposta é a que uma nova repetição daria. Categoria, conta ou cartão que sumiu
+é `SYNC_REFERENCE_NOT_FOUND`; item da lista de desejos ou opção de compra que
+sumiu é `SYNC_DEPENDENCY_NOT_FOUND` (por id do servidor) ou `DEPENDENCY_MISSING`
+(por id do cliente).
+
+### Recusa do banco
+
+Uma regra de integridade do banco recusa só a mutação que a violou; as outras do
+mesmo lote seguem. Depois de procurar o alvo e as referências, como acima, a
+resposta depende da regra violada:
+
+- o mesmo registro enviado duas vezes (a identidade de cliente, o
+  `clientRequestId` da observação de preço, ou o mês e a categoria do
+  orçamento): `RESOURCE_ALREADY_EXISTS`;
+- qualquer outra, como excluir um item da lista de desejos que a compra já
+  registrada ainda referencia: `REJECTED` com `SYNC_CONFLICTING_WRITE`.
+
+A transação recusada fica abortada no PostgreSQL, então essas consultas rodam em
+uma transação nova. A resposta nunca leva nome de constraint, SQL ou nome de
+classe. Uma falha de banco que não é de integridade (bloqueio, serialização),
+com o alvo ainda lá, continua sendo erro de servidor, que o cliente repete.
 
 Duas respostas são dadas antes de o alvo ser procurado, de propósito. A mutação
-malformada (formato do envelope, tipo não suportado, payload ou moeda base
-inválidos) é `REJECTED` sem abrir transação. A chave repetida é respondida pelo
-recibo (`ALREADY_APPLIED` ou `IDEMPOTENCY_KEY_REUSED`); da mesma forma, um
-conflito ou uma recusa cede a `ALREADY_APPLIED` se outra requisição com a mesma
-chave e o mesmo conteúdo gravou o recibo nesse meio-tempo. A exceção é a falha de
-banco: a transação abortada não permite a consulta, e a resposta é a da própria
-falha (uma violação de integridade responde `RESOURCE_ALREADY_EXISTS`).
+malformada (formato do envelope, payload ou moeda base inválidos) é `REJECTED`
+sem abrir transação. Um `resourceType` desconhecido nem chega a isso: a
+requisição não é lida e o lote inteiro responde HTTP 400. A chave repetida é
+respondida pelo recibo (`ALREADY_APPLIED` ou `IDEMPOTENCY_KEY_REUSED`); da mesma
+forma, um conflito ou uma recusa cede a `ALREADY_APPLIED` se outra requisição com
+a mesma chave e o mesmo conteúdo gravou o recibo nesse meio-tempo.
 
 ### Moeda base e mutações dependentes dela
 
@@ -272,7 +291,7 @@ transação da própria mutação e antes de `handler.apply`, compara:
   `ALREADY_APPLIED`, porque o recibo é consultado antes.
 
 Mutações com moeda explícita ou com conta (que carrega a própria moeda) nunca
-são sensíveis à base, nem exclusão. `MutationExecutor.java:78-80`;
+são sensíveis à base, nem exclusão. `MutationExecutor.java:103-105`;
 `BudgetMutationHandler.java:64`, `TransactionMutationHandler.java:86`,
 `GoalMutationHandler.java:65`, `WishlistItemMutationHandler.java:69`.
 O protocolo de trava inteiro, incluindo a troca de base, está em
