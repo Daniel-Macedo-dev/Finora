@@ -56,7 +56,8 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>already-recorded future-dated transactions (actuals);</li>
  *   <li>unmaterialized recurring account occurrences (projections — a
  *       materialized occurrence appears through its artifact instead; skipped
- *       and reversed occurrences are excluded);</li>
+ *       and reversed occurrences are excluded; one due today or overdue within
+ *       {@link DueEventService#OVERDUE_LOOKBACK_DAYS} moves cash today);</li>
  *   <li>outstanding card invoices at their due dates (net of completed
  *       payments; reversals restore the projection);</li>
  *   <li>projected recurring card purchases, split with the real installment
@@ -74,6 +75,8 @@ public class ForecastService {
 
     public static final int DEFAULT_HORIZON_DAYS = 90;
     public static final int MAX_HORIZON_DAYS = 730;
+    /** Open upper bound that the database can still compare a date against. */
+    private static final LocalDate LATEST_DATE = LocalDate.of(9999, 12, 31);
 
     private final AccountRepository accounts;
     private final TransactionRepository transactions;
@@ -149,10 +152,12 @@ public class ForecastService {
         }
 
         // One bulk load feeds both recurring collectors: the active definitions
-        // and every occurrence row touching the window, grouped by definition.
+        // and every occurrence row that can matter, grouped by definition. It
+        // has no upper bound because an occurrence scheduled beyond the horizon
+        // may have been rescheduled to any earlier date.
         List<Commitment> activeCommitments = commitments.findAllByUserIdAndActiveTrue(userId);
         Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay =
-                occurrenceOverlay(userId, today.plusDays(1), end);
+                occurrenceOverlay(userId, lookbackStart(today), LATEST_DATE);
 
         List<ForecastDtos.ForecastEvent> events = new ArrayList<>();
         collectFutureTransactions(userId, today, end, events);
@@ -222,7 +227,7 @@ public class ForecastService {
                         ? commitment.getAmount()
                         : commitment.getAmount().negate();
                 events.add(new ForecastDtos.ForecastEvent(
-                        date,
+                        cashDate(date, today),
                         commitment.getDescription(),
                         MoneyRules.normalize(amount, commitment.getCurrency()),
                         // The commitment settles in its own currency, which the
@@ -263,7 +268,7 @@ public class ForecastService {
                 continue;
             }
             // Overdue outstanding is payable immediately: it hits cash now.
-            LocalDate date = invoice.getDueDate().isBefore(today) ? today : invoice.getDueDate();
+            LocalDate date = cashDate(invoice.getDueDate(), today);
             CreditCard card = invoice.getCard();
             Account payingAccount = card.getDefaultPaymentAccount();
             boolean unassigned = payingAccount == null || payingAccount.isArchived();
@@ -321,11 +326,11 @@ public class ForecastService {
                             ? first
                             : InvoiceCycleCalculator.cycleFor(card.getClosingDay(),
                                     card.getDueDay(), first.referenceMonth().plusMonths(i));
-                    if (cycle.dueDate().isAfter(end) || !cycle.dueDate().isAfter(today)) {
+                    if (cycle.dueDate().isAfter(end)) {
                         continue;
                     }
                     events.add(new ForecastDtos.ForecastEvent(
-                            cycle.dueDate(),
+                            cashDate(cycle.dueDate(), today),
                             "%s (%d/%d) · %s".formatted(commitment.getDescription(),
                                     i + 1, amounts.size(), card.getName()),
                             MoneyRules.normalize(amounts.get(i).negate(), card.getCurrency()),
@@ -344,6 +349,16 @@ public class ForecastService {
         }
     }
 
+    /** Money already due leaves (or enters) today, never in the past. */
+    private static LocalDate cashDate(LocalDate due, LocalDate today) {
+        return due.isBefore(today) ? today : due;
+    }
+
+    /** Oldest scheduled date an unposted occurrence may still be collected from. */
+    private static LocalDate lookbackStart(LocalDate today) {
+        return today.minusDays(DueEventService.OVERDUE_LOOKBACK_DAYS);
+    }
+
     /** Occurrence rows touching the window, one query, grouped by definition. */
     private Map<Long, Map<LocalDate, CommitmentOccurrence>> occurrenceOverlay(
             Long userId, LocalDate from, LocalDate to) {
@@ -357,10 +372,11 @@ public class ForecastService {
     }
 
     /**
-     * Occurrence dates of one definition that remain projections inside
-     * {@code (today, end]}: materialized occurrences already count through
-     * their artifacts, skipped/reversed ones are excluded, rescheduled ones
-     * move to their effective date, and failed ones stay expected.
+     * Effective dates of one definition's occurrences that remain projections
+     * up to {@code end}, including those already due: materialized occurrences
+     * already count through their artifacts, skipped/reversed ones are
+     * excluded, rescheduled ones move to their effective date, and failed ones
+     * stay expected.
      */
     private List<LocalDate> projectedOccurrenceDates(Commitment commitment,
                                                      Map<Long, Map<LocalDate, CommitmentOccurrence>> overlay,
@@ -368,18 +384,20 @@ public class ForecastService {
         Map<LocalDate, CommitmentOccurrence> persisted =
                 new HashMap<>(overlay.getOrDefault(commitment.getId(), Map.of()));
         List<LocalDate> calculated = RecurrenceCalculator.occurrencesBetween(
-                commitment, today.plusDays(1), end);
+                commitment, lookbackStart(today), end);
         List<LocalDate> projected = new ArrayList<>();
         for (LocalDate date : calculated) {
             CommitmentOccurrence occurrence = persisted.remove(date);
             if (occurrence == null) {
-                projected.add(date);
+                if (isExpected(commitment, date, date, today, end)) {
+                    projected.add(date);
+                }
                 continue;
             }
             switch (occurrence.getStatus()) {
                 case SCHEDULED, FAILED -> {
                     LocalDate effective = occurrence.getEffectiveDate();
-                    if (effective.isAfter(today) && !effective.isAfter(end)) {
+                    if (isExpected(commitment, date, effective, today, end)) {
                         projected.add(effective);
                     }
                 }
@@ -390,13 +408,31 @@ public class ForecastService {
         for (CommitmentOccurrence occurrence : persisted.values()) {
             if ((occurrence.getStatus() == OccurrenceStatus.SCHEDULED
                     || occurrence.getStatus() == OccurrenceStatus.FAILED)
-                    && occurrence.getEffectiveDate().isAfter(today)
-                    && !occurrence.getEffectiveDate().isAfter(end)
-                    && !occurrence.getEffectiveDate().equals(occurrence.getScheduledDate())) {
+                    && !occurrence.getEffectiveDate().equals(occurrence.getScheduledDate())
+                    && isExpected(commitment, occurrence.getScheduledDate(),
+                            occurrence.getEffectiveDate(), today, end)) {
                 projected.add(occurrence.getEffectiveDate());
             }
         }
         return projected;
+    }
+
+    /**
+     * Whether a pending occurrence is still money to move within the horizon.
+     * Once due, the look-back applies to its scheduled date, as in the due
+     * events; a past projection-only occurrence has nothing to execute and is
+     * plain history.
+     */
+    private static boolean isExpected(Commitment commitment, LocalDate scheduled,
+                                      LocalDate effective, LocalDate today, LocalDate end) {
+        if (effective.isAfter(today)) {
+            return !effective.isAfter(end);
+        }
+        if (effective.isBefore(today)
+                && commitment.getTargetKind() == RecurrenceTarget.PROJECTION_ONLY) {
+            return false;
+        }
+        return !scheduled.isBefore(lookbackStart(today));
     }
 
     // ── aggregation ──────────────────────────────────────────────────────────
