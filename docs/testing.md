@@ -904,6 +904,9 @@ em `apps/web/src/`.
   (`commitment`).
 - **Senha e sessões:** `PasswordByteLimitTest` e `PasswordChangeSessionsTest`
   (`identity`).
+- **Resposta perdida ao salvar e bloqueio da cópia offline:**
+  `lib/api-lost-answer.test.ts`, `offline/lockKeepsScreen.test.tsx` e
+  `offline/lockTimers.test.tsx`.
 - **Aplicativo para Windows sem escrita offline e o que a 1.1.0 deixou:**
   `offline/desktopOffline.test.tsx`,
   `features/offline-sync/desktopSyncCentral.test.tsx` e `offline/olderCopy.test.tsx`.
