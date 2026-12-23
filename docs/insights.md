@@ -37,7 +37,7 @@ estavam, ou foram convertidos (ver "Operandos" abaixo).
 | `COMMITMENT_SHARE_HIGH` | renda média **e** compromissos | compromissos | base |
 | `CARD_INSTALLMENT_BURDEN_HIGH` | renda média **e** parcelas do próximo mês | parcelas | base |
 | `GOAL_OFF_PACE` | sobra média **e** aporte sugerido da meta | aporte sugerido, convertido | base |
-| `WISHLIST_AFFORDABLE` | caixa disponível **e** custo do item | opção à vista mais barata, convertida | base |
+| `WISHLIST_AFFORDABLE` | caixa disponível, lançamentos dos próximos 30 dias **e** custo do item | opção à vista mais barata, convertida | base |
 
 Uma regra agregada que não consegue ler um operando na moeda base nunca é
 aproximada. Uma despesa em dólares e outra em reais, sem cotação, não produzem
@@ -103,9 +103,12 @@ cotação.
   fora e sua moeda entra em `missingCurrencies`; com cotação antiga demais, entra
   em `staleRules`. A meta em moeda base segue sem conversão.
 - **`WISHLIST_AFFORDABLE`:** o custo da opção à vista mais barata é convertido
-  na data de hoje e comparado com o caixa menos a reserva. Sem cotação, ou com
-  uma antiga demais, não há veredito positivo: o item é retido e listado. Custo
-  acima do caixa é uma resposta ("não"), não retenção.
+  na data de hoje e comparado com o menor caixa dos próximos 30 dias menos a
+  reserva, o mesmo ponto mais baixo que a
+  [análise de compra](purchase-analysis.md) calcula com o que já está lançado nas
+  contas. Sem cotação (do caixa, desses lançamentos ou do item), ou com uma
+  antiga demais, não há veredito positivo: o item é retido e listado. Custo acima
+  desse valor é uma resposta ("não"), não retenção.
 
 As cotações de hoje são carregadas **uma vez** por requisição e só quando há meta
 ou item em moeda estrangeira.
@@ -210,7 +213,10 @@ e ajustes), **três** para as categorias do mês pedido e **um** carregamento de
 cotações para os dois meses. Só com meta ou item em moeda estrangeira há mais
 **um** carregamento das cotações de hoje. Nenhuma consulta por moeda, por
 categoria, por meta ou por item. Um usuário só em moeda base não
-consulta o razão de câmbio.
+consulta o razão de câmbio. Com item candidato e caixa legível, há ainda **uma**
+consulta agrupada dos lançamentos dos próximos 30 dias, uma vez para a lista
+inteira (com lançamento em outra moeda, também o carregamento das suas
+cotações).
 
 O acesso por cartão (limite e faturas) mantém o padrão que já existia antes desta
 fase e não foi alterado aqui.
