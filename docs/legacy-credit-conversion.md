@@ -188,7 +188,8 @@ POST /api/commitments/{id}/legacy-card-mapping     migra recorrente legado
 - **`/legacy-credit` (“Crédito legado”)**: uma lista que se esvazia. Uma frase
   diz o que falta (`eligibleCount`, que inclui as estornadas, e `pendingTotals`
   por moeda; sem `pendingTotals`, não há valor) e vale para tudo o que está
-  pendente, não para o conjunto filtrado. Os sete filtros ficam recolhidos em
+  pendente, não para o conjunto filtrado, e fica à vista enquanto a lista rola.
+  Os sete filtros ficam recolhidos em
   “Filtrar” e permanecem abertos enquanto algum estiver em uso. Cada compra é
   uma linha (seleção, data, nome, categoria, valor, estado e ação); nas linhas
   elegíveis o rótulo “Elegível” é lido por leitor de tela, mas não desenhado.
@@ -197,7 +198,7 @@ POST /api/commitments/{id}/legacy-card-mapping     migra recorrente legado
   abaixo da lista. A seleção se mantém ao mudar de página ou de filtro e é
   zerada depois de uma conversão, individual ou em lote. Sem nada a converter
   depois de já ter havido conversão, a página diz que terminou, aponta para
-  Cartões e mantém as convertidas com “Ver conversão”. Estados com rótulos em
+  Cartões e mantém as convertidas com “Ver conversão”, sem a coluna de seleção. Estados com rótulos em
   português (Elegível, Convertida, Estornada, Bloqueada), nunca só cor.
 - **Assistente em 5 etapas** (Origem → Cartão e compra → Parcelas e faturas →
   Impacto financeiro → Confirmação): dados imutáveis da origem, cronograma e

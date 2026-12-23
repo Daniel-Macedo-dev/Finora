@@ -40,6 +40,29 @@ function stateTitle({ state, stateMessage }: ConversionInventoryItem): string {
 }
 
 /**
+ * A ref that writes its node's height to a property on the root, for as long as
+ * the node is on screen. The pinned sentence and the action bar both grow with
+ * their content (two currencies, large text), and the scroll paddings follow.
+ */
+function heightPublisher(property: string) {
+  return (node: HTMLElement | null) => {
+    if (!node || typeof ResizeObserver !== 'function') return
+    const root = document.documentElement
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty(property, `${node.offsetHeight}px`)
+    })
+    observer.observe(node, { box: 'border-box' })
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty(property)
+    }
+  }
+}
+
+const publishLeadHeight = heightPublisher('--lc-lead-height')
+const publishBarHeight = heightPublisher('--lc-bar-height')
+
+/**
  * What is left, in one sentence. It speaks of everything pending, not of the
  * filtered rows. `pendingAmount` adds numbers of different currencies, so only
  * the grouped totals are shown; a payload without them (old or cached) gets no
@@ -55,7 +78,7 @@ function PendingSentence({ summary }: { summary: ConversionInventorySummary }) {
         : `${eligibleCount} compras antigas para converter`
   const totals = eligibleCount > 0 ? pendingTotals : undefined
   return (
-    <div className="lc-lead">
+    <div className="lc-lead" ref={publishLeadHeight}>
       {count}
       {totals && (
         <>
@@ -155,14 +178,13 @@ export default function LegacyConversionsPage() {
     pageItems.length === 0 &&
     !hasFilters
   const showBar = summary !== undefined && (summary.eligibleCount > 0 || selected.size > 0)
+  // With nothing left anywhere and nothing tickable here, the column would be empty.
+  const selectable = (summary?.eligibleCount ?? 0) > 0 || convertibleOnPage.length > 0
 
   return (
     <div className="lc-page">
       <PageHeader
         title="Crédito legado"
-        description={
-          summary && !finished && !firstUse ? <PendingSentence summary={summary} /> : undefined
-        }
         actions={
           summary && (
             // Showing fields writes nothing, so it stays usable offline.
@@ -184,6 +206,9 @@ export default function LegacyConversionsPage() {
           )
         }
       />
+
+      {/* A child of the page, not of the header, so it stays while the list scrolls. */}
+      {summary && !finished && !firstUse && <PendingSentence summary={summary} />}
 
       {inventory.isPending ? (
         <div className="lc-loading">
@@ -346,27 +371,33 @@ export default function LegacyConversionsPage() {
                 aria-label="Compras antigas no crédito"
                 aria-busy={inventory.isPlaceholderData}
               >
-                <table className="data lc-table lc-selectable">
+                <table
+                  className={`data lc-table lc-inventory${selectable ? ' lc-selectable' : ''}`}
+                >
                   <caption className="visually-hidden">Compras antigas no crédito</caption>
                   <thead>
                     <tr>
-                      <th scope="col">
-                        <label
-                          className="lc-select-all"
-                          data-none={convertibleOnPage.length === 0 || undefined}
-                        >
-                          <input
-                            type="checkbox"
-                            aria-label="Selecionar todas as elegíveis da página"
-                            checked={allOnPageSelected}
-                            disabled={convertibleOnPage.length === 0 || inventory.isPlaceholderData}
-                            onChange={toggleAllOnPage}
-                          />
-                          <span className="lc-select-all-text" aria-hidden="true">
-                            Selecionar todas
-                          </span>
-                        </label>
-                      </th>
+                      {selectable && (
+                        <th scope="col">
+                          <label
+                            className="lc-select-all"
+                            data-none={convertibleOnPage.length === 0 || undefined}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label="Selecionar todas as elegíveis da página"
+                              checked={allOnPageSelected}
+                              disabled={
+                                convertibleOnPage.length === 0 || inventory.isPlaceholderData
+                              }
+                              onChange={toggleAllOnPage}
+                            />
+                            <span className="lc-select-all-text" aria-hidden="true">
+                              Selecionar todas
+                            </span>
+                          </label>
+                        </th>
+                      )}
                       <th scope="col">Data</th>
                       <th scope="col">Descrição</th>
                       <th scope="col">Categoria</th>
@@ -381,20 +412,22 @@ export default function LegacyConversionsPage() {
                   <tbody>
                     {pageItems.map((item) => (
                       <tr key={item.transactionId} data-closed={!isConvertible(item) || undefined}>
-                        <td data-select>
-                          <input
-                            type="checkbox"
-                            aria-label={`Selecionar ${item.description}`}
-                            checked={selected.has(item.transactionId)}
-                            disabled={
-                              inventory.isPlaceholderData ||
-                              !isConvertible(item) ||
-                              (!selected.has(item.transactionId) &&
-                                selected.size >= MAX_BATCH_SIZE)
-                            }
-                            onChange={() => toggleSelected(item)}
-                          />
-                        </td>
+                        {selectable && (
+                          <td data-select>
+                            <input
+                              type="checkbox"
+                              aria-label={`Selecionar ${item.description}`}
+                              checked={selected.has(item.transactionId)}
+                              disabled={
+                                inventory.isPlaceholderData ||
+                                !isConvertible(item) ||
+                                (!selected.has(item.transactionId) &&
+                                  selected.size >= MAX_BATCH_SIZE)
+                              }
+                              onChange={() => toggleSelected(item)}
+                            />
+                          </td>
+                        )}
                         <td className="lc-date" data-secondary data-label="Data">
                           {formatDate(item.date)}
                         </td>
@@ -492,7 +525,7 @@ export default function LegacyConversionsPage() {
           )}
 
           {showBar && (
-            <div className="lc-bar">
+            <div className="lc-bar" ref={publishBarHeight}>
               <div className="lc-bar-inner">
                 <span aria-live="polite">
                   {selected.size === 0

@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -145,7 +148,7 @@ function stubApi(answer: (url: string) => unknown) {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <LegacyConversionsPage />
@@ -241,6 +244,102 @@ describe('done and first use', () => {
     expect(screen.queryByRole('heading', { name: 'Nada mais para converter' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Converter selecionadas' })).toBeNull()
     expect(lead()).toBeNull()
+  })
+})
+
+/** jsdom lays nothing out: the rules are read from disk, as written. */
+const CSS = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), 'legacy-conversions.css'),
+  'utf8',
+)
+
+/** The declarations of the first rule whose selector is exactly this one. */
+function rule(selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return CSS.match(new RegExp(`(?:^|\\n)${escaped} \\{([^}]*)\\}`))?.[1] ?? ''
+}
+
+describe('what stays in view while the list scrolls', () => {
+  it('keeps the list free of a vertical scrollbar, and leaves the dialog tables alone', () => {
+    expect(rule('.lc-table-host:not(.lc-table-host-dialog)')).toContain('overflow-y: hidden')
+    expect(rule('.lc-table-host')).not.toContain('overflow-y')
+  })
+
+  it('pins the sentence under the shell header, outside the page header', async () => {
+    stubApi(() => inventory([NOTEBOOK]))
+    renderPage()
+    await screen.findByRole('table')
+
+    expect(lead()?.parentElement).toHaveClass('lc-page')
+    expect(rule('.lc-lead')).toContain('position: sticky')
+    expect(rule('.lc-lead')).toContain('top: var(--topbar-height)')
+    expect(rule('.lc-lead')).toContain('background: var(--bg-page)')
+    expect(rule('html:has(.lc-page .lc-lead)')).toContain('var(--lc-lead-height')
+    expect(rule('.lc-filters-host')).not.toContain('sticky')
+  })
+
+  it('publishes the measured heights of the sentence and the bar, and removes them', async () => {
+    const observers: Array<{ node: HTMLElement; fire: () => void }> = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly callback: () => void
+        constructor(callback: () => void) {
+          this.callback = callback
+        }
+        observe(node: HTMLElement) {
+          observers.push({ node, fire: this.callback })
+        }
+        disconnect() {}
+      },
+    )
+    stubApi(() => inventory([NOTEBOOK]))
+    const view = renderPage()
+    await screen.findByRole('table')
+    const root = document.documentElement.style
+
+    for (const [selector, height] of [
+      ['.lc-lead', 72],
+      ['.lc-bar', 123],
+    ] as const) {
+      const observed = observers.find((entry) => entry.node.matches(selector))!
+      Object.defineProperty(observed.node, 'offsetHeight', { value: height })
+      act(() => observed.fire())
+    }
+    expect(root.getPropertyValue('--lc-lead-height')).toBe('72px')
+    expect(root.getPropertyValue('--lc-bar-height')).toBe('123px')
+    expect(rule('html:has(.lc-bar)')).toContain('var(--lc-bar-height')
+    expect(rule('.lc-page:has(.lc-bar)')).toContain('var(--lc-bar-height')
+
+    view.unmount()
+    expect(root.getPropertyValue('--lc-lead-height')).toBe('')
+    expect(root.getPropertyValue('--lc-bar-height')).toBe('')
+  })
+})
+
+describe('selection column', () => {
+  const selectAll = () => screen.queryByLabelText('Selecionar todas as elegíveis da página')
+
+  it('is gone when nothing is left to convert', async () => {
+    stubApi(() =>
+      inventory([CONVERTED], { eligibleCount: 0, convertedCount: 1, pendingTotals: undefined }),
+    )
+    renderPage()
+    await screen.findByRole('table')
+
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(document.querySelector('td[data-select]')).toBeNull()
+    expect(screen.getAllByRole('columnheader')).toHaveLength(5)
+  })
+
+  it('stays while something is pending, even if the rows shown cannot be ticked', async () => {
+    stubApi(() => inventory([CONVERTED], { eligibleCount: 3, convertedCount: 1 }))
+    renderPage()
+    await screen.findByRole('table')
+
+    expect(selectAll()).toBeDisabled()
+    expect(screen.getByLabelText('Selecionar Mochila')).toBeDisabled()
+    expect(screen.getAllByRole('columnheader')).toHaveLength(6)
   })
 })
 

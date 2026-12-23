@@ -13,12 +13,30 @@
   margin-bottom: var(--space-md);
 }
 
-.lc-page .page-description {
-  max-width: none;
+/* The title sits right on its sentence; "Filtrar" rises beside it. */
+.lc-page .page-header:has(+ .lc-lead) {
+  align-items: flex-end;
+  margin-bottom: 0;
+}
+
+/* Pinned under the shell header while the list scrolls beneath it. */
+.lc-lead {
+  position: sticky;
+  top: var(--topbar-height);
+  z-index: 10;
+  padding-block: var(--space-xs) var(--space-sm);
+  background: var(--bg-page);
   color: var(--ink-primary);
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Keyboard focus never lands under it, however many lines it takes. */
+html:has(.lc-page .lc-lead) {
+  scroll-padding-top: calc(
+    var(--topbar-height) + var(--lc-lead-height, var(--space-xxl)) + var(--space-sm)
+  );
 }
 
 /* The pending figure reads inside the sentence; its notes go on their own line. */
@@ -214,12 +232,16 @@ table.data.lc-table .money {
   padding: var(--space-sm) var(--page-gutter) calc(var(--space-sm) + env(safe-area-inset-bottom));
 }
 
+/* The bar wraps with large text: both rooms follow its measured height. The
+   shell already leaves at least --space-xl under the page. */
 .lc-page:has(.lc-bar) {
-  padding-bottom: var(--space-xl);
+  padding-bottom: max(var(--space-xl), calc(var(--lc-bar-height, 0px) - var(--space-xl)));
 }
 
 html:has(.lc-bar) {
-  scroll-padding-bottom: calc(var(--target-min) + var(--space-xl));
+  scroll-padding-bottom: calc(
+    var(--lc-bar-height, calc(var(--target-min) + var(--space-lg))) + var(--space-sm)
+  );
 }
 
 .lc-bar-actions {
@@ -262,7 +284,10 @@ html:has(.lc-bar) {
   outline-offset: calc(var(--space-xs) / -2);
 }
 
+/* The page's list is as tall as its rows and only the page scrolls down it:
+   without this, a single pixel of overflow under wrapped rows draws a scrollbar. */
 .lc-table-host:not(.lc-table-host-dialog) {
+  overflow-y: hidden;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
@@ -318,13 +343,14 @@ td.lc-category {
   vertical-align: middle;
 }
 
-/* One compact line per purchase. */
-table.data.lc-selectable th {
-  height: auto;
-  padding-block: var(--space-xs);
+/* One compact line per purchase. The header is tall enough to hold the whole
+   select-all target, which the list would otherwise clip. */
+table.data.lc-inventory th {
+  height: var(--target-min);
+  padding-block: 0;
 }
 
-table.data.lc-selectable td {
+table.data.lc-inventory td {
   padding-block: calc(var(--space-xs) / 2);
 }
 
@@ -334,7 +360,7 @@ table.data.lc-selectable tr[data-closed] td[data-select] input {
   visibility: hidden;
 }
 
-table.data.lc-selectable tr[data-closed] td.lc-description {
+table.data.lc-inventory tr[data-closed] td.lc-description {
   font-weight: 400;
   color: var(--ink-secondary);
 }
