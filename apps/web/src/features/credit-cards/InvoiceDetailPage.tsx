@@ -133,258 +133,286 @@ export default function InvoiceDetailPage() {
             )}
           </span>
         }
-        actions={
-          <div className="cc-detail-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                adjustMutation.reset()
-                setAdjustmentOpen(true)
-              }}
-            >
-              <PlusCircle size={16} aria-hidden="true" />
-              Novo ajuste
-            </button>
-            {invoice.outstandingAmount > 0 && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  payMutation.reset()
-                  setPaymentOpen(true)
-                }}
-              >
-                <HandCoins size={16} aria-hidden="true" />
-                Pagar fatura
-              </button>
-            )}
-          </div>
-        }
       />
 
-      <InvoiceEquation invoice={invoice} />
+      <div className="cc-invoice-layout">
+        {/* The sum and its buttons come first in the document, so the keyboard
+            reaches them before the entries; the stylesheet draws them on the right. */}
+        <InvoiceEquation
+          invoice={invoice}
+          actions={
+            <>
+              {invoice.outstandingAmount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    payMutation.reset()
+                    setPaymentOpen(true)
+                  }}
+                >
+                  <HandCoins size={16} aria-hidden="true" />
+                  Pagar fatura
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  adjustMutation.reset()
+                  setAdjustmentOpen(true)
+                }}
+              >
+                <PlusCircle size={16} aria-hidden="true" />
+                Novo ajuste
+              </button>
+            </>
+          }
+        />
 
-      <section className="cc-section" aria-labelledby="cc-lines-heading">
-        <h2 id="cc-lines-heading" className="cc-section-title">
-          Lançamentos
-        </h2>
-        {adjustmentRefusals.unlisted.map(adjustmentRefusalNote)}
-        {data.installments.length === 0 && data.adjustments.length === 0 ? (
-          <EmptyState title="Fatura sem lançamentos" />
-        ) : (
-          <div className="table-wrap" role="region" tabIndex={0} aria-label={linesLabel}>
-            <table className="data cc-table cc-lines">
-              <caption className="visually-hidden">{linesLabel}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Compra</th>
-                  <th scope="col">Data da compra</th>
-                  <th scope="col">Categoria</th>
-                  <th scope="col">Parcela</th>
-                  <th scope="col" className="num">
-                    Valor
-                  </th>
-                  {/* The undo lives on the adjustment's title line; the column
-                      stays for the table's shape and takes no room. */}
-                  <th scope="col" className="cc-col-collapsed">
-                    <span className="visually-hidden">Ações</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.installments.map((line) => {
-                  return (
-                    <tr
-                      key={`i-${line.id}`}
-                      className={line.status === 'CANCELLED' ? 'cc-row-cancelled' : ''}
-                    >
-                      <td data-label="Compra">
-                        <div className="cc-desc">
-                          <span className="cc-desc-text">{line.description}</span>
-                          {line.merchant && line.merchant !== line.description && (
-                            <span className="cc-merchant">{line.merchant}</span>
-                          )}
-                          {line.status === 'CANCELLED' && (
-                            <span className="badge badge-neutral cc-badge-fit" title="Cancelada">
-                              Cancelada
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td data-secondary data-label="Data da compra">
-                        {formatDate(line.purchaseDate)}
-                      </td>
-                      <td data-secondary data-label="Categoria">
-                        <span className="cc-cat" title={line.categoryName}>
-                          <span
-                            className="cc-dot"
-                            data-category-mark=""
-                            style={{ backgroundColor: dotColorByName(line.categoryName, categories.data) }}
-                            aria-hidden="true"
-                          />
-                          <span className="cc-cat-name">{line.categoryName}</span>
-                        </span>
-                      </td>
-                      <td data-secondary data-label="Parcela" className="cc-installment">
-                        {line.sequenceNumber}/{line.totalInstallments}
-                      </td>
-                      <td className="num" data-label="Valor">
-                        <Money value={line.amount} currency={currency} />
-                      </td>
-                      <td data-actions className="cc-col-collapsed" />
+        <div className="cc-invoice-entries">
+          <section className="cc-section" aria-labelledby="cc-lines-heading">
+            <h2 id="cc-lines-heading" className="cc-section-title">
+              Lançamentos
+            </h2>
+            {adjustmentRefusals.unlisted.map(adjustmentRefusalNote)}
+            {data.installments.length === 0 && data.adjustments.length === 0 ? (
+              <EmptyState title="Fatura sem lançamentos" />
+            ) : (
+              <div className="table-wrap" role="region" tabIndex={0} aria-label={linesLabel}>
+                <table className="data cc-table cc-lines">
+                  <caption className="visually-hidden">{linesLabel}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Compra</th>
+                      <th scope="col">Data da compra</th>
+                      <th scope="col">Categoria</th>
+                      <th scope="col">Parcela</th>
+                      <th scope="col" className="num">
+                        Valor
+                      </th>
+                      {/* The undo is in the description cell; beside the sum it is
+                          drawn over this column, at the end of its row. */}
+                      <th scope="col" className="cc-col-collapsed">
+                        <span className="visually-hidden">Ações</span>
+                      </th>
                     </tr>
-                  )
-                })}
-                {data.adjustments.map((line) => (
-                  <tr
-                    key={`a-${line.id}`}
-                    className={
-                      line.status === 'REVERSED'
-                        ? 'cc-row-adjustment cc-row-cancelled'
-                        : 'cc-row-adjustment'
-                    }
-                  >
-                    <td data-label="Compra">
-                      <div className="cc-desc cc-desc-with-action">
-                        <div className="cc-desc-main">
-                          <span className="cc-desc-text">{line.description}</span>
-                          <span
-                            className="badge badge-neutral cc-badge-fit"
-                            title={ADJUSTMENT_KIND_LABELS[line.kind]}
-                          >
-                            {ADJUSTMENT_KIND_LABELS[line.kind]}
-                          </span>
-                          {line.status === 'REVERSED' && (
-                            <span className="badge badge-neutral cc-badge-fit" title="Estornado">
-                              Estornado
-                            </span>
-                          )}
-                        </div>
-                        {line.status === 'ACTIVE' && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon cc-undo cc-undo-quiet"
-                            onClick={() => {
-                              adjustmentReversal.open(line)
-                            }}
-                            aria-label={`Estornar ajuste ${line.description}`}
-                          >
-                            <Undo2 size={16} aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                      {adjustmentRefusals.of(line.id).map(adjustmentRefusalNote)}
-                    </td>
-                    <td data-secondary data-empty data-label="Data da compra" />
-                    <td data-secondary data-label="Categoria">
-                      <span className="cc-cat" title={line.categoryName ?? 'Ajuste'}>
-                        <span
-                          className="cc-dot"
-                          data-category-mark=""
-                          style={{
-                            backgroundColor: dotColorByName(line.categoryName ?? 'Ajuste', categories.data),
-                          }}
-                          aria-hidden="true"
-                        />
-                        <span className="cc-cat-name">{line.categoryName ?? 'Ajuste'}</span>
-                      </span>
-                    </td>
-                    <td data-secondary data-empty data-label="Parcela" />
-                    <td className="num" data-label="Valor">
-                      {/* The tone follows the kind the API returns: a credit or a
-                          store refund is green, every charge stays neutral. */}
-                      <Money
-                        value={
-                          line.kind === 'CREDIT' || line.kind === 'REFUND'
-                            ? -line.amount
-                            : line.amount
-                        }
-                        currency={currency}
-                        tone={
-                          line.kind === 'CREDIT' || line.kind === 'REFUND' ? 'positive' : undefined
-                        }
-                      />
-                    </td>
-                    <td data-actions className="cc-col-collapsed" />
-
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="cc-section" aria-labelledby="cc-payments-heading">
-        <h2 id="cc-payments-heading" className="cc-section-title">
-          Pagamentos
-        </h2>
-        {paymentRefusals.unlisted.map(paymentRefusalNote)}
-        {data.payments.length === 0 ? (
-          <EmptyState
-            title="Nenhum pagamento registrado nesta fatura ainda."
-            description="O pagamento reduz o saldo da conta escolhida, mas não cria uma nova despesa."
-          />
-        ) : (
-          <div className="table-wrap" role="region" tabIndex={0} aria-label="Pagamentos da fatura">
-            <table className="data cc-table">
-              <caption className="visually-hidden">Pagamentos da fatura</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Data</th>
-                  <th scope="col">Conta</th>
-                  <th scope="col">Situação</th>
-                  <th scope="col" className="num">
-                    Valor
-                  </th>
-                  <th scope="col">
-                    <span className="visually-hidden">Ações</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.payments.map((payment) => (
-                  <tr
-                    key={payment.id}
-                    className={payment.status === 'REVERSED' ? 'cc-row-cancelled' : ''}
-                  >
-                    <td data-label="Data">{formatDate(payment.paidOn)}</td>
-                    <td data-secondary data-label="Conta">
-                      {payment.accountName}
-                      {paymentRefusals.of(payment.id).map(paymentRefusalNote)}
-                    </td>
-                    <td data-secondary data-label="Situação">
-                      {payment.status === 'REVERSED' ? (
-                        <span className="badge badge-neutral">Estornado</span>
-                      ) : (
-                        <span className="badge badge-positive">Efetuado</span>
-                      )}
-                    </td>
-                    <td className="num" data-label="Valor">
-                      <Money value={payment.amount} currency={currency} />
-                    </td>
-                    <td data-actions>
-                      {payment.status === 'COMPLETED' && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon cc-undo-quiet"
-                          onClick={() => {
-                            paymentReversal.open(payment)
-                          }}
-                          aria-label={`Estornar pagamento de ${formatDate(payment.paidOn)}`}
+                  </thead>
+                  <tbody>
+                    {data.installments.map((line) => {
+                      return (
+                        <tr
+                          key={`i-${line.id}`}
+                          className={line.status === 'CANCELLED' ? 'cc-row-cancelled' : ''}
                         >
-                          <Undo2 size={16} aria-hidden="true" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                          <td data-label="Compra">
+                            <div className="cc-desc">
+                              <span className="cc-desc-text">{line.description}</span>
+                              {line.merchant && line.merchant !== line.description && (
+                                <span className="cc-merchant">{line.merchant}</span>
+                              )}
+                              {line.status === 'CANCELLED' && (
+                                <span
+                                  className="badge badge-neutral cc-badge-fit"
+                                  title="Cancelada"
+                                >
+                                  Cancelada
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td data-secondary data-label="Data da compra">
+                            {formatDate(line.purchaseDate)}
+                          </td>
+                          <td data-secondary data-label="Categoria">
+                            <span className="cc-cat" title={line.categoryName}>
+                              <span
+                                className="cc-dot"
+                                data-category-mark=""
+                                style={{
+                                  backgroundColor: dotColorByName(
+                                    line.categoryName,
+                                    categories.data,
+                                  ),
+                                }}
+                                aria-hidden="true"
+                              />
+                              <span className="cc-cat-name">{line.categoryName}</span>
+                            </span>
+                          </td>
+                          <td data-secondary data-label="Parcela" className="cc-installment">
+                            {line.sequenceNumber}/{line.totalInstallments}
+                          </td>
+                          <td className="num" data-label="Valor">
+                            <Money value={line.amount} currency={currency} />
+                          </td>
+                          <td data-actions className="cc-col-collapsed" />
+                        </tr>
+                      )
+                    })}
+                    {data.adjustments.map((line) => (
+                      <tr
+                        key={`a-${line.id}`}
+                        className={
+                          line.status === 'REVERSED'
+                            ? 'cc-row-adjustment cc-row-cancelled'
+                            : 'cc-row-adjustment'
+                        }
+                      >
+                        {/* An adjustment has no purchase date: its description takes
+                            that column too. */}
+                        <td data-label="Compra" colSpan={2}>
+                          <div className="cc-desc cc-desc-with-action">
+                            <div className="cc-desc-main">
+                              <span className="cc-desc-text">{line.description}</span>
+                              <span
+                                className="badge badge-neutral cc-badge-fit"
+                                title={ADJUSTMENT_KIND_LABELS[line.kind]}
+                              >
+                                {ADJUSTMENT_KIND_LABELS[line.kind]}
+                              </span>
+                              {line.status === 'REVERSED' && (
+                                <span
+                                  className="badge badge-neutral cc-badge-fit"
+                                  title="Estornado"
+                                >
+                                  Estornado
+                                </span>
+                              )}
+                            </div>
+                            {line.status === 'ACTIVE' && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-icon cc-undo cc-undo-quiet"
+                                onClick={() => {
+                                  adjustmentReversal.open(line)
+                                }}
+                                aria-label={`Estornar ajuste ${line.description}`}
+                              >
+                                <Undo2 size={16} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                          {adjustmentRefusals.of(line.id).map(adjustmentRefusalNote)}
+                        </td>
+                        <td data-secondary data-label="Categoria">
+                          <span className="cc-cat" title={line.categoryName ?? 'Ajuste'}>
+                            <span
+                              className="cc-dot"
+                              data-category-mark=""
+                              style={{
+                                backgroundColor: dotColorByName(
+                                  line.categoryName ?? 'Ajuste',
+                                  categories.data,
+                                ),
+                              }}
+                              aria-hidden="true"
+                            />
+                            <span className="cc-cat-name">{line.categoryName ?? 'Ajuste'}</span>
+                          </span>
+                        </td>
+                        <td data-secondary data-empty data-label="Parcela" />
+                        <td className="num" data-label="Valor">
+                          {/* The tone follows the kind the API returns: a credit or a
+                              store refund is green, every charge stays neutral. */}
+                          <Money
+                            value={
+                              line.kind === 'CREDIT' || line.kind === 'REFUND'
+                                ? -line.amount
+                                : line.amount
+                            }
+                            currency={currency}
+                            tone={
+                              line.kind === 'CREDIT' || line.kind === 'REFUND'
+                                ? 'positive'
+                                : undefined
+                            }
+                          />
+                        </td>
+                        <td data-actions className="cc-col-collapsed" />
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="cc-section" aria-labelledby="cc-payments-heading">
+            <h2 id="cc-payments-heading" className="cc-section-title">
+              Pagamentos
+            </h2>
+            {paymentRefusals.unlisted.map(paymentRefusalNote)}
+            {data.payments.length === 0 ? (
+              <EmptyState
+                title="Nenhum pagamento registrado nesta fatura ainda."
+                description="O pagamento reduz o saldo da conta escolhida, mas não cria uma nova despesa."
+              />
+            ) : (
+              <div
+                className="table-wrap"
+                role="region"
+                tabIndex={0}
+                aria-label="Pagamentos da fatura"
+              >
+                <table className="data cc-table">
+                  <caption className="visually-hidden">Pagamentos da fatura</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Data</th>
+                      <th scope="col">Conta</th>
+                      <th scope="col">Situação</th>
+                      <th scope="col" className="num">
+                        Valor
+                      </th>
+                      <th scope="col">
+                        <span className="visually-hidden">Ações</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.payments.map((payment) => (
+                      <tr
+                        key={payment.id}
+                        className={payment.status === 'REVERSED' ? 'cc-row-cancelled' : ''}
+                      >
+                        <td data-label="Data">{formatDate(payment.paidOn)}</td>
+                        <td data-secondary data-label="Conta">
+                          {payment.accountName}
+                          {paymentRefusals.of(payment.id).map(paymentRefusalNote)}
+                        </td>
+                        <td data-secondary data-label="Situação">
+                          {/* Neutral: green on this page means a credit or a paid invoice. */}
+                          <span className="badge badge-neutral">
+                            {payment.status === 'REVERSED' ? 'Estornado' : 'Efetuado'}
+                          </span>
+                        </td>
+                        <td className="num" data-label="Valor">
+                          <Money value={payment.amount} currency={currency} />
+                        </td>
+                        <td data-actions>
+                          {payment.status === 'COMPLETED' && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon cc-undo-quiet"
+                              onClick={() => {
+                                paymentReversal.open(payment)
+                              }}
+                              aria-label={`Estornar pagamento de ${formatDate(payment.paidOn)}`}
+                            >
+                              <Undo2 size={16} aria-hidden="true" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
 
       <Dialog
         open={paymentOpen}
