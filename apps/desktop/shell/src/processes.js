@@ -39,17 +39,21 @@ function imageNameOf(pid) {
   return match ? match[1].toLowerCase() : null
 }
 
-// One line per postgres.exe, pid|parent pid|executable, then END. No double quotes: they would
-// have to survive two levels of command line parsing.
+// One line per postgres.exe, pid|parent pid|creation time in Unix seconds (may be empty)|executable,
+// then END. No double quotes: they would have to survive two levels of command line parsing.
 const LIST_POSTGRES = [
   "$ErrorActionPreference = 'Stop'",
   'try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}',
   "foreach ($p in Get-CimInstance Win32_Process -Filter 'Name=''postgres.exe''') " +
-    "{ '{0}|{1}|{2}' -f $p.ProcessId, $p.ParentProcessId, $p.ExecutablePath }",
+    '{ $c = if ($p.CreationDate) { [DateTimeOffset]::new($p.CreationDate).ToUnixTimeSeconds() }; ' +
+    "'{0}|{1}|{2}|{3}' -f $p.ProcessId, $p.ParentProcessId, $c, $p.ExecutablePath }",
   "'END'",
 ].join('; ')
 
-/** Every postgres.exe as { pid, parentPid, exe }, or null when the list cannot be read. */
+/** A time in whole Unix seconds, or null when the text is not one. */
+const unixSeconds = (text) => (/^\d+$/.test(text) ? Number(text) : null)
+
+/** Every postgres.exe as { pid, parentPid, created, exe }, or null when the list cannot be read. */
 function listPostgres() {
   const result = spawnSync(
     path.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
@@ -60,8 +64,8 @@ function listPostgres() {
   const lines = result.stdout.split(/\r?\n/).filter(Boolean)
   if (lines.pop() !== 'END') return null
   return lines.map((line) => {
-    const [pid, parentPid, exe] = line.split('|')
-    return { pid: Number(pid), parentPid: Number(parentPid), exe }
+    const [pid, parentPid, created, exe] = line.split('|')
+    return { pid: Number(pid), parentPid: Number(parentPid), created: unixSeconds(created), exe }
   })
 }
 
@@ -113,53 +117,66 @@ function waitUntilGone(pid, deps) {
   return !deps.pidAlive(pid)
 }
 
-/** The pid on the first line of <pgdata>/postmaster.pid, or null. */
-function postmasterPid(pgdata) {
-  try {
-    const first = fs.readFileSync(path.join(pgdata, 'postmaster.pid'), 'utf8').split(/\r?\n/)[0]
-    const pid = Number.parseInt(first, 10)
-    return Number.isInteger(pid) && pid > 0 ? pid : null
-  } catch {
-    return null
-  }
-}
-
-/** The listed processes this postmaster started, or null when the list cannot be read. */
-function childrenOf(postmaster, d, accept) {
-  return d.listPostgres()?.filter((p) => p.parentPid === postmaster && accept(p)) ?? null
-}
-
 /**
- * Ends the postgres.exe a stopped postmaster left: one can outlive it and keep the shared memory,
- * so that the next start fails. Windows keeps the parent pid after the parent is gone. True when
- * none is left; false when one survives a few tries or the list cannot be read.
+ * { pid, startedAt } from lines 1 and 3 of <pgdata>/postmaster.pid, the second being the
+ * postmaster's start in Unix seconds. Each is null when missing or unreadable.
  */
-function endLeftovers(postmaster, log, d, accept = () => true) {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const left = childrenOf(postmaster, d, accept)
-    if (left === null) return false
-    if (left.length === 0) return true
-    for (const { pid } of left) {
-      if (d.imageNameOf(pid) !== 'postgres.exe') continue // gone, or the pid was reused
-      log(`POSTGRES LEFTOVER pid=${pid} parent=${postmaster} killed=${d.killTreeSync(pid)}`)
-    }
-    d.sleepSync(100)
+function readPostmaster(pgdata) {
+  try {
+    const lines = fs.readFileSync(path.join(pgdata, 'postmaster.pid'), 'utf8').split(/\r?\n/)
+    const pid = Number.parseInt(lines[0], 10)
+    return { pid: Number.isInteger(pid) && pid > 0 ? pid : null, startedAt: unixSeconds(lines[2]) }
+  } catch {
+    return { pid: null, startedAt: null }
   }
-  return childrenOf(postmaster, d, accept)?.length === 0
 }
 
 /** True for an executable of the PostgreSQL the API unpacks, under an `embedded-pg` folder. */
 const isEmbedded = (p) => p.exe.toLowerCase().split('\\').includes('embedded-pg')
 
-/** The postmaster is already gone: only what it left of the embedded PostgreSQL is ended. */
-function endOrphanedChildren(postmaster, log, d) {
-  if (!childrenOf(postmaster, d, isEmbedded)?.length) return 'none'
-  return endLeftovers(postmaster, log, d, isEmbedded) ? 'killed' : 'failed'
+/**
+ * False for a process that cannot be a child of the postmaster that began at second `since`,
+ * although it has its pid as parent: Windows reuses pids. It was created before, or in that same
+ * second from somewhere else than an `embedded-pg` folder. An unknown time rules nothing out.
+ */
+const mayBeChild = (p, since) =>
+  since === null || p.created === null || p.created > since || (p.created === since && isEmbedded(p))
+
+/** The listed processes that may be this postmaster's, or null when the list cannot be read. */
+function childrenOf(postmaster, since, d, accept) {
+  const listed = d.listPostgres()
+  return listed?.filter((p) => p.parentPid === postmaster && mayBeChild(p, since) && accept(p)) ?? null
 }
 
-/** Stops a live postmaster with the pg_ctl.exe beside its executable. True when it is gone. */
-function stopByPgCtl(pid, pgdata, log, d) {
-  const exe = d.listPostgres()?.find((p) => p.pid === pid)?.exe
+/**
+ * Ends the postgres.exe a stopped postmaster left: one can outlive it and keep the shared memory,
+ * so that the next start fails. Windows keeps the parent pid after the parent is gone. One whose
+ * creation time, or the postmaster's (`since`), is unknown is never ended. True when none is left;
+ * false when one survives a few tries or the list cannot be read.
+ */
+function endLeftovers(postmaster, since, log, d, accept = () => true) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const left = childrenOf(postmaster, since, d, accept)
+    if (left === null) return false
+    if (left.length === 0) return true
+    for (const { pid, created } of left) {
+      if (since === null || created === null) continue // may be another program's
+      if (d.imageNameOf(pid) !== 'postgres.exe') continue // gone, or the pid was reused
+      log(`POSTGRES LEFTOVER pid=${pid} parent=${postmaster} killed=${d.killTreeSync(pid)}`)
+    }
+    d.sleepSync(100)
+  }
+  return childrenOf(postmaster, since, d, accept)?.length === 0
+}
+
+/** The postmaster is already gone: only what it left of the embedded PostgreSQL is ended. */
+function endOrphanedChildren(postmaster, startedAt, log, d) {
+  if (!childrenOf(postmaster, startedAt, d, isEmbedded)?.length) return 'none'
+  return endLeftovers(postmaster, startedAt, log, d, isEmbedded) ? 'killed' : 'failed'
+}
+
+/** Stops a live postmaster with the pg_ctl.exe beside its executable `exe`. True when it is gone. */
+function stopByPgCtl(pid, exe, pgdata, log, d) {
   if (!exe || !d.pgCtlStop(path.win32.join(path.win32.dirname(exe), 'pg_ctl.exe'), pgdata)) return false
   if (!waitUntilGone(pid, d)) return false
   log(`POSTGRES STOPPED pid=${pid} by=pg_ctl`)
@@ -174,7 +191,8 @@ function stopByPgCtl(pid, pgdata, log, d) {
  *
  * A live postmaster (only while it is still a postgres.exe: Windows reuses pids) is stopped by its
  * own `pg_ctl stop`, or by a tree kill when that does not work. When it is already dead, only its
- * leftovers running from an `embedded-pg` folder are ended.
+ * leftovers running from an `embedded-pg` folder are ended. A leftover must have been created
+ * since the postmaster was (live) or started (dead, as postmaster.pid says).
  *
  * Returns { pid, state }: 'in-use' (the data lock is not free, so it may belong to a live Finora:
  * nothing is touched), 'none' (nothing of ours found running), 'killed' (it was running and all of
@@ -183,20 +201,21 @@ function stopByPgCtl(pid, pgdata, log, d) {
  */
 function stopPostgresFromPidFile(pgdata, log, deps = {}) {
   const d = { imageNameOf, killTreeSync, listPostgres, pgCtlStop, pidAlive, sleepSync, ...deps }
-  const pid = postmasterPid(pgdata)
+  const { pid, startedAt } = readPostmaster(pgdata)
   const lock = dataLockState(pgdata)
   if (lock !== 'free') {
     log(`POSTGRES LEFT RUNNING pid=${pid ?? 'none'}: data lock ${lock}, another Finora may be using the data`)
     return { pid, state: 'in-use' }
   }
   if (pid === null) return { pid, state: 'none' }
-  if (!d.pidAlive(pid)) return { pid, state: endOrphanedChildren(pid, log, d) }
+  if (!d.pidAlive(pid)) return { pid, state: endOrphanedChildren(pid, startedAt, log, d) }
   if (d.imageNameOf(pid) !== 'postgres.exe') return { pid, state: 'none' } // the pid was reused
-  if (!stopByPgCtl(pid, pgdata, log, d)) {
+  const postmaster = d.listPostgres()?.find((p) => p.pid === pid) // read while it still runs
+  if (!stopByPgCtl(pid, postmaster?.exe, pgdata, log, d)) {
     if (d.pidAlive(pid)) log(`POSTGRES KILLED pid=${pid} ok=${d.killTreeSync(pid)}`)
     if (!waitUntilGone(pid, d)) return { pid, state: 'failed' }
   }
-  return { pid, state: endLeftovers(pid, log, d) ? 'killed' : 'failed' }
+  return { pid, state: endLeftovers(pid, postmaster?.created ?? null, log, d) ? 'killed' : 'failed' }
 }
 
 /** For exit handlers and test cleanup: best effort, never throws. True when a postgres was killed. */

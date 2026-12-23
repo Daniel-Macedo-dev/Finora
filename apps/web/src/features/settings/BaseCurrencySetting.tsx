@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Info, Lock } from 'lucide-react'
 import { errorMessage } from '../../components/states'
 import { ApiError, api } from '../../lib/api'
+import { invalidateFinancialData } from '../../lib/financialData'
 import { currencyOptions, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { DestructiveRisk } from '../../offline/destructiveRisk'
 import { useVault } from '../../offline/VaultProvider'
@@ -121,8 +122,8 @@ export default function BaseCurrencySetting({ settings, onChanged }: BaseCurrenc
       }),
     onSuccess: (data) => {
       queryClient.setQueryData(['settings'], data)
-      queryClient.invalidateQueries({ queryKey: ['budgets'] })
-      queryClient.invalidateQueries({ queryKey: ['insights'] })
+      // Every figure is now read in another currency; `settings` is already the answer.
+      invalidateFinancialData(queryClient, 'settings')
       setChosen(null)
       setChangedTo(data.baseCurrency)
       onChanged?.(settings, data)
