@@ -377,6 +377,95 @@ describe('ProfilePage', () => {
   })
 })
 
+describe('ProfilePage: limite de bytes da nova senha', () => {
+  const TOO_MANY_BYTES =
+    'A senha é longa demais: letras com acento, emojis e alguns símbolos ocupam mais espaço. Use uma senha mais curta.'
+
+  async function send(
+    user: ReturnType<typeof userEvent.setup>,
+    newPassword: string,
+    currentPassword = 'senha-atual-1',
+  ) {
+    for (const [label, value] of [
+      ['Senha atual', currentPassword],
+      ['Nova senha', newPassword],
+      ['Confirmar nova senha', newPassword],
+    ]) {
+      const field = await screen.findByLabelText(label)
+      await user.clear(field)
+      await user.click(field)
+      await user.paste(value)
+    }
+    await user.click(screen.getByRole('button', { name: 'Alterar senha' }))
+  }
+
+  it.each(['é'.repeat(37), '€'.repeat(25), '😀'.repeat(19), `${'é'.repeat(36)}a`])(
+    'a nova senha "%s" passa de 72 bytes: erro no campo e nada é enviado',
+    async (password) => {
+      const user = userEvent.setup()
+      mockApi({ '/auth/me': () => jsonResponse(200, USER) })
+      renderProfile()
+
+      await send(user, password)
+
+      const field = screen.getByLabelText('Nova senha')
+      expectErrorUnderField(field, TOO_MANY_BYTES)
+      expect(field).not.toHaveAttribute('maxlength')
+      expect(requestsTo('/profile/password')).toHaveLength(0)
+    },
+  )
+
+  it('72 bytes passam, e a senha atual não tem limite de bytes', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(200, USER),
+      '/profile/password': () => jsonResponse(200, USER),
+    })
+    renderProfile()
+
+    await send(user, 'é'.repeat(36), 'é'.repeat(40))
+
+    expect(await screen.findByText('Senha alterada com sucesso.')).toBeInTheDocument()
+    expect(JSON.parse(String(requestsTo('/profile/password')[0][1]?.body))).toEqual({
+      currentPassword: 'é'.repeat(40),
+      newPassword: 'é'.repeat(36),
+    })
+  })
+
+  it('a recusa da API vai para "Nova senha", o digitado fica e a senha corrigida é aceita', async () => {
+    const user = userEvent.setup()
+    let answer = () =>
+      jsonResponse(400, {
+        title: 'Dados inválidos',
+        detail: 'Um ou mais campos estão inválidos.',
+        errors: [{ field: 'newPassword', message: TOO_MANY_BYTES }],
+      })
+    mockApi({ '/auth/me': () => jsonResponse(200, USER), '/profile/password': () => answer() })
+    renderProfile()
+
+    await send(user, 'nova-senha-123')
+
+    await waitFor(() =>
+      expectErrorUnderField(screen.getByLabelText('Nova senha'), TOO_MANY_BYTES),
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByLabelText('Senha atual')).toHaveValue('senha-atual-1')
+
+    answer = () => jsonResponse(200, USER)
+    for (const label of ['Nova senha', 'Confirmar nova senha']) {
+      await user.clear(screen.getByLabelText(label))
+      await user.type(screen.getByLabelText(label), 'senha-curta-2')
+    }
+    await user.click(screen.getByRole('button', { name: 'Alterar senha' }))
+
+    expect(await screen.findByText('Senha alterada com sucesso.')).toBeInTheDocument()
+    expect(JSON.parse(String(requestsTo('/profile/password')[1][1]?.body))).toEqual({
+      currentPassword: 'senha-atual-1',
+      newPassword: 'senha-curta-2',
+    })
+  })
+})
+
 describe('ProfilePage: Código de recuperação', () => {
   const FIELD = 'Senha atual para gerar o código'
 
