@@ -25,6 +25,7 @@ import com.finora.api.creditcard.purchase.PurchaseDtos.PurchaseInstallmentRespon
 import com.finora.api.creditcard.purchase.PurchaseDtos.PurchaseRequest;
 import com.finora.api.creditcard.purchase.PurchaseDtos.PurchaseResponse;
 import com.finora.api.identity.CurrentUserProvider;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -54,6 +55,7 @@ public class CardPurchaseService {
     private final CardLimitService limits;
     private final InvoiceService invoiceService;
     private final CurrentUserProvider currentUser;
+    private final EntityManager entityManager;
 
     public CardPurchaseService(CardPurchaseRepository purchases,
                                CardInstallmentRepository installments,
@@ -62,7 +64,9 @@ public class CardPurchaseService {
                                CategoryRepository categories,
                                CardLimitService limits,
                                InvoiceService invoiceService,
-                               CurrentUserProvider currentUser) {
+                               CurrentUserProvider currentUser,
+                               EntityManager entityManager) {
+        this.entityManager = entityManager;
         this.purchases = purchases;
         this.installments = installments;
         this.payments = payments;
@@ -175,7 +179,11 @@ public class CardPurchaseService {
     public PurchaseResponse update(Long cardId, Long purchaseId, PurchaseRequest request,
                                    LocalDate today) {
         Long userId = currentUser.currentUserId();
-        CardPurchase purchase = find(cardId, purchaseId);
+        // Answers 404 for the purchase before the card is looked at.
+        find(cardId, purchaseId);
+        // Metadata edits lock too: the update writes every column, status included.
+        CreditCard card = cards.findByIdAndUserIdForUpdate(cardId, userId).orElseThrow();
+        CardPurchase purchase = reload(userId, cardId, purchaseId);
         if (purchase.getStatus() != PurchaseStatus.ACTIVE) {
             throw new BusinessRuleException("PURCHASE_NOT_ACTIVE",
                     "Uma compra cancelada não pode ser alterada.");
@@ -203,8 +211,6 @@ public class CardPurchaseService {
                         "Os valores desta compra vieram da conversão de um crédito legado. "
                                 + "Estorne a conversão e converta novamente com os novos dados.");
             }
-            // Lock the card before touching the schedule or rechecking the limit.
-            CreditCard card = cards.findByIdAndUserIdForUpdate(cardId, userId).orElseThrow();
             requireUnsettledSchedule(purchase, "alterada");
             if (installments.existsActiveWithClosedInvoice(purchase.getId(), today)) {
                 throw new BusinessRuleException("PURCHASE_INVOICE_CLOSED",
@@ -255,8 +261,7 @@ public class CardPurchaseService {
         // Lock keeps the released limit consistent with concurrent purchases.
         cards.findByIdAndUserIdForUpdate(cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Cartão", cardId));
-        CardPurchase purchase = purchases.findByIdAndCardIdAndUserId(purchaseId, cardId, userId)
-                .orElseThrow(() -> new NotFoundException("Compra", purchaseId));
+        CardPurchase purchase = reload(userId, cardId, purchaseId);
         if (purchase.getStatus() != PurchaseStatus.ACTIVE) {
             throw new BusinessRuleException("PURCHASE_NOT_ACTIVE",
                     "Esta compra já foi cancelada.");
@@ -370,6 +375,17 @@ public class CardPurchaseService {
     private CardPurchase find(Long cardId, Long purchaseId) {
         return purchases.findByIdAndCardIdAndUserId(purchaseId, cardId, currentUser.currentUserId())
                 .orElseThrow(() -> new NotFoundException("Compra", purchaseId));
+    }
+
+    /**
+     * The purchase as it is now, for use under the card lock: the query alone
+     * would keep the values of an instance this transaction already loaded.
+     */
+    private CardPurchase reload(Long userId, Long cardId, Long purchaseId) {
+        CardPurchase purchase = purchases.findByIdAndCardIdAndUserId(purchaseId, cardId, userId)
+                .orElseThrow(() -> new NotFoundException("Compra", purchaseId));
+        entityManager.refresh(purchase);
+        return purchase;
     }
 
     PurchaseResponse toResponse(CardPurchase purchase) {
