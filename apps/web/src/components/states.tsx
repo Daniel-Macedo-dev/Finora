@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { CircleAlert, CircleCheck } from 'lucide-react'
-import { ApiError, NetworkError } from '../lib/api'
+import { ApiError, NetworkError, UnconfirmedSaveError } from '../lib/api'
 import { QueueRejectedError } from '../offline/outbox/queue'
 import { LocalRecordError } from '../offline/outbox/useOutbox'
 import './states.css'
@@ -49,11 +49,20 @@ export function errorMessage(error: unknown): string {
   return 'Ocorreu um erro inesperado.'
 }
 
+/**
+ * A write that failed, told where its form is no longer on screen. Only a known
+ * failure may claim one (`failed`); a lost answer just names the record.
+ */
+export function writeFailure(failed: string, record: string, error: unknown, message = errorMessage(error)) {
+  return `${error instanceof UnconfirmedSaveError ? record : failed}: ${message}`
+}
+
 /** What happened (negative ink + icon), how to fix it, and a way to retry. */
 export function ErrorState({
   error,
   onRetry,
-  hint = 'Tente novamente.',
+  // With no answer, the sentence and the button already say to try again.
+  hint = error instanceof NetworkError ? undefined : 'Tente novamente.',
 }: ErrorStateProps) {
   return (
     <div className="state-box state-error" role="alert">
@@ -61,7 +70,7 @@ export function ErrorState({
       <div className="state-body">
         <h2 className="state-title">Não foi possível carregar os dados</h2>
         <p className="state-description">{errorMessage(error)}</p>
-        <p className="state-hint">{hint}</p>
+        {hint && <p className="state-hint">{hint}</p>}
         {onRetry && (
           <div className="state-action">
             <button type="button" className="btn btn-secondary" onClick={onRetry}>

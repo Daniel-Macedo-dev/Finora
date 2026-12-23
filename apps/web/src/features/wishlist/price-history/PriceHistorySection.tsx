@@ -5,7 +5,7 @@ import ConfirmDialog from '../../../components/ConfirmDialog'
 import Dialog from '../../../components/Dialog'
 import FormActions from '../../../components/FormActions'
 import FormField from '../../../components/FormField'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../../components/states'
 import useFocusAfterDelete from '../../../components/useFocusAfterDelete'
 import useRecordConfirmation, { placeRefusals, type Refusal } from '../../../components/useRecordConfirmation'
 import { formatDate } from '../../../lib/format'
@@ -128,7 +128,11 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   // A row folded behind "Ver todas" is not on screen either.
   const refusals = placeRefusals(removal.lateRefusals, history.isSuccess ? visibleRows.map(({ item }) => item.id) : [])
   const refusalNote = ({ id, record, error }: Refusal<PriceSnapshot>) => <div key={id} role="alert" className="field-error">
-    Não foi possível excluir a observação de “{record.merchant}”: {errorMessage(error)}
+    {writeFailure(
+      `Não foi possível excluir a observação de “${record.merchant}”`,
+      `Observação de “${record.merchant}”`,
+      error,
+    )}
   </div>
 
   return <section id="historico-de-precos" className="wishlist-detail-section price-history" aria-labelledby="price-history-title">

@@ -5,7 +5,7 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
-import { EmptyState, ErrorState, errorMessage } from '../../components/states'
+import { EmptyState, ErrorState, errorMessage, writeFailure } from '../../components/states'
 import { MiniCard } from '../../components/signature'
 import { useCategories } from '../shared/api'
 import { dotColorByName } from '../transactions/categoryDot'
@@ -105,7 +105,11 @@ export default function InvoiceDetailPage() {
   )
   const adjustmentRefusalNote = ({ id, record, error }: Refusal<InvoiceAdjustmentLine>) => (
     <div key={id} role="alert" className="field-error">
-      Não foi possível estornar o ajuste “{record.description}”: {errorMessage(error)}
+      {writeFailure(
+        `Não foi possível estornar o ajuste “${record.description}”`,
+        `Ajuste “${record.description}”`,
+        error,
+      )}
     </div>
   )
   const paymentRefusals = placeRefusals(
@@ -114,8 +118,11 @@ export default function InvoiceDetailPage() {
   )
   const paymentRefusalNote = ({ id, record, error }: Refusal<InvoicePaymentLine>) => (
     <div key={id} role="alert" className="field-error">
-      Não foi possível estornar o pagamento de {formatDate(record.paidOn)} ({record.accountName}):{' '}
-      {errorMessage(error)}
+      {writeFailure(
+        `Não foi possível estornar o pagamento de ${formatDate(record.paidOn)} (${record.accountName})`,
+        `Pagamento de ${formatDate(record.paidOn)} (${record.accountName})`,
+        error,
+      )}
     </div>
   )
 
