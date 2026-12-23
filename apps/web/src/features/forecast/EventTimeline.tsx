@@ -58,6 +58,17 @@ function monthLabel(month: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
+/**
+ * "6 eventos, mais 3 atrasadas acima": the rows under a month and, apart, the
+ * late ones listed above that the month's sums also include. Counts of rows only.
+ */
+function monthCount(rows = 0, above = 0): string | null {
+  const late = above ? `${above} ${above === 1 ? 'atrasada' : 'atrasadas'} acima` : null
+  if (!rows) return late
+  const own = `${rows} ${rows === 1 ? 'evento' : 'eventos'}`
+  return late ? `${own}, mais ${late}` : own
+}
+
 /** An equal entry may already record the bill: the reason a balance is provisional. */
 function AlreadyRecorded() {
   return <span className="forecast-event-ask forecast-provisional">já lançado?</span>
@@ -145,13 +156,14 @@ function SeriesItem({
             className="forecast-series-toggle"
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
-            aria-label={`${first.description} ×${count}, ${count} ocorrências, ${range}`}
             onClick={onToggle}
           >
             <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" className="forecast-chevron" />
-            <span className="forecast-series-name">{first.description}</span>
-            {/* The count and the dates are part of the name ("Faxina semanal ×4, 4 ocorrências, 04/12 – 25/12"). */}{' '}
-            <span className="forecast-series-count">×{count}</span>
+            <span className="forecast-series-name">{first.description}</span>{' '}
+            {/* Until when it goes: the month closes after its last date, which may be below other rows. */}
+            <span className="forecast-series-count">
+              {count} vezes, até {formatDayMonth(last.date)}
+            </span>
           </button>
           {events.some((event) => event.likelyRecorded) && <AlreadyRecorded />}
         </span>
@@ -259,7 +271,11 @@ export default function EventTimeline({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const late = events.filter((event) => event.dueStatus === 'LATE')
   // A late bill counts on `date`, so that month's figures include what is listed above.
-  const lateMonths = new Set(late.map((event) => event.date.slice(0, 7)))
+  const lateByMonth = new Map<string, number>()
+  for (const event of late) {
+    const month = event.date.slice(0, 7)
+    lateByMonth.set(month, (lateByMonth.get(month) ?? 0) + 1)
+  }
   const groups = new Map(
     groupEventsByMonth(events.filter((event) => event.dueStatus !== 'LATE')).map((group) => [group.month, group]),
   )
@@ -298,24 +314,16 @@ export default function EventTimeline({
         const group = groups.get(month)
         const sums = figures.get(month)
         const headingId = monthHeadingId(month)
+        const counted = monthCount(group?.eventCount, lateByMonth.get(month))
         return (
           <div key={month || 'sem-data'} className="forecast-month">
             {/* A heading with no rows under it is not pinned. */}
             <div className="forecast-month-heading" data-bare={group ? undefined : ''}>
               <h3 id={headingId} className="forecast-month-name" tabIndex={-1}>
                 {monthLabel(month)}{' '}
-                {group && (
-                  <span className="forecast-month-count">
-                    {group.eventCount} {group.eventCount === 1 ? 'evento' : 'eventos'}
-                  </span>
-                )}
+                {counted && <span className="forecast-month-count">{counted}</span>}
               </h3>
-              {sums && summary && (
-                <>
-                  {lateMonths.has(month) && <span className="forecast-month-late">inclui as atrasadas</span>}
-                  <MonthFigures figures={sums} summary={summary} />
-                </>
-              )}
+              {sums && summary && <MonthFigures figures={sums} summary={summary} />}
             </div>
             {group && (
               <ul className="forecast-month-rows" aria-labelledby={headingId}>

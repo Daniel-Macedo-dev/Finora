@@ -375,28 +375,43 @@ describe('ForecastPage', () => {
     expect(month.querySelector('[data-col="end"]')).toHaveTextContent(/-R\$\s*350,00\s*negativo/)
   })
 
-  it('says which month figures include the late entries listed above, and no other', async () => {
+  it('counts the rows of a month and, apart, the late ones listed above that its sums include', async () => {
     const [salary, invoice] = BASE_FORECAST.events
+    const late = (date: string): ForecastEvent => ({ ...invoice, date, dueDate: '2026-07-05', dueStatus: 'LATE' })
+    const month = (name: string) => ({ month: name, inflows: 0, outflows: 0, net: 0, endBalance: 2500 })
     renderForecast({
       ...BASE_FORECAST,
       byCurrency: [
         {
           ...BRL_SUMMARY,
-          months: [...BRL_SUMMARY.months, { month: '2026-09', inflows: 0, outflows: 0, net: 0, endBalance: 2500 }],
+          months: ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'].map(month),
         },
       ],
-      events: [{ ...invoice, date: '2026-08-01', dueDate: '2026-07-05', dueStatus: 'LATE' }, salary],
+      events: [
+        late('2026-08-01'),
+        late('2026-09-01'),
+        late('2026-09-02'),
+        late('2026-10-01'),
+        late('2026-11-01'),
+        late('2026-11-02'),
+        { ...salary, date: '2026-08-05' },
+        { ...salary, date: '2026-09-05' },
+      ],
     })
-    const august = (await screen.findByRole('heading', { name: /^Agosto de 2026/ })).parentElement!
-    expect(august).toHaveTextContent('inclui as atrasadas')
-    const september = screen.getByRole('heading', { name: 'Setembro de 2026' }).parentElement!
-    expect(september).not.toHaveTextContent('inclui as atrasadas')
+    const heading = (name: string) => screen.getByRole('heading', { level: 3, name })
+    await screen.findByRole('heading', { name: /^Agosto de 2026/ })
+    expect(heading('Agosto de 2026 1 evento, mais 1 atrasada acima')).toBeInTheDocument()
+    expect(heading('Setembro de 2026 1 evento, mais 2 atrasadas acima')).toBeInTheDocument()
+    // A month whose only entries are late has no rows of its own to count.
+    expect(heading('Outubro de 2026 1 atrasada acima')).toBeInTheDocument()
+    expect(heading('Novembro de 2026 2 atrasadas acima')).toBeInTheDocument()
+    expect(heading('Dezembro de 2026')).toBeInTheDocument()
   })
 
   it('says nothing about late entries in a month from which none was moved up', async () => {
     renderForecast(BASE_FORECAST)
     await screen.findByRole('heading', { name: /^Agosto de 2026/ })
-    expect(screen.queryByText('inclui as atrasadas')).not.toBeInTheDocument()
+    expect(screen.queryByText(/atrasadas? acima/)).not.toBeInTheDocument()
   })
 
   it('colours the whole of a negative amount: the symbol and the cents too', async () => {
@@ -602,11 +617,8 @@ describe('ForecastPage', () => {
 
     it('collapses a repeated recurring event into one row that opens', async () => {
       renderForecast({ ...BASE_FORECAST, events: EVENTS })
-      const toggle = await screen.findByRole('button', {
-        name: /^Faxina semanal ×4, 4 ocorrências, 03\/08 – 24\/08$/,
-      })
+      const toggle = await screen.findByRole('button', { name: 'Faxina semanal 4 vezes, até 24/08' })
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
-      expect(toggle).toHaveTextContent('×4')
       // The four August occurrences are one row; September's lone one stays a row.
       expect(screen.queryByRole('list', { name: /^Faxina semanal: ocorrências/ })).not.toBeInTheDocument()
       expect(screen.getAllByText('Faxina semanal')).toHaveLength(2)
@@ -634,6 +646,14 @@ describe('ForecastPage', () => {
       await userEvent.click(toggle)
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByRole('list', { name: /^Faxina semanal: ocorrências/ })).not.toBeInTheDocument()
+    })
+
+    it('says on the closed row until when it repeats, and names the button with those words', async () => {
+      renderForecast({ ...BASE_FORECAST, events: EVENTS })
+      const toggle = await screen.findByRole('button', { name: /^Faxina semanal/ })
+      // The last date may fall below later rows: the closed row must say it.
+      expect(toggle).toHaveTextContent('4 vezes, até 24/08')
+      expect(toggle).toHaveAccessibleName(toggle.textContent!.replace(/\s+/g, ' ').trim())
     })
 
     it('opens a series with the keyboard', async () => {

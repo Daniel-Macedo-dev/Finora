@@ -395,7 +395,7 @@ describe('grid contract', () => {
   // never be cut or drawn over each other: no columns, no single line, no clip.
   it('lets a month heading reflow as the text grows, at every width', () => {
     const rules = parseRules(read('forecast.css'))
-    const heading = rules.filter((r) => /\.forecast-month-(heading|name|figure|late)\b/.test(r.selector))
+    const heading = rules.filter((r) => /\.forecast-month-(heading|name|figure|count)\b/.test(r.selector))
     for (const { selector, decls } of heading) {
       for (const property of ['grid-template-columns', 'grid-column', 'width', 'height', 'max-height']) {
         expect(decls.has(property), `${selector} ${property}`).toBe(false)

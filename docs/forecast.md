@@ -236,8 +236,10 @@ requisição:
     `lateTotal`; só com receita atrasada o título é "Em atraso", sem número.
     Depois os meses, com `inflows`, `outflows` e `endBalance` de `months` no
     próprio cabeçalho, e cada evento com o saldo depois dele. O mês em que as
-    atrasadas listadas acima contam (o `date` delas) diz "inclui as atrasadas".
-    Um evento repetido no mês é uma linha que abre, sem saldo enquanto fechada;
+    atrasadas listadas acima contam (o `date` delas) as conta à parte no
+    cabeçalho ("6 eventos, mais 3 atrasadas acima"; sem outras linhas, "3
+    atrasadas acima"). Um evento repetido no mês é uma linha que abre, diz até
+    quando vai ("4 vezes, até 28/01") e não tem saldo enquanto fechada;
   - "já lançado?" marca `likelyRecorded`, e os saldos de `provisionalFrom` em
     diante dizem "provisório". Sem esses campos (cópia offline antiga), nada
     disso aparece.

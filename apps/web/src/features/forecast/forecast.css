@@ -489,15 +489,8 @@
 }
 
 /* Takes the free room, so the figures end at the right edge. */
-.forecast-month-name + :not(.forecast-month-late),
-.forecast-month-late + .forecast-month-figure {
+.forecast-month-name + .forecast-month-figure {
   margin-inline-start: auto;
-}
-
-.forecast-month-late {
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
-  color: var(--ink-muted);
 }
 
 /* Nothing scrolls under a heading with no rows. */
@@ -757,6 +750,8 @@
 
 .forecast-series-count {
   flex: none;
+  font-size: var(--fs-label);
+  font-weight: 400;
   color: var(--ink-secondary);
   font-variant-numeric: lining-nums tabular-nums;
 }
@@ -852,7 +847,13 @@
     padding-top: var(--space-xs);
   }
 
+  /* The name and "4 vezes, até 28/01" sit on one baseline, the chevron by the first line. */
+  .forecast-series-toggle {
+    align-items: baseline;
+  }
+
   .forecast-chevron {
+    align-self: flex-start;
     margin-top: 0.125rem;
   }
 
