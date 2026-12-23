@@ -7,6 +7,7 @@ import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
+import com.finora.api.creditcard.CreditCard;
 import com.finora.api.creditcard.CreditCardRepository;
 import com.finora.api.creditcard.adjustment.AdjustmentDtos.AdjustmentRequest;
 import com.finora.api.creditcard.adjustment.AdjustmentDtos.AdjustmentResponse;
@@ -58,11 +59,14 @@ public class InvoiceAdjustmentService {
     public AdjustmentResponse create(Long cardId, Long invoiceId, AdjustmentRequest request) {
         Long userId = currentUser.currentUserId();
         // Card locked first: an archive cannot check the balance while it changes.
-        cards.findByIdAndUserIdForUpdate(cardId, userId)
+        CreditCard card = cards.findByIdAndUserIdForUpdate(cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         // Locked: adjustments shift the outstanding amount that payments check.
         CardInvoice invoice = invoices.findByIdAndCardIdAndUserIdForUpdate(invoiceId, cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
+        if (request.kind().isDebit()) {
+            requireNotArchived(card, "lançar um débito");
+        }
         CurrencyCode currency = invoice.getCard().getCurrency();
         MoneyRules.validateScale(request.amount(), currency);
         BigDecimal amount = MoneyRules.normalize(request.amount(), currency);
@@ -102,7 +106,7 @@ public class InvoiceAdjustmentService {
     public AdjustmentResponse reverse(Long cardId, Long invoiceId, Long adjustmentId) {
         Long userId = currentUser.currentUserId();
         // Card before invoice, as in create(): a reversal moves the balance too.
-        cards.findByIdAndUserIdForUpdate(cardId, userId)
+        CreditCard card = cards.findByIdAndUserIdForUpdate(cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         CardInvoice invoice = invoices.findByIdAndCardIdAndUserIdForUpdate(invoiceId, cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
@@ -112,6 +116,10 @@ public class InvoiceAdjustmentService {
         if (adjustment.getStatus() != AdjustmentStatus.ACTIVE) {
             throw new BusinessRuleException("ADJUSTMENT_ALREADY_REVERSED",
                     "Este ajuste já foi estornado.");
+        }
+        // Undoing a credit raises the balance.
+        if (!adjustment.getKind().isDebit()) {
+            requireNotArchived(card, "estornar o crédito");
         }
         // Undoing a debit reduces the invoice total; payments already made must
         // never exceed the new total, or paid cash would become unaccounted.
@@ -123,6 +131,14 @@ public class InvoiceAdjustmentService {
         }
         adjustment.reverse(Instant.now());
         return toResponse(adjustment);
+    }
+
+    /** An archived card is left out of the due lists: its balance must not rise. */
+    private static void requireNotArchived(CreditCard card, String action) {
+        if (card.isArchived()) {
+            throw new BusinessRuleException("CARD_ARCHIVED",
+                    "Este cartão está arquivado. Desarquive-o para %s.".formatted(action));
+        }
     }
 
     private BigDecimal outstandingOf(CardInvoice invoice) {
