@@ -193,23 +193,42 @@ describe('large text on the forecast page', () => {
     ).toBe(true)
   })
 
-  it('summary table stacks on a container query in rem, never a px media query', () => {
-    const table = 'table.data.forecast-months'
-    const stacked = '@container forecast-months (max-width: 36rem)'
-    expect(declares(forecast, '.forecast-section > .table-wrap', 'container', /^forecast-months \/ inline-size$/)).toBe(true)
-    expect(declaresIn(forecast, stacked, `${table} tbody td`, 'display', /^block$/)).toBe(true)
-    expect(declaresIn(forecast, stacked, `${table} td[data-label]::before`, 'content', /^attr\(data-label\)$/)).toBe(true)
-    // The empty alt text: the column header already names the figure to a screen reader.
-    expect(declaresIn(forecast, stacked, `${table} td[data-label]::before`, 'content', /^attr\(data-label\) \/ ''$/)).toBe(true)
-    expect(declaresIn(forecast, '@media', `${table} tbody td`, 'display', /./)).toBe(false)
+  it('month headings reflow by the room their own text leaves, never a px media query', () => {
+    for (const selector of ['.forecast-month-heading', '.forecast-month-figure']) {
+      expect(declares(forecast, selector, 'display', /^flex$/), selector).toBe(true)
+      expect(declares(forecast, selector, 'flex-wrap', /^wrap$/), selector).toBe(true)
+      for (const property of ['display', 'flex-wrap', 'flex-direction']) {
+        expect(declaresIn(forecast, '@media', selector, property, /./), `${selector} ${property}`).toBe(false)
+      }
+    }
   })
 
-  it('writes one figure a line, its name beside it, when two do not fit', () => {
-    const narrow = '@container forecast-months (max-width: 17.5rem)'
-    const cell = 'table.data.forecast-months tbody td[data-label]'
-    expect(declaresIn(forecast, narrow, 'table.data.forecast-months tbody tr', 'grid-template-columns', /^minmax\(0, 1fr\)$/)).toBe(true)
-    expect(declaresIn(forecast, narrow, cell, 'display', /^flex$/)).toBe(true)
-    expect(declaresIn(forecast, narrow, cell, 'flex-wrap', /^wrap$/)).toBe(true)
+  it('writes every month figure whole, on a further line when it does not fit, with no sideways scroll', () => {
+    // The flex items may shrink to the heading, so their text wraps inside it.
+    expect(declares(forecast, '.forecast-month-heading h3', 'min-width', /^0$/)).toBe(true)
+    expect(declares(forecast, '.forecast-month-figure', 'min-width', /^0$/)).toBe(true)
+    const refused: Array<[string, RegExp]> = [
+      ...['width', 'max-width', 'height', 'max-height', 'grid-template-columns', 'flex', 'flex-shrink'].map(
+        (property): [string, RegExp] => [property, /./],
+      ),
+      ['overflow', /./],
+      ['overflow-x', /./],
+      ['text-overflow', /./],
+      ['white-space', /^(nowrap|pre)$/],
+      ['flex-wrap', /^nowrap$/],
+      ['position', /^(absolute|fixed)$/],
+    ]
+    for (const selector of [
+      '.forecast-month-heading',
+      '.forecast-month-heading h3',
+      '.forecast-month-name',
+      '.forecast-month-count',
+      '.forecast-month-figure',
+    ]) {
+      for (const [property, value] of refused) {
+        expect(declares(forecast, selector, property, value), `${selector} ${property}`).toBe(false)
+      }
+    }
   })
 
   it('event rows wrap when they do not fit: name, then date and amount, all whole', () => {
