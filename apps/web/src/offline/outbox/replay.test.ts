@@ -166,17 +166,19 @@ describe('a queued creation that is dropped with changes tied to it', () => {
   it.each([
     ['never sent', async () => queuedOption()],
     ['refused by the server', async () => refused(queuedOption())],
-  ])('discarding a creation %s only unties the saved price', async (_when, prepare) => {
+  ])('discarding a creation %s unties both prices', async (_when, prepare) => {
     const queued = await prepare()
 
     const next = discardEntry(queued, queued.outbox[0], 'DISCARDED')
 
-    expect(next.outbox).toMatchObject([untiedPrice, { operation: 'CREATE' }])
-    expect(next.outbox[1]).toEqual(queued.outbox[2])
+    expect(next.outbox).toMatchObject([untiedPrice, { ...untiedPrice, operation: 'CREATE' }])
     expect(next.syncHistory.map((record) => record.outcome)).toEqual(['DISCARDED'])
     const send = vi.fn<SendBatch>(async () => [])
     await replayOnce(next, send)
-    expect(send.mock.calls[0][0][0].payload).toEqual({ item: { serverId: 3 }, basePrice: 80 })
+    expect(send.mock.calls[0][0].map((envelope) => envelope.payload)).toEqual([
+      { item: { serverId: 3 }, basePrice: 80 },
+      { item: { serverId: 3 }, basePrice: 80 },
+    ])
   })
 
   it('keeps the queued options of a discarded item', () => {
