@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
+import { invalidateFinancialData } from '../../lib/financialData'
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import { localId } from '../../offline/outbox/projection'
 import type { OutboxEntry } from '../../offline/outbox/types'
@@ -96,7 +97,13 @@ function invalidatePriceHistory(client: ReturnType<typeof useQueryClient>, itemI
   client.invalidateQueries({ queryKey: ['wishlist', itemId, 'price-history'] })
   client.invalidateQueries({ queryKey: ['wishlist', itemId, 'price-history-summary'] })
   client.invalidateQueries({ queryKey: ['wishlist', itemId, 'price-history-chart'] })
-  if (analysis) client.invalidateQueries({ queryKey: ['wishlist', itemId, 'analysis'] })
+  if (analysis) {
+    client.invalidateQueries({ queryKey: ['wishlist', itemId, 'analysis'] })
+    // The linked option's price moved, and the affordability insight reads it.
+    client.invalidateQueries({ queryKey: ['insights'] })
+  }
+  // The first or last price observation decides if the base currency may change.
+  client.invalidateQueries({ queryKey: ['settings'] })
 }
 
 /**
@@ -369,6 +376,8 @@ export function usePurchaseAnalysis(id: number, enabled: boolean) {
 function invalidateItem(queryClient: ReturnType<typeof useQueryClient>, id?: number) {
   queryClient.invalidateQueries({ queryKey: ['wishlist'] })
   queryClient.invalidateQueries({ queryKey: ['insights'] })
+  // Wishes and their options stop the base currency from changing.
+  queryClient.invalidateQueries({ queryKey: ['settings'] })
   if (id !== undefined) {
     queryClient.invalidateQueries({ queryKey: ['wishlist', id] })
   }
@@ -510,6 +519,7 @@ export function useDeleteWishlistItem() {
         predicate: (query) => query.queryKey[1] !== item.id,
       })
       queryClient.invalidateQueries({ queryKey: ['insights'] })
+      queryClient.invalidateQueries({ queryKey: ['settings'] })
     },
   })
 }
@@ -653,8 +663,7 @@ export function useDeleteOption(itemId: number) {
 
 /**
  * Executes a selected option as a real financial event (expense transaction
- * or card purchase). Every financial aggregate may change, so the whole
- * financial cache is invalidated.
+ * or card purchase). It is a change to money like any other.
  */
 export function useExecutePurchase(itemId: number) {
   const queryClient = useQueryClient()
@@ -663,14 +672,6 @@ export function useExecutePurchase(itemId: number) {
       assertServerIds(itemId, request.optionId)
       return api.post<ExecutePurchaseResponse>(`/wishlist/${itemId}/purchase`, request)
     },
-    onSuccess: () => {
-      invalidateItem(queryClient, itemId)
-      queryClient.invalidateQueries({ queryKey: ['transactions'] })
-      queryClient.invalidateQueries({ queryKey: ['credit-cards'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      queryClient.invalidateQueries({ queryKey: ['budgets'] })
-      queryClient.invalidateQueries({ queryKey: ['accounts'] })
-      queryClient.invalidateQueries({ queryKey: ['forecast'] })
-    },
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }

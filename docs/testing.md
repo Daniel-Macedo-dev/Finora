@@ -886,13 +886,43 @@ em `apps/web/src/`.
   `apps/desktop/shell/test/guard.test.js` (a 1.1.0 é aceita como atualização; voltar à
   0.0.1 ou à 1.0.0 é recusado).
 
+## Cobertura do que a 1.2.0 entrega
+
+Classes de API ficam em `apps/api/src/test/java/com/finora/api/<pacote>/`; as de web
+em `apps/web/src/`.
+
+- **Entrada por usuário e código de recuperação:** `UsernameMigrationLoginTest`,
+  `SessionAcrossUpgradeTest` e `RecoveryCodeFlowTest` (`identity`); no web,
+  `features/auth/auth.test.tsx`.
+- **Saldo até hoje e despesas já lançadas para os próximos dias:**
+  `AccountBalanceDateTest` (`account`), `PurchaseAnalysisUpcomingExpensesTest`
+  (`purchaseanalysis`) e `InsightWishlistUpcomingExpensesTest` (`insight`).
+- **Previsão, recorrente encerrado e conta remarcada:** `ForecastPendingBillsTest` e
+  `DueEventMovedOccurrenceTest` (`forecast`), `OccurrenceEndedBillTest` (`commitment`).
+- **Cartões:** `CardArchivedBalanceIntegrationTest` e `CardDebtGuardIntegrationTest`
+  (`creditcard`), `OccurrenceDestinationChangeTest` e `OccurrencePurchaseCardTest`
+  (`commitment`).
+- **Senha e sessões:** `PasswordByteLimitTest` e `PasswordChangeSessionsTest`
+  (`identity`).
+- **Resposta perdida ao salvar e bloqueio da cópia offline:**
+  `lib/api-lost-answer.test.ts`, `offline/lockKeepsScreen.test.tsx` e
+  `offline/lockTimers.test.tsx`.
+- **Aplicativo para Windows sem escrita offline e o que a 1.1.0 deixou:**
+  `offline/desktopOffline.test.tsx`,
+  `features/offline-sync/desktopSyncCentral.test.tsx` e `offline/olderCopy.test.tsx`.
+- **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.2.0 é aceita como
+  atualização da 1.1.0 e da 0.0.1; voltar à 1.1.0 é recusado), `port.test.js` (porta em
+  uso ou recusada), `webCache.test.js` (telas novas na primeira abertura),
+  `main.test.js` (outro processo usando os dados), `processes.test.js` e
+  `supervisor.test.js` (banco que ficou rodando depois de um encerramento forçado).
+
 ## Aplicativo para Windows
 
 Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node --test`
 sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
 rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
 verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
-assinatura (104 testes, todos aprovados na última execução). As chaves de teste nascem
+assinatura (201 testes, todos aprovados na última execução). As chaves de teste nascem
 na memória; nenhuma chave privada vai a disco nem é impressa.
 
 API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`

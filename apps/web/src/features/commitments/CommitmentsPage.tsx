@@ -4,7 +4,7 @@ import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import CurrencyTotal from '../../components/CurrencyTotal'
 import Dialog from '../../components/Dialog'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
@@ -162,7 +162,11 @@ export default function CommitmentsPage() {
           .filter((refusal) => refusal.id === commitment.id)
           .map(({ id, error }) => (
             <div key={id} role="alert" className="field-error">
-              Não foi possível excluir “{commitment.description}”: {errorMessage(error)}
+              {writeFailure(
+                `Não foi possível excluir “${commitment.description}”`,
+                `“${commitment.description}”`,
+                error,
+              )}
             </div>
           ))}
       </>
