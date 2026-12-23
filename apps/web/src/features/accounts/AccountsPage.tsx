@@ -57,9 +57,10 @@ const TYPE_ICONS: Record<AccountType, LucideIcon> = {
  * each:
  *
  * <ul>
- *   <li>base: one currency, the user's own; nothing more to say;
- *   <li>native: one foreign currency, whose group total is the only figure;
- *   <li>estimate: several currencies the API converted completely;
+ *   <li>base: everything is in the user's own currency; nothing more to say;
+ *   <li>estimate: the API converted it completely, one foreign currency or
+ *       several: a figure in another currency, not a repeat of a group total;
+ *   <li>native: one foreign currency and no complete conversion;
  *   <li>mixed: several currencies and no complete conversion.
  * </ul>
  *
@@ -68,12 +69,11 @@ const TYPE_ICONS: Record<AccountType, LucideIcon> = {
 type TotalKind = 'base' | 'estimate' | 'native' | 'mixed'
 
 function totalKind(totals: CurrencyTotals): TotalKind {
-  if (totals.byCurrency.length > 1) {
-    return totals.converted?.status === 'COMPLETE' && totals.converted.amount !== null
-      ? 'estimate'
-      : 'mixed'
+  if (totals.baseComplete) return 'base'
+  if (totals.converted?.status === 'COMPLETE' && totals.converted.amount !== null) {
+    return 'estimate'
   }
-  return totals.baseComplete ? 'base' : 'native'
+  return totals.homogeneousCurrency !== null ? 'native' : 'mixed'
 }
 
 /** The sentence under the title: true for whichever total the page shows. */

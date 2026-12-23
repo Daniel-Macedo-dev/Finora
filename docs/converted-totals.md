@@ -160,10 +160,12 @@ No dashboard:
 
 Em `/accounts`, as regiões "Saldo das contas ativas" e "Saldo das contas
 arquivadas" agrupam as contas por moeda, com o subtotal de `byCurrency` no
-título de cada grupo, e cada região mostra o próprio estado depois dos grupos:
-com várias moedas, o total estimado (e as cotações usadas) ou, sem conversão
-completa, o aviso de cotação que falta; com uma só moeda estrangeira, o aviso de
-que o valor não está na moeda base, sem linha de estimativa.
+título de cada grupo, e cada região mostra o próprio estado depois dos grupos.
+Com saldo em moeda estrangeira (uma ou várias) e conversão completa, o total
+estimado e as cotações usadas, uma vez. Sem conversão completa, o aviso de
+cotação que falta; quando a moeda é uma só e estrangeira, ele vem depois do aviso
+de que o valor não está na moeda base. Só com a moeda base não há linha de
+estimativa: o total aparece uma vez, no grupo.
 
 O frontend não calcula nada financeiro: exibe `converted.amount`, as cotações e
 as lacunas que o API devolveu. `lib/money.ts` guarda os tipos

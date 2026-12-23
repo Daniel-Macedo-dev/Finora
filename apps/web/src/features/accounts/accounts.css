@@ -471,7 +471,9 @@
   gap: var(--space-xs);
 }
 
+/* The note stands off the disclosure above it. */
 .accounts-archived-panel > .accounts-section-note {
+  margin-top: var(--space-sm);
   padding-inline: var(--space-sm);
 }
 

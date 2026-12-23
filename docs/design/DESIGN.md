@@ -412,7 +412,7 @@ Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previs
 
 ### Contas
 
-Um balanço numa coluna: títulos "Conta", "Tipo", "Inicial" e "Saldo atual" presos sob o cabeçalho do app e uma linha de cerca de 48 px por conta, com as ações ("Editar" e "Mais ações", só ícones) no fim dela. As contas vêm agrupadas por moeda; o título de cada grupo é uma régua que termina no subtotal da API, alinhado à coluna do saldo. A assinatura da página é essa coluna: algarismos tabulares, à direita e mais pesados que o resto da linha; saldo negativo leva o menos e o vermelho. Com várias moedas, o total estimado (ou o aviso de cotação que falta) é dito uma vez, no fim; com uma só, o total aparece só no grupo. As arquivadas ficam recolhidas abaixo, agrupadas do mesmo modo. Não há número grande, blocos de resumo nem gráfico.
+Um balanço numa coluna: títulos "Conta", "Tipo", "Inicial" e "Saldo atual" presos sob o cabeçalho do app e uma linha de cerca de 48 px por conta, com as ações ("Editar" e "Mais ações", só ícones) no fim dela. As contas vêm agrupadas por moeda; o título de cada grupo é uma régua que termina no subtotal da API, alinhado à coluna do saldo. A assinatura da página é essa coluna: algarismos tabulares, à direita e mais pesados que o resto da linha; saldo negativo leva o menos e o vermelho. Com saldo em moeda estrangeira, seja uma ou várias, o total estimado na moeda base (ou o aviso de cotação que falta) é dito uma vez, no fim; só quando a moeda é a base não há estimativa, e o total aparece só no grupo. As arquivadas ficam recolhidas abaixo, agrupadas do mesmo modo. Não há número grande, blocos de resumo nem gráfico.
 
 ### Tabelas e listas
 
