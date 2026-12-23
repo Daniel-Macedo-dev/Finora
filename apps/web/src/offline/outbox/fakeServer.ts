@@ -72,18 +72,20 @@ export function fakeServer() {
       error: { code, detail: code },
     })
     const { baseVersion } = envelope
+    // The envelope rules of the API's OfflineSyncService, checked before the receipt.
+    if (operation === 'CREATE') {
+      if (baseVersion != null) return rejected('SYNC_CREATE_WITH_BASE_VERSION')
+    } else if (baseVersion == null) {
+      return rejected('SYNC_BASE_VERSION_REQUIRED')
+    } else if (baseVersion < 0) {
+      return rejected('SYNC_BASE_VERSION_INVALID')
+    }
     const content = JSON.stringify([resourceType, operation, payload, baseVersion ?? null])
     const receipt = receipts.get(clientMutationId)
     if (receipt) {
       return receipt.content === content
         ? { ...receipt.result, status: 'ALREADY_APPLIED' as const }
         : conflicted('IDEMPOTENCY_KEY_REUSED')
-    }
-    // The envelope rules of the API's OfflineSyncService.
-    if (operation === 'CREATE') {
-      if (baseVersion != null) return rejected('SYNC_CREATE_WITH_BASE_VERSION')
-    } else if (baseVersion == null) {
-      return rejected('SYNC_BASE_VERSION_REQUIRED')
     }
     if (server.refuses(envelope)) return answered('REJECTED')
     if (resourceType === 'PURCHASE_OPTION' && operation === 'CREATE') {
@@ -94,13 +96,29 @@ export function fakeServer() {
       if (server.refusesPrices === 'REJECTED') return answered('REJECTED')
       if (server.refusesPrices) return conflicted(server.refusesPrices)
     }
+    // As the API's handlers: the record and its version first, then what it
+    // names. Only a creation is attached to an item.
+    let record = operation === 'CREATE' ? undefined : find(resourceType, target)
+    if (operation !== 'CREATE') {
+      if (!record) return conflicted('REMOTE_DELETED')
+      if (baseVersion !== (record.version ?? 0)) {
+        const stale = conflicted('VERSION_MISMATCH')
+        return { ...stale, conflict: { ...stale.conflict, serverVersion: record.version ?? 0 } }
+      }
+    }
+    // A parent named by client id may still arrive; one named by server id is gone.
+    const missing = (ref: Ref) =>
+      ref?.clientResourceId
+        ? answered('DEPENDENCY_MISSING')
+        : rejected('SYNC_DEPENDENCY_NOT_FOUND')
     const item = payload.item as Ref
     const option = payload.purchaseOption as Ref
-    if (item?.clientResourceId && !find('WISHLIST_ITEM', item)) return answered('DEPENDENCY_MISSING')
-    if (option && !find('PURCHASE_OPTION', option)) return answered('DEPENDENCY_MISSING')
+    if (operation === 'CREATE' && item?.clientResourceId && !find('WISHLIST_ITEM', item)) {
+      return missing(item)
+    }
+    if (option && !find('PURCHASE_OPTION', option)) return missing(option)
     const linked = option ? find('PURCHASE_OPTION', option)!.id : null
 
-    let record = operation === 'CREATE' ? undefined : find(resourceType, target)
     if (operation === 'CREATE') {
       const own = target.clientResourceId!
       if (records.some((other) => other.type === resourceType && other.own === own)) {
@@ -109,24 +127,19 @@ export function fakeServer() {
       nextId += 1
       record = { id: nextId, type: resourceType, own, option: linked, basePrice: payload.basePrice }
       records.push(record)
-    } else if (!record) {
-      return conflicted('REMOTE_DELETED')
-    } else if (baseVersion !== (record.version ?? 0)) {
-      const stale = conflicted('VERSION_MISMATCH')
-      return { ...stale, conflict: { ...stale.conflict, serverVersion: record.version ?? 0 } }
     } else if (operation === 'UPDATE') {
-      Object.assign(record, {
+      Object.assign(record!, {
         option: linked,
         basePrice: payload.basePrice,
-        version: (record.version ?? 0) + 1,
+        version: (record!.version ?? 0) + 1,
       })
     } else {
-      records.splice(records.indexOf(record), 1)
-      for (const other of records) if (other.option === record.id) other.option = null
+      records.splice(records.indexOf(record!), 1)
+      for (const other of records) if (other.option === record!.id) other.option = null
     }
     const result = {
-      ...answered('APPLIED', record.id),
-      ...(operation === 'UPDATE' ? { version: record.version! } : {}),
+      ...answered('APPLIED', record!.id),
+      ...(operation === 'UPDATE' ? { version: record!.version! } : {}),
       ...(operation === 'DELETE' ? { version: null } : {}),
     }
     receipts.set(clientMutationId, { content, result })
