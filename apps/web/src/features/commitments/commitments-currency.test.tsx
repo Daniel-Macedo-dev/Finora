@@ -6,6 +6,7 @@ import CommitmentsPage from './CommitmentsPage'
 import OccurrencesDialog from './OccurrencesDialog'
 import type { Commitment } from './types'
 import { emptyTotals, formatMoney, type CurrencyCode } from '../../lib/money'
+import { ConnectionProvider } from '../../offline/connection'
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -102,7 +103,9 @@ function renderWithProviders(ui: React.ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <ConnectionProvider>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </ConnectionProvider>
     </QueryClientProvider>,
   )
 }

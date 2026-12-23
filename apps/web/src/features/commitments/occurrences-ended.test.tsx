@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import OccurrencesDialog from './OccurrencesDialog'
 import type { Commitment, Occurrence } from './types'
+import { ConnectionProvider } from '../../offline/connection'
 
 const commitment: Commitment = {
   id: 2,
@@ -93,9 +94,11 @@ function renderDialog(row: Partial<Occurrence> = {}, definition: Commitment = co
   })
   const tree = (open: boolean) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <OccurrencesDialog commitment={open ? definition : null} onClose={() => undefined} />
-      </MemoryRouter>
+      <ConnectionProvider>
+        <MemoryRouter>
+          <OccurrencesDialog commitment={open ? definition : null} onClose={() => undefined} />
+        </MemoryRouter>
+      </ConnectionProvider>
     </QueryClientProvider>
   )
   const view = render(tree(true))

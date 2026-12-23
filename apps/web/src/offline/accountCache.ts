@@ -1,5 +1,21 @@
-import type { Query, QueryClient } from '@tanstack/react-query'
+import { useQueryClient, type Query, type QueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
 import { AUTH_ME_KEY } from '../features/auth/api'
+import { sessionCount, watchSessions } from './session'
+
+/**
+ * `keepPreviousData` for one account: the rows of an earlier filter or page stay
+ * on screen only while the cache still holds them, which `dropAccountData` ends.
+ */
+export function useKeepPreviousData() {
+  const client = useQueryClient()
+  // TanStack goes on showing a placeholder it already has until the screen is
+  // drawn again with another function, so a change of session draws it again.
+  useSyncExternalStore(watchSessions, sessionCount)
+  // A new function on each draw, on purpose.
+  return <T>(previous: T | undefined, query: { queryHash: string } | undefined): T | undefined =>
+    query && client.getQueryCache().get(query.queryHash) === query ? previous : undefined
+}
 
 /**
  * Drops what another account had cached. The session answer stays.

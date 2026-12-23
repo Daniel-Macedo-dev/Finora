@@ -54,6 +54,12 @@ arquive para preservar o histórico. O saldo derivado também desconta os
 estorno devolve). Cartão de crédito não é uma conta: é um domínio próprio com
 faturas e parcelas — ver [credit-cards.md](credit-cards.md).
 
+O saldo atual vai **até hoje** (relógio de negócio): só entram transações com data
+(`occurredOn`) menor ou igual a hoje, o mesmo valor do saldo de abertura da
+previsão. Um lançamento com data futura fica guardado, listado e previsto, e passa
+a contar no saldo no próprio dia, sem nenhuma escrita. Os pagamentos de fatura
+concluídos continuam contando todos, qualquer que seja a data.
+
 ### Categoria (`categories`)
 `INCOME` ou `EXPENSE`; única por (nome, tipo). O tipo é imutável após a criação
 (histórico permaneceria inconsistente). Categorias com transações não podem ser

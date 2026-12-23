@@ -58,6 +58,8 @@ export default function RecoveryCodeSection({ hasCode }: { hasCode: boolean }) {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    // The button stays focusable while sending, so the refusal is made here.
+    if (generate.isPending) return
     if (!password.trim()) {
       setBlankError('Informe a senha atual.')
       generate.reset()
@@ -133,7 +135,11 @@ export default function RecoveryCodeSection({ hasCode }: { hasCode: boolean }) {
                 </div>
               )}
               <div className="profile-actions">
-                <button type="submit" className="btn btn-secondary" disabled={generate.isPending}>
+                <button
+                  type="submit"
+                  className="btn btn-secondary"
+                  aria-disabled={generate.isPending || undefined}
+                >
                   {generate.isPending ? 'Gerando…' : 'Confirmar'}
                 </button>
                 <button
