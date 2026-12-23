@@ -467,6 +467,49 @@ table.data.cc-table.cc-lines td.num {
   color: var(--ink-primary);
 }
 
+/* A purchase on a phone is two lines: the name with the amount on the right,
+   then the date, the category dot and name, and the installment, 12px apart. */
+@container cc-host (max-width: 639.98px) {
+  table.data.cc-table.cc-lines tbody tr {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    row-gap: var(--space-xs);
+    min-height: 48px;
+    padding: var(--space-3) 0;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td[data-label='Compra'] {
+    grid-column: 1 / 4;
+    grid-row: 1;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td[data-label='Data da compra'] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td[data-label='Categoria'] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td[data-label='Parcela'] {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  /* An adjustment has no date or installment: its category leads the second line. */
+  table.data.cc-table.cc-lines tbody tr.cc-row-adjustment td[data-label='Categoria'] {
+    grid-column: 1 / 4;
+  }
+
+  table.data.cc-table.cc-lines tbody tr td.num {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+}
+
 /* ---------- the app window: the sum beside the entries ----------
    The sum takes 16 to 18rem on the right and stays under the top bar while the
    entries scroll. The tables stay tables here: the sections take a container
@@ -512,8 +555,8 @@ table.data.cc-table.cc-lines td.num {
     max-height: calc(100vh - var(--topbar-height) - var(--space-xl));
     max-height: calc(100dvh - var(--topbar-height) - var(--space-xl));
     overflow-y: auto;
-    margin-right: calc(-1 * var(--space-3));
-    padding: var(--space-xs) var(--space-3) var(--space-xs) var(--space-md);
+    margin-right: calc(-1 * var(--space-md));
+    padding: var(--space-xs) var(--space-md) var(--space-xs) var(--space-md);
     border-left: 1px solid var(--border);
   }
 

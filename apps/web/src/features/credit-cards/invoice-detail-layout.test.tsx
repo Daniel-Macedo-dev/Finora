@@ -17,10 +17,30 @@ import InvoiceDetailPage from './InvoiceDetailPage'
  * two-column contract and what the closing-to-due line draws.
  */
 
-const css = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), 'invoice-equation.css'),
-  'utf8',
-)
+const here = dirname(fileURLToPath(import.meta.url))
+const css = readFileSync(join(here, 'invoice-equation.css'), 'utf8')
+const signatureCss = readFileSync(join(here, '../../components/signature.css'), 'utf8')
+const tokensCss = readFileSync(join(here, '../../index.css'), 'utf8')
+
+/** A spacing token of index.css in pixels, at the 16px root. */
+function tokenPx(name: string): number {
+  const rem = new RegExp(`\\s${name}:\\s*([\\d.]+)rem;`).exec(tokensCss)
+  expect(rem, `missing token ${name}`).not.toBeNull()
+  return Number(rem![1]) * 16
+}
+
+/** The declarations of the sums column in the two-column window. */
+function columnRule(): string {
+  return /\.cc-invoice-layout > \.eq \{([^}]*)\}/.exec(
+    css.slice(css.indexOf('@media (min-width: 60.5rem)')),
+  )![1]
+}
+
+/** Freezes the calendar, not the timers. */
+function at(today: string) {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(`${today}T12:00:00`))
+}
 
 const INVOICE = {
   id: 9,
@@ -179,11 +199,31 @@ describe('the sums column', () => {
   })
 
   it('ends on the page edge: the box reaches out by the padding it keeps on the right', () => {
-    const column = /\.cc-invoice-layout > \.eq \{([^}]*)\}/.exec(
-      css.slice(css.indexOf('@media (min-width: 60.5rem)')),
-    )![1]
-    expect(column).toMatch(/margin-right:\s*calc\(-1 \* var\(--space-3\)\);/)
-    expect(column).toMatch(/padding:\s*var\(--space-xs\) var\(--space-3\) /)
+    const column = columnRule()
+    expect(column).toMatch(/margin-right:\s*calc\(-1 \* var\(--space-md\)\);/)
+    expect(column).toMatch(/padding:\s*var\(--space-xs\) var\(--space-md\) /)
+  })
+
+  // The column scrolls in a short window, so anything past its padding also
+  // gives it a sideways scrollbar: the mark at the end of the line must fit.
+  it('holds half of the "Hoje" mark at 100% in its right padding', async () => {
+    at('2031-03-24')
+    const { container } = await renderInvoice({ status: 'OVERDUE' })
+    const mark = container.querySelector<HTMLElement>('[data-end-marker] > *')!
+    expect(mark.style.left).toBe('100%')
+    expect(mark).toHaveClass('marco-core')
+
+    const markWidth = /\.marco\.marco-core \{[^}]*\swidth:\s*([\d.]+)px;/.exec(signatureCss)
+    expect(markWidth).not.toBeNull()
+    const column = columnRule()
+    const padding = /\spadding:\s*var\(--[\w-]+\)\s+var\((--[\w-]+)\)/.exec(column)
+    const margin = /\smargin-right:\s*calc\(-1 \* var\((--[\w-]+)\)\);/.exec(column)
+    expect(padding).not.toBeNull()
+    expect(margin).not.toBeNull()
+
+    expect(tokenPx(padding![1])).toBeGreaterThanOrEqual(Number(markWidth![1]) / 2)
+    // The margin gives back exactly the padding: the buttons end on the page edge.
+    expect(tokenPx(margin![1])).toBe(tokenPx(padding![1]))
   })
 
   it('centres the status words in their pill', () => {
@@ -215,11 +255,6 @@ describe('the entries beside the sum', () => {
 })
 
 describe('the closing-to-due line', () => {
-  function at(today: string) {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(`${today}T12:00:00`))
-  }
-
   const marker = (container: HTMLElement) =>
     container.querySelector<HTMLElement>('[data-end-marker] > *')!
   const tick = (container: HTMLElement) => container.querySelector<HTMLElement>('.eq-tick')!
