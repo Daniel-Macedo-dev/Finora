@@ -1,3 +1,4 @@
+import { ApiError } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
 import type { VaultPayload } from '../vaultCrypto'
 import {
@@ -6,6 +7,7 @@ import {
   mayAlreadyExist,
   mayBeOnServer,
   orderForReplay,
+  pruneMappings,
   recordApplied,
   resolveTarget,
   sameRecord,
@@ -71,8 +73,24 @@ export interface WireResult {
   error: { code: string; detail: string; fieldErrors?: { field: string; message: string }[] } | null
 }
 
-/** Sends one batch. Rejecting means the transport failed, not the mutations. */
-export type SendBatch = (envelopes: WireEnvelope[]) => Promise<WireResult[]>
+/**
+ * Sends one batch of the queue owned by `ownerUserId`. Rejecting means the
+ * transport failed, not the mutations.
+ */
+export type SendBatch = (envelopes: WireEnvelope[], ownerUserId: number) => Promise<WireResult[]>
+
+/** Whether the server refused the whole batch because another account is signed in. */
+export function isQueueOwnerRefusal(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'SYNC_ACCOUNT_MISMATCH'
+}
+
+/**
+ * Whether the server turned the batch away because nobody is signed in. It
+ * answers that before applying any of it.
+ */
+export function isSessionEnd(error: unknown): boolean {
+  return error instanceof ApiError && error.isUnauthenticated
+}
 
 export interface ReplayOutcome {
   payload: VaultPayload
@@ -174,6 +192,42 @@ export function claimBatch(vault: VaultPayload): VaultPayload | null {
 }
 
 /**
+ * Takes back the marks of one claim, for a batch that did not leave or was
+ * refused whole. `before` is what the claim was made on: an entry already marked
+ * there may have been sent earlier and stays marked. What was queued behind a
+ * released entry since then is folded into it, as if it had never been claimed.
+ * Null when there is nothing to take back.
+ */
+export function releaseClaim(
+  vault: VaultPayload,
+  before: VaultPayload,
+  now = new Date().toISOString(),
+): VaultPayload | null {
+  const known = new Set(before.outbox.map((entry) => entry.clientMutationId))
+  let next = vault
+  for (const { clientMutationId, notOnServer } of before.outbox) {
+    if (!notOnServer) continue
+    const entry = next.outbox.find((candidate) => candidate.clientMutationId === clientMutationId)
+    if (!entry || entry.notOnServer) continue
+    const released: OutboxEntry = { ...entry, notOnServer: true }
+    next = withEntry(next, clientMutationId, () => released)
+    const queuedSince = waitingBehind(next, released).some(
+      (behind) => !known.has(behind.clientMutationId),
+    )
+    if (queuedSince) next = supersede(next, released, now)
+  }
+  // A creation cancelled during its send has now left the queue, so what names
+  // it is untied. After the loop: a price must itself be released by then.
+  for (const creation of before.outbox) {
+    if (creation.operation !== 'CREATE' || !creation.notOnServer) continue
+    if (!next.outbox.some((entry) => sameResource(entry, creation))) {
+      next = untieFrom(next, creation)
+    }
+  }
+  return next === vault ? null : pruneMappings(next)
+}
+
+/**
  * Selects and sends one bounded batch, then folds the results back in.
  *
  * Nothing here decides *when* to run — that is the engine's job. This function
@@ -236,8 +290,11 @@ export async function replayOnce(
 
   let results: WireResult[]
   try {
-    results = await send(envelopes)
+    results = await send(envelopes, vault.owner.id)
   } catch (error) {
+    // Refused for whose it is, or for having no session: nothing was tried, so no
+    // attempt is recorded.
+    if (isQueueOwnerRefusal(error) || isSessionEnd(error)) throw error
     // The batch may or may not have been applied — that is precisely the
     // ambiguity receipts exist for. Marking these failed would be a guess;
     // marking them retryable lets the same mutation ids ask the server.

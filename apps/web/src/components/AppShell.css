@@ -368,11 +368,13 @@
   background: var(--surface-subtle);
 }
 
-/* No brass in navigation (this outweighs the profile sheet's chip rule, which
-   the profile page loads). */
-.goto-footer .user-panel .user-identity[aria-current='page'] {
+/* Where am I. No brass in navigation. */
+.user-identity[aria-current='page'] {
   background: var(--bg-subtle);
-  box-shadow: none;
+}
+
+.user-identity[aria-current='page'] .user-name {
+  font-weight: var(--fw-strong);
 }
 
 /* A warm stone disc with graphite initials; never a coloured circle. */
@@ -404,6 +406,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* One line, however long: the whole username is in the tooltip and the profile. */
+.user-username {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 
 /* The sign-out button is borderless at rest: a glyph, not a box. */

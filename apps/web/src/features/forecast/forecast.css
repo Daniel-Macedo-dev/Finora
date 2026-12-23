@@ -190,6 +190,7 @@
 }
 
 .forecast-hero-side {
+  container: forecast-side / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
@@ -370,8 +371,8 @@
 }
 
 /* What is outside the balance, in one line under the chart: no box, an icon and a
-   few words. The line ends in an ellipsis only as a last resort; the full
-   sentence is the element's title. */
+   few words. The line ends in an ellipsis only as a last resort, and never with
+   large text; the full sentence is the element's title. */
 .forecast-unassigned {
   display: flex;
   align-items: center;
@@ -393,12 +394,15 @@
 }
 
 /* Below 640px the notice wraps, so none of it is cut; from 640px it is one line
-   that ends in an ellipsis. */
+   that ends in an ellipsis, unless the column is narrow for the text (the rem
+   follows the text size): then it wraps too. */
 @media (min-width: 640px) {
-  .forecast-unassigned-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  @container forecast-side (min-width: 30rem) {
+    .forecast-unassigned-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 }
 
@@ -558,7 +562,12 @@ table.data.forecast-months th {
   background: transparent;
 }
 
-@media (max-width: 639.98px) {
+.forecast-section > .table-wrap {
+  container: forecast-months / inline-size;
+}
+
+/* Too narrow for four columns. In rem, so large text stacks a wide screen too. */
+@container forecast-months (max-width: 36rem) {
   /* Each month becomes a small block: the month and where the balance ends on
      one line, then what came in and what went out. Nothing is cut off and
      nothing scrolls sideways. */
@@ -626,11 +635,38 @@ table.data.forecast-months th {
 
   table.data.forecast-months td[data-label]::before {
     content: attr(data-label);
+    content: attr(data-label) / '';
     display: block;
     font-size: var(--fs-caption);
     font-weight: 400;
     line-height: var(--lh-caption);
     color: var(--ink-muted);
+  }
+}
+
+/* No room for two figures side by side: one a line, its name beside it, the
+   amount under the name when the two do not fit. */
+@container forecast-months (max-width: 17.5rem) {
+  table.data.forecast-months tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'month'
+      'in'
+      'out'
+      'end';
+  }
+
+  table.data.forecast-months tbody td[data-label] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: var(--space-md);
+    text-align: left;
+  }
+
+  table.data.forecast-months tbody td[data-label] .money {
+    margin-inline-start: auto;
   }
 }
 
@@ -640,6 +676,7 @@ table.data.forecast-months th {
    scroll under it and gives way to the next month's. Below 900px the app's own
    top bar is sticky, so the heading stops under it. */
 .forecast-timeline {
+  container: forecast-events / inline-size;
   margin: 0;
 }
 
@@ -923,6 +960,93 @@ table.data.forecast-months th {
 
   .forecast-event-balance {
     grid-column: 5;
+  }
+}
+
+/* ---------- large text: an event row no longer fits its lines ---------- */
+
+/* The name on its own lines, then date and amount, source and balance, all of
+   them whole. The rem follows the text size. The first condition is a phone with
+   large text; the other two only exist above 16px text (40rem is 640px and 30rem
+   is 480px at 16px), so a wider screen with large text stacks too and normal
+   text never does. The last one covers 150% text, where the list is between 480
+   and 640px wide. After the ledger rules: it has to beat them. */
+@container forecast-events (max-width: 20rem) or ((min-width: 641px) and (max-width: 40rem)) or ((min-width: 481px) and (max-width: 30rem)) {
+  .forecast-event {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-md);
+  }
+
+  .forecast-event-title {
+    flex: 0 0 100%;
+  }
+
+  .forecast-event-link,
+  .forecast-event-text,
+  .forecast-series-name {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .forecast-event-link {
+    display: flex;
+    align-items: center;
+    line-height: var(--lh-body-md);
+  }
+
+  .forecast-event-meta {
+    display: contents;
+    overflow: visible;
+  }
+
+  .forecast-event-date,
+  .forecast-event-source {
+    overflow: visible;
+    white-space: normal;
+    font-size: var(--fs-label);
+    line-height: var(--lh-label);
+    color: var(--ink-muted);
+  }
+
+  .forecast-event-date {
+    order: 1;
+  }
+
+  .forecast-event-date::after {
+    content: none;
+  }
+
+  .forecast-event-amount {
+    order: 2;
+    flex-wrap: wrap;
+    min-height: 0;
+    margin-inline-start: auto;
+  }
+
+  .forecast-event-source {
+    order: 3;
+    flex: 0 0 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .forecast-event-balance {
+    order: 4;
+    margin-inline-start: auto;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .forecast-series-events {
+    margin-inline-start: 0;
+    padding-inline-start: var(--space-sm);
+  }
+
+  .forecast-month-heading {
+    flex-wrap: wrap;
   }
 }
 

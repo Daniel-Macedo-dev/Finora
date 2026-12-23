@@ -151,17 +151,28 @@ public class Notification extends AuditableEntity {
      * Every later sync sees the amount already gone and does nothing, instead
      * of marking the item unread and re-notifying every fifteen minutes for as
      * long as the source exists.
+     *
+     * <p>A date change is a revision, with one exception. A balance that is
+     * already negative projects "negative today" on every new day, so a cash
+     * risk whose stored date fell behind {@code today} and now reads
+     * {@code today} is the same risk rolled forward, not news.
+     *
+     * @param today the current date as the caller's clock tells it
      */
     public RefreshOutcome refresh(String sourceEventId, DueEventType type,
                                   DueEventSeverity severity, LocalDate eventDate, String title,
                                   BigDecimal amount, CurrencyCode currency, String resourceType,
-                                  Long resourceId, String route, Instant now) {
+                                  Long resourceId, String route, LocalDate today, Instant now) {
         boolean mismatch = this.currency != currency;
         boolean firstMismatchTransition = mismatch && this.amount != null;
+        boolean dateMoved = !eventDate.equals(this.eventDate);
+        boolean cashRiskRolledForward = type == DueEventType.INSUFFICIENT_CASH_PROJECTED
+                && this.eventDate.isBefore(today)
+                && eventDate.equals(today);
         boolean revisionChange = resolvedAt != null
                 || severity.ordinal() > this.severity.ordinal()
                 || lifecycleRank(type) > lifecycleRank(this.type)
-                || !eventDate.equals(this.eventDate)
+                || (dateMoved && !cashRiskRolledForward)
                 || firstMismatchTransition;
         BigDecimal denominable = mismatch ? null : amount;
         // Everything applyEvent is about to overwrite is compared, not just the
@@ -172,6 +183,7 @@ public class Notification extends AuditableEntity {
         boolean metadataChanged = !this.sourceEventId.equals(sourceEventId)
                 || this.type != type
                 || this.severity != severity
+                || dateMoved
                 || !this.title.equals(title)
                 || !Objects.equals(this.amount, denominable)
                 || !this.resourceType.equals(resourceType)

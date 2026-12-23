@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -67,7 +68,11 @@ afterEach(() => {
 })
 
 function renderExport() {
-  return render(<DataExportSettings />)
+  return render(<DataExportSettings />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+    ),
+  })
 }
 
 describe('DataExportSettings: what the person reads before downloading', () => {

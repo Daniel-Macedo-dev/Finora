@@ -102,7 +102,7 @@ async function overdueCard(page: Page, name: string, limit: number, total: numbe
 
 interface Scenario {
   state: 'base-complete' | 'mixed-currency' | 'jpy-native'
-  email: string
+  username: string
   /** On-screen proof that this exact state rendered, resolved inside the panel. */
   marker: (panel: Locator) => Locator
   /** Whether the coverage notice must be present, exactly once. */
@@ -123,7 +123,7 @@ async function seedBaseComplete(page: Page): Promise<Scenario> {
   await overdueCard(page, 'Cartão Roxinho', 6000, 900, 'BRL')
   return {
     state: 'base-complete',
-    email: identity.email,
+    username: identity.username,
     marker: (target) => target.getByText('Gastos subiram em relação ao mês anterior'),
     coverage: false,
     nativeAmounts: ['R$ 900,00'],
@@ -141,7 +141,7 @@ async function seedMixed(page: Page): Promise<Scenario> {
   await overdueCard(page, 'Cartão Internacional', 6000, 900, 'USD')
   return {
     state: 'mixed-currency',
-    email: identity.email,
+    username: identity.username,
     marker: (target) => target.getByText('Algumas análises consolidadas ficaram de fora'),
     coverage: true,
     nativeAmounts: ['US$ 900,00'],
@@ -156,7 +156,7 @@ async function seedYen(page: Page): Promise<Scenario> {
   await overdueCard(page, 'Cartão Japão', 100000, 95000, 'JPY')
   return {
     state: 'jpy-native',
-    email: identity.email,
+    username: identity.username,
     marker: (target) => target.getByText('Fatura vencida: Cartão Japão'),
     coverage: false,
     nativeAmounts: ['JP¥ 95.000', 'JP¥ 5.000'],
@@ -166,7 +166,7 @@ async function seedYen(page: Page): Promise<Scenario> {
 
 async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Promise<void> {
   const me = await (await page.request.get(`${API}/auth/me`)).json()
-  expect(me.email, 'usuário autenticado do cenário').toBe(scenario.email)
+  expect(me.username, 'usuário autenticado do cenário').toBe(scenario.username)
 
   for (const viewport of VIEWPORTS) {
     const where = `${scenario.state} @ ${viewport.name} / ${theme}`

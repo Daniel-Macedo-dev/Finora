@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { expectHome, goTo, logoutViaUi, openGoTo, registerViaUi, uniqueIdentity } from './helpers.ts'
+import {
+  expectHome, goTo, logoutViaUi, openGoTo, passRecoveryCodeStep, registerViaUi, submitLogin, uniqueIdentity,
+} from './helpers.ts'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
@@ -8,10 +10,11 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
     const identity = uniqueIdentity('mobile')
     await page.goto('/register')
     await page.getByLabel('Nome').fill(identity.displayName)
-    await page.getByLabel('E-mail').fill(identity.email)
+    await page.getByLabel('Usuário').fill(identity.username)
     await page.getByLabel('Senha', { exact: true }).fill(identity.password)
     await page.getByLabel('Confirmar senha').fill(identity.password)
     await page.getByRole('button', { name: 'Criar conta' }).click()
+    await passRecoveryCodeStep(page)
     await expectHome(page)
 
     // The four places are in sight on a phone too.
@@ -47,9 +50,7 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
     const identity = await registerViaUi(page)
     await logoutViaUi(page)
 
-    await page.getByLabel('E-mail').fill(identity.email)
-    await page.getByLabel('Senha', { exact: true }).fill(identity.password)
-    await page.getByRole('button', { name: 'Entrar' }).click()
+    await submitLogin(page, identity.username, identity.password)
     await expectHome(page)
   })
 })

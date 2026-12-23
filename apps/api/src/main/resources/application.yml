@@ -49,7 +49,7 @@ finora:
     bcrypt-strength: ${FINORA_BCRYPT_STRENGTH:10}
     # In-memory throttle of FAILED login / claim-legacy attempts (per instance).
     login-throttle:
-      max-failures-per-email: 10
+      max-failures-per-username: 10
       max-failures-per-address: 50
       claim-max-failures: 10
       window: PT15M

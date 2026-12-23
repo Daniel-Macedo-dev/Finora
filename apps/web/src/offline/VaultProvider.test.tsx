@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VaultProvider, useVault } from './VaultProvider'
 import { deleteVault, loadVault, saveVault } from './vaultStorage'
 import { resealVault, unlockVault } from './vaultCrypto'
+import { LEGACY_OWNER_VAULT } from './legacyOwnerVault.fixture'
 import type { WireResult } from './outbox/replay'
 import { resetCoordination, withWriteLock } from './outbox/coordination'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
@@ -15,7 +16,8 @@ const password = 'senha-local-segura'
 const user = {
   id: 7,
   displayName: 'Dona',
-  email: 'owner@example.test',
+  username: 'dona.sintetica',
+  hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 
@@ -87,13 +89,13 @@ function conflictResult(
 beforeEach(async () => {
   await deleteVault()
   resetCoordination()
-  // The dataset fetch is the only network the provider does while enabling.
+  // While enabling, the provider reads the dataset and confirms the account.
   vi.stubGlobal(
     'fetch',
     // A fresh Response per call: a body can only be read once, and enabling
     // the vault fetches the whole prepared dataset.
-    vi.fn(async () =>
-      new Response(JSON.stringify([]), {
+    vi.fn(async (input: unknown) =>
+      new Response(JSON.stringify(String(input).endsWith('/auth/me') ? user : []), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -422,6 +424,7 @@ describe('vault outbox lifecycle', () => {
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: unknown) => {
+          if (String(input).endsWith('/auth/me')) return new Response(JSON.stringify(user))
           const body = String(input).includes('/settings') ? { baseCurrency } : []
           return new Response(JSON.stringify(body), {
             status: 200,
@@ -607,6 +610,7 @@ describe('vault outbox lifecycle', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: unknown) => {
+        if (String(input).endsWith('/auth/me')) return new Response(JSON.stringify(user))
         const body = String(input).includes('/settings') ? { baseCurrency: 'BRL' } : []
         return new Response(JSON.stringify(body), {
           status: 200,
@@ -656,6 +660,80 @@ describe('vault outbox lifecycle', () => {
       )
     })
     expect(api.current!.entries[0].baseCurrency).toBe('USD')
+  })
+
+  describe('cofre criado antes do nome de usuário', () => {
+    const oldOwner = { id: 7, displayName: 'Dona Antiga', email: 'antiga@example.test' }
+
+    async function storedOwner() {
+      return (await unlockVault((await loadVault())!, password)).payload.owner
+    }
+
+    async function unlockLegacy(send: Parameters<typeof harness>[0] = async () => []) {
+      await saveVault(LEGACY_OWNER_VAULT)
+      const api = harness(send)
+      await waitFor(() => expect(api.current?.state).toBe('LOCKED'))
+      await act(async () => {
+        await api.current!.unlock(password, true)
+      })
+      return api
+    }
+
+    it('o desbloqueio mantém a fila e o dono como estavam gravados', async () => {
+      const api = await unlockLegacy()
+
+      expect(api.current!.entries.map((entry) => entry.label)).toEqual(['Reserva'])
+      expect(api.current!.owner).toEqual(oldOwner)
+
+      // Queueing re-seals the record; the owner inside it is not rewritten.
+      await act(async () => {
+        await api.current!.queue({
+          resourceType: 'GOAL',
+          operation: 'CREATE',
+          clientResourceId: 'goal-2',
+          baseVersion: null,
+          payload: { name: 'Viagem' },
+          label: 'Viagem',
+        })
+      })
+      expect(await storedOwner()).toEqual(oldOwner)
+    })
+
+    it('atualizar a cópia grava o dono novo', async () => {
+      const api = await unlockLegacy(async (envelopes) =>
+        (envelopes as { clientMutationId: string }[]).map(({ clientMutationId }) => ({
+          ...appliedResult(clientMutationId, 1),
+          resourceType: 'GOAL',
+        })),
+      )
+      // A copy holding unsynchronized work is never rebuilt, so the queue goes
+      // first. Stored without `notOnServer`, the entry may be on the server, so
+      // it is not dropped: it is sent.
+      await act(async () => {
+        await api.current!.replay()
+      })
+      expect(api.current!.entries).toEqual([])
+
+      await act(async () => {
+        await api.current!.refresh(user, password)
+      })
+
+      const owner = await storedOwner()
+      expect(owner).toEqual({ id: 7, displayName: 'Dona', username: 'dona.sintetica' })
+      expect(owner).not.toHaveProperty('email')
+    })
+
+    it('a cópia continua sendo da mesma conta só pelo id', async () => {
+      await saveVault(LEGACY_OWNER_VAULT)
+      const api = harness(async () => [])
+      await waitFor(() => expect(api.current?.state).toBe('LOCKED'))
+
+      await act(async () => {
+        await expect(api.current!.refresh({ ...user, id: 8 }, password)).rejects.toThrow(
+          'Esta cópia offline pertence a outra conta e não será mesclada.',
+        )
+      })
+    })
   })
 
   describe('changes made while a sync is in flight', () => {
@@ -1056,12 +1134,12 @@ describe('vault outbox lifecycle', () => {
       let queued = false
       vi.stubGlobal(
         'fetch',
-        vi.fn(async () => {
+        vi.fn(async (input: unknown) => {
           if (!queued) {
             queued = true
             await api.current!.queue(goalCreate('during-the-download'))
           }
-          return new Response(JSON.stringify([]), {
+          return new Response(JSON.stringify(String(input).endsWith('/auth/me') ? user : []), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           })

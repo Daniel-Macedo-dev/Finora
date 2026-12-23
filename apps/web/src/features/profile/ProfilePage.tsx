@@ -9,6 +9,8 @@ import { formatDate } from '../../lib/format'
 import { ApiError } from '../../lib/api'
 import { useChangePassword, useCurrentUser, useUpdateProfile } from '../auth/api'
 import PasswordInput from '../auth/PasswordInput'
+import type { AuthUser } from '../auth/types'
+import RecoveryCodeSection from './RecoveryCodeSection'
 import './profile.css'
 
 interface PasswordErrors {
@@ -36,7 +38,16 @@ function Seal({ initials }: { initials: string }) {
 }
 
 export default function ProfilePage() {
-  const currentUser = useCurrentUser()
+  const user = useCurrentUser().data
+  if (!user) {
+    return null // RequireAuth guarantees presence; hydration handled upstream.
+  }
+  // Everything typed, pending or shown here belongs to one account: if another
+  // one takes over the screen, it starts from nothing.
+  return <AccountRecord key={user.id} user={user} />
+}
+
+function AccountRecord({ user }: { user: AuthUser }) {
   const updateProfile = useUpdateProfile()
   const changePassword = useChangePassword()
 
@@ -51,13 +62,8 @@ export default function ProfilePage() {
   const [passwordErrors, setPasswordErrors] = useState<PasswordErrors>({})
   const [passwordSaved, setPasswordSaved] = useState(false)
 
-  const user = currentUser.data
-  if (!user) {
-    return null // RequireAuth guarantees presence; hydration handled upstream.
-  }
-
   const nameValue = displayName ?? user.displayName
-  const [mailbox, ...domain] = user.email.split('@')
+  const [mailbox, ...domain] = user.username.split('@')
 
   /**
    * Editing any password field ends the previous attempt: its own field error,
@@ -140,11 +146,13 @@ export default function ProfilePage() {
 
       <div className="profile-record">
       <section className="profile-holder" aria-label="Identidade">
-        <Seal initials={initialsOf(user.displayName.trim() || user.email)} />
+        <Seal initials={initialsOf(user.displayName.trim() || user.username)} />
         <div className="profile-identity">
           <p className="profile-name">{user.displayName}</p>
-          {/* A long address breaks before the "@", not in the middle of a word. */}
-          <p className="profile-email">
+          {/* A username that is an old address breaks before the "@", not in the
+              middle of a word. */}
+          <p className="profile-username" title={user.username}>
+            <span className="visually-hidden">Usuário: </span>
             {mailbox}
             <wbr />
             {domain.length > 0 && `@${domain.join('@')}`}
@@ -222,6 +230,8 @@ export default function ProfilePage() {
               autoComplete="current-password"
               subject="senha atual"
               value={currentPassword}
+              // Locked while sending: an answer only ever speaks of what was sent.
+              readOnly={changePassword.isPending}
               onChange={(value) => {
                 setCurrentPassword(value)
                 clearPasswordError('currentPassword')
@@ -238,6 +248,7 @@ export default function ProfilePage() {
               autoComplete="new-password"
               subject="nova senha"
               value={newPassword}
+              readOnly={changePassword.isPending}
               onChange={(value) => {
                 setNewPassword(value)
                 clearPasswordError('newPassword')
@@ -249,6 +260,7 @@ export default function ProfilePage() {
               autoComplete="new-password"
               subject="confirmação da nova senha"
               value={confirmNewPassword}
+              readOnly={changePassword.isPending}
               onChange={(value) => {
                 setConfirmNewPassword(value)
                 clearPasswordError('confirmNewPassword')
@@ -276,6 +288,8 @@ export default function ProfilePage() {
           </div>
         </form>
       </section>
+
+      <RecoveryCodeSection hasCode={user.hasRecoveryCode} />
       </div>
       </div>
     </div>

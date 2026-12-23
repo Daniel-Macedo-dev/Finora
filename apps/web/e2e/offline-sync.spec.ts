@@ -1,5 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { expectHome, expectSignOutReady, openGoTo, uniqueIdentity, type TestIdentity } from './helpers.ts'
+import {
+  expectHome, expectSignOutReady, openGoTo, passRecoveryCodeStep, submitLogin, uniqueIdentity, type TestIdentity,
+} from './helpers.ts'
 
 /**
  * Offline write, replay and conflict resolution, driven entirely through the
@@ -17,10 +19,11 @@ const OFFLINE_PASSWORD = 'senha-offline-sintetica'
 async function registerAndEnableVault(page: Page, identity: TestIdentity): Promise<void> {
   await page.goto('/register')
   await page.getByLabel('Nome').fill(identity.displayName)
-  await page.getByLabel('E-mail').fill(identity.email)
+  await page.getByLabel('Usuário').fill(identity.username)
   await page.getByLabel('Senha', { exact: true }).fill(identity.password)
   await page.getByLabel('Confirmar senha').fill(identity.password)
   await page.getByRole('button', { name: 'Criar conta' }).click()
+  await passRecoveryCodeStep(page)
   await expectHome(page)
 
   await page.goto('/settings')
@@ -552,9 +555,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     const otherPage = await other.newPage()
     // A fresh context has no vault, so this is a plain navigation.
     await otherPage.goto('/login')
-    await otherPage.getByLabel('E-mail').fill(identity.email)
-    await otherPage.getByLabel('Senha', { exact: true }).fill(identity.password)
-    await otherPage.getByRole('button', { name: 'Entrar' }).click()
+    await submitLogin(otherPage, identity.username, identity.password)
     // Wait for the session to actually exist: navigating while the login POST
     // is still in flight cancels it and lands back on /login.
     await expectHome(otherPage)
@@ -608,9 +609,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     const otherPage = await other.newPage()
     // A fresh context has no vault, so this is a plain navigation.
     await otherPage.goto('/login')
-    await otherPage.getByLabel('E-mail').fill(identity.email)
-    await otherPage.getByLabel('Senha', { exact: true }).fill(identity.password)
-    await otherPage.getByRole('button', { name: 'Entrar' }).click()
+    await submitLogin(otherPage, identity.username, identity.password)
     // Wait for the session to actually exist: navigating while the login POST
     // is still in flight cancels it and lands back on /login.
     await expectHome(otherPage)

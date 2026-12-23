@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { expectHome, goTo, openGoTo, uniqueIdentity } from './helpers.ts'
+import { expectHome, goTo, openGoTo, passRecoveryCodeStep, uniqueIdentity } from './helpers.ts'
 
 test.describe.serial('PWA e acesso offline seguro', () => {
   let context: BrowserContext
@@ -36,13 +36,14 @@ test.describe.serial('PWA e acesso offline seguro', () => {
   test('acesso offline começa desativado', async () => {
     await page.goto('/register')
     await page.getByLabel('Nome').fill(identity.displayName)
-    await page.getByLabel('E-mail').fill(identity.email)
+    await page.getByLabel('Usuário').fill(identity.username)
     await page.getByLabel('Senha', { exact: true }).fill(identity.password)
     await page.getByLabel('Confirmar senha').fill(identity.password)
     const responsePromise = page.waitForResponse((response) => response.url().includes('/api/auth/register'))
     await page.getByRole('button', { name: 'Criar conta' }).click()
     const response = await responsePromise
     expect(response.status(), await response.text()).toBe(201)
+    await passRecoveryCodeStep(page)
     await expectHome(page)
     await page.goto('/settings')
     await expect(page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' })).toBeVisible()
@@ -65,7 +66,7 @@ test.describe.serial('PWA e acesso offline seguro', () => {
         get.onerror = () => reject(get.error)
       }
     }))
-    expect(serialized).not.toContain(identity.email)
+    expect(serialized).not.toContain(identity.username)
     expect(serialized).not.toContain(knownValue)
     expect(serialized).toContain('ciphertext')
   })

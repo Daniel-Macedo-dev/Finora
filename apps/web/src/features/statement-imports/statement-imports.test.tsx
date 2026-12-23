@@ -395,20 +395,46 @@ describe('StatementImportsPage', () => {
     expect(screen.getByText(/Tamanho máximo: 5 MB/)).toBeInTheDocument()
 
     // Only bank accounts are offered — the CASH wallet never appears — and
-    // each option names its currency, because the account chosen here is what
-    // the statement's amounts will mean.
+    // each option is listed under its currency, because the account chosen here
+    // is what the statement's amounts will mean.
     const accountSelect = screen.getByLabelText('Conta de destino')
-    expect(
-      within(accountSelect).getByRole('option', {
-        name: 'Conta Corrente • Conta corrente • BRL — Real brasileiro',
-      }),
-    ).toBeInTheDocument()
-    expect(
-      within(accountSelect).getByRole('option', {
-        name: 'Conta internacional • Conta corrente • USD — Dólar americano',
-      }),
-    ).toBeInTheDocument()
+    const brl = await within(accountSelect).findByRole('group', {
+      name: 'Conta corrente • BRL — Real brasileiro',
+    })
+    expect(within(brl).getByRole('option', { name: 'Conta Corrente' })).toBeInTheDocument()
+    const usd = within(accountSelect).getByRole('group', {
+      name: 'Conta corrente • USD — Dólar americano',
+    })
+    expect(within(usd).getByRole('option', { name: 'Conta internacional' })).toBeInTheDocument()
     expect(within(accountSelect).queryByText(/Carteira/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the upload account option to the name and writes type and currency under it', async () => {
+    const longName = 'Conta corrente Cooperativa de Crédito Vale do Paraíba Sul 01'
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/accounts'),
+        respond: () =>
+          jsonResponse([
+            { ...ACCOUNTS[0], name: longName },
+            { ...ACCOUNTS[2], name: longName },
+          ]),
+      },
+    ])
+    renderWithProviders(<StatementImportsPage />)
+    await userEvent.click(
+      (await screen.findAllByRole('button', { name: /Importar extrato/ }))[0],
+    )
+
+    const select = screen.getByRole('combobox', { name: 'Conta de destino' })
+    await within(select).findAllByRole('option', { name: longName })
+    await userEvent.selectOptions(select, '5')
+
+    expect((select as HTMLSelectElement).selectedOptions[0].textContent).toBe(longName)
+    expect(select).toHaveAccessibleDescription(
+      `${longName} (Conta corrente): o extrato será lido em USD — Dólar americano. Nada é convertido.`,
+    )
   })
 
   it('rejects unsupported extensions and oversized files locally', async () => {
@@ -592,6 +618,23 @@ describe('ImportDetail preview', () => {
       const patch = calls.find((call) => call.method === 'PATCH')
       expect(patch?.body).toEqual({ selectedCategoryId: 9 })
     })
+  })
+
+  it('prompts an empty category with the short word and keeps the accessible name', async () => {
+    const uncategorized = { ...BASE_ITEM, selectedCategoryId: null, selectedCategoryName: null }
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse({ ...BATCH, items: [uncategorized] }),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    const select = await screen.findByRole<HTMLSelectElement>('combobox', {
+      name: 'Categoria de Padaria São João',
+    })
+    expect(select.selectedOptions[0].textContent).toBe('Categoria')
   })
 
   it('holds a second change to a row until the first item save is answered', async () => {

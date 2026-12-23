@@ -24,14 +24,25 @@ import { ConnectionProvider, createQueryClient, reportApiReachability } from '..
 import { contrast } from '../test/color'
 import { DESTINATION_GROUPS, PLACES } from './appShellDestinations'
 
+const ONLINE_USER = {
+  id: 1,
+  displayName: 'Dona Ana',
+  username: 'dona.ana',
+  hasRecoveryCode: true,
+  createdAt: '2025-03-14T12:00:00Z',
+}
+
 let vaultState = 'ABSENT'
 let logoutPending = false
 const queue = vi.fn()
+let vaultOwner: { id: number; displayName: string; username?: string; email?: string }
+/** Undefined is the offline shell: no session answer, only the local copy. */
+let sessionUser: typeof ONLINE_USER | undefined
 
 function vaultStub() {
   return {
     state: vaultState,
-    owner: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test' },
+    owner: vaultOwner,
     counts: { total: 0 },
     entries: [],
     updatedAt: null,
@@ -47,12 +58,12 @@ vi.mock('../offline/VaultProvider', () => ({
 vi.mock('../features/auth/api', () => {
   const idle = () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null })
   return {
-    useCurrentUser: () => ({
-      data: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test', createdAt: '2025-03-14T12:00:00Z' },
-    }),
+    AUTH_ME_KEY: ['auth', 'me'],
+    useCurrentUser: () => ({ data: sessionUser }),
     useLogout: () => ({ ...idle(), isPending: logoutPending }),
     useUpdateProfile: idle,
     useChangePassword: idle,
+    useGenerateRecoveryCode: idle,
   }
 })
 vi.mock('../pwa/PwaProvider', () => ({ usePwa: () => ({ updateAvailable: false }) }))
@@ -174,6 +185,8 @@ beforeEach(() => {
   queue.mockReset()
   queue.mockResolvedValue({ clientMutationId: 'm-1' })
   stubApi()
+  vaultOwner = { id: 1, displayName: 'Dona Ana', username: 'dona.ana' }
+  sessionUser = ONLINE_USER
   HTMLDialogElement.prototype.showModal = focusingShowModal
 })
 afterEach(() => {
@@ -232,7 +245,7 @@ describe('Ir para…', () => {
     const routes = [...app.matchAll(/<Route path="([^"]+)"/g)]
       .map((match) => match[1])
       // Outside the frame, the catch-all, and pages of one record reached from their list.
-      .filter((route) => !['/login', '/register', '*'].includes(route) && !route.includes(':'))
+      .filter((route) => !['/login', '/register', '/forgot-password', '*'].includes(route) && !route.includes(':'))
     const reachable = [...PLACES, ...DESTINATION_GROUPS.flatMap((group) => group.items)].map((item) => item.to)
     expect([...reachable].sort()).toEqual([...routes].sort())
     expect(new Set(reachable).size).toBe(reachable.length)
@@ -685,6 +698,56 @@ describe('contrast of the grey hints in the frame', () => {
       }))
     })
     expect(measured.filter((m) => m.ratio < 4.5)).toEqual([])
+  })
+})
+
+describe('AppShell account identity', () => {
+  /** The identity block, at the foot of "Ir para…". */
+  async function openIdentity(user = userEvent.setup()): Promise<HTMLElement> {
+    const dialog = await openGoTo(user)
+    return within(dialog).getByRole('link', { name: /^Perfil de / })
+  }
+
+  it('shows the username under the name, described to assistive technology, and no e-mail wording', async () => {
+    renderShell()
+    const identity = await openIdentity()
+
+    expect(within(identity).getByText('dona.ana')).toBeVisible()
+    expect(identity).toHaveAccessibleDescription('dona.ana')
+    expect(document.body).not.toHaveTextContent(/e-mail/i)
+  })
+
+  it('shows a migrated e-mail-looking username verbatim, whole in the tooltip', async () => {
+    sessionUser = { ...ONLINE_USER, username: 'ana+antiga@example.test' }
+    renderShell()
+    const identity = await openIdentity()
+
+    expect(within(identity).getByText('ana+antiga@example.test')).toBeVisible()
+    expect(identity).toHaveAttribute('title', 'Dona Ana (ana+antiga@example.test): abrir perfil')
+  })
+
+  it.each([
+    ['o e-mail gravado num dono antigo', { email: 'antiga@example.test' }, 'antiga@example.test'],
+    ['o username de um dono novo', { username: 'dona.nova' }, 'dona.nova'],
+    ['o username quando há os dois', { username: 'dona.nova', email: 'x@example.test' }, 'dona.nova'],
+  ])('offline, shows %s as the username', async (_case, names, expected) => {
+    vaultState = 'UNLOCKED_OFFLINE'
+    sessionUser = undefined
+    vaultOwner = { id: 1, displayName: 'Dona Antiga', ...names }
+    renderShell()
+    const identity = await openIdentity()
+
+    expect(within(identity).getByText('Dona')).toBeInTheDocument()
+    expect(within(identity).getByText(expected)).toBeInTheDocument()
+  })
+
+  it('closes "Ir para…" when the profile link is chosen on the profile page', async () => {
+    const user = userEvent.setup()
+    renderShell('/profile')
+
+    await user.click(await openIdentity(user))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })
 

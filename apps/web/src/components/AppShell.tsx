@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { Suspense, useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LoadingCards } from './states'
 import { PageErrorBoundary } from './ErrorBoundaries'
@@ -16,6 +16,7 @@ import './AppShell.css'
 import { useConnection } from '../offline/connection'
 import { usePwa } from '../pwa/PwaProvider'
 import { useVault } from '../offline/VaultProvider'
+import { ownerUsername } from '../offline/vaultCrypto'
 import VaultDeletionDialog from '../offline/VaultDeletionDialog'
 import { useVaultRemoval } from '../offline/useVaultRemoval'
 import OfflineUnavailable from '../offline/OfflineUnavailable'
@@ -33,7 +34,8 @@ function firstNameOf(name: string): string {
 }
 
 /** Exported so the destructive sign-out path can be tested on its own. */
-export function UserPanel() {
+export function UserPanel({ onNavigate }: { onNavigate?: () => void }) {
+  const usernameId = useId()
   const currentUser = useCurrentUser()
   const vault = useVault()
   const logout = useLogout()
@@ -83,21 +85,30 @@ export function UserPanel() {
     removal.ask()
   }
 
-  const fullName = user.displayName.trim() || user.email
+  // The signed-in account and the owner of an offline copy answer alike, even
+  // when the copy was written before usernames.
+  const username = ownerUsername(user)
+  const fullName = user.displayName.trim() || username
 
   return (
     <div className="user-panel">
       <NavLink
         to="/profile"
         className="user-identity"
-        title={`${fullName}: abrir perfil`}
+        title={`${fullName} (${username}): abrir perfil`}
         aria-label={`Perfil de ${user.displayName}`}
+        aria-describedby={usernameId}
+        // Already on the profile, the route does not change to close the sheet.
+        onClick={onNavigate}
       >
         <span className="user-avatar" aria-hidden="true">
           {initialsOf(fullName)}
         </span>
         <span className="user-meta">
           <span className="user-name">{firstNameOf(fullName)}</span>
+          <span id={usernameId} className="user-username">
+            {username}
+          </span>
         </span>
       </NavLink>
       {/* Disabled only while the vault state is still settling: deleting a copy
@@ -396,7 +407,8 @@ export default function AppShell() {
           onClose={closeGoTo}
           footer={
             <div ref={accountRef}>
-              <UserPanel />
+              {/* Already on the profile, following its link changes no route. */}
+              <UserPanel onNavigate={closeGoTo} />
             </div>
           }
         />

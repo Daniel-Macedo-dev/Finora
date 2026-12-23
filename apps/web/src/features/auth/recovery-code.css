@@ -1,0 +1,101 @@
+/* The recovery-code step, shared by sign-up, password recovery and the profile.
+   The code is the datum: it sits on its own sheet, between a notebook rule
+   above and the double rule that closes a page below. Tokens only. */
+
+.recovery-step {
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.recovery-warning {
+  margin: 0;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  text-wrap: pretty;
+}
+
+/* A programmatic reading start, not a control: no ring. */
+.recovery-warning:focus {
+  outline: none;
+}
+
+.recovery-sheet {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  /* The reserved status line below "Copiar código" already closes the sheet. */
+  padding: var(--space-md) var(--space-md) var(--space-xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  text-align: center;
+}
+
+.recovery-label {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.recovery-code {
+  justify-self: stretch;
+  padding-block: var(--space-sm);
+  border-top: 1px solid var(--border);
+  border-bottom: var(--space-xs) double var(--border-strong);
+  color: var(--ink-primary);
+  font-size: var(--text-xl);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-body-lg);
+  letter-spacing: 0.06em;
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.recovery-code-group {
+  white-space: nowrap;
+}
+
+/* The hyphen at the turn of the row: no glyph and no width, still in the text. */
+.recovery-code-turn {
+  font-size: 0;
+  letter-spacing: 0;
+}
+
+.recovery-copy {
+  margin-top: var(--space-xs);
+}
+
+/* The line is reserved, so the answer to "copy" moves nothing below it. */
+.recovery-copy-status {
+  margin: 0;
+  min-height: calc(var(--fs-label) * var(--lh-label));
+  color: var(--positive);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-label);
+  line-height: var(--lh-label);
+  text-wrap: balance;
+}
+
+.recovery-copy-status[data-result='failed'] {
+  color: var(--negative);
+}
+
+.recovery-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  padding-block: var(--space-sm);
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  line-height: var(--check-box);
+  cursor: pointer;
+}
+
+.recovery-continue {
+  width: 100%;
+}

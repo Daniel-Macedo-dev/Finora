@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectHome, logoutViaUi, registerViaUi } from './helpers.ts'
+import { expectHome, logoutViaUi, registerViaUi, submitLogin } from './helpers.ts'
 
 test.describe('Cenário — Ciclo de vida da sessão', () => {
   test('sessão expirada leva ao login e permite reentrar', async ({ page, context }) => {
@@ -13,9 +13,7 @@ test.describe('Cenário — Ciclo de vida da sessão', () => {
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
 
     // Logging back in restores access and returns to the originally requested page.
-    await page.getByLabel('E-mail').fill(identity.email)
-    await page.getByLabel('Senha', { exact: true }).fill(identity.password)
-    await page.getByRole('button', { name: 'Entrar' }).click()
+    await submitLogin(page, identity.username, identity.password)
     await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible()
   })
 
@@ -35,9 +33,7 @@ test.describe('Cenário — Ciclo de vida da sessão', () => {
 
     // Logout and log in with the new password.
     await logoutViaUi(page)
-    await page.getByLabel('E-mail').fill(identity.email)
-    await page.getByLabel('Senha', { exact: true }).fill('senha-nova-forte-9')
-    await page.getByRole('button', { name: 'Entrar' }).click()
+    await submitLogin(page, identity.username, 'senha-nova-forte-9')
     await expectHome(page)
   })
 })

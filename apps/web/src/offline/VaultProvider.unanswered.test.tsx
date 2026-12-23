@@ -34,10 +34,11 @@ const password = 'senha-local-segura'
 const owner = {
   id: 7,
   displayName: 'Dona',
-  email: 'owner@example.test',
+  username: 'dona.sintetica',
+  hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
-const stranger = { ...owner, id: 8, displayName: 'Outra', email: 'outra@example.test' }
+const stranger = { ...owner, id: 8, displayName: 'Outra', username: 'outra.sintetica' }
 
 interface ServerRecord {
   id: number
@@ -329,8 +330,8 @@ beforeEach(async () => {
   resetCoordination()
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      new Response(JSON.stringify([]), {
+    vi.fn(async (input: unknown) =>
+      new Response(JSON.stringify(String(input).endsWith('/auth/me') ? owner : []), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),

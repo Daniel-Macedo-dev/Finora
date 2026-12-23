@@ -59,7 +59,7 @@ async function createAccount(page: Page, name: string, currency: string, opening
 }
 
 interface Seeded {
-  email: string
+  username: string
   usd: { cardId: number; invoiceId: number }
   jpy: { cardId: number; invoiceId: number }
 }
@@ -136,7 +136,7 @@ async function seed(page: Page, prefix: string): Promise<Seeded> {
     account: jpyAccount,
     payment: 4000,
   })
-  return { email: identity.email, usd, jpy }
+  return { username: identity.username, usd, jpy }
 }
 
 interface Screen {
@@ -203,7 +203,7 @@ const SCREENS: Screen[] = [
 
 async function captureScreens(page: Page, seeded: Seeded, theme: Theme): Promise<void> {
   const me = await (await pageGet(page, '/auth/me')).json()
-  expect(me.email, 'usuário autenticado do cenário').toBe(seeded.email)
+  expect(me.username, 'usuário autenticado do cenário').toBe(seeded.username)
 
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
