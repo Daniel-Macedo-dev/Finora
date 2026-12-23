@@ -77,7 +77,7 @@ describe('notification center', () => {
     }
     vi.stubGlobal('Notification', FakeNotification)
     vi.stubGlobal('fetch', vi.fn(async () => response([{ id: 7, revision: 1, title: item.title, amount: null, currency: null, route: item.route }])))
-    await deliverBrowserClaims(vi.fn())
+    await deliverBrowserClaims(vi.fn(), new QueryClient())
     expect(shown).toEqual([{ title: 'Conta vencida', body: 'Abra o Finora para ver os detalhes.' }])
     expect(FakeNotification.requestPermission).not.toHaveBeenCalled()
   })

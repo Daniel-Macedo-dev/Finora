@@ -101,7 +101,7 @@ async function deliverOne(
     },
   ]
   vi.stubGlobal('fetch', vi.fn(async () => response(payload)))
-  await deliverBrowserClaims(navigate)
+  await deliverBrowserClaims(navigate, new QueryClient())
   return { shown, instances, navigate, requestPermission: FakeNotification.requestPermission }
 }
 
