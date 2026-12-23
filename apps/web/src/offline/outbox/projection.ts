@@ -151,7 +151,11 @@ export function projectList<T extends { id: number; version?: number }>(
     if (entry.operation === 'CREATE') {
       if (!entry.withdrawn) creations.push(entry)
     } else if (entry.target.serverId != null) {
-      byServerId.set(entry.target.serverId, entry)
+      // An edit revised after the deletion was queued waits behind it.
+      const earlier = byServerId.get(entry.target.serverId)
+      if (earlier?.operation !== 'DELETE' || !isUnanswered(earlier)) {
+        byServerId.set(entry.target.serverId, entry)
+      }
     }
   }
 
