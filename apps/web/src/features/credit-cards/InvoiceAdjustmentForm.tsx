@@ -110,11 +110,6 @@ export default function InvoiceAdjustmentForm({
   return (
     <form onSubmit={handleSubmit} noValidate className="cc-form">
       <div className="form-grid">
-        <p className="cc-payment-note">
-          Tarifas, juros e outros débitos aumentam o total da fatura; créditos e estornos da loja
-          o reduzem. O ajuste pode ser estornado depois, e o registro permanece no histórico.
-        </p>
-
         <div className="form-columns">
           <FormField label="Tipo">
             <select
@@ -132,7 +127,7 @@ export default function InvoiceAdjustmentForm({
 
           <FormField label={`Valor (${currency})`} error={errors.amount}>
             <input
-              className="input"
+              className="input cc-amount-input"
               inputMode={currencyFractionDigits(currency) === 0 ? 'numeric' : 'decimal'}
               placeholder={currencyFractionDigits(currency) === 0 ? '0' : '0,00'}
               value={amount}
@@ -169,6 +164,14 @@ export default function InvoiceAdjustmentForm({
             onChange={(event) => setDescription(event.target.value)}
           />
         </FormField>
+      </div>
+
+      {/* Held at the bottom of the dialog, outside the grid so it can stick. */}
+      <div className="cc-form-foot">
+        <p className="cc-payment-note">
+          Tarifas, juros e outros débitos aumentam o total da fatura; créditos e estornos da loja
+          o reduzem. O ajuste pode ser estornado depois, e o registro permanece no histórico.
+        </p>
 
         {submitError != null && (
           <div role="alert" className="field-error">
