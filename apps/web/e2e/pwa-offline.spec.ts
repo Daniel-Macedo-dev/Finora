@@ -76,6 +76,16 @@ test.describe.serial('PWA e acesso offline seguro', () => {
     await expect(page.getByRole('heading', { name: 'Desbloquear dados offline' })).toBeVisible()
   })
 
+  test('a fonte do app carrega com a rede desligada', async () => {
+    const offline = await page.evaluate(async () => {
+      const keys = await Promise.all((await caches.keys()).map(async (name) => (await caches.open(name)).keys()))
+      const cached = keys.flat().some((request) => /DMSans.*\.ttf/.test(request.url))
+      const faces = await document.fonts.load("400 16px 'DM Sans'")
+      return { cached, status: faces.map((face) => face.status) }
+    })
+    expect(offline).toEqual({ cached: true, status: ['loaded'] })
+  })
+
   test('senha errada falha fechada sem revelar dados', async () => {
     await page.getByLabel('Senha offline').fill('senha-totalmente-errada')
     await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()

@@ -37,6 +37,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // The default list leaves fonts out, so an offline screen lost its own.
+        globPatterns: ['**/*.{js,css,html,ttf}'],
         cleanupOutdatedCaches: true,
         clientsClaim: false,
         skipWaiting: false,
