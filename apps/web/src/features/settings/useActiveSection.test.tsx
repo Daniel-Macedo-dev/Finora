@@ -399,6 +399,189 @@ describe('useActiveSection', () => {
     }
   })
 
+  describe('while the page is still loading', () => {
+    /** The ids the hook scrolled to, in order. */
+    let scrolled: string[] = []
+    let pageHeight = 3000
+    let resized: () => void = () => {}
+
+    beforeEach(() => {
+      scrolled = []
+      pageHeight = 3000
+      Object.defineProperty(document.documentElement, 'scrollHeight', {
+        get: () => pageHeight,
+        configurable: true,
+      })
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resized = callback
+          }
+          observe() {}
+          disconnect() {}
+        },
+      )
+      HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, options) {
+        expect(options).toEqual({ block: 'start' })
+        scrolled.push(this.id)
+        place(scrollTop + tops[this.id])
+      }
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    })
+
+    /** Puts the page at `next`: every section moves with it. */
+    function place(next: number) {
+      for (const id of Object.keys(tops)) {
+        tops[id] -= next - scrollTop
+      }
+      scrollTop = next
+    }
+
+    /** The reader, or the jump of a link: the page moves and says so. */
+    async function scrollPageTo(next: number) {
+      place(next)
+      await fire('scroll')
+    }
+
+    /** Content arrives above the sections named: the page gets taller. */
+    async function grow(by: number, pushed: string[]) {
+      pageHeight += by
+      for (const id of pushed) {
+        tops[id] += by
+      }
+      await act(async () => {
+        resized()
+        await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+        await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+      })
+    }
+
+    async function arrive() {
+      render(<Harness ids={['a', 'b', 'c']} />)
+      await waitFor(() => expect(screen.getByLabelText('ativa')).toHaveTextContent('a'))
+    }
+
+    /** The click, then the single scroll the link itself makes. */
+    async function jumpTo(id: 'b' | 'c') {
+      fireEvent.click(screen.getByRole('button', { name: `Ir para ${id}` }))
+      await scrollPageTo(scrollTop + tops[id])
+    }
+
+    it('scrolls the clicked section to the top again when a section above grows', async () => {
+      await arrive()
+      await jumpTo('c')
+
+      await grow(500, ['b', 'c'])
+      expect(scrolled).toEqual(['c'])
+      expect(tops.c).toBe(0)
+      await fire('scroll')
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+    })
+
+    it('keeps doing so after the jump has ended, and keeps the section marked', async () => {
+      await arrive()
+      await jumpTo('b')
+      await fire('scrollend')
+
+      await grow(500, ['b', 'c'])
+      await fire('scroll')
+      await grow(200, ['b', 'c'])
+      await fire('scroll')
+      expect(scrolled).toEqual(['b', 'b'])
+      expect(tops.b).toBe(0)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+    })
+
+    it('does not take a move the browser made along with the growth for the reader', async () => {
+      await arrive()
+      await jumpTo('b')
+      await fire('scrollend')
+
+      // Scroll anchoring: the page is taller and has moved before the observer runs.
+      pageHeight += 300
+      await scrollPageTo(scrollTop + 120)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+      await grow(0, [])
+      expect(tops.b).toBe(0)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('b')
+    })
+
+    it.each(['wheel', 'touchmove', 'keydown'])(
+      'leaves the page alone once the reader has scrolled (%s)',
+      async (type) => {
+        await arrive()
+        await jumpTo('c')
+
+        await fire(type)
+        await grow(500, ['b', 'c'])
+        expect(scrolled).toEqual([])
+        expect(scrollTop).toBe(2000)
+      },
+    )
+
+    it('leaves the page alone after a scrollbar drag while the jump is still held', async () => {
+      await arrive()
+      await jumpTo('c')
+
+      // Scroll events only: a scrollbar sends no wheel, touch or key.
+      await scrollPageTo(1200)
+      await grow(500, ['b', 'c'])
+      await fire('scrollend')
+      await grow(500, ['b', 'c'])
+      expect(scrolled).toEqual([])
+      expect(scrollTop).toBe(1200)
+    })
+
+    it('leaves the page alone after a scrollbar drag once the jump has ended', async () => {
+      await arrive()
+      await jumpTo('c')
+      await fire('scrollend')
+
+      await scrollPageTo(1200)
+      await grow(500, ['b', 'c'])
+      expect(scrolled).toEqual([])
+      expect(scrollTop).toBe(1200)
+    })
+
+    it('leaves the page alone after a drag that follows a link which did not move it', async () => {
+      await arrive()
+      await scrollPageTo(2000)
+      // Already there: the link's jump produces no scroll event.
+      fireEvent.click(screen.getByRole('button', { name: 'Ir para c' }))
+      await fire('scrollend')
+
+      await scrollPageTo(1200)
+      await grow(500, ['b', 'c'])
+      expect(scrolled).toEqual([])
+      expect(scrollTop).toBe(1200)
+    })
+
+    it('does not move the page when nothing was clicked', async () => {
+      await arrive()
+      await scrollPageTo(1000)
+
+      await grow(500, ['b', 'c'])
+      expect(scrolled).toEqual([])
+      expect(scrollTop).toBe(1000)
+    })
+
+    it('goes to the second section when it is clicked before the first settles', async () => {
+      await arrive()
+      await jumpTo('b')
+      await jumpTo('c')
+
+      await grow(500, ['b', 'c'])
+      expect(scrolled).toEqual(['c'])
+      expect(tops.c).toBe(0)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+    })
+  })
+
   it('removes its listeners and timers when it unmounts', async () => {
     const add = vi.spyOn(window, 'addEventListener')
     const remove = vi.spyOn(window, 'removeEventListener')
