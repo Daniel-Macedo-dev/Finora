@@ -174,11 +174,13 @@ async function offlinePage({ accountsNeverLoad = false } = {}) {
   })
   render(
     <QueryClientProvider client={client}>
-      <VaultProvider send={send}>
-        <MemoryRouter>
-          <Gate />
-        </MemoryRouter>
-      </VaultProvider>
+      <ConnectionProvider>
+        <VaultProvider send={send}>
+          <MemoryRouter>
+            <Gate />
+          </MemoryRouter>
+        </VaultProvider>
+      </ConnectionProvider>
     </QueryClientProvider>,
   )
   await waitFor(() => expect(api.vault.state).toBe('ABSENT'))

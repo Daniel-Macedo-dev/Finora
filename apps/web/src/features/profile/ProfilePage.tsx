@@ -1,7 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { AlertCircle, Check, ChevronLeft } from 'lucide-react'
-import { useOutletContext } from 'react-router-dom'
-import type { ShellOutletContext } from '../../components/AppShell'
+import { AlertCircle, Check } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { initialsOf } from './initials'
@@ -50,7 +48,6 @@ export default function ProfilePage() {
 }
 
 function AccountRecord({ user }: { user: AuthUser }) {
-  const shell = useOutletContext<ShellOutletContext | null>()
   const updateProfile = useUpdateProfile()
   const changePassword = useChangePassword()
 
@@ -145,12 +142,6 @@ function AccountRecord({ user }: { user: AuthUser }) {
 
   return (
     <div className="profile-page">
-      {shell?.openMore && (
-        <button type="button" className="btn btn-ghost profile-back" aria-haspopup="dialog" onClick={shell.openMore}>
-          <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />
-          Mais
-        </button>
-      )}
       <PageHeader
         title="Minha conta"
         description="Quem você é no Finora e como sua conta é protegida."

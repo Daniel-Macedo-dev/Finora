@@ -88,7 +88,7 @@ function renderShell(path: string, extra?: ReactNode) {
         <Routes>
           <Route element={<AppShell />}>
             <Route path="/dashboard" element={<BrokenPage />} />
-            <Route path="/goals" element={<h1>Metas abertas</h1>} />
+            <Route path="/accounts" element={<h1>Contas abertas</h1>} />
             {extra}
           </Route>
         </Routes>
@@ -138,12 +138,12 @@ describe('a page that throws while rendering', () => {
     pageBroken = true
     renderShell('/dashboard')
 
-    await user.click(sidebar().getByRole('link', { name: 'Metas' }))
-    expect(await screen.findByRole('heading', { name: 'Metas abertas' })).toBeInTheDocument()
+    await user.click(sidebar().getByRole('link', { name: 'Contas' }))
+    expect(await screen.findByRole('heading', { name: 'Contas abertas' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
     pageBroken = false
-    await user.click(sidebar().getByRole('link', { name: 'Visão geral' }))
+    await user.click(sidebar().getByRole('link', { name: 'Extrato' }))
     expect(await screen.findByRole('heading', { name: 'Página recuperada' })).toBeInTheDocument()
   })
 
@@ -195,9 +195,9 @@ describe('a page whose file cannot be loaded', () => {
     const user = userEvent.setup()
     await openUnreachable()
 
-    await user.click(sidebar().getByRole('link', { name: 'Metas' }))
+    await user.click(sidebar().getByRole('link', { name: 'Contas' }))
 
-    expect(await screen.findByRole('heading', { name: 'Metas abertas' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Contas abertas' })).toBeInTheDocument()
     expect(reloadApp).not.toHaveBeenCalled()
   })
 

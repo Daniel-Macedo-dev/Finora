@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { registerViaUi, submitLogin } from './helpers.ts'
+import { expectHome, logoutViaUi, registerViaUi, submitLogin } from './helpers.ts'
 
 test.describe('Cenário — Ciclo de vida da sessão', () => {
   test('sessão expirada leva ao login e permite reentrar', async ({ page, context }) => {
@@ -29,12 +29,11 @@ test.describe('Cenário — Ciclo de vida da sessão', () => {
 
     // Current session still works.
     await page.goto('/dashboard')
-    await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(page)
 
     // Logout and log in with the new password.
-    await page.getByRole('button', { name: 'Sair da conta' }).click()
-    await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
+    await logoutViaUi(page)
     await submitLogin(page, identity.username, 'senha-nova-forte-9')
-    await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(page)
   })
 })

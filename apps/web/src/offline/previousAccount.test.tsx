@@ -136,6 +136,14 @@ async function answer(input: unknown, init?: RequestInit): Promise<Response> {
   if (path === '/notifications/browser-claims') return json(server.claims)
   if (path === '/notifications/unread-count') return json({ count: 0 })
   if (path.startsWith('/notifications')) return json(pageOf([]))
+  // The home, where signing in lands.
+  if (path.startsWith('/dashboard')) {
+    return json({ baseCurrency: 'BRL', accountBalances: { byCurrency: [], converted: null } })
+  }
+  if (path.startsWith('/forecast')) {
+    return json({ to: '2000-01-01', baseCurrency: 'BRL', events: [], byCurrency: [] })
+  }
+  if (path.startsWith('/transactions')) return json(pageOf([]))
   return json([])
 }
 
@@ -220,12 +228,25 @@ async function openApp(path: string, extra?: ReactNode) {
       </ConnectionProvider>
     </QueryClientProvider>,
   )
-  await screen.findAllByLabelText('Perfil de Ana', undefined, SLOW)
+  await expectSignedInAs(ana)
   return { client, ref, visited }
 }
 
+/** The other destinations, the profile and the sign-out live in "Ir para…". */
+async function openGoTo() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Ir para…' }, SLOW))
+  return screen.getByRole('dialog', { name: 'Ir para' })
+}
+
+async function expectSignedInAs({ displayName }: AuthUser) {
+  const dialog = await openGoTo()
+  await within(dialog).findByLabelText(`Perfil de ${displayName}`, undefined, SLOW)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }))
+}
+
 async function signOut() {
-  await userEvent.click((await screen.findAllByRole('button', { name: 'Sair da conta' }))[0])
+  const dialog = await openGoTo()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sair da conta' }))
   await screen.findByRole('button', { name: 'Entrar' }, SLOW)
 }
 
@@ -233,11 +254,12 @@ async function signIn(who: AuthUser) {
   await userEvent.type(screen.getByLabelText('Usuário'), who.username)
   await userEvent.type(screen.getByLabelText('Senha', { selector: 'input' }), 'senha-da-conta')
   await userEvent.click(screen.getByRole('button', { name: 'Entrar' }))
-  await screen.findAllByLabelText(`Perfil de ${who.displayName}`, undefined, SLOW)
+  await expectSignedInAs(who)
 }
 
 async function goTo(name: string) {
-  await userEvent.click(screen.getAllByRole('link', { name })[0])
+  const dialog = await openGoTo()
+  await userEvent.click(within(dialog).getByRole('link', { name }))
 }
 
 describe('signing out with a page open, then another account signing in', () => {

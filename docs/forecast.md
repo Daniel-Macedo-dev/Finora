@@ -230,7 +230,25 @@ requisição:
   nome da moeda e uma nota explicando que os valores não são somados entre
   moedas. A linha do tempo de eventos é única e ordenada, cada linha com sua
   própria moeda e o saldo daquela moeda.
-- **Dashboard**: seção compacta "Caixa futuro (30 dias)" — **um saldo projetado
+- **Extrato** (`/dashboard`, `features/home`): a primeira tela. Diz em frase
+  quanto há e se cobre os próximos 30 dias, mostra as contas que esperam
+  resposta (uma linha cada, que abre com a resposta e o desfazer), o dia de hoje
+  e o que vem pela frente, dia a dia, com o saldo depois de cada evento. Os
+  saldos vêm da API; depois de uma leitura que falhou, o saldo previsto antigo
+  não é mostrado, e entre uma gravação e a leitura nova a tela diz que está
+  atualizando. A linha das contas atrasadas usa `lateCount` e `lateTotal` do
+  resumo de cada moeda, campos opcionais: a web não soma, e sem eles a linha não
+  mostra número. "Desfazer" de uma conta lançada estorna o
+  lançamento, e o estorno é definitivo: a data não volta a esperar resposta.
+  A tela dá nome aos dois saldos (o que está nas contas e o fechamento de hoje)
+  e, mesmo com a cópia offline de 90 dias, fala só dos próximos 30. Numa compra
+  recorrente no cartão, o botão diz a compra inteira, as parcelas e o cartão, e
+  não há "Vou pagar em": remarcar moveria a compra, não o pagamento. Um
+  pagamento de fatura só conta como registrado se a fatura mostrar um pagamento
+  que não existia antes do envio. Numa conta que talvez já esteja lançada, a linha
+  não lança nada antes de a busca por lançamentos iguais responder, também depois
+  de desfazer uma ligação; se ela falhar, diz isso e oferece conferir de novo.
+- **Resumo do mês** (`/month-summary`): seção compacta "Caixa futuro (30 dias)" — **um saldo projetado
   por moeda**, próximo recorrente, próxima obrigação de fatura, um alerta de
   primeira data negativa por moeda afetada e contagem de recorrências com falha.
   Usa o serviço de forecast como fonte única — o frontend não calcula projeção

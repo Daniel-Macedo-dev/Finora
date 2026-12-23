@@ -1,13 +1,27 @@
 import type { QueryClient } from '@tanstack/react-query'
 
-/** Server data affected by a transaction write: lists plus every aggregate view. */
+/**
+ * Every query root whose answer the server computes from transactions. A write
+ * can start from the frame over any page, so each one that may be on screen has
+ * to be asked for again. `settings` is here for `baseCurrencyChangeable`.
+ */
+const DERIVED_FROM_TRANSACTIONS = [
+  'transactions',
+  'dashboard',
+  'insights',
+  'budgets',
+  'accounts',
+  'accounts-overview',
+  'forecast',
+  'reports',
+  'wishlist',
+  'settings',
+  'legacy-conversions',
+  'statement-imports',
+]
+
 export function invalidateFinancialData(queryClient: QueryClient) {
-  queryClient.invalidateQueries({ queryKey: ['transactions'] })
-  queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-  queryClient.invalidateQueries({ queryKey: ['insights'] })
-  queryClient.invalidateQueries({ queryKey: ['budgets'] })
-  queryClient.invalidateQueries({ queryKey: ['accounts'] })
-  queryClient.invalidateQueries({ queryKey: ['accounts-overview'] })
-  queryClient.invalidateQueries({ queryKey: ['forecast'] })
-  queryClient.invalidateQueries({ queryKey: ['reports'] })
+  for (const root of DERIVED_FROM_TRANSACTIONS) {
+    queryClient.invalidateQueries({ queryKey: [root] })
+  }
 }

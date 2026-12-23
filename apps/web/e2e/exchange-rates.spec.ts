@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { pageGet, pagePost, registerViaUi, uniqueIdentity } from './helpers.ts'
+import { goTo, pageGet, pagePost, registerViaUi, uniqueIdentity } from './helpers.ts'
 
 /**
  * The "Câmbio" screen end to end. Every test registers its own user, so the
@@ -47,8 +47,8 @@ test('um usuário novo vê o convite e registra a primeira cotação', async ({ 
   expect(stored.content[0].rate).toBe('5.4321000000')
 })
 
-test('a navegação lateral leva a Câmbio', async ({ page }) => {
-  await page.getByRole('link', { name: 'Câmbio' }).first().click()
+test('"Ir para…" leva a Câmbio', async ({ page }) => {
+  await goTo(page, 'Câmbio')
   await expect(page).toHaveURL(/\/exchange-rates$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Câmbio' })).toBeVisible()
 })

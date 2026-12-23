@@ -1,5 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { passRecoveryCodeStep, submitLogin, uniqueIdentity, type TestIdentity } from './helpers.ts'
+import {
+  expectHome, expectSignOutReady, openGoTo, passRecoveryCodeStep, submitLogin, uniqueIdentity, type TestIdentity,
+} from './helpers.ts'
 
 /**
  * Offline write, replay and conflict resolution, driven entirely through the
@@ -22,7 +24,7 @@ async function registerAndEnableVault(page: Page, identity: TestIdentity): Promi
   await page.getByLabel('Confirmar senha').fill(identity.password)
   await page.getByRole('button', { name: 'Criar conta' }).click()
   await passRecoveryCodeStep(page)
-  await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+  await expectHome(page)
 
   await page.goto('/settings')
   await page.getByLabel('Senha offline (mínimo de 12 caracteres)').fill(OFFLINE_PASSWORD)
@@ -374,7 +376,7 @@ test.describe.serial('Fila de mutações offline', () => {
     await visit(page, '/credit-cards')
     // Cards are readable offline and writable nowhere near it: the shell says
     // read-only in so many words, and every action on the page is inert.
-    await expect(page.getByText('Modo offline (somente leitura)')).toBeVisible()
+    await expect(page.getByText('Modo offline (esta tela é somente leitura)')).toBeVisible()
     // Every action on the page, not merely the obvious one: the only control
     // left alive is the shell's own "lock the offline copy".
     await expect(
@@ -391,6 +393,7 @@ test.describe.serial('Fila de mutações offline', () => {
     await goOfflineAndUnlock(context, page)
     await createTransactionOffline(page, 'Pendente ao sair', '5,00')
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(
       page.getByRole('heading', { name: 'Sair com alterações offline pendentes' }),
@@ -415,6 +418,7 @@ test.describe.serial('Fila de mutações offline', () => {
     // driven by what the queue actually holds, so it has to be readable.
     await visit(page, '/offline-sync')
     await expect(page.getByText('Pendente ao sair', { exact: true })).toBeVisible()
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     // Two stages, and the first one deliberately destroys nothing.
     await page.getByRole('button', { name: 'Descartar alterações e sair' }).click()
@@ -554,7 +558,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await submitLogin(otherPage, identity.username, identity.password)
     // Wait for the session to actually exist: navigating while the login POST
     // is still in flight cancels it and lands back on /login.
-    await expect(otherPage.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(otherPage)
     await visit(otherPage, '/transactions')
     await otherPage.getByRole('button', { name: 'Ações de Disputada' }).click()
     await otherPage.getByRole('menuitem', { name: 'Editar' }).click()
@@ -608,7 +612,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
     await submitLogin(otherPage, identity.username, identity.password)
     // Wait for the session to actually exist: navigating while the login POST
     // is still in flight cancels it and lands back on /login.
-    await expect(otherPage.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(otherPage)
     await visit(otherPage, '/transactions')
     await otherPage.getByRole('button', { name: 'Ações de Disputada' }).click()
     await otherPage.getByRole('menuitem', { name: 'Editar' }).click()
@@ -838,9 +842,7 @@ async function vaultRecordExists(page: Page): Promise<boolean> {
 async function reloadIntoLockedVault(page: Page, path = '/transactions'): Promise<void> {
   await page.goto(path)
   await expect(page.locator('#main-content')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByRole('button', { name: 'Sair da conta' })).toBeEnabled({
-    timeout: 20_000,
-  })
+  await expectSignOutReady(page)
 }
 
 /** Unlocks through the sync centre's own form — no extra password screen. */
@@ -881,6 +883,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     const page = await context.newPage()
     await lockedVaultWithPendingWork(context, page, 'Presa no cofre')
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(
       page.getByRole('heading', { name: 'A cópia offline está bloqueada' }),
@@ -904,6 +907,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     const page = await context.newPage()
     await lockedVaultWithPendingWork(context, page, 'Revisada antes de sair')
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await page.getByRole('button', { name: 'Desbloquear e verificar' }).click()
     await expect(page).toHaveURL(/\/offline-sync/)
@@ -935,6 +939,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
       await route.continue()
     })
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await page.getByRole('button', { name: 'Descartar cópia e sair' }).click()
     await expect(page.getByRole('heading', { name: 'Excluir a cópia offline e sair' })).toBeVisible()
@@ -967,6 +972,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     await registerAndEnableVault(page, uniqueIdentity('locked-empty'))
     await reloadIntoLockedVault(page)
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(
       page.getByRole('heading', { name: 'A cópia offline está bloqueada' }),
@@ -1047,6 +1053,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
       await route.continue()
     })
 
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await page.getByRole('button', { name: 'Descartar cópia e sair' }).click()
     await page.getByRole('button', { name: 'Excluir e sair definitivamente' }).click()

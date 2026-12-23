@@ -496,7 +496,7 @@ details[open] > summary > .upcoming-chevron {
 
   .commitments-upcoming {
     position: sticky;
-    top: var(--space-lg);
+    top: calc(var(--topbar-height) + var(--space-md));
     margin-top: 0;
     padding-top: var(--space-md);
     padding-left: var(--space-xl);
