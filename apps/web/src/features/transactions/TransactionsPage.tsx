@@ -275,11 +275,6 @@ export default function TransactionsPage() {
   const days = groupByDay(rows)
   // Read at each render, so the ring follows the calendar, not the first group.
   const today = localIso(new Date())
-  // The rows' own names too: the account list may still be loading.
-  const accountNames = [
-    ...(accounts.data ?? []).map((account) => account.name),
-    ...rows.flatMap(({ item }) => (item.account ? [item.account.name] : [])),
-  ]
   // The running position of each row on the page, for the settle stagger.
   const glideOf = new Map<number, number>()
   for (const day of days) {
@@ -571,7 +566,6 @@ export default function TransactionsPage() {
                                   ? PAYMENT_METHOD_LABELS[transaction.paymentMethod]
                                   : null
                               }
-                              accountNames={accountNames}
                             />
                           ) : null}
                         </div>

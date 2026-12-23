@@ -368,7 +368,7 @@
 /* ---------- ledger: day headers and rows ---------- */
 
 /* The date, once per day, on a linen band 32px tall: the label, then a
-   calibrated rule (Régua) running to the right edge. The latest day carries the
+   calibrated rule (Régua) running to the right edge. Today's group carries the
    Marco ahead of its label. */
 .tx-day {
   display: flex;
@@ -550,40 +550,17 @@
   line-height: var(--lh-label);
 }
 
+/* "Account, method" on one line while it fits; when it does not, it wraps inside
+   its own row, whole: two accounts that differ anywhere never read the same.
+   The padding keeps wrapped lines clear of the row's rules. */
 .tx-payment-text {
   display: block;
-  white-space: nowrap;
-}
-
-/* One line: the method keeps its whole width and the account takes the rest.
-   Inside the account only the stretches it shares with other accounts shrink;
-   the words that tell it apart ([data-keep]) do not. */
-.tx-payment-shown {
-  display: flex;
-  min-width: 0;
-  white-space: pre;
-}
-
-.tx-account {
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.tx-account > span {
-  flex: 0 1 auto;
-  min-width: 1.5em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tx-account > span[data-keep] {
-  flex: none;
+  padding-block: var(--space-xs);
+  overflow-wrap: anywhere;
 }
 
 .tx-method {
-  flex: none;
+  white-space: nowrap;
 }
 
 .tx-payment-link {
@@ -650,7 +627,7 @@
   }
 
   /* "Chegada por Dia", 460ms at most: the day rules draw in one after another
-     (see Régua, 60ms apart, 280ms each), the latest day's Marco settles (80ms
+     (see Régua, 60ms apart, 280ms each), today's Marco settles (80ms
      delay), and the first twelve rows glide 4px into place, 24ms apart. Only a
      transform: a row is never invisible, and the end state is the page as it is. */
   .tx-row[data-glide] {

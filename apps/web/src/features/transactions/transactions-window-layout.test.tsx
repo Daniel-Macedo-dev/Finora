@@ -192,11 +192,14 @@ describe('transações na janela do aplicativo', () => {
       },
     ])
 
-    const full = await screen.findByText('Conta compartilhada das despesas da casa, Débito')
-    expect(full.closest('[aria-hidden="true"]')).toBeNull()
-    expect(screen.getByTitle('Conta compartilhada das despesas da casa, Débito')).toContainElement(full)
-    // The method is a piece of its own, which the stylesheet never shrinks.
-    expect(screen.getByText(', Débito')).toBeInTheDocument()
+    const text = await screen.findByTitle('Conta compartilhada das despesas da casa, Débito')
+    // The text on screen is the whole of it, once, and none of it is hidden from anyone.
+    expect(text.textContent).toBe('Conta compartilhada das despesas da casa, Débito')
+    expect(text.closest('[aria-hidden="true"]')).toBeNull()
+    expect(text.querySelector('[aria-hidden="true"]')).toBeNull()
+    expect(screen.getByText('Conta compartilhada das despesas da casa')).toBeInTheDocument()
+    // The method is a piece of its own, which the stylesheet never breaks.
+    expect(screen.getByText('Débito', { selector: '.tx-method' })).toBeInTheDocument()
   })
 
   it('mês sem lançamentos mostra só o convite, sem somas nem contagem', async () => {

@@ -215,11 +215,15 @@ describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
     expect(row).toMatch(/minmax\(8\.5rem, auto\) 36px/)
   })
 
-  it('a forma de pagamento e as palavras que distinguem a conta não encolhem', () => {
-    const fixed = (selector: string) =>
-      rules.find((rule) => rule.media === null && rule.selector === selector)?.body
-    expect(fixed('.tx-method')).toMatch(/flex\s*:\s*none/)
-    expect(fixed('.tx-account > span[data-keep]')).toMatch(/flex\s*:\s*none/)
+  it('a conta quebra em linhas sem ser cortada, e a forma de pagamento não quebra', () => {
+    const payment = rules.filter((rule) => /\.tx-payment-text|\.tx-account/.test(rule.selector))
+    expect(payment.length).toBeGreaterThan(0)
+    for (const rule of payment) {
+      expect(rule.body).not.toMatch(/white-space\s*:\s*(nowrap|pre\b)|text-overflow|overflow(-x|-y)?\s*:|line-clamp/)
+    }
+    expect(payment.some((rule) => /overflow-wrap\s*:\s*anywhere/.test(rule.body))).toBe(true)
+    const method = rules.find((rule) => rule.media === null && rule.selector === '.tx-method')
+    expect(method?.body).toMatch(/white-space\s*:\s*nowrap/)
   })
 
   it('uma régua separa uma moeda da seguinte no resumo', () => {
