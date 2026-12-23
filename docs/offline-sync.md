@@ -366,7 +366,14 @@ foram enviados. A exceção é a edição de uma observação de preço que não
 por causa da opção cancelada (já está no servidor, ou foi criada sem ela) e só
 estava ligada a ela: a edição continua na fila sem o vínculo,
 com um aviso na entrada. Uma edição mais nova dessa observação, já sem essa opção,
-também continua na fila.
+também continua na fila. Uma observação **nova** ainda não enviada é cancelada
+junto (o diálogo de "Excluir opção" avisa).
+
+Numa observação já salva, editar sem vínculo o apaga no servidor. Por isso, se a
+cópia em cache do histórico, na mesma versão que foi editada, mostra que o
+registro está ligado a outra opção (e ela não tem exclusão na fila), a edição
+segue com o vínculo a essa opção. Sem isso, segue sem opção e o aviso diz que o
+registro ficará sem ela. Quem removeu o vínculo de propósito continua sem ele.
 
 Uma exclusão respondida com `REMOTE_DELETED` sai da fila como aplicada: o que se
 pedia já está feito. Com `VERSION_MISMATCH` (o registro mudou no servidor) ela
@@ -428,12 +435,15 @@ ela. Vale para "Descartar", "Descartar minha alteração" e "Manter o do servido
 e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 
 - **nunca enviada, ou já respondida sem ser aplicada**: sai da fila e fica no
-  histórico como descartada. Se for a criação de uma opção de compra, a edição de
-  uma observação já salva, ou criada sem ela, continua na fila sem o vínculo,
-  com o aviso na entrada (também quando o servidor recusa uma criação já
-  cancelada). O resto do que estava enfileirado sob a criação continua na fila;
+  histórico como descartada. Se for a criação de uma opção de compra, os preços
+  digitados ligados a ela continuam na fila sem o vínculo, com o aviso na
+  entrada: a edição de uma observação e também a observação nova ainda não
+  enviada, que sai sem `updateLinkedOption` (também quando o servidor recusa uma
+  criação já cancelada). O diálogo diz que o preço fica. O resto do que estava
+  enfileirado sob a criação continua na fila;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
-  atrás dela e a linha explica isso;
+  atrás dela e a linha explica isso. Numa opção de compra, a observação nova
+  nunca enviada continua na fila, sem o vínculo;
 - **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; o
   diálogo só informa ("Alteração já enviada", com um único botão, "Entendi"), ela
   fica na fila até a resposta. O botão só fecha o diálogo, sem tocar na fila,
@@ -441,9 +451,10 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 - **que pode estar no servidor e esgotou as tentativas** (`FAILED_RETRYABLE` com
   `maxAttempts` ou mais): sai deste aparelho junto com o que espera por ela, ou
   seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende
-  dela. A exceção, na criação de uma opção de compra, é a edição de preço nunca
-  enviada de uma observação que existe sem ela: fica na fila sem o vínculo, com o
-  aviso. Nenhum `DELETE` é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
+  dela. A exceção, na criação de uma opção de compra, é o preço nunca enviado
+  (observação nova, ou edição de uma que existe sem a opção): fica na fila sem o
+  vínculo, com o aviso. O que pode estar no servidor é removido. Nenhum `DELETE`
+  é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
   (removida sem confirmação) no que pode ter sido enviado e descartada no que
   nunca saiu. O diálogo avisa que a mudança pode já estar salva no servidor e
   pede para conferir a lista depois de sincronizar.
@@ -496,9 +507,12 @@ servidor nem repetir (`serverRead`). Abrir o endereço de um item local que não
 está mais na fila mostra "Item não encontrado".
 
 Um formulário aberto enquanto a fila é enviada continua na tela com o que foi
-digitado. Nas metas, orçamentos e transações, salvar é recusado como acima. Na
-lista de desejos a página não troca com o formulário aberto, e salvar vai para o
-id do servidor que o mapeamento registrou.
+digitado. Ao salvar (metas, orçamentos, transações e lista de desejos), aportar
+em uma meta ou confirmar a exclusão de meta, orçamento, transação ou opção, o
+pedido vai para o id do servidor que o mapeamento registrou (`useSentId`, em
+`useOutbox.ts`). Enquanto o registro ainda
+está na fila, é recusado como acima. Na lista de desejos a página não troca com o
+formulário aberto.
 
 Na fila, um pai é nomeado pelo id do servidor ou, se foi criado offline, pelo
 `clientResourceId`, do qual a operação passa a depender (`parentRef`). Um número

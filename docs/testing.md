@@ -343,6 +343,15 @@ salva o vínculo com o id do servidor. Em `OfflineSyncPage.test.tsx`, o diálogo
 uma edição ou exclusão já enviada só informa, com um botão, e não descarta nada,
 mesmo quando a recusa chega com ele aberto.
 
+O preço digitado ligado a uma opção na fila que é descartada (`untie.test.ts`,
+fila e replay reais) cobre o vínculo salvo que se mantém, a observação nova que
+não fica presa nem some e a dependência da criação que substitui uma recusada.
+`discard-tied-option.test.tsx` cobre o texto do descarte e o aviso na linha;
+`option-delete-dialog.test.tsx`, o aviso ao excluir uma opção na fila.
+`open-forms-local-id.test.tsx` salva, exclui e aporta, pelo id do servidor, o que
+estava aberto durante o envio, e `budgets-refused-edit.test.tsx` fixa que um limite recusado
+deixa de cobrir a linha depois de outro aceito.
+
 O contrato visual (`foundation-css.test.ts`) lê o front matter de
 `docs/design/DESIGN.md` e exige que cada token de cor da folha de estilo esteja
 nele com o mesmo valor, nos dois temas, além dos raios, do espaçamento e dos
