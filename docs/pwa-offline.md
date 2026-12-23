@@ -97,12 +97,26 @@ de outro ser criado.
 ## Ciclo de vida e falhas
 
 Estados: `ABSENT`, `LOCKED`, `UNLOCKING`, `UNLOCKED_ONLINE`, `UNLOCKED_OFFLINE` e
-`CORRUPTED` (além do carregamento inicial). Bloquear limpa QueryClient e identidade
-descriptografada, mantendo apenas ciphertext. Há bloqueio por 15 minutos de
-inatividade e após cinco minutos em background. A cópia aberta também é bloqueada
-quando a sessão termina ou passa a ser de outra conta; nesse caso o aplicativo
-guarda a resposta sobre quem está conectado e limpa o resto. Ver
-[offline-sync.md](offline-sync.md#replay).
+`CORRUPTED` (além do carregamento inicial). Bloquear descarta a chave e o
+conteúdo descriptografado, mantendo em disco apenas ciphertext, e em regra limpa
+o QueryClient. Há bloqueio por 15 minutos de inatividade e após cinco minutos em
+background. A cópia aberta também é bloqueada quando a sessão termina ou passa a
+ser de outra conta; nesse caso o aplicativo guarda a resposta sobre quem está
+conectado e limpa o resto. Ver [offline-sync.md](offline-sync.md#replay).
+
+Há uma exceção, para não desmontar a tela e o formulário de quem continua
+conectado. Ela vale só quando todas estas condições se cumprem: a cópia estava
+aberta nesta aba, não foi aberta offline, o navegador está online, a última
+leitura de `/auth/me` teve sucesso e nomeou o dono da cópia, e a cópia guarda só
+respostas dessa conta (cópias de versões antigas ficam fora). Nesse caso a
+resposta sobre a conta, as telas, as mutações e o que foi lido da API depois da
+cópia ficam. Do que veio da cópia, o que nenhuma tela lê sai do cache; o que uma
+tela lê é pedido de novo à API sem sair da tela, que mostra o valor anterior até
+a resposta chegar e continua com ele se a leitura falhar. Depois desse bloqueio
+o aplicativo pergunta ao servidor quem está conectado, porque outra aba pode ter
+trocado o cookie: se for outra conta ou ninguém, o que era da conta anterior sai
+do cache; se a pergunta falhar, nada muda. Em qualquer dúvida, e quando o
+servidor recusa a fila por ser de outra conta, o cache é limpo.
 
 Excluir o cofre deixou de ser um efeito colateral de sair da conta. Como a chave
 só vive em memória, um cofre que existe está quase sempre bloqueado, e nesse
