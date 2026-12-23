@@ -204,7 +204,10 @@ export default function HomePage() {
   useEffect(() => {
     if (!why) return
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setWhy(false)
+      if (event.key !== 'Escape') return
+      // The focus may be inside what closes: the mark that opened it takes it back.
+      document.querySelector<HTMLElement>('.home-prov')?.focus()
+      setWhy(false)
     }
     document.addEventListener('keydown', close)
     return () => document.removeEventListener('keydown', close)
@@ -217,7 +220,8 @@ export default function HomePage() {
     if (!writeLine || offline || empty || typeof IntersectionObserver !== 'function') return
     const root = document.documentElement
     const observer = new IntersectionObserver(
-      ([entry]) => root.toggleAttribute('data-entry-in-view', entry.isIntersecting),
+      // Several changes can arrive together: the last one is where it is now.
+      (changes) => root.toggleAttribute('data-entry-in-view', changes[changes.length - 1].isIntersecting),
       { rootMargin: '-64px 0px 0px 0px' },
     )
     observer.observe(writeLine)

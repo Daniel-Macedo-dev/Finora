@@ -140,7 +140,7 @@
 /* Strong only while the line is in use. */
 .home .home-write:focus-within .home-save { background: var(--cta-bg); border-color: var(--cta-bg); color: var(--cta-ink); }
 .home-uses { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-xs); min-width: 0; font-size: var(--fs-label); color: var(--ink-secondary); }
-.home-uses .select { flex: 0 1 auto; width: auto; min-width: var(--target-min); max-width: 45%; min-height: var(--target-min); font-size: var(--fs-label); text-overflow: ellipsis; }
+.home-uses .select { flex: 0 1 auto; width: auto; min-width: var(--target-min); max-width: 52%; min-height: var(--target-min); padding-inline: var(--space-sm) 1.75rem; background-position-x: right var(--space-sm); font-size: var(--fs-label); text-overflow: ellipsis; }
 .home-write > p { grid-column: 1 / -1; }
 .home-write .home-write-said { font-size: var(--fs-label); }
 .home-write-said:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
@@ -157,8 +157,8 @@
 .home-what { display: flex; justify-content: space-between; gap: var(--space-3); }
 .home-what > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .home-what-amount { white-space: nowrap; }
-/* Money coming in: a framed, heavier figure, beyond its plus sign. */
-.home-day li[data-income] .home-what-amount { padding: 0 var(--space-xs); border: 2px solid var(--ink-primary); border-radius: var(--radius-xs); font-weight: var(--fw-strong); }
+/* Money coming in: a heavier figure on a patch, beyond its plus sign. */
+.home-day li[data-income] .home-what-amount { padding: 0 var(--space-sm); background: var(--bg-inset); border-radius: var(--radius-xs); font-weight: var(--fw-strong); }
 .home-ends { display: flex; justify-content: flex-end; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-xs) !important; font-size: var(--fs-label); color: var(--ink-secondary); }
 .home-ends b { font-size: var(--fs-title); font-weight: var(--fw-strong); color: var(--ink-primary); }
 .home-ends b[data-provisional] { text-decoration: underline dotted var(--border-strong); text-decoration-thickness: 2px; text-underline-offset: 5px; }

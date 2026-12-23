@@ -532,7 +532,7 @@
   }
 
   .shell-actions {
-    gap: 0;
+    gap: var(--space-xs);
   }
 
   .shell-actions > .btn {
@@ -540,9 +540,12 @@
     white-space: nowrap;
   }
 
+  /* The glass is an icon beside the bell, not a second boxed button. */
   .shell-actions > .btn:has(> .shell-goto-label) {
     min-width: var(--target-min);
     justify-content: center;
+    border-color: transparent;
+    background: transparent;
   }
 
   .shell-goto-icon {

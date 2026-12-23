@@ -23,7 +23,7 @@ export function uniqueIdentity(prefix = 'user'): TestIdentity {
 
 /** The first screen is up: its heading is a sentence that depends on the data. */
 export async function expectHome(page: Page): Promise<void> {
-  await expect(page.getByRole('region', { name: 'Régua dos dias' })).toBeVisible()
+  await expect(page.locator('.home h1')).toBeVisible()
 }
 
 /** Registers a user through the UI and lands on the authenticated dashboard. */

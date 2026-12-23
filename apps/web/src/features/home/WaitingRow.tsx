@@ -102,14 +102,16 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   const focusNext = useRef(false)
   const primary = useRef<HTMLButtonElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
+  const line = useRef<HTMLButtonElement>(null)
 
   // After a person's action the row changes; focus goes to what took its place.
   useEffect(() => {
     if (!focusNext.current || busy) return
     focusNext.current = false
-    // A row closed meanwhile keeps the focus where the person put it.
-    if (open) (primary.current ?? said.current)?.focus()
-  }, [busy, outcome]) // eslint-disable-line react-hooks/exhaustive-deps
+    // A row closed meanwhile keeps the focus where the person put it. While the
+    // entries are read again the answer is disabled: the row's line holds it.
+    if (open) (unchecked ? line.current : primary.current ?? said.current)?.focus()
+  }, [busy, outcome, notThatOne]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `fresh` drops what was said before: "Desfazer" only ever undoes the last press. */
   async function send(work: () => Promise<Omit<RowState, 'event'>>, fresh = false) {
@@ -254,6 +256,8 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   const showAmount = outcome !== 'moved'
   const recordedOn = state?.on ? ` com data de ${dayMonth(state.on)}` : ''
   const match = candidate && !notThatOne ? candidate : undefined
+  // The closed line names the card; which month is said once it is open.
+  const [name, month] = invoice ? event.description.split(' · ') : [event.description]
   const paid = income ? 'Recebi' : 'Paguei'
   // What was recorded around this bill's own due day, never past today.
   const from = addDays(due, -5)
@@ -264,6 +268,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
     <article className="home-row" data-outcome={outcome} data-late={(late && !settled) || undefined} aria-labelledby={`${id}-title`}>
       <h3>
         <button
+          ref={line}
           type="button"
           className="home-line"
           data-bill={billId}
@@ -282,13 +287,14 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
               </>
             )}
           </span>
-          <span className="home-line-name" id={`${id}-title`}>{event.description}</span>
+          <span className="home-line-name" id={`${id}-title`}>{name}</span>
           <span className="home-line-amount">{showAmount ? amount : ''}</span>
           <span className="home-chev" aria-hidden="true" />
         </button>
       </h3>
 
       <div className="home-answers" id={`${id}-panel`} hidden={!open}>
+        {month && <p className="home-found">Fatura de {month}</p>}
         {outcome && outcome !== 'later' && (
           <>
             <p ref={said} className="home-outcome" role="status" tabIndex={-1}>
@@ -372,7 +378,10 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
             >
               É esse: ligar {formatMoney(match.amount, match.currency)}
             </button>
-            <button type="button" className="btn btn-secondary" data-offline-allowed="true" aria-describedby={`${id}-title`} onClick={() => setNotThatOne(true)}>
+            <button type="button" className="btn btn-secondary" data-offline-allowed="true" aria-describedby={`${id}-title`} onClick={() => {
+              focusNext.current = true
+              setNotThatOne(true)
+            }}>
               É outro
             </button>
           </>
@@ -587,18 +596,30 @@ function PayInvoice({ event, disabled, offline, describedBy, titleId, noteId, pr
   const accountId = chosen || String(payers.find((account) => account.id === event.accountId)?.id ?? payers[0]?.id ?? '')
   // What the submit button will record, as typed.
   const sending = typed === null ? owed : parseMoneyInput(typed, event.currency)
+  // Opening and closing swap the control under the focus: hand it over.
+  const toggled = useRef(false)
+  useEffect(() => {
+    if (!toggled.current) return
+    toggled.current = false
+    document.getElementById(open ? `${id}-account` : `${id}-opener`)?.focus()
+  }, [open, id])
+  const toggle = (next: boolean) => {
+    toggled.current = true
+    setOpen(next)
+  }
 
   if (!open) {
     return (
       <button
         ref={primary}
+        id={`${id}-opener`}
         type="button"
         className="btn btn-secondary"
         data-offline-allowed="true"
         disabled={offline}
         aria-describedby={titleId}
         aria-expanded="false"
-        onClick={() => setOpen(true)}
+        onClick={() => toggle(true)}
       >
         Registrar pagamento de {formatMoney(owed, event.currency)}
       </button>
@@ -647,7 +668,7 @@ function PayInvoice({ event, disabled, offline, describedBy, titleId, noteId, pr
       </button>
       <p id={noteId} className="home-note home-pay-wide">O Finora só anota. O pagamento você faz no seu banco.</p>
       {refused && <p className="home-error home-pay-wide" role="alert">{refused}</p>}
-      <button type="button" className="home-link" data-offline-allowed="true" onClick={() => setOpen(false)}>Fechar</button>
+      <button type="button" className="home-link" data-offline-allowed="true" onClick={() => toggle(false)}>Fechar</button>
     </form>
   )
 }

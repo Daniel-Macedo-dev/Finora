@@ -55,6 +55,47 @@ async function scrollFrames(page: Page, name: string) {
 }
 
 const plan = (page: Page) => page.getByRole('article', { name: 'Plano de saúde familiar' })
+const invoice = (page: Page) => page.getByRole('article', { name: /Cartão Azul/ })
+const openRow = (page: Page, name: string | RegExp) => page.getByRole('article', { name }).locator('[data-bill]').click()
+
+async function shootPhone(page: Page, name: string) {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.setViewportSize(VIEWS[1])
+  await page.screenshot({ path: `${OUT}/${name}_390_light.png` })
+  await page.setViewportSize(VIEWS[0])
+}
+
+/**
+ * Words on the first screen: a run of letters, or a figure with its R$.
+ * Text a sighted person does not see is left out.
+ */
+async function words(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const WORD = /R\$\s?\d[\d.]*(?:,\d+)?|\d+(?:[./,]\d+)*|\p{L}+(?:-\p{L}+)*/gu
+    const seen = (rect: DOMRect) => {
+      const x = rect.left + rect.width / 2
+      const y = rect.top + rect.height / 2
+      return rect.width > 1 && x > 0 && x < innerWidth && y > 0 && y < innerHeight
+    }
+    const hidden = 'script,style,select,.visually-hidden,.shell-goto-label,[hidden]'
+    const found: string[] = []
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const element = node.parentElement!
+      // On a wide screen the glass is hidden and the label is the visible name.
+      const label = element.matches('.shell-goto-label') && innerWidth >= 640
+      if (!node.textContent!.trim() || (!label && element.closest(hidden)) || !element.checkVisibility()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      if (seen(range.getBoundingClientRect())) found.push(node.textContent!)
+    }
+    for (const field of document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select')) {
+      if (!field.checkVisibility() || !seen(field.getBoundingClientRect())) continue
+      found.push(field instanceof HTMLSelectElement ? (field.selectedOptions[0]?.text ?? '') : field.value || field.placeholder)
+    }
+    return found.reduce((total, text) => total + (text.replace(/\u00a0/g, ' ').match(WORD) ?? []).length, 0)
+  })
+}
 
 test.describe('from the offline copy', () => {
   // Reopening with no network needs the service worker.
@@ -78,7 +119,7 @@ test.describe('from the offline copy', () => {
     await page.getByLabel('Senha offline').fill(password)
     await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()
     await expect(page.getByText(/Dados salvos em/)).toBeVisible()
-    await expect(plan(page)).toContainText('Responder precisa de conexão.')
+    await expect(page.getByText('Responder e anotar aqui precisam de conexão.')).toBeVisible()
     await shoot(page, 'offline-copy')
   })
 })
@@ -92,21 +133,27 @@ test('the statement in its states', async ({ page }) => {
   await seedStatement(page)
   await page.goto('/dashboard')
   await expect(plan(page)).toBeVisible()
-  await expect(page.getByRole('button', { name: /Sim, é o de/ })).toBeVisible()
-  await shoot(page, 'opening')
-  await scrollFrames(page, 'new')
-  // With bills waiting, today's writing line is in the first screen, above the ruler.
-  for (const size of VIEWS) {
+  await expect(page.getByRole('button', { name: 'provisório' })).toBeVisible()
+  await expect(page.getByText('Corrida de aplicativo')).toBeAttached()
+  for (const [size, most] of [[VIEWS[0], 120], [VIEWS[1], 92]] as const) {
     await page.setViewportSize(size)
-    await page.evaluate(() => window.scrollTo(0, 0))
-    const line = await page.getByRole('textbox', { name: 'Gastei' }).boundingBox()
-    const ruler = await page.getByRole('region', { name: 'Régua dos dias' }).boundingBox()
-    expect(line!.y + line!.height, `${size.width}`).toBeLessThanOrEqual(ruler!.y)
+    await page.waitForTimeout(250)
+    const count = await words(page)
+    console.log(`words on the first screen at ${size.width}: ${count}`)
+    expect.soft(count, `${size.width}`).toBeLessThanOrEqual(most)
   }
   await page.setViewportSize(VIEWS[0])
-  // The open ruler, with its marks and balance stretches.
-  await page.getByTestId('day-line').click()
-  await shoot(page, 'ruler-open')
+  await shoot(page, 'opening')
+  await scrollFrames(page, 'new')
+
+  await openRow(page, 'Plano de saúde familiar')
+  await shoot(page, 'bill-open')
+  await openRow(page, 'Aluguel do apartamento')
+  await expect(page.getByRole('button', { name: /É esse: ligar/ })).toBeVisible()
+  await shootPhone(page, 'maybe-recorded-open')
+  await openRow(page, 'Aluguel do apartamento')
+  await page.getByRole('button', { name: 'provisório' }).click()
+  await shootPhone(page, 'provisional-open')
   await page.reload()
   await expect(plan(page)).toBeVisible()
 
@@ -117,24 +164,18 @@ test('the statement in its states', async ({ page }) => {
   await scrollFrames(page, 'old-overview')
   await page.goto('/dashboard')
 
-  await expect(page.getByText('Corrida de aplicativo')).toBeVisible()
-  const slider = page.getByRole('slider', { name: 'Dia do extrato' })
-  await slider.focus()
-  for (let step = 0; step < 14; step += 1) await page.keyboard.press('ArrowRight')
-  await expect(page.locator('li[data-chosen-mark]')).toBeInViewport()
-  await shoot(page, 'future-day')
-  await page.reload()
-
+  await openRow(page, 'Plano de saúde familiar')
   await plan(page).getByRole('button', { name: 'Ainda não' }).click()
   await plan(page).getByLabel('Vou pagar em').fill(isoFromToday(5))
-  await page.getByRole('article', { name: /Cartão Azul/ }).getByRole('button', { name: /Registrar pagamento de/ }).click()
   await shoot(page, 'in-use')
+  await openRow(page, /Cartão Azul/)
+  await invoice(page).getByRole('button', { name: /Registrar pagamento de/ }).click()
+  await shoot(page, 'pay-form')
   await page.reload()
 
-  await plan(page).getByRole('button', { name: /Sim, lançar/ }).click()
+  await openRow(page, 'Plano de saúde familiar')
+  await plan(page).getByRole('button', { name: /Paguei: lançar/ }).click()
   await expect(plan(page).getByRole('button', { name: 'Desfazer' })).toBeVisible()
-  // The answer reaches the sentence without a reload.
-  await expect(page.getByTestId('lead')).toContainText('2 contas esperam')
   await shoot(page, 'recorded')
 
   await page.route('**/api/forecast**', (route) => route.fulfill({ status: 500, json: { detail: 'falha' } }))

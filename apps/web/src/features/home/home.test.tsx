@@ -716,6 +716,22 @@ describe('a bill that may already be recorded', () => {
     expect(button('Aluguel', /Paguei: lançar/)).toBeDisabled()
   })
 
+  it('keeps the focus on something that exists as the row changes under it', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: 'É outro' }))
+    expect(button('Aluguel', /Paguei: lançar/)).toHaveFocus()
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    expect(within(row('Fatura Nubank')).getByLabelText('Saiu da conta')).toHaveFocus()
+    await user.click(button('Fatura Nubank', 'Fechar'))
+    expect(button('Fatura Nubank', /Registrar pagamento de/)).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'provisório' }))
+    screen.getByRole('button', { name: 'Ver a conta' }).focus()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: 'provisório' })).toHaveFocus()
+  })
+
   it('says when that read fails, records nothing and reads again', async () => {
     server.candidatesFail = true
     const user = userEvent.setup()
