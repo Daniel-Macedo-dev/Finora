@@ -410,6 +410,10 @@ Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previs
 - **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
 - **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
 
+### Previsão
+
+Um só livro datado, na largura da página, que responde se o dinheiro dura e qual dia aperta. De cima para baixo: horizonte, conta e moeda numa linha; uma frase com o menor saldo e a data, o saldo de hoje e o do fim; uma linha quieta com os totais do período; uma curva baixa (cerca de 100 px; um clique num ponto, ou Enter sobre ele, leva ao mês); o grupo das atrasadas; e os meses, cujas entradas, saídas e saldo ao fim são o próprio cabeçalho, numa faixa fixa enquanto as linhas passam (um mês sem linhas não fixa; o mês que soma atrasadas listadas acima diz "inclui as atrasadas"). Na janela, cada linha tem três colunas: a data; o nome com a origem embaixo, que fica com a largura livre; e o valor com o saldo embaixo. A assinatura é o saldo escrito a cada data; um item repetido fechado não tem saldo. Saldo negativo é dito em palavras e em vermelho; âmbar é só atraso e provisório. Nomes quebram de linha, nunca são cortados. Não há número de herói, blocos iguais nem tabela mensal à parte.
+
 ### Tabelas e listas
 
 Tabelas (`table.data`): cabeçalho fixo, linha de 44 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.
