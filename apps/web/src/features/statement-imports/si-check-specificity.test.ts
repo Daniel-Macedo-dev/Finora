@@ -67,6 +67,27 @@ describe('import rows on a card too narrow for two columns', () => {
     expect(ruleBody(body, '.si-history-file')).toMatch(/white-space:\s*normal\s*;/)
     expect(ruleBody(body, '.si-history-account')).toMatch(/white-space:\s*normal\s*;/)
   })
+
+  it('gives the history badge inline padding and gap back to the status words', () => {
+    const { body } = narrow()
+    // A second rule for the selector (the first one only wraps), so match it by content.
+    const rule = /\.si-h-status \.badge\s*\{[^}]*/.source
+    expect(body).toMatch(new RegExp(`${rule}padding-inline:\\s*var\\(--space-xs\\)\\s*;`))
+    expect(body).toMatch(new RegExp(`${rule}gap:\\s*var\\(--space-xs\\)\\s*;`))
+    expect(body).toMatch(new RegExp(`${rule}border-radius:\\s*var\\(--radius-md\\)\\s*;`))
+  })
+
+  it('keeps room for the chosen category, with the chevron clear of the text', () => {
+    const { body, start } = narrow()
+    const rule = ruleBody(body, '.select.si-category-select')
+    // The end padding holds the 16px chevron and the same space on both its sides.
+    expect(rule).toMatch(
+      /padding-inline:\s*var\(--space-xs\) calc\(16px \+ 2 \* var\(--space-xs\)\)\s*;/,
+    )
+    expect(rule).toMatch(/background-position:\s*right var\(--space-xs\) center\s*;/)
+    // Same specificity as `.select.si-select`: only the later rule wins.
+    expect(start).toBeGreaterThan(statementCss.indexOf('.select.si-select {'))
+  })
 })
 
 describe('.si-check against the shared .field > label rule', () => {
