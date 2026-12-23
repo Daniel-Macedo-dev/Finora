@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -446,7 +446,7 @@ describe('ProfilePage: Código de recuperação', () => {
 
     await generate(user)
 
-    expect(await screen.findByRole('button', { name: 'Gerando…' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Gerando…' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
   })
 
@@ -1223,5 +1223,176 @@ describe('ProfilePage: senhas com o pedido a caminho', () => {
       const sent = String(requestsTo(form.path)[0][1]?.body)
       expect(sent).toContain('senha-atual-1')
     })
+  })
+})
+
+describe('ProfilePage: enviado pelo botão com o teclado', () => {
+  const FORMS = [
+    {
+      name: 'salvar o nome',
+      path: '/profile',
+      submit: 'Salvar nome',
+      busy: 'Salvando…',
+      firstField: 'Nome de exibição',
+      async fill(user: ReturnType<typeof userEvent.setup>) {
+        await user.type(await screen.findByLabelText('Nome de exibição'), ' Silva')
+      },
+      refusal: { status: 500, body: { detail: 'Falha no servidor.' } },
+      message: 'Falha no servidor.',
+      success: { ...USER, displayName: 'ana exemplo Silva' },
+    },
+    {
+      name: 'alterar a senha',
+      path: '/profile/password',
+      submit: 'Alterar senha',
+      busy: 'Alterando…',
+      firstField: 'Senha atual',
+      fill: fillPasswords,
+      refusal: { status: 400, body: { code: 'CURRENT_PASSWORD_INVALID' } },
+      message: 'Senha atual incorreta.',
+      success: USER,
+    },
+    {
+      name: 'gerar o código',
+      path: '/profile/recovery-code',
+      submit: 'Confirmar',
+      busy: 'Gerando…',
+      firstField: CODE_FIELD,
+      async fill(user: ReturnType<typeof userEvent.setup>) {
+        await user.click(await screen.findByRole('button', { name: 'Gerar código' }))
+        await user.type(screen.getByLabelText(CODE_FIELD), 'senha-atual-1')
+      },
+      refusal: { status: 422, body: { code: 'CURRENT_PASSWORD_INVALID' } },
+      message: 'Senha atual incorreta.',
+      success: { recoveryCode: CODE },
+    },
+  ]
+
+  /** Fills the form, holds the answer and tabs from the last field to the submit button. */
+  async function reachSubmit(user: ReturnType<typeof userEvent.setup>, form: (typeof FORMS)[number]) {
+    const pending = held()
+    mockApi({ '/auth/me': () => jsonResponse(200, USER), [form.path]: pending.answer })
+    const client = renderProfile()
+    await form.fill(user)
+    const submit = screen.getByRole('button', { name: form.submit })
+    for (let step = 0; step < 6 && document.activeElement !== submit; step++) await user.tab()
+    expect(submit).toHaveFocus()
+    return { client, pending, submit, formElement: submit.closest('form')! }
+  }
+
+  /** Sends with Enter on the button and checks what it says of itself meanwhile. */
+  async function send(
+    user: ReturnType<typeof userEvent.setup>,
+    form: (typeof FORMS)[number],
+    submit: HTMLElement,
+  ) {
+    await user.keyboard('{Enter}')
+    await screen.findByRole('button', { name: form.busy })
+    // A disabled button loses the focus in a browser: it only says it is busy.
+    expect(submit).not.toHaveAttribute('disabled')
+    expect(submit).toHaveAttribute('aria-disabled', 'true')
+    expect(submit).toHaveFocus()
+  }
+
+  describe.each(FORMS)('$name', (form) => {
+    it('depois da recusa o foco fica no botão e o Tab segue dali', async () => {
+      const user = userEvent.setup()
+      const { client, pending, submit, formElement } = await reachSubmit(user, form)
+      await send(user, form, submit)
+
+      pending.release(form.refusal.status, form.refusal.body)
+      await arrive(client)
+
+      expect(screen.getByRole('alert')).toHaveTextContent(form.message)
+      expect(submit).not.toHaveAttribute('aria-disabled')
+      expect(submit).toHaveFocus()
+      expect(formElement).toContainElement(submit)
+      await user.tab({ shift: true })
+      expect(formElement).toContainElement(document.activeElement as HTMLElement)
+      await user.tab()
+      expect(submit).toHaveFocus()
+      await user.tab()
+      // "Cancelar" still belongs to the code form; the other two end at their button.
+      const next = {
+        'salvar o nome': () => screen.getByLabelText('Senha atual'),
+        'alterar a senha': () => screen.getByRole('button', { name: 'Gerar código' }),
+        'gerar o código': () => screen.getByRole('button', { name: 'Cancelar' }),
+      }[form.name]!()
+      expect(next).toHaveFocus()
+    })
+
+    it('um segundo Enter, no campo ou no botão, não envia de novo', async () => {
+      const user = userEvent.setup()
+      const { client, pending, submit } = await reachSubmit(user, form)
+      await send(user, form, submit)
+
+      await user.keyboard('{Enter}')
+      await user.click(screen.getByLabelText(form.firstField))
+      await user.keyboard('{Enter}')
+
+      expect(requestsTo(form.path)).toHaveLength(1)
+      pending.release(form.refusal.status, form.refusal.body)
+      await arrive(client)
+      expect(requestsTo(form.path)).toHaveLength(1)
+
+      // Once answered, the form can be sent again.
+      await user.click(submit)
+      await waitFor(() => expect(requestsTo(form.path)).toHaveLength(2))
+    })
+
+    it('dois envios no mesmo instante fazem um pedido só', async () => {
+      const user = userEvent.setup()
+      const { formElement } = await reachSubmit(user, form)
+
+      // Before React has rendered anything about the first one.
+      act(() => {
+        fireEvent.submit(formElement)
+        fireEvent.submit(formElement)
+      })
+      await screen.findByRole('button', { name: form.busy })
+
+      expect(requestsTo(form.path)).toHaveLength(1)
+    })
+  })
+
+  it('o nome salvo mantém o foco no botão, e o Tab segue para a próxima parte', async () => {
+    const user = userEvent.setup()
+    const { client, pending, submit } = await reachSubmit(user, FORMS[0])
+    await send(user, FORMS[0], submit)
+
+    pending.release(200, FORMS[0].success)
+    await arrive(client)
+
+    expect(screen.getByText('Nome atualizado.')).toBeInTheDocument()
+    expect(submit).toHaveFocus()
+    await user.tab()
+    expect(screen.getByLabelText('Senha atual')).toHaveFocus()
+  })
+
+  it('o código gerado leva o foco ao aviso, e o Tab segue dentro da seção', async () => {
+    const user = userEvent.setup()
+    const { client, pending, submit } = await reachSubmit(user, FORMS[2])
+    await send(user, FORMS[2], submit)
+
+    pending.release(200, FORMS[2].success)
+    await arrive(client)
+
+    const section = await recoverySection()
+    expect(section).toContainElement(document.activeElement as HTMLElement)
+    await user.tab()
+    expect(within(section).getByRole('button', { name: 'Copiar código' })).toHaveFocus()
+  })
+
+  it('o nome apagado durante o pedido não troca o estado nem envia de novo com Enter', async () => {
+    const user = userEvent.setup()
+    const { submit } = await reachSubmit(user, FORMS[0])
+    await send(user, FORMS[0], submit)
+
+    await user.clear(screen.getByLabelText('Nome de exibição'))
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByRole('button', { name: 'Salvando…' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(requestsTo('/profile')).toHaveLength(1)
   })
 })

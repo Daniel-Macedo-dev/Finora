@@ -63,7 +63,8 @@ fatura (criada sob demanda). Compra, parcelas e faturas nascem em uma única
 transação, sob **lock pessimista no cartão** — duas compras concorrentes não
 passam ambas pela checagem de limite desatualizada. Depois de obter o lock, o
 cartão é relido: limite, dias de fechamento e vencimento e arquivamento alterados
-durante a espera já valem para a compra.
+durante a espera já valem para a compra. Editar e cancelar uma compra, editar o
+cartão e arquivá-lo usam o mesmo lock e decidem pelo estado relido depois dele.
 
 ## Limite disponível (`CardLimitService`)
 

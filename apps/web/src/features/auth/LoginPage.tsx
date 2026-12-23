@@ -47,6 +47,8 @@ export default function LoginPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    // The button stays focusable while sending, so the refusal is made here.
+    if (login.isPending) return
     const next: FieldErrors = {}
     if (!username.trim()) {
       next.username = 'Informe seu usuário.'
@@ -119,7 +121,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary" disabled={login.isPending}>
+          <button type="submit" className="btn btn-primary" aria-disabled={login.isPending || undefined}>
             {login.isPending ? 'Entrando…' : 'Entrar'}
           </button>
         </form>
