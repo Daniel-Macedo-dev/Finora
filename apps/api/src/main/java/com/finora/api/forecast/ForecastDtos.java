@@ -19,6 +19,7 @@ public final class ForecastDtos {
         ACTUAL_TRANSACTION,
         RECURRING_ACCOUNT_OCCURRENCE,
         CARD_INVOICE,
+        CARD_INVOICE_PAYMENT,
         PROJECTED_RECURRING_CARD_PURCHASE
     }
 
@@ -46,7 +47,7 @@ public final class ForecastDtos {
      *     for a projected installment, the saved invoice's due date when the
      *     card already has one for that month, else the calculated cycle's
      * @param scheduledDate occurrence identity used by the occurrence routes;
-     *     null for invoices and transactions
+     *     null for invoices, invoice payments and transactions
      * @param likelyRecorded an equal entry may already record this bill
      */
     public record ForecastEvent(

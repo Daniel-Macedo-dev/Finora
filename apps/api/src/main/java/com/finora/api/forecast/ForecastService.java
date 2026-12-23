@@ -25,6 +25,7 @@ import com.finora.api.creditcard.installment.CardInstallmentRepository;
 import com.finora.api.creditcard.installment.InstallmentAllocator;
 import com.finora.api.creditcard.invoice.CardInvoice;
 import com.finora.api.creditcard.invoice.CardInvoiceRepository;
+import com.finora.api.creditcard.payment.InvoicePayment;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.transaction.Transaction;
@@ -63,6 +64,8 @@ import org.springframework.transaction.annotation.Transactional;
  *       {@link DueEventService#OVERDUE_LOOKBACK_DAYS} moves cash today);</li>
  *   <li>outstanding card invoices at their due dates (net of completed
  *       payments; reversals restore the projection);</li>
+ *   <li>completed invoice payments dated after today, on their payment
+ *       date;</li>
  *   <li>projected recurring card purchases, split with the real installment
  *       allocator and placed on the real invoice cycle's due dates.</li>
  * </ol>
@@ -150,7 +153,7 @@ public class ForecastService {
                 continue;
             }
             BigDecimal movement = accounts.netMovementThrough(account.getId(), userId, today);
-            BigDecimal settled = payments.sumCompletedByAccount(account.getId(), userId);
+            BigDecimal settled = payments.sumCompletedByAccount(account.getId(), userId, today);
             BigDecimal balance = account.getOpeningBalance()
                     .add(movement != null ? movement : BigDecimal.ZERO)
                     .subtract(settled);
@@ -184,6 +187,7 @@ public class ForecastService {
         collectFutureTransactions(userId, today, end, events);
         collectRecurringAccountOccurrences(pending, question, today, events);
         collectCardInvoices(userId, savedInvoices, today, end, events);
+        collectFuturePayments(userId, today, end, events);
         collectProjectedRecurringCardPurchases(
                 pending, question, savedInvoices, today, end, events);
 
@@ -325,6 +329,38 @@ public class ForecastService {
                     null,
                     invoice.getDueDate(),
                     dueStatus(invoice.getDueDate(), today),
+                    null,
+                    false));
+        }
+    }
+
+    /**
+     * Invoice payments recorded for a later day: the invoice is already reduced
+     * by them, and the cash leaves the paying account on that day.
+     */
+    private void collectFuturePayments(Long userId, LocalDate today, LocalDate end,
+                                       List<ForecastDtos.ForecastEvent> events) {
+        for (InvoicePayment payment : payments.findCompletedInWindow(userId, today, end)) {
+            CardInvoice invoice = payment.getInvoice();
+            CreditCard card = invoice.getCard();
+            Account account = payment.getAccount();
+            events.add(new ForecastDtos.ForecastEvent(
+                    payment.getPaidOn(),
+                    "Pagamento da fatura %s · %s".formatted(card.getName(),
+                            PtBrFormat.month(YearMonth.from(invoice.getReferenceMonth()))),
+                    MoneyRules.normalize(payment.getAmount().negate(), account.getCurrency()),
+                    account.getCurrency().name(),
+                    ForecastDtos.ForecastSource.CARD_INVOICE_PAYMENT,
+                    account.getId(),
+                    account.getName(),
+                    false,
+                    null,
+                    null,
+                    invoice.getId(),
+                    card.getId(),
+                    null,
+                    payment.getPaidOn(),
+                    dueStatus(payment.getPaidOn(), today),
                     null,
                     false));
         }
@@ -539,6 +575,7 @@ public class ForecastService {
             }
 
             boolean invoiceLike = event.source() == ForecastDtos.ForecastSource.CARD_INVOICE
+                    || event.source() == ForecastDtos.ForecastSource.CARD_INVOICE_PAYMENT
                     || event.source() == ForecastDtos.ForecastSource.PROJECTED_RECURRING_CARD_PURCHASE;
             if (event.amount().signum() >= 0) {
                 state.income = state.income.add(event.amount());

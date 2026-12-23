@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -11,9 +11,9 @@ import type { CreditCard, InvoiceStatus, InvoiceSummary } from './types'
 
 /**
  * The refined card list and card page, held to what a person perceives: the
- * "Mais ações" menu and its keyboard, the invoices grouped by the status the API
- * sent (with the future ones behind a disclosure that does not flip on a
- * refetch), and the list's overdue line, closed mark and counts-only summary.
+ * "Mais ações" menu and its keyboard, the strip of invoice months (which does
+ * not move under the reader on a refetch), and the list's order by due date and
+ * folded closed cards.
  */
 
 /* ---------- fixtures ---------- */
@@ -271,76 +271,203 @@ describe('card page actions menu', () => {
   })
 })
 
-/* ---------- invoice grouping ---------- */
+/* ---------- invoice strip ---------- */
+
+/** The month's whole cell: the link and the facts beside it. */
+const month = (name: string) => screen.getByRole('link', { name }).closest('li')!
+
+const stripLinks = () =>
+  within(screen.getByRole('region', { name: 'Faturas do cartão' }))
+    .getAllByRole('link')
+    .map((link) => link.textContent)
+
+/**
+ * jsdom has no layout: gives the strip a 0–500 window and each month a 100px
+ * slot by its position, less whatever the strip has scrolled.
+ */
+function layOutStrip() {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.classList.contains('cc-months')) return new DOMRect(0, 0, 500, 100)
+    if (this.classList.contains('cc-month')) {
+      const index = Array.from(this.parentElement!.children).indexOf(this)
+      const scrolled = this.closest('.cc-months')!.scrollLeft
+      return new DOMRect(index * 100 - scrolled, 0, 100, 100)
+    }
+    return new DOMRect()
+  })
+  // jsdom keeps scrollLeft at 0; the strip writes it, so it has to remember.
+  const scrolled = new WeakMap<Element, number>()
+  Object.defineProperty(HTMLElement.prototype, 'scrollLeft', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return scrolled.get(this) ?? 0
+    },
+    set(this: HTMLElement, value: number) {
+      scrolled.set(this, Math.max(0, value))
+    },
+  })
+}
+
+/** Paid months from 2029 on, each with its own id and month. */
+const paidMonths = (count: number, from = 100) =>
+  Array.from({ length: count }, (_, index) =>
+    invoiceOf(
+      from + index,
+      `${2029 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`,
+      'PAID',
+    ),
+  )
 
 describe('card page invoices', () => {
-  it('leads with the open invoice and groups the rest by the status the API sent', async () => {
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollLeft')
+  })
+
+  it('lines every invoice up oldest to newest, in words, and marks the open one', async () => {
     renderDetail(
       () => cardOf(),
       () => [
+        invoiceOf(6, '2031-04', 'UPCOMING'),
+        invoiceOf(1, '2031-03', 'OPEN'),
         invoiceOf(2, '2031-02', 'OVERDUE'),
-        invoiceOf(3, '2031-01', 'OVERDUE'),
+        invoiceOf(3, '2031-01', 'PARTIALLY_PAID'),
         invoiceOf(4, '2030-12', 'PAID'),
         invoiceOf(5, '2030-11', 'CLOSED'),
-        invoiceOf(1, '2031-03', 'OPEN'),
-        invoiceOf(6, '2031-04', 'UPCOMING'),
-        invoiceOf(7, '2031-05', 'UPCOMING'),
       ],
     )
 
-    // The open invoice is the featured one: its month is the title and it says why.
-    const featured = await screen.findByRole('article', { name: 'março de 2031' })
-    expect(within(featured).getByText('Fatura atual')).toBeInTheDocument()
-    expect(within(featured).getByText('Aberta')).toBeInTheDocument()
-    expect(within(featured).getByRole('link', { name: 'março de 2031' })).toHaveAttribute(
-      'href',
-      '/credit-cards/1/invoices/1',
-    )
+    await screen.findByRole('heading', { name: 'Faturas' })
+    await screen.findByRole('link', { name: 'março de 2031' })
+    expect(stripLinks()).toEqual([
+      'novembro de 2030',
+      'dezembro de 2030',
+      'janeiro de 2031',
+      'fevereiro de 2031',
+      'março de 2031',
+      'abril de 2031',
+    ])
+    for (const [name, status] of [
+      ['novembro de 2030', 'Fechada'],
+      ['dezembro de 2030', 'Paga'],
+      ['janeiro de 2031', 'Parcialmente paga'],
+      ['fevereiro de 2031', 'Vencida'],
+      ['março de 2031', 'Aberta'],
+      ['abril de 2031', 'Futura'],
+    ]) {
+      expect(within(month(name)).getByText(status)).toBeInTheDocument()
+    }
 
-    // Overdue ones sit under their own heading, with a count, and only there.
-    expect(screen.getByRole('heading', { name: 'Vencidas (2)' })).toBeInTheDocument()
-    const overdue = within(screen.getByRole('region', { name: 'Faturas vencidas do cartão' }))
-    expect(overdue.getByRole('link', { name: 'fevereiro de 2031' })).toBeInTheDocument()
-    expect(overdue.getByRole('link', { name: 'janeiro de 2031' })).toBeInTheDocument()
-    expect(overdue.queryByRole('link', { name: 'dezembro de 2030' })).toBeNull()
-
-    // Paid and any other closed invoice are the history.
-    expect(screen.getByRole('heading', { name: 'Histórico' })).toBeInTheDocument()
-    const history = within(screen.getByRole('region', { name: 'Faturas do cartão' }))
-    expect(history.getByRole('link', { name: 'dezembro de 2030' })).toBeInTheDocument()
-    expect(history.getByText('Paga')).toBeInTheDocument()
-    expect(history.getByRole('link', { name: 'novembro de 2030' })).toBeInTheDocument()
-    expect(history.getByText('Fechada')).toBeInTheDocument()
-    expect(history.queryByRole('link', { name: 'fevereiro de 2031' })).toBeNull()
+    const current = screen.getByRole('link', { name: 'março de 2031' })
+    expect(current).toHaveAttribute('href', '/credit-cards/1/invoices/1')
+    expect(current).toHaveAttribute('aria-current', 'true')
+    expect(current).toHaveAccessibleDescription(/Fatura atual/)
+    expect(month('março de 2031').textContent).toContain('Fechamento 10/03/2031')
+    expect(month('março de 2031').textContent).toMatch(/Total da fatura\s*R\$\s300,00/)
+    expect(screen.getByText(/Compras feitas hoje entram na fatura de março de 2031/)).toBeInTheDocument()
+    // Only the marked month carries them.
+    expect(month('abril de 2031').textContent).not.toContain('Fechamento')
+    // A paid month shows its total; the others what is still open.
+    expect(month('dezembro de 2030').textContent).toMatch(/Total R\$\s300,00/)
+    expect(month('abril de 2031').textContent).toMatch(/Em aberto R\$\s300,00/)
   })
 
-  it('keeps future invoices behind a disclosure that toggles aria-expanded', async () => {
+  it('marks the next one to pay when no invoice is open', async () => {
+    renderDetail(
+      () => cardOf({ nextDueInvoice: invoiceOf(2, '2031-02', 'CLOSED') }),
+      () => [
+        invoiceOf(3, '2031-01', 'PAID'),
+        invoiceOf(2, '2031-02', 'CLOSED'),
+        invoiceOf(6, '2031-03', 'UPCOMING'),
+      ],
+    )
+
+    const next = await screen.findByRole('link', { name: 'fevereiro de 2031' })
+    expect(next).toHaveAttribute('aria-current', 'true')
+    expect(next).toHaveAccessibleDescription(/Próxima a pagar/)
+  })
+
+  it('holds a single invoice and offers no way to an overdue one', async () => {
+    renderDetail(
+      () => cardOf(),
+      () => [invoiceOf(1, '2031-03', 'OPEN')],
+    )
+
+    await screen.findByRole('link', { name: 'março de 2031' })
+    expect(stripLinks()).toEqual(['março de 2031'])
+    expect(screen.queryByRole('button', { name: /^Vencidas/ })).toBeNull()
+  })
+
+  it('opens on the marked month and takes "Vencidas (n)" to an overdue one out of view', async () => {
+    layOutStrip()
+    const scrollWindow = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     renderDetail(
       () => cardOf(),
       () => [
-        invoiceOf(1, '2031-03', 'OPEN'),
-        invoiceOf(6, '2031-04', 'UPCOMING'),
-        invoiceOf(7, '2031-05', 'UPCOMING'),
+        invoiceOf(1, '2028-11', 'OVERDUE'),
+        invoiceOf(2, '2028-12', 'OVERDUE'),
+        ...paidMonths(21),
+        invoiceOf(3, '2031-03', 'OPEN'),
       ],
     )
 
-    const toggle = await screen.findByRole('button', { name: 'Faturas futuras (2)' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('link', { name: 'abril de 2031' })).toBeNull()
-    expect(screen.queryByRole('region', { name: 'Faturas futuras do cartão' })).toBeNull()
+    const overdue = await screen.findByRole('button', { name: 'Vencidas (2)' })
+    const strip = screen.getByRole('region', { name: 'Faturas do cartão' })
+    expect(overdue).toHaveAttribute('data-offline-allowed', 'true')
+    expect(stripLinks()).toHaveLength(24)
+    // Centred on the last of 24: 2300 - (500 - 100) / 2.
+    expect(strip.scrollLeft).toBe(2100)
 
-    await userEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const future = within(screen.getByRole('region', { name: 'Faturas futuras do cartão' }))
-    expect(future.getByRole('link', { name: 'abril de 2031' })).toBeInTheDocument()
-    expect(future.getByRole('link', { name: 'maio de 2031' })).toBeInTheDocument()
+    await userEvent.click(overdue)
 
-    await userEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('link', { name: 'abril de 2031' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'novembro de 2028' })).toHaveFocus()
+    expect(strip.scrollLeft).toBe(0)
+    expect(scrollWindow).not.toHaveBeenCalled()
+    // Both overdue months are whole in view now.
+    expect(screen.queryByRole('button', { name: /^Vencidas/ })).toBeNull()
   })
 
-  it('shows no sum of overdue amounts: each overdue row carries its own', async () => {
+  it('walks "Vencidas (n)" through every hidden overdue month in time order, then starts again', async () => {
+    layOutStrip()
+    const months = paidMonths(24)
+    months[0] = invoiceOf(1, '2029-01', 'OVERDUE')
+    months[6] = invoiceOf(2, '2029-07', 'OVERDUE')
+    months[11] = invoiceOf(3, '2029-12', 'OVERDUE')
+    // The strip opens on the open month, far from all three.
+    months[23] = invoiceOf(4, '2030-12', 'OPEN')
+    renderDetail(
+      () => cardOf(),
+      () => months,
+    )
+
+    await screen.findByRole('button', { name: 'Vencidas (3)' })
+    for (const name of ['janeiro de 2029', 'julho de 2029', 'dezembro de 2029', 'janeiro de 2029']) {
+      await userEvent.click(screen.getByRole('button', { name: 'Vencidas (3)' }))
+      expect(screen.getByRole('link', { name })).toHaveFocus()
+    }
+  })
+
+  it('returns to the only hidden overdue month every time', async () => {
+    layOutStrip()
+    const months = paidMonths(12)
+    months[0] = invoiceOf(1, '2029-01', 'OVERDUE')
+    renderDetail(
+      () => cardOf(),
+      () => months,
+    )
+
+    const link = await screen.findByRole('link', { name: 'janeiro de 2029' })
+    const strip = screen.getByRole('region', { name: 'Faturas do cartão' })
+    for (let visit = 0; visit < 2; visit += 1) {
+      strip.scrollLeft = 700
+      fireEvent.scroll(strip)
+      await userEvent.click(screen.getByRole('button', { name: 'Vencidas (1)' }))
+      expect(link).toHaveFocus()
+      expect(strip.scrollLeft).toBe(0)
+      expect(screen.queryByRole('button', { name: /^Vencidas/ })).toBeNull()
+    }
+  })
+
+  it('shows no sum of overdue amounts: each overdue month carries its own', async () => {
     renderDetail(
       () => cardOf(),
       () => [
@@ -349,86 +476,30 @@ describe('card page invoices', () => {
       ],
     )
 
-    const overdue = within(await screen.findByRole('region', { name: 'Faturas vencidas do cartão' }))
-    expect(overdue.getByText(amount(/R\$\s111,00/))).toBeInTheDocument()
-    expect(overdue.getByText(amount(/R\$\s222,00/))).toBeInTheDocument()
+    await screen.findByRole('link', { name: 'fevereiro de 2031' })
+    expect(within(month('fevereiro de 2031')).getByText(amount(/R\$\s111,00/))).toBeInTheDocument()
+    expect(within(month('janeiro de 2031')).getByText(amount(/R\$\s222,00/))).toBeInTheDocument()
     expect(screen.queryByText(amount(/R\$\s333,00/))).toBeNull()
   })
 
-  describe('the future-invoices disclosure across refetches', () => {
-    it('stays open when a paid invoice arrives after it opened on future ones only', async () => {
-      let invoices = [invoiceOf(20, '2031-04', 'UPCOMING')]
-      const { client } = renderDetail(
-        () => cardOf(),
-        () => invoices,
-      )
+  it('keeps the months under the reader when the list refetches', async () => {
+    layOutStrip()
+    let invoices = [...paidMonths(12), invoiceOf(3, '2031-03', 'OPEN')]
+    const { client } = renderDetail(
+      () => cardOf(),
+      () => invoices,
+    )
 
-      const link = await screen.findByRole('link', { name: 'abril de 2031' })
-      const toggle = screen.getByRole('button', { name: 'Faturas futuras (1)' })
-      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const link = await screen.findByRole('link', { name: 'março de 2031' })
+    const strip = screen.getByRole('region', { name: 'Faturas do cartão' })
+    strip.scrollLeft = 300
 
-      // A payment lands: the list now has a paid invoice (a history) too.
-      invoices = [invoiceOf(19, '2031-03', 'PAID'), invoiceOf(20, '2031-04', 'UPCOMING')]
-      await client.invalidateQueries()
-      await screen.findByRole('link', { name: 'março de 2031' })
+    invoices = [...invoices, invoiceOf(20, '2031-04', 'UPCOMING')]
+    await client.invalidateQueries()
+    await screen.findByRole('link', { name: 'abril de 2031' })
 
-      expect(screen.getByRole('button', { name: 'Faturas futuras (1)' })).toHaveAttribute(
-        'aria-expanded',
-        'true',
-      )
-      const after = screen.getByRole('link', { name: 'abril de 2031' })
-      expect(after).toBe(link)
-      expect(link.isConnected).toBe(true)
-    })
-
-    it('stays closed when the list refetches, until the reader opens it', async () => {
-      let invoices = [invoiceOf(2, '2031-02', 'OVERDUE'), invoiceOf(20, '2031-04', 'UPCOMING')]
-      const { client } = renderDetail(
-        () => cardOf(),
-        () => invoices,
-      )
-
-      const toggle = await screen.findByRole('button', { name: 'Faturas futuras (1)' })
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
-
-      invoices = [
-        invoiceOf(2, '2031-02', 'OVERDUE'),
-        invoiceOf(19, '2031-03', 'PAID'),
-        invoiceOf(20, '2031-04', 'UPCOMING'),
-        invoiceOf(21, '2031-05', 'UPCOMING'),
-      ]
-      await client.invalidateQueries()
-      await screen.findByRole('link', { name: 'março de 2031' })
-
-      const refreshed = screen.getByRole('button', { name: 'Faturas futuras (2)' })
-      expect(refreshed).toHaveAttribute('aria-expanded', 'false')
-      expect(screen.queryByRole('link', { name: 'abril de 2031' })).toBeNull()
-
-      await userEvent.click(refreshed)
-      expect(refreshed).toHaveAttribute('aria-expanded', 'true')
-      expect(screen.getByRole('link', { name: 'abril de 2031' })).toBeInTheDocument()
-    })
-
-    it('keeps what the reader chose when the list refetches', async () => {
-      let invoices = [invoiceOf(20, '2031-04', 'UPCOMING')]
-      const { client } = renderDetail(
-        () => cardOf(),
-        () => invoices,
-      )
-
-      const toggle = await screen.findByRole('button', { name: 'Faturas futuras (1)' })
-      await userEvent.click(toggle)
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
-
-      invoices = [invoiceOf(19, '2031-03', 'PAID'), invoiceOf(20, '2031-04', 'UPCOMING')]
-      await client.invalidateQueries()
-      await screen.findByRole('link', { name: 'março de 2031' })
-
-      expect(screen.getByRole('button', { name: 'Faturas futuras (1)' })).toHaveAttribute(
-        'aria-expanded',
-        'false',
-      )
-    })
+    expect(strip.scrollLeft).toBe(300)
+    expect(screen.getByRole('link', { name: 'março de 2031' })).toBe(link)
   })
 })
 
@@ -455,53 +526,67 @@ describe('cards list', () => {
     return renderAt(<CreditCardsPage />, '/')
   }
 
-  it('reads an overdue invoice as "Venceu em", not as a "Vencida" chip beside "Próximo vencimento"', async () => {
-    renderList([calmCard, overdueCard, closedCard])
+  const row = (name: string) => screen.getByRole('link', { name }).closest('li')!
 
-    const overdue = await screen.findByRole('link', { name: /Cartão Atrasado/ })
-    expect(overdue.textContent).toMatch(/Venceu em 10\/11\/2026 · R\$\s500,00/)
-    expect(overdue.textContent).not.toContain('Próximo vencimento')
-    expect(within(overdue).queryByText('Vencida')).toBeNull()
+  it('says what is due, when and in which state, and links to that invoice', async () => {
+    renderList([calmCard, overdueCard])
 
-    // Not overdue: it keeps "Próximo vencimento" and its status chip.
-    const calm = screen.getByRole('link', { name: /Cartão Tranquilo/ })
-    expect(calm.textContent).toMatch(/Próximo vencimento .* · R\$\s200,00/)
+    await screen.findByRole('link', { name: 'Cartão Atrasado' })
+    const overdue = row('Cartão Atrasado')
+    expect(overdue.textContent).toContain('Venceu em 10/11/2026')
+    expect(overdue.textContent).toMatch(/R\$\s500,00/)
+    expect(within(overdue).getByText('Vencida')).toBeInTheDocument()
+    expect(within(overdue).getByRole('link', { name: 'Ver fatura' })).toHaveAttribute(
+      'href',
+      '/credit-cards/1/invoices/11',
+    )
+    expect(within(overdue).getByRole('link', { name: 'Ver fatura' })).toHaveAccessibleDescription(
+      'Cartão Atrasado',
+    )
+
+    const calm = row('Cartão Tranquilo')
+    expect(calm.textContent).toContain('Vence em 17/03/2031')
     expect(calm.textContent).not.toContain('Venceu em')
     expect(within(calm).getByText('Fechada')).toBeInTheDocument()
+    expect(calm.textContent).toContain('Fatura atual: fecha 10/03/2031 · vence 17/03/2031')
+    expect(calm.textContent).toContain('25% usado')
+    expect(calm.textContent).toMatch(/Limite livre\s*R\$\s3\.750,00/)
   })
 
-  it('puts the overdue card first and the closed one last, and marks the closed one', async () => {
-    renderList([closedCard, calmCard, overdueCard])
+  it('orders overdue, then nearest due date, then no open invoice, and folds closed ones', async () => {
+    const due = (id: number, name: string, dueDate: string) =>
+      cardOf({
+        id,
+        name,
+        nextDueInvoice: invoiceOf(10 + id, '2031-03', 'CLOSED', { cardId: id, dueDate }),
+      })
+    renderList([
+      cardOf({ id: 8, name: 'Cartão Parado' }),
+      closedCard,
+      due(5, 'Cartão Longe', '2031-04-20'),
+      due(6, 'Cartão Perto', '2031-03-02'),
+      overdueCard,
+    ])
 
-    await screen.findByRole('link', { name: /Cartão Atrasado/ })
-    const order = screen
-      .getAllByRole('link')
-      .map((link) => /Cartão (Atrasado|Tranquilo|Antigo)/.exec(link.textContent ?? '')?.[1])
-    expect(order).toEqual(['Atrasado', 'Tranquilo', 'Antigo'])
+    await screen.findByRole('link', { name: 'Cartão Atrasado' })
+    const names = () =>
+      screen
+        .getAllByRole('link')
+        .map((link) => link.textContent)
+        .filter((text) => text !== 'Ver fatura')
+    expect(names()).toEqual(['Cartão Atrasado', 'Cartão Perto', 'Cartão Longe', 'Cartão Parado'])
+    expect(row('Cartão Parado').textContent).toContain('Nenhuma fatura em aberto')
+    expect(screen.queryByText('Encerrado')).toBeNull()
 
-    const closed = screen.getByRole('link', { name: /Cartão Antigo/ })
-    expect(within(closed).getByText('Encerrado')).toBeInTheDocument()
-    expect(
-      within(screen.getByRole('link', { name: /Cartão Tranquilo/ })).queryByText('Encerrado'),
-    ).toBeNull()
-  })
+    const toggle = screen.getByRole('button', { name: 'Encerrados (1)' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    // Looking is not writing: the offline sweep leaves this button alive.
+    expect(toggle).toHaveAttribute('data-offline-allowed', 'true')
+    await userEvent.click(toggle)
 
-  it('summarises with counts only: cards, closed and cards with an overdue invoice', async () => {
-    renderList([calmCard, overdueCard, closedCard])
-
-    const summary = await screen.findByRole('region', { name: 'Resumo dos cartões' })
-    expect(summary.textContent).toMatch(/Cartões\s*3\s*·\s*1 encerrado/)
-    expect(summary.textContent).toMatch(/Faturas vencidas\s*1 cartão/)
-    // No money total of any kind, and no limit line.
-    expect(summary.textContent).not.toMatch(/R\$|US\$|JP¥/)
-    expect(within(summary).queryByText(/Limite/)).toBeNull()
-  })
-
-  it('says "Nenhuma" when no card owes an overdue invoice', async () => {
-    renderList([calmCard])
-
-    const summary = await screen.findByRole('region', { name: 'Resumo dos cartões' })
-    expect(summary.textContent).toMatch(/Faturas vencidas\s*Nenhuma/)
-    expect(summary.textContent).toMatch(/Cartões\s*1(?!\s*·)/)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(names().at(-1)).toBe('Cartão Antigo')
+    expect(within(row('Cartão Antigo')).getByText('Encerrado')).toBeInTheDocument()
+    expect(within(row('Cartão Perto')).queryByText('Encerrado')).toBeNull()
   })
 })

@@ -4,12 +4,14 @@ export type ForecastSource =
   | 'ACTUAL_TRANSACTION'
   | 'RECURRING_ACCOUNT_OCCURRENCE'
   | 'CARD_INVOICE'
+  | 'CARD_INVOICE_PAYMENT'
   | 'PROJECTED_RECURRING_CARD_PURCHASE'
 
 export const FORECAST_SOURCE_LABELS: Record<ForecastSource, string> = {
   ACTUAL_TRANSACTION: 'Lançamento registrado',
   RECURRING_ACCOUNT_OCCURRENCE: 'Recorrente projetado',
   CARD_INVOICE: 'Fatura de cartão',
+  CARD_INVOICE_PAYMENT: 'Pagamento de fatura',
   PROJECTED_RECURRING_CARD_PURCHASE: 'Compra recorrente projetada',
 }
 
@@ -36,7 +38,7 @@ export interface ForecastEvent {
   /** When it was really due (for a transaction, when it occurred). */
   dueDate?: string
   dueStatus?: ForecastDueStatus
-  /** Occurrence identity for the occurrence routes; null for invoices and transactions. */
+  /** Occurrence identity for the occurrence routes; null for invoices, payments and transactions. */
   scheduledDate?: string | null
   /** An equal entry may already record this bill. */
   likelyRecorded?: boolean

@@ -8,8 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -19,6 +22,9 @@ import org.springframework.test.web.servlet.MvcResult;
  * and paying the invoice moves cash without ever creating a second expense.
  */
 class CardAccountingIntegrationTest extends AbstractIntegrationTest {
+
+    @Autowired
+    private Clock clock;
 
     private TestUser user;
     private Long categoryId;
@@ -165,8 +171,8 @@ class CardAccountingIntegrationTest extends AbstractIntegrationTest {
                         .cookie(user.session()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"accountId": %d, "amount": 300.00, "paidOn": "2031-03-15"}
-                                """.formatted(accountId)))
+                                {"accountId": %d, "amount": 300.00, "paidOn": "%s"}
+                                """.formatted(accountId, LocalDate.now(clock))))
                 .andExpect(status().isCreated());
 
         mockMvc.perform(get("/api/dashboard").cookie(user.session()).param("month", "2031-03"))

@@ -12,7 +12,7 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
 ## Entradas (combinadas sem contagem dupla)
 
 1. **Saldo de abertura** — saldos derivados das contas ativas até hoje
-   (transações + pagamentos de fatura liquidados).
+   (transações + pagamentos de fatura com data até hoje).
 2. **Transações futuras reais** — lançamentos já registrados com data após
    hoje (`ACTUAL_TRANSACTION`). Transações **financeiramente inativas**
    (crédito legado com conversão ativa) ficam de fora em todas as camadas —
@@ -42,6 +42,11 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
    (parcelas + ajustes − pagamentos liquidados) reduz caixa **na data de
    vencimento da fatura**; fatura vencida e em aberto é pagável imediatamente
    (impacta caixa hoje). Pagamentos estornados restauram a projeção.
+   - **Pagamento de fatura com data futura** (`CARD_INVOICE_PAYMENT`): já
+     reduziu o em aberto da fatura e reduz o caixa da conta pagadora **na data
+     do pagamento** (depois de hoje e até `fim`), uma única vez, contado em
+     `invoiceOutflows`. Pagamento de conta arquivada fica de fora, como o saldo
+     dela.
 5. **Compras recorrentes de cartão projetadas**
    (`PROJECTED_RECURRING_CARD_PURCHASE`) — cada compra ainda não materializada
    (futura, de hoje ou vencida, pelas mesmas regras do item 3) é dividida pelo
@@ -76,12 +81,14 @@ campos abaixo completam a resposta, para que a tela não recalcule regra de dinh
   `DUE_TODAY` ou `AHEAD`.
 - `scheduledDate`: a identidade da ocorrência usada em
   `/api/commitments/{id}/occurrences/{data}/...`. Preenchida nas ocorrências de
-  conta e nas compras projetadas; `null` em faturas e lançamentos.
+  conta e nas compras projetadas; `null` em faturas, pagamentos de fatura e
+  lançamentos.
 - `likelyRecorded`: pode já haver um lançamento igual. É a mesma regra de
   `confirmationDue`
   ([recurring-automation.md](recurring-automation.md#já-está-lançado-v19)):
   ocorrência pendente, do vencimento passado até a antecedência dos avisos da
-  pessoa, com lançamento provável. Sempre `false` em faturas e lançamentos.
+  pessoa, com lançamento provável. Sempre `false` em faturas, pagamentos de
+  fatura e lançamentos.
 
 ## Saldo provisório
 

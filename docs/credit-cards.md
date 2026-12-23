@@ -105,11 +105,16 @@ armazenado — não há scheduler. Precedência:
 `POST /credit-cards/{id}/invoices/{invId}/payments` — total ou parcial, de uma
 conta própria não arquivada; não pode exceder o valor em aberto
 (`PAYMENT_EXCEEDS_OUTSTANDING`, checado sob lock da fatura). O pagamento reduz o
-saldo derivado da conta exatamente uma vez:
+saldo derivado da conta exatamente uma vez, a partir da sua data (`paidOn`):
 
 ```
 saldo da conta = saldo inicial + receitas − despesas − pagamentos de fatura
+                 (só o que tem data até hoje)
 ```
+
+Com data futura, a fatura fica paga e o limite livre na hora, mas o dinheiro só
+sai da conta no dia; até lá o pagamento aparece na
+[previsão](forecast.md).
 
 Pagamento errado se **estorna** (`…/payments/{payId}/reverse`) — o registro
 permanece como `REVERSED`, saldo da conta e valor em aberto voltam, o limite é
@@ -168,6 +173,22 @@ transforma o registro legado em compra de cartão verdadeira — com fatura,
 parcelas e limite — mantendo o original como auditoria financeiramente
 inativa, sem nunca contar a despesa duas vezes. Ver
 [legacy-credit-conversion.md](legacy-credit-conversion.md).
+
+## Telas
+
+- **Lista (`/credit-cards`):** uma linha por cartão, em ordem de ação: vencidas
+  primeiro, depois o vencimento mais próximo (`nextDueInvoice.dueDate`), depois
+  os cartões sem fatura em aberto. A linha mostra vencimento, valor em aberto,
+  situação em palavras, "Ver fatura", o ciclo atual (fechamento e vencimento) e
+  o limite livre. Os encerrados ficam recolhidos em "Encerrados (n)". Não há
+  contadores nem total entre cartões.
+- **Cartão (`/credit-cards/:cardId`):** cabeçalho com limite livre e usado; todas
+  as faturas numa faixa de meses, da mais antiga à mais nova, aberta no mês
+  marcado (a fatura aberta, senão a próxima a pagar), que mostra também o
+  fechamento e o total; e as compras na largura inteira. Cada mês mostra o valor
+  em aberto, ou o total quando a fatura está paga. Se uma fatura vencida está
+  fora da vista, "Vencidas (n)" leva até ela; havendo várias, cada clique vai à
+  próxima na ordem do tempo e depois recomeça.
 
 ## Moeda na interface
 

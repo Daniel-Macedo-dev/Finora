@@ -341,14 +341,14 @@ describe('CreditCardsPage', () => {
     })
     const { container } = renderWithProviders(<CreditCardsPage />)
 
-    const dollar = await screen.findByRole('link', { name: /Cartão Viagem/ })
-    const yen = screen.getByRole('link', { name: /Cartão Tóquio/ })
+    const dollar = (await screen.findByRole('link', { name: /Cartão Viagem/ })).closest('li')!
+    const yen = screen.getByRole('link', { name: /Cartão Tóquio/ }).closest('li')!
 
-    expect(within(dollar).getByText(usd('5\\.000,00'))).toBeInTheDocument()
-    expect(dollar.textContent).toMatch(/Próximo vencimento .* · US\$\s200,00/)
+    expect(within(dollar).getByText(usd('3\\.749,50'))).toBeInTheDocument()
+    expect(within(dollar).getByText(usd('200,00'))).toBeInTheDocument()
 
-    expect(within(yen).getByText(jpy('500\\.000'))).toBeInTheDocument()
-    expect(yen.textContent).toMatch(/Próximo vencimento .* · JP¥\s20\.000/)
+    expect(within(yen).getByText(jpy('375\\.000'))).toBeInTheDocument()
+    expect(within(yen).getByText(jpy('20\\.000'))).toBeInTheDocument()
 
     expect(container.textContent).not.toContain('R$')
     expect(yen.textContent).not.toContain(',00')
@@ -579,21 +579,18 @@ describe('CreditCardsPage with a card cached before multi-currency', () => {
     stubApi({ '/credit-cards': cachedList([{ card: cardOf('USD'), topLevelCurrency: false }]) })
     renderWithProviders(<CreditCardsPage />)
 
-    const tile = await screen.findByRole('link', { name: /Cartão Viagem/ })
-    expect(tile.textContent).toMatch(/Usado\s*R\$\s1\.250,50/)
-    expect(tile.textContent).toMatch(/Disponível\s*R\$\s3\.749,50/)
-    expect(within(tile).getByText(amount(/^R\$\s5\.000,00$/))).toBeInTheDocument()
-    expect(tile.textContent).toMatch(/Próximo vencimento .* · R\$\s200,00/)
+    const tile = (await screen.findByRole('link', { name: /Cartão Viagem/ })).closest('li')!
+    expect(tile.textContent).toMatch(/Limite livre\s*R\$\s3\.749,50/)
+    expect(within(tile).getByText(amount(/^R\$\s200,00$/))).toBeInTheDocument()
   })
 
   it('shows a dollar card whose nested objects lack the currency in dollars', async () => {
     stubApi({ '/credit-cards': cachedList([{ card: cardOf('USD'), topLevelCurrency: true }]) })
     renderWithProviders(<CreditCardsPage />)
 
-    const tile = await screen.findByRole('link', { name: /Cartão Viagem/ })
-    expect(tile.textContent).toMatch(/Usado\s*US\$\s1\.250,50/)
-    expect(tile.textContent).toMatch(/Disponível\s*US\$\s3\.749,50/)
-    expect(tile.textContent).toMatch(/Próximo vencimento .* · US\$\s200,00/)
+    const tile = (await screen.findByRole('link', { name: /Cartão Viagem/ })).closest('li')!
+    expect(tile.textContent).toMatch(/Limite livre\s*US\$\s3\.749,50/)
+    expect(within(tile).getByText(usd('200,00'))).toBeInTheDocument()
     expect(tile.textContent).not.toContain('R$')
   })
 
@@ -601,9 +598,9 @@ describe('CreditCardsPage with a card cached before multi-currency', () => {
     stubApi({ '/credit-cards': cachedList([{ card: cardOf('JPY'), topLevelCurrency: true }]) })
     renderWithProviders(<CreditCardsPage />)
 
-    const tile = await screen.findByRole('link', { name: /Cartão Tóquio/ })
-    expect(tile.textContent).toMatch(/Disponível\s*JP¥\s375\.000/)
-    expect(tile.textContent).toMatch(/Próximo vencimento .* · JP¥\s20\.000/)
+    const tile = (await screen.findByRole('link', { name: /Cartão Tóquio/ })).closest('li')!
+    expect(tile.textContent).toMatch(/Limite livre\s*JP¥\s375\.000/)
+    expect(within(tile).getByText(jpy('20\\.000'))).toBeInTheDocument()
     expect(tile.textContent).not.toContain('R$')
     expect(tile.textContent).not.toContain(',00')
   })

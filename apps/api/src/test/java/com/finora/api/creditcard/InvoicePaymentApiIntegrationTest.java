@@ -8,17 +8,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
  * Invoice settlement: payments reduce the account balance exactly once, never
  * count as expense, restore card limit, and are undone through auditable
- * reversals. Fixed future dates keep the derived statuses stable.
+ * reversals. Fixed future purchase dates keep the derived statuses stable;
+ * payments are dated today, so their cash has already left the account.
  */
 class InvoicePaymentApiIntegrationTest extends AbstractIntegrationTest {
+
+    @Autowired
+    private Clock clock;
 
     private TestUser user;
     private Long categoryId;
@@ -91,8 +98,8 @@ class InvoicePaymentApiIntegrationTest extends AbstractIntegrationTest {
                         .cookie(user.session()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"accountId": %d, "amount": %s, "paidOn": "2031-03-15"}
-                                """.formatted(accountId, amount)))
+                                {"accountId": %d, "amount": %s, "paidOn": "%s"}
+                                """.formatted(accountId, amount, LocalDate.now(clock))))
                 .andReturn();
     }
 

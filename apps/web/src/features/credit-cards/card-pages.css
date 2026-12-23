@@ -1,0 +1,552 @@
+/* The card list and the card page. The invoice page does not load this sheet;
+   what the three pages share stays in credit-cards.css. */
+
+/* ---------- card list: a queue by due date ---------- */
+
+.cc-queue-host {
+  container: cc-queue / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* One grid for the list, so due date, amount and state line up row by row. */
+.cc-queue {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  column-gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cc-row {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  /* Name, date, amount, state and link share one baseline in every row. */
+  align-items: baseline;
+  padding: var(--space-xs) var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-row p {
+  margin: 0;
+}
+
+.cc-row > .cc-mark {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+
+.cc-row-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  grid-column: 2;
+  min-width: 0;
+}
+
+.cc-row-title {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  overflow-wrap: anywhere;
+}
+
+/* The name is the link; its target is the whole row. */
+.cc-row-link {
+  color: var(--ink-primary);
+  text-decoration: none;
+}
+
+.cc-row-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+}
+
+.cc-row-link:focus-visible {
+  outline-color: transparent;
+}
+
+.cc-row-link:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .cc-row:has(.cc-row-link:hover) {
+    background: var(--bg-subtle);
+  }
+}
+
+.cc-row-identity {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  overflow-wrap: anywhere;
+}
+
+.cc-row-due,
+.cc-row-none,
+.cc-row-status {
+  font-size: var(--fs-body-md);
+}
+
+.cc-row-due {
+  grid-column: 3;
+  white-space: nowrap;
+}
+
+.cc-row-amount {
+  grid-column: 4;
+  justify-self: end;
+  font-size: var(--fs-figure);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cc-row-status {
+  grid-column: 5;
+}
+
+/* A status is a short fixed word: it is never clipped. */
+.cc-row .cc-badge-fit,
+.cc-month .cc-badge-fit {
+  max-width: none;
+}
+
+.cc-row-invoice {
+  position: relative;
+  z-index: 1;
+  grid-column: 6;
+}
+
+.cc-row-none {
+  grid-column: 3 / -1;
+  color: var(--ink-muted);
+  min-height: var(--target-min);
+  display: flex;
+  align-items: center;
+}
+
+.cc-row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-lg);
+  grid-column: 2 / -1;
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+/* In a narrow column each row stacks: name, date and amount, state and link,
+   then the cycle and the limit. */
+@container cc-queue (max-width: 47.99rem) {
+  .cc-queue {
+    display: block;
+  }
+
+  .cc-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--space-xs) var(--space-sm);
+  }
+
+  .cc-row > .cc-mark {
+    grid-row: 1;
+  }
+
+  .cc-row-card {
+    grid-column: 2 / -1;
+  }
+
+  .cc-row-due {
+    grid-column: 2;
+    white-space: normal;
+  }
+
+  .cc-row-amount {
+    grid-column: 3;
+  }
+
+  .cc-row-status {
+    grid-column: 2;
+  }
+
+  .cc-row-invoice {
+    grid-column: 3;
+  }
+
+  .cc-row-none {
+    grid-column: 2 / -1;
+  }
+
+  .cc-row-sub {
+    grid-column: 1 / -1;
+  }
+}
+
+.cc-closed > .cc-disclosure {
+  margin-inline-start: 0;
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+}
+
+/* ---------- limit ---------- */
+
+.cc-utilization {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.cc-utilization-free {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.cc-utilization .cc-bar {
+  width: 6rem;
+}
+
+.cc-usage {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+.cc-utilization-legend {
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+/* A fixed slot after the bar, wide enough for "100% usado", so the bars start at
+   the same x in every row. */
+.cc-utilization-share {
+  flex: none;
+  min-width: 12ch;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.cc-utilization .cc-available,
+.cc-usage .money {
+  color: var(--ink-primary);
+}
+
+.cc-available {
+  font-weight: 600;
+}
+
+/* A red amount is red whole: symbol and cents included. */
+.cc-row .cc-card-overdue-line .money :is(.money-sym, .money-dec),
+.cc-month .money.cc-owed :is(.money-sym, .money-dec) {
+  color: inherit;
+}
+
+/* ---------- card page header: one line while the name fits ---------- */
+
+.cc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-xs) var(--space-md);
+  margin: calc(-1 * var(--space-md)) 0 var(--space-md);
+}
+
+/* The name asks for its full width, so a long one takes a line of its own and
+   the limit and the buttons move below it. */
+.cc-head-card {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cc-head .cc-detail-actions {
+  margin-inline-start: auto;
+}
+
+.cc-head-identity {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+  overflow-wrap: anywhere;
+}
+
+.cc-section.cc-page-section {
+  gap: var(--space-sm);
+  padding: 0 0 var(--space-sm);
+  border-bottom: 0;
+}
+
+/* ---------- invoices: one line of months ---------- */
+
+.cc-months-head,
+.cc-purchases-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.cc-section.cc-page-section:not(.cc-purchases) {
+  padding-bottom: var(--space-sm);
+}
+
+.cc-section.cc-page-section.cc-purchases {
+  gap: var(--space-xs);
+}
+
+.cc-months-head > h2,
+.cc-purchases-head > h2 {
+  margin: 0;
+}
+
+/* Beside its heading, in the danger tone. It is short so the purchases below do
+   not move when it appears; its target stays 44px. */
+.cc-months-head .btn.cc-months-overdue {
+  position: relative;
+  min-height: 1.75rem;
+  margin-block: calc(-1 * var(--space-xs));
+  padding: 0 var(--space-3);
+  background: var(--negative-soft);
+  border-color: var(--negative);
+  color: var(--negative);
+  font-size: var(--fs-label);
+}
+
+.cc-months-overdue::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--space-sm)) 0;
+}
+
+/* The one thing on the page that scrolls sideways. It rests on the start of a
+   month, and the months are sized so none is cut there. The padding keeps the
+   focus ring and the scrollbar clear of them. */
+.cc-months {
+  container-type: inline-size;
+  overflow-x: auto;
+  padding: var(--space-xs);
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--space-xs);
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) var(--bg-inset);
+}
+
+/* Chromium's "thin" keeps arrow buttons; this is a plain slim bar. */
+@supports selector(::-webkit-scrollbar) {
+  .cc-months {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  .cc-months::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .cc-months::-webkit-scrollbar-track {
+    background: var(--bg-inset);
+    border-radius: var(--radius-full);
+  }
+
+  .cc-months::-webkit-scrollbar-thumb {
+    background: var(--control-border);
+    border-radius: var(--radius-full);
+  }
+}
+
+.cc-months-list {
+  --cc-slots: 5;
+  --cc-tile: calc((100cqi - (var(--cc-slots) - 1) * var(--space-sm)) / var(--cc-slots));
+  display: flex;
+  gap: var(--space-sm);
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cc-month {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  width: var(--cc-tile);
+  scroll-snap-align: start;
+  padding: var(--space-xs) var(--space-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+.cc-month-marked {
+  width: calc(2 * var(--cc-tile) + var(--space-sm));
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+}
+
+.cc-month-name {
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cc-month-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+}
+
+.cc-month-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cc-month-name:focus-visible {
+  outline-color: transparent;
+}
+
+.cc-month-name:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Three rows filled column by column, so the marked month's two columns share
+   their baselines. */
+.cc-month-facts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: baseline;
+  justify-items: start;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.cc-month-main,
+.cc-month-more {
+  display: contents;
+}
+
+.cc-month .cc-month-facts p {
+  margin: 0;
+}
+
+.cc-month-amount {
+  color: var(--ink-secondary);
+}
+
+.cc-month-amount .money:not(.cc-owed) {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.cc-month-kicker {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.cc-month .cc-featured-total {
+  color: var(--ink-secondary);
+}
+
+.cc-month .cc-featured-total .money {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+@container cc-host (max-width: 48rem) {
+  .cc-month,
+  .cc-month-marked {
+    width: 12rem;
+  }
+
+  .cc-month-facts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* ---------- purchases ---------- */
+
+.cc-purchases table.data.cc-table td {
+  padding-block: calc(var(--space-xs) / 2);
+}
+
+.cc-purchases table.data.cc-table th {
+  padding-block: calc(var(--space-xs) / 2);
+}
+
+.cc-purchases td[data-actions] .btn + .btn {
+  margin-inline-start: var(--space-xs);
+}
+
+/* Names wrap here; nothing is cut. */
+.cc-purchases .badge.cc-badge-fit {
+  max-width: 100%;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+/* With room for fixed columns the table needs no sideways scroll, so its
+   wrapper lets the column headings stay under the app header. */
+@container cc-host (min-width: 52rem) {
+  .cc-purchases .table-wrap {
+    overflow: visible;
+  }
+
+  .cc-purchases table.data.cc-table {
+    table-layout: fixed;
+  }
+
+  .cc-purchases table.data.cc-table thead th {
+    position: sticky;
+    top: calc(var(--topbar-height) - 1px);
+  }
+
+  .cc-purchases th:nth-child(1) {
+    width: 7.5rem;
+  }
+
+  .cc-purchases th:nth-child(3) {
+    width: 11rem;
+  }
+
+  .cc-purchases th:nth-child(4) {
+    width: 6rem;
+  }
+
+  .cc-purchases th:nth-child(5) {
+    width: 10rem;
+  }
+
+  .cc-purchases th:nth-child(6) {
+    width: 7rem;
+  }
+
+  /* Two 44px buttons need the column's whole width. */
+  .cc-purchases table.data.cc-table td[data-actions] {
+    padding-inline: var(--space-xs);
+  }
+
+  .cc-purchases table.data.cc-table .cc-desc-text {
+    overflow-wrap: anywhere;
+  }
+}

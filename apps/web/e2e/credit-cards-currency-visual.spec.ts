@@ -147,6 +147,11 @@ interface Screen {
   ready: (page: Page) => Promise<void>
 }
 
+/** A card's row in the list: its link holds the name only. */
+function cardRow(page: Page, name: RegExp) {
+  return page.getByRole('listitem').filter({ has: page.getByRole('link', { name }) })
+}
+
 const SCREENS: Screen[] = [
   {
     name: 'lista',
@@ -155,8 +160,8 @@ const SCREENS: Screen[] = [
     async ready(page) {
       await expect(page.getByRole('link', { name: /Cartão Viagem/ })).toBeVisible()
       await expect(page.getByRole('link', { name: /Cartão Tóquio/ })).toBeVisible()
-      await expect(page.getByRole('link', { name: /Cartão Viagem/ })).toContainText('US$')
-      await expect(page.getByRole('link', { name: /Cartão Tóquio/ })).toContainText('JP¥')
+      await expect(cardRow(page, /Cartão Viagem/)).toContainText('US$')
+      await expect(cardRow(page, /Cartão Tóquio/)).toContainText('JP¥')
     },
   },
   ...(['usd', 'jpy'] as const).flatMap((kind): Screen[] => {
@@ -175,8 +180,8 @@ const SCREENS: Screen[] = [
           await expect(purchases.getByRole('row', { name: new RegExp(description) })).toContainText(
             symbol,
           )
-          await expect(page.getByRole('region', { name: 'Faturas' })).toContainText(symbol)
-          await expect(page.getByText('Disponível')).toContainText(symbol)
+          await expect(page.getByRole('region', { name: 'Faturas', exact: true })).toContainText(symbol)
+          await expect(page.getByText('Limite livre')).toContainText(symbol)
         },
       },
       {
@@ -238,8 +243,7 @@ async function captureScreens(page: Page, seeded: Seeded, theme: Theme): Promise
       // Yen has no centavos: an invented ",00" would be money that is not real.
       // The list shows both cards, so the yen tile is checked on its own.
       if (screen.currency === 'JPY' || screen.name === 'lista') {
-        const yen =
-          screen.name === 'lista' ? page.getByRole('link', { name: /Cartão Tóquio/ }) : main
+        const yen = screen.name === 'lista' ? cardRow(page, /Cartão Tóquio/) : main
         // One amount element at a time: joined text would read the percentage
         // beside an amount as its cents.
         const amounts = await yen.locator('.money').allTextContents()
@@ -255,7 +259,7 @@ async function captureScreens(page: Page, seeded: Seeded, theme: Theme): Promise
           ).length
         return {
           page: root.scrollWidth - root.clientWidth,
-          cards: overflowing('.cc-card, .cc-utilization, .cc-invoice-figures'),
+          cards: overflowing('.cc-row, .cc-utilization, .cc-invoice-figures'),
         }
       })
       expect(layout.page, `rolagem horizontal da página em ${where}`).toBeLessThanOrEqual(1)

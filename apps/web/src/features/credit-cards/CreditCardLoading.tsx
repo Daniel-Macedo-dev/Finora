@@ -4,7 +4,7 @@ import '../../components/states.css'
 /**
  * Loading placeholders shaped like the pages they stand for. They reuse the
  * shared skeleton blocks and loading lines (components/states.css); only the
- * arrangement is this feature's: a grid of card tiles, and a limit line above
+ * arrangement is this feature's: the card list's rows, and a limit line above
  * ruled rows. Each is one status region, announced once.
  */
 
@@ -33,18 +33,11 @@ function SkeletonRows({ count }: { count: number }) {
   )
 }
 
-/** The card list: tiles in the same grid as the real ones. */
+/** The card list: ruled rows, like the real ones. */
 export function CardTilesLoading({ count = 3 }: { count?: number }) {
   return (
-    <Status className="cc-grid">
-      {Array.from({ length: count }, (_, index) => (
-        <div key={index} className="cc-tile-skeleton" aria-hidden="true">
-          <span className="skeleton loading-line loading-line-wide" />
-          <span className="skeleton loading-figure" />
-          <span className="skeleton cc-bar-skeleton" />
-          <span className="skeleton loading-line loading-line-narrow" />
-        </div>
-      ))}
+    <Status>
+      <SkeletonRows count={count} />
     </Status>
   )
 }
