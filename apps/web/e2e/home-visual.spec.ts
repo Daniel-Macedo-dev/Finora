@@ -177,7 +177,7 @@ test('the statement in its states', async ({ page }) => {
   await expect(plan(page)).toBeVisible()
 
   await page.goto('/month-summary')
-  await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Resumo do mês' })).toBeVisible()
   await page.waitForTimeout(800)
   await shoot(page, 'old-overview')
   await scrollFrames(page, 'old-overview')

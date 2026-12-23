@@ -164,12 +164,12 @@ test.describe('Cenário — Previsão de caixa', () => {
     await page.getByLabel('Filtrar por conta').selectOption(String(account.id))
     await expect(page.getByText(/^hoje /)).toBeVisible()
 
-    // Dashboard integration: compact future-cash summary, no duplicate page.
-    await page.goto('/month-summary')
-    await expect(page.getByText('Caixa futuro (30 dias)')).toBeVisible()
-    await expect(page.getByText('Saldo projetado')).toBeVisible()
-    await expect(page.getByText(/Próximo recorrente:/)).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Ver previsão completa' })).toBeVisible()
+    // The home carries the compact view of what is ahead, with projected balances.
+    await page.goto('/')
+    const ahead = page.getByRole('region', { name: 'O que vem pela frente' })
+    const nextRecurring = ahead.locator('ul > li').filter({ hasText: 'Renda extra' }).first()
+    await expect(nextRecurring).toBeVisible()
+    await expect(nextRecurring).toContainText(/fica -?R\$\s?[\d.]+,\d{2}/)
   })
 
   test('ocorrência executada substitui a projeção — sem contagem dupla', async ({ page }) => {

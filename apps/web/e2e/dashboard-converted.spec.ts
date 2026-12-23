@@ -69,19 +69,10 @@ test('sem cotação o saldo fica em cada moeda, com o caminho para cadastrá-la;
   await expect(converted).toContainText(/R\$\s14\.240,00/)
   await expect(converted).toContainText(`convertido à taxa 5,20 de ${rateDay.display}`)
   await expect(converted.getByRole('link', { name: /Cadastrar cotações/ })).toHaveCount(0)
-
-  // The dashboard headline agrees with the accounts screen.
-  await page.goto('/month-summary')
-  const balances = page.getByRole('region', { name: 'Saldo das contas' })
-  await expect(balances).toContainText(/Total convertido para reais/)
-  await expect(balances).toContainText(/R\$\s14\.240,00/)
-  // Each currency keeps its own row, in its own value.
-  await expect(balances).toContainText(/R\$\s8\.000,00/)
-  await expect(balances).toContainText(/US\$\s1\.200,00/)
-  // The quotation behind the converted figure is in the folded notes under the page.
-  const notes = page.locator('details', { hasText: 'Notas de conversão e comparação' })
-  await notes.getByText('Notas de conversão e comparação').click()
-  await expect(notes).toContainText(`convertido à taxa 5,20 de ${rateDay.display}`)
+  // The converted total is named, and each currency keeps its own value.
+  await expect(converted).toContainText('Total estimado em BRL')
+  await expect(converted).toContainText(/R\$\s8\.000,00/)
+  await expect(converted).toContainText(/US\$\s1\.200,00/)
 })
 
 test('um usuário só com reais não vê nota de conversão', async ({ page }) => {
@@ -183,23 +174,20 @@ test.describe('visual', () => {
       name: 'dashboard',
       path: '/month-summary',
       async ready(page, state) {
-        const hero = page.getByRole('region', { name: 'Saldo das contas' })
+        // Balances are checked on the accounts screen below.
         const stats = page.getByRole('region', { name: 'Resultado do mês' })
-        await expect(hero).toBeVisible()
         await expect(stats).toBeVisible()
         if (state === 'base') {
-          await expect(hero).toContainText(/R\$\s8\.000,00/)
           await expect(page.getByRole('link', { name: /Cadastrar cotações|Informar cotação/ })).toHaveCount(0)
           await expect(page.getByText(/convertido à taxa/)).toHaveCount(0)
         } else if (state === 'sem-cotacao') {
-          await expect(hero).toContainText('Falta a cotação do dólar (USD) para somar tudo em reais.')
-          await expect(hero.getByRole('link', { name: /Informar cotação/ })).toBeVisible()
-          await expect(stats).toContainText(/US\$\s1\.000,00/)
           await expect(stats.getByRole('link', { name: /Cadastrar cotações/ }).first()).toBeVisible()
           await expect(page.getByText(/convertido à taxa/)).toHaveCount(0)
+          // The native dollar amount is shown under its own currency.
+          await page.getByRole('button', { name: 'USD', exact: true }).click()
+          await expect(stats).toContainText(/US\$\s1\.000,00/)
+          await page.getByRole('button', { name: 'BRL', exact: true }).click()
         } else {
-          // 8.000 + 1.200 USD x 5,20 = 14.240.
-          await expect(hero).toContainText(/R\$\s14\.240,00/)
           // The quotations behind the converted figures live in the folded notes.
           await expect(
             page.locator('details', { hasText: 'Notas de conversão e comparação' }),
