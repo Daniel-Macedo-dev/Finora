@@ -180,7 +180,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
           }
         >
           <option value="" disabled>
-            Escolher categoria
+            Categoria
           </option>
           {categoriesFor(item)
             .filter((category) => category.active)
