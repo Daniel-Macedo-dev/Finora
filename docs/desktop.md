@@ -132,6 +132,9 @@ instalador da página oficial.
   sincronização (ver [`offline-sync.md`](offline-sync.md)).
 - Como a API roda no próprio computador, ficar sem Wi-Fi ou internet com o Finora aberto
   não muda nada: ler e salvar continuam funcionando.
+- Se o Finora for encerrado à força e o banco continuar rodando sozinho, esse banco órfão
+  é encerrado na próxima abertura. Enquanto outro Finora em execução estiver com a pasta de
+  dados (trava `epg-lock`), nada é encerrado.
 
 O detalhe está em [`architecture.md`](architecture.md#aplicativo-para-windows) e, para
 quem constrói e publica, em [`apps/desktop/README.md`](../apps/desktop/README.md).
