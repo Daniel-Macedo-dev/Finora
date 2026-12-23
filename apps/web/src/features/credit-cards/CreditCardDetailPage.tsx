@@ -16,7 +16,7 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import useRecordConfirmation, {
   placeRefusals,
@@ -389,7 +389,7 @@ export default function CreditCardDetailPage() {
   )
   const purchaseRefusalNote = ({ id, record, error }: Refusal<CardPurchase>) => (
     <div key={id} role="alert" className="field-error">
-      Não foi possível cancelar “{record.description}”: {errorMessage(error)}
+      {writeFailure(`Não foi possível cancelar “${record.description}”`, `“${record.description}”`, error)}
     </div>
   )
 
@@ -452,13 +452,16 @@ export default function CreditCardDetailPage() {
 
       {deletion.lateRefusals.map(({ id, record, error }) => (
         <div key={id} role="alert" className="field-error">
-          Não foi possível excluir o cartão “{record.name}”: {errorMessage(error)}
+          {writeFailure(`Não foi possível excluir o cartão “${record.name}”`, `“${record.name}”`, error)}
         </div>
       ))}
       {archival.lateRefusals.map(({ id, record, error }) => (
         <div key={id} role="alert" className="field-error">
-          Não foi possível {record.archive ? 'arquivar' : 'desarquivar'} o cartão “{record.name}”:{' '}
-          {errorMessage(error)}
+          {writeFailure(
+            `Não foi possível ${record.archive ? 'arquivar' : 'desarquivar'} o cartão “${record.name}”`,
+            `“${record.name}”`,
+            error,
+          )}
         </div>
       ))}
 

@@ -15,6 +15,8 @@ import { useVault, VaultProvider } from './VaultProvider'
 import { deleteVault } from './vaultStorage'
 
 const UNREACHABLE = new NetworkError().message
+const NOT_SENT = 'O Finora não respondeu: nada foi salvo.'
+const LOST = 'Não deu para confirmar se foi salvo. Confira antes de tentar de novo.'
 const owner = { id: 7, displayName: 'Dona', username: 'owner', hasRecoveryCode: true, createdAt: '2026-07-01T00:00:00Z' }
 const password = 'senha-local-segura'
 
@@ -229,7 +231,8 @@ describe('the API cannot be reached', () => {
     await waitFor(() => expect(state()).toBe('OFFLINE'))
     await save(user)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(UNREACHABLE)
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_SENT)
+    expect(server.posts()).toBe(0)
     expect(screen.queryByRole('button', { name: 'Salvando…' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Descrição')).toHaveValue('Padaria')
     expect(state()).toBe('OFFLINE')
@@ -245,10 +248,32 @@ describe('the API cannot be reached', () => {
     await dropNetwork()
 
     await save(user)
-    expect(await screen.findByRole('alert')).toHaveTextContent(UNREACHABLE)
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_SENT)
 
     server.up = true
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+    })
+    await waitFor(() => expect(state()).toBe('ONLINE'))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(server.posts()).toBe(0)
+  })
+
+  it('sends a write whose answer is lost once, also after the connection returns', async () => {
+    const user = userEvent.setup()
+    renderScreen()
+    await screen.findByText('Mercado')
+    server.up = false
+
+    await save(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent(LOST)
+    expect(state()).toBe('RECONNECTING')
+
+    server.up = true
     await act(async () => {
       window.dispatchEvent(new Event('online'))
     })
