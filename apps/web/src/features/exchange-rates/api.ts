@@ -1,11 +1,11 @@
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
 import { api, queryString, type PageResponse } from '../../lib/api'
+import { useKeepPreviousData } from '../../offline/accountCache'
 import type {
   ExchangeRate,
   ExchangeRateCreateRequest,
@@ -35,6 +35,7 @@ function invalidateLedger(queryClient: QueryClient) {
 }
 
 export function useExchangeRates(filters: RateFilters) {
+  const keepPreviousData = useKeepPreviousData()
   return useQuery({
     queryKey: ['exchange-rates', 'list', filters],
     queryFn: () =>
