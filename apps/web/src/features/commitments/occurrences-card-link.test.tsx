@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import OccurrencesDialog from './OccurrencesDialog'
+import Occurrences from './OccurrencesDialog'
 import type { Commitment, Occurrence } from './types'
 import { ConnectionProvider } from '../../offline/connection'
 import { todayIso } from '../../lib/month'
@@ -79,7 +79,7 @@ function renderDialog(commitment: Commitment, occurrence: Occurrence) {
     <QueryClientProvider client={client}>
       <ConnectionProvider>
         <MemoryRouter>
-          <OccurrencesDialog commitment={commitment} onClose={() => undefined} />
+          <Occurrences commitment={commitment} />
         </MemoryRouter>
       </ConnectionProvider>
     </QueryClientProvider>,
@@ -94,7 +94,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('OccurrencesDialog: the card that holds the purchase', () => {
+describe('Occurrences: the card that holds the purchase', () => {
   it.each([
     ['the bill moved to another card', onCard(NEW_CARD)],
     ['the bill moved to an account', onAccount],

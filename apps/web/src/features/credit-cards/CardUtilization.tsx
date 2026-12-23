@@ -44,25 +44,27 @@ export function CardMark({
 }
 
 /**
- * Limit usage, written as a sentence of numbers: what is used (the serif figure
- * tier), "de" the limit, a bar that says the same in length, then the share and
- * what is left. The bar is a progressbar like the budgets' and goals': colour
- * shifts with pressure but every number is also in text.
+ * Limit usage in one compact block: what is free, a bar for the share in use
+ * and, unless the caller leaves it out, what is used of the whole limit. The bar
+ * is a progressbar like the budgets' and goals': colour shifts with pressure but
+ * every number is also in text.
  *
  * <p>All amounts are shown in the card's own currency, passed by the caller from
  * the card itself rather than read off `limit`: a card cached before
  * multi-currency was stamped with its currency at the top level only, and its
  * nested limit has none.
  *
- * <p>"Usado" and "Disponível" are bare text beside their amount, in the same
+ * <p>"Usado" and "Limite livre" are bare text beside their amount, in the same
  * element, so a reader (and a test) that looks the label up lands on the value.
  */
 export default function CardUtilization({
   limit,
   currency,
+  withUsed = true,
 }: {
   limit: CardLimit
   currency: CurrencyCode
+  withUsed?: boolean
 }) {
   const percent = Math.max(0, Math.min(limit.utilizationPercent, 100))
   const tone =
@@ -73,32 +75,36 @@ export default function CardUtilization({
         : 'cc-bar-ok'
   return (
     <div className="cc-utilization">
-      <div className="cc-usage-row">
-        <p className="cc-usage">
-          Usado{' '}
-          <Money value={limit.usedLimit} currency={currency} className="t-figure" />
-        </p>
-        <p className="cc-usage-of">
-          de <Money value={limit.creditLimit} currency={currency} />
-        </p>
-      </div>
-      <div
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        aria-valuetext={`${formatPercent(limit.utilizationPercent)} do limite em uso`}
-        aria-label="Utilização do limite"
-        className={`cc-bar ${tone}`}
-      >
-        <span className="cc-bar-fill" style={{ width: `${percent}%` }} />
-      </div>
-      <div className="cc-utilization-legend">
-        <span>{formatPercent(limit.utilizationPercent)} do limite</span>
-        <span>
-          Disponível <Money value={limit.availableLimit} currency={currency} className="cc-available" />
+      <div className="cc-utilization-free">
+        <span className="cc-utilization-legend">
+          Limite livre{' '}
+          <Money value={limit.availableLimit} currency={currency} className="cc-available" />
         </span>
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-valuetext={`${formatPercent(limit.utilizationPercent)} do limite em uso`}
+          aria-label="Utilização do limite"
+          className={`cc-bar ${tone}`}
+        >
+          <span className="cc-bar-fill" style={{ width: `${percent}%` }} />
+        </div>
+        {/* The bar shows the used share, so say it where no "Usado" line does. */}
+        {!withUsed && (
+          <span className="cc-utilization-legend cc-utilization-share">
+            {formatPercent(limit.utilizationPercent)} usado
+          </span>
+        )}
       </div>
+      {withUsed && (
+        <p className="cc-usage">
+          Usado <Money value={limit.usedLimit} currency={currency} /> de{' '}
+          <Money value={limit.creditLimit} currency={currency} /> (
+          {formatPercent(limit.utilizationPercent)})
+        </p>
+      )}
     </div>
   )
 }

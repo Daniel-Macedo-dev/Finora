@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import { localId } from '../../offline/outbox/projection'
 import type { OutboxEntry } from '../../offline/outbox/types'
 import {
@@ -667,11 +668,14 @@ export function useDeleteOption(itemId: number) {
  */
 export function useExecutePurchase(itemId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (request: ExecutePurchaseRequest) => {
-      assertServerIds(itemId, request.optionId)
-      return api.post<ExecutePurchaseResponse>(`/wishlist/${itemId}/purchase`, request)
+  return useGuardedMutation(
+    {
+      mutationFn: async (request: ExecutePurchaseRequest) => {
+        assertServerIds(itemId, request.optionId)
+        return api.post<ExecutePurchaseResponse>(`/wishlist/${itemId}/purchase`, request)
+      },
+      onSuccess: () => invalidateFinancialData(queryClient),
     },
-    onSuccess: () => invalidateFinancialData(queryClient),
-  })
+    itemId,
+  )
 }

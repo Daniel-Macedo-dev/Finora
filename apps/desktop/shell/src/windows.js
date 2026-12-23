@@ -1,13 +1,31 @@
 'use strict'
 
-const { BrowserWindow, shell } = require('electron')
+const path = require('node:path')
+const { app, BrowserWindow, nativeTheme, shell } = require('electron')
 
 const config = require('./config')
 const messages = require('./messages')
 const { isAbortedLoad, isLoadFailure, navigationVerdict } = require('./navigation')
 
 const SECURE = { nodeIntegration: false, contextIsolation: true, sandbox: true }
-const BACKGROUND = '#f6f7f5'
+
+// The web app's tokens (apps/web/src/index.css) in sRGB hex, since backgroundColor takes no oklch.
+// test/windowsTheme.test.js holds them to that file.
+const PALETTE = {
+  light: { page: '#f6f4f0', ink: '#191713', hint: '#65615b', arc: '#8b6000', track: '#dad6d0' },
+  dark: { page: '#101214', ink: '#eceef0', hint: '#9aa0a8', arc: '#e6c94d', track: '#2a2d32' },
+}
+
+/** What a window shows before its page paints, in the system's theme of this moment. */
+function background() {
+  return PALETTE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].page
+}
+
+function variables(colours) {
+  return Object.entries(colours)
+    .map(([name, value]) => `--${name}:${value}`)
+    .join(';')
+}
 
 let loading = null
 let errorWindow = null
@@ -17,18 +35,26 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 }
 
+/** Finora's icon: packed beside the app when installed, in build/ in development. */
+function iconPath() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'icon.ico') : path.join(__dirname, '..', 'build', 'icon.ico')
+}
+
 /** A self-contained page (data: URL, no remote content, no script). */
 function dataUrl(body) {
   const html =
     '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' +
     '<title>Finora</title><style>' +
-    `html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;background:${BACKGROUND};` +
-    'color:#14211c;font:15px/1.5 "Segoe UI",system-ui,sans-serif;text-align:center}' +
-    'main{max-width:440px;padding:24px}h1{margin:0 0 12px;font-size:20px;color:#0e7a5f}p{margin:0 0 10px}' +
-    '.hint{color:#5b6b64;font-size:13px}' +
-    '.spin{width:28px;height:28px;margin:0 auto 14px;border:3px solid #cfe3dc;border-top-color:#0e7a5f;' +
-    'border-radius:50%;animation:s 0.9s linear infinite}@keyframes s{to{transform:rotate(360deg)}}' +
+    `:root{color-scheme:light dark;${variables(PALETTE.light)}}` +
+    `@media (prefers-color-scheme:dark){:root{${variables(PALETTE.dark)}}}` +
+    'html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;background:var(--page);' +
+    'color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;text-align:center}' +
+    'main{max-width:440px;padding:24px}h1{margin:0 0 12px;font-size:20px;font-weight:600;color:var(--ink)}' +
+    'p{margin:0 0 10px;overflow-wrap:anywhere}.hint{color:var(--hint);font-size:13px}' +
+    '.spin{width:28px;height:28px;margin:0 auto 14px;border:3px solid var(--track);border-top-color:var(--arc);' +
+    'border-radius:50%}@media (prefers-reduced-motion:no-preference){.spin{animation:s 0.9s linear infinite}}' +
+    '@keyframes s{to{transform:rotate(360deg)}}' +
     `</style></head><body>${body}</body></html>`
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
@@ -60,7 +86,8 @@ function showLoading() {
     resizable: false,
     maximizable: false,
     title: 'Finora',
-    backgroundColor: BACKGROUND,
+    icon: iconPath(),
+    backgroundColor: background(),
     webPreferences: SECURE,
   })
   loading.removeMenu()
@@ -84,7 +111,8 @@ function showError(text) {
     minimizable: false,
     maximizable: false,
     title: 'Finora',
-    backgroundColor: BACKGROUND,
+    icon: iconPath(),
+    backgroundColor: background(),
     webPreferences: SECURE,
   })
   errorWindow = win
@@ -110,9 +138,10 @@ function showMain({ onShown, onLoadFailed }) {
     minWidth: 1000,
     minHeight: 700,
     title: 'Finora',
+    icon: iconPath(),
     autoHideMenuBar: true,
     show: false,
-    backgroundColor: BACKGROUND,
+    backgroundColor: background(),
     webPreferences: SECURE,
   })
   const contents = main.webContents

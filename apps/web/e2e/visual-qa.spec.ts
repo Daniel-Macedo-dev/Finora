@@ -372,6 +372,7 @@ test('captura estados principais em todos os viewports', async ({ page }) => {
 
     await page.goto('/commitments')
     await page.waitForLoadState('networkidle')
+    await page.getByRole('button', { name: 'Ocorrências de TV a cabo antiga' }).click()
     await page.getByRole('button', { name: /Crédito legado — migrar para cartão/ }).click()
     await page.screenshot({ path: `${OUT}/${viewport.name}/legacy-mapping.png`, fullPage: true })
     await page.keyboard.press('Escape')

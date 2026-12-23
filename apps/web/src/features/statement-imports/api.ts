@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { api, queryString, type PageResponse } from '../../lib/api'
 import { invalidateAfterRefusal, invalidateFinancialData } from '../../lib/financialData'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import type {
   BatchDetail,
   BatchSummary,
@@ -190,7 +191,7 @@ export function usePatchItem() {
  */
 export function useConfirmImport() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationKey: CONFIRM_KEY,
     mutationFn: ({
       batchId,
@@ -221,7 +222,7 @@ export function useConfirmImport() {
 
 export function useUndoItem() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: ({ batchId, itemId }: { batchId: number; itemId: number }) =>
       api.post<ConfirmResponse>(`/statement-imports/${batchId}/items/${itemId}/undo`),
     onSettled: (_data, error) => invalidateImported(queryClient, error),
@@ -230,7 +231,7 @@ export function useUndoItem() {
 
 export function useUndoBatch() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: ({ batchId }: { batchId: number }) =>
       api.post<ConfirmResponse>(`/statement-imports/${batchId}/undo`),
     onSettled: (_data, error) => invalidateImported(queryClient, error),

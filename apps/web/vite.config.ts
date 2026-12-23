@@ -1,7 +1,7 @@
-/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { configDefaults } from 'vitest/config'
 
 // Same rule as e2e/env.ts parseApiOrigin: never an empty origin.
 const apiTarget = (process.env.FINORA_API_URL?.trim() ?? '').replace(/\/+$/, '') || 'http://localhost:8080'
@@ -22,8 +22,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        background_color: '#f6f7f5',
-        theme_color: '#0e7a5f',
+        background_color: '#f6f4f0',
+        theme_color: '#f6f4f0',
         orientation: 'any',
         icons: [
           { src: '/pwa-192.svg', sizes: '192x192', type: 'image/svg+xml' },
@@ -77,5 +77,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     exclude: ['e2e/**', 'node_modules/**'],
+    // Tests read the stylesheets from disk, so --changed cannot link them to a CSS edit.
+    // The second pattern covers a checkout inside a dot folder, which a plain ** does not cross.
+    forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/*.css', '**/.*/**/*.css'],
   },
 })

@@ -45,14 +45,14 @@ seguem na moeda em que nasceram e o `converted` é recalculado a cada resposta.
 
 ### O que passa a vir convertido
 
-Nove campos do dashboard e dois da visão geral de contas.
+Dez campos do dashboard e dois da visão geral de contas.
 
 | Campo | Data da conversão |
 | --- | --- |
 | `accountBalances` | hoje (relógio injetado) |
 | `income`, `expense`, `previousMonthExpense` | o dia de cada transação |
 | `monthResult` | receitas convertidas menos despesas convertidas |
-| `upcomingCommitmentsTotal` | hoje |
+| `upcomingExpenseTotals`, `upcomingIncomeTotals` | hoje |
 | `cards.outstanding`, `cards.availableLimit` | hoje |
 | `cards.monthCardExpense` | último dia do mês da fatura, limitado a hoje |
 | `GET /api/accounts/overview`: `totals`, `archivedTotals` | hoje |
@@ -158,8 +158,14 @@ No dashboard:
 - **Cartões e compromissos.** `CurrencyStat` e `CurrencyTotal` já recebem o
   `converted` do API; não há código por cartão.
 
-Em `/accounts`, os painéis "Saldo das contas ativas" e "Saldo das contas
-arquivadas" usam `CurrencyStat` e cada um mostra o próprio estado.
+Em `/accounts`, as regiões "Saldo das contas ativas" e "Saldo das contas
+arquivadas" agrupam as contas por moeda, com o subtotal de `byCurrency` no
+título de cada grupo, e cada região mostra o próprio estado depois dos grupos.
+Com saldo em moeda estrangeira (uma ou várias) e conversão completa, o total
+estimado e as cotações usadas, uma vez. Sem conversão completa, o aviso de
+cotação que falta; quando a moeda é uma só e estrangeira, ele vem depois do aviso
+de que o valor não está na moeda base. Só com a moeda base não há linha de
+estimativa: o total aparece uma vez, no grupo.
 
 O frontend não calcula nada financeiro: exibe `converted.amount`, as cotações e
 as lacunas que o API devolveu. `lib/money.ts` guarda os tipos
@@ -168,7 +174,7 @@ as lacunas que o API devolveu. `lib/money.ts` guarda os tipos
 ### Testes
 
 - API: `TotalsConverterTest` (a diferença de dois totais, as duas ordens de cada
-  par de status), `DashboardConvertedApiTest` (os nove campos, `PARTIAL`,
+  par de status), `DashboardConvertedApiTest` (os dez campos, `PARTIAL`,
   `RATE_MISSING`, resultado do mês com um lado sem cotação, base JPY sem `.00`,
   mês futuro, compromissos, 30 dias, data de cada lançamento, cotação defasada,
   posse, nada gravado),
@@ -260,8 +266,8 @@ número de orçamentos `RATE_STALE`.
 
 - **Tela de orçamentos:** selo "Cotação antiga" e o texto "Cotação de <data>, <N>
   dias: atualize o câmbio para ver o status do orçamento." O consumo, o restante
-  e a barra seguem visíveis, com a frase "Convertido a <taxa> de <data>". O
-  resumo explica por que "Restante" está indisponível.
+  e a marca na régua seguem visíveis, com a frase "Convertido a <taxa> de
+  <data>". A linha "Total" explica por que o restante do mês está indisponível.
 - **Painel:** o selo "Tudo sob controle" só aparece com `exceededCount`,
   `warningCount`, `incompleteCount` e `staleCount` todos iguais a 0. Com
   `staleCount > 0` aparece o selo "Cotação antiga". Um `staleCount` ausente (painel

@@ -257,8 +257,7 @@ describe('CreditCardDetailPage tables', () => {
   function renderDetail() {
     stubApi({
       '/credit-cards/1': CARD,
-      // The partly paid one is the featured invoice (no table); the overdue and
-      // the paid ones each fill a table; no future invoice, so no disclosure.
+      // An overdue, a paid and a partly paid invoice: three months on the strip.
       '/credit-cards/1/invoices': [OVERDUE_INVOICE, PAID_INVOICE, INVOICE],
       '/credit-cards/1/purchases': PURCHASES,
     })
@@ -270,11 +269,11 @@ describe('CreditCardDetailPage tables', () => {
     )
   }
 
-  it('puts the invoices and purchases tables inside a scroll wrapper', async () => {
+  it('puts the purchases table inside a scroll wrapper', async () => {
     const { container } = renderDetail()
     await screen.findByText('Notebook')
-    // Overdue and history invoice tables, then the purchases table.
-    expectEveryTableInWrapper(container, 3)
+    // Invoices are a strip of months now: purchases are the only table.
+    expectEveryTableInWrapper(container, 1)
   })
 
   it('clips a long category badge but keeps its full text and title', async () => {
@@ -315,12 +314,10 @@ describe('CreditCardDetailPage tables', () => {
   it('names each table wrapper as a focusable region', async () => {
     renderDetail()
     await screen.findByText('Notebook')
-    for (const name of ['Faturas vencidas do cartão', 'Faturas do cartão', 'Compras do cartão']) {
-      const wrapper = screen.getByRole('region', { name })
-      expect(wrapper).toHaveClass('table-wrap')
-      expect(wrapper).toHaveAttribute('tabindex', '0')
-      expect(wrapper.querySelector('table.cc-table')).not.toBeNull()
-    }
+    const wrapper = screen.getByRole('region', { name: 'Compras do cartão' })
+    expect(wrapper).toHaveClass('table-wrap')
+    expect(wrapper).toHaveAttribute('tabindex', '0')
+    expect(wrapper.querySelector('table.cc-table')).not.toBeNull()
   })
 
   it('renders a single long word description with the plain description class', async () => {

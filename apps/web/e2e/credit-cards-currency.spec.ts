@@ -71,21 +71,23 @@ test.describe('Cenário — Cartão em moeda estrangeira', () => {
 
     const main = page.getByRole('main')
 
-    // List: limit, utilization and next due amount in dollars.
+    // List: free limit and next due amount in dollars.
     await page.goto('/credit-cards')
-    const tile = page.getByRole('link', { name: /Cartão Viagem/ })
-    await expect(tile).toBeVisible()
-    await expect(tile).toContainText(/US\$\s5\.000,00/)
-    await expect(tile).toContainText(/US\$\s500,00/)
+    const cardLink = page.getByRole('link', { name: /Cartão Viagem/ })
+    const row = page.getByRole('listitem').filter({ has: cardLink })
+    await expect(row).toBeVisible()
+    await expect(row).toContainText(/US\$\s4\.000,00/)
+    await expect(row).toContainText(/US\$\s500,00/)
     await expect(main).not.toContainText('R$')
 
-    // Detail: limit meter, invoices table and purchases table.
-    await tile.click()
+    // Detail: limit meter, invoice months and purchases table.
+    await cardLink.click()
     await expect(page.getByRole('heading', { name: 'Cartão Viagem' })).toBeVisible()
     await expect(page.getByText('Usado')).toContainText(/US\$\s1\.000,00/)
-    await expect(page.getByText('Disponível')).toContainText(/US\$\s4\.000,00/)
-    const invoices = page.getByRole('region', { name: 'Faturas' })
-    await expect(invoices.getByRole('row', { name: /março de 2031/ })).toContainText(
+    await expect(page.getByText('Usado')).toContainText(/US\$\s5\.000,00/)
+    await expect(page.getByText('Limite livre')).toContainText(/US\$\s4\.000,00/)
+    const invoices = page.getByRole('region', { name: 'Faturas', exact: true })
+    await expect(invoices.getByRole('listitem').filter({ hasText: 'março de 2031' })).toContainText(
       /US\$\s500,00/,
     )
     const purchases = page.getByRole('region', { name: 'Compras' })
@@ -182,14 +184,16 @@ test.describe('Cenário — Cartão em moeda estrangeira', () => {
 
     const main = page.getByRole('main')
     await page.goto('/credit-cards')
-    const tile = page.getByRole('link', { name: /Cartão Tóquio/ })
-    await expect(tile).toContainText(/JP¥\s500\.000/)
-    await expect(tile).toContainText(/JP¥\s10\.000/)
+    const cardLink = page.getByRole('link', { name: /Cartão Tóquio/ })
+    const row = page.getByRole('listitem').filter({ has: cardLink })
+    await expect(row).toContainText(/JP¥\s470\.000/)
+    await expect(row).toContainText(/JP¥\s10\.000/)
     await expect(main).not.toContainText('R$')
     await expect(main).not.toContainText(',00')
 
-    await tile.click()
-    await expect(page.getByText('Disponível')).toContainText(/JP¥\s470\.000/)
+    await cardLink.click()
+    await expect(page.getByText('Usado')).toContainText(/JP¥\s500\.000/)
+    await expect(page.getByText('Limite livre')).toContainText(/JP¥\s470\.000/)
     const purchases = page.getByRole('region', { name: 'Compras' })
     await expect(purchases.getByRole('row', { name: /Hotel em Tóquio/ })).toContainText(
       /JP¥\s30\.000/,

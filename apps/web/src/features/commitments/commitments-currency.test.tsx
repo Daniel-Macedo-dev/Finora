@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import CommitmentsPage from './CommitmentsPage'
-import OccurrencesDialog from './OccurrencesDialog'
 import type { Commitment } from './types'
 import { emptyTotals, formatMoney, type CurrencyCode } from '../../lib/money'
 import { ConnectionProvider } from '../../offline/connection'
@@ -65,7 +65,8 @@ function mockApi(commitments: Commitment[]) {
         return jsonResponse({
           from: '2026-12-01',
           to: '2027-02-01',
-          totals: emptyTotals('BRL'),
+          expenseTotals: emptyTotals('BRL'),
+          incomeTotals: emptyTotals('BRL'),
           items: [],
         })
       }
@@ -151,33 +152,36 @@ describe('commitments list currency', () => {
   })
 })
 
-describe('OccurrencesDialog currency', () => {
-  async function renderDialog(target: Commitment) {
+describe('commitment panel currency', () => {
+  async function renderPanel(target: Commitment) {
     mockApi([target])
-    renderWithProviders(<OccurrencesDialog commitment={target} onClose={() => undefined} />)
-    const footnote = (await screen.findByText(/Valor por ocorrência/)) as HTMLElement
-    return within(footnote).getByText((_, element) => element?.classList.contains('money') ?? false)
+    renderWithProviders(<CommitmentsPage />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: `Ocorrências de ${target.description}` }),
+    )
+    const amount = screen.getByText('por ocorrência').parentElement as HTMLElement
+    return within(amount).getByText((_, element) => element?.classList.contains('money') ?? false)
   }
 
   it('shows the per-occurrence amount of a USD commitment in dollars', async () => {
-    const money = await renderDialog(USD)
+    const money = await renderPanel(USD)
     const text = plain(money.textContent)
-    expect(text).toBe(plain(formatMoney(USD.amount, 'USD')))
+    expect(text).toBe(plain(formatMoney(-USD.amount, 'USD')))
     expect(text).not.toContain('R$')
   })
 
   it('shows the per-occurrence amount of a JPY commitment without decimals', async () => {
-    const money = await renderDialog(JPY)
+    const money = await renderPanel(JPY)
     const text = plain(money.textContent)
-    expect(text).toBe(plain(formatMoney(JPY.amount, 'JPY')))
+    expect(text).toBe(plain(formatMoney(-JPY.amount, 'JPY')))
     expect(text).not.toContain(',00')
     expect(text).not.toContain('R$')
   })
 
   it('still shows a BRL commitment in reais', async () => {
-    const money = await renderDialog(BRL)
+    const money = await renderPanel(BRL)
     const text = plain(money.textContent)
-    expect(text).toBe(plain(formatMoney(BRL.amount, 'BRL')))
+    expect(text).toBe(plain(formatMoney(-BRL.amount, 'BRL')))
     expect(text).toContain('R$')
   })
 })

@@ -54,9 +54,21 @@ interface BalanceChartProps {
   events: ForecastEvent[]
   from: string
   to: string
+  /** Called with the date of the point clicked, or chosen with the arrow keys and Enter. */
+  onPickDate?: (date: string) => void
+  /** Set for a short plot, where nothing is written above the line: no headroom is kept for it. */
+  compact?: boolean
 }
 
 const DAY_MS = 86_400_000
+
+/**
+ * A plot shorter than this (at the default text size) has no room for values
+ * written on the line: the end and lowest points keep their dots, the figures are
+ * in the sentence above the chart, and no event is marked. A label under the last
+ * point would otherwise land on the date axis.
+ */
+const SHORT_PLOT_PX = 100
 
 interface TickProps {
   x?: number | string
@@ -297,7 +309,7 @@ function EndMarker({ cx = 0, cy = 0, label, side, points }: EndMarkerProps) {
     <Marker
       cx={cx}
       cy={cy}
-      label={label}
+      label={geometry && geometry.plotHeight < SHORT_PLOT_PX ? '' : label}
       anchor={placement.anchor}
       dx={placement.dx}
       labelX={cx - endLabelPad(placement)}
@@ -338,7 +350,7 @@ function LowMarker({ cx = 0, cy = 0, label, fraction, points, end }: LowMarkerPr
     <Marker
       cx={cx}
       cy={cy}
-      label={label}
+      label={geometry && geometry.plotHeight < SHORT_PLOT_PX ? '' : label}
       anchor={placement.anchor}
       side={placement.side}
       tone="low"
@@ -413,7 +425,7 @@ function EventMarker({
  */
 function EventMarkers({ marks, points, closing, low, zero, t0 }: EventMarkersProps) {
   const geometry = useStepGeometry(points)
-  if (!geometry || marks.length === 0) return null
+  if (!geometry || marks.length === 0 || geometry.plotHeight < SHORT_PLOT_PX) return null
 
   const bounds: LabelRect = {
     left: geometry.plotLeft,
@@ -541,8 +553,10 @@ function LargeTextMarkers({
   }
 
   const endText = endDot && { x: endDot.x - END_LABEL_PAD_PX, y: endDot.y }
-  const endPlacement = endText && take(endText, closing.label, 'end', closing.side)
-  const lowPlacement = low && lowDot ? take(lowDot, low.label, anchorFor(low.fraction), 'below') : null
+  const short = plotHeight < SHORT_PLOT_PX * textScale
+  const endPlacement = endText && !short ? take(endText, closing.label, 'end', closing.side) : null
+  const lowPlacement =
+    low && lowDot && !short ? take(lowDot, low.label, anchorFor(low.fraction), 'below') : null
 
   const zeroY = zero ? geometry.pixel(t0, 0)?.y : undefined
   let zeroLabel: ReactElement | null = null
@@ -572,7 +586,7 @@ function LargeTextMarkers({
   })
   for (const { dot } of placed) obstacles.push(dotRect(dot, 3.5))
 
-  const events = placed.flatMap(({ mark, dot }) => {
+  const events = (short ? [] : placed).flatMap(({ mark, dot }) => {
     const labelWidth = estimateLabelWidth(mark.label, textScale)
     const placement = placeEventLabel({
       dot,
@@ -638,10 +652,10 @@ function LargeTextMarkers({
  * would make the taller line look like the larger sum.
  *
  * <p>The horizontal axis is real time, so a long gap between two events looks
- * like one. The end value and the lowest point are written on the chart; the
- * rest is in the tooltip and in the monthly table below.
+ * like one. Where the plot is tall enough, the end value and the lowest point are
+ * written on the chart; the rest is in the tooltip and in the ledger below.
  */
-export default function BalanceChart({ summary, events, from, to }: BalanceChartProps) {
+export default function BalanceChart({ summary, events, from, to, onPickDate, compact }: BalanceChartProps) {
   const currency = summary.currency
   const [plotNode, setPlotNode] = useState<HTMLDivElement | null>(null)
   const textScale = useTextScale(plotNode)
@@ -815,10 +829,21 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
     t0,
   }
 
+  // The tooltip is the point under the pointer, or the one the arrow keys are on.
+  const pick = (chart: HTMLElement) => {
+    const date = chart.querySelector<HTMLElement>('.balance-tooltip[data-date]')?.dataset.date
+    if (date) onPickDate?.(date)
+  }
+
   return (
     <div
       className="balance-chart"
       role="img"
+      data-pickable={onPickDate ? '' : undefined}
+      onClick={(event) => pick(event.currentTarget)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') pick(event.currentTarget)
+      }}
       aria-label={`Saldo projetado em ${currency}: de ${formatMoney(
         summary.openingBalance,
         currency,
@@ -828,14 +853,20 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
       )} em ${formatDate(to)}; menor saldo ${formatMoney(
         summary.lowestBalance,
         currency,
-      )}. Os valores estão detalhados no resumo mensal e na lista de eventos.`}
+      )}. Os valores estão detalhados nos meses e eventos abaixo. Clique num ponto, ou use as setas e Enter, para ir ao mês.`}
     >
       {/* The key restarts the draw-in when the horizon changes. */}
       <div className="balance-plot" key={`${from}|${to}`} ref={setPlotNode}>
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={points}
-            margin={{ top: Math.round(28 * textScale), right: CHART_MARGIN_RIGHT, bottom: 4, left: 0 }}
+            // Compact keeps only the room of the dot and half a tick label.
+            margin={{
+              top: Math.round((compact ? 8 : 28) * textScale),
+              right: CHART_MARGIN_RIGHT,
+              bottom: 4,
+              left: 0,
+            }}
           >
             <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
             <XAxis

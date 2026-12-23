@@ -169,6 +169,22 @@ parcelas e limite — mantendo o original como auditoria financeiramente
 inativa, sem nunca contar a despesa duas vezes. Ver
 [legacy-credit-conversion.md](legacy-credit-conversion.md).
 
+## Telas
+
+- **Lista (`/credit-cards`):** uma linha por cartão, em ordem de ação: vencidas
+  primeiro, depois o vencimento mais próximo (`nextDueInvoice.dueDate`), depois
+  os cartões sem fatura em aberto. A linha mostra vencimento, valor em aberto,
+  situação em palavras, "Ver fatura", o ciclo atual (fechamento e vencimento) e
+  o limite livre. Os encerrados ficam recolhidos em "Encerrados (n)". Não há
+  contadores nem total entre cartões.
+- **Cartão (`/credit-cards/:cardId`):** cabeçalho com limite livre e usado; todas
+  as faturas numa faixa de meses, da mais antiga à mais nova, aberta no mês
+  marcado (a fatura aberta, senão a próxima a pagar), que mostra também o
+  fechamento e o total; e as compras na largura inteira. Cada mês mostra o valor
+  em aberto, ou o total quando a fatura está paga. Se uma fatura vencida está
+  fora da vista, "Vencidas (n)" leva até ela; havendo várias, cada clique vai à
+  próxima na ordem do tempo e depois recomeça.
+
 ## Moeda na interface
 
 Todo valor de cartão, fatura, compra e pagamento está na **moeda do cartão**, que

@@ -190,7 +190,7 @@
 
 /* The list heading takes the focus after a delete. It is hidden from view, so
    the panel it names draws the ring. */
-.tx-panel:has(> h2:focus-visible) {
+.tx-panel:has(.tx-ledger > h2:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -368,7 +368,7 @@
 /* ---------- ledger: day headers and rows ---------- */
 
 /* The date, once per day, on a linen band 32px tall: the label, then a
-   calibrated rule (Régua) running to the right edge. The latest day carries the
+   calibrated rule (Régua) running to the right edge. Today's group carries the
    Marco ahead of its label. */
 .tx-day {
   display: flex;
@@ -389,15 +389,21 @@
   flex: none;
 }
 
+/* The Marco's place, kept on days that have none: every date starts alike. As
+   wide as a row's dot, so the ring sits over the dots and the date over the
+   names. */
+.tx-day-mark {
+  display: inline-flex;
+  justify-content: center;
+  flex: none;
+  width: 8px;
+}
+
 .tx-day .regua {
   flex: 1 1 auto;
   width: auto;
   min-width: var(--space-lg);
   margin-left: var(--space-xs);
-}
-
-.tx-panel-head + .visually-hidden + .tx-day {
-  border-top: 0;
 }
 
 .tx-list {
@@ -544,10 +550,16 @@
   line-height: var(--lh-label);
 }
 
+/* "Account, method" on one line while it fits; when it does not, it wraps inside
+   its own row, whole: two accounts that differ anywhere never read the same.
+   The padding keeps wrapped lines clear of the row's rules. */
 .tx-payment-text {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding-block: var(--space-xs);
+  overflow-wrap: anywhere;
+}
+
+.tx-method {
   white-space: nowrap;
 }
 
@@ -615,7 +627,7 @@
   }
 
   /* "Chegada por Dia", 460ms at most: the day rules draw in one after another
-     (see Régua, 60ms apart, 280ms each), the latest day's Marco settles (80ms
+     (see Régua, 60ms apart, 280ms each), today's Marco settles (80ms
      delay), and the first twelve rows glide 4px into place, 24ms apart. Only a
      transform: a row is never invisible, and the end state is the page as it is. */
   .tx-row[data-glide] {
@@ -670,13 +682,15 @@
 }
 
 @media (min-width: 900px) {
-  /* The menu sits left of the amount and shows on hover, so the amount always
-     ends at the card's inner edge (20px), with or without the menu. */
+  /* The menu closes the row, after the amount. Its track is as wide in every
+     row, shown or not, so all the amounts end on one edge. The account and the
+     method get the widest of the text tracks. */
   .tx-row {
     grid-template-columns:
-      8px minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr) 36px minmax(7.5rem, auto);
-    grid-template-areas: 'dot main cat pay menu amount';
-    padding-right: var(--tx-pad);
+      8px minmax(0, 2.1fr) minmax(0, 1fr) minmax(0, 2.5fr) minmax(8.5rem, auto) 36px;
+    grid-template-areas: 'dot main cat pay amount menu';
+    column-gap: var(--space-sm);
+    padding-right: var(--space-sm);
   }
 
   .btn.tx-menu-button {
@@ -695,8 +709,10 @@
     visibility: hidden;
   }
 
+  /* Wide enough for nine digits, so a large amount does not push its row's
+     columns out of line with the others. */
   .tx-row .tx-amount {
-    min-width: 8rem;
+    min-width: 8.5rem;
   }
 }
 
@@ -784,6 +800,13 @@
   padding: var(--space-md);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* The window: wide enough for the optional fields to stand beside the others. */
+@media (min-width: 900px) {
+  .dialog[open]:has(.tx-form) {
+    width: min(760px, calc(100vw - 2rem));
+  }
 }
 
 /* The required fields come first, in the order a person thinks of them: the kind
@@ -1095,6 +1118,352 @@
   color: var(--brand-ink);
   font-weight: var(--fw-label);
   text-decoration-color: var(--brand-soft-edge);
+}
+
+/* ---------- the form in the window: two columns ---------- */
+
+/* The essential fields in one column, in two tracks so that Data stands over
+   Moeda, and the optional ones beside them. A rem query on the sheet, so large
+   text goes back to one column. The DOM order is the reading and Tab order. */
+@container tx-form (min-width: 42rem) {
+  .tx-form-grid {
+    grid-template-columns: minmax(0, 14fr) minmax(0, 8fr) minmax(0, 23fr);
+    /* The last row takes what the optional column has over the other one. */
+    grid-template-rows: repeat(3, auto) 1fr;
+    row-gap: var(--space-20);
+  }
+
+  .tx-form-grid > .tx-col-mode,
+  .tx-form-grid > .tx-col-amount {
+    grid-column: 1;
+  }
+
+  .tx-form-grid > .tx-col-date,
+  .tx-form-grid > .tx-col-currency {
+    grid-column: 2;
+  }
+
+  .tx-form-grid > .tx-span,
+  .tx-form-grid > .tx-col-amount.tx-col-wide {
+    grid-column: 1 / 3;
+  }
+
+  .tx-form-grid > .tx-optional {
+    grid-column: 3;
+    grid-row: 1 / -1;
+    gap: var(--space-xs);
+    margin-top: 0;
+    margin-left: var(--space-sm);
+  }
+
+  /* As tall as the mode switch beside it. */
+  .tx-col-date .input {
+    min-height: calc(var(--target-min) + 2 * var(--space-xs));
+  }
+
+  /* One field a line, down to the foot of the other column: the notes take
+     whatever height is left. */
+  .tx-optional-tray {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .tx-optional-tray > :last-child,
+  .tx-optional-tray > :last-child > .field {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .tx-form .tx-optional-tray .textarea {
+    /* An auto basis, so the height below counts and not the two rows' own. */
+    flex: 1 0 auto;
+    height: 4rem;
+    min-height: 4rem;
+  }
+}
+
+/* ---------- the window: entries beside the month ---------- */
+
+/* From 900px: one toolbar over two columns, the entries on the left and the
+   month's sums and count on the right. The toolbar and the column stick under
+   the app header while the entries scroll. */
+@media (min-width: 900px) {
+  /* A sheet-wide measure: the column, and the room it keeps when it is empty. */
+  :root {
+    --tx-column: 14rem;
+    /* The stuck toolbar: one control and its padding. */
+    --tx-toolbar-height: calc(var(--target-min) + var(--space-md));
+  }
+
+  /* A short foot, so the column has the window's height down to the last row. */
+  .app-main:has(> .tx-toolbar) {
+    padding-bottom: var(--space-md);
+  }
+
+  /* 16px from the header actions to the controls: 8 here, 8 inside the bar. */
+  .page-header:has(+ .tx-toolbar) {
+    margin-bottom: var(--space-sm);
+  }
+
+  /* Paper behind it, so the entries pass underneath and never show through. */
+  .tx-toolbar {
+    position: sticky;
+    top: var(--topbar-height);
+    z-index: 5;
+    flex-wrap: nowrap;
+    margin-bottom: var(--space-sm);
+    padding-block: var(--space-sm);
+    background: var(--bg-page);
+  }
+
+  /* The paper fades out over the entries' column, so a row whose day has let go
+     slides under it instead of being sliced. Invisible over bare paper. */
+  .tx-toolbar::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    right: calc(var(--tx-column) + var(--space-md));
+    left: 0;
+    height: var(--space-sm);
+    background: linear-gradient(var(--bg-page), transparent);
+    pointer-events: none;
+  }
+
+  /* One control, one edge: the arrows drop their own boxes, and the picker
+     wears the same edge and height as the fields beside it. */
+  .tx-toolbar .month-picker {
+    height: var(--control-height);
+    border-color: var(--control-border);
+  }
+
+  .tx-toolbar .month-picker .btn {
+    border: 0;
+  }
+
+  .tx-toolbar .month-picker-label {
+    min-width: 9rem;
+    font-weight: var(--fw-strong);
+  }
+
+  /* One line, "Mês atual" or not: the search gives way first, then the selects.
+     A long category name never widens its select. */
+  .tx-filters,
+  .tx-filters[data-open='false'] {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .tx-filters .tx-search {
+    flex: 1 1 8rem;
+    max-width: none;
+  }
+
+  .tx-filters .tx-filter {
+    flex: 0 1 11rem;
+    min-width: 0;
+  }
+
+  /* The last control sits over the column, edge to edge with it. */
+  .tx-filters .tx-filter:last-child {
+    flex-basis: var(--tx-column);
+    margin-left: var(--space-sm);
+  }
+
+  /* Loading, an error and "no match" stay in the entries' column. */
+  .tx-alone {
+    margin-right: calc(var(--tx-column) + var(--space-md));
+  }
+
+  .tx-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--tx-column);
+    column-gap: var(--space-md);
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .tx-ledger {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .tx-panel:has(.tx-ledger > h2:focus-visible) {
+    outline: 0;
+  }
+
+  .tx-ledger:has(> h2:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Nothing is clipped here (a row's focus ring must show), so the tinted ends
+     round their own corners inside the card's. */
+  .tx-ledger > h2 + .tx-day-group > .tx-day {
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  }
+
+  .tx-ledger > .tx-day-group:last-child > .tx-list > .tx-row:last-child {
+    border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+  }
+
+  /* The day stays under the toolbar while its own entries scroll. The margin of
+     one row, taken back by the list, makes it let go when less than a whole row
+     of its day is left: it never stands over an empty strip or another day. */
+  .tx-day {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--tx-toolbar-height));
+    z-index: 1;
+    margin-bottom: var(--row-height);
+    color: var(--ink-primary);
+    font-weight: var(--fw-strong);
+  }
+
+  .tx-day + .tx-list {
+    margin-top: calc(-1 * var(--row-height));
+  }
+
+  /* A soft edge under the band: a row going under it reads as scrolling. */
+  .tx-day::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    height: var(--space-sm);
+    background: linear-gradient(var(--border), transparent);
+    pointer-events: none;
+  }
+
+  /* The description leads its row; category and payment stay quiet. */
+  .tx-description {
+    font-weight: var(--fw-label);
+  }
+
+  /* What takes the focus while tabbing back must clear the toolbar and the
+     stuck day. */
+  .tx-ledger :is(h2, a, button) {
+    scroll-margin-top: calc(var(--tx-toolbar-height) + var(--space-xl));
+  }
+
+  /* The pages sit under the entries but inside the grid's reach, so the column
+     stays put down to "Próxima": the grid gets a last row as tall as they are,
+     and they are drawn over its left side. */
+  .tx-panel:has(+ .tx-pagination) {
+    grid-template-rows: auto calc(var(--target-min) + var(--space-md));
+    margin-bottom: calc(-1 * (var(--target-min) + var(--space-md)));
+  }
+
+  .tx-pagination {
+    position: relative;
+    margin-right: calc(var(--tx-column) + var(--space-md));
+  }
+
+  /* The column. It scrolls by itself only when the currencies do not fit
+     between the toolbar and the foot of the page. */
+  .tx-panel-head {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--tx-toolbar-height));
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: start;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    max-height: calc(100dvh - var(--topbar-height) - var(--tx-toolbar-height) - var(--space-md));
+    padding: var(--space-3) var(--space-md);
+    overflow-y: auto;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .tx-summary {
+    flex: none;
+  }
+
+  .tx-summary-scope {
+    padding-top: 0;
+    color: var(--ink-primary);
+    font-weight: var(--fw-strong);
+    text-wrap: balance;
+  }
+
+  .tx-summary-lines,
+  .tx-summary-lines[data-open='false'] {
+    padding: var(--space-xs) 0 0;
+  }
+
+  /* Each currency: its code, then label left and figure right. A rule parts one
+     currency from the next (from 640px, above); another rules off the total. */
+  .tx-summary-row {
+    flex-direction: column;
+    align-items: stretch;
+    row-gap: 0;
+    padding: var(--space-sm) 0 var(--space-xs);
+  }
+
+  .tx-summary-row + .tx-summary-row {
+    margin-top: var(--space-xs);
+  }
+
+  /* The balance is what its currency comes to: ruled off, larger and heavier. */
+  .tx-summary-row > .tx-stat:last-child {
+    margin-top: var(--space-xs);
+    padding-top: var(--space-xs);
+    border-top: 1px solid var(--border-rule);
+  }
+
+  .tx-summary-row > .tx-stat:last-child dt {
+    color: var(--ink-primary);
+    font-weight: var(--fw-strong);
+  }
+
+  .tx-summary-row > .tx-stat:last-child .money {
+    font-size: var(--fs-body-lg);
+    font-weight: var(--fw-strong);
+    line-height: 1.25;
+  }
+
+  /* A figure too long for the label's line takes the next one, still ending at
+     the right edge. */
+  .tx-stat {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0 var(--space-sm);
+    min-width: 0;
+  }
+
+  .tx-stat dd {
+    margin-left: auto;
+  }
+
+  .tx-stat-currency {
+    flex: none;
+  }
+
+  .tx-stat-currency dd {
+    margin-left: 0;
+    padding-block: 0;
+  }
+
+  .tx-count {
+    padding: 0;
+  }
+
+  .tx-summary + .tx-count {
+    padding-top: var(--space-sm);
+    border-top: 1px solid var(--border);
+  }
 }
 
 /* ---------- large text on a narrow screen ---------- */

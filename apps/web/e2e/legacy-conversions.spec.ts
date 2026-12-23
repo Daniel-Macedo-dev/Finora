@@ -303,6 +303,7 @@ test.describe('Cenário — Conversão assistida de crédito legado', () => {
     expect(commitment.ok()).toBeTruthy()
 
     await page.goto('/commitments')
+    await page.getByRole('button', { name: 'Ocorrências de Streaming antigo' }).click()
     await page.getByRole('button', { name: /Crédito legado — migrar para cartão/ }).click()
     await expect(page.getByText(/Sem retroativos/)).toBeVisible()
     await page.getByLabel('Cartão de destino').selectOption(String(cardId))

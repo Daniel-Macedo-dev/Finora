@@ -1,11 +1,10 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
   ChevronDown,
-  ChevronRight,
   Pencil,
   Plus,
   Trash2,
@@ -23,11 +22,11 @@ import useRecordConfirmation, {
   type Refusal,
 } from '../../components/useRecordConfirmation'
 import { formatDate, formatMonth } from '../../lib/format'
-import CardUtilization, { CardMark } from './CardUtilization'
+import CardUtilization from './CardUtilization'
 import { CardPageLoading } from './CreditCardLoading'
 import CreditCardForm from './CreditCardForm'
 import CreditPurchaseForm from './CreditPurchaseForm'
-import InvoiceStatusBadge from './InvoiceStatusBadge'
+import InvoiceStrip from './InvoiceStrip'
 import {
   useArchiveCreditCard,
   useCancelPurchase,
@@ -43,230 +42,22 @@ import {
   CARD_BRAND_LABELS,
   type CardPurchase,
   type CreditCardRequest,
-  type InvoiceSummary,
   type PurchaseRequest,
 } from './types'
 import './credit-cards.css'
+import './card-pages.css'
 
-/* ---------- invoices: featured, overdue, future, history ---------- */
-
-/**
- * Display-only grouping of what the API sent: the group an invoice falls in
- * follows its `status`. No amount is added up here; every row shows the
- * outstanding amount the API gave for that invoice.
- */
-function groupInvoices(invoices: InvoiceSummary[]) {
-  const featured =
-    invoices.find((invoice) => invoice.status === 'OPEN') ??
-    invoices.find((invoice) => invoice.status === 'CLOSED' || invoice.status === 'PARTIALLY_PAID') ??
-    null
-  const rest = invoices.filter((invoice) => invoice !== featured)
-  return {
-    featured,
-    overdue: rest.filter((invoice) => invoice.status === 'OVERDUE'),
-    upcoming: rest.filter((invoice) => invoice.status === 'UPCOMING'),
-    history: rest.filter((invoice) => invoice.status !== 'OVERDUE' && invoice.status !== 'UPCOMING'),
-  }
-}
-
-type InvoiceTableKind = 'history' | 'overdue' | 'future'
-
-/**
- * An invoice table in the shared reflow contract (a table from 640, stacked rows
- * below). The overdue one keeps only month, due date and what is owed; the
- * future one leaves out the status, which the group already says.
- */
-function InvoiceTable({
-  cardId,
-  invoices,
-  kind,
-  label,
-}: {
-  cardId: number
-  invoices: InvoiceSummary[]
-  kind: InvoiceTableKind
-  label: string
-}) {
-  const full = kind !== 'overdue'
+/** The "Faturas" heading, with room at its end for the way to an overdue month. */
+function invoicesHeading(action?: React.ReactNode) {
   return (
-    <div className="table-wrap" role="region" tabIndex={0} aria-label={label}>
-      <table className="data cc-table">
-        <caption className="visually-hidden">{label}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Mês</th>
-            {full && <th scope="col">Fechamento</th>}
-            <th scope="col">Vencimento</th>
-            {kind === 'history' && <th scope="col">Status</th>}
-            {full && (
-              <th scope="col" className="num">
-                Total
-              </th>
-            )}
-            <th scope="col" className="num">
-              Em aberto
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {invoices.map((invoice) => (
-            <tr key={invoice.id}>
-              <td data-label="Mês">
-                <Link
-                  to={`/credit-cards/${cardId}/invoices/${invoice.id}`}
-                  className="cc-month-link"
-                >
-                  {formatMonth(invoice.referenceMonth)}
-                </Link>
-              </td>
-              {full && (
-                <td data-secondary data-label="Fechamento" data-show-label>
-                  {formatDate(invoice.closingDate)}
-                </td>
-              )}
-              <td data-secondary data-label="Vencimento" data-show-label>
-                {formatDate(invoice.dueDate)}
-              </td>
-              {kind === 'history' && (
-                <td data-secondary data-label="Status">
-                  <InvoiceStatusBadge status={invoice.status} />
-                </td>
-              )}
-              {full && (
-                <td data-secondary className="cc-total-cell" data-label="Total" data-show-label>
-                  <Money value={invoice.invoiceTotal} currency={invoice.currency} />
-                </td>
-              )}
-              <td className="num cc-open-cell" data-label="Em aberto" data-show-label>
-                <Money
-                  value={invoice.outstandingAmount}
-                  currency={invoice.currency}
-                  className={kind === 'overdue' ? 'cc-owed' : ''}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="cc-months-head">
+      <h2 id="cc-invoices-heading" className="cc-section-title">
+        Faturas
+      </h2>
+      {action}
     </div>
   )
 }
-
-/** The invoice the page leads with: month, dates, status and what is still owed. */
-function FeaturedInvoice({ cardId, invoice }: { cardId: number; invoice: InvoiceSummary }) {
-  const headingId = useId()
-  return (
-    <article className="cc-featured" aria-labelledby={headingId}>
-      <div className="cc-featured-main">
-        <p className="cc-featured-kicker">
-          {invoice.status === 'OPEN' ? 'Fatura atual' : 'Próxima a pagar'}
-        </p>
-        <h3 id={headingId} className="cc-featured-title">
-          <Link
-            to={`/credit-cards/${cardId}/invoices/${invoice.id}`}
-            className="cc-featured-link"
-          >
-            {formatMonth(invoice.referenceMonth)}
-            <ChevronRight size={20} aria-hidden="true" />
-          </Link>
-        </h3>
-        <p className="cc-featured-dates">
-          Fecha em {formatDate(invoice.closingDate)} · vence em {formatDate(invoice.dueDate)}
-        </p>
-        <InvoiceStatusBadge status={invoice.status} />
-      </div>
-      <div className="cc-featured-amount">
-        <p className="cc-figure-label">Em aberto</p>
-        <Money
-          value={invoice.outstandingAmount}
-          currency={invoice.currency}
-          className="t-figure cc-featured-figure"
-        />
-        <p className="cc-featured-total">
-          Total da fatura <Money value={invoice.invoiceTotal} currency={invoice.currency} />
-        </p>
-      </div>
-    </article>
-  )
-}
-
-/**
- * The invoices of a card, in the order a person acts on them: the open one
- * first, what is overdue under its own heading, the history, and the future
- * ones folded away behind a disclosure (closed by default, unless they are all
- * there is to show).
- */
-function CardInvoices({ cardId, invoices }: { cardId: number; invoices: InvoiceSummary[] }) {
-  const groups = groupInvoices(invoices)
-  const futureId = useId()
-  const onlyFuture =
-    !groups.featured && groups.overdue.length === 0 && groups.history.length === 0
-  // The default is decided once, from the first list this block is shown with,
-  // and never re-derived: a refetch that brings a paid invoice must not fold the
-  // disclosure under the reader (or make the page jump). Only a click toggles it.
-  const [futureOpen, setFutureOpen] = useState(onlyFuture)
-  const hasOthers =
-    groups.featured !== null || groups.overdue.length > 0 || groups.upcoming.length > 0
-
-  return (
-    <div className="cc-invoices">
-      {groups.featured && <FeaturedInvoice cardId={cardId} invoice={groups.featured} />}
-
-      {groups.overdue.length > 0 && (
-        <div className="cc-group">
-          <h3 className="cc-group-title">Vencidas ({groups.overdue.length})</h3>
-          <InvoiceTable
-            cardId={cardId}
-            invoices={groups.overdue}
-            kind="overdue"
-            label="Faturas vencidas do cartão"
-          />
-        </div>
-      )}
-
-      {groups.history.length > 0 && (
-        <div className="cc-group">
-          {hasOthers && <h3 className="cc-group-title">Histórico</h3>}
-          <InvoiceTable
-            cardId={cardId}
-            invoices={groups.history}
-            kind="history"
-            label="Faturas do cartão"
-          />
-        </div>
-      )}
-
-      {groups.upcoming.length > 0 && (
-        <div className="cc-group">
-          <h3 className="cc-group-title">
-            <button
-              type="button"
-              className="cc-disclosure"
-              aria-expanded={futureOpen}
-              aria-controls={futureOpen ? futureId : undefined}
-              onClick={() => setFutureOpen((open) => !open)}
-            >
-              <ChevronDown size={16} aria-hidden="true" className="cc-disclosure-chevron" />
-              Faturas futuras ({groups.upcoming.length})
-            </button>
-          </h3>
-          {futureOpen && (
-            <div id={futureId}>
-              <InvoiceTable
-                cardId={cardId}
-                invoices={groups.upcoming}
-                kind="future"
-                label="Faturas futuras do cartão"
-              />
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/* ---------- the page ---------- */
 
 export default function CreditCardDetailPage() {
   const params = useParams()
@@ -376,12 +167,8 @@ export default function CreditCardDetailPage() {
   const invoiceList = invoices.data ?? []
   const purchaseData = purchases.data
   const brandLabel = CARD_BRAND_LABELS[data.brand]
-  const issuerName = data.issuer?.trim() ?? ''
   const digits = data.lastFourDigits ? `•••• ${data.lastFourDigits}` : ''
-  // With an issuer, the name line is the issuer and the brand moves down beside
-  // the digits; without one the brand is the name line.
-  const identityName = issuerName || brandLabel
-  const identityMeta = [issuerName ? brandLabel : '', digits].filter(Boolean).join(' ')
+  const identity = [data.issuer?.trim(), brandLabel, digits].filter(Boolean).join(' ')
 
   const purchaseRefusals = placeRefusals(
     cancellation.lateRefusals,
@@ -395,60 +182,63 @@ export default function CreditCardDetailPage() {
 
   return (
     <>
-      <p className="cc-back">
+      <header className="cc-head">
         <Link to="/credit-cards" className="cc-back-link">
           <ArrowLeft size={16} aria-hidden="true" />
           Cartões
         </Link>
-      </p>
-
-      <PageHeader
-        title={data.name}
-        description={`Fecha dia ${data.closingDay} · vence dia ${data.dueDay}`}
-        actions={
-          <div className="cc-detail-actions">
-            {!data.archived && (
-              <button type="button" className="btn btn-primary" onClick={openNewPurchase}>
-                <Plus size={16} aria-hidden="true" />
-                Nova compra
+        <div className="cc-head-card">
+          <h1 className="page-title">{data.name}</h1>
+          <p className="cc-head-identity">
+            <span>{identity}</span>
+            <span>
+              Fecha dia {data.closingDay}, vence dia {data.dueDay}
+            </span>
+          </p>
+        </div>
+        <CardUtilization limit={data.limit} currency={data.currency} />
+        <div className="cc-detail-actions">
+          {!data.archived && (
+            <button type="button" className="btn btn-primary" onClick={openNewPurchase}>
+              <Plus size={16} aria-hidden="true" />
+              Nova compra
+            </button>
+          )}
+          <ActionMenu
+            label="Ações do cartão"
+            trigger={
+              <button type="button" className="btn btn-secondary cc-menu-trigger">
+                Mais ações
+                <ChevronDown size={16} aria-hidden="true" className="cc-menu-chevron" />
               </button>
-            )}
-            <ActionMenu
-              label="Ações do cartão"
-              trigger={
-                <button type="button" className="btn btn-secondary cc-menu-trigger">
-                  Mais ações
-                  <ChevronDown size={16} aria-hidden="true" className="cc-menu-chevron" />
-                </button>
-              }
-              items={[
-                {
-                  label: 'Editar',
-                  icon: <Pencil size={16} aria-hidden="true" />,
-                  onSelect: () => setEditOpen(true),
-                },
-                {
-                  label: data.archived ? 'Desarquivar' : 'Arquivar',
-                  icon: data.archived ? (
-                    <ArchiveRestore size={16} aria-hidden="true" />
-                  ) : (
-                    <Archive size={16} aria-hidden="true" />
-                  ),
-                  onSelect: () =>
-                    archival.open({ id: cardId, name: data.name, archive: !data.archived }),
-                },
-                {
-                  label: 'Excluir cartão',
-                  icon: <Trash2 size={16} aria-hidden="true" />,
-                  danger: true,
-                  divided: true,
-                  onSelect: () => deletion.open({ id: cardId, name: data.name }),
-                },
-              ]}
-            />
-          </div>
-        }
-      />
+            }
+            items={[
+              {
+                label: 'Editar',
+                icon: <Pencil size={16} aria-hidden="true" />,
+                onSelect: () => setEditOpen(true),
+              },
+              {
+                label: data.archived ? 'Desarquivar' : 'Arquivar',
+                icon: data.archived ? (
+                  <ArchiveRestore size={16} aria-hidden="true" />
+                ) : (
+                  <Archive size={16} aria-hidden="true" />
+                ),
+                onSelect: () =>
+                  archival.open({ id: cardId, name: data.name, archive: !data.archived }),
+              },
+              {
+                label: 'Excluir cartão',
+                icon: <Trash2 size={16} aria-hidden="true" />,
+                danger: true,
+                divided: true,
+                onSelect: () => deletion.open({ id: cardId, name: data.name }),
+              },
+            ]}
+          />
+        </div>
+      </header>
 
       {deletion.lateRefusals.map(({ id, record, error }) => (
         <div key={id} role="alert" className="field-error">
@@ -472,54 +262,48 @@ export default function CreditCardDetailPage() {
         </p>
       )}
 
-      <section className="cc-section cc-limit" aria-labelledby="cc-limit-heading">
-        <h2 id="cc-limit-heading" className="cc-section-title">
-          Limite
-        </h2>
-        <div className="cc-limit-body">
-          <div className="cc-identity">
-            <CardMark card={data} muted={data.archived} />
-            <div className="cc-identity-text">
-              <p className="cc-identity-name">{identityName}</p>
-              {identityMeta && <p className="cc-identity-meta">{identityMeta}</p>}
-            </div>
-          </div>
-          <CardUtilization limit={data.limit} currency={data.currency} />
-        </div>
-        <p className="cc-cycle-note">
-          Compras feitas hoje entram na fatura de {formatMonth(data.currentCycle.referenceMonth)}{' '}
-          (fecha em {formatDate(data.currentCycle.closingDate)}, vence em{' '}
-          {formatDate(data.currentCycle.dueDate)}).
-        </p>
-      </section>
-
-      <section className="cc-section" aria-labelledby="cc-invoices-heading">
-        <h2 id="cc-invoices-heading" className="cc-section-title">
-          Faturas
-        </h2>
-        {invoices.isPending ? (
-          <LoadingCards variant="table" count={3} />
-        ) : invoices.isError ? (
-          <ErrorState error={invoices.error} onRetry={() => invoices.refetch()} />
-        ) : invoiceList.length === 0 ? (
-          <EmptyState
-            title="Nenhuma fatura ainda"
-            description="A primeira compra cria a fatura do ciclo correspondente."
+      <section className="cc-section cc-page-section" aria-labelledby="cc-invoices-heading">
+        {invoices.isSuccess && invoiceList.length > 0 ? (
+          <InvoiceStrip
+            key={cardId}
+            cardId={cardId}
+            invoices={invoiceList}
+            nextDueId={data.nextDueInvoice?.id}
+            overdueSlot={invoicesHeading}
           />
         ) : (
-          <CardInvoices key={cardId} cardId={cardId} invoices={invoiceList} />
+          <>
+            {invoicesHeading()}
+            {invoices.isPending ? (
+              <LoadingCards variant="table" count={2} />
+            ) : invoices.isError ? (
+              <ErrorState error={invoices.error} onRetry={() => invoices.refetch()} />
+            ) : (
+              <EmptyState
+                title="Nenhuma fatura ainda"
+                description="A primeira compra cria a fatura do ciclo correspondente."
+              />
+            )}
+          </>
         )}
       </section>
 
-      <section className="cc-section" aria-labelledby="cc-purchases-heading">
-        <h2
-          id="cc-purchases-heading"
-          ref={purchasesHeadingRef}
-          tabIndex={-1}
-          className="cc-section-title"
-        >
-          Compras
-        </h2>
+      <section className="cc-section cc-page-section cc-purchases" aria-labelledby="cc-purchases-heading">
+        <div className="cc-purchases-head">
+          <h2
+            id="cc-purchases-heading"
+            ref={purchasesHeadingRef}
+            tabIndex={-1}
+            className="cc-section-title"
+          >
+            Compras
+          </h2>
+          <p className="cc-cycle-note">
+            Compras feitas hoje entram na fatura de {formatMonth(data.currentCycle.referenceMonth)}{' '}
+            (fecha em {formatDate(data.currentCycle.closingDate)}, vence em{' '}
+            {formatDate(data.currentCycle.dueDate)}).
+          </p>
+        </div>
         {purchaseRefusals.unlisted.map(purchaseRefusalNote)}
         {purchases.isPending ? (
           <LoadingCards variant="table" count={3} />

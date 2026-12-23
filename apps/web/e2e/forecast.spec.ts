@@ -136,8 +136,8 @@ test.describe('Cenário — Previsão de caixa', () => {
     // The page tells the same story.
     await page.goto('/forecast')
     await expect(page.getByRole('heading', { name: 'Previsão de caixa' })).toBeVisible()
-    await expect(page.getByText(/Saldo hoje/)).toBeVisible()
-    await expect(page.getByText(/Menor saldo projetado/)).toBeVisible()
+    await expect(page.getByText(/^hoje /)).toBeVisible()
+    await expect(page.getByText(/^Menor saldo /)).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('negativo em')
     await expect(page.getByText(/Sem conta, fora do saldo/)).toBeVisible()
     await expect(page.getByText('Renda extra').first()).toBeVisible()
@@ -146,7 +146,7 @@ test.describe('Cenário — Previsão de caixa', () => {
     // Events are grouped by month, and a recurring event repeated inside a month is
     // one row that opens into its occurrences.
     await expect(page.getByRole('heading', { level: 3, name: /\d{4}/ }).first()).toBeVisible()
-    const series = page.getByRole('button', { name: /^Renda extra ×\d+, \d+ ocorrências, \d{2}\/\d{2}( – \d{2}\/\d{2})?$/ }).first()
+    const series = page.getByRole('button', { name: /^Renda extra \d+ vezes, até \d{2}\/\d{2}$/ }).first()
     await expect(series).toHaveAttribute('aria-expanded', 'false')
     await series.click()
     await expect(series).toHaveAttribute('aria-expanded', 'true')
@@ -158,11 +158,11 @@ test.describe('Cenário — Previsão de caixa', () => {
       'aria-pressed',
       'true',
     )
-    await expect(page.getByText(/Saldo hoje/)).toBeVisible()
+    await expect(page.getByText(/^hoje /)).toBeVisible()
 
     // Account filter keeps the page consistent.
     await page.getByLabel('Filtrar por conta').selectOption(String(account.id))
-    await expect(page.getByText(/Saldo hoje/)).toBeVisible()
+    await expect(page.getByText(/^hoje /)).toBeVisible()
 
     // Dashboard integration: compact future-cash summary, no duplicate page.
     await page.goto('/month-summary')
@@ -302,7 +302,7 @@ test.describe('Cenário — Recorrentes e previsão no celular (390px)', () => {
 
     await goTo(page, 'Previsão')
     await expect(page.getByRole('heading', { name: 'Previsão de caixa' })).toBeVisible()
-    await expect(page.getByText(/Saldo hoje/)).toBeVisible()
+    await expect(page.getByText(/^hoje /)).toBeVisible()
     await expect(page.getByText('Internet fibra').first()).toBeVisible()
   })
 })

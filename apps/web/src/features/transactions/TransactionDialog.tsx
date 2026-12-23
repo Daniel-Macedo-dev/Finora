@@ -1,7 +1,7 @@
-import { useEffect, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import Dialog from '../../components/Dialog'
 import { useConnectionNotice } from '../../components/connectionNotice'
-import { OfflineMutationError } from '../../lib/api'
+import { OfflineMutationError, UnconfirmedSaveError } from '../../lib/api'
 import { isDesktopApp } from '../../lib/desktop'
 import { useConnection } from '../../offline/connection'
 import TransactionForm from './TransactionForm'
@@ -59,18 +59,40 @@ export default function TransactionDialog({
     resetUpdate()
   }, [open, resetCreate, resetUpdate])
 
+  // The dialog opens on the amount, selected as a field reached by Tab is. The
+  // form mounts before the sheet is modal, so autoFocus would come too early;
+  // this effect belongs to the Dialog's parent and runs after its showModal,
+  // which has by then noted what to give the focus back to.
+  const amountRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!open) return
+    amountRef.current?.focus()
+    amountRef.current?.select()
+  }, [open])
+
+  // The records with a save that got no answer. It outlives the form, which is
+  // new at each opening and may not say of these that nothing was saved.
+  const [unanswered, setUnanswered] = useState<ReadonlySet<number | 'new'>>(new Set())
+  const record = editing?.id ?? 'new'
+
   function handleSubmit(request: TransactionRequest) {
     const onSuccess = () => {
+      setUnanswered((current) => new Set([...current].filter((kept) => kept !== record)))
       onSaved?.(request)
       onClose()
+    }
+    const onError = (error: Error) => {
+      if (error instanceof UnconfirmedSaveError) {
+        setUnanswered((current) => new Set(current).add(record))
+      }
     }
     if (editing) {
       updateMutation.mutate(
         { id: editing.id, request, version: editing.version, currency: editing.currency },
-        { onSuccess },
+        { onSuccess, onError },
       )
     } else {
-      createMutation.mutate(request, { onSuccess })
+      createMutation.mutate(request, { onSuccess, onError })
     }
   }
 
@@ -84,6 +106,8 @@ export default function TransactionDialog({
       <ConnectedForm
         key={editing?.id ?? 'new'}
         initial={editing ?? undefined}
+        amountRef={amountRef}
+        lostSave={unanswered.has(record)}
         busy={createMutation.isPending || updateMutation.isPending}
         submitError={editing ? updateMutation.error : createMutation.error}
         onSubmit={handleSubmit}
