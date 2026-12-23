@@ -632,7 +632,8 @@ números depois de uma resposta (leituras atrasadas, fora de ordem ou que falham
 o valor antigo não passa por atual, no saldo, na previsão e no sino) e a linha
 das atrasadas com e sem `lateCount` e `lateTotal`. Cobre ainda o que protege os
 registros: resposta recusada (4xx) não vira resposta perdida e não oferece
-"Desfazer"; cada lançamento parecido é perguntado antes de oferecer o lançamento;
+"Desfazer"; cada lançamento parecido é perguntado antes de oferecer o lançamento, inclusive
+o salvo depois da primeira leitura (a lista é relida a cada previsão nova);
 nada é lançado nem pago com a previsão sendo relida ou com a releitura falhada;
 a linha de anotar avisa quando não dá para confirmar se salvou, não envia moeda
 em "Sem conta" e não apaga o que foi digitado durante o envio; e a fatura paga em

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { keepFreshAfterChange } from '../../lib/freshAfterChange'
 import { currentMonth, todayIso } from '../../lib/month'
 import { AUTH_ME_KEY } from '../auth/api'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../../offline/connection'
@@ -287,12 +288,14 @@ beforeEach(() => {
       })))
     }
     if (path.endsWith('/link-candidates')) {
+      // The list is what there was when it was asked for, however late it answers.
+      const listsTwo = server.twoLikely
       if (server.candidatesGate) await server.candidatesGate
       if (server.candidatesFail) return respond({ detail: 'x' }, 500)
       // As the API does: an answered occurrence has no entry left to offer.
       if (server.rent !== 'SCHEDULED') return respond([])
       const first = { source: 'TRANSACTION', id: 31, description: 'Aluguel pago', date: RENT_DAY, amount: 2100, currency: 'BRL', likely: true }
-      return respond(server.twoLikely ? [first, { ...first, id: 32, description: 'Aluguel em dobro' }] : [first])
+      return respond(listsTwo ? [first, { ...first, id: 32, description: 'Aluguel em dobro' }] : [first])
     }
     if (path.endsWith('/occurrences')) {
       const plan = path.includes('/commitments/7/')
@@ -1318,6 +1321,90 @@ describe('every likely entry is asked about', () => {
     await user.click(button('Aluguel', 'É outro'))
     expect(button('Aluguel', /Paguei: lançar/)).toHaveFocus()
     expect(writes()).toEqual([])
+  })
+
+  describe('one saved after the entries were read', () => {
+    const candidateReads = () => vi.mocked(fetch).mock.calls
+      .filter(([input]) => String(input).endsWith('/link-candidates')).length
+    const forecastArrives = () => act(() => client.invalidateQueries({ queryKey: ['forecast'] }))
+
+    async function open() {
+      renderHome()
+      keepFreshAfterChange(client)
+      await loaded()
+    }
+
+    /** Rejects the first entry: the new one is asked about, and nothing is posted. */
+    async function secondIsAsked(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await within(row('Aluguel')).findByRole('button', { name: 'É outro' }))
+      expect(row('Aluguel')).toHaveTextContent('Aluguel em dobro')
+      expect(within(row('Aluguel')).queryByRole('button', { name: /Paguei/ })).not.toBeInTheDocument()
+    }
+
+    it('is asked about after the quick line wrote it', async () => {
+      const user = userEvent.setup()
+      await open()
+      await within(row('Aluguel')).findByRole('button', { name: 'É outro' })
+      expect(candidateReads()).toBe(1)
+      await screen.findByRole('option', { name: 'Alimentação' })
+      await user.type(screen.getByRole('textbox', { name: 'Gastei' }), '2100')
+      await user.type(screen.getByRole('textbox', { name: 'Com o quê' }), 'Aluguel de hoje')
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Categoria' }), 'Alimentação')
+      server.twoLikely = true
+      await user.click(screen.getByRole('button', { name: 'Anotar' }))
+      await screen.findByText('Gasto anotado.')
+      await waitFor(() => expect(client.isFetching()).toBe(0))
+      await secondIsAsked(user)
+      expect(writes()).toEqual(['/transactions'])
+      // One read per forecast, and no more.
+      expect(candidateReads()).toBe(2)
+    })
+
+    it('is asked about after a save elsewhere, which only the forecast tells', async () => {
+      const user = userEvent.setup()
+      await open()
+      await within(row('Aluguel')).findByRole('button', { name: 'É outro' })
+      server.twoLikely = true
+      await forecastArrives()
+      await waitFor(() => expect(client.isFetching()).toBe(0))
+      await secondIsAsked(user)
+      expect(writes()).toEqual([])
+    })
+
+    it('is not taken from a read that was already on its way', async () => {
+      let early!: () => void
+      let later!: () => void
+      server.candidatesGate = new Promise((resolve) => { early = resolve })
+      const user = userEvent.setup()
+      await open()
+      await waitFor(() => expect(candidateReads()).toBe(1))
+      server.twoLikely = true
+      server.candidatesGate = new Promise((resolve) => { later = resolve })
+      await forecastArrives()
+      // The list from before the save answers first: it is not the answer.
+      await act(async () => early())
+      expect(button('Aluguel', /Paguei: lançar/)).toBeDisabled()
+      await act(async () => later())
+      await secondIsAsked(user)
+      expect(writes()).toEqual([])
+    })
+
+    it('keeps posting held when the new read fails, until it is read again', async () => {
+      const user = userEvent.setup()
+      await open()
+      await user.click(await within(row('Aluguel')).findByRole('button', { name: 'É outro' }))
+      expect(button('Aluguel', /Paguei: lançar/)).toBeEnabled()
+      server.twoLikely = true
+      server.candidatesFail = true
+      await forecastArrives()
+      await within(row('Aluguel')).findByText(/Não deu para conferir/)
+      expect(button('Aluguel', /Paguei: lançar/)).toBeDisabled()
+      server.candidatesFail = false
+      await user.click(button('Aluguel', 'Conferir de novo'))
+      await waitFor(() => expect(row('Aluguel')).toHaveTextContent('Aluguel em dobro'))
+      expect(within(row('Aluguel')).queryByRole('button', { name: /Paguei/ })).not.toBeInTheDocument()
+      expect(writes()).toEqual([])
+    })
   })
 })
 

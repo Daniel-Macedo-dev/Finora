@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { errorMessage } from '../../components/states'
 import { api, ApiError } from '../../lib/api'
@@ -7,8 +7,8 @@ import { invalidateFinancialData } from '../../lib/financialData'
 import { formatMoney, parseMoneyInput } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useConnection } from '../../offline/connection'
-import { useLinkCandidates, useOccurrenceAction, useOccurrenceLink, useRescheduleOccurrence } from '../commitments/api'
-import type { Commitment, Occurrence, OccurrencePreview } from '../commitments/types'
+import { useOccurrenceAction, useOccurrenceLink, useRescheduleOccurrence } from '../commitments/api'
+import type { Commitment, LinkCandidate, Occurrence, OccurrencePreview } from '../commitments/types'
 import { usePayInvoice, useReversePayment } from '../credit-cards/api'
 import type { InvoiceDetail, PaymentRequest } from '../credit-cards/types'
 import type { ForecastEvent } from '../forecast/types'
@@ -64,6 +64,23 @@ const SETTLED_WORD: Record<Exclude<Outcome, 'later'>, string> = {
   reversed: 'estornada',
 }
 
+/**
+ * The entries that may already record a bill, read again for every forecast: an
+ * entry saved since, here or elsewhere, shows only in the figures changing. The
+ * forecast's arrival is part of the key, so a read asked for before it never
+ * answers for it. The list on screen stays while the new one is on its way.
+ */
+function useCandidates(commitmentId: number | null, date: string, forecastAt: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['commitments', commitmentId, 'link-candidates', date, forecastAt],
+    queryFn: () => api.get<LinkCandidate[]>(`/commitments/${commitmentId}/occurrences/${date}/link-candidates`),
+    enabled,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    placeholderData: keepPreviousData,
+  })
+}
+
 export default function WaitingRow({ billId, event, state, stillWaiting, current, forecastAt, commitment, offline, open, onToggle, onState, entries }: Props) {
   const id = useId()
   const [showSeen, setShowSeen] = useState(false)
@@ -85,18 +102,17 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
   const reversePayment = useReversePayment(event.creditCardId ?? 0, event.invoiceId ?? 0)
 
   const asksLink = !invoice && !!event.likelyRecorded && !outcome
-  const candidates = useLinkCandidates(event.commitmentId, asksLink ? [date] : [])
+  const read = useCandidates(event.commitmentId, date, forecastAt, asksLink)
   // Each likely entry is asked about until the person has rejected all of them.
   const [rejected, setRejected] = useState<string[]>([])
   const match = asksLink
-    ? candidates[0]?.data?.find((entry) => entry.likely && !rejected.includes(`${entry.source}-${entry.id}`))
+    ? read.data?.find((entry) => entry.likely && !rejected.includes(`${entry.source}-${entry.id}`))
     : undefined
   // Until the matching entries have answered, recording could count the bill twice.
-  // A list read before a link or its undo is not an answer: the read in flight,
-  // or the failed one, holds the button too.
-  const read = candidates[0]
-  const unchecked = asksLink && (read?.data === undefined || read.isFetching || read.isError)
-  const checkFailed = unchecked && !!read?.isError && !read.isFetching
+  // A list read before a newer forecast, a link or its undo is not an answer: the
+  // read in flight, or the failed one, holds the button too.
+  const unchecked = asksLink && (read.data === undefined || read.isPlaceholderData || read.isFetching || read.isError)
+  const checkFailed = unchecked && read.isError && !read.isFetching
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -521,7 +537,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
             {checkFailed && !offline && !plannedOnly && (
               <p className="home-error" role="alert">
                 Não deu para conferir se já está lançado.{' '}
-                <button type="button" className="home-link" data-offline-allowed="true" onClick={() => void candidates[0]?.refetch()}>
+                <button type="button" className="home-link" data-offline-allowed="true" onClick={() => void read.refetch()}>
                   Conferir de novo
                 </button>
               </p>
