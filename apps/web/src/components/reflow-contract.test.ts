@@ -97,6 +97,73 @@ describe('large text on a narrow screen', () => {
   })
 })
 
+/** `css` without any block that opens with `query`. */
+function withoutBlocks(css: string, query: string): string {
+  return mediaBlocks(css, query).reduce((rest, body) => rest.replace(body, ''), css)
+}
+
+/** Whether any rule for `selector` in `css` declares `property` with a value matching `value`. */
+function declares(css: string, selector: string, property: string, value: RegExp): boolean {
+  return declarationsFor(css, selector).some((body) =>
+    body.split(';').some((declaration) => {
+      const [name, ...rest] = declaration.split(':')
+      return name.trim() === property && value.test(rest.join(':').trim())
+    }),
+  )
+}
+
+describe('large text in the recurring commitments and the row menu', () => {
+  const commitments = readRules('features/commitments/commitments.css')
+
+  it('drops a repeated upcoming amount below a name it would squeeze', () => {
+    expect(declares(commitments, '.upcoming-repeat > summary', 'flex-wrap', /^wrap$/)).toBe(true)
+    expect(declares(commitments, '.upcoming-each', 'margin-inline-start', /^auto$/)).toBe(true)
+    // The text keeps a readable width, and never so much that the chevron is left alone.
+    expect(declares(commitments, '.upcoming-summary-text', 'flex', /^1 1 [\d.]+rem$/)).toBe(true)
+    expect(declares(commitments, '.upcoming-summary-text', 'max-width', /^calc\(100% - /)).toBe(true)
+    expect(declares(commitments, '.upcoming-summary-text', 'min-width', /^0$/)).toBe(false)
+    expect(
+      declares(commitments, '.upcoming-summary-text .upcoming-name', 'overflow-wrap', /^break-word$/),
+    ).toBe(true)
+  })
+
+  it('lets a dated amount drop below its date', () => {
+    expect(declares(commitments, '.upcoming-date-line', 'flex-wrap', /^wrap$/)).toBe(true)
+  })
+
+  it('keeps the commitment row stacked until the list is wide enough for the text', () => {
+    expect(declares(commitments, '.commitment-list', 'container', /^commitment-list \/ inline-size$/)).toBe(true)
+    // A rem threshold follows the root font size; a rem media query would not.
+    expect(commitments).toMatch(/@container commitment-list \(min-width: [\d.]+rem\)/)
+    const wide = mediaBlocks(commitments, '@container commitment-list')
+    expect(wide.some((block) => declares(block, '.commitment-row', 'display', /^grid$/))).toBe(true)
+    const stacked = withoutBlocks(commitments, '@container commitment-list')
+    expect(declares(stacked, '.commitment-row', 'display', /^grid$/)).toBe(false)
+  })
+
+  it('keeps the wrapped legacy-action label inside its button', () => {
+    // Two classes: `.btn-small` sets `padding` later in the sheet and would win over one.
+    expect(
+      declares(commitments, '.btn-small.commitment-legacy-action', 'padding-block', /^var\(--space-/),
+    ).toBe(true)
+  })
+
+  it('drops the amount of a "já está lançado" choice below a name it would squeeze', () => {
+    expect(declares(commitments, '.link-entry-option', 'flex-wrap', /^wrap$/)).toBe(true)
+    expect(declares(commitments, '.link-entry-text', 'flex', /^1 1 [\d.]+rem$/)).toBe(true)
+    expect(declares(commitments, '.link-entry-name', 'overflow-wrap', /^break-word$/)).toBe(true)
+  })
+
+  it('never lets the row menu minimum beat the screen width', () => {
+    const menu = readRules('components/ActionMenu.css')
+    const minimums = declarationsFor(menu, '.action-menu').flatMap((body) =>
+      [...body.matchAll(/(?:^|[;\s])min-width:\s*([^;]+)/g)].map((match) => match[1].trim()),
+    )
+    // The last declaration is the one that counts.
+    expect(minimums.at(-1)).toMatch(/^min\([\d.]+rem, calc\(100vw - /)
+  })
+})
+
 describe('reflow table contract below 640px', () => {
   const blocks = mediaBlocks(stripComments(indexCss), REFLOW_QUERY)
   const rows = blocks.flatMap((block) => declarationsFor(block, ROW_SELECTOR))
