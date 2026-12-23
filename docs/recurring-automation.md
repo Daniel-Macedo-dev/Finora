@@ -181,7 +181,7 @@ ou `cardPurchaseId` e `linked = true`; o lançamento não recebe `commitment_id`
 
 Excluir o lançamento (inclusive ao desfazer importação ou no replay offline) ou
 cancelar a compra devolve a ocorrência a pendente, por gatilhos no banco.
-Editar o lançamento mantém o vínculo. Vincular exige conexão.
+Editar o lançamento mantém o vínculo. Vincular exige que o Finora esteja respondendo.
 
 Um lançamento quita no máximo uma conta, em qualquer forma que tome: a compra de
 cartão convertida de um lançamento já ligado a um recorrente não é oferecida e é
