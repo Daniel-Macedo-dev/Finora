@@ -162,3 +162,39 @@ describe('contrato da folha de estilo de transações', () => {
     expect(base?.body).toMatch(/flex-wrap\s*:\s*wrap/)
   })
 })
+
+describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
+  const windowRule = (selector: string) =>
+    rules
+      .filter((rule) => rule.media === '@media (min-width: 900px)' && rule.selector === selector)
+      .map((rule) => rule.body)
+      .join('\n')
+
+  it('os lançamentos e a coluna do mês ficam lado a lado, com 224 px para a coluna', () => {
+    expect(windowRule(':root')).toMatch(/--tx-column\s*:\s*14rem/)
+    expect(windowRule('.tx-panel')).toMatch(/grid-template-columns\s*:\s*minmax\(0, 1fr\) var\(--tx-column\)/)
+    expect(windowRule('.tx-ledger')).toMatch(/grid-column\s*:\s*1/)
+    expect(windowRule('.tx-panel-head')).toMatch(/grid-column\s*:\s*2/)
+    // Loading, error and "no match" leave the column its width.
+    expect(windowRule('.tx-alone')).toMatch(/margin-right\s*:[^;]*var\(--tx-column\)/)
+  })
+
+  it('a barra e a coluna ficam sob o cabeçalho do app enquanto a lista rola', () => {
+    expect(windowRule('.tx-toolbar')).toMatch(/position\s*:\s*sticky/)
+    expect(windowRule('.tx-toolbar')).toMatch(/top\s*:\s*var\(--topbar-height\)/)
+    expect(windowRule('.tx-toolbar')).toMatch(/flex-wrap\s*:\s*nowrap/)
+    expect(windowRule('.tx-panel-head')).toMatch(/position\s*:\s*sticky/)
+    expect(windowRule('.tx-panel-head')).toMatch(/top\s*:[^;]*var\(--topbar-height\)[^;]*var\(--tx-toolbar-height\)/)
+  })
+
+  it('a coluna só rola sozinha quando não cabe, sem quebrar em uma segunda coluna', () => {
+    const column = windowRule('.tx-panel-head')
+    expect(column).toMatch(/max-height\s*:\s*calc\(100dvh/)
+    expect(column).toMatch(/overflow-y\s*:\s*auto/)
+    expect(column).toMatch(/flex-wrap\s*:\s*nowrap/)
+  })
+
+  it('o foco que volta para a lista não fica atrás da barra presa', () => {
+    expect(windowRule('.tx-ledger :is(h2, a, button)')).toMatch(/scroll-margin-top\s*:\s*var\(--tx-toolbar-height\)/)
+  })
+})

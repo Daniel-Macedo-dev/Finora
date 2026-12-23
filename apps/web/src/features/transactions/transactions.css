@@ -190,7 +190,7 @@
 
 /* The list heading takes the focus after a delete. It is hidden from view, so
    the panel it names draws the ring. */
-.tx-panel:has(> h2:focus-visible) {
+.tx-panel:has(.tx-ledger > h2:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -396,7 +396,7 @@
   margin-left: var(--space-xs);
 }
 
-.tx-panel-head + .visually-hidden + .tx-day {
+.tx-ledger > .visually-hidden + .tx-day {
   border-top: 0;
 }
 
@@ -674,7 +674,7 @@
      ends at the card's inner edge (20px), with or without the menu. */
   .tx-row {
     grid-template-columns:
-      8px minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr) 36px minmax(7.5rem, auto);
+      8px minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 36px minmax(7.5rem, auto);
     grid-template-areas: 'dot main cat pay menu amount';
     padding-right: var(--tx-pad);
   }
@@ -1095,6 +1095,203 @@
   color: var(--brand-ink);
   font-weight: var(--fw-label);
   text-decoration-color: var(--brand-soft-edge);
+}
+
+/* ---------- the window: entries beside the month ---------- */
+
+/* From 900px: one toolbar over two columns, the entries on the left and the
+   month's sums and count on the right. The toolbar and the column stick under
+   the app header while the entries scroll. */
+@media (min-width: 900px) {
+  /* A sheet-wide measure: the column, and the room it keeps when it is empty. */
+  :root {
+    --tx-column: 14rem;
+    /* The stuck toolbar: one control and its padding. */
+    --tx-toolbar-height: calc(var(--target-min) + var(--space-md));
+  }
+
+  /* A short foot, so the column has the window's height down to the last row. */
+  .app-main:has(> .tx-toolbar) {
+    padding-bottom: var(--space-md);
+  }
+
+  /* 16px from the header actions to the controls: 8 here, 8 inside the bar. */
+  .page-header:has(+ .tx-toolbar) {
+    margin-bottom: var(--space-sm);
+  }
+
+  /* Paper behind it, so the entries pass underneath and never show through. */
+  .tx-toolbar {
+    position: sticky;
+    top: var(--topbar-height);
+    z-index: 5;
+    flex-wrap: nowrap;
+    margin-bottom: var(--space-sm);
+    padding-block: var(--space-sm);
+    background: var(--bg-page);
+  }
+
+  .tx-toolbar .month-picker-label {
+    min-width: 9rem;
+  }
+
+  /* One line, "Mês atual" or not: the search gives way first, then the selects.
+     A long category name never widens its select. */
+  .tx-filters,
+  .tx-filters[data-open='false'] {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .tx-filters .tx-search {
+    flex: 1 1 8rem;
+    max-width: none;
+  }
+
+  .tx-filters .tx-filter {
+    flex: 0 1 11rem;
+    min-width: 0;
+  }
+
+  /* The last control sits over the column, edge to edge with it. */
+  .tx-filters .tx-filter:last-child {
+    flex-basis: var(--tx-column);
+    margin-left: var(--space-sm);
+  }
+
+  /* Loading, an error and "no match" stay in the entries' column. */
+  .tx-alone {
+    margin-right: calc(var(--tx-column) + var(--space-md));
+  }
+
+  .tx-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--tx-column);
+    column-gap: var(--space-md);
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .tx-ledger {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .tx-panel:has(.tx-ledger > h2:focus-visible) {
+    outline: 0;
+  }
+
+  .tx-ledger:has(> h2:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Nothing is clipped here (a row's focus ring must show), so the tinted ends
+     round their own corners inside the card's. */
+  .tx-ledger > h2 + .tx-day {
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  }
+
+  .tx-ledger > .tx-list:last-child > .tx-row:last-child {
+    border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+  }
+
+  /* What takes the focus while tabbing back must clear the stuck toolbar too. */
+  .tx-ledger :is(h2, a, button) {
+    scroll-margin-top: var(--tx-toolbar-height);
+  }
+
+  /* The pages sit under the entries but inside the grid's reach, so the column
+     stays put down to "Próxima": the grid gets a last row as tall as they are,
+     and they are drawn over its left side. */
+  .tx-panel:has(+ .tx-pagination) {
+    grid-template-rows: auto calc(var(--target-min) + var(--space-md));
+    margin-bottom: calc(-1 * (var(--target-min) + var(--space-md)));
+  }
+
+  .tx-pagination {
+    position: relative;
+    margin-right: calc(var(--tx-column) + var(--space-md));
+  }
+
+  /* The column. It scrolls by itself only when the currencies do not fit
+     between the toolbar and the foot of the page. */
+  .tx-panel-head {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--tx-toolbar-height));
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: start;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    max-height: calc(100dvh - var(--topbar-height) - var(--tx-toolbar-height) - var(--space-md));
+    padding: var(--space-3) var(--space-md);
+    overflow-y: auto;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .tx-summary {
+    flex: none;
+  }
+
+  .tx-summary-scope {
+    padding-top: 0;
+    text-wrap: balance;
+  }
+
+  .tx-summary-lines,
+  .tx-summary-lines[data-open='false'] {
+    padding: var(--space-xs) 0 0;
+  }
+
+  /* Each currency: its code, then label left and figure right. */
+  .tx-summary-row {
+    flex-direction: column;
+    align-items: stretch;
+    row-gap: 0;
+    padding: var(--space-sm) 0;
+  }
+
+  /* A figure too long for the label's line takes the next one, still ending at
+     the right edge. */
+  .tx-stat {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0 var(--space-sm);
+    min-width: 0;
+  }
+
+  .tx-stat dd {
+    margin-left: auto;
+  }
+
+  .tx-stat-currency {
+    flex: none;
+    margin-bottom: var(--space-xs);
+  }
+
+  .tx-stat-currency dd {
+    margin-left: 0;
+    padding-block: 0;
+  }
+
+  .tx-count {
+    padding: 0;
+  }
+
+  .tx-summary + .tx-count {
+    padding-top: var(--space-sm);
+    border-top: 1px solid var(--border);
+  }
 }
 
 /* ---------- large text on a narrow screen ---------- */
