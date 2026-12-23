@@ -12,6 +12,8 @@ import { QueryCache, QueryClient, useQueryClient } from '@tanstack/react-query'
 import { AUTH_ME_KEY, readSessionAccount } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
+import { OfflineMutationError } from '../lib/api'
+import { isDesktopApp } from '../lib/desktop'
 import { invalidateFinancialData } from '../lib/financialData'
 import { isCurrencyCode, type CurrencyCode } from '../lib/money'
 import { dropAccountData } from './accountCache'
@@ -730,6 +732,8 @@ export function VaultProvider({
 
   const queue = useCallback(
     async (request: QueueRequest) => {
+      // Nothing new enters the queue in the Windows app.
+      if (isDesktopApp()) throw new OfflineMutationError()
       const current = payloadRef.current
       if (!current) throw new Error(closedBecause.current)
       refuseOtherAccount(current.owner)
@@ -1044,6 +1048,8 @@ export function VaultProvider({
       revised: Record<string, unknown>,
       { expectedCurrency }: ReviseOptions,
     ) => {
+      // A revision is typed input too.
+      if (isDesktopApp()) throw new OfflineMutationError()
       // One denomination, chosen once by the caller: the currency the amounts
       // were shown and validated in. It is stamped as is. This never picks the
       // stamp from a settings read, and never falls back to reais: null means

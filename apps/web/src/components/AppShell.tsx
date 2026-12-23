@@ -36,6 +36,7 @@ import VaultDeletionDialog from '../offline/VaultDeletionDialog'
 import { useVaultRemoval } from '../offline/useVaultRemoval'
 import OfflineUnavailable from '../offline/OfflineUnavailable'
 import { UNSUPPORTED_OFFLINE_MESSAGE } from '../offline/outbox/useOutbox'
+import { isDesktopApp } from '../lib/desktop'
 import SyncIndicator from '../features/offline-sync/SyncIndicator'
 import { useReplayTriggers } from '../features/offline-sync/useReplayTriggers'
 import { initialsOf } from '../features/profile/initials'
@@ -286,13 +287,18 @@ export default function AppShell() {
     // dependency chain to exist at all. Its detail query is part of the bounded
     // offline dataset for that reason; an exact-match list quietly excluded it.
     || /^\/wishlist\/[^/]+$/.test(location.pathname)
-  /** Routes whose domains can be queued while offline. */
+  const windowsApp = isDesktopApp()
+  /**
+   * Routes whose domains can be queued while offline: none in the Windows app.
+   * The sync centre stays usable there, to send or remove what was queued.
+   */
   const offlineWritableRoute =
-    location.pathname === '/transactions'
-    || location.pathname === '/budgets'
-    || location.pathname === '/goals'
-    || location.pathname === '/offline-sync'
-    || location.pathname.startsWith('/wishlist')
+    location.pathname === '/offline-sync'
+    || (!windowsApp
+      && (location.pathname === '/transactions'
+        || location.pathname === '/budgets'
+        || location.pathname === '/goals'
+        || location.pathname.startsWith('/wishlist')))
 
   // "Mais" opens the shared Dialog (a bottom sheet below 640px): focus, Escape,
   // the inert background and the return of focus to the button come from it.
@@ -380,7 +386,7 @@ export default function AppShell() {
       {connection.state !== 'ONLINE' && (
         <div className="connection-banner" role="status" aria-live="polite">
           {connection.state === 'OFFLINE' ? <WifiOff size={18} strokeWidth={1.8} aria-hidden="true" /> : <RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" />}
-          <span>{connection.state === 'OFFLINE' ? 'Sem conexão. Algumas alterações podem ser feitas e ficam na fila até a conexão voltar.' : 'Reconectando ao Finora…'}</span>
+          <span>{windowsApp ? 'Sem resposta do Finora. Nada novo pode ser salvo agora.' : connection.state === 'OFFLINE' ? 'Sem conexão. Algumas alterações podem ser feitas e ficam na fila até a conexão voltar.' : 'Reconectando ao Finora…'}</span>
           <button type="button" className="btn btn-secondary" onClick={connection.retry}>Tentar novamente</button>
         </div>
       )}
@@ -426,7 +432,7 @@ export default function AppShell() {
             <strong>{offlineWritableRoute ? 'Modo offline' : 'Modo offline (somente leitura)'}</strong>
             <span>Dados salvos em {vault.updatedAt ? new Date(vault.updatedAt).toLocaleString('pt-BR') : 'data desconhecida'}.</span>
             <span>
-              {offlineWritableRoute
+              {offlineWritableRoute && !windowsApp
                 ? 'As alterações desta tela ficam na fila até a conexão voltar.'
                 : 'Os valores podem estar desatualizados.'}
             </span>
