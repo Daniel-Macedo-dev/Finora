@@ -182,7 +182,8 @@ inativa, sem nunca contar a despesa duas vezes. Ver
   marcado (a fatura aberta, senão a próxima a pagar), que mostra também o
   fechamento e o total; e as compras na largura inteira. Cada mês mostra o valor
   em aberto, ou o total quando a fatura está paga. Se uma fatura vencida está
-  fora da vista, "Vencidas (n)" leva até ela.
+  fora da vista, "Vencidas (n)" leva até ela; havendo várias, cada clique vai à
+  próxima na ordem do tempo e depois recomeça.
 
 ## Moeda na interface
 
