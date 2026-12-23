@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Archive,
   ArchiveRestore,
@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import ActionMenu from '../../components/ActionMenu'
-import CurrencyStat from '../../components/CurrencyStat'
+import { ConvertedRateNote, MissingRateNotice } from '../../components/CurrencyStat'
 import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
@@ -53,17 +53,18 @@ const TYPE_ICONS: Record<AccountType, LucideIcon> = {
 }
 
 /**
- * What the API returned for a total, in the order the figure is chosen:
+ * What has to be said under the currency groups, which already carry one total
+ * each:
  *
  * <ul>
- *   <li>base: everything is already in the base currency;
- *   <li>estimate: a mixed balance the API converted completely, an estimate;
- *   <li>native: a single foreign currency, with no complete conversion;
+ *   <li>base: everything is in the user's own currency; nothing more to say;
+ *   <li>estimate: the API converted it completely, one foreign currency or
+ *       several: a figure in another currency, not a repeat of a group total;
+ *   <li>native: one foreign currency and no complete conversion;
  *   <li>mixed: several currencies and no complete conversion.
  * </ul>
  *
- * Mirrors the branches of {@link CurrencyStat}; it classifies the payload and
- * computes nothing from it.
+ * It classifies the payload and computes nothing from it.
  */
 type TotalKind = 'base' | 'estimate' | 'native' | 'mixed'
 
@@ -72,31 +73,7 @@ function totalKind(totals: CurrencyTotals): TotalKind {
   if (totals.converted?.status === 'COMPLETE' && totals.converted.amount !== null) {
     return 'estimate'
   }
-  if (totals.homogeneous && totals.homogeneousCurrency !== null) return 'native'
-  return 'mixed'
-}
-
-/**
- * The visible label of a total: only a completely converted one is called an
- * estimate, and one that could not be converted says so.
- */
-function totalLabel(
-  kind: TotalKind,
-  totals: CurrencyTotals,
-  scope: 'ativas' | 'arquivadas',
-): string {
-  switch (kind) {
-    case 'estimate':
-      return scope === 'ativas'
-        ? `Total estimado em ${totals.baseCurrency}`
-        : `Total estimado em ${totals.baseCurrency}, contas arquivadas`
-    case 'native':
-      return `Saldo das contas ${scope} em ${totals.homogeneousCurrency}`
-    case 'mixed':
-      return 'Saldo por moeda, sem total convertido completo'
-    default:
-      return `Saldo das contas ${scope}`
-  }
+  return totals.homogeneousCurrency !== null ? 'native' : 'mixed'
 }
 
 /** The sentence under the title: true for whichever total the page shows. */
@@ -123,9 +100,9 @@ interface AccountRowProps {
 }
 
 /**
- * One entry of the ledger: what the account is, what it holds, what can be done
- * to it. A light row of its own, because each account is an object you act on;
- * "Editar" is the one visible action and the rest sits in a labelled menu.
+ * One line of the balance sheet: name, type, opening balance, current balance,
+ * then the actions. The column headings are decoration for the eye, so each
+ * balance also says what it is in text.
  */
 function AccountRow({
   account,
@@ -139,22 +116,25 @@ function AccountRow({
   const TypeIcon = TYPE_ICONS[account.type]
   return (
     <li className={`account-row${account.archived ? ' account-archived' : ''}`}>
-      <span className="account-type-tile" aria-hidden="true">
-        <TypeIcon size={20} strokeWidth={1.75} aria-hidden="true" />
-      </span>
-
       <div className="account-title">
-        <div className="account-heading">
-          <h3 className="account-name">{account.name}</h3>
-          {account.archived && <span className="badge badge-neutral">Arquivada</span>}
-        </div>
-        <p className="account-meta">
-          {ACCOUNT_TYPE_LABELS[account.type]} ·{' '}
-          <span className="currency-total-code">{account.currency}</span>
-        </p>
+        <h3 className="account-name">{account.name}</h3>
+        {account.archived && <span className="badge badge-neutral">Arquivada</span>}
       </div>
 
+      <p className="account-type">
+        <span className="account-type-tile" aria-hidden="true">
+          <TypeIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        {ACCOUNT_TYPE_LABELS[account.type]}
+      </p>
+
+      <p className="account-opening">
+        <span className="account-opening-label">Saldo inicial: </span>
+        <Money value={account.openingBalance} currency={account.currency} />
+      </p>
+
       <p className="account-balance">
+        <span className="visually-hidden">Saldo atual: </span>
         {/* Only a negative balance is coloured: a screen of green balances
             says nothing and competes with the primary action. */}
         <Money
@@ -164,19 +144,15 @@ function AccountRow({
         />
       </p>
 
-      <p className="account-opening">
-        Saldo inicial: <Money value={account.openingBalance} currency={account.currency} />
-      </p>
-
       <div className="account-actions">
         <button
           type="button"
-          className="btn btn-secondary account-edit"
+          className="btn btn-ghost btn-icon account-edit"
           onClick={() => onEdit(account)}
           aria-label={`Editar ${account.name}`}
+          title="Editar"
         >
-          <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
-          Editar
+          <Pencil size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <ActionMenu
           label={`Ações de ${account.name}`}
@@ -232,53 +208,118 @@ function AccountRow({
   )
 }
 
-/**
- * The balance of a group of accounts, exactly as the API grouped it.
- *
- * <p>The active total is the page's one large number when it is a single
- * figure; when the currencies cannot be consolidated they are listed one per
- * currency at figure size, so none is made to look like "the" balance. A
- * converted total is labelled as the estimate it is, and the currencies it was
- * made from stay beside it as a strip, one chip per entry the API returned.
- */
-function TotalsPanel({
+/** What the currency totals of one sheet could not, or could, be converted into. */
+function SheetSummary({
   scope,
   totals,
-  hero = false,
 }: {
   scope: 'ativas' | 'arquivadas'
   totals: CurrencyTotals
-  hero?: boolean
 }) {
-  // One figure only when the API returned one. Nothing is computed here.
   const kind = totalKind(totals)
-  const single = kind !== 'mixed'
-  // The region keeps one stable name whatever the visible label says.
-  const regionLabel = `Saldo das contas ${scope}`
-  const label = totalLabel(kind, totals, scope)
-  const tier = hero && single ? 'accounts-total-display' : 'accounts-total-figure'
-  // When the currencies are already listed by CurrencyStat there is nothing to
-  // repeat; the strip is for a single figure that sums several currencies.
-  const strip = hero && single && totals.byCurrency.length > 1
-  return (
-    <section
-      className={`accounts-total ${tier}${hero ? ' enter' : ''}`}
-      aria-label={regionLabel}
-    >
-      <div className="accounts-total-main">
-        <p className="accounts-total-label">{label}</p>
-        <CurrencyStat totals={totals} />
+  const converted = totals.converted ?? null
+
+  if (kind === 'base') return null
+
+  if (kind === 'native') {
+    return (
+      <div className="accounts-summary">
+        <p className="accounts-summary-note">
+          Valor em {totals.homogeneousCurrency}, não em {totals.baseCurrency}
+        </p>
+        {converted && converted.status !== 'COMPLETE' && (
+          <MissingRateNotice converted={converted} />
+        )}
       </div>
-      {strip && (
-        <ul className="accounts-currency-strip" aria-label="Saldo por moeda">
-          {totals.byCurrency.map((entry) => (
-            <li key={entry.currency} className="accounts-chip">
-              <span className="currency-total-code">{entry.currency}</span>{' '}
-              <Money value={entry.amount} currency={entry.currency} />
-            </li>
-          ))}
-        </ul>
+    )
+  }
+
+  if (kind === 'estimate' && converted && converted.amount !== null) {
+    return (
+      <div className="accounts-summary">
+        <p className="accounts-summary-total">
+          <span className="accounts-summary-label">
+            {scope === 'ativas'
+              ? `Total estimado em ${totals.baseCurrency}`
+              : `Total estimado em ${totals.baseCurrency}, contas arquivadas`}
+          </span>{' '}
+          <Money
+            value={converted.amount}
+            currency={converted.currency}
+            className={converted.amount < 0 ? 'money-negative' : ''}
+          />
+        </p>
+        <ConvertedRateNote converted={converted} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="accounts-summary">
+      <p className="accounts-summary-label">Saldo por moeda, sem total convertido completo</p>
+      {converted ? (
+        <MissingRateNotice converted={converted} />
+      ) : (
+        <p className="accounts-summary-note" role="note">
+          Sem total consolidado: converter {totals.unconvertedCurrencies.join(', ')} para{' '}
+          {totals.baseCurrency} exige cotações, que ainda não existem no Finora.
+        </p>
       )}
+    </div>
+  )
+}
+
+/**
+ * The accounts of one scope, a group per currency in the order the API totals
+ * them, each with the subtotal the API returned. Nothing is summed here.
+ */
+function BalanceSheet({
+  scope,
+  totals,
+  accounts,
+  renderRow,
+}: {
+  scope: 'ativas' | 'arquivadas'
+  totals: CurrencyTotals
+  accounts: Account[]
+  renderRow: (account: Account) => ReactNode
+}) {
+  // An account is never dropped because the totals do not name its currency.
+  const currencies = new Set([
+    ...totals.byCurrency.map((entry) => entry.currency),
+    ...accounts.map((account) => account.currency),
+  ])
+  return (
+    <section aria-label={`Saldo das contas ${scope}`}>
+      {[...currencies].map((currency) => {
+        const total = totals.byCurrency.find((entry) => entry.currency === currency)
+        return (
+          <div
+            key={currency}
+            className="accounts-group"
+            role="group"
+            aria-label={`Contas em ${currency}`}
+          >
+            <p className="accounts-group-heading">
+              <span className="accounts-group-code">{currency}</span>
+              {total && (
+                <span className="accounts-group-total">
+                  <span className="accounts-group-total-label">total</span>{' '}
+                  <Money
+                    value={total.amount}
+                    currency={currency}
+                    className={total.amount < 0 ? 'money-negative' : ''}
+                  />
+                </span>
+              )}
+            </p>
+            <ul className="account-list">
+              {accounts.filter((account) => account.currency === currency).map(renderRow)}
+            </ul>
+          </div>
+        )
+      })}
+      <SheetSummary scope={scope} totals={totals} />
     </section>
   )
 }
@@ -459,32 +500,39 @@ export default function AccountsPage() {
         />
       ) : (
         <div className="accounts-content">
-          <section className="accounts-section" aria-labelledby="accounts-active-heading">
-            <h2
-              id="accounts-active-heading"
-              ref={listHeadingRef}
-              tabIndex={-1}
-              className="accounts-section-title"
-            >
-              Contas ativas
-            </h2>
-            {active.length > 0 && activeTotals && kind ? (
-              <>
-                <TotalsPanel hero scope="ativas" totals={activeTotals} />
-                <ul className="account-list">{active.map(renderRow)}</ul>
-              </>
-            ) : (
-              <p className="accounts-empty-note">
-                Nenhuma conta ativa. Crie uma nova conta ou desarquive uma existente.
-              </p>
-            )}
-          </section>
+          <h2 ref={listHeadingRef} tabIndex={-1} className="accounts-section-title">
+            Contas ativas
+          </h2>
+
+          {/* One pinned head for both sheets. It is for the eye only: every
+              row says in text what its figures are. */}
+          {(active.length > 0 || archivedOpen) && (
+            <div className="accounts-columns" aria-hidden="true">
+              <span>Conta</span>
+              <span>Tipo</span>
+              <span className="accounts-columns-figure">Inicial</span>
+              <span className="accounts-columns-figure">Saldo atual</span>
+            </div>
+          )}
+
+          {active.length > 0 ? (
+            <BalanceSheet
+              scope="ativas"
+              totals={overview.data.totals}
+              accounts={active}
+              renderRow={renderRow}
+            />
+          ) : (
+            <p className="accounts-empty-note">
+              Nenhuma conta ativa. Crie uma nova conta ou desarquive uma existente.
+            </p>
+          )}
 
           {archived.length > 0 && (
-            <section className="accounts-section" aria-label="Contas arquivadas">
+            <section className="accounts-archived" aria-label="Contas arquivadas">
               {/* Closed until asked for: archived accounts are history, not
                   what the page is for. */}
-              <h2 className="accounts-section-title accounts-archived-heading">
+              <h2 className="accounts-archived-heading">
                 <button
                   ref={archivedToggleRef}
                   type="button"
@@ -493,13 +541,13 @@ export default function AccountsPage() {
                   aria-controls={ARCHIVED_PANEL_ID}
                   onClick={() => setArchivedOpen((open) => !open)}
                 >
+                  {`Contas arquivadas (${archived.length})`}
                   <ChevronDown
                     size={18}
                     strokeWidth={1.75}
                     aria-hidden="true"
                     className="accounts-archived-chevron"
                   />
-                  {`Contas arquivadas (${archived.length})`}
                 </button>
               </h2>
               <div
@@ -510,8 +558,12 @@ export default function AccountsPage() {
                 <p className="accounts-section-note">
                   Arquivadas ficam fora do saldo disponível, mas preservam o histórico.
                 </p>
-                <TotalsPanel scope="arquivadas" totals={overview.data.archivedTotals} />
-                <ul className="account-list">{archived.map(renderRow)}</ul>
+                <BalanceSheet
+                  scope="arquivadas"
+                  totals={overview.data.archivedTotals}
+                  accounts={archived}
+                  renderRow={renderRow}
+                />
               </div>
             </section>
           )}

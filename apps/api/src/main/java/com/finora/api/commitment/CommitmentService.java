@@ -139,16 +139,29 @@ public class CommitmentService {
         }
         items.sort(Comparator.comparing(UpcomingCommitment::dueDate)
                 .thenComparing(UpcomingCommitment::description));
-        // Commitments in different currencies cannot be added, so the window
-        // reports grouped native totals and offers one consolidated figure only
-        // when every commitment already settles in the base currency.
-        CurrencyTotals totals = CurrencyTotals.of(
+        // What is to pay and what is to receive are separate figures: a salary
+        // added to a rent would be neither.
+        CurrencyCode base = settings.forUser(userId).getBaseCurrency();
+        return new UpcomingResponse(from, to,
+                totalsOf(items, CategoryType.EXPENSE, base),
+                totalsOf(items, CategoryType.INCOME, base),
+                items);
+    }
+
+    /**
+     * Commitments in different currencies cannot be added, so each side of the
+     * window reports grouped native totals and offers one consolidated figure
+     * only when every commitment on it already settles in the base currency.
+     */
+    private static CurrencyTotals totalsOf(List<UpcomingCommitment> items, CategoryType type,
+                                           CurrencyCode base) {
+        return CurrencyTotals.of(
                 items.stream()
+                        .filter(item -> item.category().type() == type)
                         .map(item -> new CurrencyTotals.Entry(
                                 item.amount(), CurrencyCode.parse(item.currency())))
                         .toList(),
-                settings.forUser(userId).getBaseCurrency());
-        return new UpcomingResponse(from, to, totals, items);
+                base);
     }
 
     /**

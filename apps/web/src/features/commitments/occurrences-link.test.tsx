@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import OccurrencesDialog from './OccurrencesDialog'
+import Occurrences from './OccurrencesDialog'
 import type { Commitment, LinkCandidate, Occurrence } from './types'
 import { ConnectionProvider } from '../../offline/connection'
 
@@ -146,7 +146,7 @@ function renderDialog(candidates: LinkCandidate[], options: Options = {}) {
     <QueryClientProvider client={client}>
       <ConnectionProvider>
         <MemoryRouter>
-          <OccurrencesDialog commitment={open ? commitment : null} onClose={() => undefined} />
+          {open && <Occurrences commitment={commitment} />}
         </MemoryRouter>
       </ConnectionProvider>
     </QueryClientProvider>
@@ -172,7 +172,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('OccurrencesDialog: já está lançado', () => {
+/** The date's own row, where focus goes when the answer leaves no link button. */
+const dateRow = () => document.querySelector(`[data-focus="row-${DUE}"]`)
+
+describe('Occurrences: já está lançado', () => {
   it('asks about the one likely entry, links only after confirming, and can undo', async () => {
     const { posts, invalidate } = renderDialog([candidate(7, 'Fibra paga', true)])
 
@@ -251,9 +254,13 @@ describe('OccurrencesDialog: já está lançado', () => {
   })
 
   it.each([
-    ['the row undo', { status: 'MATERIALIZED', linked: true, transactionId: 9 }, 'Desfazer vínculo'],
-    ['the dialog close', { status: 'SKIPPED' }, 'Fechar'],
-  ] as const)('after a refusal that removes the opener, focuses %s', async (_, refusedRow, name) => {
+    [
+      'the row undo',
+      { status: 'MATERIALIZED', linked: true, transactionId: 9 },
+      () => screen.getByRole('button', { name: 'Desfazer vínculo' }),
+    ],
+    ['the date itself', { status: 'SKIPPED' }, dateRow],
+  ] as const)('after a refusal that removes the opener, focuses %s', async (_, refusedRow, target) => {
     renderDialog([candidate(7, 'Fibra paga', true)], {
       linkFailure: 'Esta ocorrência já está lançada.',
       refusedRow: { ...refusedRow, confirmationDue: false },
@@ -265,7 +272,7 @@ describe('OccurrencesDialog: já está lançado', () => {
     await within(confirm).findByRole('alert')
     await userEvent.click(within(confirm).getByRole('button', { name: 'Cancelar' }))
 
-    await waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
+    await waitFor(() => expect(target()).toHaveFocus())
   })
 
   it.each([
@@ -305,7 +312,7 @@ describe('OccurrencesDialog: já está lançado', () => {
     await waitFor(() => expect(ask).toHaveFocus())
   })
 
-  it('focuses the dialog close when a link leaves no row control', async () => {
+  it('focuses the date itself when a link leaves no link control', async () => {
     renderDialog([candidate(7, 'Fibra paga', true)], {
       linkedRow: { status: 'SKIPPED', linked: false, transactionId: null },
     })
@@ -315,7 +322,7 @@ describe('OccurrencesDialog: já está lançado', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: 'Vincular' }))
 
     await screen.findByRole('button', { name: 'Reativar' })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Fechar' })).toHaveFocus())
+    await waitFor(() => expect(dateRow()).toHaveFocus())
   })
 
   it('lets the person choose among several likely entries', async () => {

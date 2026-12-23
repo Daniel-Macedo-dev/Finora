@@ -22,6 +22,7 @@ const windows = require('./windows')
 // %APPDATA%\Finora. The name and the path are set explicitly, before ready, so
 // a dev run and the installed app share the same profile.
 app.setName('Finora')
+app.setAppUserModelId('br.com.finora.desktop') // the appId of electron-builder.yml, as on the Start menu shortcut
 app.setPath('userData', path.join(app.getPath('appData'), 'Finora'))
 // The window keeps the fixed origin, but connects to the port the API listens on. Must be set before ready.
 app.commandLine.appendSwitch('host-resolver-rules', config.HOST_RESOLVER_RULES)

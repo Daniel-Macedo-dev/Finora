@@ -878,6 +878,11 @@ section.dash-section:not(.dash-trend)::before {
   margin-top: var(--space-md);
 }
 
+/* "A receber" under "A pagar": two figures, not one block. */
+.dash-ups ~ .stat-footnote + .stat-footnote {
+  margin-top: var(--space-sm);
+}
+
 /* ---------- observations ---------- */
 
 .insight-list {

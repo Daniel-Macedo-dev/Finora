@@ -1,6 +1,7 @@
 'use strict'
 
-const { BrowserWindow, shell } = require('electron')
+const path = require('node:path')
+const { app, BrowserWindow, shell } = require('electron')
 
 const config = require('./config')
 const messages = require('./messages')
@@ -15,6 +16,11 @@ let main = null
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+}
+
+/** Finora's icon: packed beside the app when installed, in build/ in development. */
+function iconPath() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'icon.ico') : path.join(__dirname, '..', 'build', 'icon.ico')
 }
 
 /** A self-contained page (data: URL, no remote content, no script). */
@@ -60,6 +66,7 @@ function showLoading() {
     resizable: false,
     maximizable: false,
     title: 'Finora',
+    icon: iconPath(),
     backgroundColor: BACKGROUND,
     webPreferences: SECURE,
   })
@@ -84,6 +91,7 @@ function showError(text) {
     minimizable: false,
     maximizable: false,
     title: 'Finora',
+    icon: iconPath(),
     backgroundColor: BACKGROUND,
     webPreferences: SECURE,
   })
@@ -110,6 +118,7 @@ function showMain({ onShown, onLoadFailed }) {
     minWidth: 1000,
     minHeight: 700,
     title: 'Finora',
+    icon: iconPath(),
     autoHideMenuBar: true,
     show: false,
     backgroundColor: BACKGROUND,

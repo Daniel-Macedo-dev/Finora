@@ -121,8 +121,12 @@ export interface ProcessDueResult {
 export interface UpcomingCommitments {
   from: string
   to: string
-  /** Grouped native totals; a single figure only when nothing needs converting. */
-  totals: CurrencyTotals
+  /**
+   * Bills and income of the window, never added together. Absent in offline
+   * copies saved before they existed.
+   */
+  expenseTotals?: CurrencyTotals
+  incomeTotals?: CurrencyTotals
   items: Array<{
     commitmentId: number
     description: string

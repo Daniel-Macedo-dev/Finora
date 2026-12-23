@@ -72,7 +72,7 @@ function occurrenceRow(page: Page, isoDate: string) {
 
 async function openOccurrences(page: Page, description: string) {
   await page.getByRole('button', { name: `Ocorrências de ${description}` }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('region', { name: `Ocorrências de ${description}` })).toBeVisible()
 }
 
 async function accountBalance(page: Page, accountId: number): Promise<number> {

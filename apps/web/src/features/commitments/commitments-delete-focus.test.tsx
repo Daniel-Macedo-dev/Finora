@@ -5,10 +5,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import CommitmentsPage from './CommitmentsPage'
 import type { Commitment } from './types'
+import { ConnectionProvider } from '../../offline/connection'
 
 /**
- * A deleted commitment takes its menu button with it. The keyboard must land on
- * a control that still exists, never on <body>.
+ * A deleted commitment takes its panel and menu button with it. The keyboard
+ * must land on a control that still exists, never on <body>.
  */
 
 function commitment(id: number, description: string): Commitment {
@@ -55,8 +56,9 @@ function renderPage(initial: Commitment[]) {
         return new Response(null, { status: 204 })
       }
       if (url.includes('/commitments/upcoming')) {
-        return json({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+        return json({ from: '2026-03-01', to: '2026-06-01', items: [] })
       }
+      if (url.includes('/occurrences')) return json({ from: '', to: '', occurrences: [] })
       if (url.includes('/commitments')) return json(rows)
       return json([])
     }),
@@ -66,15 +68,20 @@ function renderPage(initial: Commitment[]) {
   })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <CommitmentsPage />
-      </MemoryRouter>
+      <ConnectionProvider>
+        <MemoryRouter>
+          <CommitmentsPage />
+        </MemoryRouter>
+      </ConnectionProvider>
     </QueryClientProvider>,
   )
 }
 
 async function askToDelete(description: string) {
-  const trigger = await screen.findByRole('button', { name: `Mais ações de ${description}` })
+  await userEvent.click(
+    await screen.findByRole('button', { name: `Ocorrências de ${description}` }),
+  )
+  const trigger = screen.getByRole('button', { name: `Mais ações de ${description}` })
   trigger.focus()
   await userEvent.keyboard('{Enter}')
   await userEvent.click(screen.getByRole('menuitem', { name: 'Excluir' }))

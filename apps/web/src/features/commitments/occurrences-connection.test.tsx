@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import OccurrencesDialog from './OccurrencesDialog'
+import Occurrences from './OccurrencesDialog'
 import type { Commitment, LinkCandidate, Occurrence } from './types'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../../offline/connection'
 
@@ -94,7 +94,7 @@ function renderDialog() {
     <QueryClientProvider client={client}>
       <ConnectionProvider>
         <MemoryRouter>
-          <OccurrencesDialog commitment={commitment} onClose={() => undefined} />
+          <Occurrences commitment={commitment} />
         </MemoryRouter>
       </ConnectionProvider>
     </QueryClientProvider>,
@@ -156,7 +156,7 @@ afterEach(() => {
   onlineManager.setOnline(true)
 })
 
-describe('OccurrencesDialog: the API decides, not the computer network', () => {
+describe('Occurrences: the API decides, not the computer network', () => {
   it('links while the browser says offline and the API answers', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     renderDialog()
