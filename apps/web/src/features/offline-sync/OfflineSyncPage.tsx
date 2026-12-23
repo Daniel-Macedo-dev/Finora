@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CircleAlert, RefreshCw } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import Dialog from '../../components/Dialog'
 import { EmptyState } from '../../components/states'
 import { useVault } from '../../offline/VaultProvider'
 import { useConnection } from '../../offline/connection'
@@ -46,12 +47,14 @@ function discardWording(entry: OutboxEntry) {
       danger: true,
     }
   }
+  // A sent edit or deletion cannot be taken back: there is nothing to cancel.
   return {
     message:
       `Esta alteração de "${entry.label}" já foi enviada e pode estar salva no servidor, por isso `
       + 'não dá para descartá-la agora. Ela continua nesta lista até o servidor responder.',
     confirmLabel: 'Entendi',
     danger: false,
+    informsOnly: true,
   }
 }
 
@@ -81,6 +84,19 @@ export default function OfflineSyncPage() {
       setActionError(failure)
       return false
     }
+  }
+
+  function confirmDiscard() {
+    const target = confirming
+    setConfirming(null)
+    if (!target) return
+    void run(
+      () =>
+        discarding?.removeUnconfirmed
+          ? vault.discard(target.clientMutationId, { removeUnconfirmed: true })
+          : vault.discard(target.clientMutationId),
+      `Não foi possível descartar "${target.label}". Tente novamente.`,
+    )
   }
 
   async function syncNow() {
@@ -282,26 +298,28 @@ export default function OfflineSyncPage() {
       )}
 
       <ConfirmDialog
-        open={confirming !== null}
+        open={confirming !== null && !discarding?.informsOnly}
         title="Descartar alteração offline"
         message={discarding?.message ?? ''}
         confirmLabel={discarding?.confirmLabel}
         danger={discarding?.danger}
-        onConfirm={() => {
-          const target = confirming
-          setConfirming(null)
-          if (target) {
-            void run(
-              () =>
-                discarding?.removeUnconfirmed
-                  ? vault.discard(target.clientMutationId, { removeUnconfirmed: true })
-                  : vault.discard(target.clientMutationId),
-              `Não foi possível descartar "${target.label}". Tente novamente.`,
-            )
-          }
-        }}
+        onConfirm={confirmDiscard}
         onCancel={() => setConfirming(null)}
       />
+
+      <Dialog
+        open={discarding?.informsOnly === true}
+        title="Alteração já enviada"
+        onClose={() => setConfirming(null)}
+      >
+        <p className="sync-informs">{discarding?.message}</p>
+        <div className="form-footer">
+          {/* Only closes: the entry may have been answered since the dialog opened. */}
+          <button type="button" className="btn btn-primary" onClick={() => setConfirming(null)}>
+            Entendi
+          </button>
+        </div>
+      </Dialog>
 
       <ConfirmDialog
         open={applying !== null}

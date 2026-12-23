@@ -122,6 +122,12 @@ Reagendar não muda a que período a ocorrência pertence: vale a data agendada
   próximos e da previsão, e `materialize`/`retry` respondem
   `OCCURRENCE_DATE_INVALID`. A linha continua no histórico; sem o fim, ou com um
   fim posterior, ela volta a valer.
+- Uma linha que já estava `FAILED` e ficou depois do fim não é contada como falha
+  (`failedOccurrences`, no recorrente e no painel).
+- A resposta da ocorrência diz isso em `afterEnd` (com `confirmationDue`
+  falso). Na tela, a linha pendente mostra "Depois do fim do recorrente", com a
+  data do fim quando conhecida, e não oferece ações; a pulada não oferece
+  "Reativar". Lançada ou vinculada, ela continua podendo ser desfeita.
 - Agendada até o fim e movida para depois dele: é uma conta devida e é lançada no
   dia novo.
 - Atrás do horizonte: só a execução manual lança.

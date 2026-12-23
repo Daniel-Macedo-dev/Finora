@@ -503,7 +503,7 @@ public class CommitmentService {
     }
 
     private Map<Long, Long> failedCountsByCommitment(Long userId) {
-        return occurrences.findAllByUserIdAndStatus(userId, OccurrenceStatus.FAILED).stream()
+        return occurrences.findAllOpenFailures(userId).stream()
                 .collect(Collectors.groupingBy(o -> o.getCommitment().getId(), Collectors.counting()));
     }
 

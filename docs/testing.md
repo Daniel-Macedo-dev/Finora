@@ -233,7 +233,11 @@ relaxar nenhuma asserção.
   retomar, não a traz de volta; agendada até o fim e movida para depois lança no
   dia novo; antecipada lança uma vez; tirar ou adiar o fim a devolve; horizonte
   da automação; listas de próximos, previsão e `nextDueDate` acompanham movidas,
-  puladas e lançadas.
+  puladas e lançadas. Uma linha `FAILED` depois do fim sai de
+  `failedOccurrences` (recorrente e painel) e volta sem o fim; na data do fim,
+  continua contada. A resposta de cada ocorrência diz se ela é posterior ao
+  fim (`afterEnd`); no web, `features/commitments/occurrences-ended.test.tsx`
+  cobre o texto, as ações retiradas e as que continuam.
 - **Forecast** (`ForecastApiIntegrationTest`): saldo de abertura; transações
   futuras reais; recorrentes projetados; fatura corrente e futura no
   vencimento; compra recorrente projetada no ciclo real; pagamento parcial
@@ -328,6 +332,16 @@ linha mais alta nunca pareça uma soma maior só porque a moeda é outra. Os tes
 fixam o nome acessível, que descreve o intervalo de valores e diz o que é a
 linha tracejada, a legenda explícita das duas linhas, a tabela equivalente para
 quem não vê o gráfico e a proporção entre os valores.
+
+A edição offline de um item já salvo no servidor
+(`wishlist-item-queued-edit.test.tsx`, fila e replay reais) cobre a página e o
+formulário partindo da edição pendente, o campo limpo que continua limpo, a
+recusa nomeada como `Conflito` ou `Falha`, o descarte que volta aos valores do
+servidor e a opção ainda na fila depois que o item foi enviado. Em
+`open-form-sync-local-id.test.tsx`, a edição de observação aberta durante o envio
+salva o vínculo com o id do servidor. Em `OfflineSyncPage.test.tsx`, o diálogo de
+uma edição ou exclusão já enviada só informa, com um botão, e não descarta nada,
+mesmo quando a recusa chega com ele aberto.
 
 O contrato visual (`foundation-css.test.ts`) lê o front matter de
 `docs/design/DESIGN.md` e exige que cada token de cor da folha de estilo esteja

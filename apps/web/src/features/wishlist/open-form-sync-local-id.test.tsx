@@ -101,12 +101,15 @@ let itemReadFails = false
 let serverOptions: unknown[] = [option]
 /** Set by a test to make the settings unreadable. */
 let settingsFail = false
+/** The observations the server's item answers with. */
+let serverObservations: unknown[] = []
 
 beforeEach(() => {
   writes = []
   itemReadFails = false
   serverOptions = [option]
   settingsFail = false
+  serverObservations = []
   store.state = 'UNLOCKED_OFFLINE'
   store.payload = emptyPayload(
     { id: 1, displayName: 'Dona', email: 'owner@example.test' },
@@ -139,7 +142,8 @@ beforeEach(() => {
                     historicalAverage: null, percentageChange: null, targetReached: null,
                     distanceToTarget: null, targetPrice: null }
                 : path.includes('price-snapshots')
-                  ? { content: [], page: 0, size: 20, totalElements: 0, totalPages: 1 }
+                  ? { content: serverObservations, page: 0, size: 20,
+                      totalElements: serverObservations.length, totalPages: 1 }
                   : []
       return new Response(JSON.stringify(body), {
         status: 200,
@@ -451,6 +455,48 @@ describe('a chosen option sent before the item is read again', () => {
 
     await waitFor(() => expect(sent()).toHaveLength(1))
     expect(writes[0].body).toMatchObject({ purchaseOptionId: null })
+  })
+})
+
+describe('an observation edit open on a queued option when the queue is sent', () => {
+  async function editLinkedToQueuedOption() {
+    serverOptions = []
+    serverObservations = [{
+      id: 21, purchaseOptionId: null, linkedOptionAvailable: false, seriesKey: 'MERCHANT:Loja Z',
+      merchant: 'Loja Z', paymentKind: 'CASH', basePrice: 100, shipping: 0, fees: 0,
+      nominalCost: 100, installmentCount: null, installmentAmount: null,
+      observedOn: '2026-07-01', offerUrl: null, notes: null, version: 4,
+    }]
+    store.state = 'UNLOCKED_ONLINE'
+    queueOption({ serverId: SERVER_ITEM_ID })
+    const person = renderPage(SERVER_ITEM_ID)
+    await person.click(await screen.findByRole('button', { name: 'Ações da observação de Loja Z' }))
+    await person.click(await screen.findByRole('menuitem', { name: /Editar observação/ }))
+    const dialog = await dialogNamed('Editar observação')
+    await person.selectOptions(dialog.getByLabelText('Associar a uma opção atual'), String(OPTION_ID))
+    return { person, dialog }
+  }
+
+  it('saves the link under the server id of the option, with nothing left queued', async () => {
+    const { person, dialog } = await editLinkedToQueuedOption()
+    await syncOnline()
+    expect(vaultPayload().outbox).toEqual([])
+
+    await person.click(dialog.getByRole('button', { name: 'Salvar no histórico' }))
+
+    await waitFor(() =>
+      expect(sent()).toEqual([`PUT /wishlist/${SERVER_ITEM_ID}/price-snapshots/21`]),
+    )
+    expect(writes[0].body).toMatchObject({ purchaseOptionId: SERVER_OPTION_ID })
+  })
+
+  it('still says the option is waiting to be sent while it is', async () => {
+    const { person, dialog } = await editLinkedToQueuedOption()
+
+    await person.click(dialog.getByRole('button', { name: 'Salvar no histórico' }))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(WAITING)
+    expect(sent()).toEqual([])
   })
 })
 

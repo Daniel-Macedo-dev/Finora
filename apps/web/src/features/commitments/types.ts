@@ -90,6 +90,8 @@ export interface Occurrence {
   linked: boolean
   /** The API's answer to "is this a question to confirm?"; never decided here. */
   confirmationDue: boolean
+  /** The bill had ended before the scheduled date; decided by the API. */
+  afterEnd: boolean
 }
 
 export interface LinkCandidate {
