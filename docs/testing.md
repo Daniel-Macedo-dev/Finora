@@ -912,8 +912,9 @@ em `apps/web/src/`.
   `features/offline-sync/desktopSyncCentral.test.tsx` e `offline/olderCopy.test.tsx`.
 - **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.2.0 é aceita como
   atualização da 1.1.0 e da 0.0.1; voltar à 1.1.0 é recusado), `port.test.js` (porta em
-  uso ou recusada), `webCache.test.js` (telas novas na primeira abertura) e
-  `main.test.js` (outro processo usando os dados).
+  uso ou recusada), `webCache.test.js` (telas novas na primeira abertura),
+  `main.test.js` (outro processo usando os dados), `processes.test.js` e
+  `supervisor.test.js` (banco que ficou rodando depois de um encerramento forçado).
 
 ## Aplicativo para Windows
 
