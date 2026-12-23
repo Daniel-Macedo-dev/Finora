@@ -107,6 +107,11 @@ public final class ForecastDtos {
      * @param provisionalFrom {@code date} of the earliest such event: closing
      *     balances on or after it are provisional, earlier ones are not; null
      *     when not provisional
+     * @param lateCount distinct bills already late that take money out: one per
+     *     recurring occurrence (definition and scheduled date) or card invoice,
+     *     however many events each has, with or without an account
+     * @param lateTotal the sum of their late events, signed like an event's
+     *     {@code amount}
      */
     public record ForecastCurrencySummary(
             String currency,
@@ -125,7 +130,9 @@ public final class ForecastDtos {
             boolean provisional,
             int likelyRecordedCount,
             BigDecimal likelyRecordedTotal,
-            LocalDate provisionalFrom) {
+            LocalDate provisionalFrom,
+            int lateCount,
+            BigDecimal lateTotal) {
     }
 
     /**

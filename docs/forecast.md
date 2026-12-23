@@ -105,6 +105,29 @@ naturalmente, e uma moeda provisória não marca as outras. Os saldos não mudam
 por causa da marca. Ela some quando a ocorrência é vinculada, pulada ou
 lançada.
 
+## Contas atrasadas
+
+Cada entrada de `byCurrency` também diz quanto está atrasado naquela moeda, para
+que a tela não some dinheiro:
+
+- `lateCount`: quantas contas distintas com `dueStatus` `LATE` tiram dinheiro.
+  Uma conta é uma ocorrência recorrente (recorrente + data agendada, inclusive a
+  compra projetada no cartão) ou uma fatura (`invoiceId`). Várias parcelas ou
+  linhas da mesma conta contam uma vez;
+- `lateTotal`: a soma de todos os eventos `LATE` dessas contas, com o mesmo
+  sinal de `amount` (negativo). Parcela da mesma compra que ainda não venceu não
+  entra.
+
+Aqui, ao contrário do saldo provisório, as contas sem conta (`unassigned`) também
+contam, assim como as marcadas com `likelyRecorded`. Fatura paga em parte entra
+com o que ainda está em aberto; receita atrasada não é conta atrasada. A conta
+sai dos dois campos quando é paga, pulada ou reagendada para uma data futura. O
+filtro por conta vale aqui também. Sem atraso: `0` e zero.
+
+Os dois campos contam só o que está na previsão: uma ocorrência recorrente
+atrasada, agendada há mais de 30 dias, não aparece nela e não entra. Faturas não
+têm esse limite.
+
 Cópias offline antigas não têm os campos novos; por isso são opcionais nos tipos
 do frontend.
 
@@ -155,7 +178,8 @@ negativo em USD nunca marca o saldo em BRL.
 - `assignedEventCount`;
 - `months` (entradas, saídas, líquido, saldo ao fim do mês);
 - `provisional`, `likelyRecordedCount`, `likelyRecordedTotal`,
-  `provisionalFrom` (ver [Saldo provisório](#saldo-provisório)).
+  `provisionalFrom` (ver [Saldo provisório](#saldo-provisório));
+- `lateCount` e `lateTotal` (ver [Contas atrasadas](#contas-atrasadas)).
 
 ### Escalares legados
 
