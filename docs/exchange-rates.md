@@ -93,7 +93,8 @@ string. Nenhum valor convertido é gravado em lugar nenhum.
 `rateDate`, em dias, com mínimo 0 para uma linha com data futura. `freshness`
 sai de `RatePolicy` sobre `ageDays`: `FRESH` até 7 dias, `STALE` de 8 a 30 e
 `WITHHELD` acima de 30. Os dois campos vêm em toda rota que devolve uma cotação
-(lista, leitura, criação e alteração). A tela "Câmbio" ainda não os exibe.
+(lista, leitura, criação e alteração). A tela "Câmbio" os exibe em "Cotações
+mais recentes" e não calcula idade nem estado.
 
 ### Erros (RFC 9457)
 
@@ -197,12 +198,27 @@ código vive em `apps/web/src/features/exchange-rates/`.
 
 O que a tela faz:
 
+- **Mostra quão velha é a cotação de cada par** em "Cotações mais recentes": um
+  item por par (`pairs.ts`), com o par, a taxa e a linha de idade. `FRESH`:
+  "de 12/12 · há 2 dias" ("hoje" com `ageDays` 0, "há 1 dia" com 1). `STALE`:
+  "Cotação antiga · há 9 dias". `WITHHELD`: "há 40 dias · ainda converte, mas
+  análises e orçamentos ficam sem veredito". Um par `STALE` ou `WITHHELD` tem o
+  botão "Atualizar", que abre "Nova cotação" com o par preenchido. A coluna faz a
+  própria consulta, sem filtro e com `size=100` (o máximo do servidor), então não
+  muda com os filtros nem com a página da lista. Com mais de 100 cotações um par
+  antigo pode faltar, e uma nota diz "Pares das 100 cotações mais novas".
 - **Lista** as cotações do usuário, da data mais recente para a mais antiga, 20
-  por página (`Anterior`/`Próxima`, "Página X de Y"). Cada linha mostra o par
-  ("USD → BRL"), a data, a origem (Manual ou Importada (CSV)) e a taxa como
-  "1 USD = 5,4321 BRL". Os filtros (moeda de origem, moeda de destino, data
-  inicial e final) vão como parâmetros para o servidor e voltam à primeira página.
-  Em telas estreitas a tabela usa `table.data.reflow`, sem rolagem lateral.
+  por página (`Anterior`/`Próxima`, "Página X de Y"), em "Cotações registradas".
+  Cada linha mostra o par ("USD → BRL"), a data, a taxa sozinha e, só nas
+  importadas, a marca "Importada (CSV)". Os filtros (moeda de origem, moeda de
+  destino, data inicial e final) vão como parâmetros para o servidor e voltam à
+  primeira página. Os títulos das colunas ficam sob a barra do app enquanto as
+  linhas rolam. Em telas estreitas a tabela usa `table.data.reflow`, sem rolagem
+  lateral.
+- **Organiza em duas colunas** a partir de 60,5rem: o histórico à esquerda e as
+  cotações mais recentes à direita, fixas à vista. No documento a coluna da
+  direita vem primeiro, então o Tab passa por ela antes dos filtros. Abaixo
+  dessa largura os blocos empilham nessa ordem.
 - **Registra** uma cotação (origem, destino, data, taxa). A data aceita no máximo
   o dia de hoje do usuário (`max` do campo); quem decide o que é "hoje" para a
   regra é a API.
@@ -230,9 +246,12 @@ só dígitos ou milhar bem agrupado com pontos, e depois dela só dígitos ("1,5
 somem, mas ficam pelo menos 2 casas ("5,00").
 
 Estados: carregando (esqueleto), vazio de primeiro uso (convite com "Nova
-cotação" e "Importar CSV"), vazio por filtro (com "Limpar filtros"), erro com
-"Tentar novamente", e a lista. Depois de excluir, o foco vai ao título da lista;
-se a página fica vazia, a tela volta uma página.
+cotação" e "Importar CSV", sem a coluna das mais recentes), vazio por filtro (com
+"Limpar filtros"), erro com "Tentar novamente", e a lista. Se só a consulta das
+mais recentes falha, o aviso e o "Tentar novamente" ficam na própria coluna.
+Depois de excluir, o foco vai ao título da lista; se a página fica vazia, a tela
+volta uma página. Quando "Atualizar" some porque o par ficou em dia, o foco vai ao
+título "Cotações mais recentes".
 
 Erros do servidor viram frases em pt-BR (`messages.ts`), mostradas junto do campo
 só depois que o usuário confirma um valor, e somem quando ele edita o campo:

@@ -34,6 +34,8 @@ export interface FakeApi {
   failNext: Failure | null
   /** Answers every list request with this refusal until cleared. */
   failList: Failure | null
+  /** The same, for the request of the latest rates only (`size=100`). */
+  failLatest: Failure | null
   /** Holds every write until the returned function is called. */
   hold(): () => void
   /** Requests of one kind, in order. */
@@ -109,6 +111,7 @@ export function installApi(initial: ExchangeRate[] = []): FakeApi {
     importResult: EMPTY_RESULT,
     failNext: null,
     failList: null,
+    failLatest: null,
     hold() {
       let release: () => void = () => undefined
       gate = new Promise<void>((resolve) => {
@@ -153,6 +156,7 @@ export function installApi(initial: ExchangeRate[] = []): FakeApi {
       if (path === '/exchange-rates' && method === 'GET') {
         if (state.failList) return refusal(state.failList)
         const query = url.searchParams
+        if (state.failLatest && query.get('size') === '100') return refusal(state.failLatest)
         const matching = state.rates
           .filter((item) => !query.get('from') || item.from === query.get('from'))
           .filter((item) => !query.get('to') || item.to === query.get('to'))
