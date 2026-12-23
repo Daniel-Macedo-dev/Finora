@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { seedStatement } from './home-seed.ts'
+import { createAccount, seedStatement } from './home-seed.ts'
 import { pageGet, registerViaUi } from './helpers.ts'
 
 /** The first screen: answering the bills that wait, and reaching all of it. */
@@ -36,6 +36,17 @@ test('shows balance, lowest, the closed bills and the whole entry line on the fi
     await expect(part).toBeInViewport({ ratio: 1 })
   }
   for (const bill of [invoice(page), plan(page)]) await expect(line(bill)).toHaveAttribute('aria-expanded', 'false')
+  const bottoms: Record<string, number> = {}
+  for (const [name, part] of [
+    ['balance', page.locator('.home h1 strong')],
+    ['lowest', page.getByText(/^Menor saldo: /)],
+    ['last bill', line(row(page, 'Aluguel do apartamento'))],
+    ['entry line', page.getByRole('button', { name: 'Anotar', exact: true })],
+  ] as const) {
+    const box = (await part.boundingBox())!
+    bottoms[name] = Math.round(box.y + box.height)
+  }
+  console.log(`first screen at 390x844, bottom edges: ${JSON.stringify(bottoms)}`)
   // One header row, and no second way in while the entry line is on screen.
   await expect(page.getByRole('button', { name: 'Anotar gasto' })).toBeHidden()
   // A shorter window, so that the end of the page leaves the entry line above it.
@@ -76,6 +87,39 @@ test('pays the late invoice and posts a late bill from the home, then undoes bot
   await expect(invoice(page).getByRole('button', { name: /Registrar pagamento de/ })).toBeVisible()
   await expect.poll(() => balance(page)).toBeCloseTo(before, 2)
 })
+
+for (const [name, accounts, shown] of [
+  ['nine digits in reais beside pounds', [['Conta Corrente', 123456789, 'BRL'], ['Libras', 565, 'GBP']], /123\.456\.789,00/],
+  ['nine digits in a foreign currency', [['Franken', 123456789, 'CHF']], /CHF.*123.456.789/],
+] as const) {
+  test(`fits a balance of ${name} on a phone, also with 200% text`, async ({ page }) => {
+    await registerViaUi(page)
+    for (const [account, amount, currency] of accounts) await createAccount(page, account, amount, currency)
+    await page.goto('/dashboard')
+    const figure = page.locator('.home h1 strong')
+    await expect(figure).toContainText(shown)
+    for (const [width, text] of [[390, '100%'], [320, '200%']] as const) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.evaluate((size) => { document.documentElement.style.fontSize = size }, text)
+      const fit = await figure.evaluate((node) => {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        return {
+          size: parseFloat(getComputedStyle(node).fontSize),
+          right: range.getBoundingClientRect().right,
+          room: node.closest('header')!.getBoundingClientRect().right,
+          lines: range.getClientRects().length,
+          // The statement's own head; the frame around it is not measured here.
+          head: node.closest('header')!.scrollWidth - node.closest('header')!.clientWidth,
+        }
+      })
+      console.log(`${name} at ${width}px, text ${text}: ${JSON.stringify(fit)}`)
+      expect(fit.right, `${width} ${text}`).toBeLessThanOrEqual(fit.room + 0.5)
+      expect(fit.lines, `${width} ${text}`).toBe(1)
+      expect(fit.head, `${width} ${text}`).toBeLessThanOrEqual(0)
+    }
+  })
+}
 
 for (const width of [390, 320]) {
   test(`fits ${width}px with targets of 44px`, async ({ page }) => {

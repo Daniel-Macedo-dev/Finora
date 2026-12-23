@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useQuery, useQueryClient, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api, queryString, type PageResponse } from '../../lib/api'
@@ -143,10 +143,13 @@ export default function HomePage() {
   } else if (!main) {
     headline = <>Você ainda não tem uma conta com saldo.</>
   } else {
+    const figure = `${formatMoney(main.amount, currency)}${others.length > 0 ? '' : '.'}`
     headline = (
       <>
         <span className="home-have">Você tem </span>
-        <strong>{formatMoney(main.amount, currency)}{others.length > 0 ? ` ${IN_CURRENCY[currency]}` : ''}.</strong>
+        {/* The length lets the size follow the room: nine digits still fit a phone. */}
+        <strong style={{ '--chars': figure.length } as CSSProperties}>{figure}</strong>
+        {others.length > 0 && <span className="home-in"> {IN_CURRENCY[currency]}.</span>}
         {summary && (
           <span className="home-cover">
             {summary.firstNegativeDate && summary.firstNegativeDate <= until
@@ -264,8 +267,12 @@ export default function HomePage() {
           {after && <p className="home-lead">{after}</p>}
           {lowest && (
             <p className="home-lowest">
-              Menor saldo: {formatMoney(lowest.lowestBalance, currency)} em {dayMonth(lowest.lowestBalanceDate)}
-              {isProvisionalOn(lowest, lowest.lowestBalanceDate) ? ', provisório' : ''}
+              Menor saldo:{' '}
+              <b style={{ '--chars': formatMoney(lowest.lowestBalance, currency).length } as CSSProperties}>
+                {formatMoney(lowest.lowestBalance, currency)}
+              </b>{' '}
+              em {dayMonth(lowest.lowestBalanceDate)}
+              {isProvisionalOn(lowest, lowest.lowestBalanceDate) && <span className="home-lowest-prov">, provisório</span>}
             </p>
           )}
           {why && (
@@ -286,7 +293,7 @@ export default function HomePage() {
           )}
           {forecast.data && !newForecast && !empty && waiting.size === 0 && <p className="home-lead">Nenhuma conta esperando.</p>}
           {/* Once for the page: the rows and the entry line do not repeat it. */}
-          {offline && !empty && <p className="home-lowest">Responder e anotar aqui precisam de conexão.</p>}
+          {offline && !empty && <p className="home-needs">Responder e anotar aqui precisam de conexão.</p>}
         </div>
         {others.length > 0 && !oldBalance && !newBalance && (
           <p className="home-others">

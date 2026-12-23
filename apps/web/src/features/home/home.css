@@ -12,11 +12,14 @@
 
 /* ---------- the sentence ---------- */
 
-.home-head { padding: var(--space-sm) 0 var(--space-xl); }
+.home-head { container-type: inline-size; padding: var(--space-sm) 0 var(--space-xl); }
 .home-head h1 { font-size: var(--fs-headline); font-weight: var(--fw-body); line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
-.home-head h1 strong { font-size: 3.5rem; font-weight: var(--fw-strong); letter-spacing: -0.035em; line-height: 1.1; white-space: nowrap; }
-.home-cover { color: var(--ink-secondary); }
-.home .home-lead { margin-top: var(--space-sm); font-size: var(--fs-title); color: var(--ink-secondary); }
+/* The size gives way only when the digits would not fit: about 0.62em each. */
+.home-head h1 strong { font-size: min(3.5rem, 100cqi / (var(--chars, 12) * 0.62)); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1; white-space: nowrap; }
+.home-in { font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-updating { font-size: var(--fs-headline); font-weight: var(--fw-label); color: var(--ink-secondary); }
+.home-cover { margin-left: var(--space-xs); color: var(--ink-secondary); }
+.home .home-lead { margin-top: var(--space-sm); font-size: 1.3125rem; line-height: 1.35; color: var(--ink-secondary); }
 .home-lead b { font-weight: var(--fw-strong); color: var(--ink-primary); }
 .home-figure { white-space: nowrap; }
 .home-prov {
@@ -34,7 +37,9 @@
   text-underline-offset: 4px;
   cursor: pointer;
 }
-.home .home-lowest { margin-top: var(--space-xs); font-size: var(--fs-label); color: var(--ink-secondary); }
+.home .home-lowest { margin-top: var(--space-sm); font-size: 1.0625rem; font-weight: var(--fw-label); }
+.home-lowest b { display: inline-block; font-size: min(1em, 100cqi / (var(--chars, 12) * 0.62)); font-weight: var(--fw-strong); white-space: nowrap; color: var(--accent); }
+.home .home-needs { margin-top: var(--space-sm); font-size: var(--fs-label); color: var(--ink-secondary); }
 .home-why { max-width: 26rem; margin-top: var(--space-md); padding: var(--space-3) var(--space-md) 0; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
 .home-why .home-link { margin-right: var(--space-md); }
 .home .home-others { margin-top: var(--space-xs); font-size: var(--fs-label); color: var(--ink-muted); }
@@ -197,6 +202,8 @@
 
 @media (min-width: 900px) {
   .home-head { padding-block: var(--space-md) var(--space-xl); }
+  /* The list beside already heads its balances "saldos provisórios". */
+  .home-lowest-prov { display: none; }
   .home-cols { display: grid; grid-template-columns: minmax(0, 37.5rem) minmax(0, 1fr); gap: var(--space-xl) 4rem; align-items: start; }
   .home-ahead-side { padding-left: 2.5rem; border-left: 1px solid var(--border); }
 }
@@ -204,9 +211,11 @@
 @media (max-width: 899.98px) {
   .home-head { padding-bottom: var(--space-lg); }
   .home-have, .home-head h1 strong, .home-cover { display: block; }
-  .home-head h1 strong { font-size: var(--fs-hero); }
-  .home-cover { font-size: var(--fs-title); line-height: 1.3; letter-spacing: 0; }
+  .home-head h1 strong { font-size: min(2.875rem, 100cqi / (var(--chars, 12) * 0.62)); }
+  .home-cover { margin: var(--space-xs) 0 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: 0; }
+  .home-in { display: block; }
   .home .home-lead { margin-top: var(--space-3); font-size: var(--fs-body-md); }
+  .home .home-lowest { font-size: var(--fs-title); }
   .home-line-amount { min-width: 0; }
   .home-answers { padding-left: 0; max-width: none; }
   .home-write { grid-template-columns: auto 5.25rem minmax(0, 1fr); }

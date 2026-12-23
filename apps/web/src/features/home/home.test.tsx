@@ -968,6 +968,16 @@ describe('reading the statement', () => {
     expect(lead).toHaveTextContent(money(`Menor saldo: R$ 1.324,27 em ${dayMonth(AHEAD_DAY)}`))
   })
 
+  it('keeps the balance alone in its figure, sized to fit, with "em reais" beside it', async () => {
+    server.missingRate = true
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('R$ 5.112,40 em reais.')))
+    const figure = sentence().querySelector('strong')!
+    expect(figure.textContent).not.toMatch(/reais/)
+    expect(figure.style.getPropertyValue('--chars')).toBe(String(figure.textContent!.length))
+  })
+
   it('says that a bill with no account is not in what is left', async () => {
     server.unassigned = true
     renderHome()
