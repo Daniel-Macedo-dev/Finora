@@ -55,9 +55,12 @@ const ended: Occurrence = {
   afterEnd: true,
 }
 
-const ENDED_TEXT = 'Depois do fim do recorrente (05/06/2026)'
-/** Matches the sentence with or without its date, for the absence checks. */
-const ENDED_PATTERN = /Depois do fim do recorrente/
+/** The `ended` row was moved, so the sentence names its original date. */
+const ENDED_TEXT = 'Data original depois do fim do recorrente (05/06/2026)'
+/** Matches either sentence, with or without its date, for the absence checks. */
+const ENDED_PATTERN = /depois do fim do recorrente/i
+/** A row that stayed on its date, after the end. */
+const NOT_MOVED = { effectiveDate: ended.scheduledDate }
 const PENDING_ACTIONS = ['Já está lançado', 'Executar', 'Tentar de novo', 'Pular', 'Reagendar']
 
 function json(body: unknown): Response {
@@ -128,13 +131,31 @@ describe('OccurrencesDialog: conta encerrada', () => {
     expect(screen.getByText(/movida de/)).toBeInTheDocument()
   })
 
-  it('leaves the date out when the list does not know the end yet', async () => {
-    renderDialog({}, { ...commitment, endDate: null })
+  it('keeps the short sentence for a row that was not moved', async () => {
+    renderDialog(NOT_MOVED)
 
-    expect(await screen.findByText('Depois do fim do recorrente')).toBeInTheDocument()
-    expect(screen.queryByText(/\(—\)/)).not.toBeInTheDocument()
+    expect(await screen.findByText('Depois do fim do recorrente (05/06/2026)')).toHaveClass(
+      'badge',
+      'badge-neutral',
+    )
+    expect(screen.queryByText(/Data original/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/movida de/)).not.toBeInTheDocument()
     expectNoPendingActions()
   })
+
+  it.each([
+    ['moved', {}, 'Data original depois do fim do recorrente'],
+    ['not moved', NOT_MOVED, 'Depois do fim do recorrente'],
+  ])(
+    'leaves the date out of a %s row when the list does not know the end yet',
+    async (_case, row, text) => {
+      renderDialog(row, { ...commitment, endDate: null })
+
+      // Exact match: no parentheses follow the sentence.
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      expectNoPendingActions()
+    },
+  )
 
   it('keeps every action for a row scheduled on the end date', async () => {
     renderDialog({ afterEnd: false })

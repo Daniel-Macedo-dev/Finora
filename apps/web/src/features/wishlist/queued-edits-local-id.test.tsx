@@ -316,6 +316,86 @@ describe('a server item edited offline twice', () => {
   })
 })
 
+describe('a form after a refused edit and a later accepted one', () => {
+  /** Queues an edit of a server record and sends it, with the answer given. */
+  async function editAndSend(
+    request: Pick<QueueRequest, 'resourceType' | 'payload'> & { serverId: number; version: number },
+    status: 'APPLIED' | 'REJECTED',
+    at: string,
+  ) {
+    const { serverId, version, ...change } = request
+    queue({
+      ...change,
+      operation: 'UPDATE',
+      clientResourceId: String(serverId),
+      serverId,
+      baseVersion: version,
+    })
+    const outcome = await replayOnce(
+      vaultPayload(),
+      async (envelopes) =>
+        envelopes.map((envelope) => ({
+          clientMutationId: envelope.clientMutationId,
+          resourceType: envelope.resourceType,
+          operation: envelope.operation,
+          status,
+          clientResourceId: null,
+          resourceId: serverId,
+          // Saving the values it already holds does not move the version.
+          version,
+          result: null,
+          conflict: null,
+          error: null,
+        })),
+      () => at,
+    )
+    publish(outcome.payload)
+  }
+
+  async function refusedThenAccepted(
+    record: { resourceType: SyncResourceType; serverId: number; version: number },
+    refused: Record<string, unknown>,
+    saved: Record<string, unknown>,
+  ) {
+    await editAndSend({ ...record, payload: refused }, 'REJECTED', '2026-07-01T00:00:00.000Z')
+    await editAndSend({ ...record, payload: saved }, 'APPLIED', '2026-07-02T00:00:00.000Z')
+    expect(vaultPayload().outbox).toMatchObject([{ status: 'FAILED_PERMANENT' }])
+  }
+
+  it('opens the item with the saved values', async () => {
+    const saved = { name: 'Notebook', priority: 'HIGH', referencePrice: 500, targetPrice: 400 }
+    await refusedThenAccepted(
+      { resourceType: 'WISHLIST_ITEM', serverId: ITEM_ID, version: 2 },
+      { ...saved, name: 'Recusado', targetPrice: 999 },
+      saved,
+    )
+    const person = renderPage()
+
+    await person.click(await screen.findByRole('button', { name: 'Editar item' }))
+    const dialog = await dialogNamed('Editar item')
+
+    expect(dialog.getByLabelText('Nome do item')).toHaveValue('Notebook')
+    expect(dialog.getByLabelText(/Preço alvo/)).toHaveValue('400,00')
+  })
+
+  it('opens the observation with the saved values', async () => {
+    const saved = {
+      item: { serverId: ITEM_ID }, merchant: 'Loja Z', paymentKind: 'CASH', basePrice: 100,
+      observedOn: '2026-07-01',
+    }
+    await refusedThenAccepted(
+      { resourceType: 'PRICE_SNAPSHOT', serverId: 21, version: 4 },
+      { ...saved, basePrice: 999 },
+      saved,
+    )
+    const person = renderPage()
+
+    const dialog = await editObservation(person)
+
+    expect(dialog.getByLabelText('Preço')).toHaveValue('100,00')
+  })
+})
+
 describe('a delete after an edit that waited for a queued record', () => {
   async function confirmDelete(person: Person, name: RegExp) {
     const confirm = within((await screen.findAllByRole('dialog')).at(-1)!)

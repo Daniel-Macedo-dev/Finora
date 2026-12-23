@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { isCurrencyCode } from '../../lib/money'
-import { assertServerIds, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import {
+  assertServerIds,
+  useOfflineOutbox,
+  useSentId,
+  type QueuedMutation,
+} from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import type { Goal, GoalRequest } from './types'
 
@@ -55,6 +60,7 @@ export function useUpdateGoal() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
   const entries = useOptionalVault()?.entries
+  const sentId = useSentId()
   return useMutation({
     mutationFn: async ({
       id,
@@ -91,8 +97,9 @@ export function useUpdateGoal() {
           label: request.name,
         })
       }
-      assertServerIds(id)
-      return api.put<Goal>(`/goals/${id}`, request)
+      const goal = sentId('GOAL', id)
+      assertServerIds(goal)
+      return api.put<Goal>(`/goals/${goal}`, request)
     },
     onSuccess: () => invalidate(queryClient),
   })
@@ -109,10 +116,12 @@ export function useUpdateGoal() {
  */
 export function useContributeToGoal() {
   const queryClient = useQueryClient()
+  const sentId = useSentId()
   return useMutation({
     mutationFn: async ({ id, amount }: { id: number; amount: number }) => {
-      assertServerIds(id)
-      return api.post<Goal>(`/goals/${id}/contributions`, { amount })
+      const goal = sentId('GOAL', id)
+      assertServerIds(goal)
+      return api.post<Goal>(`/goals/${goal}/contributions`, { amount })
     },
     onSuccess: () => invalidate(queryClient),
   })
@@ -121,6 +130,7 @@ export function useContributeToGoal() {
 export function useDeleteGoal() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const sentId = useSentId()
   return useMutation({
     mutationFn: async (goal: Goal): Promise<void | QueuedMutation> => {
       if (outbox.enabled) {
@@ -137,8 +147,9 @@ export function useDeleteGoal() {
           label: goal.name,
         })
       }
-      assertServerIds(goal.id)
-      return api.delete(`/goals/${goal.id}`)
+      const id = sentId('GOAL', goal.id)
+      assertServerIds(id)
+      return api.delete(`/goals/${id}`)
     },
     onSuccess: () => invalidate(queryClient),
   })

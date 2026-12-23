@@ -356,6 +356,19 @@ salva o vínculo com o id do servidor. Em `OfflineSyncPage.test.tsx`, o diálogo
 uma edição ou exclusão já enviada só informa, com um botão, e não descarta nada,
 mesmo quando a recusa chega com ele aberto.
 
+O preço digitado ligado a uma opção na fila que é descartada (`untie.test.ts`,
+fila e replay reais) cobre o vínculo salvo que se mantém, a observação nova que
+não fica presa nem some e a dependência da criação que substitui uma recusada.
+Com um servidor falso idempotente, cobre também a observação enviada e sem
+resposta, inclusive com a opção recusada no reenvio, e sequências aleatórias com
+semente fixa: cada preço digitado fica no servidor uma única vez.
+`discard-tied-option.test.tsx` cobre o texto do descarte e o aviso na linha;
+`option-delete-dialog.test.tsx`, o aviso ao excluir uma opção na fila, com
+observação enviada ou não.
+`open-forms-local-id.test.tsx` salva, exclui e aporta, pelo id do servidor, o que
+estava aberto durante o envio, e `budgets-refused-edit.test.tsx` fixa que um limite recusado
+deixa de cobrir a linha depois de outro aceito.
+
 O contrato visual (`foundation-css.test.ts`) lê o front matter de
 `docs/design/DESIGN.md` e exige que cada token de cor da folha de estilo esteja
 nele com o mesmo valor, nos dois temas, além dos raios, do espaçamento e dos
@@ -886,6 +899,20 @@ não importa nenhum formatador só de BRL. O cenário entre dois contextos reais
 (aparelho offline contra aparelho que troca a base) não é coberto aqui: é do
 E2E.
 
+`transactions-offline-currency.test.tsx` cobre ainda, pela fila e pelo replay: a
+entrada antiga sem `baseCurrency` presa ao BRL, os centavos de um valor antigo sob
+base sem centavos e a mudança recusada que não cobre uma posterior aceita (e
+continua visível sem nenhuma aceita). Essa última regra também é testada em
+`goals-offline-edit.test.tsx`, `wishlist-list-currency.test.tsx` e
+`offlineDetail.test.ts`.
+
+`replay.test.ts` cobre também a opção cancelada com uma edição de preço ligada a
+ela (ou descartada, ou recusada depois de cancelada), a exclusão do que o servidor
+já não tem, a fila danificada em `claimBatch` e a criação editada durante o envio.
+Cobre ainda a edição mais nova de um preço salvo, que fica na fila sem a opção.
+`queued-edits-local-id.test.tsx` cobre os formulários depois de uma edição recusada
+seguida de outra aceita.
+
 Frontend: `queue.test.ts` (compactação, cancelamento em cascata, limites,
 ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de conexão,
 backoff, recusa permanente, conflito, dependência e lote limitado),
@@ -934,6 +961,10 @@ jornadas que editam offline uma linha criada online precisam de
 O histórico de preços acrescenta migração populada V12→V13, lifecycle e posse
 via MockMvc, regressão da análise e corridas com threads/Testcontainers. Vitest
 cobre tendências, alvo e UUID; Playwright cobre o fluxo real e responsividade.
+`price-history-queued.test.tsx` cobre a fila sobre o histórico de um item do
+servidor: criação, edição, exclusão, recusa, descarte, filtros e paginação, além
+da edição recusada seguida de outra aceita, em que a linha volta ao preço do
+servidor (com a fila e o replay reais).
 
 `.github/workflows/ci.yml`: job de backend (`mvnw verify` com Testcontainers),
 job de frontend (lint, typecheck, testes, build) e job E2E (serviço PostgreSQL,

@@ -5,13 +5,15 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { formatMoney, type CurrencyCode } from '../../lib/money'
+import { formatMoney, readMoneyInput, type CurrencyCode } from '../../lib/money'
+import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import type { WireEnvelope, WireResult } from '../../offline/outbox/replay'
 import { resealVault, unlockVault } from '../../offline/vaultCrypto'
 import { deleteVault, loadVault, saveVault } from '../../offline/vaultStorage'
 import { useVault, VaultProvider } from '../../offline/VaultProvider'
 import type { Account, Category } from '../shared/types'
+import OfflineSyncPage from '../offline-sync/OfflineSyncPage'
 import TransactionsPage from './TransactionsPage'
 import type { Transaction } from './types'
 
@@ -80,6 +82,8 @@ const SERVER_ROW: Transaction = {
   version: 3,
 }
 
+const REFUSAL = 'A moeda da conta não é a do lançamento.'
+
 let serverBase: CurrencyCode = 'BRL'
 let serverRows: Transaction[] = []
 /** Null: GET /accounts never answers. */
@@ -129,28 +133,39 @@ afterEach(() => {
 /** The page over a vault unlocked without connection. */
 async function offlinePage({ accountsNeverLoad = false } = {}) {
   const sent: WireEnvelope[] = []
+  /** What the server does with the next batches; applied once this runs out. */
+  const answers: ('REFUSED' | 'NO_ANSWER')[] = []
   const send = async (envelopes: WireEnvelope[]): Promise<WireResult[]> => {
     sent.push(...envelopes)
+    const answer = answers.shift()
+    if (answer === 'NO_ANSWER') throw new Error('Sem resposta do servidor.')
     return envelopes.map((envelope, index) => ({
       clientMutationId: envelope.clientMutationId,
       resourceType: envelope.resourceType,
       operation: envelope.operation,
-      status: 'APPLIED',
+      status: answer === 'REFUSED' ? 'REJECTED' : 'APPLIED',
       clientResourceId: envelope.target.clientResourceId ?? null,
-      resourceId: 100 + index,
-      version: 0,
+      resourceId: envelope.target.serverId ?? 100 + index,
+      version: serverRows.find((row) => row.id === envelope.target.serverId)?.version ?? 0,
       result: null,
       conflict: null,
-      error: null,
+      error: answer === 'REFUSED' ? { code: 'REFUSED', detail: REFUSAL } : null,
     }))
   }
   const api = { vault: null as unknown as ReturnType<typeof useVault> }
-  let showPage = () => {}
+  let showPage = (_page: 'transactions' | 'sync') => {}
   function Gate() {
     api.vault = useVault()
-    const [visible, setVisible] = useState(false)
-    showPage = () => setVisible(true)
-    return visible && api.vault.state.startsWith('UNLOCKED') ? <TransactionsPage /> : null
+    const [page, setPage] = useState<'transactions' | 'sync'>()
+    showPage = setPage
+    if (!page || !api.vault.state.startsWith('UNLOCKED')) return null
+    return page === 'sync' ? (
+      <ConnectionProvider>
+        <OfflineSyncPage />
+      </ConnectionProvider>
+    ) : (
+      <TransactionsPage />
+    )
   }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -177,7 +192,7 @@ async function offlinePage({ accountsNeverLoad = false } = {}) {
     serverAccounts = null
     client.removeQueries({ queryKey: ['accounts'] })
   }
-  act(() => showPage())
+  act(() => showPage('transactions'))
 
   /** Reconnects and sends the queue; returns what went to the server. */
   async function sync(): Promise<WireEnvelope[]> {
@@ -190,10 +205,19 @@ async function offlinePage({ accountsNeverLoad = false } = {}) {
     return sent
   }
 
-  return { api, client, sync, person: userEvent.setup() }
+  // No pause between keystrokes: these tests type a lot and time nothing.
+  const openSyncPage = () => act(() => showPage('sync'))
+
+  return { api, client, sync, answers, openSyncPage, person: userEvent.setup({ delay: null }) }
 }
 
 type Harness = Awaited<ReturnType<typeof offlinePage>>
+
+/** Writes a text into a field in one go: each keystroke would render the whole page. */
+async function fill({ person }: Harness, field: HTMLElement, value: string) {
+  await person.click(field)
+  await person.paste(value)
+}
 
 /** Queues an edit of the server row, as the form would, changing only `changes`. */
 async function queueUpdate({ api }: Harness, changes: Record<string, unknown>) {
@@ -242,9 +266,15 @@ async function create(
       paymentMethod,
     )
   }
-  if (notes) await person.type(dialog.getByLabelText('Observações (opcional)'), notes)
-  await person.type(dialog.getByLabelText(/^Valor \(/), amount)
-  await person.type(dialog.getByLabelText('Descrição'), description)
+  const fields = [
+    ...(notes ? [['Observações (opcional)', notes] as const] : []),
+    [/^Valor \(/, amount] as const,
+    ['Descrição', description] as const,
+  ]
+  for (const [label, value] of fields) {
+    await person.click(dialog.getByLabelText(label))
+    await person.paste(value)
+  }
   await dialog.findByRole('option', { name: CATEGORY.name })
   await person.selectOptions(dialog.getByLabelText('Categoria'), CATEGORY.name)
   await person.click(dialog.getByRole('button', { name: 'Adicionar transação' }))
@@ -270,7 +300,7 @@ async function saveEdit(
 ) {
   const dialog = await openEdit(harness, description)
   await harness.person.clear(dialog.getByLabelText(field))
-  await harness.person.type(dialog.getByLabelText(field), value)
+  await fill(harness, dialog.getByLabelText(field), value)
   await save(harness, dialog)
 }
 
@@ -679,24 +709,83 @@ describe('currency of a transaction created offline', () => {
   )
 
   it.each([
-    ['of the currency it was typed in', 'BRL', 'Conta real', 30],
-    ['of any currency when no base was recorded', undefined, 'Conta dólar', 10],
+    ['with the base recorded', 'BRL'],
+    ['with no base recorded', undefined],
   ] as const)(
-    'moves an old entry to an account %s',
-    async (_, baseCurrency, accountName, accountId) => {
+    'moves an old entry %s to an account of the currency it was typed in',
+    async (_, baseCurrency) => {
       const harness = await offlinePage()
       await act(async () => {
         await harness.api.vault.queue({ ...LEGACY_CREATE, baseCurrency })
       })
 
       const dialog = await openEdit(harness, 'Antiga')
-      await harness.person.selectOptions(dialog.getByLabelText('Conta (opcional)'), accountName)
+      await harness.person.selectOptions(dialog.getByLabelText('Conta (opcional)'), 'Conta real')
       await save(harness, dialog)
 
-      expect(harness.api.vault.entries[0].payload).toMatchObject({ accountId })
-      expect(harness.api.vault.entries[0].payload).not.toHaveProperty('currency')
+      expect(await amountOf('Antiga')).toBe(formatMoney(-100, 'BRL'))
+      const [sent] = await harness.sync()
+      expect(sent.payload).toMatchObject({ accountId: 30, amount: 100 })
+      expect(sent.payload).not.toHaveProperty('currency')
     },
   )
+
+  // The server reads an entry with no recorded base as one typed in reais.
+  it('refuses moving an old entry with no base recorded to a dollar account', async () => {
+    const harness = await offlinePage()
+    await act(async () => {
+      await harness.api.vault.queue({ ...LEGACY_CREATE, baseCurrency: undefined })
+    })
+    const [before] = harness.api.vault.entries
+
+    const dialog = await openEdit(harness, 'Antiga')
+    await harness.person.selectOptions(dialog.getByLabelText('Conta (opcional)'), 'Conta dólar')
+    await harness.person.click(dialog.getByRole('button', { name: 'Salvar alterações' }))
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Este lançamento é em BRL e não pode ser movido para uma conta em USD.',
+    )
+    expect(harness.api.vault.entries).toEqual([before])
+    const [sent] = await harness.sync()
+    expect(sent.payload).toEqual(LEGACY_CREATE.payload)
+  })
+
+  it.each([
+    ['yen, which has no cents', 'JPY'],
+    ['reais', 'BRL'],
+  ] as const)('shows the cents of an old entry under a base in %s', async (_, base) => {
+    serverBase = base
+    const harness = await offlinePage()
+    await act(async () => {
+      await harness.api.vault.queue({
+        ...LEGACY_CREATE,
+        payload: { ...LEGACY_CREATE.payload, amount: 100.5 },
+      })
+    })
+    act(() => {
+      harness.client.setQueryData(['settings'], { baseCurrency: base })
+    })
+    const [before] = harness.api.vault.entries
+
+    const dialog = await openEdit(harness, 'Antiga')
+    expect(dialog.getByLabelText(`Valor (${base})`)).toHaveValue('100,50')
+    await harness.person.clear(dialog.getByLabelText('Descrição'))
+    await fill(harness, dialog.getByLabelText('Descrição'), 'Corrigida')
+    await harness.person.click(dialog.getByRole('button', { name: 'Salvar alterações' }))
+
+    if (base === 'JPY') {
+      // Nothing is rounded for the person: the amount has to be corrected.
+      expect(await dialog.findByRole('alert')).toHaveTextContent(
+        readMoneyInput('100,5', 'JPY').error!,
+      )
+      expect(harness.api.vault.entries).toEqual([before])
+    } else {
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(harness.api.vault.entries[0].payload).toMatchObject({ description: 'Corrigida' })
+    }
+    const [sent] = await harness.sync()
+    expect(sent.payload).toMatchObject({ amount: 100.5 })
+  })
 
   it('does not name a currency when editing an entry queued without one', async () => {
     const harness = await offlinePage()
@@ -713,6 +802,93 @@ describe('currency of a transaction created offline', () => {
     expect(harness.api.vault.entries[0].payload).not.toHaveProperty('currency')
     expect(harness.api.vault.entries[0].baseCurrency).toBe('BRL')
   })
+
+  /** A server transaction moved to the real account offline, which the server refuses. */
+  async function refusedMove() {
+    serverRows = [SERVER_ROW]
+    const harness = await offlinePage()
+    await rowOf('Assinatura')
+    await queueUpdate(harness, { accountId: 30 })
+    harness.answers.push('REFUSED')
+    await harness.sync()
+    return harness
+  }
+
+  /** The server row as it is after a change, read again by the page. */
+  async function serverNow(harness: Harness, changes: Partial<Transaction>) {
+    serverRows = [{ ...SERVER_ROW, ...changes }]
+    await act(async () => {
+      await harness.client.invalidateQueries({ queryKey: ['transactions'] })
+    })
+  }
+
+  const RESERVE = { account: { id: 11, name: 'Reserva dólar', type: 'CHECKING' as const } }
+
+  it('shows a refused change, to be corrected, while nothing later was accepted', async () => {
+    const harness = await refusedMove()
+
+    expect(await rowText('Assinatura')).toContain('Conta real')
+    expect(await rowText('Assinatura')).toContain('Falha')
+    const dialog = await openEdit(harness, 'Assinatura')
+    expect(dialog.getByLabelText('Conta (opcional)')).toHaveDisplayValue('Conta real')
+  })
+
+  it.each([
+    ['another account', 'queued', 11, 'Reserva dólar', 4],
+    // The server changes nothing, so the version it holds stays the same.
+    ['the original account again', 'queued', 10, 'Conta dólar', 3],
+    ['another account', 'made online', 11, 'Reserva dólar', 4],
+  ] as const)(
+    'does not lay a refused change over a later accepted one (%s, %s)',
+    async (_, how, accountId, accountName, version) => {
+      const harness = await refusedMove()
+      const changes = { ...(accountId === 11 ? RESERVE : {}), version }
+
+      if (how === 'queued') {
+        await queueUpdate(harness, { accountId })
+        await serverNow(harness, changes)
+        await harness.sync()
+        expect(harness.api.vault.entries).toHaveLength(1)
+      }
+      await serverNow(harness, changes)
+
+      await waitFor(async () => expect(await rowText('Assinatura')).toContain(accountName))
+      expect(await rowText('Assinatura')).not.toContain('Conta real')
+      expect(await rowText('Assinatura')).not.toContain('Falha')
+      const dialog = await openEdit(harness, 'Assinatura')
+      expect(dialog.getByLabelText('Conta (opcional)')).toHaveDisplayValue(accountName)
+      await harness.person.click(dialog.getByRole('button', { name: 'Cancelar' }))
+
+      // Still explained in the sync page, and removable there.
+      harness.openSyncPage()
+      expect(await screen.findByText(REFUSAL)).toBeInTheDocument()
+      await harness.person.click(screen.getByRole('button', { name: 'Descartar: Assinatura' }))
+      const confirm = within(await screen.findByRole('dialog'))
+      await harness.person.click(confirm.getByRole('button', { name: /^(Descartar|Confirmar)/ }))
+      await waitFor(() => expect(harness.api.vault.entries).toEqual([]))
+    },
+  )
+
+  it.each([
+    ['refused too', 'REFUSED', 'FAILED_PERMANENT'],
+    ['not answered', 'NO_ANSWER', 'FAILED_RETRYABLE'],
+  ] as const)(
+    'keeps both changes when the one after a refusal is %s',
+    async (_, answer, status) => {
+      const harness = await refusedMove()
+      await queueUpdate(harness, { accountId: 11 })
+      harness.answers.push(answer)
+      await harness.sync()
+
+      expect(harness.api.vault.entries.map((entry) => entry.status)).toEqual([
+        'FAILED_PERMANENT',
+        status,
+      ])
+      // The row shows the last change, marked as not saved.
+      expect(await rowText('Assinatura')).toContain('Reserva dólar')
+      expect(await rowText('Assinatura')).toContain('Falha')
+    },
+  )
 
   it('stays when the create is edited while it is being sent', async () => {
     const harness = await offlinePage()

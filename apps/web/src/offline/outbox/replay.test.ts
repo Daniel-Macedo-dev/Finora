@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyPayload, type VaultPayload } from '../vaultCrypto'
-import { archive, discardEntry, orderForReplay, queueMutation, type QueueRequest } from './queue'
+import {
+  archive,
+  discardEntry,
+  orderForReplay,
+  queueMutation,
+  removeUnanswered,
+  type QueueRequest,
+} from './queue'
 import {
   backoffDelay,
   claimBatch,
@@ -58,6 +65,397 @@ function result(overrides: Partial<WireResult> = {}): WireResult {
     ...overrides,
   }
 }
+
+describe('cancelling a queued option that a price edit was tied to', () => {
+  it('keeps the price change of the server record, without the tie, and says so', async () => {
+    const option = {
+      resourceType: 'PURCHASE_OPTION',
+      clientResourceId: 'option-1',
+      baseVersion: null,
+      label: 'Loja A',
+    } as const
+    let queued = queueMutation(vault([]), {
+      ...option,
+      operation: 'CREATE',
+      payload: { item: { serverId: 3 }, merchant: 'Loja A' },
+    }).payload
+    queued = queueMutation(queued, {
+      resourceType: 'PRICE_SNAPSHOT',
+      operation: 'UPDATE',
+      clientResourceId: '9',
+      serverId: 9,
+      baseVersion: 2,
+      payload: {
+        item: { serverId: 3 },
+        purchaseOption: { clientResourceId: 'option-1' },
+        basePrice: 80,
+      },
+      dependencies: ['option-1'],
+      label: 'Loja A · 2026-07-01',
+    }).payload
+
+    queued = queueMutation(queued, { ...option, operation: 'DELETE', payload: {} }).payload
+
+    expect(queued.outbox).toMatchObject([
+      {
+        resourceType: 'PRICE_SNAPSHOT',
+        status: 'PENDING',
+        baseVersion: 2,
+        dependencies: [],
+        lastError: { detail: expect.stringContaining('sem o vínculo') },
+      },
+    ])
+    const send = vi.fn<SendBatch>(async () => [])
+    await replayOnce(queued, send)
+    expect(send.mock.calls[0][0][0].payload).toEqual({ item: { serverId: 3 }, basePrice: 80 })
+  })
+})
+
+describe('a queued creation that is dropped with changes tied to it', () => {
+  const option = {
+    resourceType: 'PURCHASE_OPTION',
+    clientResourceId: 'option-1',
+    baseVersion: null,
+    label: 'Loja A',
+  } as const
+  const tie = { clientResourceId: 'option-1' }
+  const untiedPrice = {
+    resourceType: 'PRICE_SNAPSHOT',
+    operation: 'UPDATE',
+    status: 'PENDING',
+    dependencies: [],
+    lastError: { code: 'SYNC_LINK_REMOVED' },
+  }
+
+  /** A new option, with a saved price moved to it and a new one noted on it. */
+  function queuedOption(): VaultPayload {
+    let queued = queueMutation(vault([]), {
+      ...option,
+      operation: 'CREATE',
+      payload: { item: { serverId: 3 }, merchant: 'Loja A' },
+    }).payload
+    const price = {
+      resourceType: 'PRICE_SNAPSHOT',
+      payload: { item: { serverId: 3 }, purchaseOption: tie, basePrice: 80 },
+      dependencies: ['option-1'] as string[],
+      label: 'Loja A · 2026-07-01',
+    } as const
+    queued = queueMutation(queued, {
+      ...price, operation: 'UPDATE', clientResourceId: '9', serverId: 9, baseVersion: 2,
+    }).payload
+    return queueMutation(queued, {
+      ...price, operation: 'CREATE', clientResourceId: 'price-new', baseVersion: null,
+    }).payload
+  }
+
+  /** The server refuses the option, and so misses it for what was tied to it. */
+  const refuse: SendBatch = async (envelopes) =>
+    envelopes.map((envelope) =>
+      result({
+        clientMutationId: envelope.clientMutationId,
+        status: envelope.resourceType === 'PURCHASE_OPTION' ? 'REJECTED' : 'DEPENDENCY_MISSING',
+        resourceId: null,
+        version: null,
+      }))
+
+  async function refused(queued: VaultPayload): Promise<VaultPayload> {
+    const claimed = claimBatch(queued) ?? queued
+    return mergeReplay(claimed, claimed, await replayOnce(claimed, refuse))
+  }
+
+  it.each([
+    ['never sent', async () => queuedOption()],
+    ['refused by the server', async () => refused(queuedOption())],
+  ])('discarding a creation %s unties both prices', async (_when, prepare) => {
+    const queued = await prepare()
+
+    const next = discardEntry(queued, queued.outbox[0], 'DISCARDED')
+
+    expect(next.outbox).toMatchObject([untiedPrice, { ...untiedPrice, operation: 'CREATE' }])
+    expect(next.syncHistory.map((record) => record.outcome)).toEqual(['DISCARDED'])
+    const send = vi.fn<SendBatch>(async () => [])
+    await replayOnce(next, send)
+    expect(send.mock.calls[0][0].map((envelope) => envelope.payload)).toEqual([
+      { item: { serverId: 3 }, basePrice: 80 },
+      { item: { serverId: 3 }, basePrice: 80 },
+    ])
+  })
+
+  it('keeps the queued options of a discarded item', () => {
+    let queued = queueMutation(vault([]), {
+      resourceType: 'WISHLIST_ITEM',
+      operation: 'CREATE',
+      clientResourceId: 'item-1',
+      baseVersion: null,
+      payload: { name: 'Notebook' },
+      label: 'Notebook',
+    }).payload
+    queued = queueMutation(queued, {
+      ...option,
+      operation: 'CREATE',
+      payload: { item: { clientResourceId: 'item-1' } },
+      dependencies: ['item-1'],
+    }).payload
+
+    expect(discardEntry(queued, queued.outbox[0], 'DISCARDED').outbox).toEqual([queued.outbox[1]])
+  })
+
+  it('unties the price when the server refuses a creation cancelled during its send', async () => {
+    // Sent with no answer: the option may be on the server, and so may the prices.
+    const claimed = claimBatch(queuedOption())!
+    const cancelled = queueMutation(claimed, { ...option, operation: 'DELETE', payload: {} }).payload
+
+    const after = await refused(cancelled)
+
+    expect(after.outbox).toMatchObject([untiedPrice])
+  })
+
+  /** Everything sent with no answer, then the saved price edited again. */
+  function editedAgain(purchaseOption?: { serverId: number }): VaultPayload {
+    return queueMutation(claimBatch(queuedOption())!, {
+      resourceType: 'PRICE_SNAPSHOT',
+      operation: 'UPDATE',
+      clientResourceId: '9',
+      serverId: 9,
+      baseVersion: 2,
+      payload: { item: { serverId: 3 }, ...(purchaseOption ? { purchaseOption } : {}), basePrice: 200 },
+      dependencies: [],
+      label: 'Loja A · 2026-07-01',
+    }).payload
+  }
+
+  const drops: [string, (queued: VaultPayload) => VaultPayload][] = [
+    ['cancelling the option', (queued) =>
+      queueMutation(queued, { ...option, operation: 'DELETE', payload: {} }).payload],
+    ['discarding its creation', (queued) => discardEntry(queued, queued.outbox[0], 'DISCARDED')],
+    ['removing its unanswered creation', (queued) => removeUnanswered(queued, queued.outbox[0])],
+  ]
+
+  it('sends the newer edit when the server refuses the cancelled creation', async () => {
+    const cancelled = queueMutation(editedAgain(), { ...option, operation: 'DELETE', payload: {} })
+
+    const after = await refused(cancelled.payload)
+
+    expect(after.outbox).toMatchObject([
+      { operation: 'UPDATE', status: 'PENDING', baseVersion: 2, payload: { basePrice: 200 } },
+    ])
+  })
+
+  /** A new price sent with no answer, then edited onto an option queued after it. */
+  function repricedOnOption(): VaultPayload {
+    const price = {
+      resourceType: 'PRICE_SNAPSHOT',
+      clientResourceId: 'price-new',
+      baseVersion: null,
+      label: 'Loja A · 2026-07-01',
+    } as const
+    const sent = claimBatch(queueMutation(vault([]), {
+      ...price, operation: 'CREATE', payload: { item: { serverId: 3 }, basePrice: 80 },
+    }).payload)!
+    const withOption = queueMutation(sent, {
+      ...option, operation: 'CREATE', payload: { item: { serverId: 3 }, merchant: 'Loja A' },
+    }).payload
+    return queueMutation(withOption, {
+      ...price,
+      operation: 'UPDATE',
+      payload: { item: { serverId: 3 }, purchaseOption: tie, basePrice: 200 },
+      dependencies: ['option-1'],
+    }).payload
+  }
+
+  describe.each(drops.slice(0, 2))('%s', (_way, drop) => {
+    it.each([
+      ['never sent', (queued: VaultPayload) => queued],
+      ['sent with no answer', (queued: VaultPayload) => claimBatch(queued)!],
+    ])('unties the edit of an unanswered new price, option %s', (_when, send) => {
+      const queued = send(repricedOnOption())
+
+      // The drop helpers take the option's creation from the head of the queue.
+      const [price, creation, edit] = queued.outbox
+      const next = drop({ ...queued, outbox: [creation, price, edit] })
+
+      const kept = next.outbox.find((candidate) => candidate.operation === 'UPDATE')
+      expect(kept).toMatchObject(untiedPrice)
+      expect(kept?.payload).toEqual({ item: { serverId: 3 }, basePrice: 200 })
+      expect(next.outbox).toContainEqual(price)
+    })
+  })
+
+  describe('removing an unanswered option creation that ran out of retries', () => {
+    function removeExhausted(queued: VaultPayload): VaultPayload {
+      const outbox = queued.outbox.map((candidate): OutboxEntry =>
+        candidate.resourceType === 'PURCHASE_OPTION'
+          ? { ...candidate, status: 'FAILED_RETRYABLE', attemptCount: RETRY_POLICY.maxAttempts }
+          : candidate)
+      const creation = outbox.find((candidate) => candidate.resourceType === 'PURCHASE_OPTION')!
+      return removeUnanswered({ ...queued, outbox }, creation)
+    }
+
+    const savedEdit = {
+      resourceType: 'PRICE_SNAPSHOT',
+      operation: 'UPDATE',
+      clientResourceId: '9',
+      serverId: 9,
+      baseVersion: 2,
+      payload: { item: { serverId: 3 }, purchaseOption: tie, basePrice: 200 },
+      dependencies: ['option-1'] as string[],
+      label: 'Loja A · 2026-07-01',
+    } as const
+
+    /** The option sent with no answer, then a saved price edited onto it. */
+    function savedOnSentOption(): VaultPayload {
+      const sent = claimBatch(queueMutation(vault([]), {
+        ...option, operation: 'CREATE', payload: { item: { serverId: 3 }, merchant: 'Loja A' },
+      }).payload)!
+      return queueMutation(sent, savedEdit).payload
+    }
+
+    it.each([
+      ['a saved price', savedOnSentOption],
+      ['an unanswered new price', () => claimBatch(repricedOnOption())!],
+    ])('keeps the never-sent edit of %s, untied', (_record, prepare) => {
+      const queued = prepare()
+      const others = queued.outbox.filter(
+        (candidate) => candidate.operation === 'CREATE' && candidate.resourceType === 'PRICE_SNAPSHOT',
+      )
+
+      const next = removeExhausted(queued)
+
+      expect(next.outbox).toHaveLength(others.length + 1)
+      expect(next.outbox).toEqual(expect.arrayContaining(others))
+      const kept = next.outbox.find((candidate) => candidate.operation === 'UPDATE')
+      expect(kept).toMatchObject(untiedPrice)
+      expect(kept?.payload).toEqual({ item: { serverId: 3 }, basePrice: 200 })
+      expect(next.syncHistory.map((record) => record.outcome)).toEqual(['REMOVED_UNCONFIRMED'])
+    })
+
+    it('keeps a newer edit behind a tied one that may be on the server', () => {
+      // The option, the saved price tied to it and the new one all went out.
+      const queued = queueMutation(claimBatch(queuedOption())!, savedEdit).payload
+
+      const next = removeExhausted(queued)
+
+      expect(next.outbox).toMatchObject([{ ...untiedPrice, payload: { basePrice: 200 } }])
+      expect(next.outbox[0].payload).not.toHaveProperty('purchaseOption')
+      expect(next.syncHistory.map((record) => record.outcome)).toEqual(
+        Array(3).fill('REMOVED_UNCONFIRMED'),
+      )
+    })
+  })
+
+  describe.each(drops)('%s', (_way, drop) => {
+    it.each([
+      ['no option', undefined],
+      ['another option', { serverId: 12 }],
+    ])('keeps a newer edit of the saved price with %s', (_link, purchaseOption) => {
+      const queued = editedAgain(purchaseOption)
+      const newer = queued.outbox.at(-1)!
+
+      expect(drop(queued).outbox).toContainEqual(newer)
+    })
+  })
+})
+
+describe('claiming a batch from a damaged queue', () => {
+  it('returns when the marks never settle', () => {
+    const damaged = vault([
+      entry({ dependencies: ['resource-1'], notOnServer: true }),
+      entry({ clientMutationId: 'mutation-2', operation: 'UPDATE', notOnServer: true }),
+    ])
+    // Read once per round: a loop with no end fails here instead of hanging.
+    let rounds = 0
+    damaged.resourceMappings.map = () => {
+      rounds += 1
+      if (rounds > 50) throw new Error('claimBatch did not return')
+      return []
+    }
+
+    const claimed = claimBatch(damaged)!
+
+    expect(claimed.outbox).toHaveLength(2)
+    expect(claimed.outbox.some((candidate) => candidate.notOnServer)).toBe(false)
+  })
+})
+
+describe('a deletion of what the server no longer has', () => {
+  const deletion = () =>
+    entry({
+      resourceType: 'PURCHASE_OPTION',
+      operation: 'DELETE',
+      target: { serverId: 7 },
+      clientResourceId: '7',
+      baseVersion: 3,
+      payload: {},
+    })
+  const conflict = (conflictType: 'REMOTE_DELETED' | 'VERSION_MISMATCH'): SendBatch =>
+    async () => [
+      result({
+        status: 'CONFLICT',
+        resourceId: null,
+        version: null,
+        conflict: {
+          conflictType,
+          localBaseVersion: 3,
+          serverVersion: null,
+          serverSnapshot: null,
+          resolutionOptions: ['DISCARD_LOCAL'],
+          detail: 'Mudou no servidor.',
+        },
+      }),
+    ]
+
+  it('leaves the queue as done', async () => {
+    const queued = vault([deletion()])
+    const outcome = await replayOnce(queued, conflict('REMOTE_DELETED'))
+    const merged = mergeReplay(queued, queued, outcome)
+
+    expect(merged.outbox).toEqual([])
+    expect(merged.syncHistory).toMatchObject([{ outcome: 'APPLIED' }])
+    expect(outcome.conflicts).toBe(0)
+  })
+
+  it('stays in conflict when the record was changed there', async () => {
+    const queued = vault([deletion()])
+    const outcome = await replayOnce(queued, conflict('VERSION_MISMATCH'))
+
+    expect(mergeReplay(queued, queued, outcome).outbox).toMatchObject([{ status: 'CONFLICT' }])
+  })
+})
+
+describe('a creation edited while it is being sent', () => {
+  it('sends the edit with the version the server answered, and it is accepted', async () => {
+    const creation = {
+      resourceType: 'TRANSACTION',
+      clientResourceId: 'resource-1',
+      baseVersion: null,
+      label: 'Mercado',
+    } as const
+    const queued = queueMutation(vault([]), {
+      ...creation,
+      operation: 'CREATE',
+      payload: { amount: 10 },
+    }).payload
+    const claimed = claimBatch(queued)!
+    const id = claimed.outbox[0].clientMutationId
+    const outcome = await replayOnce(claimed, async () => [result({ clientMutationId: id })])
+    const edited = queueMutation(claimed, {
+      ...creation,
+      operation: 'UPDATE',
+      payload: { amount: 12 },
+    }).payload
+    const merged = mergeReplay(edited, claimed, outcome)
+
+    const send = vi.fn<SendBatch>(async ([envelope]) => [
+      result({ clientMutationId: envelope.clientMutationId, operation: 'UPDATE', version: 1 }),
+    ])
+    const second = await replayOnce(merged, send)
+
+    expect(send.mock.calls[0][0]).toMatchObject([
+      { operation: 'UPDATE', target: { serverId: 42 }, baseVersion: 0, payload: { amount: 12 } },
+    ])
+    expect(second.payload.outbox).toEqual([])
+  })
+})
 
 describe('replay', () => {
   it('applies a mutation, maps its server id and archives it', async () => {

@@ -14,12 +14,12 @@ import { currencyFractionDigits, formatMoney, isBlankAmount, moneyInputText, rea
 import { useCreatePriceSnapshot, useDeletePriceSnapshot, usePriceHistory,
   usePriceHistoryChart, usePriceHistorySummary, useUpdatePriceSnapshot } from '../api'
 import { useOfflineOutbox } from '../../../offline/outbox/useOutbox'
-import { localId, projectList } from '../../../offline/outbox/projection'
-import type { OutboxEntry, ResourceMapping } from '../../../offline/outbox/types'
-import type { ParentRef } from '../../../offline/outbox/useOutbox'
+import type { ResourceMapping } from '../../../offline/outbox/types'
 import { useOptionalVault } from '../../../offline/VaultProvider'
+import PendingBadge from '../../offline-sync/PendingBadge'
 import { mappedServerId } from '../offlineDetail'
 import type { PriceSnapshot, PurchaseOption, PurchaseOptionKind } from '../types'
+import { matchesFilters, projectHistory } from './queuedRows'
 import { createRequestId } from './requestId'
 import '../wishlist.css'
 import './priceHistory.css'
@@ -67,47 +67,6 @@ function offeredOption(
   return offers(sent) ? String(sent) : ''
 }
 
-/**
- * A saved observation as its queued edit left it. The next save replaces that
- * edit in the queue, so the form starts from it, not from the saved row. A
- * queued payload is the whole record: what it does not carry was cleared.
- */
-function withQueuedEdit(
-  row: PriceSnapshot,
-  entries: readonly OutboxEntry[],
-  mappings: readonly ResourceMapping[],
-): PriceSnapshot {
-  const edits = entries.filter((entry) => entry.operation === 'UPDATE')
-  const [projected] = projectList([row], edits, 'PRICE_SNAPSHOT', (saved, entry) => {
-    const payload = entry.payload as Partial<PriceSnapshot> & { purchaseOption?: ParentRef }
-    const link = payload.purchaseOption
-    let purchaseOptionId = link?.serverId ?? null
-    if (link?.clientResourceId !== undefined) {
-      const sent = mappings.find(
-        (mapping) =>
-          mapping.resourceType === 'PURCHASE_OPTION' &&
-          mapping.clientResourceId === link.clientResourceId,
-      )
-      purchaseOptionId = sent?.serverId ?? localId(link.clientResourceId)
-    }
-    return {
-      ...saved!,
-      purchaseOptionId,
-      merchant: payload.merchant ?? saved!.merchant,
-      paymentKind: payload.paymentKind ?? saved!.paymentKind,
-      basePrice: payload.basePrice ?? saved!.basePrice,
-      shipping: payload.shipping ?? 0,
-      fees: payload.fees ?? 0,
-      installmentCount: payload.installmentCount ?? null,
-      installmentAmount: payload.installmentAmount ?? null,
-      observedOn: payload.observedOn ?? saved!.observedOn,
-      offerUrl: payload.offerUrl ?? null,
-      notes: payload.notes ?? null,
-    }
-  })
-  return projected.item
-}
-
 export default function PriceHistorySection({ itemId, options, offline, currency, onFormOpenChange }: Props) {
   const [page, setPage] = useState(0)
   const [merchant, setMerchant] = useState('')
@@ -149,14 +108,25 @@ export default function PriceHistorySection({ itemId, options, offline, currency
     setShowAll(false)
   }
 
-  const rows = history.data?.content ?? []
-  const visibleRows = showAll ? rows : rows.slice(0, COLLAPSED_ROWS)
+  const projected = projectHistory(history.isSuccess ? history.data.content : [],
+    vault?.entries ?? [], itemId, mappings)
+  const isNew = (row: (typeof projected)[number]) => row.entry?.operation === 'CREATE'
+  // New observations are the newest thing done: they lead the first page, never
+  // folded away, whether or not the server's list could be read.
+  const created = page === 0
+    ? projected.filter((row) => isNew(row) && matchesFilters(row.item, filters))
+    : []
+  const saved = projected.filter((row) => !isNew(row))
+  const rows = [...created, ...saved]
+  const visibleRows = showAll ? rows : [...created, ...saved.slice(0, COLLAPSED_ROWS)]
+  // The summary and the chart are the server's: they do not count what is waiting.
+  const waiting = projected.some((row) => row.pending !== null)
   // A column with nothing in any row is not a column: "Oferta" shows up when some
   // observation has a link.
-  const hasOffers = rows.some((row) => row.offerUrl)
+  const hasOffers = rows.some(({ item }) => item.offerUrl)
   const totalPages = history.data?.totalPages ?? 1
   // A row folded behind "Ver todas" is not on screen either.
-  const refusals = placeRefusals(removal.lateRefusals, history.isSuccess ? visibleRows.map((row) => row.id) : [])
+  const refusals = placeRefusals(removal.lateRefusals, history.isSuccess ? visibleRows.map(({ item }) => item.id) : [])
   const refusalNote = ({ id, record, error }: Refusal<PriceSnapshot>) => <div key={id} role="alert" className="field-error">
     Não foi possível excluir a observação de “{record.merchant}”: {errorMessage(error)}
   </div>
@@ -164,7 +134,8 @@ export default function PriceHistorySection({ itemId, options, offline, currency
   return <section id="historico-de-precos" className="wishlist-detail-section price-history" aria-labelledby="price-history-title">
     <div className="wishlist-detail-section-header">
       <div><h2 id="price-history-title" ref={headingRef} tabIndex={-1}>Histórico de preços</h2>
-        <p className="price-lede">Observações manuais; opções atuais continuam sendo a fonte da análise.</p></div>
+        <p className="price-lede">Observações manuais; opções atuais continuam sendo a fonte da análise.</p>
+        {waiting && <p className="price-lede">O resumo e o gráfico só mudam depois do envio das observações pendentes.</p>}</div>
       <button className="btn btn-primary" type="button" onClick={() => setFormOpen(true)}>
         <Plus size={16} aria-hidden="true" /> Registrar preço
       </button>
@@ -193,8 +164,9 @@ export default function PriceHistorySection({ itemId, options, offline, currency
       <label className="form-field">Ordenar<select className="select" value={sort} onChange={(e) => restart(() => setSort(e.target.value as typeof sort))}><option value="NEWEST">Mais recentes</option><option value="OLDEST">Mais antigos</option><option value="LOWEST">Menor preço</option><option value="HIGHEST">Maior preço</option></select></label>
     </div>
     {history.isPending ? <LoadingCards count={2} height={90} /> : history.isError ?
-      <ErrorState error={history.error} onRetry={() => history.refetch()} /> : !rows.length ?
-      <EmptyState title="Nenhum preço observado" description="Registre manualmente um preço ou capture os valores de uma opção atual." /> : <>
+      <ErrorState error={history.error} onRetry={() => history.refetch()} /> : !rows.length &&
+      <EmptyState title="Nenhum preço observado" description="Registre manualmente um preço ou capture os valores de uma opção atual." />}
+    {rows.length > 0 && <>
       {/* The CSS turns the table parts into blocks and grids below the wide column, so the
           table roles are spelled out to keep them in the accessibility tree; the header row is
           only clipped there, never display:none. Two lines per row there: the store and the
@@ -202,22 +174,23 @@ export default function PriceHistorySection({ itemId, options, offline, currency
       <div className="price-table-wrap"><table className="price-table" role="table"><thead role="rowgroup"><tr role="row">
         <th scope="col" role="columnheader">Data</th><th scope="col" role="columnheader">Loja</th><th scope="col" role="columnheader">Pagamento</th><th scope="col" role="columnheader">Total</th>
         {hasOffers && <th scope="col" role="columnheader">Oferta</th>}<th scope="col" role="columnheader" className="price-th-actions">Ações</th>
-      </tr></thead><tbody role="rowgroup">{visibleRows.map((row) => <tr key={row.id} role="row">
+      </tr></thead><tbody role="rowgroup">{visibleRows.map(({ item: row, pending, entry }) => <tr key={row.id} role="row">
         <td role="cell" className="price-col-date">{formatDate(row.observedOn)}</td>
-        <td role="cell" className="price-col-merchant"><span className="price-merchant-name">{row.merchant}</span>{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes" title={row.notes}>{row.notes}</small>}{refusals.of(row.id).map(refusalNote)}</td>
+        <td role="cell" className="price-col-merchant"><span className="price-merchant-name">{row.merchant}</span>{pending && <>{' '}<PendingBadge state={pending} /></>}{!row.linkedOptionAvailable && row.seriesKey.startsWith('OPTION:') && <small>Opção removida</small>}{row.notes && <small className="price-notes" title={row.notes}>{row.notes}</small>}{refusals.of(row.id).map(refusalNote)}</td>
         <td role="cell" className="price-col-payment">{row.paymentKind === 'CASH' ? 'À vista' : `${row.installmentCount}× ${formatMoney(row.installmentAmount, currency)}`}</td>
         <td role="cell" className="price-col-total">{formatMoney(row.nominalCost, currency)}</td>
         {hasOffers && <td role="cell" className="price-col-offer">{row.offerUrl ? <a href={row.offerUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir oferta de ${row.merchant}`}>Ver oferta <ExternalLink size={13} aria-hidden="true" /></a> : '—'}</td>}
-        <td role="cell" className="price-col-actions"><ActionMenu label={`Ações da observação de ${row.merchant}`}
+        {/* A row still only in the queue has no server record to act on. */}
+        <td role="cell" className="price-col-actions">{entry?.operation !== 'CREATE' && <ActionMenu label={`Ações da observação de ${row.merchant}`}
           trigger={<button type="button" className="btn btn-ghost btn-icon row-menu-button" aria-label={`Ações da observação de ${row.merchant}`}>
             <MoreHorizontal size={18} aria-hidden="true" />
           </button>}
           items={[
-            { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(withQueuedEdit(row, vault?.entries ?? [], mappings)) },
+            { label: 'Editar', accessibleName: `Editar observação de ${row.merchant}`, onSelect: () => setEditing(row) },
             { label: 'Excluir', accessibleName: `Excluir observação de ${row.merchant}`, danger: true, onSelect: () => removal.open(row) },
-          ]} /></td>
+          ]} />}</td>
       </tr>)}</tbody></table></div>
-      {rows.length > COLLAPSED_ROWS && <button type="button" className="btn btn-ghost price-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+      {saved.length > COLLAPSED_ROWS && <button type="button" className="btn btn-ghost price-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
         {showAll ? 'Mostrar menos' : `Ver todas (${rows.length})`}</button>}
       {totalPages > 1 && <nav className="price-pagination" aria-label="Paginação do histórico"><button className="btn btn-secondary" disabled={page === 0} onClick={() => { setPage(page - 1); setShowAll(false) }}>Anterior</button>
         <span>Página {page + 1} de {totalPages}</span><button className="btn btn-secondary" disabled={page + 1 >= totalPages} onClick={() => { setPage(page + 1); setShowAll(false) }}>Próxima</button></nav>}

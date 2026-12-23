@@ -298,11 +298,17 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                     // Nothing is owed: no status to act on, no retry, no action.
                     const ended = pending && occurrence.afterEnd
                     const failed = occurrence.status === 'FAILED' && !asks && !ended
+                    const moved = occurrence.effectiveDate !== occurrence.scheduledDate
+                    // The original date decides the end, so a moved row has to say
+                    // which of its two dates the sentence is about.
+                    const endedText = moved
+                      ? 'Data original depois do fim do recorrente'
+                      : 'Depois do fim do recorrente'
                     return (
                     <tr key={occurrence.scheduledDate}>
                       <td>
                         {formatDate(occurrence.effectiveDate)}
-                        {occurrence.effectiveDate !== occurrence.scheduledDate && (
+                        {moved && (
                           <span className="occurrence-moved">
                             {' '}
                             (movida de {formatDate(occurrence.scheduledDate)})
@@ -323,8 +329,8 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                           {ended
                             ? // A list older than this answer may not know the end date yet.
                               commitment.endDate
-                              ? `Depois do fim do recorrente (${formatDate(commitment.endDate)})`
-                              : 'Depois do fim do recorrente'
+                              ? `${endedText} (${formatDate(commitment.endDate)})`
+                              : endedText
                             : occurrence.linked
                               ? 'Já lançada'
                               : asks

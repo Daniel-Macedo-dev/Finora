@@ -382,6 +382,7 @@ export default function BudgetsPage() {
       }
       return { ...base, limitAmount: Number(payload.limitAmount ?? base.limitAmount), category }
     },
+    vault?.mappings,
   )
 
   // A queued row has no verdict yet, so it never jumps the queue.

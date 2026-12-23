@@ -1,4 +1,4 @@
-import type { OutboxEntry, OutboxStatus, SyncResourceType } from './types'
+import type { OutboxEntry, OutboxStatus, ResourceMapping, SyncResourceType } from './types'
 
 /**
  * How a queued mutation should be shown next to the server's own data.
@@ -105,6 +105,28 @@ export function asEdited(creation: OutboxEntry, entries: readonly OutboxEntry[])
 }
 
 /**
+ * Whether the record has moved on since the server refused this change: a later
+ * one was accepted. The queue's own are seen in the mappings, even one that
+ * changed nothing on the server; any other, in the version of the server's row.
+ * The refused entry stays in the queue, to be read and removed.
+ */
+function isOutdated(
+  entry: OutboxEntry,
+  item: { version?: number },
+  mappings: readonly ResourceMapping[],
+): boolean {
+  if (isUnanswered(entry)) return false
+  const refusedAt = entry.conflict?.serverVersion ?? entry.baseVersion
+  if (refusedAt != null && item.version != null && item.version > refusedAt) return true
+  return mappings.some(
+    (mapping) =>
+      mapping.resourceType === entry.resourceType
+      && mapping.serverId === entry.target.serverId
+      && mapping.mappedAt > entry.updatedAt,
+  )
+}
+
+/**
  * Combines the last server snapshot with the queue.
  *
  * Locally created resources appear first (they are the newest thing the user
@@ -113,11 +135,12 @@ export function asEdited(creation: OutboxEntry, entries: readonly OutboxEntry[])
  * deleted before its creation was answered is the exception: it was already
  * gone from the list, and does not come back while the server is asked.
  */
-export function projectList<T extends { id: number }>(
+export function projectList<T extends { id: number; version?: number }>(
   serverItems: readonly T[],
   entries: readonly OutboxEntry[],
   resourceType: SyncResourceType,
   build: (base: T | null, entry: OutboxEntry) => T | null,
+  mappings: readonly ResourceMapping[] = [],
 ): Projected<T>[] {
   const relevant = entries.filter(
     (entry) => entry.resourceType === resourceType && VISIBLE_STATUSES.includes(entry.status),
@@ -134,7 +157,7 @@ export function projectList<T extends { id: number }>(
 
   const existing = serverItems.flatMap((item): Projected<T>[] => {
     const entry = byServerId.get(item.id)
-    if (!entry) return [{ item, pending: null, entry: null }]
+    if (!entry || isOutdated(entry, item, mappings)) return [{ item, pending: null, entry: null }]
     if (entry.undoesCreation && isUnanswered(entry)) return []
     const projected = entry.operation === 'DELETE' ? item : (build(item, entry) ?? item)
     return [{ item: projected, pending: stateFor(entry), entry }]

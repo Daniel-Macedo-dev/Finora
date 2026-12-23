@@ -11,12 +11,12 @@ import {
   parentRef,
   serverRead,
   useOfflineOutbox,
+  useSentId,
   type ParentRef,
   type QueuedMutation,
 } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { dropDeletedQueries } from '../credit-cards/api'
-import { mappedServerId } from './offlineDetail'
 import type {
   ExecutePurchaseRequest,
   ExecutePurchaseResponse,
@@ -185,17 +185,6 @@ function queuedParent(
 /** A change waits for every parent it names by client id. */
 function dependenciesOf(...parents: (ParentRef | null | undefined)[]): string[] {
   return parents.flatMap((parent) => parent?.clientResourceId ?? [])
-}
-
-/**
- * The id to send for a row a form still knows by its local number: the server's,
- * when the queue was sent while the form was open. An unknown one stays local,
- * and is refused.
- */
-function useSentId() {
-  const mappings = useOptionalVault()?.mappings
-  return (resourceType: 'WISHLIST_ITEM' | 'PURCHASE_OPTION', id: number) =>
-    mappedServerId(mappings ?? [], id, resourceType) ?? id
 }
 
 /**
@@ -630,6 +619,7 @@ export function useUpdateOption(itemId: number) {
 export function useDeleteOption(itemId: number) {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const sentId = useSentId()
   return useMutation({
     mutationFn: async (option: {
       id: number
@@ -651,8 +641,10 @@ export function useDeleteOption(itemId: number) {
           label: option.merchant,
         })
       }
-      assertServerIds(itemId, option.id)
-      return api.delete(`/wishlist/${itemId}/options/${option.id}`)
+      const item = sentId('WISHLIST_ITEM', itemId)
+      const sent = sentId('PURCHASE_OPTION', option.id)
+      assertServerIds(item, sent)
+      return api.delete(`/wishlist/${item}/options/${sent}`)
     },
     onSuccess: () => invalidateItem(queryClient, itemId),
   })
