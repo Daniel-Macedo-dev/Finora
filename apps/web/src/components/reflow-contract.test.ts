@@ -164,6 +164,16 @@ describe('large text in the recurring commitments and the row menu', () => {
   })
 })
 
+describe('large text in the error states', () => {
+  const states = readRules('components/states.css')
+
+  it('lets the message drop under the icon, and gives the side padding away', () => {
+    expect(declares(states, '.state-error', 'flex-wrap', /^wrap$/)).toBe(true)
+    expect(declares(states, '.state-error', 'padding-inline', /^clamp\(/)).toBe(true)
+    expect(declares(states, '.state-body', 'flex', /^1 1 [\d.]+rem$/)).toBe(true)
+  })
+})
+
 describe('reflow table contract below 640px', () => {
   const blocks = mediaBlocks(stripComments(indexCss), REFLOW_QUERY)
   const rows = blocks.flatMap((block) => declarationsFor(block, ROW_SELECTOR))

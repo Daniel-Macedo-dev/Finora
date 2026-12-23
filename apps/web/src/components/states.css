@@ -70,9 +70,12 @@
 .state-error,
 .state-success {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--space-md);
+  gap: var(--space-sm) clamp(var(--space-xs), 50vw - 7rem, var(--space-md));
   padding: var(--space-md);
+  /* As in .state-empty: large text on a narrow screen needs the sides. */
+  padding-inline: clamp(var(--space-xs), 50vw - 7rem, var(--space-md));
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -82,8 +85,10 @@
   border-color: var(--negative);
 }
 
+/* Under the icon, not beside it, when less than 8rem would be left. */
 .state-body {
   display: flex;
+  flex: 1 1 8rem;
   flex-direction: column;
   gap: var(--space-xs);
   min-width: 0;
