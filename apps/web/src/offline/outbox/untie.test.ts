@@ -315,7 +315,7 @@ type FakeServer = ReturnType<typeof fakeServer>
 /** One send whose answer is lost: the server got only the types named. */
 function lost(current: VaultPayload, server: FakeServer, reached: string[] = []) {
   return round(current, async (envelopes) => {
-    await server.send(envelopes.filter((envelope) => reached.includes(envelope.resourceType)))
+    await server.send(envelopes.filter((envelope) => reached.includes(envelope.resourceType)), owner.id)
     throw new Error('offline')
   })
 }
@@ -628,7 +628,7 @@ describe('a kept price refused for its own reason once the option was created', 
   async function optionOnlyAnswered(server: FakeServer) {
     const discarded = discardOption(await inTheSameBatch(server))
     return round(discarded, async (envelopes) =>
-      server.send(envelopes.filter((envelope) => envelope.resourceType === 'PURCHASE_OPTION')))
+      server.send(envelopes.filter((envelope) => envelope.resourceType === 'PURCHASE_OPTION'), owner.id))
   }
 
   it('is not untied while unanswered, even with the deletion applied', async () => {
@@ -637,7 +637,7 @@ describe('a kept price refused for its own reason once the option was created', 
     const [before] = pricesIn(current)
 
     const answeredDeletion = await round(current, async (envelopes) =>
-      (await server.send(envelopes)).filter((result) => result.resourceType === 'PURCHASE_OPTION'))
+      (await server.send(envelopes, owner.id)).filter((result) => result.resourceType === 'PURCHASE_OPTION'))
 
     expect(server.of('PURCHASE_OPTION')).toEqual([])
     expect(pricesIn(answeredDeletion)).toMatchObject([{
@@ -801,7 +801,7 @@ describe('any order of sending, losing answers and discarding the option', () =>
           // The server got the first so many of the batch.
           const got = next(3)
           current = await round(current, async (envelopes) => {
-            await server.send(envelopes.slice(0, got))
+            await server.send(envelopes.slice(0, got), owner.id)
             throw new Error('offline')
           })
         } else if (act === 1) {
