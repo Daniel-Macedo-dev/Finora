@@ -164,6 +164,36 @@ describe('large text in the recurring commitments and the row menu', () => {
   })
 })
 
+/** Whether `selector` declares it inside any block that opens with `query`. */
+function declaresIn(css: string, query: string, selector: string, property: string, value: RegExp): boolean {
+  return mediaBlocks(css, query).some((block) => declares(block, selector, property, value))
+}
+
+describe('large text on the forecast page', () => {
+  const forecast = readRules('features/forecast/forecast.css')
+
+  it('lets the hero column be narrower than the widest thing in it', () => {
+    expect(declares(forecast, '.forecast-hero', 'grid-template-columns', /^minmax\(0, 1fr\)$/)).toBe(true)
+  })
+
+  it('drops a hero fact amount below its label instead of widening the page', () => {
+    expect(declares(forecast, '.forecast-facts > div', 'flex-wrap', /^wrap$/)).toBe(true)
+    expect(declares(forecast, '.forecast-facts dt', 'min-width', /^min-content$/)).toBe(true)
+    expect(declares(forecast, '.forecast-facts dd', 'margin-inline-start', /^auto$/)).toBe(true)
+  })
+
+  it('gives the side padding of the negative-balance warning away when space is short', () => {
+    expect(declares(forecast, '.forecast-warning', 'padding-inline', /^clamp\(/)).toBe(true)
+  })
+
+  it('sets the four horizons two by two when one row does not fit the text', () => {
+    expect(declares(forecast, '.forecast-toolbar', 'container', /^forecast-toolbar \/ inline-size$/)).toBe(true)
+    expect(
+      declaresIn(forecast, '@container forecast-toolbar', '.forecast-horizons', 'grid-template-columns', /^repeat\(2, /),
+    ).toBe(true)
+  })
+})
+
 describe('large text in the error states', () => {
   const states = readRules('components/states.css')
 
