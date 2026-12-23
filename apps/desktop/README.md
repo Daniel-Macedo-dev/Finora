@@ -13,8 +13,16 @@ atualização local, com assinatura própria da atualização (Ed25519). Spike: 
    não é empacotada uma segunda vez no instalador.
 5. A janela abre `http://127.0.0.1:57431`: API e web na **mesma origem**, então `/api`
    relativo, cookies e CSRF funcionam como no navegador, sem mudar a web.
-6. A **porta é fixa (57431)**: a origem é a chave do cofre offline (IndexedDB) e do
-   service worker. Porta ocupada vira janela de erro; o shell nunca escolhe outra.
+6. A **origem é fixa** (`http://127.0.0.1:57431`): é a chave do cofre offline (IndexedDB) e
+   do service worker. A API, porém, **escuta na porta fixa 27431**: o Windows pode reservar a
+   57431 (está na faixa dinâmica), e a 27431 fica abaixo dela. Antes do `ready`, o shell passa
+   ao Chromium `host-resolver-rules` = `MAP 127.0.0.1:57431 127.0.0.1:27431`. Ninguém
+   precisa escutar na 57431, e ela não é sondada. A regra só vale para o Chromium: as
+   requisições Node do processo principal (saúde e parada) vão direto à 27431. O shell não
+   reescreve `Host` nem `Origin`; a API aceita `Host: 127.0.0.1:57431` porque recebe
+   `FINORA_DESKTOP_ORIGIN_PORT=57431`. Se a 27431 não puder ser usada, o shell mostra uma
+   janela de erro (em uso por outro programa: fechar o programa; recusada pelo Windows:
+   reiniciar o computador) e nunca escolhe outra porta.
 7. Parada: `POST /desktop/shutdown` com token aleatório por execução (variável
    `FINORA_DESKTOP_SHUTDOWN_TOKEN`); 20 s depois, `taskkill /T /F`. O PostgreSQL
    sobrado de uma parada forçada é encerrado pelo pid de `postmaster.pid`.

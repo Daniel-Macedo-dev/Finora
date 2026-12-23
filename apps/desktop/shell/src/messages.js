@@ -9,6 +9,13 @@ module.exports = {
     `A porta ${port} já está em uso. Feche o outro programa que a usa e abra o Finora de novo. ` +
     'O Finora precisa dessa porta fixa para guardar seus dados offline.',
 
+  portRefused: (port) =>
+    `O Windows não liberou a porta ${port}, que o Finora precisa usar. ` +
+    'Reinicie o computador e abra o Finora de novo.',
+
+  portUnavailable: (port) =>
+    `O Finora não conseguiu usar a porta ${port}. Reinicie o computador e abra o Finora de novo.`,
+
   startFailed: (logsDir) => `O Finora não conseguiu iniciar. Veja os registros em ${logsDir}.`,
 
   crashed: (logsDir) =>

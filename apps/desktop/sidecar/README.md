@@ -7,9 +7,10 @@ como processo local autônomo no Windows, com PostgreSQL 16 embutido.
 
 `--spring.profiles.active=desktop` (ou `SPRING_PROFILES_ACTIVE=desktop`):
 
-- Escuta só em `127.0.0.1`, na porta fixa **57431** (ver "Servir a web").
-  `FINORA_DESKTOP_PORT` troca a porta (`0` = porta livre escolhida pelo SO, só
-  para testes).
+- Escuta só em `127.0.0.1`, numa porta fixa (ver "Servir a web"): **27431**
+  quando iniciada pelo shell, que passa `FINORA_DESKTOP_PORT=27431`; **57431**
+  quando iniciada sozinha, sem a variável (`0` = porta livre escolhida pelo SO,
+  só para testes).
 - Sobe o PostgreSQL 16 embutido (zonky `embedded-postgres` 2.2.3 + binários
   `windows-amd64` 16.16.0) antes do Flyway, em `127.0.0.1` e porta livre
   própria, banco `finora`, usuário `finora`. As migrações existentes e o
@@ -31,10 +32,13 @@ como processo local autônomo no Windows, com PostgreSQL 16 embutido.
 No perfil `desktop` a própria API serve o build da web (`apps/web/dist`) na
 mesma origem de `/api`, a partir de `classpath:/static`.
 
-- **Porta fixa 57431** (faixa 57000-57999; `server.port: ${FINORA_DESKTOP_PORT:57431}`).
-  A origem (`http://127.0.0.1:57431`) é a chave do cofre offline (IndexedDB) e do
-  service worker: uma porta que muda esvaziaria o cofre aos olhos do usuário. Porta
-  ocupada = a API não sobe (o shell mostra o erro); não há porta alternativa.
+- **Origem e porta de escuta são coisas separadas.** A origem da janela
+  (`http://127.0.0.1:57431`) é a chave do cofre offline (IndexedDB) e do service
+  worker: uma origem que muda esvaziaria o cofre aos olhos do usuário. A API escuta na
+  **27431** (`server.port: ${FINORA_DESKTOP_PORT:57431}`; o shell define a variável),
+  porque o Windows pode reservar a 57431, que está na faixa dinâmica. O Chromium do
+  shell é mandado conectar na 27431. Porta de escuta ocupada ou recusada = a API não
+  sobe (o shell mostra o erro); não há porta alternativa.
 - **Fallback de SPA** (`DesktopWebConfig`): arquivo existente vence; caminho sem
   extensão fora de `/api` devolve `index.html` (deep links e reload funcionam).
   `/api/**` não muda e um `/api/...` desconhecido nunca vira `index.html`. Arquivo
@@ -45,8 +49,11 @@ mesma origem de `/api`, a partir de `classpath:/static`.
   `desktop`) libera GET/HEAD fora de `/api` e `/error`, sem CSRF e sem sessão. A
   cadeia de `SecurityConfig` segue dona de `/api` e não foi alterada.
 - **Host check** (`DesktopHostFilter`, precedência máxima, cobre estáticos e `/api`):
-  só `Host: 127.0.0.1:<porta real>` e `localhost:<porta real>`; qualquer outro
-  recebe `421`. Defesa contra DNS rebinding.
+  `Host: 127.0.0.1:<porta real>`, `localhost:<porta real>` e, com
+  `finora.desktop.origin-port` (`FINORA_DESKTOP_ORIGIN_PORT`, que o shell define como
+  57431), exatamente `127.0.0.1:<porta de origem>`, nunca `localhost:<porta de origem>`.
+  Qualquer outro recebe `421`. Em branco, vale só a porta real; um valor que não seja
+  porta (1 a 65535) impede a partida. Defesa contra DNS rebinding.
 - **Parada limpa**: `POST /desktop/shutdown` com o cabeçalho `X-Finora-Shell-Token`
   igual a `FINORA_DESKTOP_SHUTDOWN_TOKEN`. Sem a variável, o endpoint não existe
   (404); token errado ou ausente, `403`; certo, `204` e ~200 ms depois o contexto
@@ -97,7 +104,9 @@ Servir a web: `DesktopWebServingTest`, `DesktopWebDefaultProfileTest`,
 banco (o `SecurityConfig` real mais só os beans novos, com um build falso em
 `src/test/resources/desktop-web-test`); `DesktopServesWebTest` sobe o app inteiro
 com HTTP real e `Host` por socket; `DesktopPortDefaultTest` lê o
-`application-desktop.yml` (porta padrão 57431).
+`application-desktop.yml` (porta padrão 57431); `DesktopOriginPortTest` (fatia com o
+`SecurityConfig` e o `CorsConfig` reais) e `DesktopOriginPortSettingTest` cobrem o
+Host check, o CORS, o CSRF e a parada com a porta de origem diferente da porta real.
 
 ## Build and run
 

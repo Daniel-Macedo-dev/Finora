@@ -6,6 +6,7 @@ import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
+import com.finora.api.creditcard.CreditCardRepository;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
 import com.finora.api.creditcard.invoice.CardInvoice;
@@ -35,6 +36,7 @@ public class InvoicePaymentService {
     private final CardInstallmentRepository installments;
     private final InvoiceAdjustmentRepository adjustments;
     private final AccountRepository accounts;
+    private final CreditCardRepository cards;
     private final CurrentUserProvider currentUser;
 
     public InvoicePaymentService(InvoicePaymentRepository payments,
@@ -42,7 +44,9 @@ public class InvoicePaymentService {
                                  CardInstallmentRepository installments,
                                  InvoiceAdjustmentRepository adjustments,
                                  AccountRepository accounts,
+                                 CreditCardRepository cards,
                                  CurrentUserProvider currentUser) {
+        this.cards = cards;
         this.payments = payments;
         this.invoices = invoices;
         this.installments = installments;
@@ -101,6 +105,9 @@ public class InvoicePaymentService {
      */
     public PaymentResponse reverse(Long cardId, Long invoiceId, Long paymentId) {
         Long userId = currentUser.currentUserId();
+        // Card before invoice: a reversal raises the balance an archive checks.
+        cards.findByIdAndUserIdForUpdate(cardId, userId)
+                .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         // Same lock as pay(): reversal changes the outstanding amount too.
         CardInvoice invoice = invoices.findByIdAndCardIdAndUserIdForUpdate(invoiceId, cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));

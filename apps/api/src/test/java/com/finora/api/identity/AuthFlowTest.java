@@ -31,6 +31,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
 class AuthFlowTest extends AbstractIntegrationTest {
@@ -425,7 +427,12 @@ class AuthFlowTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value("CURRENT_PASSWORD_INVALID"));
     }
 
+    /**
+     * Real commits: the sessions end inside the request's transaction, and the
+     * session filter reads them on a connection of its own.
+     */
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void passwordChangeInvalidatesOtherSessionsButKeepsCurrent() throws Exception {
         TestUser user = registerUser();
 

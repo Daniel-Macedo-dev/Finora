@@ -36,6 +36,14 @@ class DesktopPortDefaultTest {
     }
 
     @Test
+    void theOriginPortComesFromTheEnvironmentAndIsBlankByDefault() throws Exception {
+        MockEnvironment environment = desktopYml();
+        assertThat(environment.getProperty("finora.desktop.origin-port")).isEmpty();
+        environment.setProperty("FINORA_DESKTOP_ORIGIN_PORT", "57431");
+        assertThat(environment.getProperty("finora.desktop.origin-port")).isEqualTo("57431");
+    }
+
+    @Test
     void staysOnLoopbackAndDoesNotUseBootsOwnStaticMappings() throws Exception {
         MockEnvironment environment = desktopYml();
         assertThat(environment.getProperty("server.address")).isEqualTo("127.0.0.1");
