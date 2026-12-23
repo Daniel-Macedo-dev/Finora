@@ -1551,3 +1551,107 @@ td > .si-refusal:last-child {
     max-width: none;
   }
 }
+
+/* ── A card too narrow for two columns (small phone, large text) ──────────
+   Keyed on the card's own width in rem, so it follows the text size. It sits
+   last to win over the row layouts above. */
+
+@media (max-width: 639.98px) {
+  .si-items,
+  .si-ledger:has(> .si-history) {
+    container: si-card / inline-size;
+  }
+}
+
+@container si-card (max-width: 16rem) {
+  /* One column in the card's reading order, each line the row's full width. */
+  .si-items table.data.reflow tbody tr {
+    display: flex;
+    flex-direction: column;
+    padding-inline: var(--space-sm);
+  }
+
+  .si-items table.data.reflow tbody tr td.si-description {
+    order: 1;
+  }
+
+  .si-items table.data.reflow tbody tr td[data-numeric] {
+    order: 2;
+    text-align: left;
+  }
+
+  .si-items table.data.reflow tbody tr td.si-c-date {
+    order: 3;
+    align-self: stretch;
+  }
+
+  .si-items table.data.reflow tbody tr td[data-actions] {
+    order: 4;
+  }
+
+  .si-items table.data.reflow tbody tr td.si-c-status {
+    order: 5;
+  }
+
+  .si-items table.data.reflow tbody tr td.si-c-category {
+    order: 6;
+  }
+
+  .si-items table.data.reflow tbody tr td.si-c-duplicate {
+    order: 7;
+  }
+
+  .si-items .si-actions {
+    justify-content: flex-start;
+  }
+
+  .si-ledger .si-status-cell .badge,
+  .si-h-status .badge {
+    white-space: normal;
+  }
+
+  /* As a flex row, the badge would set "· importar mesmo assim" in a second
+     column beside the status words. Run it as one text instead, in a box whose
+     corners stay clear of several lines. */
+  .si-ledger .si-badge-button .badge:has(> span:not(.visually-hidden)) {
+    display: block;
+    border-radius: var(--radius-md);
+  }
+
+  .si-badge-button .badge:has(> span:not(.visually-hidden))::before {
+    display: inline-block;
+    margin-inline-end: var(--space-sm);
+    vertical-align: middle;
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'file'
+      'account'
+      'progress'
+      'status'
+      'action';
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr td.si-h-action {
+    justify-self: start;
+  }
+
+  .si-h-action .btn,
+  .si-progress-count {
+    white-space: normal;
+  }
+
+  .si-h-action .btn {
+    padding-block: var(--space-xs);
+  }
+
+  /* Whole names, broken between words. */
+  .si-history-file,
+  .si-history-account {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}

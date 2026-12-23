@@ -21,6 +21,54 @@ function ruleBody(css: string, selector: string): string {
   return hit[2]
 }
 
+/** The text inside the braces of an at-rule, and where the at-rule starts. */
+function atRule(css: string, prelude: string): { body: string; start: number } {
+  const start = css.indexOf(`${prelude} {`)
+  if (start < 0) throw new Error(`no ${prelude}`)
+  const open = css.indexOf('{', start)
+  let depth = 0
+  for (let i = open; i < css.length; i++) {
+    if (css[i] === '{') depth++
+    if (css[i] === '}' && --depth === 0) return { body: css.slice(open + 1, i), start }
+  }
+  throw new Error(`unclosed ${prelude}`)
+}
+
+describe('import rows on a card too narrow for two columns', () => {
+  const narrow = () => atRule(statementCss, '@container si-card (max-width: 16rem)')
+
+  it('makes both row cards the queried container', () => {
+    expect(statementCss).toMatch(
+      /\.si-items,\s*\.si-ledger:has\(> \.si-history\) \{\s*container:\s*si-card \/ inline-size;/,
+    )
+  })
+
+  it('comes after the row layouts it has to win over', () => {
+    expect(narrow().start).toBeGreaterThan(
+      statementCss.lastIndexOf('@media (max-width: 1399.98px)'),
+    )
+  })
+
+  it('stacks the preview row and lets its status badge wrap', () => {
+    const { body } = narrow()
+    expect(ruleBody(body, '.si-items table.data.reflow tbody tr')).toMatch(
+      /flex-direction:\s*column\s*;/,
+    )
+    expect(ruleBody(body, '.si-ledger .si-status-cell .badge')).toMatch(
+      /white-space:\s*normal\s*;/,
+    )
+  })
+
+  it('gives the history row one column and whole names', () => {
+    const { body } = narrow()
+    expect(ruleBody(body, '.si-ledger table.data.reflow.si-history tbody tr')).toMatch(
+      /grid-template-columns:\s*minmax\(0, 1fr\)\s*;/,
+    )
+    expect(ruleBody(body, '.si-history-file')).toMatch(/white-space:\s*normal\s*;/)
+    expect(ruleBody(body, '.si-history-account')).toMatch(/white-space:\s*normal\s*;/)
+  })
+})
+
 describe('.si-check against the shared .field > label rule', () => {
   afterEach(() => {
     document.head.innerHTML = ''
