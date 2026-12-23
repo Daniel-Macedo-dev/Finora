@@ -16,7 +16,6 @@ import {
 import ActionMenu from '../../components/ActionMenu'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
-import CurrencyTotal from '../../components/CurrencyTotal'
 import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
@@ -26,6 +25,7 @@ import { todayIso } from '../../lib/month'
 import CommitmentForm from './CommitmentForm'
 import OccurrencesDialog from './OccurrencesDialog'
 import UpcomingList from './UpcomingList'
+import UpcomingTotals from './UpcomingTotals'
 import LegacyCardMappingDialog from './LegacyCardMappingDialog'
 import {
   useCommitments,
@@ -401,7 +401,10 @@ export default function CommitmentsPage() {
             ) : (
               <>
                 <UpcomingList items={upcoming.data.items} />
-                <CurrencyTotal label="Total projetado" totals={upcoming.data.totals} />
+                <UpcomingTotals
+                  expense={upcoming.data.expenseTotals}
+                  income={upcoming.data.incomeTotals}
+                />
               </>
             )}
           </aside>

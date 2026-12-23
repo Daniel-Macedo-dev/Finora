@@ -210,7 +210,10 @@ ocorrência, não só o calendário da definição:
 - a reagendada aparece na data efetiva (`dueDate`), inclusive quando vem de uma
   data agendada fora da janela, e sai quando é movida para fora dela;
 - `scheduledDate` é a identidade da ocorrência para as rotas abaixo;
-- os totais somam apenas os itens listados.
+- os totais somam apenas os itens listados, com o que há a pagar
+  (`expenseTotals`; no dashboard, `upcomingExpenseTotals`) separado do que há a
+  receber (`incomeTotals`; `upcomingIncomeTotals`), pelo tipo da categoria: os
+  dois nunca são somados nem compensados.
 
 `nextDueDate` (lista de definições) segue a mesma regra: é a data efetiva da
 primeira ocorrência pendente de hoje em diante.

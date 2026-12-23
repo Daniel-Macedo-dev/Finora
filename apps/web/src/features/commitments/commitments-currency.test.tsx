@@ -65,7 +65,8 @@ function mockApi(commitments: Commitment[]) {
         return jsonResponse({
           from: '2026-12-01',
           to: '2027-02-01',
-          totals: emptyTotals('BRL'),
+          expenseTotals: emptyTotals('BRL'),
+          incomeTotals: emptyTotals('BRL'),
           items: [],
         })
       }

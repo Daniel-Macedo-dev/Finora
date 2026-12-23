@@ -58,7 +58,8 @@ function upcomingItem(commitmentId: number, description: string, dueDate: string
 const UPCOMING = {
   from: '2026-12-09',
   to: '2027-02-09',
-  totals: emptyTotals('BRL'),
+  expenseTotals: emptyTotals('BRL'),
+  incomeTotals: emptyTotals('BRL'),
   items: [
     upcomingItem(7, 'Faxina semanal', '2026-12-14'),
     upcomingItem(7, 'Faxina semanal', '2026-12-21'),

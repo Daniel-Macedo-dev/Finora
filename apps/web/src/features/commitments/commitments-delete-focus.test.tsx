@@ -55,7 +55,7 @@ function renderPage(initial: Commitment[]) {
         return new Response(null, { status: 204 })
       }
       if (url.includes('/commitments/upcoming')) {
-        return json({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+        return json({ from: '2026-03-01', to: '2026-06-01', items: [] })
       }
       if (url.includes('/commitments')) return json(rows)
       return json([])

@@ -72,7 +72,7 @@ function installApi() {
         })
       }
       if (path === '/commitments/upcoming') {
-        return json({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+        return json({ from: '2026-03-01', to: '2026-06-01', items: [] })
       }
       if (path === '/commitments') {
         return server.listDown ? json({ status: 500, detail: DETAIL }, 500) : json(rows)

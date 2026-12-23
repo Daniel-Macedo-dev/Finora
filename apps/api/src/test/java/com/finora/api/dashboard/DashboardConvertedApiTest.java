@@ -558,12 +558,12 @@ class DashboardConvertedApiTest extends AbstractIntegrationTest {
         rate(alice, USD, BRL, today.minusDays(1), "5.00");
 
         dashboard(alice).andExpect(status().isOk())
-                .andExpect(jsonPath("$.upcomingCommitmentsTotal.byCurrency[0].currency")
+                .andExpect(jsonPath("$.upcomingExpenseTotals.byCurrency[0].currency")
                         .value("USD"))
-                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.status")
+                .andExpect(jsonPath("$.upcomingExpenseTotals.converted.status")
                         .value("COMPLETE"))
-                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.amount").value(500.00))
-                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.appliedRates[0].ageDays")
+                .andExpect(jsonPath("$.upcomingExpenseTotals.converted.amount").value(500.00))
+                .andExpect(jsonPath("$.upcomingExpenseTotals.converted.appliedRates[0].ageDays")
                         .value(1));
     }
 
@@ -572,12 +572,34 @@ class DashboardConvertedApiTest extends AbstractIntegrationTest {
         monthEndCommitment(alice, "100.00", "USD");
 
         dashboard(alice).andExpect(status().isOk())
-                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.status")
+                .andExpect(jsonPath("$.upcomingExpenseTotals.converted.status")
                         .value("RATE_MISSING"))
-                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.amount")
+                .andExpect(jsonPath("$.upcomingExpenseTotals.converted.amount")
                         .value(nullValue()))
-                .andExpect(jsonPath("$.upcomingCommitmentsTotal.converted.missing[0].from")
+                .andExpect(jsonPath("$.upcomingExpenseTotals.converted.missing[0].from")
                         .value("USD"));
+    }
+
+    @Test
+    void anUpcomingIncomeInACurrencyNoBillUsesIsConvertedToo() throws Exception {
+        monthEndCommitment(alice, "100.00", "BRL");
+        mockMvc.perform(post("/api/commitments")
+                        .cookie(alice.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description": "Salário", "amount": 200.00, "categoryId": %d,
+                                 "cadence": "MONTHLY", "dueDay": 31, "startDate": "%s",
+                                 "currency": "USD"}
+                                """.formatted(
+                                categoryId(alice, "Salário", CategoryType.INCOME),
+                                today.minusMonths(2))))
+                .andExpect(status().isCreated());
+        rate(alice, USD, BRL, today.minusDays(1), "5.00");
+
+        dashboard(alice).andExpect(status().isOk())
+                .andExpect(jsonPath("$.upcomingIncomeTotals.converted.status").value("COMPLETE"))
+                .andExpect(jsonPath("$.upcomingIncomeTotals.converted.amount").value(1000.00))
+                .andExpect(jsonPath("$.upcomingExpenseTotals.converted.amount").value(100.00));
     }
 
     // ── RF-18: the 30-day limit ─────────────────────────────────────────
