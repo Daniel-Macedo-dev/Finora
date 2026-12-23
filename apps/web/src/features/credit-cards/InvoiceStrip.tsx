@@ -69,30 +69,23 @@ export default function InvoiceStrip({
   const ordered = [...invoices].sort((a, b) => a.referenceMonth.localeCompare(b.referenceMonth))
   const marked = markedInvoice(ordered, nextDueId)
   const overdue = ordered.filter((invoice) => invoice.status === 'OVERDUE')
-  // A month takes one slot and the marked one two. The strip shows five whole
-  // slots; six shrink to fit rather than scroll by a sliver.
-  const units = ordered.length + (marked ? 1 : 0)
-  const slots = units === 6 ? 6 : 5
   const baseId = useId()
   const stripRef = useRef<HTMLDivElement>(null)
   const items = useRef(new Map<number, HTMLLIElement>())
-  /** The oldest overdue month the strip is not showing whole, if any. */
-  const [hiddenOverdue, setHiddenOverdue] = useState<number | null>(null)
+  /** Whether the strip is not showing some overdue month whole. */
+  const [overdueHidden, setOverdueHidden] = useState(false)
+  /** The overdue month "Vencidas (n)" went to last. */
+  const lastVisited = useRef<number | null>(null)
 
   const overdueKey = overdue.map((invoice) => invoice.id).join(',')
-  const measure = useCallback(() => {
+  const isHidden = useCallback((id: number) => {
     const strip = stripRef.current
-    if (!strip) return
-    const hidden = overdueKey
-      .split(',')
-      .filter(Boolean)
-      .map(Number)
-      .find((id) => {
-        const item = items.current.get(id)
-        return item !== undefined && !isInView(strip, item)
-      })
-    setHiddenOverdue(hidden ?? null)
-  }, [overdueKey])
+    const item = items.current.get(id)
+    return strip !== null && item !== undefined && !isInView(strip, item)
+  }, [])
+  const measure = useCallback(() => {
+    setOverdueHidden(overdueKey.split(',').filter(Boolean).map(Number).some(isHidden))
+  }, [overdueKey, isHidden])
 
   // Once, when the strip first appears: a later refetch must not move the months
   // under the reader.
@@ -109,10 +102,15 @@ export default function InvoiceStrip({
     return () => window.removeEventListener('resize', measure)
   }, [measure, invoices])
 
-  function goToOverdue(id: number) {
+  /** The next hidden overdue month after the last one visited, in time order. */
+  function goToOverdue() {
+    const ids = overdue.map((invoice) => invoice.id)
+    const from = ids.indexOf(lastVisited.current ?? -1) + 1
+    const id = [...ids.slice(from), ...ids.slice(0, from)].find(isHidden)
     const strip = stripRef.current
-    const item = items.current.get(id)
-    if (!strip || !item) return
+    const item = id === undefined ? undefined : items.current.get(id)
+    if (id === undefined || !strip || !item) return
+    lastVisited.current = id
     centre(strip, item)
     item.querySelector('a')?.focus({ preventScroll: true })
     measure()
@@ -121,13 +119,13 @@ export default function InvoiceStrip({
   return (
     <>
       {overdueSlot(
-        hiddenOverdue !== null && (
+        overdueHidden && (
           <button
             type="button"
             // It only moves the strip, so it works on the offline copy.
             data-offline-allowed="true"
             className="btn btn-secondary cc-months-overdue"
-            onClick={() => goToOverdue(hiddenOverdue)}
+            onClick={goToOverdue}
           >
             Vencidas ({overdue.length})
           </button>
@@ -140,7 +138,7 @@ export default function InvoiceStrip({
         aria-label="Faturas do cartão"
         onScroll={measure}
       >
-        <ol className="cc-months-list" style={{ '--cc-slots': slots } as React.CSSProperties}>
+        <ol className="cc-months-list">
           {ordered.map((invoice) => {
             const isMarked = invoice.id === marked?.id
             const factsId = `${baseId}-${invoice.id}`

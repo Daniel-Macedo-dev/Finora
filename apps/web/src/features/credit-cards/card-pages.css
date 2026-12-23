@@ -228,6 +228,16 @@
   color: var(--ink-secondary);
 }
 
+/* A fixed slot after the bar, wide enough for "100% usado", so the bars start at
+   the same x in every row. */
+.cc-utilization-share {
+  flex: none;
+  min-width: 12ch;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
 .cc-utilization .cc-available,
 .cc-usage .money {
   color: var(--ink-primary);
@@ -250,7 +260,7 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-xs) var(--space-md);
-  margin: calc(-1 * var(--space-md)) 0 var(--space-xs);
+  margin: calc(-1 * var(--space-md)) 0 var(--space-md);
 }
 
 /* The name asks for its full width, so a long one takes a line of its own and
@@ -290,7 +300,7 @@
 }
 
 .cc-section.cc-page-section:not(.cc-purchases) {
-  padding-bottom: var(--space-md);
+  padding-bottom: var(--space-sm);
 }
 
 .cc-section.cc-page-section.cc-purchases {
@@ -327,7 +337,7 @@
 .cc-months {
   container-type: inline-size;
   overflow-x: auto;
-  padding: var(--space-xs) var(--space-xs) var(--space-sm);
+  padding: var(--space-xs);
   scroll-snap-type: x mandatory;
   scroll-padding-inline: var(--space-xs);
   scrollbar-width: thin;
@@ -357,6 +367,7 @@
 }
 
 .cc-months-list {
+  --cc-slots: 5;
   --cc-tile: calc((100cqi - (var(--cc-slots) - 1) * var(--space-sm)) / var(--cc-slots));
   display: flex;
   gap: var(--space-sm);

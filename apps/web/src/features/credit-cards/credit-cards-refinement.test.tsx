@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -424,6 +424,47 @@ describe('card page invoices', () => {
     expect(scrollWindow).not.toHaveBeenCalled()
     // Both overdue months are whole in view now.
     expect(screen.queryByRole('button', { name: /^Vencidas/ })).toBeNull()
+  })
+
+  it('walks "Vencidas (n)" through every hidden overdue month in time order, then starts again', async () => {
+    layOutStrip()
+    const months = paidMonths(24)
+    months[0] = invoiceOf(1, '2029-01', 'OVERDUE')
+    months[6] = invoiceOf(2, '2029-07', 'OVERDUE')
+    months[11] = invoiceOf(3, '2029-12', 'OVERDUE')
+    // The strip opens on the open month, far from all three.
+    months[23] = invoiceOf(4, '2030-12', 'OPEN')
+    renderDetail(
+      () => cardOf(),
+      () => months,
+    )
+
+    await screen.findByRole('button', { name: 'Vencidas (3)' })
+    for (const name of ['janeiro de 2029', 'julho de 2029', 'dezembro de 2029', 'janeiro de 2029']) {
+      await userEvent.click(screen.getByRole('button', { name: 'Vencidas (3)' }))
+      expect(screen.getByRole('link', { name })).toHaveFocus()
+    }
+  })
+
+  it('returns to the only hidden overdue month every time', async () => {
+    layOutStrip()
+    const months = paidMonths(12)
+    months[0] = invoiceOf(1, '2029-01', 'OVERDUE')
+    renderDetail(
+      () => cardOf(),
+      () => months,
+    )
+
+    const link = await screen.findByRole('link', { name: 'janeiro de 2029' })
+    const strip = screen.getByRole('region', { name: 'Faturas do cartão' })
+    for (let visit = 0; visit < 2; visit += 1) {
+      strip.scrollLeft = 700
+      fireEvent.scroll(strip)
+      await userEvent.click(screen.getByRole('button', { name: 'Vencidas (1)' }))
+      expect(link).toHaveFocus()
+      expect(strip.scrollLeft).toBe(0)
+      expect(screen.queryByRole('button', { name: /^Vencidas/ })).toBeNull()
+    }
   })
 
   it('shows no sum of overdue amounts: each overdue month carries its own', async () => {
