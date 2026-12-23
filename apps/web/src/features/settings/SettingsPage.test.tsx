@@ -44,10 +44,13 @@ const SETTINGS = {
   budgetWarningThreshold: 0.8,
 }
 
-function renderPage() {
-  const client = new QueryClient({
+function newClient() {
+  return new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+}
+
+function renderPage(client = newClient()) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -313,6 +316,77 @@ describe('SettingsPage: the typed assumptions', () => {
     expect(apiPut).toHaveBeenCalledTimes(1)
     expect(apiPut.mock.calls[0][1].minimumCashBuffer).toBe(expected)
   })
+})
+
+describe('SettingsPage: what is read again after saving', () => {
+  /** What the saved settings can change, besides `settings` itself. */
+  const DEPENDENT = [
+    'accounts',
+    'accounts-overview',
+    'budgets',
+    'commitments',
+    'credit-cards',
+    'dashboard',
+    'forecast',
+    'insights',
+    'legacy-conversions',
+    'reports',
+    'statement-imports',
+    'transactions',
+    'wishlist',
+  ]
+
+  beforeEach(() => {
+    apiPut.mockReset()
+  })
+
+  /** The page, with an answer of every other screen already in the cache. */
+  async function typeANewReserve() {
+    const client = newClient()
+    for (const root of DEPENDENT) client.setQueryData([root], {})
+    renderPage(client)
+    const field = await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+    await userEvent.clear(field)
+    await userEvent.type(field, '2500')
+    return { client, field }
+  }
+
+  function readAgain(client: QueryClient) {
+    return DEPENDENT.filter((root) => client.getQueryState([root])?.isInvalidated)
+  }
+
+  it('reads every dependent screen again and takes the settings from the answer', async () => {
+    const answer = { ...SETTINGS, minimumCashBuffer: 2500 }
+    apiPut.mockResolvedValue(answer)
+    const { client } = await typeANewReserve()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar premissas' }))
+
+    expect(await screen.findByText('Configurações salvas.')).toHaveAttribute('role', 'status')
+    expect(readAgain(client)).toEqual(DEPENDENT)
+    expect(client.getQueryData(['settings'])).toEqual(answer)
+    expect(apiGet).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['refused', 'unanswered'] as const)(
+    'reads nothing as saved and keeps what was typed when the save is %s',
+    async (outcome) => {
+      const { ApiError, NetworkError } = await import('../../lib/api')
+      const failure =
+        outcome === 'refused' ? new ApiError(422, 'Recusado', 'Reserva recusada.') : new NetworkError()
+      apiPut.mockRejectedValue(failure)
+      const { client, field } = await typeANewReserve()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Salvar premissas' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(failure.message)
+      expect(field).toHaveValue('2500')
+      expect(screen.queryByText('Configurações salvas.')).toBeNull()
+      expect(readAgain(client)).toEqual([])
+      expect(client.getQueryData(['settings'])).toEqual(SETTINGS)
+      expect(apiGet).toHaveBeenCalledTimes(1)
+    },
+  )
 })
 
 describe('SettingsPage: when the settings cannot be read', () => {
