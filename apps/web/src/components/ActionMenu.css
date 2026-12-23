@@ -6,7 +6,9 @@
   z-index: 45;
   display: flex;
   flex-direction: column;
-  min-width: 12.5rem;
+  /* A minimum beats max-width, so it carries the same screen cap: with large
+     text 12.5rem is wider than a phone. */
+  min-width: min(12.5rem, calc(100vw - 2 * var(--space-md)));
   max-width: calc(100vw - 2 * var(--space-md));
   /* A short window (a phone on its side) scrolls the menu instead of cutting it.
      Radix measures the room left on the side it opened; the fallback is the
