@@ -25,6 +25,10 @@ public interface CardPurchaseRepository extends JpaRepository<CardPurchase, Long
 
     boolean existsByCategoryId(Long categoryId);
 
+    /** The card a purchase is on, loading neither: safe to read before the card lock. */
+    @Query("select p.card.id from CardPurchase p where p.id = :id and p.userId = :userId")
+    Optional<Long> findCardId(@Param("id") Long id, @Param("userId") Long userId);
+
     /** Ids of the invoices that hold this purchase's active installments. */
     @Query("""
             select distinct i.invoice.id

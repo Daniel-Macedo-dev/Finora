@@ -71,41 +71,12 @@ public class OccurrenceMaterializer {
         // Locked first: the end date and target read below cannot change until commit.
         Commitment commitment = commitments.findByIdAndUserIdForUpdate(commitmentId, userId)
                 .orElseThrow(() -> new NotFoundException("Compromisso", commitmentId));
-        // The run chose this bill before waiting for the lock. Same rule as
-        // CommitmentRepository.findAllAutomaticForUser.
-        if (automatic && !(commitment.isActive()
-                && commitment.getExecutionMode() == ExecutionMode.AUTOMATIC
-                && commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY)) {
-            throw new BusinessRuleException("COMMITMENT_NOT_AUTOMATIC",
-                    "Este recorrente não está mais em execução automática.");
-        }
-        CommitmentOccurrence occurrence = claim(userId, commitment, scheduledDate);
-        switch (occurrence.getStatus()) {
-            case MATERIALIZED -> throw new BusinessRuleException("OCCURRENCE_ALREADY_MATERIALIZED",
-                    "Esta ocorrência já foi executada.");
-            case SKIPPED -> throw new BusinessRuleException("OCCURRENCE_SKIPPED",
-                    "Esta ocorrência foi pulada. Reative-a antes de executar.");
-            case REVERSED -> throw new BusinessRuleException("OCCURRENCE_REVERSED",
-                    "Esta ocorrência foi estornada e não pode ser executada novamente.");
-            case FAILED -> {
-                // The run only picks pending rows: a failure is retried by hand.
-                if (automatic) {
-                    throw new BusinessRuleException("OCCURRENCE_FAILED",
-                            "Esta ocorrência falhou e só é executada de novo manualmente.");
-                }
-            }
-            case SCHEDULED -> { /* materializable */ }
-        }
-        // A moved or failed row outlives the end date: it is no longer owed. An
-        // automatic run also stays behind a start moved while it waited.
-        if (commitment.endsBefore(occurrence.getScheduledDate())
-                || automatic && !commitment.automationCovers(occurrence.getScheduledDate())) {
-            throw dateOutsideRecurrence();
-        }
-        // It may have been rescheduled while the run waited.
-        if (automatic && occurrence.getEffectiveDate().isAfter(LocalDate.now(clock))) {
-            throw new BusinessRuleException("OCCURRENCE_NOT_DUE",
-                    "Esta ocorrência foi reagendada e ainda não venceu.");
+        CommitmentOccurrence occurrence =
+                claimMaterializable(userId, commitment, scheduledDate, automatic);
+        // The run only picks pending rows: a failure is retried by hand.
+        if (automatic && occurrence.getStatus() == OccurrenceStatus.FAILED) {
+            throw new BusinessRuleException("OCCURRENCE_FAILED",
+                    "Esta ocorrência falhou e só é executada de novo manualmente.");
         }
 
         Instant now = clock.instant();
@@ -128,21 +99,74 @@ public class OccurrenceMaterializer {
     /**
      * Records a failed attempt in its own transaction, after the attempt's
      * rollback. Only a SCHEDULED or already FAILED occurrence is updated —
-     * a concurrent success is never overwritten.
+     * a concurrent success is never overwritten. An automatic run that no
+     * longer owes the occurrence records nothing and throws that refusal.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(Long userId, Long commitmentId, LocalDate scheduledDate,
-                              String code, String message) {
+                              String code, String message, boolean automatic) {
         Commitment commitment = commitments.findByIdAndUserIdForUpdate(commitmentId, userId)
                 .orElse(null);
         if (commitment == null) {
+            if (automatic) {
+                throw new NotFoundException("Compromisso", commitmentId);
+            }
             return;
         }
-        CommitmentOccurrence occurrence = claim(userId, commitment, scheduledDate);
+        CommitmentOccurrence occurrence = automatic
+                ? claimMaterializable(userId, commitment, scheduledDate, true)
+                : claim(userId, commitment, scheduledDate);
         if (occurrence.getStatus() == OccurrenceStatus.SCHEDULED
                 || occurrence.getStatus() == OccurrenceStatus.FAILED) {
             occurrence.markFailed(code, truncate(message, 300));
         }
+    }
+
+    /**
+     * Claims an occurrence that may be materialized now, the bill already
+     * locked. A run chose it before waiting for that lock, so an automatic one
+     * checks again what it chose by.
+     */
+    private CommitmentOccurrence claimMaterializable(Long userId, Commitment commitment,
+                                                     LocalDate scheduledDate, boolean automatic) {
+        // Same rule as CommitmentRepository.findAllAutomaticForUser.
+        if (automatic && !(commitment.isActive()
+                && commitment.getExecutionMode() == ExecutionMode.AUTOMATIC
+                && commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY)) {
+            throw new BusinessRuleException("COMMITMENT_NOT_AUTOMATIC",
+                    "Este recorrente não está mais em execução automática.");
+        }
+        // The run's scan is capped in size: a new row must be a date it still reaches.
+        if (automatic
+                && occurrences.findByIdentityForUpdate(commitment.getId(), scheduledDate, userId)
+                        .isEmpty()
+                && !RecurrenceCalculator.occurrencesBetween(
+                        commitment, commitment.automationStart(), scheduledDate)
+                        .contains(scheduledDate)) {
+            throw dateOutsideRecurrence();
+        }
+        CommitmentOccurrence occurrence = claim(userId, commitment, scheduledDate);
+        switch (occurrence.getStatus()) {
+            case MATERIALIZED -> throw new BusinessRuleException("OCCURRENCE_ALREADY_MATERIALIZED",
+                    "Esta ocorrência já foi executada.");
+            case SKIPPED -> throw new BusinessRuleException("OCCURRENCE_SKIPPED",
+                    "Esta ocorrência foi pulada. Reative-a antes de executar.");
+            case REVERSED -> throw new BusinessRuleException("OCCURRENCE_REVERSED",
+                    "Esta ocorrência foi estornada e não pode ser executada novamente.");
+            case SCHEDULED, FAILED -> { /* materializable */ }
+        }
+        // A moved or failed row outlives the end date: it is no longer owed. An
+        // automatic run also stays behind a start moved while it waited.
+        if (commitment.endsBefore(occurrence.getScheduledDate())
+                || automatic && !commitment.automationCovers(occurrence.getScheduledDate())) {
+            throw dateOutsideRecurrence();
+        }
+        // It may have been rescheduled while the run waited.
+        if (automatic && occurrence.getEffectiveDate().isAfter(LocalDate.now(clock))) {
+            throw new BusinessRuleException("OCCURRENCE_NOT_DUE",
+                    "Esta ocorrência foi reagendada e ainda não venceu.");
+        }
+        return occurrence;
     }
 
     /**
