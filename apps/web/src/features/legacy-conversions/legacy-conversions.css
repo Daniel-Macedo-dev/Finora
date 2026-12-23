@@ -1,5 +1,5 @@
-/* Legacy credit. Caderno: flat sections on the page, a serif figure for each
-   count, rows that turn into compact two-line cards when the room is narrow.
+/* Legacy credit. Caderno: one sentence, one flat list that empties and an action
+   bar at the foot; rows turn into compact cards when the room is narrow.
    Only shared tokens (index.css); nothing here is a raw colour, size or radius. */
 
 .lc-loading {
@@ -7,34 +7,60 @@
   gap: var(--space-lg);
 }
 
-/* ---------- summary ---------- */
+/* ---------- lead ---------- */
 
-/* The stat markup keeps the shared `card stat-card` classes (the dashboard
-   chunk styles them, and this page must not depend on that chunk); here they
-   are flattened to a ruled row of figures. */
-.lc-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-md) var(--space-lg);
-  margin-bottom: var(--space-lg);
-  padding: var(--space-md) 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+.lc-page .page-header {
+  margin-bottom: var(--space-md);
 }
 
-.lc-stats .stat-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  min-width: 0;
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
+.lc-page .page-description {
+  max-width: none;
+  color: var(--ink-primary);
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
-.lc-stats .stat-label,
+/* The pending figure reads inside the sentence; its notes go on their own line. */
+.lc-lead .currency-stat-native,
+.lc-lead .currency-stat-grouped {
+  display: inline;
+}
+
+.lc-lead .currency-stat-list {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  column-gap: var(--space-md);
+}
+
+.lc-lead .currency-stat-note,
+.lc-lead .currency-missing {
+  display: block;
+}
+
+.lc-lead .money {
+  font-size: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lc-done {
+  margin-bottom: var(--space-md);
+}
+
+.lc-done h2 {
+  font-family: var(--font-serif);
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-serif);
+  line-height: var(--lh-figure);
+}
+
+.lc-done p {
+  margin: var(--space-xs) 0 0;
+  color: var(--ink-secondary);
+}
+
 .lc-impact-grid .stat-label {
   display: inline-flex;
   align-items: center;
@@ -44,11 +70,6 @@
   color: var(--ink-muted);
 }
 
-.lc-stats .stat-label svg {
-  flex: none;
-}
-
-.lc-stats .stat-value,
 .lc-impact-grid .stat-value {
   min-width: 0;
   font-family: var(--font-serif);
@@ -59,32 +80,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 639.98px) {
-  .lc-stats {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-
-  /* A ruled row: label left, figure right. */
-  .lc-stats .stat-card {
-    flex-direction: row;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-md);
-    padding: var(--space-sm) 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .lc-stats .stat-card:last-child {
-    border-bottom: 0;
-  }
-
-  .lc-stats .stat-value {
-    text-align: right;
-  }
-}
-
-/* ---------- filters and selection ---------- */
+/* ---------- filters and action bar ---------- */
 
 /* Every control has a visible label. The host is a size container, so the bar
    follows the room the page has, not
@@ -185,7 +181,6 @@
 }
 
 /* An amount is never broken, whatever `overflow-wrap` its parent has. */
-.lc-stats .money,
 .lc-impact-grid .money,
 .lc-source-facts .money,
 .lc-detail-grid .money,
@@ -195,20 +190,39 @@ table.data.lc-table .money {
   overflow-wrap: normal;
 }
 
-.lc-selection-bar {
+/* Held at the foot of the window. The page keeps room below its last row, and
+   the scroll keeps a focused control above the bar. */
+.lc-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 20;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  box-shadow: var(--shadow-raised);
+  font-size: var(--fs-label);
+}
+
+.lc-bar-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-sm) var(--space-md);
-  margin-bottom: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-label);
+  gap: var(--space-xs) var(--space-md);
+  max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
+  margin-inline: auto;
+  padding: var(--space-sm) var(--page-gutter) calc(var(--space-sm) + env(safe-area-inset-bottom));
 }
 
-.lc-selection-actions {
+.lc-page:has(.lc-bar) {
+  padding-bottom: var(--space-xl);
+}
+
+html:has(.lc-bar) {
+  scroll-padding-bottom: calc(var(--target-min) + var(--space-xl));
+}
+
+.lc-bar-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
@@ -273,15 +287,12 @@ table.data.lc-table th {
   padding-right: 0;
 }
 
-/* The description leads the row; the date and the category are quieter. */
+/* The description leads the row and takes the room that is left; it wraps,
+   never cut. The date and the category are quieter. */
 td.lc-description {
+  width: 100%;
   min-width: 12rem;
-  max-width: 28ch;
-  overflow: hidden;
-  overflow-wrap: normal;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  word-break: normal;
+  overflow-wrap: anywhere;
   font-weight: 600;
   color: var(--ink-primary);
 }
@@ -289,23 +300,50 @@ td.lc-description {
 table.data.lc-table td.lc-date,
 table.data.lc-table td.lc-category {
   color: var(--ink-muted);
+}
+
+table.data.lc-table td.lc-date {
   white-space: nowrap;
 }
 
-/* User text (a category, a state with its explanation) stays on one line and
-   clips with an ellipsis; the title and the DOM keep the whole text. The
-   max-width is a length, not a percentage, so an auto-layout table cell cannot
-   grow to the full string; `position: relative` keeps the visually hidden
-   explanation inside the badge. */
+td.lc-category {
+  min-width: 8rem;
+}
+
+/* `position: relative` keeps the visually hidden explanation inside the badge. */
 .lc-badge-fit,
 .badge.lc-badge-fit {
   display: inline-block;
   position: relative;
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   vertical-align: middle;
+}
+
+/* One compact line per purchase. */
+table.data.lc-selectable th {
+  height: auto;
+  padding-block: var(--space-xs);
+}
+
+table.data.lc-selectable td {
+  padding-block: calc(var(--space-xs) / 2);
+}
+
+/* A purchase already off the list has nothing left to tick. */
+.lc-select-all[data-none],
+table.data.lc-selectable tr[data-closed] td[data-select] input {
+  visibility: hidden;
+}
+
+table.data.lc-selectable tr[data-closed] td.lc-description {
+  font-weight: 400;
+  color: var(--ink-secondary);
+}
+
+.lc-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
 }
 
 /* The row buttons are quiet: a small outline, in the brand's ink, with the touch
@@ -348,30 +386,12 @@ table.data.lc-table td[data-actions] {
   white-space: nowrap;
 }
 
-table.data.lc-table td[data-actions] .btn + .btn {
-  margin-left: var(--space-sm);
-}
-
-/* Between a stacked list (under 40rem) and a roomy table (72rem and up) the
-   seven columns do not fit (a reversed row carries two buttons), and the amount
-   and the row buttons must stay on screen: the three user-text columns give up
-   room (description 6rem, badge 7rem, cell padding one step tighter) so the
-   whole row is visible without scrolling. At a 1440px viewport the table has
-   about 67rem. */
+/* Short of a very wide table the cells sit one step closer, so the amount and
+   the row buttons stay on screen. */
 @container lc-host (max-width: 72rem) {
   table.data.lc-table th,
   table.data.lc-table td {
     padding-inline: var(--space-sm);
-  }
-
-  td.lc-description {
-    min-width: 6rem;
-    max-width: 16ch;
-  }
-
-  .lc-badge-fit,
-  .badge.lc-badge-fit {
-    max-width: 7rem;
   }
 }
 
@@ -488,12 +508,6 @@ table.data.lc-table td[data-actions] .btn + .btn {
     overflow-wrap: anywhere;
   }
 
-  /* The column is a fixed track here, so the badge may use all of it. */
-  table.data.lc-table .lc-badge-fit,
-  table.data.lc-table .badge.lc-badge-fit {
-    max-width: 100%;
-  }
-
   table.data.lc-table tbody tr td.lc-description {
     font-weight: 600;
   }
@@ -535,8 +549,7 @@ table.data.lc-table td[data-actions] .btn + .btn {
   /* The inventory row, in three short lines instead of five:
        [ ] description ........................ amount
            date        category
-           state .............................. actions
-     The date column is as wide as the date or the state, whichever is wider. */
+           ......................... state and actions */
   table.data.lc-selectable tbody tr {
     grid-template-columns: var(--target-min) auto minmax(0, 1fr) auto;
     column-gap: var(--space-md);
@@ -569,30 +582,15 @@ table.data.lc-table td[data-actions] .btn + .btn {
     grid-row: 2;
   }
 
-  table.data.lc-selectable tbody tr td.lc-state {
-    grid-column: 2;
-    grid-row: 3;
-    align-self: center;
-  }
-
   table.data.lc-selectable tbody tr td[data-actions] {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--space-xs) var(--space-sm);
-    grid-column: 3 / 5;
+    grid-column: 2 / 5;
     grid-row: 3;
-    justify-self: stretch;
-    align-self: center;
+    justify-self: end;
     padding-top: 0;
   }
 
-  table.data.lc-selectable tbody tr td[data-actions]:empty {
-    display: none;
-  }
-
-  table.data.lc-selectable td[data-actions] .btn + .btn {
-    margin-left: 0;
+  .lc-end {
+    flex-wrap: wrap;
   }
 }
 

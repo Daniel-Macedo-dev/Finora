@@ -144,6 +144,10 @@ function renderPage() {
   )
 }
 
+async function openFilters() {
+  await userEvent.click(screen.getByRole('button', { name: 'Filtrar' }))
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -177,6 +181,7 @@ describe('legacy credit filter bar', () => {
     stubApi()
     renderPage()
     await screen.findByRole('table')
+    await openFilters()
 
     const group = screen.getByRole('group', { name: 'Filtros do crédito legado' })
     for (const label of ['Mês', 'De', 'Até', 'Categoria', 'Estado', 'Valor mínimo', 'Valor máximo']) {
@@ -193,6 +198,7 @@ describe('legacy credit filter bar', () => {
     stubApi()
     renderPage()
     await screen.findByRole('table')
+    await openFilters()
 
     expect(screen.getByLabelText('Filtrar por mês')).toHaveAttribute('placeholder', 'mm/aaaa')
     expect(screen.getByLabelText('Filtrar por mês')).toHaveAttribute('type', 'text')
@@ -204,6 +210,7 @@ describe('legacy credit filter bar', () => {
     const urls = stubApi()
     renderPage()
     await screen.findByRole('table')
+    await openFilters()
 
     await userEvent.type(screen.getByLabelText('Filtrar por mês'), '10/2025')
     await waitFor(() => expect(urls.some((url) => url.includes('month=2025-10'))).toBe(true))
@@ -236,6 +243,7 @@ describe('legacy credit filter bar', () => {
     )
     renderPage()
     await screen.findByRole('table')
+    await openFilters()
 
     const month = screen.getByLabelText('Filtrar por mês')
     await userEvent.type(month, '10/2025')
@@ -310,6 +318,7 @@ describe('legacy credit filter bar', () => {
     stubApi()
     renderPage()
     await screen.findByRole('table')
+    await openFilters()
 
     const from = screen.getByLabelText('De (data inicial)')
     await userEvent.type(from, '31/02/2025')
