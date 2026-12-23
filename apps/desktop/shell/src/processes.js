@@ -50,6 +50,31 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
+/**
+ * Whether a live Finora API holds this data folder: its embedded PostgreSQL library keeps an OS
+ * byte-range lock on <pgdata>/epg-lock until the process ends, and leaves the file behind.
+ * 'free' (no file, or its first byte can be read), 'held' (the read is refused as busy) or
+ * 'unknown' (any other error). Read only: the file is never written, truncated or deleted.
+ */
+function dataLockState(pgdata) {
+  let file
+  try {
+    file = fs.openSync(path.join(pgdata, 'epg-lock'), 'r')
+    fs.readSync(file, Buffer.alloc(1), 0, 1, 0)
+    return 'free'
+  } catch (error) {
+    if (file === undefined && error.code === 'ENOENT') return 'free'
+    return error.code === 'EBUSY' ? 'held' : 'unknown'
+  } finally {
+    if (file !== undefined) fs.closeSync(file)
+  }
+}
+
+/** Waits (up to ~2 s) for the data lock: its release can lag behind the kill of its holder. */
+function waitForDataLock(pgdata) {
+  for (let attempt = 0; attempt < 20 && dataLockState(pgdata) !== 'free'; attempt += 1) sleepSync(100)
+}
+
 /** Waits (up to ~2 s) for a pid to disappear after a kill. True when it is gone. */
 function waitUntilGone(pid, deps) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -59,22 +84,34 @@ function waitUntilGone(pid, deps) {
   return !deps.pidAlive(pid)
 }
 
+/** The pid on the first line of <pgdata>/postmaster.pid, or null. */
+function postmasterPid(pgdata) {
+  try {
+    const first = fs.readFileSync(path.join(pgdata, 'postmaster.pid'), 'utf8').split(/\r?\n/)[0]
+    const pid = Number.parseInt(first, 10)
+    return Number.isInteger(pid) && pid > 0 ? pid : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Stops the postgres named by <pgdata>/postmaster.pid, if there is a live one.
- * Returns { pid, state }: 'none' (no pid file, a dead pid, or a live pid that is not
+ * Returns { pid, state }: 'in-use' (the data lock is not free, so it may belong to a live
+ * Finora: nothing is killed), 'none' (no pid file, a dead pid, or a live pid that is not
  * postgres.exe: nothing to do), 'killed' (it was alive and is gone) or 'failed' (it is
- * postgres.exe and it is still running). `deps` is injectable for tests.
+ * postgres.exe and it is still running). Every stop goes through here. `deps` is injectable
+ * for tests.
  */
 function stopPostgresFromPidFile(pgdata, log, deps = {}) {
   const d = { imageNameOf, killTreeSync, pidAlive, sleepSync, ...deps }
-  let pid
-  try {
-    const first = fs.readFileSync(path.join(pgdata, 'postmaster.pid'), 'utf8').split(/\r?\n/)[0]
-    pid = Number.parseInt(first, 10)
-  } catch {
-    return { pid: null, state: 'none' }
+  const pid = postmasterPid(pgdata)
+  const lock = dataLockState(pgdata)
+  if (lock !== 'free') {
+    log(`POSTGRES LEFT RUNNING pid=${pid ?? 'none'}: data lock ${lock}, another Finora may be using the data`)
+    return { pid, state: 'in-use' }
   }
-  if (!Number.isInteger(pid) || pid <= 0) return { pid: null, state: 'none' }
+  if (pid === null) return { pid, state: 'none' }
   if (!d.pidAlive(pid)) return { pid, state: 'none' } // a stale file of a process that is gone
   if (d.imageNameOf(pid) !== 'postgres.exe') return { pid, state: 'none' } // the pid was reused
   const killed = d.killTreeSync(pid)
@@ -93,14 +130,28 @@ function killPostgresFromPidFile(pgdata, log, deps) {
 }
 
 /**
- * For the cold backup: a live postgres that cannot be stopped means the data directory is in use,
- * so this throws instead of letting a copy of a running database pass as a backup.
+ * For the cold backup: a data lock that is not free, or a live postgres that cannot be stopped,
+ * means the data directory is in use, so this throws instead of letting a copy of a running
+ * database pass as a backup. The lock case has `code` 'DATA_IN_USE'.
  * Returns true when a postgres was stopped, false when there was none.
  */
 function requirePostgresStopped(pgdata, log, deps) {
   const { pid, state } = stopPostgresFromPidFile(pgdata, log, deps)
+  if (state === 'in-use') {
+    throw Object.assign(new Error('the data lock is not free: another Finora may be using the data'), {
+      code: 'DATA_IN_USE',
+    })
+  }
   if (state === 'failed') throw new Error(`PostgreSQL (pid ${pid}) is still running and could not be stopped`)
   return state === 'killed'
 }
 
-module.exports = { killTreeSync, pidAlive, killPostgresFromPidFile, requirePostgresStopped, stopPostgresFromPidFile }
+module.exports = {
+  dataLockState,
+  killTreeSync,
+  pidAlive,
+  killPostgresFromPidFile,
+  requirePostgresStopped,
+  stopPostgresFromPidFile,
+  waitForDataLock,
+}
