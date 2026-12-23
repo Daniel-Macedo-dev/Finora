@@ -99,7 +99,9 @@ de outro ser criado.
 Estados: `ABSENT`, `LOCKED`, `UNLOCKING`, `UNLOCKED_ONLINE`, `UNLOCKED_OFFLINE` e
 `CORRUPTED` (além do carregamento inicial). Bloquear limpa QueryClient e identidade
 descriptografada, mantendo apenas ciphertext. Há bloqueio por 15 minutos de
-inatividade e após cinco minutos em background. A cópia aberta também é bloqueada
+inatividade e após cinco minutos em background. Contam como atividade o clique (ou
+toque) e a tecla; salvar na cópia não conta. Voltar à janela antes dos cinco
+minutos cancela a contagem do background. A cópia aberta também é bloqueada
 quando a sessão termina ou passa a ser de outra conta; nesse caso o aplicativo
 guarda a resposta sobre quem está conectado e limpa o resto. Ver
 [offline-sync.md](offline-sync.md#replay).
