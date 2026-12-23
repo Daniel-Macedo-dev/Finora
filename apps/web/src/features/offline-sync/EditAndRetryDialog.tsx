@@ -154,6 +154,7 @@ function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
     awaitingAccount,
     awaitingRecord,
     checkingBase,
+    droppedAccount,
   } = useEntryCurrencyState(entry)
   // `currency` is null when there is no denomination to type amounts in: a
   // child whose parent is unknown, a new root whose base is unknown, a
@@ -225,6 +226,10 @@ function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
     }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
+    if (droppedAccount) {
+      if (droppedAccount.savedAccountId === null) delete revised.accountId
+      else revised.accountId = droppedAccount.savedAccountId
+    }
     if (unsendable) {
       setRefused(true)
       return
@@ -263,6 +268,15 @@ function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
           Ajuste os valores de “{entry.label}” e tente de novo. A alteração volta para a fila como
           pendente e é enviada na próxima sincronização.
         </p>
+
+        {droppedAccount && (
+          <p className="sync-note" role="status">
+            {droppedAccount.chosenCurrency
+              ? `A conta escolhida é em ${droppedAccount.chosenCurrency} e o lançamento é em ${currency}`
+              : 'A conta escolhida é de outra moeda'}
+            : ele será reenviado sem a troca de conta.
+          </p>
+        )}
 
         {fields.map((field) => {
           const label =
