@@ -974,10 +974,11 @@ table.data.forecast-months th {
 
 /* The name on its own lines, then date and amount, source and balance, all of
    them whole. The rem follows the text size. The first condition is a phone with
-   large text; the second only exists above 16px text (40rem is 640px at 16px),
-   so a wider screen with large text stacks too and normal text never does.
-   After the ledger rules: it has to beat them. */
-@container forecast-events (max-width: 20rem) or ((min-width: 641px) and (max-width: 40rem)) {
+   large text; the other two only exist above 16px text (40rem is 640px and 30rem
+   is 480px at 16px), so a wider screen with large text stacks too and normal
+   text never does. The last one covers 150% text, where the list is between 480
+   and 640px wide. After the ledger rules: it has to beat them. */
+@container forecast-events (max-width: 20rem) or ((min-width: 641px) and (max-width: 40rem)) or ((min-width: 481px) and (max-width: 30rem)) {
   .forecast-event {
     display: flex;
     flex-wrap: wrap;
