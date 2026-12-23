@@ -10,7 +10,6 @@ import {
   localItemDetail,
   mappedServerId,
   projectOptions,
-  settingsBaseCurrency,
 } from './offlineDetail'
 
 function entry(overrides: Partial<OutboxEntry> = {}): OutboxEntry {
@@ -185,25 +184,6 @@ describe('offline wishlist item detail', () => {
   it('does not attach an option queued against a different item', () => {
     const foreign = { ...optionEntry, dependencies: ['item-2'] }
     expect(localItemDetail([entry(), foreign], entry(), 'BRL').options).toHaveLength(0)
-  })
-})
-
-describe('the base currency a locally projected item is denominated in', () => {
-  it('reads the base currency out of the cached settings', () => {
-    expect(settingsBaseCurrency({ baseCurrency: 'USD', minimumCashBuffer: 500 })).toBe('USD')
-    expect(settingsBaseCurrency({ baseCurrency: 'JPY' })).toBe('JPY')
-  })
-
-  it('falls back to BRL when the settings are not cached yet', () => {
-    expect(settingsBaseCurrency(undefined)).toBe('BRL')
-    expect(settingsBaseCurrency(null)).toBe('BRL')
-  })
-
-  it('falls back to BRL when the cached value is not a known currency', () => {
-    expect(settingsBaseCurrency({})).toBe('BRL')
-    expect(settingsBaseCurrency({ baseCurrency: 'XXX' })).toBe('BRL')
-    expect(settingsBaseCurrency({ baseCurrency: 42 })).toBe('BRL')
-    expect(settingsBaseCurrency('USD')).toBe('BRL')
   })
 })
 

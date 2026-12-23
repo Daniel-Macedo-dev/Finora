@@ -1,5 +1,4 @@
 import { Fragment, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Check, CheckCircle2, ChevronRight, Plus } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
@@ -11,8 +10,8 @@ import WishlistItemForm from './WishlistItemForm'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge from '../offline-sync/PendingBadge'
+import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useCreateWishlistItem, useWishlist } from './api'
-import { queuedItemCurrency, settingsBaseCurrency } from './offlineDetail'
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -81,10 +80,6 @@ export default function WishlistPage() {
   const wishlist = useWishlist()
   const createMutation = useCreateWishlistItem()
   const vault = useOptionalVault()
-  const queryClient = useQueryClient()
-  // A queued item shows the currency it was created with; one created without
-  // a pick gets the base currency from the server, which the cached settings say.
-  const queuedBase = settingsBaseCurrency(queryClient.getQueryData(['settings']))
 
   function openForm() {
     createMutation.reset()
@@ -132,7 +127,7 @@ export default function WishlistPage() {
         name: String(payload.name ?? entry.label),
         notes: payload.notes ?? null,
         category: null,
-        currency: queuedItemCurrency(entry, queuedBase),
+        currency: queuedCurrency(entry),
         referencePrice: payload.referencePrice ?? null,
         targetPrice: payload.targetPrice ?? null,
         priority: payload.priority ?? 'MEDIUM',

@@ -16,8 +16,9 @@ import {
 } from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useCreditCards } from '../credit-cards/api'
+import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useWishlistItem } from './api'
-import { findLocalItemEntry, queuedItemCurrency } from './offlineDetail'
+import { findLocalItemEntry } from './offlineDetail'
 import type { PurchaseOption, PurchaseOptionKind, PurchaseOptionRequest } from './types'
 
 interface PurchaseOptionFormProps {
@@ -62,31 +63,31 @@ export default function PurchaseOptionForm({
   // The item currency, in order: the prop; then the item on the route. An item
   // that is on the server owns its currency, so until it answers there is none:
   // borrowing the user's base currency would label, pre-fill and validate in a
-  // currency the item may not have. Only an item that exists solely in the
-  // offline queue (its route id is not a positive server id) has no record to
-  // read, and takes the base currency, which is what the server will give it.
+  // currency the item may not have. An item that exists solely in the offline
+  // queue (its route id is not a positive server id) has no record to read: it
+  // is in what its queued entry names. With no such entry, the base.
   const { id } = useParams()
   const routeItemId = Number(id)
   const hasServerItem = Number.isInteger(routeItemId) && routeItemId > 0
   const item = useWishlistItem(hasServerItem ? routeItemId : 0, hasServerItem && !currencyProp)
-  // An item queued offline carries the currency it was created with; the option
-  // is stamped with it on replay, so it is also what the form must parse in.
+  // An item queued offline has its currency on its entry; the option is stamped
+  // with it on replay, so it is also what the form must parse in.
   const queuedEntry = findLocalItemEntry(useOptionalVault()?.entries ?? [], routeItemId)
-  const queuedChosen = (queuedEntry?.payload as { currency?: unknown } | undefined)?.currency
-  const queuedCurrency = isCurrencyCode(queuedChosen) ? queuedChosen : undefined
   const settings = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
-    enabled: !currencyProp && !hasServerItem && !queuedCurrency,
+    enabled: !currencyProp && !hasServerItem && !queuedEntry,
   })
   const itemCurrency = item.data?.currency
   const settingsCurrency = settings.data?.baseCurrency
-  const fallbackCurrency = isCurrencyCode(settingsCurrency)
-    ? queuedItemCurrency(queuedEntry, settingsCurrency)
-    : queuedCurrency
+  const localCurrency = queuedEntry
+    ? queuedCurrency(queuedEntry)
+    : isCurrencyCode(settingsCurrency)
+      ? settingsCurrency
+      : undefined
   const currency: CurrencyCode | undefined =
     currencyProp ??
-    (hasServerItem ? (isCurrencyCode(itemCurrency) ? itemCurrency : undefined) : fallbackCurrency)
+    (hasServerItem ? (isCurrencyCode(itemCurrency) ? itemCurrency : undefined) : localCurrency)
   const currencySuffix = currency ? ` (${currency})` : ''
   const wholeUnits = currency !== undefined && currencyFractionDigits(currency) === 0
   const amountPlaceholder = wholeUnits ? '0' : '0,00'

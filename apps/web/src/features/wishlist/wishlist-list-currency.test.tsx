@@ -216,19 +216,18 @@ describe('wishlist list — an item that exists only in the offline queue', () =
     vault.current = { entries: [queued], mappings: [], state: 'UNLOCKED_OFFLINE' }
   }
 
-  it('is shown in the cached base currency', async () => {
+  it('is shown in reais without a stamp, whatever the cached base', async () => {
     withQueue()
     renderList([], { baseCurrency: 'USD' })
     const view = await card('Tablet offline')
-    expect(view.getByText('US$ 2.000,00')).toBeInTheDocument()
+    expect(view.getByText('R$ 2.000,00')).toBeInTheDocument()
   })
 
-  it('is shown in JPY without cents when that is the base currency', async () => {
+  it('keeps the centavos of reais without a stamp under a JPY base', async () => {
     withQueue()
     renderList([], { baseCurrency: 'JPY' })
     const view = await card('Tablet offline')
-    const amount = view.getByText(amountMatcher(/¥\s?2\.000$/))
-    expect(amount.textContent).not.toContain(',00')
+    expect(view.getByText('R$ 2.000,00')).toBeInTheDocument()
   })
 
   it('falls back to reais when the settings were never cached', async () => {
@@ -269,7 +268,7 @@ describe('wishlist list — an item that exists only in the offline queue', () =
     expect(amount.textContent).not.toContain(',00')
   })
 
-  it('keeps the base for a queued item whose created currency is not a known one', async () => {
+  it('ignores a created currency that is not a known one and reads reais', async () => {
     vault.current = {
       entries: [{ ...queued, payload: { ...queued.payload, currency: 'XXX' } }],
       mappings: [],
@@ -277,7 +276,7 @@ describe('wishlist list — an item that exists only in the offline queue', () =
     }
     renderList([], { baseCurrency: 'USD' })
     const view = await card('Tablet offline')
-    expect(view.getByText('US$ 2.000,00')).toBeInTheDocument()
+    expect(view.getByText('R$ 2.000,00')).toBeInTheDocument()
   })
 
   it('shows an edit waiting behind an unanswered creation', async () => {
