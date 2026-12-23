@@ -470,8 +470,11 @@ details[open] > summary > .upcoming-chevron {
 
 .commitment-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: var(--space-md);
+  /* A date field is wider than a small screen at large text: without this the
+     grid hands that width to the whole form. */
+  min-width: 0;
 }
 
 /* The sheet scrolls on small screens; the footer stays under the thumb. */
@@ -483,6 +486,12 @@ details[open] > summary > .upcoming-chevron {
   padding: var(--space-md);
   background: var(--bg-surface);
   border-top: 1px solid var(--border);
+}
+
+/* At large text "Criar recorrente" is wider than a small sheet. */
+.commitment-sheet .form-footer .btn {
+  white-space: normal;
+  padding-block: var(--space-xs);
 }
 
 .commitment-delete-note {

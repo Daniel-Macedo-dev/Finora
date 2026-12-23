@@ -14,8 +14,6 @@ const srcDir = dirname(fileURLToPath(import.meta.url))
 
 // Files that still announce the label twice on purpose, keyed by path under src/.
 const EXEMPT: Record<string, string> = {
-  // Owned by running card t_3c2e1e45 (P4r-c). Remove this entry when that card merges.
-  'features/legacy-conversions/legacy-conversions.css': 'owned by card t_3c2e1e45 (P4r-c)',
   // The cells of these tables expose no explicit table, row or cell roles (the markup leans on
   // display:grid/block on table elements, which can drop the header association), so the label
   // must stay announced there. Needs role markup like AnalysisPanel/ConflictComparison, as a
@@ -23,6 +21,8 @@ const EXEMPT: Record<string, string> = {
   'index.css': 'cells have no explicit table roles; markup follow-up',
   'features/credit-cards/credit-cards.css': 'cells have no explicit table roles; markup follow-up',
   'features/forecast/forecast.css': 'cells have no explicit table roles; markup follow-up',
+  'features/legacy-conversions/legacy-conversions.css':
+    'cells have no explicit table roles; markup follow-up',
 }
 
 function cssFiles(dir: string): string[] {
