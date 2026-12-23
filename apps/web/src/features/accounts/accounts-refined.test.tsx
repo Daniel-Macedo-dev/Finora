@@ -9,10 +9,10 @@ import type { Account } from '../shared/types'
 import AccountsPage from './AccountsPage'
 
 /**
- * The refined accounts screen (round 1 of the blind visual judging): an honest
- * total label, a per-currency strip that only repeats what the API returned, a
- * labelled "Editar" plus an overflow menu, an archived section behind a
- * disclosure and a currency that is shown, not typed into.
+ * The accounts balance sheet: an honest total label, currency groups that only
+ * repeat what the API returned, an "Editar" button plus an overflow menu, an
+ * archived section behind a disclosure and a currency that is shown, not typed
+ * into.
  */
 
 function account(
@@ -170,6 +170,13 @@ function row(name: string): HTMLElement {
   return screen.getByRole('heading', { name }).closest('li')!
 }
 
+/** The subtotal in a currency group's heading. */
+function groupTotal(panel: HTMLElement, currency: string): Element | null {
+  return within(panel)
+    .getByRole('group', { name: `Contas em ${currency}` })
+    .querySelector('.accounts-group-total')
+}
+
 async function openMenu(name: string) {
   await user.click(screen.getByRole('button', { name: `Mais ações de ${name}` }))
   return screen.getByRole('menu', { name: `Ações de ${name}` })
@@ -195,13 +202,14 @@ describe('the total says what it is', () => {
   it.each([
     ['PARTIAL', PARTIAL],
     ['RATE_MISSING', MISSING],
-  ])('claims no estimate when the conversion is %s', async (_status, converted) => {
+  ])('shows the missing-rate notice instead of an estimate when the conversion is %s', async (_status, converted) => {
     install(FIRST, mixed(converted))
     renderPage()
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
 
     expect(within(panel).getByText('Sem total convertido completo', { exact: false })).toBeInTheDocument()
     expect(within(panel).getByText(/falta cotação de USD para BRL/)).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: /Cadastrar cotações/ })).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/estimad/i)
     expect(screen.getByText(/ainda não há total convertido completo/)).toBeInTheDocument()
   })
@@ -211,8 +219,8 @@ describe('the total says what it is', () => {
     renderPage()
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
 
-    expect(within(panel).getByText('Saldo das contas ativas')).toBeInTheDocument()
-    expect(document.body).not.toHaveTextContent(/estimad/i)
+    expect(groupTotal(panel, 'BRL')).toHaveTextContent(/^total R\$\s8\.000,00$/)
+    expect(document.body).not.toHaveTextContent(/estimad|convertid/i)
     expect(screen.getByText('Saldo de cada conta na sua própria moeda.')).toBeInTheDocument()
   })
 
@@ -232,16 +240,17 @@ describe('the total says what it is', () => {
     renderPage()
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
 
-    expect(within(panel).getByText('Saldo das contas ativas em USD')).toBeInTheDocument()
-    expect(within(panel).getByText('US$ 300,00')).toBeInTheDocument()
+    expect(groupTotal(panel, 'USD')).toHaveTextContent(/^total US\$\s300,00$/)
+    expect(within(panel).getByText('Valor em USD, não em BRL')).toBeInTheDocument()
+    expect(within(panel).getByText(/falta cotação de USD para BRL/)).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/estimad/i)
   })
 })
 
-describe('the per-currency strip', () => {
-  it('lists exactly the entries the API returned, with their currency codes', async () => {
-    // EUR has no account in the list: the strip must come from the totals, not
-    // from adding up rows.
+describe('the currency groups', () => {
+  it('takes the groups and their subtotals from the API, not from the rows', async () => {
+    // EUR has no account in the list and no row holds 8.000: the headings must
+    // come from the totals, not from adding up rows.
     install(FIRST, {
       ...mixed(COMPLETE),
       byCurrency: [
@@ -253,41 +262,37 @@ describe('the per-currency strip', () => {
     renderPage()
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
 
-    const strip = within(panel).getByRole('list', { name: 'Saldo por moeda' })
-    const chips = within(strip).getAllByRole('listitem')
-    expect(chips.map((chip) => chip.textContent?.replace(/\s+/g, ' '))).toEqual([
-      expect.stringMatching(/^BRL R\$ 8\.000,00$/),
-      expect.stringMatching(/^USD US\$ 1\.200,00$/),
-      expect.stringMatching(/^EUR € 77,00$/),
-    ])
-    // Each amount is written by the shared Money element, in its own currency.
-    expect(chips[2].querySelector('.money')).toHaveTextContent(/€\s*77,00/)
+    const headings = within(panel)
+      .getAllByRole('group')
+      .map((item) => item.querySelector('.accounts-group-heading')?.textContent?.replace(/\s+/g, ' '))
+    expect(headings).toEqual(['BRLtotal R$ 8.000,00', 'USDtotal US$ 1.200,00', 'EURtotal € 77,00'])
   })
 
-  it('shows nothing extra to a user with a single currency', async () => {
+  it('shows one group to a user with a single currency', async () => {
     install([account(1, 'Conta corrente')], totals())
     renderPage()
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
-    expect(within(panel).queryByRole('list', { name: 'Saldo por moeda' })).not.toBeInTheDocument()
+    expect(within(panel).getAllByRole('group')).toHaveLength(1)
   })
 
-  it('does not list the currencies twice when the total is already listed per currency', async () => {
+  it('does not repeat the currency totals under the groups when nothing converts them', async () => {
     install(FIRST, mixed(MISSING))
     renderPage()
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
-    expect(within(panel).queryByRole('list', { name: 'Saldo por moeda' })).not.toBeInTheDocument()
-    expect(within(panel).getByText('US$ 1.200,00')).toBeInTheDocument()
+    expect(panel.textContent?.match(/R\$\s8\.000,00/g)).toHaveLength(1)
+    expect(groupTotal(panel, 'USD')).toHaveTextContent(/US\$\s1\.200,00/)
+    expect(within(panel).getAllByRole('list')).toHaveLength(2)
   })
 })
 
 describe('row actions', () => {
-  it('keeps one visible "Editar" and a labelled menu trigger on each row', async () => {
+  it('keeps one "Editar" button and a labelled menu trigger on each row', async () => {
     install(FIRST, mixed(COMPLETE))
     renderPage()
     await screen.findByRole('heading', { name: 'Conta corrente' })
 
     const edit = within(row('Conta corrente')).getByRole('button', { name: 'Editar Conta corrente' })
-    expect(edit).toHaveTextContent('Editar')
+    expect(edit).toHaveAttribute('title', 'Editar')
 
     const trigger = within(row('Conta corrente')).getByRole('button', {
       name: 'Mais ações de Conta corrente',
