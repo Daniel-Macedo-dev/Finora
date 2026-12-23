@@ -100,18 +100,15 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  container: commitment-list / inline-size;
 }
 
 /* One row reads title, then amount, then next date; the rest hangs under the
    title and the actions close the row. On a phone the details and the actions
-   take the full width. */
+   take the full width, and the amount drops under a title it would squeeze. */
 .commitment-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'title side'
-    'details details'
-    'actions actions';
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-sm) var(--space-md);
   align-items: start;
   padding-block: var(--space-md);
@@ -124,11 +121,12 @@
 
 .commitment-description {
   grid-area: title;
-  min-width: 0;
+  flex: 1 1 8rem;
+  max-width: 100%;
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
-  /* A long name wraps; it never widens the row or the page. */
-  overflow-wrap: anywhere;
+  /* Names wrap between words; only a word longer than the line breaks. */
+  overflow-wrap: break-word;
 }
 
 /* Paused or ended: said in the badge and in the ink (one tier down, still above
@@ -144,6 +142,7 @@
   align-items: flex-end;
   gap: var(--space-xs);
   min-width: 0;
+  margin-inline-start: auto;
   text-align: right;
 }
 
@@ -164,6 +163,7 @@
 
 .commitment-details {
   grid-area: details;
+  flex: 0 0 100%;
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
@@ -201,6 +201,7 @@
 
 .commitment-actions {
   grid-area: actions;
+  flex: 0 0 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -239,19 +240,31 @@
   text-align: left;
 }
 
-/* From a small tablet up the right column reads amount, next date, then the
-   actions; the left column is the title with its details right under it. */
-@media (min-width: 640px) {
-  .commitment-row {
-    grid-template-areas:
-      'title side'
-      'details side'
-      'details actions';
-  }
+/* Wrapped, the letters need room above and below. Two classes, so that the
+   later `.btn-small` padding does not take it away. */
+.btn-small.commitment-legacy-action {
+  padding-block: var(--space-xs);
+}
 
-  .commitment-actions {
-    justify-self: end;
-    justify-content: flex-end;
+/* From a small tablet up the right column reads amount, next date, then the
+   actions; the left column is the title with its details right under it. Only
+   while the list is wide enough for the text: the rem threshold follows the
+   root font size, and with large text the row stays stacked. */
+@media (min-width: 640px) {
+  @container commitment-list (min-width: 32rem) {
+    .commitment-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        'title side'
+        'details side'
+        'details actions';
+    }
+
+    .commitment-actions {
+      justify-self: end;
+      justify-content: flex-end;
+    }
   }
 }
 
@@ -301,6 +314,17 @@
   min-height: var(--target-min);
   cursor: pointer;
   list-style: none;
+}
+
+/* Large text: the count drops under the month, and the month's name breaks
+   beside its chevron instead of leaving it alone on a line. */
+.upcoming-month > summary {
+  flex-wrap: wrap;
+}
+
+.upcoming-month > summary > .upcoming-month-title {
+  flex: 1 1 0;
+  min-width: min-content;
 }
 
 .upcoming-month > summary::-webkit-details-marker,
@@ -366,27 +390,32 @@ details[open] > summary > .upcoming-chevron {
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+/* Name and amount share a line, the date under them; the amount drops below a
+   name it would squeeze. */
 .upcoming-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'name money'
-    'date money';
+  display: flex;
+  flex-wrap: wrap;
   column-gap: var(--space-md);
   align-items: start;
   padding-block: var(--space-sm);
 }
 
 .upcoming-line .upcoming-name {
-  grid-area: name;
+  flex: 1 1 8rem;
+  min-width: auto;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 .upcoming-line .upcoming-date {
-  grid-area: date;
+  order: 1;
+  flex: 0 0 100%;
 }
 
 .upcoming-line .money {
-  grid-area: money;
+  margin-inline-start: auto;
+  /* Its smaller symbol and cents must not make the first line taller. */
+  height: 1lh;
   font-size: var(--fs-body-md);
   font-weight: 500;
 }
@@ -394,15 +423,22 @@ details[open] > summary > .upcoming-chevron {
 /* A repeated item is one line; its chevron hangs in the gutter so the words
    still line up with the single-date entries. */
 .upcoming-repeat > summary {
+  flex-wrap: wrap;
   margin-inline-start: calc(-1 * var(--space-lg));
   padding-block: var(--space-xs);
 }
 
+/* The amount drops below a name it would squeeze; the text never takes the
+   16px chevron's place on the first line. */
 .upcoming-summary-text {
-  flex: 1;
+  flex: 1 1 8rem;
+  max-width: calc(100% - 16px - var(--space-sm));
   display: flex;
   flex-direction: column;
-  min-width: 0;
+}
+
+.upcoming-summary-text .upcoming-name {
+  overflow-wrap: break-word;
 }
 
 .upcoming-each {
@@ -410,6 +446,7 @@ details[open] > summary > .upcoming-chevron {
   flex-direction: column;
   align-items: flex-end;
   flex: none;
+  margin-inline-start: auto;
 }
 
 .upcoming-each .money {
@@ -431,6 +468,7 @@ details[open] > summary > .upcoming-chevron {
 
 .upcoming-date-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-md);
@@ -438,6 +476,7 @@ details[open] > summary > .upcoming-chevron {
 }
 
 .upcoming-date-line .money {
+  margin-inline-start: auto;
   font-size: var(--fs-label);
 }
 
@@ -592,8 +631,9 @@ details[open] > summary > .upcoming-chevron {
 
 .link-entry-option {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-xs) var(--space-md);
   min-height: var(--target-min);
   padding-block: var(--space-sm);
   border-bottom: 1px solid var(--border);
@@ -608,16 +648,17 @@ details[open] > summary > .upcoming-chevron {
   flex: none;
 }
 
+/* As above: the amount drops below, and the text stays beside the radio. */
 .link-entry-text {
   display: flex;
-  flex: 1;
+  flex: 1 1 8rem;
+  max-width: calc(100% - var(--check-box) - var(--space-xs) - var(--space-md));
   flex-direction: column;
-  min-width: 0;
 }
 
 .link-entry-name {
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .link-entry-date {
@@ -628,6 +669,7 @@ details[open] > summary > .upcoming-chevron {
 }
 
 .link-entry-option .money {
+  margin-inline-start: auto;
   white-space: nowrap;
   font-variant-numeric: lining-nums tabular-nums;
 }

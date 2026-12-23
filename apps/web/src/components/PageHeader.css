@@ -43,6 +43,19 @@
   gap: var(--space-sm);
 }
 
+/* With large text on a narrow phone a label is wider than the screen: it breaks
+   inside its button, which grows with it. */
+.page-actions .btn {
+  padding-block: var(--space-xs);
+  white-space: normal;
+  text-align: center;
+}
+
+/* The label gives way, not its icon. */
+.page-actions .btn > svg {
+  flex: none;
+}
+
 @media (min-width: 640px) {
   .page-header {
     margin-bottom: var(--space-lg);

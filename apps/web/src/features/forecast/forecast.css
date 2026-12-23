@@ -41,11 +41,12 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* A segmented control: four equal choices, the pressed one filled. Outer radius
-   12 = inner radius 8 + 4 of padding. */
+/* A segmented control: four equal choices, the pressed one filled. Large text
+   on a phone gives them more rows. Outer radius 12 = inner radius 8 + 4 of
+   padding. */
 .forecast-horizons {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4rem), 1fr));
   gap: var(--space-xs);
   width: 100%;
   padding: var(--space-xs);
