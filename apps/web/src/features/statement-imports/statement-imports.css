@@ -1616,6 +1616,13 @@ td > .si-refusal:last-child {
     padding-inline: var(--space-xs);
   }
 
+  /* Same for the chosen category. The end padding holds the shared .select
+     chevron (16px wide) with the same space on both its sides. */
+  .select.si-category-select {
+    padding-inline: var(--space-xs) calc(16px + 2 * var(--space-xs));
+    background-position: right var(--space-xs) center;
+  }
+
   /* As a flex row, the badge would set "· importar mesmo assim" in a second
      column beside the status words. Run it as one text instead, in a box whose
      corners stay clear of several lines. */

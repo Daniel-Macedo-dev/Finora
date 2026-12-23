@@ -75,6 +75,18 @@ describe('import rows on a card too narrow for two columns', () => {
     expect(body).toMatch(new RegExp(`${rule}padding-inline:\\s*var\\(--space-xs\\)\\s*;`))
     expect(body).toMatch(new RegExp(`${rule}gap:\\s*var\\(--space-xs\\)\\s*;`))
   })
+
+  it('keeps room for the chosen category, with the chevron clear of the text', () => {
+    const { body, start } = narrow()
+    const rule = ruleBody(body, '.select.si-category-select')
+    // The end padding holds the 16px chevron and the same space on both its sides.
+    expect(rule).toMatch(
+      /padding-inline:\s*var\(--space-xs\) calc\(16px \+ 2 \* var\(--space-xs\)\)\s*;/,
+    )
+    expect(rule).toMatch(/background-position:\s*right var\(--space-xs\) center\s*;/)
+    // Same specificity as `.select.si-select`: only the later rule wins.
+    expect(start).toBeGreaterThan(statementCss.indexOf('.select.si-select {'))
+  })
 })
 
 describe('.si-check against the shared .field > label rule', () => {
