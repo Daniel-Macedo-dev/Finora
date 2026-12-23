@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query'
+import type { Query, QueryClient } from '@tanstack/react-query'
 
 /**
  * Every query root whose answer can change when money does: a transaction, a
@@ -36,8 +36,23 @@ const REREAD_AFTER_REFUSAL = [
   'forecast',
 ]
 
-function invalidateRoots(queryClient: QueryClient, roots: string[]) {
-  return Promise.all(roots.map((root) => queryClient.invalidateQueries({ queryKey: [root] })))
+/**
+ * The link candidates under `commitments` are keyed by forecast and never shown
+ * stale (`staleTime: 0`, `refetchOnMount: 'always'`): reading them again after a
+ * change to money would only ask under the old key.
+ */
+function notLinkCandidates(query: Query) {
+  return query.queryKey[0] !== 'commitments' || query.queryKey[2] !== 'link-candidates'
+}
+
+function invalidateRoots(
+  queryClient: QueryClient,
+  roots: string[],
+  predicate?: (query: Query) => boolean,
+) {
+  return Promise.all(
+    roots.map((root) => queryClient.invalidateQueries({ queryKey: [root], predicate })),
+  )
 }
 
 /**
@@ -50,6 +65,7 @@ export function refetchFinancialData(queryClient: QueryClient, except?: string) 
   return invalidateRoots(
     queryClient,
     DERIVED_FROM_MONEY.filter((root) => root !== except),
+    notLinkCandidates,
   )
 }
 

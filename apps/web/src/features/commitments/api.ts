@@ -1,10 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
-import {
-  invalidateAfterRefusal,
-  invalidateFinancialData,
-  refetchFinancialData,
-} from '../../lib/financialData'
+import { invalidateAfterRefusal, refetchFinancialData } from '../../lib/financialData'
 import { sendAsMutation } from '../../offline/connection'
 import type { SettingsData } from '../settings/BaseCurrencySetting'
 import type {
@@ -66,6 +62,17 @@ function invalidateDefinitions(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ['settings'] })
 }
 
+/**
+ * A write made here changes which entries can be linked, so it reads the whole
+ * `commitments` root, link candidates included, instead of the shared list's part.
+ */
+function refetchAfterOccurrence(queryClient: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    refetchFinancialData(queryClient, 'commitments'),
+    queryClient.invalidateQueries({ queryKey: ['commitments'] }),
+  ])
+}
+
 export function useCreateCommitment() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -117,7 +124,9 @@ export function useMapLegacyCredit() {
   return useMutation({
     mutationFn: ({ id, request }: { id: number; request: MapLegacyCreditRequest }) =>
       api.post<Commitment>(`/commitments/${id}/legacy-card-mapping`, request),
-    onSuccess: () => invalidateFinancialData(queryClient),
+    onSuccess: () => {
+      void refetchAfterOccurrence(queryClient)
+    },
   })
 }
 
@@ -132,7 +141,7 @@ export function useOccurrenceAction(commitmentId: number | null) {
     // refresh must happen on settle, not only on success.
     onSettled: (_data, error) => {
       if (error) void invalidateAfterRefusal(queryClient, 'commitments', 'credit-cards')
-      else invalidateFinancialData(queryClient)
+      else void refetchAfterOccurrence(queryClient)
     },
   })
 }
@@ -179,7 +188,7 @@ export function useOccurrenceLink(commitmentId: number | null) {
       await (error
         ? invalidateAfterRefusal(queryClient, 'commitments', 'credit-cards', 'notifications', 'reports')
         : Promise.all([
-            refetchFinancialData(queryClient),
+            refetchAfterOccurrence(queryClient),
             queryClient.invalidateQueries({ queryKey: ['notifications'] }),
           ]))
     },
@@ -193,7 +202,9 @@ export function useRescheduleOccurrence(commitmentId: number | null) {
       api.post<Occurrence>(`/commitments/${commitmentId}/occurrences/${date}/reschedule`, {
         newDate,
       }),
-    onSuccess: () => invalidateFinancialData(queryClient),
+    onSuccess: () => {
+      void refetchAfterOccurrence(queryClient)
+    },
   })
 }
 
@@ -201,6 +212,8 @@ export function useProcessDue() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => api.post<ProcessDueResult>('/commitments/process-due', {}),
-    onSuccess: () => invalidateFinancialData(queryClient),
+    onSuccess: () => {
+      void refetchAfterOccurrence(queryClient)
+    },
   })
 }
