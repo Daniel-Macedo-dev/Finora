@@ -9,6 +9,29 @@ enviado ao servidor quando o aplicativo volta a ter rede.
 O servidor continua sendo a autoridade. Nenhuma mutação é duplicada, sobrescrita,
 mesclada ou descartada silenciosamente.
 
+### Aplicativo para Windows: sem escrita offline
+
+Tudo o que este documento diz sobre registrar sem conexão vale para a versão web.
+No aplicativo para Windows a API roda no mesmo computador e **nada novo entra na
+fila**, nem como mudança nova nem como revisão. O aplicativo se reconhece pelo
+`Electron/` no user agent (`lib/desktop.ts`); `queue` e `reviseAndRetry` recusam
+ali. Salvar sem resposta da API falha na hora e o formulário fica como foi
+digitado. Criar, atualizar, desbloquear e ler a cópia offline não mudam.
+
+O que a versão 1.1.0 deixou na fila não se perde. A central de sincronização
+continua enviando (manual e automaticamente), com "Tentar novamente", "Manter o
+do servidor" e "Descartar", e mostra em cada criação ou edição o que foi
+digitado, em texto que pode ser selecionado. Valores aparecem com a moeda quando
+ela é conhecida, e como número simples quando não é. Não há "Editar e tentar de
+novo": uma linha recusada ou em conflito é lida, removida e digitada outra vez,
+com conexão. "Aplicar minha alteração" fica de fora enquanto houver na fila uma
+mudança posterior do mesmo registro. Depois que ela é enviada, a opção volta; a
+comparação mostra o que o servidor tinha quando recusou, e aplicar sobre uma
+versão antiga gera um novo conflito com o valor atual.
+
+Uma mudança da 1.1.0 que ainda espera envio conta como possivelmente enviada:
+ela é enviada primeiro e só então pode ser removida.
+
 ### Domínios suportados
 
 | Recurso | Criar | Editar | Excluir |

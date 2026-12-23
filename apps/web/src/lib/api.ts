@@ -10,6 +10,7 @@
 
 import { reportApiReachability } from '../offline/connection'
 import { isOfflineUnlocked, sessionStamp } from '../offline/session'
+import { isDesktopApp } from './desktop'
 
 const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
@@ -67,7 +68,12 @@ export class NetworkError extends Error {
  */
 export class OfflineMutationError extends Error {
   constructor() {
-    super('Esta ação ainda exige conexão e não pode ser adicionada à fila offline.')
+    // The Windows app has no offline queue to speak of: nothing was saved.
+    super(
+      isDesktopApp()
+        ? 'O Finora não respondeu: nada foi salvo.'
+        : 'Esta ação ainda exige conexão e não pode ser adicionada à fila offline.',
+    )
     this.name = 'OfflineMutationError'
   }
 }

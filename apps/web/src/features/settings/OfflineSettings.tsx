@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Info, TriangleAlert } from 'lucide-react'
+import { isDesktopApp } from '../../lib/desktop'
 import { useCurrentUser } from '../auth/api'
 import { useVault } from '../../offline/VaultProvider'
 import VaultDeletionDialog from '../../offline/VaultDeletionDialog'
@@ -198,7 +199,9 @@ function OfflineStatus() {
       </div>
 
       <SettingsDisclosure summary="Como o acesso offline funciona">
-        <p className="settings-note">O acesso offline é opcional. Dados financeiros selecionados ficam criptografados neste navegador, podem ficar desatualizados e podem ser removidos pelo navegador, sistema operacional ou por você. Transações comuns, orçamentos, metas, itens da lista de desejos, opções de compra e observações de preço podem ser registrados offline e enviados depois; extratos, cartões, faturas, recorrentes e aportes continuam exigindo conexão.</p>
+        <p className="settings-note">O acesso offline é opcional. Dados financeiros selecionados ficam criptografados neste navegador, podem ficar desatualizados e podem ser removidos pelo navegador, sistema operacional ou por você. {isDesktopApp()
+          ? 'A cópia offline serve só para consultar. Alterações sem enviar de uma versão anterior continuam na central de sincronização.'
+          : 'Transações comuns, orçamentos, metas, itens da lista de desejos, opções de compra e observações de preço podem ser registrados offline e enviados depois; extratos, cartões, faturas, recorrentes e aportes continuam exigindo conexão.'}</p>
         <p className="settings-note">A sincronização acontece <strong>somente com o aplicativo aberto, com conexão e com a cópia offline desbloqueada</strong>. O Finora não sincroniza em segundo plano.</p>
       </SettingsDisclosure>
     </div>

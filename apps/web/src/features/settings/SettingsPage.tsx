@@ -4,6 +4,7 @@ import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { api } from '../../lib/api'
+import { isDesktopApp } from '../../lib/desktop'
 import { parsePercentInput } from '../../lib/format'
 import { isBlankAmount, moneyInputText, readMoneyInput, type MoneyReading } from '../../lib/money'
 import { applyThemePreference, getThemePreference, type ThemePreference } from '../../lib/theme'
@@ -390,7 +391,7 @@ export default function SettingsPage() {
             <SettingsSection
               id={SECTION_IDS.offline}
               title="Aplicativo e acesso offline"
-              lead="Instale o Finora e, se quiser, guarde uma cópia criptografada dos seus dados neste dispositivo para consultar e registrar sem conexão."
+              lead={`Instale o Finora e, se quiser, guarde uma cópia criptografada dos seus dados neste dispositivo para consultar${isDesktopApp() ? '' : ' e registrar'} sem conexão.`}
             >
               <OfflineSettings part="status" />
             </SettingsSection>

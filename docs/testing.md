@@ -970,9 +970,18 @@ ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de con
 backoff, recusa permanente, conflito, dependência e lote limitado),
 `projection.test.ts` (sobreposição pendente sem reescrever o retrato do servidor) e
 `VaultProvider.test.tsx` (ciclo real de habilitar, enfileirar, persistir, bloquear,
-desbloquear, resolver e remover). `offline-sync.spec.ts` contém 35 jornadas
+desbloquear, resolver e remover). `offline-sync.spec.ts` contém 36 jornadas
 Chromium, incluindo perda de resposta simulada abortando a resposta depois do
 commit, conflito entre dois contextos reais e isolamento entre donos.
+
+Aplicativo para Windows sem escrita offline (o user agent é trocado no teste):
+`lib/desktop.test.ts`, `offline/desktopOffline.test.tsx` (nenhum hook enfileira,
+as duas recusas, salvamento sem resposta e cópia desbloqueada sem conexão),
+`features/offline-sync/desktopSyncCentral.test.tsx` (fila como a 1.1.0 gravou,
+outra conta e conflito com mudança posterior) e `components/desktopCopy.test.tsx`
+(faixa, configurações e histórico de preços). Uma jornada de `offline-sync.spec.ts`
+enfileira como web e reabre como aplicativo; `flow-pwa.mjs` confere que o user
+agent do aplicativo instalado traz `Electron/`.
 
 `destructiveRisk.test.tsx` cobre a proteção das ações destrutivas com 22 casos:
 cofre ausente e cofre desbloqueado e vazio saem direto; cofre desbloqueado com

@@ -854,6 +854,50 @@ async function unlockInPlace(page: Page): Promise<void> {
   await expect(button).toBeHidden({ timeout: 20_000 })
 }
 
+test.describe('Aplicativo para Windows com fila de uma versão anterior', () => {
+  test('lê e envia o que já estava na fila e não oferece escrita offline', async ({ browser }) => {
+    const context = await browser.newContext({ locale: 'pt-BR' })
+    const page = await context.newPage()
+    await registerAndEnableVault(page, uniqueIdentity('desktop-queue'))
+
+    // Queued as on the web, and kept from being sent on reconnecting. The
+    // setting is changed on the open copy: online and locked it is disabled.
+    await goOfflineAndUnlock(context, page)
+    await createTransactionOffline(page, 'Padaria da fila', '15,00')
+    await setAutoReplay(page, false)
+    await context.setOffline(false)
+
+    // From the next load on, the same copy is opened by the Windows app.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        get: () => 'Mozilla/5.0 Chrome/140.0 Electron/38.0.0 Safari/537.36',
+      })
+    })
+
+    await visit(page, '/settings')
+    await expect(page.getByText(/neste dispositivo para consultar sem conexão\./)).toBeVisible()
+
+    await visit(page, '/offline-sync')
+    const typed = page.getByRole('group', { name: 'O que foi digitado' })
+    await expect(typed).toContainText('Padaria da fila')
+    await expect(typed).toContainText('15,00')
+    await expect(page.getByRole('button', { name: /Editar e tentar de novo/ })).toHaveCount(0)
+
+    const banner = page.getByText('Sem resposta do Finora. Nada novo pode ser salvo agora.')
+    await context.setOffline(true)
+    await expect(banner).toBeVisible({ timeout: 20_000 })
+    await context.setOffline(false)
+    await expect(banner).toBeHidden({ timeout: 20_000 })
+
+    await syncNow(page)
+    await visit(page, '/transactions')
+    await expect(page.getByText('Padaria da fila')).toBeVisible()
+
+    await context.close()
+  })
+})
+
 test.describe('Ações destrutivas com o cofre bloqueado', () => {
   /**
    * Prepares an account whose local copy is locked, with a queued mutation the
