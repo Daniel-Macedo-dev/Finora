@@ -61,6 +61,8 @@ const server = {
   unreadFails: false,
   /** The late count and total of the summary, when the API has them. */
   late: {} as { lateCount?: number; lateTotal?: number },
+  /** The only thing that waits is money that should already have come in. */
+  lateIncome: false,
 }
 
 /** Recording a bill changes every figure; the values are the stand-in's own. */
@@ -80,7 +82,7 @@ function reset() {
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
     down: false, gate: null, provisional: true, missingRate: false, empty: false,
     cardPlan: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
-    held: null, unreadFails: false, late: {},
+    held: null, unreadFails: false, late: {}, lateIncome: false,
   })
 }
 
@@ -94,6 +96,12 @@ function bill(over: Record<string, unknown>) {
 
 function events() {
   if (server.empty) return []
+  if (server.lateIncome) {
+    return [bill({
+      date: TODAY, description: 'Reembolso', amount: 50, commitmentId: 10, scheduledDate: RENT_DAY,
+      dueDate: RENT_DAY, dueStatus: 'LATE', balanceAfter: 5162.4,
+    })]
+  }
   const list: Record<string, unknown>[] = []
   const planLater = server.planDate > TODAY
   if (server.plan === 'SCHEDULED') {
@@ -764,7 +772,7 @@ describe('the bills that are late', () => {
     server.late = { lateCount: 3, lateTotal: -3999.99 }
     renderHome()
     await loaded()
-    await waitFor(() => expect(bills()).toHaveTextContent(money('3 contas atrasadas · R$ 3.999,99')))
+    await waitFor(() => expect(bills()).toHaveTextContent(money('3 atrasadas listadas · R$ 3.999,99')))
   })
 
   it('shows no figure when the API does not give them', async () => {
@@ -772,6 +780,14 @@ describe('the bills that are late', () => {
     await loaded()
     expect(within(bills()).getByText('Contas atrasadas')).toBeInTheDocument()
     expect(within(bills()).queryByText(/·/)).not.toBeInTheDocument()
+  })
+
+  it('puts no late-bills line over a late income', async () => {
+    server.lateIncome = true
+    server.late = { lateCount: 0, lateTotal: 0 }
+    renderHome()
+    await screen.findByRole('article', { name: 'Reembolso' })
+    expect(bills()).not.toHaveTextContent(/Contas atrasadas|listada/)
   })
 
   it('opens the bill at the question from "já lançado?" under its name', async () => {

@@ -79,12 +79,12 @@ export interface ForecastCurrencySummary {
   likelyRecordedCount?: number
   /** Their net inside that end balance, signed like an event's `amount`. */
   likelyRecordedTotal?: number
+  /** Distinct late bills that take money out, with or without an account. */
+  lateCount?: number
+  /** The sum of those bills' late events, signed like an event's `amount`. */
+  lateTotal?: number
   /** Closings on or after this date are provisional; null when not provisional. */
   provisionalFrom?: string | null
-  /** Distinct bills past their due date and still waiting. */
-  lateCount?: number
-  /** What those bills add up to, as the API sums them. */
-  lateTotal?: number
 }
 
 /**

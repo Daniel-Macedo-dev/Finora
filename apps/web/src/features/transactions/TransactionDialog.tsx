@@ -53,7 +53,10 @@ export default function TransactionDialog({
       onClose()
     }
     if (editing) {
-      updateMutation.mutate({ id: editing.id, request, version: editing.version }, { onSuccess })
+      updateMutation.mutate(
+        { id: editing.id, request, version: editing.version, currency: editing.currency },
+        { onSuccess },
+      )
     } else {
       createMutation.mutate(request, { onSuccess })
     }

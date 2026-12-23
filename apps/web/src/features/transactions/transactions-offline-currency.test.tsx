@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { formatMoney, readMoneyInput, type CurrencyCode } from '../../lib/money'
+import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import type { WireEnvelope, WireResult } from '../../offline/outbox/replay'
@@ -132,7 +132,7 @@ afterEach(() => {
 async function offlinePage({ accountsNeverLoad = false } = {}) {
   const sent: WireEnvelope[] = []
   /** What the server does with the next batches; applied once this runs out. */
-  const answers: ('REFUSED' | 'NO_ANSWER')[] = []
+  const answers: ('REFUSED' | 'WRONG_ACCOUNT' | 'NO_ANSWER')[] = []
   const send = async (envelopes: WireEnvelope[]): Promise<WireResult[]> => {
     sent.push(...envelopes)
     const answer = answers.shift()
@@ -141,13 +141,15 @@ async function offlinePage({ accountsNeverLoad = false } = {}) {
       clientMutationId: envelope.clientMutationId,
       resourceType: envelope.resourceType,
       operation: envelope.operation,
-      status: answer === 'REFUSED' ? 'REJECTED' : 'APPLIED',
+      status: answer ? 'REJECTED' : 'APPLIED',
       clientResourceId: envelope.target.clientResourceId ?? null,
       resourceId: envelope.target.serverId ?? 100 + index,
       version: serverRows.find((row) => row.id === envelope.target.serverId)?.version ?? 0,
       result: null,
       conflict: null,
-      error: answer === 'REFUSED' ? { code: 'REFUSED', detail: REFUSAL } : null,
+      error: answer
+        ? { code: answer === 'WRONG_ACCOUNT' ? 'ACCOUNT_CURRENCY_MISMATCH' : answer, detail: REFUSAL }
+        : null,
     }))
   }
   const api = { vault: null as unknown as ReturnType<typeof useVault> }
@@ -750,6 +752,106 @@ describe('currency of a transaction created offline', () => {
     expect(sent.payload).toEqual(LEGACY_CREATE.payload)
   })
 
+  /** The app closes and is opened again: only what was stored is left. */
+  async function reopen({ api }: Harness) {
+    act(() => api.vault.lock())
+    await act(async () => {
+      await api.vault.unlock(password, false)
+    })
+  }
+
+  const SAVED_WITH_CENTS = { ...SERVER_ROW, amount: 40.5 }
+
+  it.each([
+    ['reais', 'Conta real', 'BRL'],
+    ['yen', 'Conta iene', 'JPY'],
+  ] as const)(
+    'does not queue moving a saved dollar record to an account in %s',
+    async (_, accountName, currency) => {
+      serverRows = [SAVED_WITH_CENTS]
+      serverAccounts = [...ACCOUNTS, account(40, 'Conta iene', 'JPY')]
+      const harness = await offlinePage()
+
+      const dialog = await openEdit(harness, 'Assinatura')
+      await harness.person.selectOptions(dialog.getByLabelText('Conta (opcional)'), accountName)
+      await harness.person.click(dialog.getByRole('button', { name: 'Salvar alterações' }))
+
+      expect(await dialog.findByRole('alert')).toHaveTextContent(
+        `Este lançamento é em USD e não pode ser movido para uma conta em ${currency}.`,
+      )
+      expect(dialog.getByLabelText('Conta (opcional)')).toHaveDisplayValue(accountName)
+      expect(dialog.getByLabelText(/^Valor \(USD\)/)).toHaveValue('40,50')
+      expect(harness.api.vault.entries).toEqual([])
+    },
+  )
+
+  it('queues moving a saved dollar record to another dollar account', async () => {
+    serverRows = [SAVED_WITH_CENTS]
+    const harness = await offlinePage()
+
+    const dialog = await openEdit(harness, 'Assinatura')
+    await harness.person.selectOptions(dialog.getByLabelText('Conta (opcional)'), 'Reserva dólar')
+    await save(harness, dialog)
+
+    expect(harness.api.vault.entries).toHaveLength(1)
+    expect(harness.api.vault.entries[0]).toMatchObject({
+      operation: 'UPDATE',
+      payload: { accountId: 11, amount: 40.5 },
+    })
+  })
+
+  it('lets a refused account change queued by an older version be sent without it', async () => {
+    serverRows = [SAVED_WITH_CENTS]
+    const harness = await offlinePage()
+    await rowOf('Assinatura')
+    await queueUpdate(harness, { accountId: 30, amount: 40.5 })
+    harness.answers.push('WRONG_ACCOUNT')
+    await harness.sync()
+    await reopen(harness)
+    harness.openSyncPage()
+
+    await harness.person.click(
+      await screen.findByRole('button', { name: /Editar.*Assinatura|Editar e tentar/ }),
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByLabelText('Valor (USD)')).toHaveValue('40,50')
+    expect(dialog.getByRole('status')).toHaveTextContent(
+      'A conta escolhida é em BRL e o lançamento é em USD: ele será reenviado sem a troca de conta.',
+    )
+    await harness.person.click(dialog.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    expect(harness.api.vault.entries).toHaveLength(1)
+    expect(harness.api.vault.entries[0]).toMatchObject({
+      status: 'PENDING',
+      payload: { accountId: 10, amount: 40.5 },
+    })
+  })
+
+  it('keeps an old entry in reais on the row and through an edit after the base changes', async () => {
+    const harness = await offlinePage()
+    await act(async () => {
+      await harness.api.vault.queue({
+        ...LEGACY_CREATE,
+        payload: { ...LEGACY_CREATE.payload, amount: 100.5 },
+      })
+    })
+    serverBase = 'JPY'
+    act(() => {
+      harness.client.setQueryData(['settings'], { baseCurrency: 'JPY' })
+    })
+    await reopen(harness)
+
+    expect(await amountOf('Antiga')).toBe(formatMoney(-100.5, 'BRL'))
+    await saveEdit(harness, 'Antiga', 'Descrição', 'Corrigida')
+    await reopen(harness)
+
+    expect(await amountOf('Corrigida')).toBe(formatMoney(-100.5, 'BRL'))
+    const [sent] = await harness.sync()
+    expect(sent).toMatchObject({ baseCurrency: 'BRL', payload: { amount: 100.5 } })
+    expect(sent.payload).not.toHaveProperty('currency')
+  })
+
   it.each([
     ['yen, which has no cents', 'JPY'],
     ['reais', 'BRL'],
@@ -768,21 +870,16 @@ describe('currency of a transaction created offline', () => {
     const [before] = harness.api.vault.entries
 
     const dialog = await openEdit(harness, 'Antiga')
-    expect(dialog.getByLabelText(`Valor (${base})`)).toHaveValue('100,50')
+    // The entry was typed in reais, whatever the base is now.
+    expect(dialog.getByLabelText('Valor (BRL)')).toHaveValue('100,50')
     await harness.person.clear(dialog.getByLabelText('Descrição'))
     await fill(harness, dialog.getByLabelText('Descrição'), 'Corrigida')
-    await harness.person.click(dialog.getByRole('button', { name: 'Salvar alterações' }))
+    await save(harness, dialog)
 
-    if (base === 'JPY') {
-      // Nothing is rounded for the person: the amount has to be corrected.
-      expect(await dialog.findByRole('alert')).toHaveTextContent(
-        readMoneyInput('100,5', 'JPY').error!,
-      )
-      expect(harness.api.vault.entries).toEqual([before])
-    } else {
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(harness.api.vault.entries[0].payload).toMatchObject({ description: 'Corrigida' })
-    }
+    expect(harness.api.vault.entries[0]).toMatchObject({
+      baseCurrency: before.baseCurrency,
+      payload: { description: 'Corrigida', amount: 100.5 },
+    })
     const [sent] = await harness.sync()
     expect(sent.payload).toMatchObject({ amount: 100.5 })
   })

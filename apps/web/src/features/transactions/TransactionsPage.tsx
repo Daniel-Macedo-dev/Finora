@@ -17,6 +17,7 @@ import useRecordConfirmation, {
 import { currentMonth } from '../../lib/month'
 import { api } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
+import { LEGACY_BASE_CURRENCY } from '../../offline/outbox/types'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { useDashboard } from '../dashboard/api'
 import type { DashboardData } from '../dashboard/types'
@@ -151,8 +152,9 @@ export default function TransactionsPage() {
   const transactions = useTransactions(filters)
   const categories = useCategories()
   const accounts = useAccounts()
-  // Same cache entry as the settings screen; only the denomination is read here.
-  const settings = useQuery({
+  // Same cache entry as the settings screen. Read here so it is cached when a
+  // change is queued: the queue records the base currency from it.
+  useQuery({
     queryKey: ['settings'],
     queryFn: () => api.get<{ baseCurrency?: CurrencyCode }>('/settings'),
   })
@@ -257,12 +259,13 @@ export default function TransactionsPage() {
       // currency, generated links and flags.
       if (base) return { ...base, ...record }
       // The server denominates a new transaction in its account's currency,
-      // else in the one it names, else in the base currency. Until that is
-      // known there is nothing honest to label a queued row with.
+      // else in the one it names, else in the base it was typed in (reais for an
+      // entry that recorded none, as the server reads it). An account not loaded
+      // yet leaves nothing honest to label the row with.
       const currency =
         payload.accountId != null
           ? chosenAccount?.currency
-          : (payload.currency ?? settings.data?.baseCurrency)
+          : (payload.currency ?? entry.baseCurrency ?? LEGACY_BASE_CURRENCY)
       if (!currency) return null
       return {
         ...record,

@@ -203,10 +203,12 @@ export default function HomePage() {
   }
 
   // How many are late and how much: the API's two figures, or neither.
-  const late = [...waiting.values()].some((event) => event.dueStatus === 'LATE')
+  // A late income is not a late bill. "listadas": the API leaves out recurring
+  // bills older than 30 days, so the figures are not the whole debt.
+  const late = [...waiting.values()].some((event) => event.dueStatus === 'LATE' && event.amount < 0)
   const lateFigures = oldForecast || newForecast ? [] : (forecast.data?.byCurrency ?? []).flatMap((entry) =>
     entry.lateCount && entry.lateTotal !== undefined
-      ? [`${entry.lateCount} ${entry.lateCount === 1 ? 'conta atrasada' : 'contas atrasadas'} · ${formatMoney(Math.abs(entry.lateTotal), entry.currency)}`]
+      ? [`${entry.lateCount} ${entry.lateCount === 1 ? 'atrasada listada' : 'atrasadas listadas'} · ${formatMoney(Math.abs(entry.lateTotal), entry.currency)}`]
       : [])
 
   const lowest = !empty && summary && summary.lowestBalanceDate <= until ? summary : null
