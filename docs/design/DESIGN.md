@@ -397,16 +397,17 @@ O estado normal é silencioso. O que foge dele aparece sem abrir nada: não lida
 
 ### Extrato (primeira tela)
 
-Um extrato datado, do passado ao futuro: a frase (quanto há e se cobre o previsto), as contas que esperam resposta, hoje com a linha de anotar, e o que vem pela frente com o saldo depois de cada evento.
+Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previsto), as contas que esperam resposta, hoje com a linha de anotar, e o que vem pela frente. A partir de 900 px o que vem pela frente fica numa segunda coluna.
 
-- **Marcas**, iguais na lista e na régua, diferentes pela forma: losango cheio (atrasada), anel (espera resposta), quadrado tracejado (prevista), ponto (lançada). Uma palavra só para atraso: "atrasada".
-- **Latão** é apenas o marcador de dia.
-- **Botões:** preenchido é o clique que registra algo; todos com a mesma altura; as outras escolhas são links. Sob cada resposta, uma linha curta diz o que ela faz.
-- **Conta registrada:** marca e data neutras, "Lançada em <data>" e "Desfazer" ao lado; some o "Atrasada".
-- **Régua:** em repouso, um eixo fino de dias (a partir de 900 px) ou um puxador rotulado (no celular), e uma linha com dia e saldo ("provisório" quando a API diz). Aberta (ponteiro, toque ou teclado), mostra os dias, a legenda e o saldo de cada trecho em que ele não muda.
-- **Celular:** uma só borda esquerda; as marcas ficam na margem da página; nome e valor na mesma linha; o valor de uma conta nunca é maior que o saldo.
-- **Em repouso** nenhuma linha de conta ou evento fica cortada pela régua, e a linha de anotar de hoje começa na primeira tela em 1440×900 e 390×844.
-- Os dois saldos têm nome: o que está nas contas e o que fica pagando as contas em aberto. Cada valor aparece uma vez, fora a régua.
+- **Frase:** o saldo lidera. Logo abaixo, quanto fica pagando as contas em aberto, com "provisório" quando a API diz; tocar nele nomeia a conta e leva até ela. No celular, mais uma linha com o menor saldo previsto e a data; no computador a lista já o marca ("menor saldo").
+- **Contas:** uma linha fechada cada (data, nome, valor), num só botão com `aria-expanded`; abrir uma fecha a outra, e o que foi digitado fica. O atraso é a palavra "atrasada", em vermelho; a conta que talvez já esteja lançada leva também "já lançado?".
+- **Conta aberta:** o botão diz o que acontece e com quanto. Preenchido é o clique que grava; só a resposta que registra dinheiro tem uma linha de consequência. O que "Ainda não", "Não vou pagar" e a ligação fizeram é dito depois do toque, com "Desfazer". "Ver lançamentos" mostra de 5 dias antes a 10 depois do vencimento, nunca além de hoje.
+- **Hoje:** a linha de anotar mostra a conta e a categoria que vai usar, cada uma trocável. Cabe inteira na primeira tela de 390×844. Enquanto ela está à vista o cabeçalho não oferece "Anotar gasto"; fora de vista, oferece, e abre o diálogo de sempre (que entra na fila sem conexão, sem tirar a pessoa de onde está).
+- **Pela frente:** por dia, cada evento com "fica R$ …"; entrada se distingue pelo peso e por um fundo, além do sinal; saldo provisório tem sublinhado pontilhado e o título avisa.
+- **Latão** é apenas a linha de hoje.
+- **Sem conexão:** o que precisa do servidor é dito uma vez; botão desabilitado não é um bloco preenchido.
+- **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
+- **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
 
 ### Tabelas e listas
 

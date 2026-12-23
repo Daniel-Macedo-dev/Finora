@@ -587,14 +587,16 @@ execução. Localizadores acessíveis (roles e labels), sem seletores CSS fráge
 ### Extrato (primeira tela)
 
 `src/features/home/home.test.tsx` cobre cada resposta, o desfazer, os erros, o
-saldo provisório, a cotação em falta, a previsão que falha, a conta vazia e o
-teclado, além da compra parcelada no cartão e do pagamento cuja resposta se
-perdeu. `e2e/home.spec.ts` paga uma fatura atrasada e lança uma conta atrasada
-e desfaz as duas, confere alvos de 44 px e ausência de rolagem horizontal em
-390 e 320 px e percorre a tela pelo teclado. `e2e/home-visual.spec.ts` captura
-os estados e a rolagem da tela nova e do Resumo do mês com `VISUAL_QA=1`, no
-navegador em pt-BR (`HOME_SHOTS_DIR` muda o destino), e exige a linha de anotar
-de hoje na primeira tela.
+saldo provisório, a cotação em falta, a previsão que falha, a conta vazia, as
+linhas que abrem uma de cada vez, o foco, os lançamentos anteriores, a compra
+parcelada no cartão e o pagamento cuja resposta se perdeu. `e2e/home.spec.ts`
+mede a primeira tela de 390×844 (saldo, menor saldo, contas fechadas e a linha de
+anotar inteira), paga uma fatura atrasada e lança uma conta atrasada e desfaz as
+duas, confere alvos de 44 px e ausência de rolagem horizontal em 390 e 320 px e
+percorre a tela pelo teclado. `e2e/home-visual.spec.ts` captura os estados e a
+rolagem da tela nova e do Resumo do mês com `VISUAL_QA=1`, no navegador em pt-BR
+(`HOME_SHOTS_DIR` muda o destino), e conta as palavras da primeira tela: no
+máximo 120 em 1440 e 92 em 390.
 
 ### QA visual
 

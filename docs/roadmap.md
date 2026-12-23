@@ -340,7 +340,8 @@ Ver [data-export.md](data-export.md) e [multi-currency-core.md](multi-currency-c
 ### Primeira tela: Extrato
 
 Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
-as contas que esperam resposta respondidas na própria linha e uma régua de dias.
+as contas que esperam resposta respondidas na própria linha e o saldo depois de
+cada evento à frente.
 A visão geral anterior segue em "Resumo do mês" (`/month-summary`). Numa rodada
 de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
 dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e

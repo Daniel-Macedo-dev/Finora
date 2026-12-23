@@ -208,10 +208,10 @@ requisição:
   própria moeda e o saldo daquela moeda.
 - **Extrato** (`/dashboard`, `features/home`): a primeira tela. Diz em frase
   quanto há e se cobre os próximos 30 dias, mostra as contas que esperam
-  resposta (com a resposta e o desfazer na própria linha), o dia de hoje, o que
-  vem pela frente e uma régua de dias. A régua usa um `input type="range"`
-  nativo. Os saldos vêm da API; depois de uma leitura que falhou, o saldo
-  previsto antigo não é mostrado. "Desfazer" de uma conta lançada estorna o
+  resposta (uma linha cada, que abre com a resposta e o desfazer), o dia de hoje
+  e o que vem pela frente, dia a dia, com o saldo depois de cada evento. Os
+  saldos vêm da API; depois de uma leitura que falhou, o saldo previsto antigo
+  não é mostrado. "Desfazer" de uma conta lançada estorna o
   lançamento, e o estorno é definitivo: a data não volta a esperar resposta.
   A tela dá nome aos dois saldos (o que está nas contas e o fechamento de hoje)
   e, mesmo com a cópia offline de 90 dias, fala só dos próximos 30. Numa compra
@@ -219,8 +219,8 @@ requisição:
   não há "Vou pagar em": remarcar moveria a compra, não o pagamento. Um
   pagamento de fatura só conta como registrado se a fatura mostrar um pagamento
   que não existia antes do envio. Numa conta que talvez já esteja lançada, a linha
-  não lança nada antes de a busca por lançamentos iguais responder; se ela falhar,
-  diz isso e oferece conferir de novo.
+  não lança nada antes de a busca por lançamentos iguais responder, também depois
+  de desfazer uma ligação; se ela falhar, diz isso e oferece conferir de novo.
 - **Resumo do mês** (`/month-summary`): seção compacta "Caixa futuro (30 dias)" — **um saldo projetado
   por moeda**, próximo recorrente, próxima obrigação de fatura, um alerta de
   primeira data negativa por moeda afetada e contagem de recorrências com falha.

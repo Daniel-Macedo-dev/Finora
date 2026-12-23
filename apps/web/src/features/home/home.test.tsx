@@ -412,6 +412,34 @@ describe('answers and their undo', () => {
     expect(server.planDate).toBe(LATE_DAY)
   })
 
+  it('writes an expense with the account and category in sight', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await screen.findByRole('option', { name: 'Alimentação' })
+    await user.type(screen.getByRole('textbox', { name: 'Gastei' }), '12,50')
+    await user.type(screen.getByRole('textbox', { name: 'Com o quê' }), 'Café')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Categoria' }), 'Alimentação')
+    await user.click(screen.getByRole('button', { name: 'Anotar' }))
+    await screen.findByText('Gasto anotado.')
+    const sent = vi.mocked(fetch).mock.calls.find(
+      ([input, init]) => init?.method === 'POST' && String(input).endsWith('/transactions'),
+    )
+    expect(JSON.parse(String(sent![1]!.body))).toMatchObject({
+      type: 'EXPENSE', amount: 12.5, description: 'Café', date: TODAY, accountId: 1, categoryId: 4,
+    })
+  })
+
+  it('goes back from "Ainda não" to the question without recording anything', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Plano de saúde', 'Ainda não'))
+    await user.click(button('Plano de saúde', 'Voltar à pergunta'))
+    expect(button('Plano de saúde', /Paguei: lançar/)).toHaveFocus()
+    expect(writes()).toEqual([])
+  })
+
   it.each([
     ['Não vou pagar', 'skip', 'unskip', /Saiu da previsão/],
   ])('%s and its undo', async (label, action, undo, said) => {
