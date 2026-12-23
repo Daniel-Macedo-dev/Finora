@@ -674,7 +674,7 @@
      ends at the card's inner edge (20px), with or without the menu. */
   .tx-row {
     grid-template-columns:
-      8px minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 36px minmax(7.5rem, auto);
+      8px minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 36px minmax(8.5rem, auto);
     grid-template-areas: 'dot main cat pay menu amount';
     padding-right: var(--tx-pad);
   }
@@ -695,8 +695,10 @@
     visibility: hidden;
   }
 
+  /* Wide enough for nine digits, so a large amount does not push its row's
+     columns out of line with the others. */
   .tx-row .tx-amount {
-    min-width: 8rem;
+    min-width: 8.5rem;
   }
 }
 
@@ -1131,8 +1133,20 @@
     background: var(--bg-page);
   }
 
+  /* One control, one edge: the arrows drop their own boxes, and the picker
+     wears the same edge and height as the fields beside it. */
+  .tx-toolbar .month-picker {
+    height: var(--control-height);
+    border-color: var(--control-border);
+  }
+
+  .tx-toolbar .month-picker .btn {
+    border: 0;
+  }
+
   .tx-toolbar .month-picker-label {
     min-width: 9rem;
+    font-weight: var(--fw-strong);
   }
 
   /* One line, "Mês atual" or not: the search gives way first, then the selects.
@@ -1201,9 +1215,25 @@
     border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
   }
 
-  /* What takes the focus while tabbing back must clear the stuck toolbar too. */
+  /* The day stays under the toolbar while its entries scroll, so a row is cut
+     by a day band, never by bare paper, and the date is always in sight. */
+  .tx-day {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--tx-toolbar-height));
+    z-index: 1;
+    color: var(--ink-primary);
+    font-weight: var(--fw-strong);
+  }
+
+  /* The description leads its row; category and payment stay quiet. */
+  .tx-description {
+    font-weight: var(--fw-label);
+  }
+
+  /* What takes the focus while tabbing back must clear the toolbar and the
+     stuck day. */
   .tx-ledger :is(h2, a, button) {
-    scroll-margin-top: var(--tx-toolbar-height);
+    scroll-margin-top: calc(var(--tx-toolbar-height) + var(--space-xl));
   }
 
   /* The pages sit under the entries but inside the grid's reach, so the column
@@ -1245,6 +1275,8 @@
 
   .tx-summary-scope {
     padding-top: 0;
+    color: var(--ink-primary);
+    font-weight: var(--fw-strong);
     text-wrap: balance;
   }
 
@@ -1253,12 +1285,35 @@
     padding: var(--space-xs) 0 0;
   }
 
-  /* Each currency: its code, then label left and figure right. */
+  /* Each currency: its code, then label left and figure right. Space parts one
+     currency from the next; the one rule inside is the total's. */
   .tx-summary-row {
     flex-direction: column;
     align-items: stretch;
     row-gap: 0;
-    padding: var(--space-sm) 0;
+    padding: var(--space-sm) 0 var(--space-xs);
+  }
+
+  .tx-summary-row + .tx-summary-row {
+    border-top: 0;
+  }
+
+  /* The balance is what its currency comes to: ruled off, larger and heavier. */
+  .tx-summary-row > .tx-stat:last-child {
+    margin-top: var(--space-xs);
+    padding-top: var(--space-xs);
+    border-top: 1px solid var(--border-rule);
+  }
+
+  .tx-summary-row > .tx-stat:last-child dt {
+    color: var(--ink-primary);
+    font-weight: var(--fw-strong);
+  }
+
+  .tx-summary-row > .tx-stat:last-child .money {
+    font-size: var(--fs-body-lg);
+    font-weight: var(--fw-strong);
+    line-height: 1.25;
   }
 
   /* A figure too long for the label's line takes the next one, still ending at
@@ -1276,7 +1331,6 @@
 
   .tx-stat-currency {
     flex: none;
-    margin-bottom: var(--space-xs);
   }
 
   .tx-stat-currency dd {

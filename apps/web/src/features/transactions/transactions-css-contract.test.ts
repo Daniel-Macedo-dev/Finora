@@ -194,7 +194,16 @@ describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
     expect(column).toMatch(/flex-wrap\s*:\s*nowrap/)
   })
 
-  it('o foco que volta para a lista não fica atrás da barra presa', () => {
-    expect(windowRule('.tx-ledger :is(h2, a, button)')).toMatch(/scroll-margin-top\s*:\s*var\(--tx-toolbar-height\)/)
+  it('o dia fica preso sob a barra, por cima das linhas que passam', () => {
+    const day = windowRule('.tx-day')
+    expect(day).toMatch(/position\s*:\s*sticky/)
+    expect(day).toMatch(/top\s*:[^;]*var\(--topbar-height\)[^;]*var\(--tx-toolbar-height\)/)
+    expect(day).toMatch(/z-index\s*:\s*1/)
+  })
+
+  it('o foco que volta para a lista não fica atrás da barra nem do dia presos', () => {
+    expect(windowRule('.tx-ledger :is(h2, a, button)')).toMatch(
+      /scroll-margin-top\s*:\s*calc\(var\(--tx-toolbar-height\) \+ var\(--space-xl\)\)/,
+    )
   })
 })
