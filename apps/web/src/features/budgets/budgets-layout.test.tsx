@@ -9,8 +9,9 @@ import type { CurrencyTotals } from '../../lib/money'
 
 /**
  * How the budgets page lays out what the API sent: the order of the rows, the
- * single create action of an empty month and the bars with their 100% mark. The
- * statuses, percentages and totals are fixture values; the page only draws them.
+ * single create action of an empty month, the month total as the first row of
+ * the table and the marks on the shared axis. The statuses, percentages and
+ * totals are fixture values; the page only draws them.
  */
 
 const totals: CurrencyTotals = {
@@ -92,6 +93,17 @@ function renderPage(data: BudgetSummary) {
   )
 }
 
+const rowOf = async (name: string) => (await screen.findByRole('heading', { name })).closest('li')!
+
+const total = () => screen.findByRole('region', { name: 'Resumo do mês' })
+
+/** Intl puts no-break spaces in money; read them as plain spaces. */
+const plain = (element: HTMLElement) => (element.textContent ?? '').replace(/\s/g, ' ')
+
+/** How far along the axis a mark reaches, in percent of the axis. */
+const markLength = (row: HTMLElement) =>
+  Number.parseFloat(row.querySelector<HTMLElement>('.budget-mark')!.style.width)
+
 afterEach(() => {
   vi.unstubAllGlobals()
   nextId = 1
@@ -132,76 +144,51 @@ describe('mês sem orçamentos', () => {
   })
 })
 
-describe('barras com marca de 100%', () => {
-  it('desenha o excedente só no orçamento que a API marcou como estourado', async () => {
-    renderPage(summary([budget('Moradia', 'EXCEEDED'), budget('Mercado', 'HEALTHY')]))
-
-    const exceeded = (await screen.findByText('Moradia')).closest('li')!
-    const healthy = screen.getByText('Mercado').closest('li')!
-    expect(exceeded.querySelector('.budget-overrun')).not.toBeNull()
-    expect(exceeded.querySelector('.budget-mark')).not.toBeNull()
-    expect(healthy.querySelector('.budget-overrun')).toBeNull()
-    expect(healthy.querySelector('.budget-mark')).toBeNull()
-    // The name of the bar still says what the API said.
-    expect(within(exceeded).getByRole('img', { name: 'Moradia: 150% do limite consumido' })).toBeInTheDocument()
-  })
-
-  it('mostra uma barra do total do mês com a marca de 100% do limite', async () => {
+describe('o total do mês é a primeira linha da tabela', () => {
+  it('vem antes das categorias, com os valores e o percentual que a API enviou', async () => {
     renderPage(
-      summary([budget('Mercado', 'HEALTHY')], { totalConsumed: 946, totalLimit: 1000, percentUsed: 94.6 }),
+      summary([budget('Mercado', 'HEALTHY')], {
+        totalConsumed: 946,
+        totalLimit: 1000,
+        totalRemaining: 54,
+        percentUsed: 94.6,
+      }),
     )
 
-    const total = await screen.findByRole('img', { name: 'Total do mês: 94,6% do limite consumido' })
-    expect(total).toBeInTheDocument()
-    expect(screen.getByText('100% do limite')).toBeInTheDocument()
+    const month = await total()
+    const list = screen.getByRole('list', { name: 'Por categoria' })
+    expect(month.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(plain(month)).toContain('R$ 946,00 de R$ 1.000,00')
+    expect(plain(month)).toContain('Restam R$ 54,00')
+    expect(
+      within(month).getByRole('img', { name: 'Total do mês: 94,6% do limite consumido' }),
+    ).toBeInTheDocument()
+    expect(markLength(month)).toBeCloseTo((94.6 / 150) * 100)
+    expect(within(month).getByText('Todos dentro do planejado')).toBeInTheDocument()
   })
 
-  it('estende a barra do total e desenha o excedente quando o consumo passa do limite', async () => {
-    const { container } = renderPage(
+  it('acima do planejado diz "Excedeu em" e as contagens da API', async () => {
+    renderPage(
       summary([budget('Moradia', 'EXCEEDED')], {
         totalConsumed: 1500,
         totalLimit: 1000,
         percentUsed: 150,
         totalRemaining: -500,
         exceededCount: 1,
+        warningCount: 2,
       }),
     )
 
-    await screen.findByRole('img', { name: 'Total do mês: 150% do limite consumido' })
-    expect(container.querySelector('.budget-gauge-total .budget-overrun')).not.toBeNull()
+    const month = await total()
+    expect(plain(month)).toContain('Excedeu em R$ 500,00')
+    const counts = within(month).getByRole('list', { name: 'Situação dos orçamentos' })
+    expect(counts).toHaveTextContent('1 estourado')
+    expect(counts).toHaveTextContent('2 perto do limite')
+    expect(within(month).queryByText('Todos dentro do planejado')).not.toBeInTheDocument()
   })
 
-  it('diz que o percentual do total está indisponível quando a API não o envia', async () => {
+  it('sem percentual da API: sem marca, sem veredito e o consumo dito como piso', async () => {
     renderPage(
-      summary([budget('Mercado', 'HEALTHY')], { percentUsed: null, totalRemaining: null }),
-    )
-
-    expect(
-      await screen.findByRole('img', { name: 'Total do mês: percentual indisponível' }),
-    ).toBeInTheDocument()
-  })
-})
-
-describe('sem percentual da API, sem veredito desenhado', () => {
-  it('o total do mês vira a trilha tracejada: sem barra preenchida e sem tom de saudável', async () => {
-    const { container } = renderPage(
-      summary([budget('Mercado', 'HEALTHY')], {
-        percentUsed: null,
-        totalRemaining: null,
-        incompleteCount: 1,
-      }),
-    )
-
-    await screen.findByRole('img', { name: 'Total do mês: percentual indisponível' })
-    const total = container.querySelector('.budget-gauge-total')!
-    expect(total.querySelector('.budget-track-unknown')).not.toBeNull()
-    expect(total.querySelector('.budget-fill')).toBeNull()
-    expect(total.querySelector('[class*="budget-fill-"]')).toBeNull()
-    expect(screen.getByText('100% do limite')).toBeInTheDocument()
-  })
-
-  it('o total sem percentual não desenha o excedente nem com o consumo acima do limite', async () => {
-    const { container } = renderPage(
       summary([budget('Mercado', 'HEALTHY')], {
         totalConsumed: 1500,
         totalLimit: 1000,
@@ -211,13 +198,45 @@ describe('sem percentual da API, sem veredito desenhado', () => {
       }),
     )
 
-    await screen.findByRole('img', { name: 'Total do mês: percentual indisponível' })
-    const total = container.querySelector('.budget-gauge-total')!
-    expect(total.querySelector('.budget-overrun')).toBeNull()
-    expect(total.querySelector('.budget-fill')).toBeNull()
+    const month = await total()
+    expect(month.querySelector('.budget-mark')).toBeNull()
+    expect(within(month).queryByRole('img')).not.toBeInTheDocument()
+    expect(within(month).getByText('Percentual indisponível')).toBeInTheDocument()
+    expect(within(month).getByText('Restante indisponível')).toBeInTheDocument()
+    expect(plain(month)).toContain('pelo menos R$ 1.500,00 de R$ 1.000,00')
+  })
+})
+
+describe('o comprimento da marca vem do percentUsed, num eixo que termina em 150%', () => {
+  it.each([
+    [0, 0],
+    [100, 200 / 3],
+    [150, 100],
+  ])('percentUsed %s ocupa %s%% do eixo, sem "»"', async (percentUsed, length) => {
+    // The amounts say 50%: the mark must not be worked out from them.
+    renderPage(summary([budget('Mercado', 'HEALTHY', { percentUsed })]))
+
+    const row = await rowOf('Mercado')
+    expect(markLength(row)).toBeCloseTo(length)
+    expect(within(row).queryByText('»')).not.toBeInTheDocument()
   })
 
-  it('a linha com percentual nulo mostra a trilha tracejada, sem preenchimento', async () => {
+  it('acima de 150% a marca para no fim do eixo e termina em "»"', async () => {
+    renderPage(
+      summary([budget('Moradia', 'EXCEEDED', { percentUsed: 230, remainingAmount: -1300 })]),
+    )
+
+    const row = await rowOf('Moradia')
+    expect(markLength(row)).toBe(100)
+    expect(within(row).getByText('»')).toBeInTheDocument()
+    // The words carry the figure the mark no longer shows.
+    expect(plain(row)).toContain('Excedeu em R$ 1.300,00')
+    expect(
+      within(row).getByRole('img', { name: 'Moradia: 230% do limite consumido' }),
+    ).toBeInTheDocument()
+  })
+
+  it('percentUsed nulo: nenhuma marca e "Percentual indisponível"', async () => {
     renderPage(
       summary([budget('Lazer', 'INCOMPLETE', { percentUsed: null, remainingAmount: null })], {
         percentUsed: null,
@@ -226,10 +245,19 @@ describe('sem percentual da API, sem veredito desenhado', () => {
       }),
     )
 
-    const row = (await screen.findByText('Lazer')).closest('li')!
-    expect(row.querySelector('.budget-track-unknown')).not.toBeNull()
-    expect(row.querySelector('.budget-fill')).toBeNull()
+    const row = await rowOf('Lazer')
+    expect(row.querySelector('.budget-mark')).toBeNull()
+    expect(within(row).queryByRole('img')).not.toBeInTheDocument()
     expect(within(row).getByText('Percentual indisponível')).toBeInTheDocument()
+  })
+})
+
+describe('segunda linha só quando há o que dizer', () => {
+  it('uma linha saudável em reais não a tem', async () => {
+    renderPage(summary([budget('Mercado', 'HEALTHY')]))
+
+    expect((await rowOf('Mercado')).querySelector('.budget-more')).toBeNull()
+    expect((await total()).querySelector('.budget-more')).toBeNull()
   })
 })
 
