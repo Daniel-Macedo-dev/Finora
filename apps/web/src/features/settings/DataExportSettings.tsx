@@ -92,7 +92,7 @@ function joinList(items: readonly string[]): string {
 
 function failureText(error: unknown): string {
   if (error instanceof OfflineMutationError) {
-    return 'Exportar exige conexão com o servidor. Reconecte-se e tente novamente.'
+    return 'Exportar só funciona quando o Finora está respondendo. Tente novamente.'
   }
   if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
     return 'Sua sessão expirou ou não tem permissão para exportar. Entre de novo e tente outra vez.'
@@ -216,7 +216,7 @@ export default function DataExportSettings() {
       {offline && (
         <p id={offlineId} className="settings-notice">
           <Info className="settings-notice-icon" size={16} aria-hidden="true" />
-          Exportar exige conexão. Com a cópia offline aberta, os downloads ficam desligados.
+          Exportar só funciona quando o Finora está respondendo. Com a cópia offline aberta, os downloads ficam desligados.
         </p>
       )}
 

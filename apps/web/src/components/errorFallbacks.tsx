@@ -7,7 +7,7 @@ import { PageLoadError } from './lazyPage'
 import { reloadApp } from './reloadApp'
 import { useDataRetry } from './useDataRetry'
 
-const PAGE_TITLE = 'Não foi possível abrir esta página'
+const PAGE_TITLE = 'Não foi possível abrir esta tela'
 const APP_TITLE = 'Não foi possível abrir o Finora'
 
 /**
@@ -60,8 +60,8 @@ function LoadFailure({ outsideShell = false }: { outsideShell?: boolean }) {
     return (
       <ErrorScreen
         title={PAGE_TITLE}
-        description="Há uma nova versão do Finora, e o arquivo desta página não foi baixado."
-        hint={`Atualize o aplicativo para abrir a página.${reloadNote}`}
+        description="Há uma nova versão do Finora, e esta tela não foi carregada."
+        hint={`Atualize o aplicativo para abrir a tela.${reloadNote}`}
         actions={<ReloadAction />}
       />
     )
@@ -72,10 +72,10 @@ function LoadFailure({ outsideShell = false }: { outsideShell?: boolean }) {
     return (
       <ErrorScreen
         title={PAGE_TITLE}
-        description="Sem conexão com o Finora, e esta página ainda não foi baixada neste dispositivo."
+        description="O Finora não respondeu."
         hint={outsideShell
-          ? 'Tente novamente quando a conexão voltar.'
-          : 'Abra outra página pelo menu ou espere a conexão voltar.'}
+          ? 'Tente novamente quando o Finora responder.'
+          : 'Abra outra tela pelo menu ou espere o Finora responder.'}
         // Inside the shell the connection banner already has this button.
         actions={outsideShell && <ErrorAction label="Tentar novamente" onClick={connection.retry} />}
       />
@@ -85,8 +85,8 @@ function LoadFailure({ outsideShell = false }: { outsideShell?: boolean }) {
   return (
     <ErrorScreen
       title={PAGE_TITLE}
-      description="O arquivo desta página não foi baixado. Isso pode acontecer quando uma nova versão do Finora é publicada."
-      hint={`Recarregue o aplicativo para abrir a página.${reloadNote}`}
+      description="O arquivo desta tela não foi carregado."
+      hint={`Recarregue o aplicativo.${reloadNote}`}
       actions={<ReloadAction />}
     />
   )
@@ -98,8 +98,8 @@ export function PageFallback({ error, ...crash }: CrashProps) {
   return (
     <ErrorScreen
       title={PAGE_TITLE}
-      description="Um erro interrompeu esta página. O restante do Finora continua funcionando."
-      hint="Tente novamente ou abra outra página pelo menu."
+      description="Um erro interrompeu esta tela. O restante do Finora continua funcionando."
+      hint="Tente novamente ou abra outra tela pelo menu."
       actions={<RetryAction {...crash} />}
     />
   )

@@ -10,7 +10,7 @@ export default function OfflineUnlock() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const removal = useVaultRemoval(
-    'A cópia offline não pôde ser excluída deste dispositivo. Tente novamente.',
+    'A cópia offline não pôde ser excluída deste computador. Tente novamente.',
   )
 
   async function submit(event: FormEvent) {
@@ -23,7 +23,7 @@ export default function OfflineUnlock() {
       <section className="card offline-unlock-card" aria-labelledby="offline-unlock-title">
         <LockKeyhole size={32} aria-hidden="true" />
         <h1 id="offline-unlock-title">Desbloquear dados offline</h1>
-        <p>Você está sem conexão. Use a senha offline criada neste dispositivo. Isso não autentica uma sessão no servidor.</p>
+        <p>O Finora não está respondendo. Use a senha offline criada neste computador para ver a cópia guardada.</p>
         <form onSubmit={(event) => void submit(event)}>
           <label htmlFor="offline-password">Senha offline</label>
           <div className="offline-password-row">

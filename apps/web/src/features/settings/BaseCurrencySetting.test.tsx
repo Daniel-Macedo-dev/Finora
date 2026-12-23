@@ -218,7 +218,7 @@ describe('BaseCurrencySetting: when the change is refused', () => {
     setVault('KNOWN_SAFE', { state: 'UNLOCKED_OFFLINE' })
     renderSetting()
 
-    await expectRefused(/exige conexão/i)
+    await expectRefused(/só funciona quando o Finora está respondendo/i)
   })
 
   it('keeps the control keyboard-focusable and ties the reason to it', async () => {

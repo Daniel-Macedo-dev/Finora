@@ -177,7 +177,7 @@ describe('edit and retry', () => {
     renderPage()
     await openConflict(user)
 
-    expect(screen.getByRole('button', { name: 'Manter o do servidor' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Manter o do Finora' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Editar e tentar de novo' })).not.toBeInTheDocument()
   })
 })
@@ -191,33 +191,33 @@ describe('what the discard dialog says depends on the entry', () => {
     [
       'never sent',
       queued({ notOnServer: true }),
-      `${asked}Esta alteração ainda não chegou ao servidor e será perdida definitivamente.`,
+      `${asked}Esta alteração ainda não chegou ao Finora e será perdida definitivamente.`,
       'Descartar definitivamente',
       [['m-1']],
     ],
     [
       'a creation that may be saved',
       queued({ operation: 'CREATE' }),
-      `${asked}Esta alteração já foi enviada e pode estar salva no servidor. Ela continua nesta `
-        + 'lista até o servidor responder, e depois o registro é excluído.',
+      `${asked}Esta alteração já foi enviada e pode estar salva no Finora. Ela continua nesta `
+        + 'lista até o Finora responder, e depois o registro é excluído.',
       'Excluir o registro',
       [['m-1']],
     ],
     [
       'an edit that may be saved',
       queued({ status: 'FAILED_RETRYABLE', attemptCount: 7 }),
-      'Esta alteração de "Mercado" já foi enviada e pode estar salva no servidor, por isso não '
-        + 'dá para descartá-la agora. Ela continua nesta lista até o servidor responder.',
+      'Esta alteração de "Mercado" já foi enviada e pode estar salva no Finora, por isso não '
+        + 'dá para descartá-la agora. Ela continua nesta lista até o Finora responder.',
       'Entendi',
       [],
     ],
     [
       'one whose retries ran out',
       queued({ status: 'FAILED_RETRYABLE', attemptCount: 8 }),
-      `${asked}O servidor não respondeu depois de várias tentativas, e esta alteração pode já `
-        + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela. '
+      `${asked}O Finora não respondeu depois de várias tentativas, e esta alteração pode já `
+        + 'estar salva nele. Ela sai deste computador, junto com o que está esperando por ela. '
         + 'Depois de sincronizar, confira a lista.',
-      'Remover deste aparelho',
+      'Remover deste computador',
       [['m-1', { removeUnconfirmed: true }]],
     ],
   ])('%s', async (_name, entry, text, confirm, calls) => {
@@ -287,7 +287,7 @@ describe('action failures are shown, not swallowed', () => {
     const user = userEvent.setup()
     renderPage()
     await openConflict(user)
-    await user.click(screen.getByRole('button', { name: 'Manter o do servidor' }))
+    await user.click(screen.getByRole('button', { name: 'Manter o do Finora' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Não foi possível resolver o conflito de "Mercado". Tente novamente.',
@@ -369,7 +369,7 @@ describe('one action at a time', () => {
     const user = userEvent.setup()
     renderPage()
     await openConflict(user)
-    const keep = screen.getByRole('button', { name: 'Manter o do servidor' })
+    const keep = screen.getByRole('button', { name: 'Manter o do Finora' })
     await user.dblClick(keep)
 
     expect(vault.resolve).toHaveBeenCalledTimes(1)
@@ -404,7 +404,7 @@ describe('one action at a time', () => {
     const user = userEvent.setup()
     renderPage()
     await openConflict(user)
-    const keep = screen.getByRole('button', { name: 'Manter o do servidor' })
+    const keep = screen.getByRole('button', { name: 'Manter o do Finora' })
     await user.click(keep)
     await screen.findByRole('alert')
 
@@ -498,17 +498,17 @@ describe('queue row', () => {
     renderPage()
     expect(document.querySelectorAll('.sync-status')).toHaveLength(1)
     const strip = document.querySelector('.sync-status') as HTMLElement
-    expect(within(strip).getByText('Conexão')).toBeVisible()
+    expect(within(strip).getByText('Finora')).toBeVisible()
     expect(within(strip).getByText('Cópia offline')).toBeVisible()
     expect(within(strip).getByRole('status')).toBeInTheDocument()
   })
 })
 
 describe('connection wording', () => {
-  it('says Conectado while online and Sem conexão while offline', async () => {
+  it('says Respondendo while online and Sem resposta while offline', async () => {
     renderPage()
-    const row = screen.getByText('Conexão').closest('div') as HTMLElement
-    expect(within(row).getByText('Conectado')).toBeVisible()
+    const row = screen.getByText('Finora', { selector: 'dt' }).closest('div') as HTMLElement
+    expect(within(row).getByText('Respondendo')).toBeVisible()
 
     // The browser's event alone decides nothing: the API has to be unreachable.
     vi.stubGlobal(
@@ -520,7 +520,7 @@ describe('connection wording', () => {
     act(() => {
       window.dispatchEvent(new Event('offline'))
     })
-    await waitFor(() => expect(within(row).getByText('Sem conexão')).toBeVisible())
+    await waitFor(() => expect(within(row).getByText('Sem resposta')).toBeVisible())
     expect(screen.queryByText('Online')).not.toBeInTheDocument()
     expect(screen.queryByText('Offline')).not.toBeInTheDocument()
   })
