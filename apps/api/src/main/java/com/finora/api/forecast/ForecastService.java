@@ -519,6 +519,13 @@ public class ForecastService {
             Running state = byCurrency.computeIfAbsent(currency,
                     key -> new Running(openings.getOrDefault(key, BigDecimal.ZERO), today));
 
+            // Before the unassigned exit: a late bill is owed with or without an account.
+            if (event.dueStatus() == ForecastDtos.DueStatus.LATE && event.amount().signum() < 0) {
+                state.late.add(new Bill(
+                        event.commitmentId(), event.scheduledDate(), event.invoiceId()));
+                state.lateTotal = state.lateTotal.add(event.amount());
+            }
+
             if (event.unassigned()) {
                 // Nothing settles this, so it is disclosed without ever moving a
                 // balance — grouped under its own currency like everything else.
@@ -547,7 +554,7 @@ public class ForecastService {
                     state.provisionalFrom = event.date();
                 }
                 state.likelyRecorded.add(
-                        new Bill(event.commitmentId(), event.scheduledDate()));
+                        new Bill(event.commitmentId(), event.scheduledDate(), null));
                 state.likelyRecordedTotal = state.likelyRecordedTotal.add(event.amount());
             }
 
@@ -597,7 +604,9 @@ public class ForecastService {
                         !state.likelyRecorded.isEmpty(),
                         state.likelyRecorded.size(),
                         MoneyRules.normalize(state.likelyRecordedTotal, currency),
-                        state.provisionalFrom)));
+                        state.provisionalFrom,
+                        state.late.size(),
+                        MoneyRules.normalize(state.lateTotal, currency))));
 
         // The scalar contract survives only where it still means something: one
         // currency. A mixed forecast leaves every scalar null rather than
@@ -631,8 +640,11 @@ public class ForecastService {
     private record CardMonth(Long cardId, YearMonth month) {
     }
 
-    /** One pending bill, however many events it splits into. */
-    private record Bill(Long commitmentId, LocalDate scheduledDate) {
+    /**
+     * One pending bill, however many events it splits into: a recurring
+     * occurrence, or a card invoice.
+     */
+    private record Bill(Long commitmentId, LocalDate scheduledDate, Long invoiceId) {
     }
 
     /** One currency's running state through the ordered pass. */
@@ -651,6 +663,8 @@ public class ForecastService {
         private final Set<Bill> likelyRecorded = new HashSet<>();
         private BigDecimal likelyRecordedTotal = BigDecimal.ZERO;
         private LocalDate provisionalFrom;
+        private final Set<Bill> late = new HashSet<>();
+        private BigDecimal lateTotal = BigDecimal.ZERO;
         private final Map<YearMonth, BigDecimal[]> monthly = new LinkedHashMap<>();
 
         private Running(BigDecimal opening, LocalDate today) {

@@ -577,7 +577,199 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
         assertThat(forecastStatements()).isEqualTo(withOne);
     }
 
+    // ── late bills ───────────────────────────────────────────────────────────
+
+    @Test
+    void lateInvoiceAndLateRecurringBillsAreCountedAndTotalledIncludingLikelyRecorded()
+            throws Exception {
+        lateInvoice(card(today.plusDays(5), today.plusDays(12)), "45.00");
+        bill("Atrasada", "10.00", today.minusDays(10));
+        long likely = bill("Internet", "99.90", today.minusDays(2));
+        entry(user, accountId, expense, "99.90", today.minusDays(2));
+
+        JsonNode forecast = forecast("days=60");
+
+        assertThat(only(forecast, likely).get("likelyRecorded").asBoolean()).isTrue();
+        assertLate(summary(forecast, "BRL"), 3, "-154.90");
+    }
+
+    @Test
+    void billsDueTodayOrAheadAndLateIncomeAreNotLate() throws Exception {
+        Long income = categoryId(user, "Salário", CategoryType.INCOME);
+        Card card = card(today.plusDays(5), today.plusDays(12));
+        saveInvoice(user, card, InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), today).referenceMonth(), today);
+        purchase(card, "45.00", today);
+        bill("De hoje", "20.00", today);
+        bill("Futura", "30.00", today.plusDays(8));
+        entry(user, accountId, expense, "15.00", today.plusDays(3));
+        long salary = create(user, "/api/commitments", """
+                {"description": "Salário", "amount": 500.00, "categoryId": %d,
+                 "cadence": "YEARLY", "startDate": "%s",
+                 "targetKind": "ACCOUNT_TRANSACTION", "accountId": %d}
+                """.formatted(income, today.minusDays(3), accountId));
+
+        JsonNode forecast = forecast("days=60");
+
+        assertThat(only(forecast, salary).get("dueStatus").asString()).isEqualTo("LATE");
+        assertLate(summary(forecast, "BRL"), 0, "0.00");
+    }
+
+    @Test
+    void aLateBillWithTwoInstalmentsCountsOnce() throws Exception {
+        LocalDate date = today.minusDays(14);
+        Card card = card(today.minusDays(10), today.plusDays(5));
+        long bill = cardBill(card, expense, "90.00", date, 2);
+        var month = InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), date).referenceMonth();
+        saveInvoice(user, card, month, today.minusDays(5));
+        saveInvoice(user, card, month.plusMonths(1), today.minusDays(2));
+
+        JsonNode forecast = forecast("days=60");
+
+        assertThat(eventsOf(forecast, bill)).extracting(e -> e.get("dueStatus").asString())
+                .containsExactly("LATE", "LATE");
+        assertLate(summary(forecast, "BRL"), 1, "-90.00");
+    }
+
+    @Test
+    void onlyTheInstalmentsAlreadyLateEnterTheTotal() throws Exception {
+        LocalDate date = today.minusDays(14);
+        Card card = card(today.minusDays(10), today.plusDays(5));
+        long bill = cardBill(card, expense, "90.00", date, 3);
+        saveInvoice(user, card, InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), date).referenceMonth(),
+                today.minusDays(5));
+
+        JsonNode forecast = forecast("days=120");
+
+        assertThat(eventsOf(forecast, bill)).extracting(e -> e.get("dueStatus").asString())
+                .containsExactly("LATE", "AHEAD", "AHEAD");
+        assertLate(summary(forecast, "BRL"), 1, "-30.00");
+    }
+
+    @Test
+    void twoLateMonthsOfOneDefinitionAreTwoLateBills() throws Exception {
+        LocalDate first = today.plusDays(5);
+        LocalDate second = first.plusMonths(1);
+        long bill = create(user, "/api/commitments", """
+                {"description": "Aluguel", "amount": 100.00, "categoryId": %d,
+                 "cadence": "MONTHLY", "dueDay": %d, "startDate": "%s",
+                 "targetKind": "ACCOUNT_TRANSACTION", "accountId": %d}
+                """.formatted(expense, first.getDayOfMonth(), first, accountId));
+        reschedule(bill, first, today.minusDays(3));
+        reschedule(bill, second, today.minusDays(2));
+
+        assertLate(summary(forecast("days=60"), "BRL"), 2, "-200.00");
+    }
+
+    @Test
+    void aPartlyPaidLateInvoiceCountsOnlyWhatIsOpen() throws Exception {
+        Card card = card(today.plusDays(5), today.plusDays(12));
+        lateInvoice(card, "45.00");
+        long invoice = invoiceEvent(forecast("days=60")).get("invoiceId").asLong();
+
+        pay(card, invoice, "20.00");
+
+        assertLate(summary(forecast("days=60"), "BRL"), 1, "-25.00");
+    }
+
+    @Test
+    void lateBillsStayInTheirOwnCurrency() throws Exception {
+        long yen = account(user, "Ienes", "JPY");
+        bill("Internet", "99.90", today.minusDays(2));
+        billOn(yen, "Aluguel em Tóquio", "8500", today.minusDays(4));
+
+        JsonNode forecast = forecast("days=60");
+
+        assertLate(summary(forecast, "BRL"), 1, "-99.90");
+        assertLate(summary(forecast, "JPY"), 1, "-8500");
+        // Whole yen, on the storage scale every amount of the answer uses.
+        assertThat(summary(forecast, "JPY").get("lateTotal").decimalValue()
+                .stripTrailingZeros().scale()).isLessThanOrEqualTo(0);
+    }
+
+    @Test
+    void aLateBillThatIsPaidSkippedOrMovedAheadLeavesBothFields() throws Exception {
+        Card card = card(today.plusDays(5), today.plusDays(12));
+        lateInvoice(card, "45.00");
+        LocalDate due = today.minusDays(2);
+        long paid = bill("Paga", "10.00", due);
+        long skipped = bill("Pulada", "20.00", due);
+        long moved = bill("Adiada", "30.00", due);
+        JsonNode before = forecast("days=60");
+        assertLate(summary(before, "BRL"), 4, "-105.00");
+
+        pay(card, invoiceEvent(before).get("invoiceId").asLong(), "45.00");
+        assertLate(summary(forecast("days=60"), "BRL"), 3, "-60.00");
+
+        act(paid, due, "materialize", null);
+        assertLate(summary(forecast("days=60"), "BRL"), 2, "-50.00");
+
+        act(skipped, due, "skip", null);
+        assertLate(summary(forecast("days=60"), "BRL"), 1, "-30.00");
+
+        reschedule(moved, due, today.plusDays(4));
+        assertLate(summary(forecast("days=60"), "BRL"), 0, "0.00");
+    }
+
+    @Test
+    void noLateBillsMeansZeroAndZero() throws Exception {
+        assertLate(summary(forecast("days=60"), "BRL"), 0, "0.00");
+    }
+
+    @Test
+    void lateBillsWithNoAccountCountToo() throws Exception {
+        long id = create(user, "/api/credit-cards", """
+                {"name": "Sem conta", "brand": "VISA", "creditLimit": 5000.00,
+                 "closingDay": %d, "dueDay": %d}
+                """.formatted(today.plusDays(5).getDayOfMonth(),
+                today.plusDays(12).getDayOfMonth()));
+        Card card = new Card(id, today.plusDays(5).getDayOfMonth(),
+                today.plusDays(12).getDayOfMonth());
+        lateInvoice(card, "45.00");
+        // Same day as the invoice's purchase: it lands on that saved, overdue invoice.
+        long projected = cardBill(card, expense, "30.00", today.minusDays(10), 1);
+
+        JsonNode forecast = forecast("days=60");
+
+        assertThat(only(forecast, projected).get("unassigned").asBoolean()).isTrue();
+        assertThat(invoiceEvent(forecast).get("unassigned").asBoolean()).isTrue();
+        assertLate(summary(forecast, "BRL"), 2, "-75.00");
+    }
+
+    @Test
+    void theAccountFilterKeepsOnlyThatAccountsLateBills() throws Exception {
+        long savings = account(user, "Poupança", "BRL");
+        bill("Da conta", "10.00", today.minusDays(2));
+        billOn(savings, "Da poupança", "20.00", today.minusDays(2));
+
+        assertLate(summary(forecast("days=60"), "BRL"), 2, "-30.00");
+        assertLate(summary(forecast("days=60&accountId=" + savings), "BRL"), 1, "-20.00");
+    }
+
+    @Test
+    void anotherUsersLateBillsNeverCount() throws Exception {
+        bill("Internet", "99.90", today.minusDays(2));
+        TestUser other = registerUser();
+        Long theirCategory = categoryId(other, "Assinaturas", CategoryType.EXPENSE);
+        long theirAccount = account(other, "Outra", "BRL");
+        create(other, "/api/commitments", """
+                {"description": "Alheia", "amount": 50.00, "categoryId": %d,
+                 "cadence": "YEARLY", "startDate": "%s",
+                 "targetKind": "ACCOUNT_TRANSACTION", "accountId": %d}
+                """.formatted(theirCategory, today.minusDays(2), theirAccount));
+
+        assertLate(summary(forecast("days=60"), "BRL"), 1, "-99.90");
+    }
+
     // ── assertions ───────────────────────────────────────────────────────────
+
+    private static void assertLate(JsonNode summary, int count, String total) {
+        assertThat(summary.has("lateCount")).as("lateCount is sent").isTrue();
+        assertThat(summary.get("lateCount").asInt()).isEqualTo(count);
+        assertThat(summary.get("lateTotal").decimalValue()).isEqualByComparingTo(total);
+    }
 
     private static void assertPending(JsonNode event, LocalDate date, LocalDate due,
                                       String status) {
@@ -655,10 +847,31 @@ class ForecastPendingBillsTest extends AbstractIntegrationTest {
     }
 
     private long bill(String description, String amount, LocalDate date) throws Exception {
+        return billOn(accountId, description, amount, date);
+    }
+
+    private long billOn(long account, String description, String amount, LocalDate date)
+            throws Exception {
         return create(user, "/api/commitments", """
                 {"description": "%s", "amount": %s, "categoryId": %d, "cadence": "YEARLY",
                  "startDate": "%s", "targetKind": "ACCOUNT_TRANSACTION", "accountId": %d}
-                """.formatted(description, amount, expense, date, accountId));
+                """.formatted(description, amount, expense, date, account));
+    }
+
+    /** One purchase on an invoice saved as due five days ago. */
+    private void lateInvoice(Card card, String amount) throws Exception {
+        LocalDate date = today.minusDays(10);
+        saveInvoice(user, card, InvoiceCycleCalculator
+                .cycleForPurchase(card.closingDay(), card.dueDay(), date).referenceMonth(),
+                today.minusDays(5));
+        purchase(card, amount, date);
+    }
+
+    private void pay(Card card, long invoice, String amount) throws Exception {
+        send(user, post("/api/credit-cards/%d/invoices/%d/payments".formatted(card.id(), invoice)),
+                """
+                {"accountId": %d, "amount": %s, "paidOn": "%s"}
+                """.formatted(accountId, amount, today), 201);
     }
 
     private long entry(TestUser who, long account, Long category, String amount, LocalDate date)
