@@ -112,28 +112,28 @@ class CardBalanceConcurrencyIntegrationTest extends AbstractIntegrationTest {
         assertThat(usedLimit()).isEqualByComparingTo("50");
     }
 
-    /** Today's answer: none of the three looks at the archived flag. */
     @ParameterizedTest
     @EnumSource(BalanceChange.class)
-    void anArchivedCardStillAcceptsTheChange(BalanceChange change) {
+    void anArchivedCardRefusesTheChange(BalanceChange change) {
         Runnable raise = prepare(change);
         cardService.archive(cardId, today());
 
-        raise.run();
+        assertRefusedAsArchived(raise);
 
         assertThat(archived()).isTrue();
-        assertThat(usedLimit()).isEqualByComparingTo("50");
+        assertThat(usedLimit()).isEqualByComparingTo("0");
     }
 
     @ParameterizedTest
     @EnumSource(BalanceChange.class)
-    void aChangeWaitingForAnArchiveGetsTheSameAnswer(BalanceChange change) {
+    void aChangeWaitingForAnArchiveIsRefused(BalanceChange change) {
         Runnable raise = prepare(change);
 
-        secondWaitsForFirst(() -> cardService.archive(cardId, today()), raise);
+        assertRefusedAsArchived(
+                () -> secondWaitsForFirst(() -> cardService.archive(cardId, today()), raise));
 
         assertThat(archived()).isTrue();
-        assertThat(usedLimit()).isEqualByComparingTo("50");
+        assertThat(usedLimit()).isEqualByComparingTo("0");
     }
 
     @Test
@@ -231,6 +231,11 @@ class CardBalanceConcurrencyIntegrationTest extends AbstractIntegrationTest {
                         .isEqualTo(PaymentStatus.REVERSED);
             }
         };
+    }
+
+    private static void assertRefusedAsArchived(Runnable call) {
+        assertThatThrownBy(call::run).isInstanceOfSatisfying(BusinessRuleException.class,
+                refusal -> assertThat(refusal.getCode()).isEqualTo("CARD_ARCHIVED"));
     }
 
     private PurchaseResponse purchase(String amount) {
