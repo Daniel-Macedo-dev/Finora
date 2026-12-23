@@ -718,4 +718,35 @@ table.data.occurrence-table td {
    the sheet on a desktop, or being cut on a phone with large text. */
 .occurrence-ended {
   white-space: normal;
+  /* Still a pill at one or two lines; with large text it takes five, and a fully
+     round one becomes an oval that leaves the first and last lines outside. */
+  border-radius: var(--radius-xl);
+}
+
+/* A long word in the bill's name never pushes the close button off the sheet. */
+.dialog:has(.occurrence-table) .dialog-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone with large text a label can be wider than the row: it wraps inside
+   its button or pill. At normal size every label still fits on one line. */
+@media (max-width: 639.98px) {
+  .occurrence-actions .btn,
+  table.data.occurrence-table .badge {
+    white-space: normal;
+  }
+
+  .occurrence-actions .btn {
+    padding-block: var(--space-xs);
+    text-align: center;
+  }
+
+  /* The header row is visually hidden but still laid out: let its cells shrink
+     so none of them reaches past the sheet. */
+  table.data.reflow.occurrence-table thead th {
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
