@@ -410,6 +410,10 @@ Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previs
 - **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
 - **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
 
+### Contas
+
+Um balanço numa coluna: títulos "Conta", "Tipo", "Inicial" e "Saldo atual" presos sob o cabeçalho do app e uma linha de cerca de 48 px por conta, com as ações ("Editar" e "Mais ações", só ícones) no fim dela. As contas vêm agrupadas por moeda; o título de cada grupo é uma régua que termina no subtotal da API, alinhado à coluna do saldo. A assinatura da página é essa coluna: algarismos tabulares, à direita e mais pesados que o resto da linha; saldo negativo leva o menos e o vermelho. Com várias moedas, o total estimado (ou o aviso de cotação que falta) é dito uma vez, no fim; com uma só, o total aparece só no grupo. As arquivadas ficam recolhidas abaixo, agrupadas do mesmo modo. Não há número grande, blocos de resumo nem gráfico.
+
 ### Tabelas e listas
 
 Tabelas (`table.data`): cabeçalho fixo, linha de 44 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.

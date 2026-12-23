@@ -158,8 +158,12 @@ No dashboard:
 - **Cartões e compromissos.** `CurrencyStat` e `CurrencyTotal` já recebem o
   `converted` do API; não há código por cartão.
 
-Em `/accounts`, os painéis "Saldo das contas ativas" e "Saldo das contas
-arquivadas" usam `CurrencyStat` e cada um mostra o próprio estado.
+Em `/accounts`, as regiões "Saldo das contas ativas" e "Saldo das contas
+arquivadas" agrupam as contas por moeda, com o subtotal de `byCurrency` no
+título de cada grupo, e cada região mostra o próprio estado depois dos grupos:
+com várias moedas, o total estimado (e as cotações usadas) ou, sem conversão
+completa, o aviso de cotação que falta; com uma só moeda estrangeira, o aviso de
+que o valor não está na moeda base, sem linha de estimativa.
 
 O frontend não calcula nada financeiro: exibe `converted.amount`, as cotações e
 as lacunas que o API devolveu. `lib/money.ts` guarda os tipos
