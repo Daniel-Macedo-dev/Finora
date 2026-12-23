@@ -202,9 +202,10 @@
 
 .fx-list-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-md);
+  gap: var(--space-xs) var(--space-md);
 }
 
 .fx-count {
@@ -250,6 +251,21 @@
      glance instead of drifting to the far edges of a 1180px page. */
   .fx-list {
     max-width: 52rem;
+    container: fx-list / inline-size;
+  }
+
+  /* Large text: the columns no longer fit, so the table scrolls in its own box.
+     Only then, because a scroll box unpins the sticky header. */
+  @container fx-list (max-width: 32rem) {
+    .fx-table-wrap {
+      position: relative;
+      overflow-x: auto;
+    }
+
+    /* The last column ends at the box edge: the ring is drawn inside. */
+    .fx-table-wrap .fx-menu-trigger:focus-visible {
+      outline-offset: -2px;
+    }
   }
 
   .fx-table th:first-child,
