@@ -58,12 +58,25 @@ function monthLabel(month: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
+/** The late rows listed above that fall in one month. */
+interface LateRows {
+  count: number
+  /** Money coming in is not a late bill: the rows are then worded as entries. */
+  income: boolean
+}
+
+function lateAbove({ count, income }: LateRows): string {
+  const one = count === 1
+  if (income) return `${count} ${one ? 'lançamento atrasado' : 'lançamentos atrasados'} acima`
+  return `${count} ${one ? 'atrasada' : 'atrasadas'} acima`
+}
+
 /**
  * "6 eventos, mais 3 atrasadas acima": the rows under a month and, apart, the
  * late ones listed above that the month's sums also include. Counts of rows only.
  */
-function monthCount(rows = 0, above = 0): string | null {
-  const late = above ? `${above} ${above === 1 ? 'atrasada' : 'atrasadas'} acima` : null
+function monthCount(rows = 0, above?: LateRows): string | null {
+  const late = above ? lateAbove(above) : null
   if (!rows) return late
   const own = `${rows} ${rows === 1 ? 'evento' : 'eventos'}`
   return late ? `${own}, mais ${late}` : own
@@ -74,23 +87,43 @@ function AlreadyRecorded() {
   return <span className="forecast-event-ask forecast-provisional">já lançado?</span>
 }
 
+/**
+ * The same words inside a link or button, so its box (and focus ring) spans the
+ * whole name column. They describe the control and stay out of its name.
+ */
+function AlreadyRecordedInside({ id }: { id: string }) {
+  return (
+    <span id={id} className="forecast-event-askbox" aria-hidden="true">
+      <AlreadyRecorded />
+    </span>
+  )
+}
+
 function EventRow({ event, provisionalFrom }: { event: ForecastEvent; provisionalFrom?: string | null }) {
   const route = eventRoute(event)
   const source = sourceText(event)
   const balance = event.balanceAfter
   const negative = balance !== null && balance < 0
   const provisional = balance !== null && isProvisionalOn(provisionalFrom, event.date)
+  const askId = useId()
   return (
     <li className="forecast-event">
-      <span className="forecast-event-title">
+      <span className="forecast-event-title" data-fill={route ? '' : undefined}>
         {route ? (
-          <Link to={route} className="forecast-event-link">
+          <Link
+            to={route}
+            className="forecast-event-link"
+            aria-describedby={event.likelyRecorded ? askId : undefined}
+          >
             {event.description}
+            {event.likelyRecorded && <AlreadyRecordedInside id={askId} />}
           </Link>
         ) : (
-          <span className="forecast-event-text">{event.description}</span>
+          <>
+            <span className="forecast-event-text">{event.description}</span>
+            {event.likelyRecorded && <AlreadyRecorded />}
+          </>
         )}
-        {event.likelyRecorded && <AlreadyRecorded />}
       </span>
       <span className="forecast-event-meta">
         {/* A late bill counts today, but the date on its row is the one it was due. */}
@@ -143,6 +176,8 @@ function SeriesItem({
   const listId = useId()
   const { first, last, events } = series
   const count = events.length
+  const askId = useId()
+  const asks = events.some((event) => event.likelyRecorded)
   const range =
     first.date === last.date
       ? formatDayMonth(first.date)
@@ -150,10 +185,12 @@ function SeriesItem({
   return (
     <li className="forecast-series">
       <div className="forecast-event forecast-event-series">
-        <span className="forecast-event-title">
+        <span className="forecast-event-title" data-fill="">
           <button
             type="button"
             className="forecast-series-toggle"
+            data-ask={asks ? '' : undefined}
+            aria-describedby={asks ? askId : undefined}
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
             onClick={onToggle}
@@ -164,8 +201,8 @@ function SeriesItem({
             <span className="forecast-series-count">
               {count} vezes, até {formatDayMonth(last.date)}
             </span>
+            {asks && <AlreadyRecordedInside id={askId} />}
           </button>
-          {events.some((event) => event.likelyRecorded) && <AlreadyRecorded />}
         </span>
         <span className="forecast-event-meta">
           <span className="forecast-event-date">{range}</span>
@@ -271,10 +308,14 @@ export default function EventTimeline({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const late = events.filter((event) => event.dueStatus === 'LATE')
   // A late bill counts on `date`, so that month's figures include what is listed above.
-  const lateByMonth = new Map<string, number>()
+  const lateByMonth = new Map<string, LateRows>()
   for (const event of late) {
     const month = event.date.slice(0, 7)
-    lateByMonth.set(month, (lateByMonth.get(month) ?? 0) + 1)
+    const rows = lateByMonth.get(month)
+    lateByMonth.set(month, {
+      count: (rows?.count ?? 0) + 1,
+      income: (rows?.income ?? false) || event.amount > 0,
+    })
   }
   const groups = new Map(
     groupEventsByMonth(events.filter((event) => event.dueStatus !== 'LATE')).map((group) => [group.month, group]),

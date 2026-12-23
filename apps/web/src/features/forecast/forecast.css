@@ -120,6 +120,17 @@
   }
 }
 
+/* The short window again: with the warning, the fifth dated row stays whole. */
+@media (min-width: 900px) {
+  .forecast-page .page-header {
+    margin-bottom: var(--space-xs);
+  }
+
+  .forecast-toolbar {
+    padding-bottom: var(--space-xs);
+  }
+}
+
 /* ---------- currency tabs ---------- */
 
 .forecast-tabs {
@@ -462,6 +473,15 @@
   scroll-margin-top: var(--topbar-height);
 }
 
+/* From 900px the page already scrolls clear of the top bar and a gap (the
+   scroll-padding in AppShell.css). Only the gap is taken back, so a picked
+   month's heading sits right under the bar. */
+@media (min-width: 900px) {
+  .forecast-month {
+    scroll-margin-top: calc(-1 * var(--space-sm));
+  }
+}
+
 /* Between months the heading band is enough; after the late group, a gap too. */
 .forecast-late + .forecast-month {
   margin-top: var(--space-sm);
@@ -586,7 +606,10 @@
    the cue. */
 .forecast-event-link {
   display: flex;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: center;
+  column-gap: var(--space-sm);
   min-height: var(--target-min);
   min-width: min(var(--target-min), 100%);
   max-width: 100%;
@@ -613,6 +636,15 @@
 .forecast-event-ask {
   font-size: var(--fs-label);
   white-space: nowrap;
+}
+
+/* Inside a link the words are not underlined with the name. */
+.forecast-event-askbox > .forecast-event-ask {
+  display: inline-block;
+}
+
+.forecast-series-toggle[data-ask] {
+  flex-wrap: wrap;
 }
 
 .forecast-event-meta {
@@ -767,7 +799,8 @@
 /* From 900px: the date; the name with where it comes from under it; the amount
    with the balance after it under it. The name column takes all the free width.
    The name's box is 44px high and reaches under the second line, which is drawn
-   up into it, so a short entry is no taller than its target. */
+   up into it, so a short entry is no taller than its target. A link or button
+   also spans the name column, so its focus ring goes around the source too. */
 @media (min-width: 900px) {
   .forecast-event-link,
   .forecast-series-toggle {
@@ -828,6 +861,10 @@
     align-items: start;
   }
 
+  .forecast-event-title[data-fill] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .forecast-event-link,
   .forecast-event-text,
   .forecast-series-toggle {
@@ -841,9 +878,32 @@
   .forecast-series-toggle {
     position: relative;
     z-index: 1;
+    flex-wrap: nowrap;
+    align-content: flex-start;
+    /* Room for the ring inside the box: the margins give it back, so no text
+       moves and no row grows. */
+    margin: 0 calc(-1 * var(--space-xs)) -1px;
+    padding-inline: var(--space-xs);
+    padding-bottom: calc(var(--forecast-sub-line) + 1px);
   }
 
-  .forecast-event-ask {
+  .forecast-event-link {
+    max-width: calc(100% + 2 * var(--space-xs));
+  }
+
+  .forecast-series-toggle {
+    width: calc(100% + 2 * var(--space-xs));
+  }
+
+  /* Inside the box: above it, the pinned heading would cover the ring's top on
+     the first row. */
+  .forecast-event-link:focus-visible,
+  .forecast-series-toggle:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* Inside a link or button the box's own padding already places it. */
+  .forecast-event-title > .forecast-event-ask {
     padding-top: var(--space-xs);
   }
 
@@ -911,11 +971,31 @@
     white-space: normal;
   }
 
+  .forecast-event-link,
+  .forecast-series-toggle[data-ask] {
+    flex-wrap: wrap;
+  }
+
   /* Nothing is drawn up under the name here. */
   .forecast-event-link,
   .forecast-event-text,
   .forecast-series-toggle {
-    padding-block: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .forecast-event-link {
+    max-width: 100%;
+  }
+
+  .forecast-series-toggle {
+    width: 100%;
+  }
+
+  /* The box has no padding here, so the ring goes around it. */
+  .forecast-event-link:focus-visible,
+  .forecast-series-toggle:focus-visible {
+    outline-offset: 2px;
   }
 
   .forecast-event-source,

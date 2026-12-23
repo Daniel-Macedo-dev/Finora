@@ -408,6 +408,35 @@ describe('ForecastPage', () => {
     expect(heading('Dezembro de 2026')).toBeInTheDocument()
   })
 
+  it('words the late rows of a month as entries when one of them is money coming in', async () => {
+    const [salary, invoice] = BASE_FORECAST.events
+    const late = (event: ForecastEvent, date: string): ForecastEvent => ({
+      ...event,
+      date,
+      dueDate: '2026-07-05',
+      dueStatus: 'LATE',
+    })
+    const month = (name: string) => ({ month: name, inflows: 0, outflows: 0, net: 0, endBalance: 2500 })
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, months: ['2026-08', '2026-09', '2026-10'].map(month) }],
+      events: [
+        late(invoice, '2026-08-01'),
+        late(invoice, '2026-08-02'),
+        late(salary, '2026-08-03'),
+        late(salary, '2026-09-01'),
+        late(invoice, '2026-10-01'),
+        { ...salary, date: '2026-08-05' },
+      ],
+    })
+    const heading = (name: string) => screen.getByRole('heading', { level: 3, name })
+    await screen.findByRole('heading', { name: /^Agosto de 2026/ })
+    expect(heading('Agosto de 2026 1 evento, mais 3 lançamentos atrasados acima')).toBeInTheDocument()
+    expect(heading('Setembro de 2026 1 lançamento atrasado acima')).toBeInTheDocument()
+    // A month with expenses only keeps the word for bills.
+    expect(heading('Outubro de 2026 1 atrasada acima')).toBeInTheDocument()
+  })
+
   it('says nothing about late entries in a month from which none was moved up', async () => {
     renderForecast(BASE_FORECAST)
     await screen.findByRole('heading', { name: /^Agosto de 2026/ })
