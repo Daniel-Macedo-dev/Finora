@@ -166,10 +166,13 @@ src/
   sucesso e o conteúdo quebra antes de poder pedir outra. Por isso “Tentar
   novamente” (`components/useDataRetry.ts`) primeiro pede de novo o que está no
   cache do React Query e só então redesenha, mostrando “Tentando…” por até 8 s.
-  A tela de erro também pergunta sozinha, uma vez por visita ao endereço, e a
-  cada “Tentar novamente” do aviso de conexão (ou quando o navegador volta a ter
-  rede), e nesses casos redesenha só se algo voltar diferente: assim sair e
-  voltar recupera. Uma recuperação pode melhorar o cache, nunca piorar: cada
+  A tela de erro também pergunta sozinha: na primeira vez que aparece em cada
+  visita ao endereço e a cada sinal de que a conexão pode ter voltado (“Tentar
+  novamente” do aviso de conexão, o navegador com rede outra vez ou a API
+  respondendo de novo). Nesses casos redesenha só se algo voltar diferente:
+  assim sair e voltar recupera. Enquanto a API não responde, o
+  `ConnectionProvider` (`offline/connection.tsx`) pergunta a cada 3 s, uma
+  pergunta por vez. Uma recuperação pode melhorar o cache, nunca piorar: cada
   `queryFn` é chamada uma vez, fora da entrada, e só uma resposta é guardada (na
   sessão, o usuário ou `null` no 401). A falha não muda o que dá para ler, nem
   durante o pedido; a entrada de sessão fica intacta e as demais ficam marcadas

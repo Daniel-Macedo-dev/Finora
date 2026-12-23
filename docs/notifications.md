@@ -176,6 +176,10 @@ reativa uma fonte resolvida.
 
 ## Navegador, privacidade e navegação
 
+Uma notificação do Windows pode continuar na tela depois que a sessão que a
+criou acabou. Clicada em outra sessão, mesmo a da mesma conta que entrou de novo,
+ela só traz a janela para a frente e fecha: não navega nem marca como lida.
+
 A permissão da API `Notification` só é solicitada por clique explícito na tela
 de configurações. A interface descreve `default`, `granted`, `denied` e
 `unsupported` em português e não repete o prompt após negação.

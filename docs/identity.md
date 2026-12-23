@@ -150,9 +150,13 @@ erro no campo indicado:
 | `recoveryCode` | recuperação sem o campo `recoveryCode` (texto vazio ou só separadores não é 400: é o 401 genérico `AUTH_RECOVERY_INVALID`, contado pelo limitador) | Informe o código de recuperação. |
 | `currentPassword` | geração do código em branco ou ausente | Informe a senha atual. |
 
-Senhas seguem a regra de sempre: de 8 a 72 caracteres em cadastro,
-reivindicação, troca de senha e recuperação (`newPassword`). Um corpo sem
-`username` responde 400.
+Uma senha que está sendo definida (cadastro, reivindicação, troca de senha e
+recuperação) tem de 8 a 72 caracteres e no máximo 72 bytes em UTF-8, o limite do
+bcrypt: letras com acento e emojis ocupam mais de um byte. Acima dos bytes, o
+400 vem no campo (`password` ou `newPassword`) com "A senha é longa demais:
+letras com acento, emojis e alguns símbolos ocupam mais espaço. Use uma senha
+mais curta."; acima de 72 caracteres, só com a mensagem do tamanho. O login e a
+senha atual não têm esse limite. Um corpo sem `username` responde 400.
 
 ## Cadastro
 
@@ -182,7 +186,8 @@ cria nada.
 Ordem de validação:
 
 1. Erros 400 de campo (usuário ausente, em branco ou acima de 255; código
-   ausente; `newPassword` fora de 8 a 72) respondem **antes de qualquer
+   ausente; `newPassword` fora de 8 a 72 caracteres ou acima de 72 bytes)
+   respondem **antes de qualquer
    busca e sem tocar o limitador**.
 2. O limitador é consultado (10 falhas por usuário e 50 por endereço, com
    contadores e mapa próprios, separados dos do login; a 11ª e a 51ª falha
@@ -232,6 +237,11 @@ no servidor: se o 200 de uma recuperação não chega, a nova senha já está
 valendo e a pessoa entra com ela e gera um código novo no perfil; se o 200 de
 uma geração não chega, o código antigo já não vale e ela gera de novo com a
 senha atual.
+
+## Troca de senha (`POST /api/profile/password`)
+
+A troca encerra as outras sessões da conta na mesma transação e mantém a que a
+fez. Se encerrá-las falhar, a senha não muda.
 
 ## Código no perfil (`POST /api/profile/recovery-code`)
 
