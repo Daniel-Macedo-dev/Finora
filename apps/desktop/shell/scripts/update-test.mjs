@@ -21,6 +21,7 @@ import {
   shot, sleep, waitForFirstHeading, waitForMain, waitForPage, waitUntil,
 } from './lib.mjs'
 import { signUpdate } from './sign-update.mjs'
+import { UI } from './ui-texts.mjs'
 
 delete process.env.FINORA_DESKTOP_DATA_DIR // the installed app always uses the default data dir
 delete process.env.FINORA_DEV_UPDATE_PUBLIC_KEYS // only the scenarios below may inject test keys
@@ -375,7 +376,7 @@ await runMain('update-test', async () => {
     if (now !== '0.0.1') throw new Error(`the old installer left version ${now}; the in-app guard cannot be tested`)
     const app = launchApp(exe, { port: CDP_PORT })
     const browser = await connectCdp(CDP_PORT)
-    const page = await waitForPage(browser, async (p) => p.url().startsWith('data:') && /mais antiga/.test(await p.textContent('body')), { timeout: 60000 })
+    const page = await waitForPage(browser, async (p) => p.url().startsWith('data:') && (await p.textContent('body')).includes(UI.downgradeNotice.text), { timeout: 60000 })
     await shot(page, 'downgrade-refused')
     if (await portListening(LISTEN_PORT)) throw new Error(`port ${LISTEN_PORT} is listening: the API started`)
     if (processesUnder(installDir).some((p) => /^FinoraApi/i.test(p.name))) throw new Error('an API process is running')
