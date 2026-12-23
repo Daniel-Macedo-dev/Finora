@@ -130,10 +130,11 @@ export default function HomePage() {
   const open = inCurrency.filter((event) => !event.unassigned)
   const loose = inCurrency.length - open.length
 
-  // By the accounts, not the balances: the API lists no group for a zero one.
+  // By the accounts, not the balances alone: the API lists no group for a zero
+  // one. A balance still wins over a list that may be older than it.
   const empty =
-    !!dashboard.data && !!forecast.data && accounts.data?.length === 0 && events.length === 0 && entries.length === 0
-    && ordered.length === 0
+    !!dashboard.data && !!forecast.data && accounts.data?.length === 0 && balances.length === 0 && events.length === 0
+    && entries.length === 0 && ordered.length === 0
 
   let headline: ReactNode
   if (dashboard.isPending) {

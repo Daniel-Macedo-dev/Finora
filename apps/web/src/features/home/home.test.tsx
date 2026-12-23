@@ -49,6 +49,10 @@ const server = {
   empty: false,
   /** With `empty`: there is one account, at zero. */
   zeroAccount: false,
+  /** With `empty`: the balance the dashboard already has for a first account. */
+  firstBalance: 0,
+  accountsFail: false,
+  accountsGate: null as null | Promise<void>,
   /** The plan is a recurring card purchase of R$ 300 in 3 installments. */
   cardPlan: false,
   /** The invoice due day of that purchase, when it is not the purchase's own day. */
@@ -90,6 +94,7 @@ function reset() {
     posts: [], plan: 'SCHEDULED', planLinked: false, planDate: LATE_DAY, rent: 'SCHEDULED', rentLinked: false,
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
     down: false, gate: null, provisional: true, missingRate: false, usdRate: false, empty: false, zeroAccount: false,
+    firstBalance: 0, accountsFail: false, accountsGate: null,
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false,
   })
@@ -169,7 +174,7 @@ function dashboard() {
   return {
     baseCurrency: 'BRL',
     accountBalances: {
-      byCurrency: server.empty ? [] : [
+      byCurrency: server.empty ? (server.firstBalance ? [{ currency: 'BRL', amount: server.firstBalance }] : []) : [
         { currency: 'BRL', amount: figures().balance },
         ...(server.missingRate ? [{ currency: 'GBP', amount: 565 }] : []),
         ...(server.usdRate ? [{ currency: 'USD', amount: 100 }] : []),
@@ -294,6 +299,8 @@ beforeEach(() => {
       return respond({ content, totalElements: content.length })
     }
     if (path === '/accounts') {
+      if (server.accountsGate) await server.accountsGate
+      if (server.accountsFail) return respond({ detail: 'x' }, 500)
       const balance = server.zeroAccount ? 0 : 5112.4
       return respond(server.empty && !server.zeroAccount
         ? []
@@ -311,8 +318,9 @@ afterEach(() => {
 
 let client: QueryClient
 
-function renderHome() {
+function renderHome(seed?: (cache: QueryClient) => void) {
   client = createQueryClient({ queries: { retry: false } })
+  seed?.(client)
   return render(
     <QueryClientProvider client={client}>
       <ConnectionProvider>
@@ -526,6 +534,16 @@ describe('the statement', () => {
     renderHome()
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(screen.getByRole('button', { name: 'Anotar' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the first balance when the cached account list is still empty', async () => {
+    server.empty = true
+    server.firstBalance = 100
+    server.accountsFail = true
+    renderHome((cache) => cache.setQueryData(['accounts'], []))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(sentence()).toHaveTextContent(money('R$ 100,00'))
     expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
   })
 
