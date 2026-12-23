@@ -173,6 +173,14 @@ class NotificationTest {
     }
 
     @Test
+    void aDeliveryWithOnlyHalfOfTheMoneyPairIsRefused() {
+        assertThatThrownBy(() -> new NotificationDtos.BrowserClaimResponse(
+                1L, 1, "Título", null, CurrencyCode.USD, "/commitments"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("valor e moeda de uma entrega aparecem juntos ou não aparecem");
+    }
+
+    @Test
     void aNotificationCannotBeCreatedWithoutNamingItsCurrency() {
         assertThatThrownBy(() -> new Notification(7L, "COMMITMENT:2:2026-07-21", "evt",
                 DueEventType.RECURRING_OVERDUE, DueEventSeverity.CRITICAL, DAY, "Título",

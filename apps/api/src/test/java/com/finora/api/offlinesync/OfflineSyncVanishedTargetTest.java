@@ -394,6 +394,8 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
 
         if (deleted) {
             assertRemoteDeleted(result);
+            assertThat(result.get("conflict").get("detail").stringValue())
+                    .isEqualTo("Este registro não existe mais no Finora.");
         } else {
             assertThat(result.get("status").stringValue()).isEqualTo("CONFLICT");
             JsonNode conflict = result.get("conflict");
@@ -544,6 +546,8 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
                 JsonNode conflict = result.get("conflict");
                 assertThat(conflict.get("conflictType").stringValue())
                         .isEqualTo("VERSION_MISMATCH");
+                assertThat(conflict.get("detail").stringValue()).isEqualTo(
+                        "Este registro foi alterado no Finora enquanto a sincronização acontecia.");
                 assertThat(conflict.get("resolutionOptions")).hasSize(4);
             }
             case NOT_FOUND -> assertError(result, "REJECTED",
@@ -552,7 +556,7 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
             case DEPENDENCY -> assertError(result, "DEPENDENCY_MISSING",
                     "SYNC_DEPENDENCY_MISSING", "Ainda não sincronizado.");
             case LAZY_REFERENCE -> assertError(result, "REJECTED", "SYNC_REFERENCE_NOT_FOUND",
-                    "Um registro relacionado não existe mais no servidor.");
+                    "Um registro relacionado não existe mais no Finora.");
             case NONE -> assertThat(status).as(result.toString()).isEqualTo("APPLIED");
         }
     }
@@ -572,7 +576,7 @@ class OfflineSyncVanishedTargetTest extends OfflineSyncTestSupport {
 
         assertRemoteDeleted(result);
         assertThat(result.get("conflict").get("detail").stringValue())
-                .isEqualTo("Esta transação não existe mais no servidor.");
+                .isEqualTo("Esta transação não existe mais no Finora.");
     }
 
     @Test

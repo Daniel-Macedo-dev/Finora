@@ -104,7 +104,7 @@ public class PurchaseOptionMutationHandler implements MutationHandler {
         PurchaseOption existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(),
                 PurchaseOptionResponse.from(existing),
-                "Esta opção de compra foi alterada em outro dispositivo depois da sua edição offline.");
+                "Esta opção de compra foi alterada depois desta mudança.");
         wishlist.updateOption(existing.getItem().getId(), existing.getId(),
                 toRequest((OptionPayload) command.payload()));
         // The optimistic version is assigned at flush; read it only afterwards.
@@ -118,7 +118,7 @@ public class PurchaseOptionMutationHandler implements MutationHandler {
         PurchaseOption existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(),
                 PurchaseOptionResponse.from(existing),
-                "Esta opção de compra foi alterada em outro dispositivo depois da sua exclusão offline.");
+                "Esta opção de compra foi alterada depois desta mudança.");
         Long id = existing.getId();
         wishlist.deleteOption(existing.getItem().getId(), id);
         return new AppliedMutation(existing.getClientResourceId(), id, null, null);
@@ -127,7 +127,7 @@ public class PurchaseOptionMutationHandler implements MutationHandler {
     private PurchaseOption require(MutationCommand command) {
         return command.resolver().findPurchaseOption(command.userId(), command.target())
                 .orElseThrow(() -> ResourceResolver.remoteDeleted(
-                        "Esta opção de compra não existe mais no servidor."));
+                        "Esta opção de compra não existe mais no Finora."));
     }
 
     private static PurchaseOptionRequest toRequest(OptionPayload payload) {

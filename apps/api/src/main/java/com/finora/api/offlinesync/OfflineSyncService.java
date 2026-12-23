@@ -229,7 +229,7 @@ public class OfflineSyncService {
         if (envelope.operation() == SyncOperation.CREATE) {
             if (!hasClientId) {
                 throw new SyncRejectedException("SYNC_CREATE_REQUIRES_CLIENT_ID",
-                        "Uma criação offline precisa do identificador gerado no dispositivo.");
+                        "Uma criação offline precisa do identificador gerado neste computador.");
             }
             if (envelope.baseVersion() != null) {
                 throw new SyncRejectedException("SYNC_CREATE_WITH_BASE_VERSION",
