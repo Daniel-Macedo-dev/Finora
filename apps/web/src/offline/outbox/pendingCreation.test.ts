@@ -6,6 +6,7 @@ import {
   orderForReplay,
   queueMutation,
   QueueRejectedError,
+  reviseQueued,
   sameResource,
   type QueueRequest,
 } from './queue'
@@ -146,6 +147,27 @@ function revise(current: VaultPayload, target: OutboxEntry, change: object = {})
             ...entry,
             clientMutationId: newId(),
             payload: { ...entry.payload, ...change },
+            status: 'PENDING',
+            attemptCount: 0,
+            nextAttemptAt: null,
+            lastError: null,
+            conflict: null,
+            notOnServer: true,
+          }
+        : entry),
+  }
+}
+
+/** "Aplicar minha alteração", as the provider does it. */
+function applyLocal(current: VaultPayload, target: OutboxEntry): VaultPayload {
+  return {
+    ...current,
+    outbox: current.outbox.map((entry): OutboxEntry =>
+      entry.clientMutationId === target.clientMutationId
+        ? {
+            ...entry,
+            clientMutationId: newId(),
+            baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,
             status: 'PENDING',
             attemptCount: 0,
             nextAttemptAt: null,
@@ -646,10 +668,9 @@ async function steps(seed: number, tick: () => void): Promise<string[]> {
   const refusedOptions = new Set<string>()
   let refusingPrices = false
   server.refuses = (envelope) =>
-    envelope.operation === 'CREATE'
-    && (envelope.resourceType === 'PURCHASE_OPTION'
-      ? refusedOptions.has(envelope.target.clientResourceId!)
-      : refusingPrices)
+    envelope.resourceType === 'PURCHASE_OPTION'
+      ? envelope.operation === 'CREATE' && refusedOptions.has(envelope.target.clientResourceId!)
+      : envelope.operation !== 'DELETE' && refusingPrices
 
   let current = [
     option('option-a'),
@@ -669,7 +690,7 @@ async function steps(seed: number, tick: () => void): Promise<string[]> {
 
   for (let step = 0; step < 12; step += 1) {
     const value = 100 + step
-    const act = next(11)
+    const act = next(14)
     tick()
     if (act === 0) {
       const got = next(5)
@@ -718,6 +739,24 @@ async function steps(seed: number, tick: () => void): Promise<string[]> {
       refusedOptions.add(OPTIONS[next(2)])
     } else if (act === 10) {
       refusingPrices = !refusingPrices
+    } else if (act === 11) {
+      // Another device saves the prices as they are: what is queued is now stale.
+      for (const record of server.of('PRICE_SNAPSHOT')) record.version = (record.version ?? 0) + 1
+    } else if (act >= 12) {
+      // "Editar e tentar de novo" with a new value, as the provider does it.
+      const offered = current.outbox.filter(
+        (entry) =>
+          entry.operation === 'UPDATE'
+          && (entry.status === 'CONFLICT' || entry.status === 'FAILED_PERMANENT')
+          && entry.conflict?.conflictType !== 'REMOTE_DELETED'
+          && typed.has(entry.clientResourceId),
+      )
+      const chosen = offered[next(Math.max(offered.length, 1))]
+      if (chosen) {
+        const payload = { ...chosen.payload, basePrice: value }
+        current = { ...current, outbox: reviseQueued(current.outbox, chosen, payload, null) }
+        typed.set(chosen.clientResourceId, value)
+      }
     }
     expect(blockedOnGone(current), 'blocked on an id that is gone').toEqual([])
     note()
@@ -725,10 +764,20 @@ async function steps(seed: number, tick: () => void): Promise<string[]> {
 
   // Everything answered; the person then deals with whatever was refused.
   refusingPrices = false
-  for (let pass = 0; pass < 4; pass += 1) {
+  for (let pass = 0; pass < 6; pass += 1) {
     tick()
     current = await settle(current, server)
     note()
+    // A conflict holding what was typed last is applied; an older one is dropped.
+    for (const entry of current.outbox.filter((one) => one.status === 'CONFLICT')) {
+      const own = entry.clientResourceId
+      const last = entry.operation === 'DELETE'
+        ? !typed.has(own)
+        : entry.payload.basePrice === typed.get(own)
+      current = last && entry.conflict?.conflictType === 'VERSION_MISMATCH'
+        ? applyLocal(current, entry)
+        : discardEntry(current, entry, 'DISCARDED')
+    }
     for (const entry of current.outbox.filter((one) => one.status === 'FAILED_PERMANENT')) {
       current = entry.resourceType === 'PURCHASE_OPTION'
         ? discardOption(current, entry.clientResourceId)
