@@ -944,6 +944,183 @@ describe('ForecastPage', () => {
     })
   })
 
+  describe('the rows of the lowest and of the first negative balance', () => {
+    const entry = (
+      description: string,
+      date: string,
+      balanceAfter: number,
+      over: Partial<ForecastEvent> = {},
+    ): ForecastEvent => ({
+      ...BASE_FORECAST.events[0],
+      description,
+      date,
+      amount: -100,
+      balanceAfter,
+      commitmentId: null,
+      ...over,
+    })
+    const weekly = (date: string, balanceAfter: number) => entry('Feira', date, balanceAfter, { commitmentId: 7 })
+    const forecast = (summary: Partial<ForecastCurrencySummary>, events: ForecastEvent[]): Forecast => ({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, ...summary }],
+      events,
+    })
+    const lowest = (lowestBalance: number, lowestBalanceDate: string) => ({ lowestBalance, lowestBalanceDate })
+    const marks = () => [...document.querySelectorAll('.forecast-event-mark')].map((mark) => mark.textContent)
+    const row = (name: string) => screen.getByText(name).closest<HTMLElement>('.forecast-event')!
+    const balance = (of: Element) => of.querySelector<HTMLElement>('.forecast-event-balance')!
+
+    it('marks two rows, in place of the word “saldo”, where a screen reader reads it with the balance', async () => {
+      renderForecast(
+        forecast({ ...lowest(-300, '2026-08-03'), firstNegativeDate: '2026-08-02' }, [
+          entry('Salário', '2026-08-01', 500),
+          entry('Aluguel', '2026-08-02', -50),
+          entry('Luz', '2026-08-03', -300),
+          entry('Bônus', '2026-08-04', 900),
+        ]),
+      )
+      await screen.findByText('Salário')
+      expect(marks()).toEqual(['primeiro saldo negativo', 'menor saldo'])
+      // The mark says “negativo” itself: the row does not say it a second time.
+      expect(balance(row('Aluguel'))).toHaveTextContent(/^primeiro saldo negativo -R\$\s*50,00$/)
+      expect(balance(row('Aluguel'))).toHaveClass('forecast-negative')
+      expect(balance(row('Luz'))).toHaveTextContent(/^menor saldo -R\$\s*300,00\s*negativo$/)
+      expect(balance(row('Salário'))).toHaveTextContent(/^saldo R\$\s*500,00$/)
+      const rules = [...cssRules('index.css'), ...cssRules('features/forecast/forecast.css')]
+      for (const mark of document.querySelectorAll('.forecast-event-mark')) {
+        expect(mark.closest('[aria-hidden], .visually-hidden')).toBeNull()
+        expect(declaredValue(mark, 'font-weight', rules)).toBe('600')
+      }
+    })
+
+    it('writes one mark that says both when they fall on the same row', async () => {
+      renderForecast(
+        forecast({ ...lowest(-300, '2026-08-02'), firstNegativeDate: '2026-08-02' }, [
+          entry('Salário', '2026-08-01', 500),
+          entry('Aluguel', '2026-08-02', -300),
+        ]),
+      )
+      await screen.findByText('Salário')
+      expect(marks()).toEqual(['menor saldo, primeiro negativo'])
+      expect(balance(row('Aluguel'))).toHaveTextContent(/^menor saldo, primeiro negativo -R\$\s*300,00$/)
+    })
+
+    it.each([
+      ['the lowest balance', lowest(100, '2026-08-10'), 100, 'menor saldo', 'menor saldo em 10/08'],
+      [
+        'the first negative balance',
+        { ...lowest(-900, '2026-08-30'), firstNegativeDate: '2026-08-10' },
+        -20,
+        'primeiro saldo negativo',
+        'primeiro saldo negativo em 10/08',
+      ],
+    ])(
+      'carries %s on the closed series, with its date, and on the occurrence once open',
+      async (_case, summary, value, onRow, onSeries) => {
+        renderForecast(forecast(summary, [weekly('2026-08-03', 700), weekly('2026-08-10', value)]))
+        const toggle = await screen.findByRole('button', { name: 'Feira 2 vezes, até 10/08' })
+        const series = toggle.closest<HTMLElement>('.forecast-event')!
+        expect(marks()).toEqual([onSeries])
+        // No amount beside it; the row takes its second line.
+        expect(balance(series).textContent).toBe(onSeries)
+        expect(balance(series).classList.contains('forecast-negative')).toBe(value < 0)
+        expect(series).not.toHaveAttribute('data-single')
+
+        await userEvent.click(toggle)
+        const [, second] = within(screen.getByRole('list', { name: /^Feira: ocorrências/ })).getAllByRole('listitem')
+        expect(marks()).toEqual([onRow])
+        expect(balance(second)).toHaveTextContent(new RegExp(`^${onRow} -?R\\$`))
+        expect(series.querySelector('.forecast-event-balance')).toBeNull()
+        expect(series).toHaveAttribute('data-single')
+      },
+    )
+
+    it('carries both marks of one series, each with its date', async () => {
+      renderForecast(
+        forecast({ ...lowest(-200, '2026-08-17'), firstNegativeDate: '2026-08-10' }, [
+          weekly('2026-08-03', 100),
+          weekly('2026-08-10', -50),
+          weekly('2026-08-17', -200),
+        ]),
+      )
+      await screen.findByRole('button', { name: /^Feira/ })
+      expect(marks()).toEqual(['primeiro saldo negativo em 10/08', '· menor saldo em 17/08'])
+    })
+
+    it('marks a late row', async () => {
+      const late = { dueDate: '2026-07-05', dueStatus: 'LATE' as const }
+      renderForecast(
+        forecast({ ...lowest(-40, '2026-07-14'), firstNegativeDate: '2026-07-14' }, [
+          entry('Condomínio', '2026-07-14', -40, late),
+          entry('Salário', '2026-08-01', 500),
+        ]),
+      )
+      await screen.findByText('Salário')
+      expect(marks()).toEqual(['menor saldo, primeiro negativo'])
+      expect(balance(row('Condomínio'))).toHaveTextContent(/^menor saldo, primeiro negativo -R\$\s*40,00$/)
+    })
+
+    it('marks no row when the lowest balance is the opening one', async () => {
+      // A later row comes back to the same value: another date, so not the lowest's row.
+      renderForecast(
+        forecast({ openingBalance: 1500, ...lowest(1500, '2026-07-14') }, [
+          entry('Salário', '2026-08-01', 1600),
+          entry('Aluguel', '2026-08-02', 1500),
+        ]),
+      )
+      await screen.findByText('Salário')
+      expect(marks()).toEqual([])
+    })
+
+    it('marks no first negative row when the opening balance is already negative', async () => {
+      renderForecast(
+        forecast({ openingBalance: -100, ...lowest(-300, '2026-08-02'), firstNegativeDate: '2026-08-01' }, [
+          entry('Aluguel', '2026-08-01', -200),
+          entry('Luz', '2026-08-02', -300),
+        ]),
+      )
+      await screen.findByText('Aluguel')
+      expect(marks()).toEqual(['menor saldo'])
+      expect(balance(row('Aluguel'))).toHaveTextContent(/^saldo -R\$\s*200,00\s*negativo$/)
+    })
+
+    it('marks only the first of two events of a day that leave the same balance', async () => {
+      renderForecast(
+        forecast(lowest(300, '2026-08-02'), [
+          entry('Aluguel', '2026-08-02', 300),
+          entry('Estorno', '2026-08-02', 300, { amount: 0 }),
+        ]),
+      )
+      await screen.findByText('Aluguel')
+      expect(marks()).toEqual(['menor saldo'])
+      expect(balance(row('Aluguel'))).toHaveTextContent(/^menor saldo/)
+    })
+
+    it('marks each currency by its own summary', async () => {
+      const usd = { currency: 'USD' as const }
+      renderForecast({
+        ...BASE_FORECAST,
+        byCurrency: [
+          { ...BRL_SUMMARY, ...lowest(300, '2026-08-02') },
+          { ...USD_SUMMARY, ...lowest(200, '2026-08-03') },
+        ],
+        events: [
+          entry('Aluguel', '2026-08-02', 300),
+          entry('Luz', '2026-08-03', 200),
+          entry('Domain', '2026-08-02', 300, usd),
+          entry('Hosting', '2026-08-03', 200, usd),
+        ],
+      })
+      await screen.findByText('Aluguel')
+      expect(marks()).toEqual(['menor saldo'])
+      expect(balance(row('Aluguel'))).toHaveTextContent(/^menor saldo R\$/)
+
+      await userEvent.click(screen.getByRole('tab', { name: 'USD' }))
+      expect(marks()).toEqual(['menor saldo'])
+      expect(balance(row('Hosting'))).toHaveTextContent(/^menor saldo US\$/)
+    })
+  })
+
   it('links invoice events to the invoice detail page', async () => {
     renderForecast(BASE_FORECAST)
     const link = await screen.findByRole('link', { name: 'Fatura Cartão Roxo' })

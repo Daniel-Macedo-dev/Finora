@@ -5,7 +5,7 @@ import Money from '../../components/Money'
 import { formatDate, formatMonth } from '../../lib/format'
 import EventAmount from './EventAmount'
 import { groupEventsByMonth, type SeriesRow, type TimelineRow } from './eventGroups'
-import { isProvisionalOn, monthHeadingId } from './ledger'
+import { balanceMarks, isProvisionalOn, monthHeadingId } from './ledger'
 import {
   FORECAST_SOURCE_LABELS,
   type ForecastCurrencySummary,
@@ -153,10 +153,13 @@ function EventRow({
   event,
   provisionalFrom,
   namesAccount,
+  mark,
 }: {
   event: ForecastEvent
   provisionalFrom?: string | null
   namesAccount: boolean
+  /** Takes the place of the word "saldo" on the row of the lowest or first negative balance. */
+  mark?: string
 }) {
   const route = eventRoute(event)
   const source = sourceText(event, namesAccount)
@@ -202,9 +205,11 @@ function EventRow({
       {balance !== null && (
         <span className={`forecast-event-balance${negative ? ' forecast-negative' : ''}`}>
           <span>
-            saldo <Money value={balance} currency={event.currency} />
+            {mark ? <span className="forecast-event-mark">{mark}</span> : 'saldo'}{' '}
+            <Money value={balance} currency={event.currency} />
           </span>
-          {negative && (
+          {/* A mark that says "negativo" is not followed by the word again. */}
+          {negative && !mark?.includes('negativo') && (
             <span className="forecast-balance-words">
               <span className="forecast-negative">negativo</span>
             </span>
@@ -222,12 +227,14 @@ function SeriesItem({
   onToggle,
   provisionalFrom,
   namesAccount,
+  marks,
 }: {
   series: SeriesRow
   open: boolean
   onToggle: () => void
   provisionalFrom?: string | null
   namesAccount: boolean
+  marks: ReadonlyMap<ForecastEvent, string>
 }) {
   const listId = useId()
   const { first, last, events } = series
@@ -239,10 +246,13 @@ function SeriesItem({
     first.date === last.date
       ? formatDayMonth(first.date)
       : `${formatDayMonth(first.date)} – ${formatDayMonth(last.date)}`
+  // Closed, the row carries its occurrences' marks; open, each is on its own row.
+  const marked = open ? [] : events.filter((event) => marks.has(event))
+  const negativeMark = marked.some((event) => event.balanceAfter !== null && event.balanceAfter < 0)
   return (
     <li className="forecast-series">
-      {/* It has no balance: without a source there is nothing for a second line. */}
-      <div className="forecast-event forecast-event-series" data-single={source ? undefined : ''}>
+      {/* It has no balance: without a source or a mark there is nothing for a second line. */}
+      <div className="forecast-event forecast-event-series" data-single={source || marked.length ? undefined : ''}>
         <span className="forecast-event-title" data-fill="">
           <button
             type="button"
@@ -270,6 +280,16 @@ function SeriesItem({
           <EventAmount amount={first.amount} currency={first.currency} />
           <span className="forecast-event-each">cada</span>
         </span>
+        {marked.length > 0 && (
+          <span className={`forecast-event-balance${negativeMark ? ' forecast-negative' : ''}`}>
+            {marked.map((event, index) => (
+              <span key={index} className="forecast-event-mark">
+                {index > 0 && '· '}
+                {marks.get(event)} em {formatDayMonth(event.date)}
+              </span>
+            ))}
+          </span>
+        )}
       </div>
       {open && (
         <ul id={listId} className="forecast-series-events" aria-label={`${first.description}: ocorrências, ${range}`}>
@@ -279,6 +299,7 @@ function SeriesItem({
               event={event}
               provisionalFrom={provisionalFrom}
               namesAccount={namesAccount}
+              mark={marks.get(event)}
             />
           ))}
         </ul>
@@ -337,11 +358,13 @@ function LateGroup({
   events,
   summary,
   namesAccount,
+  marks,
   lineAt,
 }: {
   events: ForecastEvent[]
   summary?: ForecastCurrencySummary
   namesAccount: boolean
+  marks: ReadonlyMap<ForecastEvent, string>
   /** The row the provisional line goes before, when it falls in this group. */
   lineAt?: number
 }) {
@@ -354,6 +377,7 @@ function LateGroup({
       event={event}
       provisionalFrom={from}
       namesAccount={namesAccount}
+      mark={marks.get(event)}
     />
   ))
   return (
@@ -399,6 +423,7 @@ export default function EventTimeline({
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const { namesAccount, note } = listNaming(events, filteredAccountId, openAccounts)
+  const marks = balanceMarks(events, summary)
   const late = events.filter((event) => event.dueStatus === 'LATE')
   // A late bill counts on `date`, so that month's figures include what is listed above.
   const lateByMonth = new Map<string, LateRows>()
@@ -451,6 +476,7 @@ export default function EventTimeline({
         onToggle={() => toggle(item.key)}
         provisionalFrom={summary?.provisionalFrom}
         namesAccount={namesAccount}
+        marks={marks}
       />
     ) : (
       <EventRow
@@ -458,6 +484,7 @@ export default function EventTimeline({
         event={item.event}
         provisionalFrom={summary?.provisionalFrom}
         namesAccount={namesAccount}
+        mark={marks.get(item.event)}
       />
     )
   }
@@ -466,7 +493,13 @@ export default function EventTimeline({
     <div className="forecast-timeline">
       {note && <p className="forecast-list-note">{note}</p>}
       {late.length > 0 && (
-        <LateGroup events={late} summary={summary} namesAccount={namesAccount} lineAt={lineAtIn('late')} />
+        <LateGroup
+          events={late}
+          summary={summary}
+          namesAccount={namesAccount}
+          marks={marks}
+          lineAt={lineAtIn('late')}
+        />
       )}
       {months.map((month) => {
         const group = groups.get(month)

@@ -787,6 +787,11 @@ li.forecast-provisional-note {
   line-height: var(--lh-caption);
 }
 
+/* "menor saldo", "primeiro saldo negativo": the row's own words, only heavier. */
+.forecast-event-mark {
+  font-weight: 600;
+}
+
 /* After the muted balance and the figures, which they recolour. */
 .forecast-negative,
 .forecast-event-balance.forecast-negative,
