@@ -168,8 +168,8 @@ Requisitos: **Java 21**, **Node 22.13 ou mais novo na linha 22** (ou 24+), **npm
 11.21.3 ou mais novo**, **Docker** (Compose v2). Maven e browsers do Playwright são obtidos
 automaticamente.
 
-O Node 22 vem com um npm mais antigo, que a instalação recusa. Atualize-o a partir
-da raiz do repositório:
+O Node 22, o Node 25, o Node 24 anterior ao 24.23 e o Node 26 anterior ao 26.14 vêm com um
+npm mais antigo, que a instalação recusa. Atualize-o a partir da raiz do repositório:
 
 ```bash
 npm install -g npm@11.21.3

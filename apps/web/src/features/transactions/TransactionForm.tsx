@@ -5,7 +5,7 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { Regua } from '../../components/signature'
 import { errorMessage } from '../../components/states'
-import { api, ApiError, NetworkError, OfflineMutationError } from '../../lib/api'
+import { api, ApiError, NetworkError, OfflineMutationError, UnconfirmedSaveError } from '../../lib/api'
 import { isDesktopApp } from '../../lib/desktop'
 import {
   currencyFractionDigits,
@@ -46,7 +46,7 @@ interface FieldErrors {
 /** Currency used only while the user's settings have not arrived. */
 const FALLBACK_CURRENCY: CurrencyCode = currencyOptions[0].code
 
-/** What the Windows app says of a save the API did not answer. */
+/** What the Windows app says of a save that was never sent. */
 const NOT_ANSWERED = 'O Finora não respondeu: nada foi salvo.'
 
 export default function TransactionForm({
@@ -123,11 +123,13 @@ export default function TransactionForm({
   const windowsApp = isDesktopApp()
   // With no answer there is no category to choose, so that is what stops the save.
   const noList = windowsApp && !categories.data && categories.error instanceof NetworkError
-  const unanswered =
-    noList
-    || (windowsApp
-      && (submitError instanceof NetworkError || submitError instanceof OfflineMutationError))
-  const refusal = offlineRefusal || (unanswered ? NOT_ANSWERED : null)
+  // Only what was never sent may be told that nothing was saved.
+  const unsent = noList || (windowsApp && submitError instanceof OfflineMutationError)
+  // A save that may have been recorded says so, whatever the connection is now.
+  const refusal =
+    submitError instanceof UnconfirmedSaveError
+      ? null
+      : offlineRefusal || (unsent ? NOT_ANSWERED : null)
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()

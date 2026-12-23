@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../../lib/api'
 import { keepFreshAfterChange } from '../../lib/freshAfterChange'
 import { currentMonth, todayIso } from '../../lib/month'
 import { AUTH_ME_KEY } from '../auth/api'
@@ -1234,6 +1235,39 @@ describe('a bill that may already be recorded', () => {
   })
 })
 
+describe('what an answered row reads again', () => {
+  const candidateReads = () => vi.mocked(fetch).mock.calls
+    .filter(([input]) => String(input).endsWith('/link-candidates')).length
+
+  async function payTheInvoice(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    await within(row('Fatura Nubank')).findByText(/Pagamento registrado/)
+  }
+
+  it('asks for the matching entries again after a payment, even with no newer forecast', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ })
+    expect(candidateReads()).toBe(1)
+    // No newer forecast arrives to ask for them under a new key.
+    server.forecastFails = true
+    await payTheInvoice(user)
+    await waitFor(() => expect(candidateReads()).toBe(2))
+  })
+
+  it('has the cards and the bills read again after a payment', async () => {
+    const user = userEvent.setup()
+    const elsewhere = [['credit-cards'], ['credit-cards', 2], ['commitments', 'upcoming', 2]]
+    renderHome((cache) => elsewhere.forEach((key) => cache.setQueryData(key, [])))
+    await loaded()
+    await payTheInvoice(user)
+    await waitFor(() => expect(elsewhere.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true]))
+  })
+})
+
 describe('past entries', () => {
   it('shows inside a bill only the entries around its due day, and the rest at the end', async () => {
     const near = addDays(LATE_DAY, -2)
@@ -1608,6 +1642,60 @@ describe('the writing line', () => {
     expect(what).toHaveFocus()
     expect(screen.getByRole('textbox', { name: 'Gastei' })).toHaveValue('')
     expect(writes()).toEqual(['/transactions'])
+  })
+
+  it('keeps the line through the rereads after a lost answer, then shows the recorded expense once', async () => {
+    const user = userEvent.setup()
+    // As in main.tsx: kept fresh before the home first renders.
+    renderHome((cache) => keepFreshAfterChange(cache))
+    await loaded()
+    await fill(user)
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    const reads = (path: string) => vi.mocked(fetch).mock.calls
+      .filter(([input, init]) => !init?.method && String(input).includes(path)).length
+    const figureReads = () => [reads('/dashboard'), reads('/forecast'), reads('/transactions?')]
+    const before = figureReads()
+    // Every attempt, also one made while nothing answers.
+    const posts = () => vi.mocked(fetch).mock.calls
+      .filter(([input, init]) => init?.method === 'POST' && String(input).endsWith('/transactions'))
+    const amount = screen.getByRole('textbox', { name: 'Gastei' })
+    const save = screen.getByRole('button', { name: 'Anotar' })
+
+    // The API records the expense and stops answering before its answer arrives.
+    server.appliedThenLost = true
+    await user.click(save)
+    expect(await screen.findByText(UNKNOWN)).toHaveAttribute('role', 'alert')
+    server.entries = [TODAY]
+    server.balances = [{ currency: 'BRL', amount: 5099.9 }]
+
+    // All of it is asked again; the figures the save changed are not shown as current.
+    await waitFor(() => figureReads().forEach((count, index) => expect(count).toBeGreaterThan(before[index])))
+    await waitFor(() => expect(sentence()).toHaveTextContent('O seu saldo não carregou.'))
+    expect(amount).toHaveValue('12,50')
+    expect(save).toHaveFocus()
+
+    server.appliedThenLost = false
+    server.down = false
+    server.held = []
+    act(() => { reportApiReachability(true) })
+    await waitFor(() => expect(sentence()).toHaveTextContent('atualizando…'))
+    expect(screen.getByText(UNKNOWN)).toBeInTheDocument()
+    expect(amount).toHaveValue('12,50')
+    expect(save).toHaveFocus()
+
+    const held = server.held
+    server.held = null
+    await act(async () => held.forEach((done) => done()))
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('Você tem R$ 5.099,90.')))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.getAllByText(`Lançamento ${TODAY}`)).toHaveLength(1)
+    expect(screen.getByText(UNKNOWN)).toBeInTheDocument()
+    expect(amount).toHaveValue('12,50')
+    expect(save).toHaveFocus()
+    expect(posts()).toHaveLength(1)
+
+    // An answered save on the route, so nothing lost outlives this test.
+    await api.post('/transactions', {})
   })
 })
 

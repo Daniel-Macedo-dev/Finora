@@ -7,7 +7,7 @@ const path = require('node:path')
 
 const config = require('./config')
 const { truncateIfOver } = require('./logger')
-const { killTreeSync, killPostgresFromPidFile } = require('./processes')
+const { killTreeSync, killPostgresFromPidFile, waitForDataLock } = require('./processes')
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -158,11 +158,14 @@ class ApiSupervisor {
    * Last-resort cleanup, synchronous so it also works from process 'exit'.
    * Kills the API tree only while the API has not exited (a finished pid may
    * belong to someone else now), then the PostgreSQL a hard kill leaves behind.
+   * That PostgreSQL stays when another live API holds the data lock.
    */
   killLeftoversSync() {
     if (this.child && !this.exited && this.child.pid) {
       this.log(`API TREE KILL pid=${this.child.pid} ok=${killTreeSync(this.child.pid)}`)
     }
+    // The lock of our API, just killed or just ended, can take a moment to be released.
+    if (this.child) waitForDataLock(this.paths.pgdata)
     killPostgresFromPidFile(this.paths.pgdata, this.log)
   }
 }

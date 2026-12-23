@@ -11,6 +11,7 @@ const { decideStartup } = require('./guard')
 const { createLogger } = require('./logger')
 const messages = require('./messages')
 const { checkListenPort } = require('./port')
+const { stopPostgresFromPidFile } = require('./processes')
 const { readState, writeState } = require('./state')
 const { ApiSupervisor } = require('./supervisor')
 const { createUpdater } = require('./updater')
@@ -150,6 +151,14 @@ async function start() {
 
 /** The rest of the start: everything that touches the data, then the window. */
 async function startData({ version, verdict, lastRunVersion, started }) {
+  // Nobody else's data: stop here while another Finora holds the folder. A PostgreSQL left
+  // behind by a force-closed Finora is stopped now, or the API could not start over it.
+  const postgres = stopPostgresFromPidFile(paths.pgdata, log)
+  if (postgres.state === 'in-use' || postgres.state === 'failed') {
+    return refuse(`DATA IN USE pid=${postgres.pid ?? 'none'} postgres=${postgres.state}`, messages.dataInUse)
+  }
+  if (postgres.state === 'killed') log(`ORPHAN POSTGRES STOPPED pid=${postgres.pid}`)
+
   // 4. An update over existing data: cold copy first (the API is not running yet).
   if (verdict === 'upgrade' && fs.existsSync(paths.pgdata)) {
     try {
@@ -161,7 +170,8 @@ async function startData({ version, verdict, lastRunVersion, started }) {
         log,
       })
     } catch (error) {
-      return refuse(`BACKUP FAILED ${error.message}`, messages.backupFailed(paths.logsDir))
+      const text = error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.backupFailed(paths.logsDir)
+      return refuse(`BACKUP FAILED ${error.message}`, text)
     }
   }
 

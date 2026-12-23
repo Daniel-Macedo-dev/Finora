@@ -195,9 +195,14 @@ describe('the offline queue in the Windows app', () => {
       const dialog = await fillGoal(user)
 
       answering = false
+      const asked = vi.mocked(fetch).mock.calls.length
       await user.click(dialog.getByRole('button', { name: 'Criar meta' }))
 
-      expect(await dialog.findByText(/O Finora não respondeu\. Tente de novo/)).toBeInTheDocument()
+      expect(await dialog.findByText(refusal)).toBeInTheDocument()
+      // `writes` only holds what was answered, so look at what was attempted.
+      expect(
+        vi.mocked(fetch).mock.calls.slice(asked).filter(([, init]) => init?.method && init.method !== 'GET'),
+      ).toEqual([])
       expect(dialog.getByLabelText('Nome da meta')).toHaveValue('Reserva')
       expect(dialog.getByLabelText(/^Valor alvo/)).toHaveValue('150')
       expect(screen.getByRole('dialog', { name: 'Nova meta' })).toBeInTheDocument()

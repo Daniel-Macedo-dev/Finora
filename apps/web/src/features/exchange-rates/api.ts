@@ -20,17 +20,22 @@ import type {
 export const PAGE_SIZE = 20
 
 /**
- * The ledger feeds every converted total (dashboard, accounts, budgets,
- * insights), so a change to it refreshes those too. Returned so a mutation's own
- * callbacks run after the list on screen is already fresh.
+ * The ledger feeds every converted total (dashboard, accounts and their
+ * overview, budgets, insights, the annual report and the purchase analysis of a
+ * wish), so a change to it refreshes those too. A rate moves no money, so
+ * nothing else is read again. Returned so a mutation's own callbacks run after
+ * the list on screen is already fresh.
  */
 function invalidateLedger(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ['exchange-rates'] }),
     queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
     queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+    queryClient.invalidateQueries({ queryKey: ['accounts-overview'] }),
     queryClient.invalidateQueries({ queryKey: ['budgets'] }),
     queryClient.invalidateQueries({ queryKey: ['insights'] }),
+    queryClient.invalidateQueries({ queryKey: ['reports'] }),
+    queryClient.invalidateQueries({ queryKey: ['wishlist'] }),
   ])
 }
 
@@ -51,6 +56,23 @@ export function useExchangeRates(filters: RateFilters) {
       ),
     // A new filter or page keeps the rows on screen until the next ones arrive.
     placeholderData: keepPreviousData,
+  })
+}
+
+/** The server's largest page. */
+const LATEST_SIZE = 100
+
+/**
+ * The newest rates of every pair, apart from the list: no filter and no page
+ * applies to it. Same key prefix, so a change to the ledger refreshes it too.
+ */
+export function useLatestExchangeRates() {
+  return useQuery({
+    queryKey: ['exchange-rates', 'latest'],
+    queryFn: () =>
+      api.get<PageResponse<ExchangeRate>>(
+        `/exchange-rates${queryString({ size: LATEST_SIZE })}`,
+      ),
   })
 }
 
