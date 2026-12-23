@@ -303,6 +303,17 @@
   list-style: none;
 }
 
+/* Large text: the count drops under the month, and the month's name breaks
+   beside its chevron instead of leaving it alone on a line. */
+.upcoming-month > summary {
+  flex-wrap: wrap;
+}
+
+.upcoming-month > summary > .upcoming-month-title {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+
 .upcoming-month > summary::-webkit-details-marker,
 .upcoming-repeat > summary::-webkit-details-marker {
   display: none;

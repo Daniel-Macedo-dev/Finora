@@ -36,6 +36,17 @@
   margin-top: var(--space-sm);
 }
 
+/* As in the page header: a long label wraps rather than widening the page. */
+.state-action .btn {
+  padding-block: var(--space-xs);
+  white-space: normal;
+  text-align: center;
+}
+
+.state-action .btn > svg {
+  flex: none;
+}
+
 /* Empty: the chart with nothing to draw is a flat line. */
 .state-empty {
   padding: var(--space-lg);

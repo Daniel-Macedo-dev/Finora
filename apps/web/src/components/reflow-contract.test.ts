@@ -52,6 +52,51 @@ function declarationsFor(block: string, selector: string): string[] {
   return found
 }
 
+function readRules(path: string): string {
+  return stripComments(readFileSync(join(srcDir, path), 'utf8').replace(/\r\n/g, '\n'))
+}
+
+describe('large text on a narrow screen', () => {
+  it.each([
+    ['components/PageHeader.css', '.page-actions .btn'],
+    ['components/states.css', '.state-action .btn'],
+  ])('%s lets a button label wrap inside %s', (path, selector) => {
+    const rules = declarationsFor(readRules(path), selector)
+    expect(rules.some((body) => /(^|[;\s])white-space:\s*normal\s*(;|$)/.test(body))).toBe(true)
+  })
+
+  it.each([
+    ['components/PageHeader.css', '.page-actions .btn > svg'],
+    ['components/states.css', '.state-action .btn > svg'],
+  ])('%s keeps the icon at its size beside a wrapped label', (path, selector) => {
+    const rules = declarationsFor(readRules(path), selector)
+    expect(rules.some((body) => /(^|[;\s])flex:\s*none\s*(;|$)/.test(body))).toBe(true)
+  })
+
+  it('lets the due count drop under the month title', () => {
+    const rules = declarationsFor(
+      readRules('features/commitments/commitments.css'),
+      '.upcoming-month > summary',
+    )
+    expect(rules.some((body) => /(^|[;\s])flex-wrap:\s*wrap\s*(;|$)/.test(body))).toBe(true)
+  })
+
+  const fx = readRules('features/exchange-rates/exchange-rates.css')
+
+  it('lets the rate count drop under the list heading', () => {
+    const rules = declarationsFor(fx, '.fx-list-head')
+    expect(rules.some((body) => /(^|[;\s])flex-wrap:\s*wrap\s*(;|$)/.test(body))).toBe(true)
+  })
+
+  it('scrolls the rate table inside its own box when the list is narrow for the text', () => {
+    // Only then: a scroll box at every width would unpin the sticky table header.
+    const rules = mediaBlocks(fx, '@container fx-list').flatMap((block) =>
+      declarationsFor(block, '.fx-table-wrap'),
+    )
+    expect(rules.some((body) => /(^|[;\s])overflow-x:\s*auto\s*(;|$)/.test(body))).toBe(true)
+  })
+})
+
 describe('reflow table contract below 640px', () => {
   const blocks = mediaBlocks(stripComments(indexCss), REFLOW_QUERY)
   const rows = blocks.flatMap((block) => declarationsFor(block, ROW_SELECTOR))
