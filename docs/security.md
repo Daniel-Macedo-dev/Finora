@@ -185,7 +185,10 @@ A fila de mutações offline vive dentro do mesmo texto cifrado autenticado do c
 nunca em localStorage, Cache Storage ou no Service Worker. A chave derivada passa a
 sobreviver ao desbloqueio (enfileirar reescreve o cofre), mas é não extraível, vive
 apenas em memória e é apagada ao bloquear, sair e no timer de inatividade; a senha
-continua descartada logo após a derivação e cada reescrita usa um IV novo.
+continua descartada logo após a derivação e cada reescrita usa um IV novo. A
+exceção é um envio já iniciado, que mantém a chave só até terminar: se foi o fim
+ou a troca da sessão que bloqueou a cópia, ele ainda registra o resultado; num
+bloqueio pelo botão ou pelo timer de inatividade, não grava nada.
 
 No servidor, o dono vem sempre da sessão, e o despacho é um registro explícito
 por enum, sem reflexão. O envelope de cada mutação não tem onde declarar um

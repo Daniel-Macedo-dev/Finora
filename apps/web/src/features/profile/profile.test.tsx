@@ -688,6 +688,28 @@ describe('ProfilePage: outra conta assume a tela', () => {
 
   it.each([
     ['o nome salvo', '/profile', (user: ReturnType<typeof userEvent.setup>) => saveName(user, 'Ana Nova')],
+    [
+      'a senha alterada',
+      '/profile/password',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await fillPasswords(user)
+        await user.click(screen.getByRole('button', { name: 'Alterar senha' }))
+      },
+    ],
+  ])('%s cuja resposta nomeia outra conta leva a tela para essa conta', async (_case, path, start) => {
+    const user = userEvent.setup()
+    // Another tab signed in as the other account: the cookie is theirs, this tab has not read it.
+    serve({ [path]: () => jsonResponse(200, OTHER) })
+    const client = renderProfile()
+
+    await start(user)
+
+    expect(await screen.findByText(OTHER.displayName, { selector: 'p' })).toBeInTheDocument()
+    expect(client.getQueryData(['auth', 'me'])).toEqual(OTHER)
+  })
+
+  it.each([
+    ['o nome salvo', '/profile', (user: ReturnType<typeof userEvent.setup>) => saveName(user, 'Ana Nova')],
     ['o código gerado', '/profile/recovery-code', askForCode],
   ])('%s respondido depois que a sessão acabou não a traz de volta', async (_case, path, start) => {
     const user = userEvent.setup()

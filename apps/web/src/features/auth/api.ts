@@ -84,7 +84,10 @@ function resetForNewIdentity(queryClient: ReturnType<typeof useQueryClient>, use
  */
 function useSecretMutation<Request, Answer, Context = unknown>(
   send: (request: Request) => Promise<Answer>,
-  options?: Pick<UseMutationOptions<Answer, Error, void, Context>, 'onMutate' | 'onSuccess' | 'gcTime'>,
+  options?: Pick<
+    UseMutationOptions<Answer, Error, void, Context>,
+    'onMutate' | 'onSuccess' | 'gcTime' | 'meta'
+  >,
 ) {
   const waiting = useRef<Request[]>([])
   const mutation = useMutation<Answer, Error, void, Context>({
@@ -104,11 +107,14 @@ function useSecretMutation<Request, Answer, Context = unknown>(
   }
 }
 
+/** For the public requests: their 401 is about what was typed, not the session. */
+const REFUSES_CREDENTIALS = { refusesCredentials: true }
+
 export function useLogin() {
   const queryClient = useQueryClient()
   return useSecretMutation(
     (request: LoginRequest) => api.post<AuthUser>('/auth/login', request),
-    { onSuccess: (user) => resetForNewIdentity(queryClient, user) },
+    { onSuccess: (user) => resetForNewIdentity(queryClient, user), meta: REFUSES_CREDENTIALS },
   )
 }
 
@@ -125,7 +131,7 @@ export function useRegister(onRecoveryCode: (code: string) => void) {
       onRecoveryCode(recoveryCode)
       return user
     },
-    { onSuccess: (user) => resetForNewIdentity(queryClient, user) },
+    { onSuccess: (user) => resetForNewIdentity(queryClient, user), meta: REFUSES_CREDENTIALS },
   )
 }
 
@@ -136,7 +142,7 @@ export function useRecover(onRecoveryCode: (code: string) => void) {
       const answer = await api.post<RecoveryCodeResponse>('/auth/recover', request)
       onRecoveryCode(answer.recoveryCode)
     },
-    { gcTime: 0 },
+    { gcTime: 0, meta: REFUSES_CREDENTIALS },
   )
 }
 
@@ -149,9 +155,7 @@ export function useGenerateRecoveryCode(onRecoveryCode: (code: string) => void) 
       onRecoveryCode(answer.recoveryCode)
     },
     {
-      onMutate: () => ({
-        accountId: queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY)?.id,
-      }),
+      onMutate: () => askingAccount(queryClient),
       // Only the account that asked has the code: by now the screen may belong
       // to another one, or to nobody. Then nothing is written: writing even the
       // same value would count as that account's read having succeeded.
@@ -188,21 +192,49 @@ export function useLogout() {
   })
 }
 
+/** The account this tab shows as a request leaves, to read its answer against. */
+function askingAccount(queryClient: ReturnType<typeof useQueryClient>) {
+  return { accountId: queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY)?.id }
+}
+
+/**
+ * Whether the answer to a request of the account still shown names another one:
+ * the cookie changed hands, through a sign-in on another tab.
+ */
+function namesAnother(shown: AuthUser, askedBy: number | undefined, answer: AuthUser | undefined) {
+  return shown.id === askedBy && typeof answer?.id === 'number' && answer.id !== shown.id
+}
+
 export function useUpdateProfile() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (request: { displayName: string }) => api.put<AuthUser>('/profile', request),
-    // The answer is about the account that saved: never put it over another one,
-    // nor bring back a session that has ended (undefined writes nothing).
-    onSuccess: (answer) =>
-      queryClient.setQueryData<AuthUser | null>(AUTH_ME_KEY, (user) =>
-        user && user.id === answer.id ? keepKnownCode(user, answer) : undefined,
-      ),
+    onMutate: () => askingAccount(queryClient),
+    // The answer is about the account that saved: never put it over another one
+    // that signed in here since, nor bring back a session that has ended
+    // (undefined writes nothing). When it names another account than the one
+    // that asked, that account is the session now.
+    onSuccess: (answer, _request, context) =>
+      queryClient.setQueryData<AuthUser | null>(AUTH_ME_KEY, (user) => {
+        if (!user) return undefined
+        if (user.id === answer.id) return keepKnownCode(user, answer)
+        return namesAnother(user, context.accountId, answer) ? answer : undefined
+      }),
   })
 }
 
 export function useChangePassword() {
-  return useSecretMutation((request: { currentPassword: string; newPassword: string }) =>
-    api.post<AuthUser>('/profile/password', request),
+  const queryClient = useQueryClient()
+  return useSecretMutation(
+    (request: { currentPassword: string; newPassword: string }) =>
+      api.post<AuthUser>('/profile/password', request),
+    {
+      onMutate: () => askingAccount(queryClient),
+      onSuccess: (answer, _variables, context) => {
+        queryClient.setQueryData<AuthUser | null>(AUTH_ME_KEY, (user) =>
+          user && namesAnother(user, context.accountId, answer) ? answer : undefined,
+        )
+      },
+    },
   )
 }

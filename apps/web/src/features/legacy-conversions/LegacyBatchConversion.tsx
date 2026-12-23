@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { api } from '../../lib/api'
 import { formatDate, formatMonth } from '../../lib/format'
+import { sendAsMutation } from '../../offline/connection'
 import { useCreditCards } from '../credit-cards/api'
 import CardSelect from '../credit-cards/CardSelect'
 import { useBatchConvert } from './api'
@@ -71,6 +73,7 @@ export default function LegacyBatchConversion({
   const [previewing, setPreviewing] = useState(false)
   const [finished, setFinished] = useState(false)
 
+  const queryClient = useQueryClient()
   const cards = useCreditCards()
   const batch = useBatchConvert()
 
@@ -100,12 +103,14 @@ export default function LegacyBatchConversion({
           return item
         }
         try {
-          const preview = await api.post<ConversionPreview>('/legacy-conversions/preview', {
-            transactionId: item.source.transactionId,
-            cardId: Number(item.cardId),
-            effectivePurchaseDate: item.effectiveDate,
-            installmentCount: Number(item.installments),
-          })
+          const preview = await sendAsMutation(queryClient, () =>
+            api.post<ConversionPreview>('/legacy-conversions/preview', {
+              transactionId: item.source.transactionId,
+              cardId: Number(item.cardId),
+              effectivePurchaseDate: item.effectiveDate,
+              installmentCount: Number(item.installments),
+            }),
+          )
           return {
             ...item,
             preview: {

@@ -405,7 +405,9 @@ durante a gravação da marca, ou se a API recusar o lote com
 só as marcas que aquela gravação pôs: o que
 um envio anterior sem resposta já tinha marcado continua marcado. O que foi
 enfileirado atrás nesse intervalo é compactado como se a marca nunca tivesse
-existido. Se a pessoa ou o temporizador bloqueou a cópia, nada é gravado e a
+existido. Na recusa, a cópia é bloqueada primeiro e as marcas são retiradas
+depois, mesmo que a gravação precise esperar a vez. Se a pessoa ou o
+temporizador bloqueou a cópia, ou se ela já foi reaberta, nada é gravado e a
 marca fica, o que só faz o aplicativo perguntar ao servidor depois.
 
 Uma entrada assim, `PENDING`, `SYNCING` ou `FAILED_RETRYABLE`, nunca é
@@ -658,7 +660,11 @@ remota. Repetir qualquer uma delas falharia de forma idêntica para sempre.
 
 Um 401 ou sessão expirada, inclusive na resposta ao próprio envio do lote,
 bloqueia a cópia e leva ao fluxo de segurança existente. A fila **não** é
-descartada e nenhuma tentativa é registrada.
+descartada e nenhuma tentativa é registrada. Vale para consultas, para
+gravações e para a exportação de dados, o CSV anual e a prévia de conversão de
+crédito antigo; o 401 de login, cadastro e recuperação de senha fala das
+credenciais digitadas e não encerra nada. A resposta que chega atrasada não
+encerra a sessão de quem entrou nesta aba depois do pedido.
 
 Quando a rede falha depois do envio, as entradas voltam para "retentável", não
 para "falhou": assumir falha seria um palpite, e assumir sucesso esconderia
