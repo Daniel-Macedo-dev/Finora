@@ -390,6 +390,18 @@ describe('the statement', () => {
     expect(screen.getByRole('link', { name: 'Informar cotação' })).toHaveAttribute('href', '/exchange-rates')
   })
 
+  it('keeps the heading of what is ahead when the forecast fails, with the retry inside it', async () => {
+    server.forecastFails = true
+    const user = userEvent.setup()
+    renderHome()
+    const panel = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    expect(panel).toHaveTextContent('Os saldos previstos não carregaram.')
+    expect(screen.getAllByRole('button', { name: 'Tentar novamente' })).toHaveLength(1)
+    server.forecastFails = false
+    await user.click(within(panel).getByRole('button', { name: 'Tentar novamente' }))
+    await waitFor(() => expect(screen.getByRole('region', { name: 'O que vem pela frente' })).toHaveTextContent('menor saldo'))
+  })
+
   it('says the forecast failed and keeps the balance and the writing line', async () => {
     server.forecastFails = true
     renderHome()

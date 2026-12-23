@@ -217,6 +217,11 @@ export default function HomePage() {
     void dashboard.refetch()
     void forecast.refetch()
   }
+  // What is ahead could not be read: its own panel says so and reads again.
+  const forecastFailed = !newForecast && (oldForecast || (forecast.isError && !forecast.data))
+  const retryButton = (
+    <button type="button" className="home-link" data-offline-allowed="true" onClick={retry}>Tentar novamente</button>
+  )
 
   const see = (key: string) => {
     setWhy(false)
@@ -309,10 +314,10 @@ export default function HomePage() {
             ) : null}
           </p>
         )}
-        {(forecast.isError || dashboard.isError || oldForecast || oldBalance) && (
+        {!forecastFailed && (dashboard.isError || oldBalance) && (
           <p className="home-error" role="alert">
             Parte do extrato não carregou.{' '}
-            <button type="button" className="home-link" data-offline-allowed="true" onClick={retry}>Tentar novamente</button>
+            {retryButton}
           </p>
         )}
       </header>
@@ -368,7 +373,18 @@ export default function HomePage() {
         </div>
 
         <div className="home-ahead-side">
-          {ahead.length > 0 && !oldForecast && (
+          {forecastFailed && (
+            <section aria-labelledby="home-ahead">
+              <div className="home-ahead-head">
+                <h2 id="home-ahead">O que vem pela frente</h2>
+              </div>
+              <p className="home-error" role="alert">
+                Os saldos previstos não carregaram.{' '}
+                {retryButton}
+              </p>
+            </section>
+          )}
+          {ahead.length > 0 && !forecastFailed && (
             <section aria-labelledby="home-ahead">
               <div className="home-ahead-head">
                 <h2 id="home-ahead">O que vem pela frente</h2>
