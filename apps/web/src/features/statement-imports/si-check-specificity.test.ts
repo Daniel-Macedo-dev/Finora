@@ -67,6 +67,14 @@ describe('import rows on a card too narrow for two columns', () => {
     expect(ruleBody(body, '.si-history-file')).toMatch(/white-space:\s*normal\s*;/)
     expect(ruleBody(body, '.si-history-account')).toMatch(/white-space:\s*normal\s*;/)
   })
+
+  it('gives the history badge inline padding and gap back to the status words', () => {
+    const { body } = narrow()
+    // A second rule for the selector (the first one only wraps), so match it by content.
+    const rule = /\.si-h-status \.badge\s*\{[^}]*/.source
+    expect(body).toMatch(new RegExp(`${rule}padding-inline:\\s*var\\(--space-xs\\)\\s*;`))
+    expect(body).toMatch(new RegExp(`${rule}gap:\\s*var\\(--space-xs\\)\\s*;`))
+  })
 })
 
 describe('.si-check against the shared .field > label rule', () => {

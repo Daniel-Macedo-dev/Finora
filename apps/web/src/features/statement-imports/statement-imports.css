@@ -1610,6 +1610,12 @@ td > .si-refusal:last-child {
     white-space: normal;
   }
 
+  /* The longest status word needs the width more than the chip needs air. */
+  .si-h-status .badge {
+    gap: var(--space-xs);
+    padding-inline: var(--space-xs);
+  }
+
   /* As a flex row, the badge would set "· importar mesmo assim" in a second
      column beside the status words. Run it as one text instead, in a box whose
      corners stay clear of several lines. */
