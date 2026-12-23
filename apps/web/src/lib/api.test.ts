@@ -20,7 +20,7 @@ describe('offline mutation boundary', () => {
     const error = await request().catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(OfflineMutationError)
     expect((error as Error).message).toBe(
-      'Esta ação ainda exige conexão e não pode ser adicionada à fila offline.',
+      'Esta ação só funciona quando o Finora está respondendo e não pode ser adicionada à fila offline.',
     )
     // Nothing is negotiated with the network — not even the CSRF bootstrap.
     expect(fetchMock).not.toHaveBeenCalled()

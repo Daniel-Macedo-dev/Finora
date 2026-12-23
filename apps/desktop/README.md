@@ -12,7 +12,7 @@ atualização local, com assinatura própria da atualização (Ed25519). Spike: 
 4. A **web** (`apps/web/dist`) está *dentro do jar da API* (perfil Maven `desktop-web`);
    não é empacotada uma segunda vez no instalador.
 5. A janela abre `http://127.0.0.1:57431`: API e web na **mesma origem**, então `/api`
-   relativo, cookies e CSRF funcionam como no navegador, sem mudar a web.
+   relativo, cookies e CSRF funcionam sem nenhum ajuste na web.
 6. A **origem é fixa** (`http://127.0.0.1:57431`): é a chave do cofre offline (IndexedDB) e
    do service worker. A API, porém, **escuta na porta fixa 27431**: o Windows pode reservar a
    57431 (está na faixa dinâmica), e a 27431 fica abaixo dela. Antes do `ready`, o shell passa
@@ -26,7 +26,8 @@ atualização local, com assinatura própria da atualização (Ed25519). Spike: 
 7. Parada: `POST /desktop/shutdown` com token aleatório por execução (variável
    `FINORA_DESKTOP_SHUTDOWN_TOKEN`); 20 s depois, `taskkill /T /F`. O PostgreSQL
    sobrado de uma parada forçada é encerrado pelo pid de `postmaster.pid`.
-8. Uma instância só (`requestSingleInstanceLock`); a segunda foca a primeira e sai.
+8. Uma instância só (`requestSingleInstanceLock`); a segunda foca a primeira e sai. Se um processo anterior do Finora
+   ainda segura o `pgdata`, a API sai na partida e a janela de erro diz que outro processo usa os dados e pede para reiniciar o computador.
 9. Antes de atualizar, cópia fria do `pgdata`; versão mais antiga que a dos dados é recusada.
 10. Atualização: `electron-updater` (`latest.yml` + blockmap), `autoDownload=false`,
     `autoInstallOnAppQuit=false`, `allowDowngrade=false`; nada instala sem a assinatura Ed25519

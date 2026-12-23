@@ -9,8 +9,8 @@ export interface ConnectionNotice {
   refusal: string | null
 }
 
-const WAIT = 'Deixe esta janela aberta e salve quando a conexão voltar.'
-const UNLOCK = 'Para anotar sem internet, recarregue o Finora e digite a senha offline (o que está digitado aqui se perde).'
+const WAIT = 'Deixe esta janela aberta e salve quando o Finora responder.'
+const UNLOCK = 'Para anotar enquanto isso, recarregue o Finora e digite a senha offline (o que está digitado aqui se perde).'
 
 function noticeFor(state: ConnectionState, vault: VaultState | undefined): ConnectionNotice | null {
   if (state === 'ONLINE') return null
@@ -24,27 +24,27 @@ function noticeFor(state: ConnectionState, vault: VaultState | undefined): Conne
   switch (vault) {
     case 'UNLOCKED_OFFLINE':
       return {
-        banner: 'Sem conexão. Algumas alterações podem ser feitas e ficam na fila até a conexão voltar.',
+        banner: 'O Finora não está respondendo. Algumas alterações ficam na fila até ele voltar.',
         refusal: null,
       }
     case 'ABSENT':
       return {
-        banner: 'Sem conexão. Este aparelho não tem cópia offline, então nada novo pode ser salvo até a conexão voltar.',
-        refusal: `Sem conexão, e este aparelho não tem cópia offline: não dá para salvar agora. ${WAIT}`,
+        banner: 'O Finora não está respondendo. Este computador não tem cópia offline, então nada novo pode ser salvo até ele voltar.',
+        refusal: `O Finora não está respondendo, e este computador não tem cópia offline: não dá para salvar agora. ${WAIT}`,
       }
     case 'LOCKED':
     case 'CORRUPTED':
       return {
-        banner: 'Sem conexão. A cópia offline está bloqueada, então nada novo pode ser salvo.',
-        refusal: `Sem conexão, e a cópia offline está bloqueada. ${WAIT} ${UNLOCK}`,
+        banner: 'O Finora não está respondendo. A cópia offline está bloqueada, então nada novo pode ser salvo.',
+        refusal: `O Finora não está respondendo, e a cópia offline está bloqueada. ${WAIT} ${UNLOCK}`,
       }
     case 'UNLOCKED_ONLINE':
       return {
-        banner: 'Sem conexão. A cópia offline foi aberta com internet, então nada novo pode ser salvo agora.',
-        refusal: `Sem conexão, e a cópia offline foi aberta com internet: ela não recebe lançamentos agora. ${WAIT} ${UNLOCK}`,
+        banner: 'O Finora não está respondendo. A cópia offline foi aberta com ele respondendo, então nada novo pode ser salvo agora.',
+        refusal: `O Finora não está respondendo, e a cópia offline foi aberta com ele respondendo: ela não recebe lançamentos agora. ${WAIT} ${UNLOCK}`,
       }
     default:
-      return { banner: 'Sem conexão.', refusal: `Sem conexão: não dá para salvar agora. ${WAIT}` }
+      return { banner: 'O Finora não está respondendo.', refusal: `O Finora não está respondendo: não dá para salvar agora. ${WAIT}` }
   }
 }
 

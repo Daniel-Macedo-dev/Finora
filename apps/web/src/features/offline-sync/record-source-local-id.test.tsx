@@ -142,7 +142,7 @@ describe('the record an edit is about', () => {
     show(<EditAndRetryDialog entry={target} onClose={vi.fn()} />, { cachedSettings: false })
 
     expect(
-      await screen.findByText('A moeda base ainda não é conhecida. Conecte-se para salvar.'),
+      await screen.findByText('A moeda base ainda não é conhecida. Salve quando o Finora responder.'),
     ).toBeVisible()
     expect(save()).toBeDisabled()
     expect(screen.queryByLabelText('Limite (BRL)')).not.toBeInTheDocument()

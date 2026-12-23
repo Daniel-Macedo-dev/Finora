@@ -46,14 +46,14 @@ test.describe.serial('PWA e acesso offline seguro', () => {
     await passRecoveryCodeStep(page)
     await expectHome(page)
     await page.goto('/settings')
-    await expect(page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Ativar acesso offline neste computador' })).toBeVisible()
   })
 
   test('usuário ativa cofre com senha local separada', async () => {
     await page.getByLabel('Senha offline (mínimo de 12 caracteres)').fill(password)
     await page.getByLabel('Confirmar senha offline').fill(password)
-    await page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' }).click()
-    await expect(page.getByText('Acesso offline ativado neste dispositivo.')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Ativar acesso offline neste computador' }).click()
+    await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({ timeout: 20_000 })
   })
 
   test('IndexedDB não expõe identidade ou valor financeiro em texto claro', async () => {
@@ -111,7 +111,7 @@ test.describe.serial('PWA e acesso offline seguro', () => {
   test('rota não preparada explica como recuperar acesso', async () => {
     await goTo(page, 'Importar extrato')
     await expect(page.getByRole('heading', { name: 'Conteúdo indisponível offline' })).toBeVisible()
-    await expect(page.getByText('Conecte-se e atualize os dados offline.')).toBeVisible()
+    await expect(page.getByText('Esta tela não faz parte da cópia offline. Ela volta quando o Finora responder.')).toBeVisible()
   })
 
   test('reconexão revalida a sessão e logout remove o cofre', async () => {

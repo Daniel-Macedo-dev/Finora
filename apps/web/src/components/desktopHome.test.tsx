@@ -285,7 +285,7 @@ describe('the home in the Windows app, with the copy unlocked offline', () => {
     openCopyOffline()
     renderShell('/dashboard', <HomePage />)
 
-    expect(await screen.findByText('Responder e anotar aqui precisam de conexão.')).toBeInTheDocument()
+    expect(await screen.findByText('Responder e anotar aqui só funcionam quando o Finora está respondendo.')).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/entra na fila/)
   })
 
@@ -325,9 +325,9 @@ describe('the web app is unchanged', () => {
     renderShell('/budgets', <HomePage />)
     goOffline()
 
-    expect(banner()).toHaveTextContent('ficam na fila até a conexão voltar')
+    expect(banner()).toHaveTextContent('ficam na fila até ele voltar')
     expect(offlineNotice().querySelector('strong')!.textContent).toBe('Modo offline')
-    expect(offlineNotice()).toHaveTextContent('As alterações desta tela ficam na fila até a conexão voltar.')
+    expect(offlineNotice()).toHaveTextContent('As alterações desta tela ficam na fila até o Finora voltar.')
     expect(await screen.findByText(/Para anotar, use “Anotar gasto” no topo: entra na fila\./)).toBeInTheDocument()
   })
 })

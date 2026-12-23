@@ -28,8 +28,8 @@ const owner = {
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 const exhaustedText =
-  'Descartar "Mercado"? O servidor não respondeu depois de várias tentativas, e esta alteração '
-  + 'pode já estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela. '
+  'Descartar "Mercado"? O Finora não respondeu depois de várias tentativas, e esta alteração '
+  + 'pode já estar salva nele. Ela sai deste computador, junto com o que está esperando por ela. '
   + 'Depois de sincronizar, confira a lista.'
 
 function fakeServer({ savesBeforeFailing = false } = {}) {
@@ -170,7 +170,7 @@ describe('an entry the server never answers', () => {
 
     const dialog = await openDiscard(user, 'Mercado')
     expect(within(dialog).getByText(exhaustedText)).toBeVisible()
-    await user.click(within(dialog).getByRole('button', { name: 'Remover deste aparelho' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Remover deste computador' }))
 
     await waitFor(() => expect(row('Mercado')).toBeNull())
     expect(row('Viagem')).not.toBeNull()
@@ -194,7 +194,7 @@ describe('an entry the server never answers', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Excluir o registro' }))
 
     // Two rows are named "Mercado" now: the creation and the deletion behind it.
-    expect(await screen.findByText(/pode estar no servidor/)).toBeVisible()
+    expect(await screen.findByText(/pode estar no Finora/)).toBeVisible()
     expect(api.current!.entries.map((entry) => entry.operation)).toEqual(['CREATE', 'DELETE'])
     expect(await history()).toEqual([])
   })
@@ -207,7 +207,7 @@ describe('an entry the server never answers', () => {
     await sync(api, RETRY_POLICY.maxAttempts)
 
     const dialog = await openDiscard(user, 'Mercado')
-    await user.click(within(dialog).getByRole('button', { name: 'Remover deste aparelho' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Remover deste computador' }))
     await screen.findByText('Nenhuma alteração pendente')
     // Nothing on screen says it reached the server: nobody knows.
     expect(screen.getByText('Nada está esperando para ser enviado.')).toBeVisible()

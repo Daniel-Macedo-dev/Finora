@@ -280,7 +280,7 @@ describe('the sync centre of the Windows app', () => {
     await unlock(user)
 
     await user.click(await screen.findByRole('button', { name: 'Resolver conflito: Antes' }))
-    expect(screen.getByRole('button', { name: 'Manter o do servidor' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Manter o do Finora' })).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'Aplicar minha alteração' }),
     ).not.toBeInTheDocument()

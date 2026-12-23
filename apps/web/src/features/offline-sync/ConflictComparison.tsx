@@ -648,12 +648,12 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
             hidden; it repeats the column headers below, verbatim. */}
         <table className="data sync-comparison-table" role="table">
           <caption className="visually-hidden">
-            Comparação entre o valor salvo no servidor e a alteração feita offline
+            Comparação entre o valor salvo no Finora e a alteração feita offline
           </caption>
           <thead role="rowgroup">
             <tr role="row">
               <th scope="col" role="columnheader">Campo</th>
-              <th scope="col" role="columnheader">Valor salvo no servidor</th>
+              <th scope="col" role="columnheader">Valor salvo no Finora</th>
               <th scope="col" role="columnheader">Alteração feita offline</th>
             </tr>
           </thead>
@@ -665,7 +665,7 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
                 className={row.changed ? 'sync-row-changed' : undefined}
               >
                 <th scope="row" role="rowheader">{row.label}</th>
-                <td role="cell" data-label="Valor salvo no servidor">
+                <td role="cell" data-label="Valor salvo no Finora">
                   {row.serverValue}
                   {/* Difference is announced in text, never by colour alone. */}
                   {row.changed && <span className="visually-hidden"> (diferente)</span>}
@@ -680,13 +680,13 @@ export default function ConflictComparison({ entry }: { entry: OutboxEntry }) {
         </div>
       ) : (
         <p className="sync-note">
-          O servidor não enviou uma versão para comparar. Sua alteração offline está listada abaixo.
+          O Finora não enviou uma versão para comparar. Sua alteração offline está listada abaixo.
         </p>
       )}
       <details className="sync-technical">
         <summary>Detalhes técnicos</summary>
         <p>
-          Versão local: {conflict.localBaseVersion ?? '—'} · Versão no servidor:{' '}
+          Versão local: {conflict.localBaseVersion ?? '—'} · Versão no Finora:{' '}
           {conflict.serverVersion ?? '—'}
         </p>
       </details>

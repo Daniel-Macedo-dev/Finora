@@ -3,10 +3,12 @@
 ## Escopo do produto
 
 O Finora entrega alertas por dois canais: uma caixa de entrada persistente e,
-quando o usuário autoriza, notificações nativas do navegador enquanto alguma
-aba do Finora está aberta. Não há e-mail, SMS, Web Push, Service Worker ou
-entrega com todas as abas fechadas. A caixa de entrada é sempre o fallback
-durável.
+quando o usuário autoriza, notificações do Windows mostradas pelo aplicativo, só
+enquanto o Finora está aberto. Não há e-mail, SMS, Web Push, notificação por
+Service Worker ou entrega com o Finora fechado. A caixa de entrada é sempre o
+fallback durável. No código e na API esse segundo canal continua com o nome
+`browser` (`browserEnabled`, `browser-claims`), porque usa a API `Notification`
+da interface web.
 
 Notificações são artefatos derivados. Ler, dispensar, adiar ou entregar um
 alerta nunca altera transações, recorrentes, ocorrências, faturas, cartões,
@@ -176,9 +178,14 @@ reativa uma fonte resolvida.
 
 ## Navegador, privacidade e navegação
 
+Uma notificação do Windows pode continuar na tela depois que a sessão que a
+criou acabou. Clicada em outra sessão, mesmo a da mesma conta que entrou de novo,
+ela só traz a janela para a frente e fecha: não navega nem marca como lida.
+
 A permissão da API `Notification` só é solicitada por clique explícito na tela
-de configurações. A interface descreve `default`, `granted`, `denied` e
-`unsupported` em português e não repete o prompt após negação.
+de configurações. A interface só descreve em texto o que impede o aviso
+(`denied` e `unsupported`); em `default` e `granted` basta o botão de ativar ou
+desativar. O prompt não se repete após negação.
 
 O claim usa `FOR UPDATE SKIP LOCKED`, marca a revisão atomicamente como entregue
 e impede duas abas de receberem a mesma revisão. Entrega não marca como lida.

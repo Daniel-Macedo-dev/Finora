@@ -583,7 +583,7 @@ describe('the statement', () => {
     await loaded()
     expect(screen.getByText(/Para anotar, use “Anotar gasto” no topo: entra na fila\./)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Anotar' })).toBeDisabled()
-    expect(screen.queryByText('Responder e anotar aqui precisam de conexão.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Responder e anotar aqui só funcionam quando o Finora está respondendo.')).not.toBeInTheDocument()
   })
 
   it('says the forecast failed and keeps the balance and the writing line', async () => {
@@ -893,7 +893,7 @@ describe('state changes', () => {
     expect(button('Fatura Nubank', /Registrar pagamento de/)).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Anotar' })).toBeDisabled()
     // Said once for the whole page, not on every row.
-    expect(screen.getAllByText(/precisam? de conexão/)).toHaveLength(1)
+    expect(screen.getAllByText(/só funcionam? quando o Finora está respondendo/)).toHaveLength(1)
     // "Ainda não" records nothing, so it needs no server.
     fireEvent.click(button('Plano de saúde', 'Ainda não'))
     expect(row('Plano de saúde')).toHaveTextContent('Nada foi registrado.')

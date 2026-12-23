@@ -471,7 +471,7 @@ const WITHOUT_QUEUE = [
   ['ABSENT', /não tem cópia offline/],
   ['LOCKED', /cópia offline está bloqueada/],
   ['CORRUPTED', /cópia offline está bloqueada/],
-  ['UNLOCKED_ONLINE', /foi aberta com internet/],
+  ['UNLOCKED_ONLINE', /foi aberta com ele respondendo/],
 ] as const
 
 describe('Anotar gasto without a connection', () => {
@@ -519,7 +519,7 @@ describe('Anotar gasto without a connection', () => {
     // reason a second time and not "choose a category".
     expect(within(dialog).queryByRole('combobox', { name: 'Categoria' })).not.toBeInTheDocument()
     expect(within(dialog).getByRole('group', { name: 'Categoria' })).toHaveTextContent(
-      'As categorias não carregaram sem conexão.',
+      'As categorias não carregaram porque o Finora não respondeu.',
     )
     expect(within(dialog).getAllByText(why)).toHaveLength(1)
     expect(within(dialog).queryByText(/Escolha uma categoria/)).not.toBeInTheDocument()
@@ -629,7 +629,7 @@ describe('what the frame says offline', () => {
     unreachable = true
     setOnLine(false)
     renderShell('/budgets')
-    await waitFor(() => expect(banner()).toHaveTextContent('ficam na fila até a conexão voltar'))
+    await waitFor(() => expect(banner()).toHaveTextContent('ficam na fila até ele voltar'))
   })
 
   it.each([
@@ -641,7 +641,7 @@ describe('what the frame says offline', () => {
       vaultState = 'UNLOCKED_OFFLINE'
       renderShell(route)
       goOffline()
-      expect(banner()).toHaveTextContent('ficam na fila até a conexão voltar')
+      expect(banner()).toHaveTextContent('ficam na fila até ele voltar')
       expect(document.querySelector('.offline-context')).toHaveTextContent(promise)
     },
   )

@@ -262,7 +262,7 @@ describe('DataExportSettings: when it fails', () => {
   })
 
   it('explains that exporting needs a connection when the client refuses offline', async () => {
-    expect(await failWith(new OfflineMutationError())).toHaveTextContent(/exige conexão/i)
+    expect(await failWith(new OfflineMutationError())).toHaveTextContent(/exportar só funciona quando o finora está respondendo/i)
   })
 
   it('saves nothing and lets the person try again', async () => {
@@ -287,7 +287,7 @@ describe('DataExportSettings: with the offline copy open', () => {
     for (const button of screen.getAllByRole('button')) {
       expect(button).toBeDisabled()
     }
-    const reason = screen.getByText(/exportar exige conexão/i)
+    const reason = screen.getByText(/exportar só funciona quando o finora está respondendo/i)
     for (const button of screen.getAllByRole('button')) {
       expect(button.getAttribute('aria-describedby')?.split(' ')).toContain(reason.id)
     }

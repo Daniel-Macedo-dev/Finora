@@ -80,7 +80,7 @@ describe('SettingsPage: section index', () => {
       'Premissas',
       'Notificações',
       'Exportar dados',
-      'Aplicativo e acesso offline',
+      'Acesso offline',
     ])
     for (const link of links) {
       const target = link.getAttribute('href')
