@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import CommitmentsPage from './CommitmentsPage'
 import type { Commitment } from './types'
+import { ConnectionProvider } from '../../offline/connection'
 
 /**
  * Deleting, pausing or resuming a recurring commitment may be refused by the API
@@ -60,6 +61,7 @@ function mockApi(status: number) {
     if (url.includes('/commitments/upcoming')) {
       return json({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
     }
+    if (url.includes('/occurrences')) return json({ from: '', to: '', occurrences: [] })
     if (url.includes('/commitments')) return json([COMMITMENT])
     return json([])
   })
@@ -73,9 +75,11 @@ function renderPage() {
   })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <CommitmentsPage />
-      </MemoryRouter>
+      <ConnectionProvider>
+        <MemoryRouter>
+          <CommitmentsPage />
+        </MemoryRouter>
+      </ConnectionProvider>
     </QueryClientProvider>,
   )
 }
@@ -88,19 +92,33 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** The row's actions live in a labelled menu: open it and read what it offers. */
+/** Chooses the bill's row and returns its panel. */
+async function choose(description: string) {
+  await userEvent.click(
+    await screen.findByRole('button', { name: `Ocorrências de ${description}` }),
+  )
+  return screen.getByRole('region', { name: `Ocorrências de ${description}` })
+}
+
+/** The bill's actions live in a labelled menu in its panel: open it. */
 async function openMenu(description: string) {
-  const trigger = await screen.findByRole('button', { name: `Mais ações de ${description}` })
+  const panel = await choose(description)
+  const trigger = within(panel).getByRole('button', { name: `Mais ações de ${description}` })
   await userEvent.click(trigger)
   return trigger
 }
 
-/** Opens the menu of a row and picks one item by its visible text. */
+/** Opens the menu of a bill and picks one item by its visible text. */
 async function chooseAction(description: string, item: string) {
   const trigger = await openMenu(description)
   await userEvent.click(screen.getByRole('menuitem', { name: item }))
   return trigger
 }
+
+const panelOf = (trigger: HTMLElement) => trigger.closest('section') as HTMLElement
+
+const rowOf = (description: string) =>
+  screen.getByRole('button', { name: `Ocorrências de ${description}` }).closest('li') as HTMLElement
 
 describe.each([409, 422])('excluir recorrente recusado pela API (%i)', (status) => {
   it('mostra o motivo no diálogo, mantém o diálogo aberto e o recorrente na tela', async () => {
@@ -132,25 +150,25 @@ describe.each([409, 422])('excluir recorrente recusado pela API (%i)', (status) 
 })
 
 describe.each([409, 422])('pausar recorrente recusado pela API (%i)', (status) => {
-  it('mostra o motivo na linha do recorrente e não troca o estado para pausado', async () => {
+  it('mostra o motivo no painel do recorrente e não troca o estado para pausado', async () => {
     const fetchMock = mockApi(status)
     renderPage()
     const trigger = await chooseAction('Academia', 'Pausar')
-    const row = trigger.closest('li') as HTMLElement
+    const panel = panelOf(trigger)
 
-    expect(await within(row).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
     expect(
       callsTo(fetchMock, 'POST').filter(([url]) => String(url).endsWith('/commitments/5/pause')),
     ).toHaveLength(1)
-    expect(within(row).getByText('Academia')).toBeInTheDocument()
-    expect(within(row).queryByText('Pausado')).not.toBeInTheDocument()
+    expect(within(panel).getByText('Academia')).toBeInTheDocument()
+    expect(screen.queryByText('Pausada')).not.toBeInTheDocument()
     await openMenu('Academia')
     expect(screen.getByRole('menuitem', { name: 'Pausar' })).toBeInTheDocument()
   })
 })
 
 describe('pausar recorrente com resposta em andamento', () => {
-  it('desabilita o botão enquanto aguarda, não envia um segundo POST e mostra o 409 na linha', async () => {
+  it('desabilita o botão enquanto aguarda, não envia um segundo POST e mostra o 409 no painel', async () => {
     const fetchMock = mockApi(409)
     const original = fetchMock.getMockImplementation()!
     let release: () => void = () => {}
@@ -165,7 +183,7 @@ describe('pausar recorrente com resposta em andamento', () => {
     })
     renderPage()
     const trigger = await chooseAction('Academia', 'Pausar')
-    const row = trigger.closest('li') as HTMLElement
+    const panel = panelOf(trigger)
 
     // The menu closed on selection; opening it again shows the item locked.
     await userEvent.click(trigger)
@@ -177,7 +195,7 @@ describe('pausar recorrente com resposta em andamento', () => {
     ).toHaveLength(1)
 
     release()
-    expect(await within(row).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
   })
 
   it('com duas linhas, o segundo botão também fica desabilitado e o alerta da primeira linha permanece', async () => {
@@ -195,8 +213,7 @@ describe('pausar recorrente com resposta em andamento', () => {
       return original(input, init)
     })
     renderPage()
-    const first = await chooseAction('Academia', 'Pausar')
-    const row = first.closest('li') as HTMLElement
+    await chooseAction('Academia', 'Pausar')
 
     await openMenu('Streaming')
     const second = screen.getByRole('menuitem', { name: 'Pausar' })
@@ -205,7 +222,8 @@ describe('pausar recorrente com resposta em andamento', () => {
     expect(callsTo(fetchMock, 'POST')).toHaveLength(1)
 
     release()
-    expect(await within(row).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
+    // Another bill is chosen: the refusal is read under its own row.
+    expect(await within(rowOf('Academia')).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
   })
 })
 
@@ -214,28 +232,28 @@ describe('alerta de pausa recusada some ao abrir outro fluxo', () => {
     mockApi(409)
     renderPage()
     const trigger = await chooseAction('Academia', 'Pausar')
-    const row = trigger.closest('li') as HTMLElement
-    await within(row).findByRole('alert')
-    return row
+    const panel = panelOf(trigger)
+    await within(panel).findByRole('alert')
+    return panel
   }
 
   it('ao abrir Editar', async () => {
-    const row = await refusePause()
-    await chooseAction('Academia', 'Editar')
+    const panel = await refusePause()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Editar' }))
 
-    expect(within(row).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('ao abrir Excluir', async () => {
-    const row = await refusePause()
+    const panel = await refusePause()
     await chooseAction('Academia', 'Excluir')
 
-    expect(within(row).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 
 describe('retomar recorrente recusado pela API', () => {
-  it('mostra o motivo na linha do recorrente pausado e o mantém pausado', async () => {
+  it('mostra o motivo no painel do recorrente pausado e o mantém pausado', async () => {
     const fetchMock = mockApi(409)
     // Same server answer, but the commitment starts out paused.
     const original = fetchMock.getMockImplementation()!
@@ -248,10 +266,11 @@ describe('retomar recorrente recusado pela API', () => {
     })
     renderPage()
     const trigger = await chooseAction('Academia', 'Retomar')
-    const row = trigger.closest('li') as HTMLElement
+    const panel = panelOf(trigger)
 
-    expect(await within(row).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
-    expect(within(row).getByText('Pausado')).toBeInTheDocument()
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(TOGGLE_DETAIL)
+    expect(within(panel).getByText('Pausada')).toBeInTheDocument()
+    expect(within(rowOf('Academia')).getByText('Pausada')).toBeInTheDocument()
     await openMenu('Academia')
     expect(screen.getByRole('menuitem', { name: 'Retomar' })).toBeInTheDocument()
   })
