@@ -311,12 +311,6 @@
   border: 1px solid var(--border-strong);
 }
 
-.cc-payment-note {
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
-}
-
 /* ---------- tables (shared reflow contract, see index.css) ---------- */
 
 /* Flat sections sit on the page, not on a surface, so the header takes the
@@ -710,6 +704,82 @@ table.data.cc-table td[data-actions] {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
+}
+
+/* The amount comes first: the two choices and, for a partial one, its field on
+   the same line, their labels and controls aligned from the top. */
+.cc-pay-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* Tighter sides on this row only: beside the largest total, the partial field
+   still has to show the largest amount whole. */
+.cc-pay-amount .btn {
+  padding-inline: var(--space-3);
+}
+
+.cc-form .cc-pay-amount .input {
+  padding-inline: var(--space-sm);
+}
+
+.cc-pay-amount .cc-mode-label {
+  font-weight: var(--fw-label);
+  line-height: var(--lh-label);
+}
+
+.cc-pay-amount > .field + .field {
+  flex: 1 1 9rem;
+}
+
+/* The figure leads the dialog. */
+.cc-amount-figure,
+.cc-form .input.cc-amount-input {
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-strong);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* The account takes the room, so its name and balance are read before paying;
+   the spelled-out date under the narrow column wraps. */
+.cc-form .cc-pay-account {
+  grid-template-columns: minmax(0, 1fr) 12rem;
+}
+
+.cc-pay-account .field-hint {
+  text-wrap: balance;
+}
+
+.cc-form .textarea.cc-notes {
+  min-height: calc(var(--control-height) * 1.5);
+}
+
+/* The sentence, a server refusal and the buttons are held at the bottom of the
+   dialog, edge to edge over its body padding, under one hairline. */
+.cc-form-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-md) calc(-1 * var(--space-md)) calc(-1 * var(--space-md));
+  padding: var(--space-3) var(--space-md) var(--space-md);
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.cc-form .cc-form-foot .form-footer {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* A field reached by Tab in an overflowing dialog scrolls clear of the held
+   block instead of hiding under it. */
+.cc-form .form-grid :is(.btn, .select, .input, .textarea) {
+  scroll-margin-bottom: 11rem;
 }
 
 /* Phone: one column, the two amount options and the two buttons stacked, each

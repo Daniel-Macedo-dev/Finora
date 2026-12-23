@@ -184,7 +184,10 @@ public final class DashboardDtos {
             /** Last 6 months (oldest first), one homogeneous series per currency. */
             List<MonthTrendSeries> trend,
             List<UpcomingCommitment> upcomingCommitments,
-            CurrencyTotals upcomingCommitmentsTotal,
+            /** The bills among {@code upcomingCommitments}; never netted against income. */
+            CurrencyTotals upcomingExpenseTotals,
+            /** The income among {@code upcomingCommitments}. */
+            CurrencyTotals upcomingIncomeTotals,
             List<GoalResponse> goals,
             List<TransactionResponse> recentTransactions,
             /** Null when the user has no credit cards. */

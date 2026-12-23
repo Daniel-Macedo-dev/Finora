@@ -131,10 +131,10 @@ class GoalAndCommitmentCurrencyTest extends AbstractIntegrationTest {
                         .param("from", "2026-07-01")
                         .param("months", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totals.baseComplete").value(false))
-                .andExpect(jsonPath("$.totals.baseTotal").doesNotExist())
-                .andExpect(jsonPath("$.totals.unconvertedCurrencies[0]").value("EUR"))
-                .andExpect(jsonPath("$.totals.byCurrency.length()").value(2));
+                .andExpect(jsonPath("$.expenseTotals.baseComplete").value(false))
+                .andExpect(jsonPath("$.expenseTotals.baseTotal").doesNotExist())
+                .andExpect(jsonPath("$.expenseTotals.unconvertedCurrencies[0]").value("EUR"))
+                .andExpect(jsonPath("$.expenseTotals.byCurrency.length()").value(2));
     }
 
     @Test

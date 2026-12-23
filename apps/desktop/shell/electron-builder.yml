@@ -13,7 +13,11 @@ npmRebuild: false
 extraResources:
   - from: build/api-image/FinoraApi
     to: api/FinoraApi
+  # For the windows and the Start menu shortcut: without rcedit, Finora.exe keeps Electron's icon.
+  - from: build/icon.ico
+    to: icon.ico
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch: [x64]
@@ -30,6 +34,8 @@ nsis:
   shortcutName: Finora
   deleteAppDataOnUninstall: false
   include: build/installer.nsh
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
   language: 1046
   artifactName: Finora-Setup-${version}.${ext}
 # The production update feed is this repository's GitHub releases. latest.yml is still written

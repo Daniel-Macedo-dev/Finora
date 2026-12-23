@@ -45,14 +45,14 @@ seguem na moeda em que nasceram e o `converted` é recalculado a cada resposta.
 
 ### O que passa a vir convertido
 
-Nove campos do dashboard e dois da visão geral de contas.
+Dez campos do dashboard e dois da visão geral de contas.
 
 | Campo | Data da conversão |
 | --- | --- |
 | `accountBalances` | hoje (relógio injetado) |
 | `income`, `expense`, `previousMonthExpense` | o dia de cada transação |
 | `monthResult` | receitas convertidas menos despesas convertidas |
-| `upcomingCommitmentsTotal` | hoje |
+| `upcomingExpenseTotals`, `upcomingIncomeTotals` | hoje |
 | `cards.outstanding`, `cards.availableLimit` | hoje |
 | `cards.monthCardExpense` | último dia do mês da fatura, limitado a hoje |
 | `GET /api/accounts/overview`: `totals`, `archivedTotals` | hoje |
@@ -174,7 +174,7 @@ as lacunas que o API devolveu. `lib/money.ts` guarda os tipos
 ### Testes
 
 - API: `TotalsConverterTest` (a diferença de dois totais, as duas ordens de cada
-  par de status), `DashboardConvertedApiTest` (os nove campos, `PARTIAL`,
+  par de status), `DashboardConvertedApiTest` (os dez campos, `PARTIAL`,
   `RATE_MISSING`, resultado do mês com um lado sem cotação, base JPY sem `.00`,
   mês futuro, compromissos, 30 dias, data de cada lançamento, cotação defasada,
   posse, nada gravado),

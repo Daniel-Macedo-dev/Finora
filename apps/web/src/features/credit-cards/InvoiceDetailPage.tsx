@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { HandCoins, PlusCircle, Undo2 } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
@@ -62,6 +62,22 @@ export default function InvoiceDetailPage() {
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [adjustmentOpen, setAdjustmentOpen] = useState(false)
 
+  // A full payment removes the button that opened its dialog, before or after the
+  // dialog hands focus back to it. Either way the focus moves to the action left
+  // beside where it was, never to <body>.
+  const adjustButton = useRef<HTMLButtonElement>(null)
+  const paidInFull = useRef(false)
+  const outstanding = detail.data?.invoice.outstandingAmount
+  useEffect(() => {
+    if (!paidInFull.current || paymentOpen || outstanding === undefined || outstanding > 0) {
+      return
+    }
+    paidInFull.current = false
+    if (document.activeElement === document.body) {
+      adjustButton.current?.focus()
+    }
+  }, [paymentOpen, outstanding])
+
   if (detail.isPending || detail.isError) {
     return (
       <>
@@ -89,7 +105,12 @@ export default function InvoiceDetailPage() {
   function handlePayment(request: PaymentRequest) {
     // The dialog only closes on success; a failure keeps the form (and its
     // error message) on screen.
-    payMutation.mutate(request, { onSuccess: () => setPaymentOpen(false) })
+    payMutation.mutate(request, {
+      onSuccess: () => {
+        paidInFull.current = request.amount >= invoice.outstandingAmount
+        setPaymentOpen(false)
+      },
+    })
   }
 
   function handleAdjustment(request: AdjustmentRequest) {
@@ -163,6 +184,7 @@ export default function InvoiceDetailPage() {
                 </button>
               )}
               <button
+                ref={adjustButton}
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => {

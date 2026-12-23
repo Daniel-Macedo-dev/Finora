@@ -42,7 +42,8 @@ function dashboard(budgets: Partial<BudgetOverview>): DashboardData {
     topCategories: [],
     trend: [],
     upcomingCommitments: [],
-    upcomingCommitmentsTotal: EMPTY,
+    upcomingExpenseTotals: EMPTY,
+    upcomingIncomeTotals: EMPTY,
     goals: [],
     // A month with no activity at all shows the page's empty state, not the sections.
     recentTransactions: [
