@@ -20,7 +20,6 @@ const EXEMPT: Record<string, string> = {
   // follow-up. Remove each entry when its markup is fixed.
   'index.css': 'cells have no explicit table roles; markup follow-up',
   'features/credit-cards/credit-cards.css': 'cells have no explicit table roles; markup follow-up',
-  'features/forecast/forecast.css': 'cells have no explicit table roles; markup follow-up',
   'features/legacy-conversions/legacy-conversions.css':
     'cells have no explicit table roles; markup follow-up',
 }

@@ -192,6 +192,48 @@ describe('large text on the forecast page', () => {
       declaresIn(forecast, '@container forecast-toolbar', '.forecast-horizons', 'grid-template-columns', /^repeat\(2, /),
     ).toBe(true)
   })
+
+  it('summary table stacks on a container query in rem, never a px media query', () => {
+    const table = 'table.data.forecast-months'
+    const stacked = '@container forecast-months (max-width: 36rem)'
+    expect(declares(forecast, '.forecast-section > .table-wrap', 'container', /^forecast-months \/ inline-size$/)).toBe(true)
+    expect(declaresIn(forecast, stacked, `${table} tbody td`, 'display', /^block$/)).toBe(true)
+    expect(declaresIn(forecast, stacked, `${table} td[data-label]::before`, 'content', /^attr\(data-label\)$/)).toBe(true)
+    // The empty alt text: the column header already names the figure to a screen reader.
+    expect(declaresIn(forecast, stacked, `${table} td[data-label]::before`, 'content', /^attr\(data-label\) \/ ''$/)).toBe(true)
+    expect(declaresIn(forecast, '@media', `${table} tbody td`, 'display', /./)).toBe(false)
+  })
+
+  it('writes one figure a line, its name beside it, when two do not fit', () => {
+    const narrow = '@container forecast-months (max-width: 17.5rem)'
+    const cell = 'table.data.forecast-months tbody td[data-label]'
+    expect(declaresIn(forecast, narrow, 'table.data.forecast-months tbody tr', 'grid-template-columns', /^minmax\(0, 1fr\)$/)).toBe(true)
+    expect(declaresIn(forecast, narrow, cell, 'display', /^flex$/)).toBe(true)
+    expect(declaresIn(forecast, narrow, cell, 'flex-wrap', /^wrap$/)).toBe(true)
+  })
+
+  it('event rows wrap when they do not fit: name, then date and amount, all whole', () => {
+    const rows = '@container forecast-events'
+    expect(declares(forecast, '.forecast-timeline', 'container', /^forecast-events \/ inline-size$/)).toBe(true)
+    // The second condition cannot be met with 16px text: 40rem is then 640px.
+    expect(forecast).toContain(`${rows} (max-width: 20rem) or ((min-width: 641px) and (max-width: 40rem))`)
+    expect(declaresIn(forecast, rows, '.forecast-event-title', 'flex', /^0 0 100%$/)).toBe(true)
+    for (const selector of ['.forecast-event-link', '.forecast-event-text', '.forecast-series-name']) {
+      expect(declaresIn(forecast, rows, selector, 'white-space', /^normal$/), selector).toBe(true)
+      expect(declaresIn(forecast, rows, selector, 'overflow-wrap', /^anywhere$/), selector).toBe(true)
+    }
+    expect(declaresIn(forecast, rows, '.forecast-event-source', 'white-space', /^normal$/)).toBe(true)
+    expect(declaresIn(forecast, rows, '.forecast-event-meta', 'overflow', /^visible$/)).toBe(true)
+    // It has to beat the ledger rules, which come from a media query of equal weight.
+    expect(forecast.indexOf(rows)).toBeGreaterThan(forecast.lastIndexOf('grid-column: 5'))
+  })
+
+  it('cuts the "sem conta" notice to one line only in a column wide for the text', () => {
+    const wide = '@container forecast-side (min-width: 30rem)'
+    expect(declares(forecast, '.forecast-hero-side', 'container', /^forecast-side \/ inline-size$/)).toBe(true)
+    expect(declaresIn(forecast, wide, '.forecast-unassigned-text', 'white-space', /^nowrap$/)).toBe(true)
+    expect(declares(withoutBlocks(forecast, wide), '.forecast-unassigned-text', 'white-space', /^nowrap$/)).toBe(false)
+  })
 })
 
 describe('large text in the error states', () => {

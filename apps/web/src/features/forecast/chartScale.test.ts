@@ -5,6 +5,8 @@ import {
   dateTickLabel,
   endLabelSide,
   estimateLabelWidth,
+  fitDateTicks,
+  labelBaseline,
   labelRect,
   labelRectHitsSegments,
   lowestMergesWithEnd,
@@ -408,6 +410,44 @@ describe('placeLowestLabel', () => {
       side: 'below',
       anchor: 'end',
     })
+  })
+})
+
+describe('labels follow the text size', () => {
+  it('keeps the 16px geometry and doubles it with the text', () => {
+    expect(estimateLabelWidth('abcd')).toBe(28)
+    expect(estimateLabelWidth('abcd', 2)).toBe(56)
+    expect([labelBaseline('above'), labelBaseline('below')]).toEqual([-14, 24])
+    expect([labelBaseline('above', 2), labelBaseline('below', 2)]).toEqual([-18, 38])
+    const dot = { x: 100, y: 100 }
+    expect(labelRect(dot, 'above', 'start', 0, 10)).toMatchObject({ top: 72, bottom: 90 })
+    expect(labelRect(dot, 'above', 'start', 0, 10, 2)).toMatchObject({ top: 54, bottom: 90 })
+    expect(labelRect(dot, 'below', 'start', 0, 10, 2)).toMatchObject({ top: 110, bottom: 146 })
+  })
+})
+
+describe('fitDateTicks', () => {
+  const widths = [84, 84, 84, 84, 84]
+  const kept = (ticks: ReturnType<typeof fitDateTicks>) => ticks.map((tick) => tick.index)
+
+  it('writes every date while they fit side by side', () => {
+    expect(kept(fitDateTicks([0, 150, 300, 450, 600], widths, 0))).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('writes fewer, always the first and the last day', () => {
+    expect(kept(fitDateTicks([0, 80, 160, 240, 320], widths, 0))).toEqual([0, 2, 4])
+    expect(kept(fitDateTicks([0, 50, 100, 150, 200], widths, 0))).toEqual([0, 4])
+  })
+
+  it('moves the first date left, under the value axis, when the plot holds only one', () => {
+    expect(fitDateTicks([120, 152, 184, 216, 248], widths, 0)).toEqual([
+      { index: 0, x: 72, anchor: 'start' },
+      { index: 4, x: 248, anchor: 'end' },
+    ])
+  })
+
+  it('writes only the last day when there is no room for two anywhere', () => {
+    expect(fitDateTicks([40, 60, 80, 100, 120], widths, 0)).toEqual([{ index: 4, x: 120, anchor: 'end' }])
   })
 })
 
