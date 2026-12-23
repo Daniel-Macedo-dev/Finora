@@ -74,6 +74,7 @@ describe('import rows on a card too narrow for two columns', () => {
     const rule = /\.si-h-status \.badge\s*\{[^}]*/.source
     expect(body).toMatch(new RegExp(`${rule}padding-inline:\\s*var\\(--space-xs\\)\\s*;`))
     expect(body).toMatch(new RegExp(`${rule}gap:\\s*var\\(--space-xs\\)\\s*;`))
+    expect(body).toMatch(new RegExp(`${rule}border-radius:\\s*var\\(--radius-md\\)\\s*;`))
   })
 
   it('keeps room for the chosen category, with the chevron clear of the text', () => {

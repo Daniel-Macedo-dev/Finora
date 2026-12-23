@@ -1610,10 +1610,12 @@ td > .si-refusal:last-child {
     white-space: normal;
   }
 
-  /* The longest status word needs the width more than the chip needs air. */
+  /* The longest status word needs the width more than the chip needs air. The
+     corners stay clear of the letters when the status takes several lines. */
   .si-h-status .badge {
     gap: var(--space-xs);
     padding-inline: var(--space-xs);
+    border-radius: var(--radius-md);
   }
 
   /* Same for the chosen category. The end padding holds the shared .select
