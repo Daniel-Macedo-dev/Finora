@@ -200,6 +200,26 @@ vale antes dos ramos de falha, atraso e vencimento: gera
 `RECURRING_CONFIRM_POSTED` (informativo, "já está lançado?"), que segue a
 preferência de recorrentes. Executar mesmo assim continua possível.
 
+## Tela Recorrentes
+
+`/commitments` é uma lista com a conta escolhida ao lado (arranjo em
+[design/DESIGN.md](design/DESIGN.md)). As ocorrências e todas as suas ações ficam
+nesse painel, numa região chamada "Ocorrências de <descrição>".
+
+- "Falhou" vem de `failedOccurrences`.
+- "Atrasada" vem de `GET /api/forecast?days=30`: um evento com o mesmo
+  `commitmentId` e `dueStatus = LATE` (a data mostrada é o `dueDate`, e a
+  ocorrência marcada é a do `scheduledDate`). Sem essa resposta, a lista
+  funciona sem a marca, avisa que não verificou os atrasos e diz "Ativa" no
+  lugar de "Em dia". A previsão não traz atrasos de mais de 30 dias, então
+  eles também não são marcados aqui.
+- Com a cópia offline, escolher uma conta continua permitido (só lê); as ações
+  que gravam ficam desabilitadas.
+- Sem resposta da API, o que nunca foi lido (as datas do escolhido ou os
+  próximos 2 meses) aparece como indisponível, com "Tentar novamente", em vez de
+  ficar carregando. O que já foi lido continua na tela.
+- O painel tem "Voltar aos próximos 2 meses", que desfaz a escolha.
+
 ## Listas de próximos
 
 `GET /api/commitments/upcoming` e `upcomingCommitments` do dashboard seguem a

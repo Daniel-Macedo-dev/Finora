@@ -410,6 +410,10 @@ Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previs
 - **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
 - **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
 
+### Recorrentes
+
+Uma lista de cerca de 340 px à esquerda e, ao lado, a conta escolhida, sem diálogo para as datas. A assinatura da página é o estado em palavras numa coluna própria ("Atrasada", "Falhou", "Em dia", "Pausada", "Encerrada"; "Ativa" quando a previsão não respondeu, para não afirmar o que não se sabe). Os grupos são "Precisa de você" (falhas e atrasos), "Ativos" e, recolhidos, os pausados e encerrados. O painel tem o nome, o valor, Editar, "Mais ações", destino, categoria e cadência, e as ocorrências com as suas ações; sem escolha, mostra os próximos 2 meses com o total. Atraso é o que a previsão marca; a tela não o calcula.
+
 ### Tabelas e listas
 
 Tabelas (`table.data`): cabeçalho fixo, linha de 44 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.
