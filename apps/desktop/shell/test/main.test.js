@@ -20,19 +20,23 @@ function tempDir(t) {
   return dir
 }
 
+const PG_BIN = 'C:\\Temp\\embedded-pg\\PG-0123\\bin'
+
 /**
- * The processes and the data lock of a pretend Windows. tasklist, taskkill,
- * process.kill and the read of epg-lock answer from here, so no test can signal a
- * real process. `lock` is 'free', 'held' or 'unknown'; with `releaseIn` set, the
- * lock is released only after that many more reads, as after killing its holder.
+ * The processes and the data lock of a pretend Windows. tasklist, taskkill, the
+ * process list, pg_ctl, process.kill and the read of epg-lock answer from here, so
+ * no test can signal a real process. `lock` is 'free', 'held' or 'unknown'; with
+ * `releaseIn` set, the lock is released only after that many more reads, as after
+ * killing its holder. `parents` gives the parent pid of a process (1 if absent).
  */
-function fakeWindows({ lock = 'free', processes = [], unkillable = [] } = {}) {
+function fakeWindows({ lock = 'free', processes = [], parents = [], unkillable = [] } = {}) {
   return {
     lock,
     releaseIn: null,
     processes: new Map(processes),
+    parents: new Map(parents),
     unkillable: new Set(unkillable),
-    actions: [], // in order: 'taskkill <pid>', 'api spawn'
+    actions: [], // in order: 'pg_ctl stop', 'taskkill <pid>', 'api spawn'
     onKill: null,
     readLock() {
       if (this.releaseIn !== null && this.releaseIn-- === 0) this.lock = 'free'
@@ -42,8 +46,26 @@ function fakeWindows({ lock = 'free', processes = [], unkillable = [] } = {}) {
 }
 
 function installFakeWindows(t, machine) {
-  t.mock.method(childProcess, 'spawnSync', (file, args) => {
+  t.mock.method(childProcess, 'spawnSync', (file, args, options) => {
     const tool = path.basename(file).toLowerCase()
+    const databases = [...machine.processes].filter(([, image]) => image === 'postgres.exe').map(([pid]) => pid)
+    if (tool === 'powershell.exe') {
+      const lines = databases.map((pid) => `${pid}|${machine.parents.get(pid) ?? 1}|${PG_BIN}\\postgres.exe`)
+      return { status: 0, stdout: [...lines, 'END', ''].join('\r\n') }
+    }
+    if (tool === 'pg_ctl.exe') {
+      const pgdata = path.join(process.env.FINORA_DESKTOP_DATA_DIR, 'pgdata')
+      assert.equal(file, `${PG_BIN}\\pg_ctl.exe`)
+      assert.deepEqual(args, ['stop', '-D', pgdata, '-m', 'fast', '-w', '-t', '10'])
+      assert.equal(options.stdio, 'ignore')
+      assert.equal(options.windowsHide, true)
+      assert.ok(options.timeout > 10_000, 'gives up only after pg_ctl itself would')
+      machine.actions.push('pg_ctl stop')
+      if (databases.some((pid) => machine.unkillable.has(pid))) return { status: 1 }
+      for (const pid of databases) machine.processes.delete(pid)
+      fs.rmSync(path.join(pgdata, 'postmaster.pid'), { force: true })
+      return { status: 0 }
+    }
     if (tool === 'tasklist.exe') {
       const pid = Number(args[1].split(' ').at(-1))
       const image = machine.processes.get(pid)
@@ -366,12 +388,20 @@ test('an orphan postgres of this folder is stopped before the API is spawned', a
       const dir = usedDataFolder(t, lastRunVersion)
       const shell = await startShell(t, { dir, machine: withPostgres() })
 
-      assert.deepEqual(shell.machine.actions, [`taskkill ${POSTGRES}`, 'api spawn'])
+      assert.deepEqual(shell.machine.actions, ['pg_ctl stop', 'api spawn'])
       assert.equal(shell.loaded.at(-1), APP_URL)
       assert.equal(recordedVersion(dir), '1.0.0')
       assert.match(fs.readFileSync(path.join(dir, 'logs', 'shell.log'), 'utf8'), /ORPHAN POSTGRES STOPPED pid=5555/)
     })
   }
+})
+
+test('a leftover of a dead postmaster is ended before the API is spawned', async (t) => {
+  const machine = fakeWindows({ processes: [[5556, 'postgres.exe']], parents: [[5556, POSTGRES]] })
+  const shell = await startShell(t, { dir: usedDataFolder(t), machine })
+
+  assert.deepEqual(machine.actions, ['taskkill 5556', 'api spawn'])
+  assert.equal(shell.loaded.at(-1), APP_URL)
 })
 
 test('while the data lock is held or unknown, nothing is killed, backed up or started', async (t) => {
@@ -445,7 +475,7 @@ test('a postgres that cannot be stopped stops the start before the API', async (
       const shell = await startShell(t, { dir, machine: withPostgres({ unkillable: [POSTGRES] }) })
 
       assert.ok(errorText(shell.loaded).includes(DATA_IN_USE), errorText(shell.loaded))
-      assert.deepEqual(shell.machine.actions, [`taskkill ${POSTGRES}`])
+      assert.deepEqual(shell.machine.actions, ['pg_ctl stop', `taskkill ${POSTGRES}`])
       assert.equal(shell.spawned.length, 0)
       assert.equal(fs.existsSync(path.join(dir, 'backups')), false)
       assert.equal(recordedVersion(dir), lastRunVersion)
@@ -467,7 +497,7 @@ test('normal closing stops a postgres the API left behind', async (t) => {
 
   await shell.close()
 
-  assert.deepEqual(shell.machine.actions, ['api spawn', `taskkill ${POSTGRES}`])
+  assert.deepEqual(shell.machine.actions, ['api spawn', 'pg_ctl stop'])
 })
 
 test('an API that ends by itself has its postgres stopped', async (t) => {
@@ -479,12 +509,12 @@ test('an API that ends by itself has its postgres stopped', async (t) => {
   shell.apiExits()
 
   assert.match(errorText(shell.loaded), /O Finora parou inesperadamente/)
-  assert.deepEqual(shell.machine.actions, ['api spawn', `taskkill ${POSTGRES}`])
+  assert.deepEqual(shell.machine.actions, ['api spawn', 'pg_ctl stop'])
 })
 
 test('closing while still starting tree-kills our API, then stops its postgres once the lock is free', async (t) => {
   for (const [name, releaseIn, actions] of [
-    ['the lock releases late', 5, ['api spawn', 'taskkill 4242', `taskkill ${POSTGRES}`]],
+    ['the lock releases late', 5, ['api spawn', 'taskkill 4242', 'pg_ctl stop']],
     // Still held after the wait: the folder belongs to another API.
     ['the lock stays held', null, ['api spawn', 'taskkill 4242']],
   ]) {
