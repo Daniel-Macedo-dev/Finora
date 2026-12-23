@@ -40,6 +40,37 @@ export function assertServerIds(...ids: (number | null | undefined)[]): void {
   if (ids.some(isLocalId)) throw new LocalRecordError()
 }
 
+/**
+ * The server id a negative local id turned into, once replay assigned one.
+ *
+ * Without this, someone sitting on a locally created item's page when it
+ * synchronizes would be left addressing an id that stopped meaning anything.
+ */
+export function mappedServerId(
+  mappings: readonly ResourceMapping[],
+  id: number,
+  resourceType: SyncResourceType = 'WISHLIST_ITEM',
+): number | null {
+  if (id >= 0) return null
+  const mapping = mappings.find(
+    (candidate) =>
+      candidate.resourceType === resourceType
+      && localId(candidate.clientResourceId) === id,
+  )
+  return mapping?.serverId ?? null
+}
+
+/**
+ * The id to send for a row a form or a confirmation still knows by its local
+ * number: the server's, when the queue was sent while it was open. An unknown
+ * one stays local, and is refused.
+ */
+export function useSentId() {
+  const mappings = useOptionalVault()?.mappings
+  return (resourceType: SyncResourceType, id: number) =>
+    mappedServerId(mappings ?? [], id, resourceType) ?? id
+}
+
 /** How a queued payload names a parent: exactly one of the two. */
 export interface ParentRef {
   serverId?: number

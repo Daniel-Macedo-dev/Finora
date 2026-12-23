@@ -6,7 +6,7 @@ import Dialog from '../../components/Dialog'
 import { EmptyState } from '../../components/states'
 import { useVault } from '../../offline/VaultProvider'
 import { useConnection } from '../../offline/connection'
-import { mayBeOnServer } from '../../offline/outbox/queue'
+import { mayBeOnServer, tiedPrices } from '../../offline/outbox/queue'
 import { retriesExhausted } from '../../offline/outbox/replay'
 import type { OutboxEntry } from '../../offline/outbox/types'
 import EditAndRetryDialog from './EditAndRetryDialog'
@@ -18,14 +18,19 @@ function timestamp(value: string): string {
 }
 
 /** What "Descartar" will really do to this entry, said before it is done. */
-function discardWording(entry: OutboxEntry) {
+function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
   const asked = `Descartar "${entry.label}"? `
+  // Typed prices tied to a queued option stay: the texts must not say they go.
+  const priceStays =
+    entry.operation === 'CREATE' && tiedPrices(entries, entry, true).length > 0
+  const stays = (text: string) => (priceStays ? ` ${text}` : '')
   if (retriesExhausted(entry)) {
     return {
       message:
         `${asked}O servidor não respondeu depois de várias tentativas, e esta alteração pode já `
-        + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela. '
-        + 'Depois de sincronizar, confira a lista.',
+        + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela.'
+        + stays('Um preço que ainda não foi enviado continua na fila, sem o vínculo com a opção.')
+        + ' Depois de sincronizar, confira a lista.',
       confirmLabel: 'Remover deste aparelho',
       danger: true,
       removeUnconfirmed: true,
@@ -33,7 +38,9 @@ function discardWording(entry: OutboxEntry) {
   }
   if (!mayBeOnServer(entry)) {
     return {
-      message: `${asked}Esta alteração ainda não chegou ao servidor e será perdida definitivamente.`,
+      message:
+        `${asked}Esta alteração ainda não chegou ao servidor e será perdida definitivamente.`
+        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.'),
       confirmLabel: 'Descartar definitivamente',
       danger: true,
     }
@@ -42,7 +49,8 @@ function discardWording(entry: OutboxEntry) {
     return {
       message:
         `${asked}Esta alteração já foi enviada e pode estar salva no servidor. Ela continua `
-        + 'nesta lista até o servidor responder, e depois o registro é excluído.',
+        + 'nesta lista até o servidor responder, e depois o registro é excluído.'
+        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.'),
       confirmLabel: 'Excluir o registro',
       danger: true,
     }
@@ -69,7 +77,7 @@ export default function OfflineSyncPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [password, setPassword] = useState('')
 
-  const discarding = confirming ? discardWording(confirming) : null
+  const discarding = confirming ? discardWording(confirming, vault.entries) : null
   const online = connection.state === 'ONLINE'
   const unlocked = vault.state === 'UNLOCKED_ONLINE' || vault.state === 'UNLOCKED_OFFLINE'
   const canSync = online && vault.state === 'UNLOCKED_ONLINE' && !vault.replaying

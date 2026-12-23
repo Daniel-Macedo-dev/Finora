@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
-import { assertServerIds, useOfflineOutbox, type QueuedMutation } from '../../offline/outbox/useOutbox'
+import {
+  assertServerIds,
+  useOfflineOutbox,
+  useSentId,
+  type QueuedMutation,
+} from '../../offline/outbox/useOutbox'
 import type { Budget, BudgetRequest, BudgetSummary } from './types'
 
 export function useBudgets(month: string) {
@@ -62,6 +67,7 @@ export function useCreateBudget() {
 export function useUpdateBudget() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const sentId = useSentId()
   return useMutation({
     mutationFn: async ({
       id,
@@ -83,8 +89,9 @@ export function useUpdateBudget() {
           label: label(request, categoryName),
         })
       }
-      assertServerIds(id)
-      return api.put<Budget>(`/budgets/${id}`, request)
+      const budget = sentId('BUDGET', id)
+      assertServerIds(budget)
+      return api.put<Budget>(`/budgets/${budget}`, request)
     },
     onSuccess: () => invalidate(queryClient),
   })
@@ -93,6 +100,7 @@ export function useUpdateBudget() {
 export function useDeleteBudget() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
+  const sentId = useSentId()
   return useMutation({
     mutationFn: async (budget: Budget): Promise<void | QueuedMutation> => {
       if (outbox.enabled) {
@@ -109,8 +117,9 @@ export function useDeleteBudget() {
           label: `${budget.category.name} · ${budget.month}`,
         })
       }
-      assertServerIds(budget.id)
-      return api.delete(`/budgets/${budget.id}`)
+      const id = sentId('BUDGET', budget.id)
+      assertServerIds(id)
+      return api.delete(`/budgets/${id}`)
     },
     onSuccess: () => invalidate(queryClient),
   })
