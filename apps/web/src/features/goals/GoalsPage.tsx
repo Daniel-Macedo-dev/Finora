@@ -21,7 +21,7 @@ import {
 } from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
-import { UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
+import { AWAITING_SYNC_MESSAGE } from '../../offline/outbox/useOutbox'
 import { useBaseCurrency } from '../commitments/api'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { queuedCurrency } from '../offline-sync/queuedCurrency'
@@ -440,7 +440,7 @@ export default function GoalsPage() {
                             // the creation has actually been applied.
                             disabled={goal.id < 0}
                             aria-label={`Registrar aporte em ${goal.name}`}
-                            title={goal.id < 0 ? UNSUPPORTED_OFFLINE_MESSAGE : undefined}
+                            title={goal.id < 0 ? AWAITING_SYNC_MESSAGE : undefined}
                             onClick={() => openContribute(goal)}
                           >
                             <PiggyBank size={16} aria-hidden="true" />

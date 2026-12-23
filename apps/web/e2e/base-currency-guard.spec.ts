@@ -28,8 +28,8 @@ async function enableVault(page: Page): Promise<void> {
   await page.goto('/settings')
   await page.getByLabel('Senha offline (mínimo de 12 caracteres)').fill(OFFLINE_PASSWORD)
   await page.getByLabel('Confirmar senha offline').fill(OFFLINE_PASSWORD)
-  await page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' }).click()
-  await expect(page.getByText('Acesso offline ativado neste dispositivo.')).toBeVisible({
+  await page.getByRole('button', { name: 'Ativar acesso offline neste computador' }).click()
+  await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({
     timeout: 20_000,
   })
 }
@@ -89,7 +89,7 @@ async function goOfflineAndUnlock(context: BrowserContext, page: Page): Promise<
  */
 async function setAutoReplay(page: Page, enabled: boolean): Promise<void> {
   await visit(page, '/settings')
-  const toggle = page.getByLabel('Sincronizar automaticamente ao reconectar')
+  const toggle = page.getByLabel('Sincronizar automaticamente quando o Finora voltar a responder')
   if ((await toggle.isChecked()) !== enabled) await toggle.click()
   await expect(toggle).toBeChecked({ checked: enabled, timeout: 20_000 })
 }
@@ -263,7 +263,7 @@ test.describe('Moeda base e fila offline', () => {
       await expect(pageA.getByRole('button', { name: 'Editar e tentar de novo' })).toBeVisible()
       await expect(pageA.getByRole('button', { name: 'Descartar minha alteração' })).toBeVisible()
       await expect(pageA.getByRole('button', { name: 'Aplicar minha alteração' })).toHaveCount(0)
-      await expect(pageA.getByRole('button', { name: 'Manter o do servidor' })).toHaveCount(0)
+      await expect(pageA.getByRole('button', { name: 'Manter o do Finora' })).toHaveCount(0)
 
       await pageA.getByRole('button', { name: 'Descartar minha alteração' }).click()
       await expect(pageA.getByRole('heading', { name: 'Nenhuma alteração pendente' })).toBeVisible()

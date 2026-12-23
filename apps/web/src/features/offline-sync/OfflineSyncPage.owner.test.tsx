@@ -22,7 +22,7 @@ import { useReplayTriggers } from './useReplayTriggers'
 
 const password = 'senha-local-segura'
 const message =
-  'A sessão online pertence a outra conta. A cópia offline permaneceu bloqueada e não foi mesclada.'
+  'A sessão aberta no Finora pertence a outra conta. A cópia offline permaneceu bloqueada e não foi mesclada.'
 const accountA = {
   id: 7,
   displayName: 'Ana',

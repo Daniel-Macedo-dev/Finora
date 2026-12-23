@@ -459,7 +459,7 @@ describe('resource mappings', () => {
       const stored = vault([entry({ status })])
       for (const operation of ['UPDATE', 'DELETE'] as const) {
         expect(() => queueMutation(stored, request({ operation }))).toThrow(
-          'ainda não foi aceita pelo servidor',
+          'ainda não foi aceita pelo Finora',
         )
       }
     },

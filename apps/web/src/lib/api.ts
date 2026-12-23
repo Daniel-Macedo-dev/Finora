@@ -51,7 +51,7 @@ export class ApiError extends Error {
 /** Error thrown when the API cannot be reached at all. */
 export class NetworkError extends Error {
   constructor() {
-    super('Não foi possível conectar ao servidor. Verifique se a API está em execução.')
+    super('O Finora não respondeu. Tente de novo em alguns segundos.')
     this.name = 'NetworkError'
   }
 }
@@ -72,7 +72,7 @@ export class OfflineMutationError extends Error {
     super(
       isDesktopApp()
         ? 'O Finora não respondeu: nada foi salvo.'
-        : 'Esta ação ainda exige conexão e não pode ser adicionada à fila offline.',
+        : 'Esta ação só funciona quando o Finora está respondendo e não pode ser adicionada à fila offline.',
     )
     this.name = 'OfflineMutationError'
   }
@@ -142,7 +142,7 @@ async function ensureCsrfToken(): Promise<void> {
 
 async function toApiError(response: Response): Promise<ApiError> {
   let title = 'Erro inesperado'
-  let detail = 'Algo deu errado ao falar com o servidor.'
+  let detail = 'Algo deu errado ao falar com o Finora.'
   let code: string | undefined
   let fieldErrors: FieldError[] = []
   try {

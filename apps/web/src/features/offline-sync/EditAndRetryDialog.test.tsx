@@ -766,7 +766,7 @@ describe('a base currency the form and the save read at different moments', () =
 })
 
 describe('a root CREATE that follows the base, with no base known', () => {
-  const REASON = 'A moeda base ainda não é conhecida. Conecte-se para salvar.'
+  const REASON = 'A moeda base ainda não é conhecida. Salve quando o Finora responder.'
   const creates = [
     ['TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }, 'Valor'],
     ['BUDGET', { month: '2026-07', limitAmount: 25 }, 'Limite'],

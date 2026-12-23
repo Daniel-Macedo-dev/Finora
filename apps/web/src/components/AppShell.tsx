@@ -42,7 +42,7 @@ export function UserPanel({ onNavigate }: { onNavigate?: () => void }) {
   const logout = useLogout()
   const navigate = useNavigate()
   const removal = useVaultRemoval(
-    'Sua sessão foi encerrada, mas a cópia offline deste dispositivo não pôde ser excluída. '
+    'Sua sessão foi encerrada, mas a cópia offline deste computador não pôde ser excluída. '
     + 'Ela continua bloqueada aqui. Tente novamente.',
   )
 
@@ -128,7 +128,7 @@ export function UserPanel({ onNavigate }: { onNavigate?: () => void }) {
       </button>
       {removal.settling && (
         <span id="logout-settling" role="status" className="visually-hidden">
-          Verificando a cópia offline deste dispositivo antes de permitir sair.
+          Verificando a cópia offline deste computador antes de permitir sair.
         </span>
       )}
 
@@ -234,7 +234,7 @@ export default function AppShell() {
 
   function confirmSaved(request: TransactionRequest) {
     const what = request.type === 'INCOME' ? 'Receita anotada.' : 'Gasto anotado.'
-    setSaved(offlineUnlocked && !windowsApp ? `${what} Será enviado quando a conexão voltar.` : what)
+    setSaved(offlineUnlocked && !windowsApp ? `${what} Será enviado quando o Finora responder.` : what)
   }
 
   useEffect(() => {
@@ -401,7 +401,7 @@ export default function AppShell() {
             <span>
               {offlineRouteSupported && (windowsApp || !offlineWritableRoute) && 'Os valores podem estar desatualizados. '}
               {!windowsApp && (offlineWritableRoute
-                ? 'As alterações desta tela ficam na fila até a conexão voltar.'
+                ? 'As alterações desta tela ficam na fila até o Finora voltar.'
                 : '“Anotar gasto” continua entrando na fila.')}
             </span>
             {oneNotice && (

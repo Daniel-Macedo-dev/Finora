@@ -144,7 +144,7 @@ test('browser permission denied is described', async ({ page }) => {
   })
   await registerViaUi(page)
   await page.goto('/settings')
-  await expect(page.getByText('Permissão negada no navegador.')).toBeVisible()
+  await expect(page.getByText('As notificações do Windows estão bloqueadas.')).toBeVisible()
 })
 
 test('browser permission is requested only from the explicit button', async ({ page }) => {
@@ -159,7 +159,7 @@ test('browser permission is requested only from the explicit button', async ({ p
   await registerViaUi(page)
   await page.goto('/settings')
   await expect.poll(() => page.evaluate(() => (window as Window & { permissionRequests?: number }).permissionRequests)).toBe(0)
-  await page.getByRole('button', { name: 'Permitir alertas neste navegador' }).click()
+  await page.getByRole('button', { name: 'Ativar notificações do Windows' }).click()
   await expect.poll(() => page.evaluate(() => (window as Window & { permissionRequests?: number }).permissionRequests)).toBe(1)
 })
 

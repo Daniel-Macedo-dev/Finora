@@ -38,7 +38,7 @@ function isoDaysAgo(days: number): string {
 }
 
 const DUE = isoDaysAgo(2)
-const NO_CONNECTION = /Sem conexão/
+const NO_CONNECTION = /O Finora não está respondendo\. Vincular/
 
 function row(scheduledDate: string, extra: Partial<Occurrence> = {}): Occurrence {
   return {

@@ -171,13 +171,13 @@ function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
     : checkingBase
       ? 'Verificando a moeda base antes de salvar.'
       : awaitingBase
-        ? 'A moeda base ainda não é conhecida. Conecte-se para salvar.'
+        ? 'A moeda base ainda não é conhecida. Salve quando o Finora responder.'
         : awaitingAccount
-          ? 'A moeda da conta ainda não é conhecida. Conecte-se para salvar.'
+          ? 'A moeda da conta ainda não é conhecida. Salve quando o Finora responder.'
           : unreadableRecord
             ? 'Não foi possível ler o lançamento. Feche e abra de novo para tentar outra vez.'
             : awaitingRecord
-              ? 'A moeda deste registro ainda não é conhecida. Conecte-se para salvar.'
+              ? 'A moeda deste registro ainda não é conhecida. Salve quando o Finora responder.'
               : null
   const fields = editableFieldsOf(entry)
   // The state alone is not a guard: two submits in the same tick both read the
