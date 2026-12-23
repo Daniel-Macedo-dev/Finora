@@ -3,7 +3,8 @@
 `GET /api/wishlist/{id}/analysis` compara as opções de compra de um item usando
 apenas dados do Finora e as premissas configuráveis. Todo o cálculo é
 determinístico, em `BigDecimal`, implementado em `PurchaseAnalysisService` e
-coberto por testes de cenário (`PurchaseAnalysisEngineTest`).
+coberto por testes de cenário (`PurchaseAnalysisEngineTest` e, para os
+lançamentos dos próximos dias, `PurchaseAnalysisUpcomingExpensesTest`).
 
 O [histórico manual de preços](wishlist-price-history.md) aparece somente como
 contexto informativo. Snapshots, mínimo e alvo não entram nos cálculos abaixo.
@@ -81,6 +82,35 @@ como as duas divergem.
 **Premissas** (`app_settings`): reserva mínima, teto de comprometimento da renda,
 taxa de oportunidade mensal e limiar de orçamento (ver `domain-model.md`).
 
+## Lançamentos já registrados para os próximos dias
+
+**Decisão:** a análise não chama de segura uma compra quando o que a pessoa **já
+lançou** para os próximos dias deixaria o caixa abaixo da reserva. O saldo conta
+só até hoje; sem esta regra, uma conta com 1.000 e uma despesa de 900 lançada
+para amanhã recebia "compre à vista" para uma opção de 800.
+
+- **O que entra:** lançamentos do próprio usuário em contas não arquivadas (as
+  mesmas do caixa), financeiramente ativos, com data depois de hoje e até 30 dias
+  à frente, pelo `Clock` injetado. Contas previstas e faturas de cartão continuam
+  só na previsão. Lançamento sem conta não move caixa e não entra.
+- **Como se anda:** dia a dia, em ordem, a partir do caixa de hoje; no mesmo dia
+  as despesas vêm antes das receitas. Vale o **ponto mais baixo**. Uma receita
+  lançada antes da despesa ajuda; uma lançada depois não.
+- **O que o ponto mais baixo muda:** só a segurança. `availableCash` e
+  `cashAfterPurchase` continuam sendo o dinheiro de hoje. O
+  `requiredAdditionalCash` de um `WAIT` é o que falta para ficar seguro, então
+  também é medido a partir desse ponto.
+- **Transferência entre contas próprias:** não existe entidade de transferência,
+  ela é uma despesa e uma receita. O par sai da caminhada quando as duas pontas
+  estão no mesmo dia, com a mesma moeda e o mesmo valor, em contas diferentes e
+  com forma de pagamento PIX ou transferência. Cada receita anula uma despesa só.
+  Sem essa forma de pagamento, ou entre moedas diferentes, as duas pontas contam
+  como lançamentos comuns, a despesa primeiro.
+- **Câmbio:** cada grupo `(dia, tipo, moeda)` converte na data de referência, com
+  a cotação que o caixa usa, e nas mesmas regras: sem cotação,
+  `EXCHANGE_RATE_REQUIRED` com o motivo `UPCOMING_CASH_INCOMPLETE`; cotação com
+  mais de 30 dias, `RATE_STALE`.
+
 ## Cálculo por opção
 
 ```
@@ -106,6 +136,7 @@ degrada limpa para o custo nominal.
 | Código | Condição |
 | --- | --- |
 | `BUFFER_VIOLATION` | `cashAfterPurchase < minimum_cash_buffer` |
+| `UPCOMING_EXPENSES` | sem `BUFFER_VIOLATION`, mas ponto mais baixo dos próximos 30 dias − `upfrontCostBase` < reserva; a mensagem cita o dia desse ponto |
 | `INSTALLMENT_EXCEEDS_SURPLUS` | parcela > sobra média mensal (quando conhecida) |
 | `INSTALLMENT_PRESSURE_HIGH` | (parcela + recorrentes) ÷ renda média > teto configurado |
 
@@ -122,7 +153,8 @@ não bloqueantes (`INSUFFICIENT_SURPLUS_HISTORY`, `INSUFFICIENT_INCOME_HISTORY`)
    `CASH_DISCOUNT_WORTH_IT`, `INSTALLMENTS_BEAT_CASH_AT_RATE`,
    `PRESERVES_LIQUIDITY`.
 2. **Nenhuma opção segura** → `WAIT`, com:
-   - `requiredAdditionalCash` = menor `(upfront + reserva − caixa)` positivo;
+   - `requiredAdditionalCash` = menor `(upfront + reserva − ponto mais baixo)`
+     positivo (sem lançamentos futuros, o ponto mais baixo é o caixa de hoje);
    - `estimatedMonthsToAfford` = teto de `requiredAdditionalCash ÷ sobra média`
      (apenas com sobra positiva conhecida; caso contrário null + aviso).
 3. **Sem opções** → `NO_OPTIONS`.
@@ -162,7 +194,9 @@ Uma recomendação completa exige:
 4. parcelas de cartão do próximo mês completas em moeda base (nativo ou convertido);
 5. nenhuma opção ligada a cartão que fature em outra moeda;
 6. histórico **ausente por completo**, **completo em moeda base** ou convertido
-   por inteiro (renda e despesa, as duas).
+   por inteiro (renda e despesa, as duas);
+7. lançamentos dos próximos 30 dias completos em moeda base (nativos ou
+   convertidos).
 
 Todos os motivos de bloqueio são reportados, não só o primeiro: quem tem item
 estrangeiro *e* caixa misto merece ver os dois.
@@ -294,7 +328,8 @@ Sem cotação aplicável o comportamento é o de antes da conversão: mesmos mot
 (`ITEM_CURRENCY_DIFFERS_FROM_BASE`, `AVAILABLE_CASH_INCOMPLETE`,
 `INCOME_HISTORY_INCOMPLETE`, `EXPENSE_HISTORY_INCOMPLETE`, `COMMITMENTS_INCOMPLETE`,
 `CARD_INSTALLMENTS_INCOMPLETE`, `CARD_CONTEXT_INCOMPATIBLE`), mesmas mensagens e
-mesma ordem de `missingCurrencies`. Quando só parte das moedas tem cotação, a
+mesma ordem de `missingCurrencies`. A eles se soma `UPCOMING_CASH_INCOMPLETE`,
+quando há lançamento futuro em moeda sem cotação. Quando só parte das moedas tem cotação, a
 lista traz apenas as que ainda faltam.
 
 ### Tela

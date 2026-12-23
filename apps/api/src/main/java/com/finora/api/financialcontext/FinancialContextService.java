@@ -4,6 +4,7 @@ import com.finora.api.account.Account;
 import com.finora.api.account.AccountBalanceService;
 import com.finora.api.account.AccountRepository;
 import com.finora.api.commitment.CommitmentService;
+import com.finora.api.common.money.AppliedRate;
 import com.finora.api.common.money.ConvertedTotal;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.CurrencyTotals;
@@ -14,12 +15,16 @@ import com.finora.api.creditcard.payment.InvoicePaymentRepository;
 import com.finora.api.dashboard.MonthlyFlowsReader;
 import com.finora.api.dashboard.MonthlyFlowsReader.MonthlyFlows;
 import com.finora.api.dashboard.TotalsConverter;
+import com.finora.api.exchangerate.AppliedRates;
 import com.finora.api.exchangerate.CurrencyConverter;
 import com.finora.api.exchangerate.RateBook;
 import com.finora.api.exchangerate.RateBookLoader;
 import com.finora.api.financialcontext.FinancialContext.CurrencyAverage;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.settings.SettingsService;
+import com.finora.api.transaction.PaymentMethod;
+import com.finora.api.transaction.TransactionRepository;
+import com.finora.api.transaction.TransactionType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -31,6 +36,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,13 +64,17 @@ import org.springframework.transaction.annotation.Transactional;
  * window (transactions, installments, adjustments), one commitment load, and one
  * grouped query each for card charges, adjustments, payments and next month's
  * installments. A foreign history reads its three window queries once more to
- * convert them.
+ * convert them. What is recorded for the coming days is one more grouped query,
+ * run only by {@link #upcomingCash}.
  */
 @Service
 public class FinancialContextService {
 
     static final int HISTORY_WINDOW_MONTHS = 3;
 
+    static final int UPCOMING_DAYS = 30;
+
+    private final TransactionRepository transactions;
     private final AccountRepository accounts;
     private final AccountBalanceService balances;
     private final MonthlyFlowsReader flowsReader;
@@ -87,7 +97,9 @@ public class FinancialContextService {
                                            SettingsService settings,
                                            CurrencyConverter converter,
                                            RateBookLoader rateBooks,
-                                           TotalsConverter totalsConverter) {
+                                           TotalsConverter totalsConverter,
+                                           TransactionRepository transactions) {
+        this.transactions = transactions;
         this.accounts = accounts;
         this.balances = balances;
         this.flowsReader = flowsReader;
@@ -204,6 +216,116 @@ public class FinancialContextService {
                 snapshot(plain.cardOutstanding(), base, book, referenceDate),
                 snapshot(plain.nextMonthCardInstallments(), base, book, referenceDate),
                 plain.missingCurrencies());
+    }
+
+    // ── What is already recorded for the coming days ─────────────────────────
+
+    /**
+     * The owner's transactions on non-archived accounts dated after
+     * {@code referenceDate} and up to {@value #UPCOMING_DAYS} days ahead, per
+     * day, in the base currency. Each {@code (day, type, currency)} sum converts
+     * on {@code referenceDate}, with the quotation the cash uses. A transfer
+     * between own accounts is left out: it moves no money in or out.
+     */
+    @Transactional(readOnly = true)
+    public UpcomingCash upcomingCash(Long userId, CurrencyCode base, LocalDate referenceDate) {
+        List<RecordedRow> rows = transactions.countAccountRowsGroupedByDay(
+                        userId, referenceDate, referenceDate.plusDays(UPCOMING_DAYS))
+                .stream()
+                .map(RecordedRow::of)
+                .toList();
+        Set<CurrencyCode> currencies = EnumSet.noneOf(CurrencyCode.class);
+        rows.forEach(row -> currencies.add(row.currency()));
+        RateBook book = currencies.stream().allMatch(base::equals)
+                ? RateBook.empty(base)
+                : rateBooks.loadAsOf(userId, base, currencies, referenceDate);
+
+        Map<LocalDate, Map<TransactionType, Map<CurrencyCode, BigDecimal>>> byDay =
+                new TreeMap<>();
+        for (RecordedRow row : withoutOwnTransfers(rows)) {
+            byDay.computeIfAbsent(row.date(), day -> new EnumMap<>(TransactionType.class))
+                    .computeIfAbsent(row.type(), type -> new EnumMap<>(CurrencyCode.class))
+                    .merge(row.currency(), row.total(), BigDecimal::add);
+        }
+
+        List<UpcomingCash.Day> days = new ArrayList<>(byDay.size());
+        List<List<AppliedRate>> applied = new ArrayList<>();
+        Set<CurrencyCode> missing = EnumSet.noneOf(CurrencyCode.class);
+        byDay.forEach((date, byType) -> {
+            Map<TransactionType, BigDecimal> totals = new EnumMap<>(TransactionType.class);
+            byType.forEach((type, byCurrency) -> {
+                GroupConversion.Sum sum = GroupConversion.convert(converter, book, base,
+                        byCurrency.entrySet().stream()
+                                .map(entry -> new GroupConversion.Group(
+                                        entry.getValue(), entry.getKey(), referenceDate))
+                                .toList());
+                totals.put(type, sum.amount());
+                applied.add(sum.appliedRates());
+                sum.missing().forEach(gap -> missing.add(gap.from()));
+            });
+            days.add(new UpcomingCash.Day(date,
+                    totals.getOrDefault(TransactionType.EXPENSE, BigDecimal.ZERO),
+                    totals.getOrDefault(TransactionType.INCOME, BigDecimal.ZERO)));
+        });
+        return new UpcomingCash(List.copyOf(days), AppliedRates.merge(applied),
+                missing.stream().map(CurrencyCode::name).toList());
+    }
+
+    /** {@code count} identical rows of one day on one account. */
+    private record RecordedRow(LocalDate date, CurrencyCode currency, TransactionType type,
+            Long accountId, PaymentMethod method, BigDecimal amount, long count) {
+
+        static RecordedRow of(Object[] row) {
+            return new RecordedRow((LocalDate) row[0], (CurrencyCode) row[1],
+                    (TransactionType) row[2], (Long) row[3], (PaymentMethod) row[4],
+                    (BigDecimal) row[5], (Long) row[6]);
+        }
+
+        BigDecimal total() {
+            return amount.multiply(BigDecimal.valueOf(count));
+        }
+
+        RecordedRow less(long paired) {
+            return new RecordedRow(date, currency, type, accountId, method, amount,
+                    count - paired);
+        }
+
+        /**
+         * There is no transfer entity: a transfer is recorded as an expense and
+         * an income. Both sides of one carry a transfer method, the same day,
+         * currency and amount, and two different accounts.
+         */
+        boolean isTransferTo(RecordedRow income) {
+            return type == TransactionType.EXPENSE
+                    && income.type == TransactionType.INCOME
+                    && movesBetweenAccounts(method)
+                    && movesBetweenAccounts(income.method)
+                    && date.equals(income.date)
+                    && currency == income.currency
+                    && amount.compareTo(income.amount) == 0
+                    && !accountId.equals(income.accountId);
+        }
+
+        private static boolean movesBetweenAccounts(PaymentMethod method) {
+            return method == PaymentMethod.PIX || method == PaymentMethod.BANK_TRANSFER;
+        }
+    }
+
+    /** Takes both legs of each transfer out; one income cancels one expense only. */
+    private static List<RecordedRow> withoutOwnTransfers(List<RecordedRow> rows) {
+        List<RecordedRow> left = new ArrayList<>(rows);
+        for (int out = 0; out < left.size(); out++) {
+            for (int in = 0; in < left.size(); in++) {
+                RecordedRow expense = left.get(out);
+                RecordedRow income = left.get(in);
+                if (expense.isTransferTo(income)) {
+                    long paired = Math.min(expense.count(), income.count());
+                    left.set(out, expense.less(paired));
+                    left.set(in, income.less(paired));
+                }
+            }
+        }
+        return left.stream().filter(row -> row.count() > 0).toList();
     }
 
     private CurrencyTotals snapshot(CurrencyTotals totals, CurrencyCode base, RateBook book,
