@@ -1311,7 +1311,7 @@ describe('forecast.css', () => {
   it('sets no display-size figure and keeps the curve short, so the ledger is on the first screen', async () => {
     const css = await loadCss()
     expect(css).not.toMatch(/--fs-(display|hero)/)
-    expect(css.match(/\.balance-plot\s*\{[^}]*\}/)?.[0] ?? '').toContain('height: 6.5rem')
+    expect(css.match(/\.balance-plot\s*\{[^}]*\}/)?.[0] ?? '').toContain('height: 5.25rem')
   })
 
   it('never cuts a name: description, account and source wrap', async () => {
