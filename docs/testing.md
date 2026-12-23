@@ -107,6 +107,7 @@ relaxar nenhuma asserção.
   status nunca virar com o calendário real.
 - **Concorrência** (`PurchaseLimitConcurrencyTest`): duas compras simultâneas não
   estouram o limite (lock pessimista no cartão).
+- **Mudanças simultâneas no cartão** (`CardConcurrentChangeIntegrationTest`, `CardBalanceConcurrencyIntegrationTest`): duas transações reais disputam o lock do cartão.
 - **Pagamentos** (`InvoicePaymentApiIntegrationTest`): compra sozinha não toca a
   conta; pagamento total/parcial reduz o saldo exatamente uma vez e restaura
   limite; overpayment rejeitado; estorno devolve tudo uma vez e não repete;
@@ -294,6 +295,11 @@ relaxar nenhuma asserção.
   abertura da previsão) e uma vez na previsão; o de hoje dentro; transferência
   (despesa e receita) só a partir da data; cada moeda com o seu saldo; ao virar o
   dia, o lançamento entra sem nenhuma escrita.
+- **"Compra viável" e os próximos dias** (`InsightWishlistUpcomingExpensesTest`):
+  o insight desconta o que já está lançado, como "Posso comprar isso?"; receita de
+  hoje cobre a despesa, a do dia seguinte não; fora de 30 dias, de outro usuário
+  ou transferência própria não mudam nada; moeda sem cotação, cotação antiga ou
+  defasada nos lançamentos futuros.
 
 - `PurchaseAnalysisEngineTest` fixa a data de referência (2026-07-15) e cobre os
   cenários críticos: à vista mais barato e seguro; à vista violando a reserva;
@@ -957,9 +963,18 @@ ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de con
 backoff, recusa permanente, conflito, dependência e lote limitado),
 `projection.test.ts` (sobreposição pendente sem reescrever o retrato do servidor) e
 `VaultProvider.test.tsx` (ciclo real de habilitar, enfileirar, persistir, bloquear,
-desbloquear, resolver e remover). `offline-sync.spec.ts` contém 35 jornadas
+desbloquear, resolver e remover). `offline-sync.spec.ts` contém 36 jornadas
 Chromium, incluindo perda de resposta simulada abortando a resposta depois do
 commit, conflito entre dois contextos reais e isolamento entre donos.
+
+Aplicativo para Windows sem escrita offline (o user agent é trocado no teste):
+`lib/desktop.test.ts`, `offline/desktopOffline.test.tsx` (nenhum hook enfileira,
+as duas recusas, salvamento sem resposta e cópia desbloqueada sem conexão),
+`features/offline-sync/desktopSyncCentral.test.tsx` (fila como a 1.1.0 gravou,
+outra conta e conflito com mudança posterior) e `components/desktopCopy.test.tsx`
+(faixa, configurações e histórico de preços). Uma jornada de `offline-sync.spec.ts`
+enfileira como web e reabre como aplicativo; `flow-pwa.mjs` confere que o user
+agent do aplicativo instalado traz `Electron/`.
 
 `destructiveRisk.test.tsx` cobre a proteção das ações destrutivas com 22 casos:
 cofre ausente e cofre desbloqueado e vazio saem direto; cofre desbloqueado com

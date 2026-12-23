@@ -126,6 +126,10 @@ instalador da página oficial.
   cookies, CSRF e o service worker da interface funcionam nessa origem local. A API
   escuta, na verdade, na porta `27431` do próprio computador, e a janela é direcionada
   para ela.
+- A escrita offline é só da versão web. No aplicativo nada novo entra na fila: se a
+  API não responder, o salvamento falha na hora, avisa e mantém o formulário. O que
+  a 1.1.0 deixou na fila pode ser enviado, lido ou removido na central de
+  sincronização (ver [`offline-sync.md`](offline-sync.md)).
 - Como a API roda no próprio computador, ficar sem Wi-Fi ou internet com o Finora aberto
   não muda nada: ler e salvar continuam funcionando.
 

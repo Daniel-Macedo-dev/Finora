@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, type QueryKey, type UseQueryResult } from '@t
 import { Link } from 'react-router-dom'
 import { ConvertedRateNote } from '../../components/CurrencyStat'
 import { api, queryString, type PageResponse } from '../../lib/api'
+import { isDesktopApp } from '../../lib/desktop'
 import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { currentMonth, todayIso } from '../../lib/month'
 import { useConnection } from '../../offline/connection'
@@ -332,7 +333,7 @@ function Statement() {
           {offline && !empty && (
             <p className="home-needs">
               {/* The banner says "Anotar gasto" queues: name it, since the line below does not. */}
-              {fromCopy
+              {fromCopy && !isDesktopApp()
                 ? 'Responder aqui precisa de conexão. Para anotar, use “Anotar gasto” no topo: entra na fila.'
                 : 'Responder e anotar aqui precisam de conexão.'}
             </p>

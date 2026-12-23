@@ -65,6 +65,12 @@ passam ambas pela checagem de limite desatualizada. Depois de obter o lock, o
 cartão é relido: limite, dias de fechamento e vencimento e arquivamento alterados
 durante a espera já valem para a compra. Editar e cancelar uma compra, editar o
 cartão e arquivá-lo usam o mesmo lock e decidem pelo estado relido depois dele.
+Criar ou estornar ajuste e estornar pagamento também travam o cartão, sempre
+antes da fatura; desarquivar usa o mesmo lock.
+Um cartão arquivado recusa o que aumentaria o saldo (ajuste de débito, estorno de
+ajuste de crédito e estorno de pagamento, com `CARD_ARCHIVED`) até ser
+desarquivado, e continua aceitando pagamento, ajuste de crédito e estorno de
+ajuste de débito.
 
 ## Limite disponível (`CardLimitService`)
 

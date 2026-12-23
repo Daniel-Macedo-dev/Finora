@@ -1,3 +1,4 @@
+import { isDesktopApp } from '../lib/desktop'
 import { useConnection, type ConnectionState } from '../offline/connection'
 import { useOptionalVault, type VaultState } from '../offline/VaultProvider'
 
@@ -13,6 +14,11 @@ const UNLOCK = 'Para anotar sem internet, recarregue o Finora e digite a senha o
 
 function noticeFor(state: ConnectionState, vault: VaultState | undefined): ConnectionNotice | null {
   if (state === 'ONLINE') return null
+  // The Windows app has no queue and holds no request: the API is on this
+  // computer, so a save is sent whatever the network says, and fails if unanswered.
+  if (isDesktopApp()) {
+    return { banner: 'Sem resposta do Finora. Nada novo pode ser salvo agora.', refusal: null }
+  }
   // A request sent now either arrives or fails with a message; nothing waits.
   if (state === 'RECONNECTING') return { banner: 'Reconectando ao Finora…', refusal: null }
   switch (vault) {

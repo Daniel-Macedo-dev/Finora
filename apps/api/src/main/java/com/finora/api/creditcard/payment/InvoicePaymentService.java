@@ -6,6 +6,8 @@ import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
+import com.finora.api.creditcard.CreditCard;
+import com.finora.api.creditcard.CreditCardRepository;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
 import com.finora.api.creditcard.invoice.CardInvoice;
@@ -35,6 +37,7 @@ public class InvoicePaymentService {
     private final CardInstallmentRepository installments;
     private final InvoiceAdjustmentRepository adjustments;
     private final AccountRepository accounts;
+    private final CreditCardRepository cards;
     private final CurrentUserProvider currentUser;
 
     public InvoicePaymentService(InvoicePaymentRepository payments,
@@ -42,7 +45,9 @@ public class InvoicePaymentService {
                                  CardInstallmentRepository installments,
                                  InvoiceAdjustmentRepository adjustments,
                                  AccountRepository accounts,
+                                 CreditCardRepository cards,
                                  CurrentUserProvider currentUser) {
+        this.cards = cards;
         this.payments = payments;
         this.invoices = invoices;
         this.installments = installments;
@@ -101,6 +106,9 @@ public class InvoicePaymentService {
      */
     public PaymentResponse reverse(Long cardId, Long invoiceId, Long paymentId) {
         Long userId = currentUser.currentUserId();
+        // Card before invoice: a reversal raises the balance an archive checks.
+        CreditCard card = cards.findByIdAndUserIdForUpdate(cardId, userId)
+                .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         // Same lock as pay(): reversal changes the outstanding amount too.
         CardInvoice invoice = invoices.findByIdAndCardIdAndUserIdForUpdate(invoiceId, cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
@@ -109,6 +117,11 @@ public class InvoicePaymentService {
         if (payment.getStatus() != PaymentStatus.COMPLETED) {
             throw new BusinessRuleException("PAYMENT_ALREADY_REVERSED",
                     "Este pagamento já foi estornado.");
+        }
+        // An archived card is left out of the due lists: its balance must not rise.
+        if (card.isArchived()) {
+            throw new BusinessRuleException("CARD_ARCHIVED",
+                    "Este cartão está arquivado. Desarquive-o para estornar o pagamento.");
         }
         payment.reverse(Instant.now());
         return toResponse(payment, outstandingOf(invoice));

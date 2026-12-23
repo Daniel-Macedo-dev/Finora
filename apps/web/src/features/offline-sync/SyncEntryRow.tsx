@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react'
 import { CircleAlert, RotateCcw, Trash2 } from 'lucide-react'
+import { isDesktopApp } from '../../lib/desktop'
 import { useVault } from '../../offline/VaultProvider'
+import { sameRecord } from '../../offline/outbox/queue'
 import type { OutboxEntry, OutboxStatus, ResolutionOption } from '../../offline/outbox/types'
 import ConflictComparison from './ConflictComparison'
 import { canEditAndRetry } from './editableFields'
+import TypedValues from './TypedValues'
 
 function resolveFailedMessage(entry: OutboxEntry): string {
   return `Não foi possível resolver o conflito de "${entry.label}". Tente novamente.`
@@ -101,6 +104,16 @@ export default function SyncEntryRow({
   // The state alone is not a guard: two clicks in the same tick both read the
   // value from before the first one re-rendered.
   const inFlight = useRef(false)
+  // The Windows app takes no new typing into the queue: what is there is read,
+  // sent or removed.
+  const windowsApp = isDesktopApp()
+  const editable = !windowsApp && canEditAndRetry(entry)
+  // Applying an older change over a later one still queued would undo it there.
+  const position = windowsApp
+    ? vault.entries.findIndex((queued) => queued.clientMutationId === entry.clientMutationId)
+    : -1
+  const changedLater =
+    position >= 0 && vault.entries.slice(position + 1).some((later) => sameRecord(later, entry))
 
   /**
    * Runs one vault action, one at a time per row; a failure is shown on the row
@@ -167,6 +180,8 @@ export default function SyncEntryRow({
         </dl>
       )}
 
+      {windowsApp && entry.operation !== 'DELETE' && <TypedValues entry={entry} />}
+
       {entry.lastError && (
         <p className="sync-error">
           <CircleAlert className="sync-error-icon" size={16} aria-hidden="true" />
@@ -196,7 +211,7 @@ export default function SyncEntryRow({
         )}
         {/* A refusal that is not a conflict has no comparison to resolve, so
             the edit is offered on the row itself. */}
-        {entry.status === 'FAILED_PERMANENT' && canEditAndRetry(entry) && (
+        {entry.status === 'FAILED_PERMANENT' && editable && (
           <button
             type="button"
             className="btn btn-secondary"
@@ -245,7 +260,8 @@ export default function SyncEntryRow({
           <div className="sync-entry-actions">
             {(entry.conflict?.resolutionOptions ?? [])
               // A delete has nothing to edit, so the option would open an empty form.
-              .filter((option) => option !== 'EDIT_AND_RETRY' || canEditAndRetry(entry))
+              .filter((option) => option !== 'EDIT_AND_RETRY' || editable)
+              .filter((option) => option !== 'APPLY_LOCAL' || !changedLater)
               .map((option) => (
                 <button
                   key={option}

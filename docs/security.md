@@ -19,6 +19,13 @@ derivada do recurso, nunca aceita do cliente.
 - Senhas são armazenadas com **BCrypt** (`PasswordEncoder`), custo configurável
   (`finora.security.bcrypt-strength`, padrão 10; testes usam 4 por velocidade).
   Nunca em texto puro, nunca logadas, nunca serializadas em DTOs.
+- **Limite em bytes.** O BCrypt processa no máximo 72 bytes em UTF-8. Cadastro,
+  troca de senha, recuperação e claim legado aceitam de 8 a 72 caracteres **e**
+  até 72 bytes (letras com acento, emojis e alguns símbolos ocupam mais de um);
+  acima disso respondem 400 no campo da senha. A senha nunca é cortada pelo
+  Finora. O login e os campos de senha atual não têm esse limite: uma senha maior
+  que já funciona continua funcionando (o BCrypt compara só os 72 primeiros
+  bytes).
 - A conta entra com **nome de usuário** e senha. O nome é aparado e comparado em
   minúsculas; a unicidade é garantida na aplicação e no banco (índice único
   `uq_users_username` sobre `lower(username)`). O cadastro aceita de 3 a 32
@@ -80,7 +87,9 @@ confirmar sua existência.
 - `POST /api/auth/recover` troca a senha, gasta o código usado, devolve um código
   novo, encerra todas as sessões do usuário e não abre sessão. É tudo ou nada:
   se qualquer parte falhar, senha, código e sessões ficam como estavam.
-- Trocar a senha no perfil **mantém o código** de recuperação.
+- Trocar a senha no perfil **mantém o código** de recuperação e encerra as
+  outras sessões do usuário na mesma transação. É tudo ou nada: se encerrar as
+  sessões falhar, a senha não muda e as sessões ficam como estavam.
 - Uma recuperação bem-sucedida libera o bloqueio de login **só daquele nome de
   usuário**. É a única exceção à regra de que nada libera um bloqueio antes do
   fim da janela, e o bloqueio por endereço nunca é liberado.
@@ -311,8 +320,6 @@ deixa em `ERROR` (`logging.level`), e o registro do handler é o que fica.
 - A conferência da senha atual em `POST /api/profile/password` e em
   `POST /api/profile/recovery-code` não tem limite de tentativas: quem sequestrar
   uma sessão pode testar senhas sem limite.
-- A regra de 8 a 72 da senha conta caracteres, e o BCrypt trabalha com 72 bytes:
-  uma senha com acentos ou emoji pode passar de 72 bytes estando dentro da regra.
 - Sem MFA/TOTP/passkeys.
 - Sem OAuth/login social.
 - O limite de tentativas de acesso não é distribuído: cada instância conta
