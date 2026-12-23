@@ -310,6 +310,11 @@
   min-width: 0;
 }
 
+/* Air under the chart's dates, whatever follows: a note or the list. */
+.forecast-hero-side > .balance-chart {
+  margin-bottom: var(--space-sm);
+}
+
 .forecast-notes {
   display: flex;
   flex-wrap: wrap;
@@ -335,6 +340,8 @@
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
+  /* The same left edge as the text of the rows under it. */
+  padding-inline: var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
@@ -506,8 +513,8 @@
   margin: 0;
 }
 
-/* The account most rows come from, said once. */
-.forecast-usual-account {
+/* What the rows leave unsaid (the one account, the projected source), said once. */
+.forecast-list-note {
   padding-inline: var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
@@ -785,6 +792,11 @@ li.forecast-provisional-note {
 .forecast-balance-words {
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
+}
+
+/* "menor saldo", "primeiro saldo negativo": the row's own words, only heavier. */
+.forecast-event-mark {
+  font-weight: 600;
 }
 
 /* After the muted balance and the figures, which they recolour. */

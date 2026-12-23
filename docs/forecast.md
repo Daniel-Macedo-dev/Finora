@@ -246,12 +246,38 @@ requisição:
     atrasadas listadas acima contam (o `date` delas) as conta à parte no
     cabeçalho ("6 eventos, mais 3 atrasadas acima"; sem outras linhas, "3
     atrasadas acima"). Um evento repetido no mês é uma linha que abre, diz até
-    quando vai ("4 vezes, até 28/01") e não tem saldo enquanto fechada;
-  - "já lançado?" marca `likelyRecorded`, e os saldos de `provisionalFrom` em
-    diante dizem "provisório". Sem esses campos (cópia offline antiga), nada
-    disso aparece.
+    quando vai ("4 vezes, até 28/01") e não tem saldo enquanto fechada. A linha
+    de um evento não escreve a fonte "Recorrente projetado", e a data de uma
+    atrasada é "venceu dd/mm", sem repetir "atrasada";
+  - a conta, pela lista na tela (a moeda da aba e o filtro): com eventos de
+    duas contas ou mais, toda linha com conta a nomeia, inclusive as séries e
+    as atrasadas. Com eventos de uma só, ou com a conta filtrada, nenhuma
+    nomeia. Sem filtro, essa única conta é dita no topo da lista ("Tudo em
+    <conta>.") quando a pessoa tem outra conta aberta ou a lista de contas não
+    carregou; se houver linha sem conta, a frase a excetua ("Tudo em <conta>,
+    salvo o que está sem conta definida."). "sem conta definida" fica sempre na
+    própria linha;
+  - na mesma linha do topo, só quando há um evento
+    `RECURRING_ACCOUNT_OCCURRENCE` na lista: "Linha sem origem escrita é um
+    recorrente projetado, ainda não lançado.";
+  - duas marcas em palavras, cada uma uma vez na lista, no lugar da palavra
+    "saldo" da linha: "menor saldo" no primeiro evento, na ordem da API, com
+    `date` igual a `lowestBalanceDate` e `balanceAfter` igual a
+    `lowestBalance`; "primeiro saldo negativo" no primeiro com `date` igual a
+    `firstNegativeDate` e `balanceAfter` negativo, só quando `openingBalance`
+    não é negativo. No mesmo evento, "menor saldo, primeiro negativo". Uma
+    marca que diz "negativo" não é seguida da palavra outra vez. Numa série
+    fechada, a linha leva a marca com a data ("menor saldo em 28/01"), sem
+    valor; aberta, a marca passa para a ocorrência. Sem evento que corresponda,
+    não há marca;
+  - "já lançado?" marca `likelyRecorded`. Uma linha no livro, antes do primeiro
+    evento em `provisionalFrom` ou depois, diz a data e o motivo dos saldos
+    provisórios; a resposta mostra "provisório" no máximo uma vez, e os demais
+    saldos provisórios o dizem só ao leitor de tela. Sem os campos de atraso e
+    de saldo provisório (cópia offline antiga), nada disso aparece.
 
-  A web não soma nem procura mínimos: todo valor é o que a API mandou.
+  A web não soma nem calcula mínimos: todo valor é o que a API mandou, e as
+  marcas só comparam a data e o saldo de cada evento com os do resumo.
 - **Extrato** (`/dashboard`, `features/home`): a primeira tela. Diz em frase
   quanto há e se cobre os próximos 30 dias, mostra as contas que esperam
   resposta (uma linha cada, que abre com a resposta e o desfazer), o dia de hoje

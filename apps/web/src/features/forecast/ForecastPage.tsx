@@ -13,7 +13,7 @@ import CurrencyTabs from './CurrencyTabs'
 import { panelId, tabId } from './currencyTabIds'
 import EventTimeline from './EventTimeline'
 import { useForecast } from './api'
-import { isProvisionalOn, monthHeadingId, usualAccount } from './ledger'
+import { isProvisionalOn, monthHeadingId } from './ledger'
 import type { Forecast, ForecastCurrencySummary, ForecastEvent } from './types'
 import './forecast.css'
 
@@ -87,11 +87,6 @@ function CurrencySection({
 }) {
   const currency = summary.currency
   const events: ForecastEvent[] = forecast.events.filter((event) => event.currency === currency)
-  // Rows stop naming an account only when something else on screen names it: the
-  // filter, the line above the ledger, or there being no other open account.
-  const usual = filteredAccountId === null && openAccounts ? usualAccount(events) : null
-  const several = (openAccounts?.length ?? 0) > 1
-  const unsaid = usual && (several || openAccounts?.[0]?.id === usual.id) ? usual : null
   // Only the sides the API reports as non-zero: "entradas R$ 0,00" says nothing.
   const unassignedParts = [
     { label: 'entradas', value: summary.unassignedInflows },
@@ -212,8 +207,8 @@ function CurrencySection({
         <EventTimeline
           events={events}
           summary={summary}
-          silentAccountId={filteredAccountId ?? unsaid?.id ?? null}
-          usualAccountName={several ? unsaid?.name : undefined}
+          filteredAccountId={filteredAccountId}
+          openAccounts={openAccounts}
         />
       )}
     </section>
@@ -307,7 +302,7 @@ export default function ForecastPage() {
       ) : forecast.data.events.length === 0 ? (
         <NoEvents />
       ) : (
-        <EventTimeline events={forecast.data.events} silentAccountId={accountId} />
+        <EventTimeline events={forecast.data.events} filteredAccountId={accountId} openAccounts={openAccounts} />
       )}
     </div>
   )
