@@ -266,8 +266,8 @@ número de orçamentos `RATE_STALE`.
 
 - **Tela de orçamentos:** selo "Cotação antiga" e o texto "Cotação de <data>, <N>
   dias: atualize o câmbio para ver o status do orçamento." O consumo, o restante
-  e a barra seguem visíveis, com a frase "Convertido a <taxa> de <data>". O
-  resumo explica por que "Restante" está indisponível.
+  e a marca na régua seguem visíveis, com a frase "Convertido a <taxa> de
+  <data>". A linha "Total" explica por que o restante do mês está indisponível.
 - **Painel:** o selo "Tudo sob controle" só aparece com `exceededCount`,
   `warningCount`, `incompleteCount` e `staleCount` todos iguais a 0. Com
   `staleCount > 0` aparece o selo "Cotação antiga". Um `staleCount` ausente (painel
