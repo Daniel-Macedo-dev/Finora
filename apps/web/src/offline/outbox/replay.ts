@@ -3,12 +3,15 @@ import type { VaultPayload } from '../vaultCrypto'
 import {
   archive,
   collectDependents,
+  mayAlreadyExist,
   mayBeOnServer,
   orderForReplay,
   recordApplied,
   resolveTarget,
   sameRecord,
   sameResource,
+  untieFrom,
+  untieLostOptions,
 } from './queue'
 import {
   newId,
@@ -145,16 +148,27 @@ export function claimBatch(vault: VaultPayload): VaultPayload | null {
   // redone until they match what is ready with them in place.
   let marks: string[] = []
   let outbox = vault.outbox
+  const markSent = (ids: string[]) =>
+    vault.outbox.map((entry) => (ids.includes(entry.clientMutationId) ? asSent(entry) : entry))
+  // A damaged queue can go round the same sets for ever: then all of them are marked.
+  const tried = new Set<string>()
+  const everMarked = new Set<string>()
   for (;;) {
     const batch = orderForReplay(outbox, vault.resourceMappings)
       .ready.slice(0, REPLAY_BATCH_SIZE)
       .map((entry) => entry.clientMutationId)
       .filter((id) => unsent.has(id))
     if (batch.length === marks.length && batch.every((id) => marks.includes(id))) break
+    const key = [...batch].sort().join()
+    if (tried.has(key)) {
+      marks = [...everMarked]
+      outbox = markSent(marks)
+      break
+    }
+    tried.add(key)
+    batch.forEach((id) => everMarked.add(id))
     marks = batch
-    outbox = vault.outbox.map((entry) =>
-      marks.includes(entry.clientMutationId) ? asSent(entry) : entry,
-    )
+    outbox = markSent(marks)
   }
   return marks.length === 0 ? null : { ...vault, outbox }
 }
@@ -262,15 +276,21 @@ export async function replayOnce(
       continue
     }
 
-    if (result.status === 'APPLIED' || result.status === 'ALREADY_APPLIED') {
+    // A deletion of what the server no longer has: what was asked for is done.
+    const alreadyGone =
+      entry.operation === 'DELETE' && result.conflict?.conflictType === 'REMOTE_DELETED'
+    if (result.status === 'APPLIED' || result.status === 'ALREADY_APPLIED' || alreadyGone) {
       applied += 1
+      const serverId =
+        result.resourceId
+        ?? (alreadyGone ? (resolveTarget(entry, next.resourceMappings).serverId ?? null) : null)
       accepted.push({
         clientMutationId: entry.clientMutationId,
-        serverId: result.resourceId,
+        serverId,
         version: result.version,
       })
-      if (result.resourceId != null) {
-        next = recordApplied(next, entry, result.resourceId, result.version, now())
+      if (serverId != null) {
+        next = recordApplied(next, entry, serverId, result.version, now())
       }
       const current = next.outbox.find(
         (candidate) => candidate.clientMutationId === entry.clientMutationId,
@@ -361,12 +381,8 @@ function supersede(
 ): VaultPayload {
   const behind = waitingBehind(vault, refused)
   if (behind.length === 0) return vault
-  // "Already created", naming no record: it may be this very one, sent under
-  // another mutation id by an older version. Then the later change still applies.
-  const mayExist =
-    refused.operation === 'CREATE'
-    && refused.conflict?.conflictType === 'RESOURCE_ALREADY_EXISTS'
-    && refused.conflict.serverSnapshot == null
+  // A creation that may be on the server after all: the later change still applies.
+  const mayExist = refused.operation === 'CREATE' && mayAlreadyExist(refused)
   const creation = refused.operation === 'CREATE' && !mayExist
   const cancels = creation && behind.some((entry) => entry.operation === 'DELETE')
   const next = archive(vault, refused, 'DISCARDED', undefined, now)
@@ -386,7 +402,8 @@ function supersede(
           // As when folding: the currency the person started from stands, so a
           // base changed since is still refused and left for them to decide.
           baseCurrency: refused.baseCurrency,
-          dependencies: refused.dependencies,
+          // Its own dependencies stand: they are what its payload names now,
+          // and it may name an option the refused one did not.
           createdAt: refused.createdAt,
         }]
       }
@@ -518,6 +535,40 @@ export function mergeReplay(
       }
     }
   }
+
+  // A creation cancelled during its send and then refused has just left the
+  // queue: a price sent with it or before it, and so still tied, is untied.
+  for (const before of sent.outbox) {
+    const id = before.clientMutationId
+    if (before.operation !== 'CREATE' || !answered.has(id) || accepted.has(id)) continue
+    if (!next.outbox.some((entry) => sameResource(entry, before))) {
+      // With the answer on it: what was sent says nothing of what was refused.
+      next = untieFrom(next, results.get(id) ?? before)
+    }
+  }
+
+  // A price answered without being applied, in this batch or an earlier one,
+  // stops naming an option whose deletion has now been applied, or one that
+  // nothing is left to create.
+  const unmet = new Set(
+    sent.outbox
+      .filter(
+        (before) =>
+          answered.has(before.clientMutationId)
+          && results.get(before.clientMutationId)?.status === 'BLOCKED',
+      )
+      .map((before) => before.clientResourceId),
+  )
+  const deletedOptions = sent.outbox
+    .filter(
+      (before) =>
+        before.resourceType === 'PURCHASE_OPTION'
+        && before.operation === 'DELETE'
+        // Also one answered "no longer there", which leaves no mapping.
+        && accepted.has(before.clientMutationId),
+    )
+    .map((before) => before.clientResourceId)
+  next = untieLostOptions(next, deletedOptions, unmet, now)
 
   // Children are deleted before their parents. A parent has every dependent of
   // its child, and the child too, so the fewer dependents go first. They are

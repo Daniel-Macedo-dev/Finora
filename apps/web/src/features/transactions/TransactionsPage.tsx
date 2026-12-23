@@ -276,6 +276,7 @@ export default function TransactionsPage() {
         version: 0,
       }
     },
+    vault?.mappings,
   )
   const days = groupByDay(rows)
   // The running position of each row on the page, for the settle stagger.

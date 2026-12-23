@@ -362,7 +362,24 @@ servidor já pode ter visto. Uma entrada compactada recebe **nova**
 `clientMutationId`, porque é uma requisição diferente das que substituiu.
 
 Excluir um pai criado offline cancela os filhos enfileirados sob ele que nunca
-foram enviados. Um pai recusado de forma permanente deixa os filhos bloqueados e
+foram enviados. A exceção é a edição de uma observação de preço que não existe
+por causa da opção cancelada (já está no servidor, ou foi criada sem ela) e só
+estava ligada a ela: a edição continua na fila sem o vínculo,
+com um aviso na entrada. Uma edição mais nova dessa observação, já sem essa opção,
+também continua na fila. Uma observação **nova** é cancelada junto, a já enviada
+e sem resposta por um `DELETE` atrás dela (o diálogo de "Excluir opção" avisa nos
+dois casos).
+
+Numa observação já salva, editar sem vínculo o apaga no servidor. Por isso, se a
+cópia em cache do histórico, na mesma versão que foi editada, mostra que o
+registro está ligado a outra opção (e ela não tem exclusão na fila), a edição
+segue com o vínculo a essa opção. Sem isso, segue sem opção e o aviso diz que o
+registro ficará sem ela. Quem removeu o vínculo de propósito continua sem ele.
+
+Uma exclusão respondida com `REMOTE_DELETED` sai da fila como aplicada: o que se
+pedia já está feito. Com `VERSION_MISMATCH` (o registro mudou no servidor) ela
+segue em conflito. Numa fila danificada, em que a marca de envio nunca se
+estabiliza, `claimBatch` marca tudo o que chegou a marcar e retorna. Um pai recusado de forma permanente deixa os filhos bloqueados e
 visíveis, não órfãos invisíveis.
 
 ### Enviada e sem resposta
@@ -386,6 +403,17 @@ resposta:
   retrato do servidor pode ser a própria criação, então a mudança seguinte é
   enviada ao registro pelo `clientResourceId`, na versão 0.
 
+Uma entrada recusada ou em conflito fica na fila até a pessoa decidir, mas deixa
+de cobrir a linha quando uma mudança posterior do mesmo registro é aceita (o
+mapeamento é mais novo que a recusa, ou a linha do servidor já tem uma versão
+maior). Ela continua explicada em "Sincronização offline" e pode ser removida.
+Sem mudança aceita depois, a linha segue mostrando o que foi recusado, para ser
+corrigido.
+
+Uma criação enfileirada sem `baseCurrency`, sem moeda e sem conta conta como
+digitada em BRL, como no servidor, e não pode ser movida para uma conta de outra
+moeda.
+
 Enquanto não há resposta, a linha e o formulário de um registro criado na fila
 mostram a edição que espera atrás da criação (`asEdited` em `projection.ts`); a
 entrada de criação continua com o que foi enviado.
@@ -408,9 +436,24 @@ ela. Vale para "Descartar", "Descartar minha alteração" e "Manter o do servido
 e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 
 - **nunca enviada, ou já respondida sem ser aplicada**: sai da fila e fica no
-  histórico como descartada;
+  histórico como descartada. Se for a criação de uma opção de compra, os preços
+  digitados ligados a ela continuam na fila sem o vínculo, com o aviso na
+  entrada: a edição de uma observação e também a observação nova ainda não
+  enviada, que sai sem `updateLinkedOption` (também quando o servidor recusa uma
+  criação já cancelada). O diálogo diz que o preço fica. O resto do que estava
+  enfileirado sob a criação continua na fila;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
-  atrás dela e a linha explica isso;
+  atrás dela e a linha explica isso. Numa opção de compra, a observação nova
+  nunca enviada continua na fila, sem o vínculo. A enviada e sem resposta também
+  fica, sem `DELETE` e sem mudança (mesma `clientMutationId`, mesmo conteúdo): o
+  `DELETE` da opção espera a resposta dela, e a exclusão no servidor a deixa sem
+  opção. A edição que esperava atrás dela perde o vínculo. Se o reenvio da opção
+  for recusado, o servidor não pode ter a observação, que segue como nunca
+  enviada, sem o vínculo e já com a edição (exceto em `IDEMPOTENCY_KEY_REUSED` ou
+  `RESOURCE_ALREADY_EXISTS` sem retrato, que não provam a recusa). Aplicado o
+  `DELETE` da opção, a observação respondida sem ser aplicada (recusa própria,
+  conflito ou bloqueio) também perde o vínculo, com o aviso, para poder ser
+  corrigida e reenviada;
 - **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; o
   diálogo só informa ("Alteração já enviada", com um único botão, "Entendi"), ela
   fica na fila até a resposta. O botão só fecha o diálogo, sem tocar na fila,
@@ -418,7 +461,11 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 - **que pode estar no servidor e esgotou as tentativas** (`FAILED_RETRYABLE` com
   `maxAttempts` ou mais): sai deste aparelho junto com o que espera por ela, ou
   seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende
-  dela. Nenhum `DELETE` é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
+  dela. A exceção, na criação de uma opção de compra, é o preço nunca enviado
+  (observação nova, ou edição de uma que existe sem a opção): fica na fila sem o
+  vínculo, com o aviso. O que pode estar no servidor é removido, inclusive a
+  observação nova enviada e sem resposta, que o diálogo nomeia. Nenhum `DELETE`
+  é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
   (removida sem confirmação) no que pode ter sido enviado e descartada no que
   nunca saiu. O diálogo avisa que a mudança pode já estar salva no servidor e
   pede para conferir a lista depois de sincronizar.
@@ -444,6 +491,13 @@ item da lista de desejos (offline)
 
 Um ciclo não se resolve esperando, então vira uma falha permanente explicada em
 vez de um lote que se reenvia para sempre.
+
+Não é ciclo o pai que o servidor pode ter sem mapeamento. Se "já existe" sem
+retrato tomou o lugar da criação (restam só a alteração ou a exclusão), os filhos
+seguem antes dela. Uma observação já enviada também é repetida quando a opção que
+ela cita está em `IDEMPOTENCY_KEY_REUSED` ou nesse "já existe", ou saiu da fila
+sem resposta sobre ela: só o servidor sabe se a tem. Se ele responder que falta
+a dependência e nada mais na fila criar a opção, a observação perde o vínculo.
 
 ## Mapeamentos de recurso
 
@@ -471,9 +525,12 @@ servidor nem repetir (`serverRead`). Abrir o endereço de um item local que não
 está mais na fila mostra "Item não encontrado".
 
 Um formulário aberto enquanto a fila é enviada continua na tela com o que foi
-digitado. Nas metas, orçamentos e transações, salvar é recusado como acima. Na
-lista de desejos a página não troca com o formulário aberto, e salvar vai para o
-id do servidor que o mapeamento registrou.
+digitado. Ao salvar (metas, orçamentos, transações e lista de desejos), aportar
+em uma meta ou confirmar a exclusão de meta, orçamento, transação ou opção, o
+pedido vai para o id do servidor que o mapeamento registrou (`useSentId`, em
+`useOutbox.ts`). Enquanto o registro ainda
+está na fila, é recusado como acima. Na lista de desejos a página não troca com o
+formulário aberto.
 
 Na fila, um pai é nomeado pelo id do servidor ou, se foi criado offline, pelo
 `clientResourceId`, do qual a operação passa a depender (`parentRef`). Um número
@@ -724,7 +781,12 @@ Rótulos: `Pendente`, `Sincronizando`, `Conflito`, `Falha`, `Exclusão pendente`
 | Metas | nome, alvo, valor atual, data, arquivamento, restante e percentual | sugestão de aporte mensal |
 | Lista de desejos | itens criados e editados, contagem de opções na fila | melhor custo, preço observado, mínimo histórico |
 | Item da lista de desejos | o item editado; opções criadas, editadas e excluídas | análise de compra, veredito e resumo de preços |
-| Histórico de preços | observações criadas offline (só em item ainda local), edições pendentes no formulário | série, KPIs e gráfico |
+| Histórico de preços | observações criadas, editadas e excluídas | série, KPIs e gráfico |
+
+No histórico de um item que já está no servidor, as observações novas vêm no
+topo da primeira página, mesmo com o histórico vazio ou sem leitura, obedecem
+aos filtros da lista e não têm menu de ações. Havendo algo pendente, a seção
+avisa que o resumo e o gráfico só mudam depois do envio.
 
 Orçamento e lista de desejos não recalculam suas figuras derivadas de propósito:
 elas dependem de registros que podem estar na própria fila, e uma barra saudável

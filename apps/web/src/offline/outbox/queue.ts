@@ -270,11 +270,16 @@ function asStored(vault: VaultPayload, request: QueueRequest): QueueRequest {
  *
  * The rules only ever fold operations on the *same* resource, and never touch
  * an entry the server may already have seen (see {@link mayBeOnServer}).
+ *
+ * `keepTypedPrices` is for a deletion that drops a queued option without the
+ * person having asked about its prices: new observations on it are kept, the
+ * sent and unanswered ones exactly as they were sent.
  */
 export function queueMutation(
   vault: VaultPayload,
   asked: QueueRequest,
   now = new Date().toISOString(),
+  keepTypedPrices = false,
 ): QueueResult {
   if (serializedSize(asked.payload) > OUTBOX_LIMITS.maxPayloadBytes) {
     reject('PAYLOAD_TOO_LARGE')
@@ -305,7 +310,7 @@ export function queueMutation(
   let rest: OutboxEntry[]
   let entry: OutboxEntry | null
   if (request.operation === 'DELETE' && creation) {
-    ;({ rest, removed, entry } = withdraw(vault.outbox, creation, request.label, now))
+    ;({ rest, removed, entry } = withdraw(vault, creation, request.label, now, keepTypedPrices))
   } else {
     removed = own.map((candidate) => candidate.clientMutationId)
     entry = foldInto(own, request, now)
@@ -331,24 +336,52 @@ export function queueMutation(
  * deletion is queued behind it, children first.
  */
 function withdraw(
-  outbox: OutboxEntry[],
+  vault: VaultPayload,
   creation: OutboxEntry,
   label: string,
   now: string,
+  keepTypedPrices: boolean,
 ): { rest: OutboxEntry[]; removed: string[]; entry: OutboxEntry | null } {
+  const { outbox } = vault
   const under = collectDependents(outbox, creation.clientResourceId)
+  // A typed price the server may hold is neither undone nor rewritten: it is
+  // asked again as it was, and the option is deleted after its answer.
+  const held = keepTypedPrices ? unansweredPrices(outbox, creation) : []
+  const isHeld = (entry: OutboxEntry) => held.some((price) => sameResource(price, entry))
+  const untied = [
+    ...tiedPrices(outbox, creation, keepTypedPrices),
+    // Edits waiting behind such a price were never sent: untied like the others.
+    ...outbox.filter(
+      (entry) =>
+        under.has(entry.clientMutationId)
+        && entry.operation === 'UPDATE'
+        && isHeld(entry)
+        && !mayBeOnServer(entry),
+    ),
+  ]
+  // The records that exist because of the creation: all their changes go.
   const family = [
-    ...outbox.filter((entry) => under.has(entry.clientMutationId)),
+    ...outbox.filter(
+      (entry) =>
+        under.has(entry.clientMutationId)
+        && !isHeld(entry)
+        && !updatesOtherRecord(outbox, under, entry),
+    ),
     creation,
   ]
   // Every queued change of those records, not only the ones that name a parent.
   const gone = outbox.filter(
     (entry) =>
       !mayBeOnServer(entry)
+      && !untied.includes(entry)
       && (under.has(entry.clientMutationId)
         || family.some((member) => sameResource(member, entry) && isCompactable(entry))),
   )
-  let rest = outbox.filter((entry) => !gone.includes(entry))
+  let rest = outbox
+    .filter((entry) => !gone.includes(entry))
+    .map((entry) =>
+      untied.includes(entry) ? untie(vault, entry, creation.clientResourceId, now) : entry,
+    )
 
   const depth = (entry: OutboxEntry) => collectDependents(outbox, entry.clientResourceId).size
   const createdSomewhere = family
@@ -387,6 +420,275 @@ function withdraw(
 }
 
 /**
+ * An UPDATE of a record that does not exist because of the dropped creation:
+ * the server has it, or its own creation is queued and not under that one.
+ */
+function updatesOtherRecord(
+  outbox: OutboxEntry[],
+  under: Set<string>,
+  entry: OutboxEntry,
+): boolean {
+  return entry.operation === 'UPDATE'
+    && (entry.target.serverId != null
+      || outbox.some(
+        (own) =>
+          own.operation === 'CREATE'
+          && sameResource(own, entry)
+          && !under.has(own.clientMutationId),
+      ))
+}
+
+/**
+ * Queued changes of prices that are only tied to an option being dropped: the
+ * record stays, so its change does too. With `withNew`, a new observation on the
+ * option also stays: the person typed its price. Never one the server may hold.
+ */
+export function tiedPrices(
+  outbox: readonly OutboxEntry[],
+  creation: OutboxEntry,
+  withNew: boolean,
+): OutboxEntry[] {
+  if (creation.resourceType !== 'PURCHASE_OPTION') return []
+  const all = [...outbox]
+  const under = collectDependents(all, creation.clientResourceId)
+  return all.filter(
+    (entry) =>
+      under.has(entry.clientMutationId)
+      && entry.resourceType === 'PRICE_SNAPSHOT'
+      && ((withNew && entry.operation === 'CREATE') || updatesOtherRecord(all, under, entry))
+      && !mayBeOnServer(entry),
+  )
+}
+
+/** New observations on a queued option, among the entries under it. */
+function newPrices(outbox: readonly OutboxEntry[], creation: OutboxEntry): OutboxEntry[] {
+  if (creation.resourceType !== 'PURCHASE_OPTION') return []
+  const under = collectDependents([...outbox], creation.clientResourceId)
+  return outbox.filter(
+    (entry) =>
+      under.has(entry.clientMutationId)
+      && entry.resourceType === 'PRICE_SNAPSHOT'
+      && entry.operation === 'CREATE',
+  )
+}
+
+/**
+ * New prices on a queued option that were sent and not answered: the server may
+ * hold them. One the person has since deleted is not among them.
+ */
+export function unansweredPrices(
+  outbox: readonly OutboxEntry[],
+  creation: OutboxEntry,
+): OutboxEntry[] {
+  return newPrices(outbox, creation).filter(
+    (price) =>
+      mayBeOnServer(price)
+      && !outbox.some((entry) => entry.operation === 'DELETE' && sameResource(entry, price)),
+  )
+}
+
+/**
+ * "Already exists", naming no record: it may be this very one, sent under
+ * another mutation id by an older version.
+ */
+export function mayAlreadyExist(entry: OutboxEntry): boolean {
+  return entry.conflict?.conflictType === 'RESOURCE_ALREADY_EXISTS'
+    && entry.conflict.serverSnapshot == null
+}
+
+/** Whether the server certainly did not apply this change. */
+function certainlyNotApplied(entry: OutboxEntry): boolean {
+  // The two conflicts leave open that it was applied under a key used before.
+  return !mayBeOnServer(entry)
+    && entry.conflict?.conflictType !== 'IDEMPOTENCY_KEY_REUSED'
+    && !mayAlreadyExist(entry)
+}
+
+/**
+ * Turns the sent new prices of an option the server never had into unsent ones,
+ * blocked ones included: it cannot hold a price that names such an option, so
+ * asking again under a new key records nothing twice. What waited behind one
+ * becomes part of it, and one the person had deleted goes with its deletion.
+ */
+function releaseSentPrices(
+  vault: VaultPayload,
+  creation: OutboxEntry,
+  now: string,
+): VaultPayload {
+  return newPrices(vault.outbox, creation)
+    .filter((price) => mayBeOnServer(price) || price.status === 'BLOCKED')
+    .reduce((current, price) => {
+      const behind = current.outbox.filter(
+        (entry) => entry !== price && sameResource(entry, price),
+      )
+      const cancelled = behind.some((entry) => entry.operation === 'DELETE')
+      const edit = behind.filter((entry) => entry.operation === 'UPDATE').at(-1)
+      const { baseCurrency: _later, ...latest } = edit ?? price
+      void _later
+      const unsent: OutboxEntry = {
+        ...latest,
+        operation: 'CREATE',
+        target: { clientResourceId: price.clientResourceId },
+        baseVersion: null,
+        ...(price.baseCurrency ? { baseCurrency: price.baseCurrency } : {}),
+        createdAt: price.createdAt,
+        updatedAt: now,
+        status: 'PENDING',
+        attemptCount: 0,
+        nextAttemptAt: null,
+        notOnServer: true,
+      }
+      const base = cancelled ? archive(current, price, 'DISCARDED', undefined, now) : current
+      return {
+        ...base,
+        outbox: base.outbox.flatMap((entry) => {
+          if (behind.includes(entry)) return []
+          return entry === price ? [unsent] : [entry]
+        }),
+      }
+    }, vault)
+}
+
+/**
+ * Unties those changes once the creation has left the queue without reaching the
+ * server. Everything else queued under it stays as it is.
+ */
+export function untieFrom(vault: VaultPayload, creation: OutboxEntry): VaultPayload {
+  const now = new Date().toISOString()
+  const released = certainlyNotApplied(creation)
+    ? releaseSentPrices(vault, creation, now)
+    : vault
+  const tied = tiedPrices(released.outbox, creation, true)
+  return {
+    ...released,
+    outbox: released.outbox.map((entry) =>
+      tied.includes(entry) ? untie(released, entry, creation.clientResourceId, now) : entry,
+    ),
+  }
+}
+
+/**
+ * Unties the prices still naming an option that is lost to them: one the queue
+ * has deleted (`deleted` are those just answered, the mappings remember the
+ * others), or, for a price in `unmet` (just answered that a dependency is
+ * missing), one the queue no longer holds and never mapped, which nothing here
+ * will create. Only a change the server certainly did not apply: it can then be
+ * revised and sent again.
+ */
+export function untieLostOptions(
+  vault: VaultPayload,
+  deleted: readonly string[],
+  unmet: ReadonlySet<string>,
+  now: string,
+): VaultPayload {
+  const options = vault.resourceMappings.filter(
+    (mapping) => mapping.resourceType === 'PURCHASE_OPTION',
+  )
+  const gone = new Set([
+    ...deleted,
+    ...options
+      .filter((mapping) => mapping.serverVersion === DELETED_VERSION)
+      .map((mapping) => mapping.clientResourceId),
+  ])
+  const known = new Set([
+    ...options.map((mapping) => mapping.clientResourceId),
+    ...vault.outbox
+      .filter((entry) => entry.resourceType === 'PURCHASE_OPTION')
+      .map((entry) => entry.clientResourceId),
+  ])
+  return {
+    ...vault,
+    outbox: vault.outbox.map((entry) => {
+      if (
+        entry.resourceType !== 'PRICE_SNAPSHOT'
+        || entry.operation === 'DELETE'
+        || !certainlyNotApplied(entry)
+      ) {
+        return entry
+      }
+      const named = (entry.payload.purchaseOption as ResourceRef | undefined)?.clientResourceId
+      const lost = entry.dependencies.find(
+        (id) =>
+          gone.has(id)
+          || (id === named && !known.has(id) && unmet.has(entry.clientResourceId)),
+      )
+      return lost === undefined ? entry : untie(vault, entry, lost, now)
+    }),
+  }
+}
+
+/**
+ * The option the server has a saved price on, read from the cached history of
+ * the version being edited. Undefined when it has none, when that is not known,
+ * or when the option is deleted or about to be.
+ */
+function savedOption(vault: VaultPayload, entry: OutboxEntry): number | undefined {
+  const { serverId } = entry.target
+  if (entry.operation !== 'UPDATE' || serverId == null) return undefined
+  const row = vault.queries
+    .filter(({ queryKey }) => queryKey[0] === 'wishlist' && queryKey[2] === 'price-history')
+    .flatMap(({ data }) => {
+      const rows = (data as { content?: unknown } | null | undefined)?.content
+      return Array.isArray(rows)
+        ? (rows as { id?: number; version?: number; purchaseOptionId?: number | null }[])
+        : []
+    })
+    .find((candidate) => candidate.id === serverId && candidate.version === entry.baseVersion)
+  const option = row?.purchaseOptionId
+  if (option == null) return undefined
+  const deleted =
+    vault.outbox.some(
+      (queued) =>
+        queued.resourceType === 'PURCHASE_OPTION'
+        && queued.operation === 'DELETE'
+        && queued.target.serverId === option,
+    )
+    || vault.resourceMappings.some(
+      (mapping) =>
+        mapping.resourceType === 'PURCHASE_OPTION'
+        && mapping.serverId === option
+        && mapping.serverVersion === DELETED_VERSION,
+    )
+  return deleted ? undefined : option
+}
+
+/**
+ * The same change without its link to a cancelled option, saying so on the
+ * entry. An edit without a link clears it on the server, so a saved price keeps
+ * the option it already had there.
+ */
+function untie(
+  vault: VaultPayload,
+  entry: OutboxEntry,
+  optionId: string,
+  now: string,
+): OutboxEntry {
+  const { purchaseOption: _cancelled, ...payload } = entry.payload
+  void _cancelled
+  // The API refuses to update a linked option when there is none.
+  if (entry.operation === 'CREATE') delete payload.updateLinkedOption
+  const saved = savedOption(vault, entry)
+  return {
+    ...entry,
+    // A different request than the one it was: it gets its own key.
+    clientMutationId: newId(),
+    payload: saved === undefined ? payload : { ...payload, purchaseOption: { serverId: saved } },
+    dependencies: entry.dependencies.filter((id) => id !== optionId),
+    status: entry.status === 'BLOCKED' ? 'PENDING' : entry.status,
+    updatedAt: now,
+    notOnServer: true,
+    lastError: {
+      code: 'SYNC_LINK_REMOVED',
+      detail:
+        'A opção de compra ligada a esta observação foi cancelada. A alteração do preço '
+        + (saved === undefined
+          ? 'continua na fila, sem o vínculo com a opção: o registro ficará sem opção de compra.'
+          : 'continua na fila, e o registro mantém a opção que já tinha.'),
+    },
+  }
+}
+
+/**
  * Drops a queued change at the person's request, recording it.
  *
  * A change the server may hold is never claimed to be dropped. A creation gets
@@ -398,7 +700,10 @@ export function discardEntry(
   entry: OutboxEntry,
   outcome: 'DISCARDED' | 'KEPT_SERVER',
 ): VaultPayload {
-  if (!mayBeOnServer(entry)) return pruneMappings(archive(vault, entry, outcome))
+  if (!mayBeOnServer(entry)) {
+    const dropped = archive(vault, entry, outcome)
+    return pruneMappings(entry.operation === 'CREATE' ? untieFrom(dropped, entry) : dropped)
+  }
   const creation = entry.operation === 'CREATE'
   const next = creation
     ? queueMutation(vault, {
@@ -408,7 +713,7 @@ export function discardEntry(
         baseVersion: null,
         payload: {},
         label: entry.label,
-      }).payload
+      }, undefined, true).payload
     : vault
   const explanation = {
     code: 'SYNC_SENT_UNANSWERED',
@@ -443,16 +748,24 @@ export function removeUnanswered(vault: VaultPayload, entry: OutboxEntry): Vault
       ? [{ candidate, index }]
       : [],
   )
+  // Never-sent prices only tied to the creation stay, untied. A sent new one
+  // goes too: the server may hold it, under an option it may also hold.
+  const tied = entry.operation === 'CREATE' ? tiedPrices(vault.outbox, entry, true) : []
   const gone = vault.outbox.filter((candidate, index) =>
-    roots.some((root) => index >= root.index && sameRecord(root.candidate, candidate)),
+    !tied.includes(candidate) && roots.some((root) =>
+      root.candidate === candidate
+      // A record that is only tied to the creation keeps its other changes.
+      || (index >= root.index
+        && (root.candidate.clientMutationId === entry.clientMutationId
+          || !updatesOtherRecord(vault.outbox, under, root.candidate))
+        && sameRecord(root.candidate, candidate))),
   )
-  return pruneMappings(
-    gone.reduce(
-      (next, member) =>
-        archive(next, member, mayBeOnServer(member) ? 'REMOVED_UNCONFIRMED' : 'DISCARDED'),
-      vault,
-    ),
+  const next = gone.reduce(
+    (current, member) =>
+      archive(current, member, mayBeOnServer(member) ? 'REMOVED_UNCONFIRMED' : 'DISCARDED'),
+    vault,
   )
+  return pruneMappings(entry.operation === 'CREATE' ? untieFrom(next, entry) : next)
 }
 
 /**
@@ -542,6 +855,45 @@ export interface ReplayOrder {
 }
 
 /**
+ * Records changed although their creation is no longer queued and gave no
+ * mapping: "already exists" took its place, so the server is taken to have them.
+ */
+function takenToExist(entries: OutboxEntry[]): string[] {
+  return entries
+    .filter(
+      (entry) =>
+        entry.operation !== 'CREATE'
+        // A change waiting behind a queued creation has no version yet.
+        && entry.baseVersion != null
+        && entry.target.serverId == null
+        && !entries.some((other) => other.operation === 'CREATE' && sameResource(other, entry)),
+    )
+    .map((entry) => entry.clientResourceId)
+}
+
+/**
+ * Whether a sent price is asked again although the option it names will not be
+ * sent ahead of it: that option is in a conflict which leaves open that the
+ * server has it, or has left the queue with no answer about it. Holding the
+ * price back would leave it unanswered for ever.
+ */
+function asksTheServer(price: OutboxEntry, optionId: string, entries: OutboxEntry[]): boolean {
+  if (price.resourceType !== 'PRICE_SNAPSHOT' || !mayBeOnServer(price)) return false
+  const named = price.payload.purchaseOption as ResourceRef | undefined
+  if (named?.clientResourceId !== optionId) return false
+  const option = entries.filter(
+    (entry) => entry.resourceType === 'PURCHASE_OPTION' && entry.clientResourceId === optionId,
+  )
+  return option.length === 0
+    || option.some(
+      (entry) =>
+        entry.operation === 'CREATE'
+        && entry.status === 'CONFLICT'
+        && !certainlyNotApplied(entry),
+    )
+}
+
+/**
  * Orders the queue so a parent is never sent after its child.
  *
  * A dependency is satisfied when the parent has a server id (it was applied and
@@ -573,7 +925,7 @@ export function orderForReplay(
     )
 
   const ready: OutboxEntry[] = []
-  const satisfied = new Set(mapped)
+  const satisfied = new Set([...mapped, ...takenToExist(entries)])
   let remaining = [...candidates].sort((left, right) =>
     left.createdAt === right.createdAt
       ? left.clientMutationId.localeCompare(right.clientMutationId)
@@ -585,7 +937,9 @@ export function orderForReplay(
     progressed = false
     const next: OutboxEntry[] = []
     for (const entry of remaining) {
-      const ok = entry.dependencies.every((id) => satisfied.has(id))
+      const ok = entry.dependencies.every(
+        (id) => satisfied.has(id) || asksTheServer(entry, id, entries),
+      )
         && !beforeItsChildren(entry, ready)
       if (ok) {
         ready.push(entry)

@@ -7,6 +7,7 @@ import PendingBadge from '../../offline-sync/PendingBadge'
 import type { OutboxEntry } from '../../../offline/outbox/types'
 import type { PurchaseOption } from '../types'
 import { SnapshotDialog, type OfflineParents } from './PriceHistorySection'
+import { queuedSnapshot } from './queuedRows'
 import './priceHistory.css'
 
 interface Props {
@@ -19,14 +20,6 @@ interface Props {
   currency: CurrencyCode
   /** Told while the observation dialog is open, so the page keeps it mounted. */
   onFormOpenChange?: (open: boolean) => void
-}
-
-interface QueuedObservation {
-  key: string
-  merchant: string
-  observedOn: string
-  nominalCost: number
-  paymentKind: string
 }
 
 /**
@@ -52,31 +45,14 @@ export default function LocalPriceHistory({
     return () => onFormOpenChange?.(false)
   }, [formOpen, onFormOpenChange])
 
-  const observations: QueuedObservation[] = entries
+  const observations = entries
     .filter(
       (entry) =>
         entry.resourceType === 'PRICE_SNAPSHOT'
         && entry.operation === 'CREATE'
         && entry.dependencies.includes(itemClientResourceId),
     )
-    .map((entry) => {
-      const payload = entry.payload as {
-        merchant?: string
-        observedOn?: string
-        basePrice?: number
-        shipping?: number
-        fees?: number
-        paymentKind?: string
-      }
-      return {
-        key: entry.clientMutationId,
-        merchant: String(payload.merchant ?? entry.label),
-        observedOn: String(payload.observedOn ?? entry.createdAt.slice(0, 10)),
-        nominalCost:
-          Number(payload.basePrice ?? 0) + Number(payload.shipping ?? 0) + Number(payload.fees ?? 0),
-        paymentKind: payload.paymentKind === 'INSTALLMENT' ? 'Parcelado' : 'À vista',
-      }
-    })
+    .map((entry) => ({ key: entry.clientMutationId, row: queuedSnapshot(null, entry, []) }))
 
   return (
     <section
@@ -118,12 +94,12 @@ export default function LocalPriceHistory({
               </tr>
             </thead>
             <tbody role="rowgroup">
-              {observations.map((observation) => (
-                <tr key={observation.key} role="row">
-                  <td role="cell" className="price-col-date">{formatDate(observation.observedOn)}</td>
-                  <td role="cell" className="price-col-merchant">{observation.merchant}</td>
-                  <td role="cell" className="price-col-payment">{observation.paymentKind}</td>
-                  <td role="cell" className="price-col-total">{formatMoney(observation.nominalCost, currency)}</td>
+              {observations.map(({ key, row }) => (
+                <tr key={key} role="row">
+                  <td role="cell" className="price-col-date">{formatDate(row.observedOn)}</td>
+                  <td role="cell" className="price-col-merchant">{row.merchant}</td>
+                  <td role="cell" className="price-col-payment">{row.paymentKind === 'INSTALLMENT' ? 'Parcelado' : 'À vista'}</td>
+                  <td role="cell" className="price-col-total">{formatMoney(row.nominalCost, currency)}</td>
                   <td role="cell" className="price-col-offer">
                     <PendingBadge state="CREATED" />
                   </td>

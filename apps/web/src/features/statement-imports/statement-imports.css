@@ -643,6 +643,7 @@
   /* Pulled left by less than the page gutter, so the focus ring (which draws
      outside the box) stays on screen at every width. */
   margin: 0 0 var(--space-sm) calc(var(--space-sm) * -1);
+  white-space: normal;
 }
 
 .si-batch-header {
@@ -841,7 +842,6 @@
   font-size: var(--fs-label);
   font-weight: 500;
   line-height: 1.2;
-  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1195,7 +1195,7 @@ td > .si-refusal:last-child {
 
 .si-duplicate-compare {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: var(--space-md);
   margin-bottom: var(--space-md);
 }
@@ -1204,6 +1204,22 @@ td > .si-refusal:last-child {
   padding: var(--space-md);
   border-radius: calc(var(--radius-lg) - var(--space-md));
   background: var(--bg-subtle);
+}
+
+/* The status pills are wider than a small screen at large text. */
+.si-batch-title .badge,
+.si-duplicate-side .badge {
+  white-space: normal;
+}
+
+/* So are these button labels, and .btn never wraps on its own. */
+.si-duplicate-compare ~ .form-footer .btn,
+.si-mapping-grid ~ .form-footer .btn,
+.si-confirm .form-footer .btn,
+.si-items ~ dialog .form-footer .btn,
+.si-results > .btn {
+  white-space: normal;
+  padding-block: var(--space-xs);
 }
 
 .si-duplicate-facts {
@@ -1348,8 +1364,35 @@ td > .si-refusal:last-child {
     max-width: none;
   }
 
+  .si-tools > .btn {
+    white-space: normal;
+  }
+
+  /* Side by side while each has 8rem; stacked at large text on a small screen,
+     where the rule between them and the inner corners turn with them. */
+  .si-tools {
+    container-type: inline-size;
+  }
+
+  .si-bulk {
+    flex-wrap: wrap;
+  }
+
   .si-bulk .btn {
-    flex: 1 1 0;
+    flex: 1 1 8rem;
+    white-space: normal;
+  }
+
+  @container (max-width: 16rem) {
+    .si-bulk .btn:first-child {
+      border-radius: calc(var(--radius-sm) - 1px) calc(var(--radius-sm) - 1px) 0 0;
+    }
+
+    .si-bulk .btn + .btn {
+      border-left: 0;
+      border-top: 1px solid var(--border);
+      border-radius: 0 0 calc(var(--radius-sm) - 1px) calc(var(--radius-sm) - 1px);
+    }
   }
 
   /* Raw file rows: each cell says which column it is. */

@@ -230,7 +230,7 @@ describe('a queued row once the connection is back', () => {
     expect(harness.api.vault.entries).toEqual(queued)
   })
 
-  it('refuses a save from a form that was open while the queue was sent', async () => {
+  it('saves a form open while the queue was sent under the server id', async () => {
     const harness = await offlinePage()
     await queueExpense(harness)
     harness.reconnect()
@@ -244,8 +244,7 @@ describe('a queued row once the connection is back', () => {
     expect(screen.getByDisplayValue('Padaria da esquina')).toBeInTheDocument()
     await save(harness, dialog)
 
-    expect(await dialog.findByRole('alert')).toHaveTextContent(WAITING)
-    expect(writes).toEqual([])
+    await waitFor(() => expect(writes).toEqual(['PUT /transactions/100']))
     expect(harness.api.vault.entries).toHaveLength(0)
     expect(harness.sent.map((envelope) => envelope.operation)).toEqual(['CREATE'])
   })

@@ -1,7 +1,7 @@
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { OutboxEntry, ResourceMapping } from '../../offline/outbox/types'
 import { asEdited, localId, projectList, type Projected } from '../../offline/outbox/projection'
-import type { ParentRef } from '../../offline/outbox/useOutbox'
+import { mappedServerId, type ParentRef } from '../../offline/outbox/useOutbox'
 import type { Category } from '../shared/types'
 import type {
   PurchaseOption,
@@ -37,25 +37,7 @@ export function findLocalItemEntry(
   )
 }
 
-/**
- * The server id a negative local id turned into, once replay assigned one.
- *
- * Without this, someone sitting on a locally created item's page when it
- * synchronizes would be left addressing an id that stopped meaning anything.
- */
-export function mappedServerId(
-  mappings: readonly ResourceMapping[],
-  id: number,
-  resourceType: ResourceMapping['resourceType'] = 'WISHLIST_ITEM',
-): number | null {
-  if (id >= 0) return null
-  const mapping = mappings.find(
-    (candidate) =>
-      candidate.resourceType === resourceType
-      && localId(candidate.clientResourceId) === id,
-  )
-  return mapping?.serverId ?? null
-}
+export { mappedServerId }
 
 function optionFrom(base: PurchaseOption | null, entry: OutboxEntry): PurchaseOption | null {
   if (entry.operation === 'DELETE') return base
@@ -187,6 +169,7 @@ export function projectItem(
   item: WishlistItemDetail,
   entries: readonly OutboxEntry[],
   categories: readonly Category[] = [],
+  mappings: readonly ResourceMapping[] = [],
 ): Projected<WishlistItemDetail> {
   const edits = entries.filter((entry) => entry.operation === 'UPDATE')
   const [projected] = projectList([item], edits, 'WISHLIST_ITEM', (saved, entry) => {
@@ -212,7 +195,7 @@ export function projectItem(
       desiredDate: payload.desiredDate ?? null,
       status: payload.status ?? saved!.status,
     }
-  })
+  }, mappings)
   return projected
 }
 
@@ -249,5 +232,5 @@ export function projectOptions(
   const shown = relevant.map((entry) =>
     entry.operation === 'CREATE' ? asEdited(entry, entries) : entry,
   )
-  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom)
+  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom, mappings)
 }
