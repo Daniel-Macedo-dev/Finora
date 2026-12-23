@@ -176,6 +176,10 @@ test('the statement in its states', async ({ page }) => {
   await openRow(page, 'Plano de saúde familiar')
   await plan(page).getByRole('button', { name: /Paguei: lançar/ }).click()
   await expect(plan(page).getByRole('button', { name: 'Desfazer' })).toBeVisible()
+  // The shots are of the new figures: the reads after the answer have to be back.
+  await expect(page.getByRole('button', { name: 'Notificações: 2 não lidas' })).toBeVisible()
+  await expect(page.locator('.home')).not.toContainText(/atualizando/i)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/5\.582,50/)
   await shoot(page, 'recorded')
 
   await page.route('**/api/forecast**', (route) => route.fulfill({ status: 500, json: { detail: 'falha' } }))

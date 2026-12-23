@@ -32,11 +32,17 @@ export default function NotificationBell() {
     window.addEventListener('focus', onFocus)
     return () => { window.clearInterval(interval); window.removeEventListener('focus', onFocus) }
   }, [synchronize])
-  const count = unread.data?.count ?? 0
+  // A read that failed after the count on screen: that count is no longer current.
+  const failed = unread.data === undefined ? unread.isError : unread.errorUpdatedAt > unread.dataUpdatedAt
+  const known = unread.data !== undefined && !failed
+  const count = known ? unread.data.count : 0
+  const label = count ? `Notificações: ${count} não lidas`
+    : known ? 'Notificações: nenhuma não lida'
+      : failed ? 'Notificações: a contagem não carregou' : 'Notificações'
   return (
     <div className="notification-bell-wrap">
       <button ref={bell} type="button" className="btn btn-ghost btn-icon notification-bell"
-        aria-label={count ? `Notificações: ${count} não lidas` : 'Notificações: nenhuma não lida'}
+        aria-label={label}
         aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <Bell size={20} aria-hidden="true" />
         {count > 0 && <span className="notification-badge" aria-hidden="true">{count > 99 ? '99+' : count}</span>}

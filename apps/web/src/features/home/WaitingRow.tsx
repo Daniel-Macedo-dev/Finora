@@ -113,6 +113,16 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
     if (open) (unchecked ? line.current : primary.current ?? said.current)?.focus()
   }, [busy, outcome, notThatOne]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** The bell and the row are the same fact. */
+  function refreshBell() {
+    // The count on screen is from before this answer: none until the new one.
+    queryClient.getQueryCache().find({ queryKey: ['notifications', 'unread-count'] })?.reset()
+    void api
+      .post('/notifications/sync')
+      .catch(() => undefined)
+      .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+  }
+
   /** `fresh` drops what was said before: "Desfazer" only ever undoes the last press. */
   async function send(work: () => Promise<Omit<RowState, 'event'>>, fresh = false) {
     if (sending.current) return
@@ -126,11 +136,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
       uncertain.current = false
       setRound((value) => value + 1)
       onState({ event, ...next })
-      // The bell and the row are the same fact.
-      void api
-        .post('/notifications/sync')
-        .catch(() => undefined)
-        .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+      refreshBell()
       invalidateFinancialData(queryClient)
       void queryClient.invalidateQueries({ queryKey: ['commitments'] })
       void queryClient.invalidateQueries({ queryKey: ['credit-cards'] })
@@ -187,6 +193,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
       setError(null)
       setRound((value) => value + 1)
       latest.current.onState({ event, ...next })
+      refreshBell()
       invalidateFinancialData(queryClient)
     }
     void ask().catch(() => undefined)

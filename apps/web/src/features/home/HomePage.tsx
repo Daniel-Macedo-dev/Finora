@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api, queryString, type PageResponse } from '../../lib/api'
 import { formatMoney, type CurrencyCode } from '../../lib/money'
@@ -51,9 +51,16 @@ export default function HomePage() {
   const offline = fromCopy || connection.state === 'OFFLINE'
   const whyId = useId()
 
+  const client = useQueryClient()
   const dashboard = useDashboard(currentMonth())
   // The offline copy holds the 90-day forecast, not this screen's 30.
-  const forecast = useForecast(fromCopy ? 90 : SPAN_DAYS, null)
+  const days30or90 = fromCopy ? 90 : SPAN_DAYS
+  const forecast = useForecast(days30or90, null)
+  /** A write made this figure old and the new one has not arrived. */
+  const updating = (query: UseQueryResult<unknown>, key: QueryKey) =>
+    query.data !== undefined && query.isFetching && !!client.getQueryState(key)?.isInvalidated
+  const newBalance = updating(dashboard, ['dashboard', currentMonth()])
+  const newForecast = updating(forecast, ['forecast', days30or90, null])
   const commitments = useCommitments()
   const thisMonth = useMonthEntries(today.slice(0, 7), fromCopy)
   const lastMonth = useMonthEntries(addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7), fromCopy)
@@ -102,9 +109,11 @@ export default function HomePage() {
     ? [...new Set(converted.missing.map((gap) => (gap.from === base ? gap.to : gap.from)))]
     : []
 
-  const oldForecast = outdated(forecast)
-  const oldBalance = outdated(dashboard)
-  const summary = oldForecast ? undefined : forecast.data?.byCurrency.find((entry) => entry.currency === currency)
+  const oldForecast = !newForecast && outdated(forecast)
+  const oldBalance = !newBalance && outdated(dashboard)
+  const summary = oldForecast || newForecast
+    ? undefined
+    : forecast.data?.byCurrency.find((entry) => entry.currency === currency)
   // The offline copy holds a longer forecast; the screen speaks of its own span.
   const until = forecast.data && forecast.data.to < end ? forecast.data.to : end
   // Waiting bills that move this balance; one with no account moves none.
@@ -119,6 +128,14 @@ export default function HomePage() {
   let headline: ReactNode
   if (dashboard.isPending) {
     headline = <>Carregando o seu saldo…</>
+  } else if (newBalance) {
+    // The same box as the figure, so nothing below moves while it is read.
+    headline = (
+      <>
+        <span className="home-have">Você tem </span>
+        <strong><span className="home-updating">atualizando…</span></strong>
+      </>
+    )
   } else if (!dashboard.data || oldBalance) {
     headline = <>O seu saldo não carregou.</>
   } else if (empty) {
@@ -161,6 +178,8 @@ export default function HomePage() {
   let after: ReactNode = null
   if (forecast.isError && !forecast.data) {
     after = 'A previsão não carregou, então não dá para dizer até quando o dinheiro dura.'
+  } else if (newForecast) {
+    after = 'Atualizando os saldos previstos…'
   } else if (oldForecast) {
     after = 'A previsão não atualizou depois da última mudança, então os saldos previstos não aparecem.'
   } else if (summary && left !== undefined && open.length > 0) {
@@ -259,11 +278,11 @@ export default function HomePage() {
               ))}
             </div>
           )}
-          {forecast.data && !empty && waiting.size === 0 && <p className="home-lead">Nenhuma conta esperando.</p>}
+          {forecast.data && !newForecast && !empty && waiting.size === 0 && <p className="home-lead">Nenhuma conta esperando.</p>}
           {/* Once for the page: the rows and the entry line do not repeat it. */}
           {offline && !empty && <p className="home-lowest">Responder e anotar aqui precisam de conexão.</p>}
         </div>
-        {others.length > 0 && !oldBalance && (
+        {others.length > 0 && !oldBalance && !newBalance && (
           <p className="home-others">
             Fora {currency === 'BRL' ? 'dos reais' : 'da moeda principal'}:{' '}
             {others.map((entry) => formatMoney(entry.amount, entry.currency)).join('; ')}.{' '}
@@ -338,7 +357,7 @@ export default function HomePage() {
             <section aria-labelledby="home-ahead">
               <div className="home-ahead-head">
                 <h2 id="home-ahead">O que vem pela frente</h2>
-                {provisionalAhead && <span>saldos provisórios</span>}
+                {newForecast ? <span role="status">atualizando…</span> : provisionalAhead && <span>saldos provisórios</span>}
               </div>
               <ol className="home-days">
                 {days.map((day) => (
@@ -365,7 +384,9 @@ export default function HomePage() {
                             </p>
                             <p className="home-ends">
                               {isLowest && <span className="home-low">menor saldo</span>}
-                              {event.balanceAfter == null ? 'sem conta definida' : (
+                              {event.balanceAfter == null ? 'sem conta definida' : newForecast ? (
+                                <span>fica <b aria-label="atualizando">…</b></span>
+                              ) : (
                                 <span>
                                   fica <b data-provisional={provisional || undefined}>{formatMoney(event.balanceAfter, event.currency)}</b>
                                   {provisional && <span className="visually-hidden">, provisório</span>}

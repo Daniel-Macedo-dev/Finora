@@ -14,6 +14,7 @@ vi.mock('../../offline/VaultProvider', () => ({
 }))
 
 const { default: HomePage } = await import('./HomePage')
+const { default: NotificationBell } = await import('../notifications/NotificationBell')
 
 const TODAY = todayIso()
 const LATE_DAY = addDays(TODAY, -20)
@@ -54,6 +55,20 @@ const server = {
   candidatesFail: false,
   /** The days with a recorded entry. */
   entries: [] as string[],
+  /** While a list, each read of a figure waits here, holding what it saw. */
+  held: null as null | (() => void)[],
+  unreadFails: false,
+}
+
+/** Recording a bill changes every figure; the values are the stand-in's own. */
+const figures = () => {
+  const recorded = [server.plan, server.rent].filter((status) => status === 'MATERIALIZED').length
+  return {
+    balance: [5112.4, 4500, 2400][recorded],
+    lowest: [1324.27, 1200, 1100][recorded],
+    left: [1424.27, 812.1, 300.05][recorded],
+    unread: 3 - recorded,
+  }
 }
 
 function reset() {
@@ -62,6 +77,7 @@ function reset() {
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
     down: false, gate: null, provisional: true, missingRate: false, empty: false,
     cardPlan: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
+    held: null, unreadFails: false,
   })
 }
 
@@ -101,12 +117,12 @@ function events() {
   if (!server.invoicePaid) {
     list.push(bill({
       date: TODAY, description: 'Fatura Nubank', amount: -975.73, source: 'CARD_INVOICE', commitmentId: null,
-      scheduledDate: null, invoiceId: 3, creditCardId: 2, dueDate: RENT_DAY, dueStatus: 'LATE', balanceAfter: 1424.27,
+      scheduledDate: null, invoiceId: 3, creditCardId: 2, dueDate: RENT_DAY, dueStatus: 'LATE', balanceAfter: figures().left,
     }))
   }
   list.push(bill({
     date: AHEAD_DAY, description: 'Internet', amount: -100, commitmentId: 9, scheduledDate: AHEAD_DAY,
-    dueDate: AHEAD_DAY, dueStatus: 'AHEAD', balanceAfter: 1324.27,
+    dueDate: AHEAD_DAY, dueStatus: 'AHEAD', balanceAfter: figures().lowest,
   }))
   return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
 }
@@ -115,7 +131,7 @@ function forecast(days: number) {
   return {
     from: TODAY, to: addDays(TODAY, days), baseCurrency: 'BRL', events: events(),
     byCurrency: server.empty ? [] : [{
-      currency: 'BRL', openingBalance: 5112.4, closingBalance: 1324.27, lowestBalance: 1324.27,
+      currency: 'BRL', openingBalance: figures().balance, closingBalance: 1324.27, lowestBalance: figures().lowest,
       lowestBalanceDate: AHEAD_DAY, firstNegativeDate: null,
       provisionalFrom: server.provisional && server.rent === 'SCHEDULED' ? TODAY : null,
     }],
@@ -127,7 +143,7 @@ function dashboard() {
     baseCurrency: 'BRL',
     accountBalances: {
       byCurrency: server.empty ? [] : [
-        { currency: 'BRL', amount: 5112.4 },
+        { currency: 'BRL', amount: figures().balance },
         ...(server.missingRate ? [{ currency: 'GBP', amount: 565 }] : []),
       ],
       baseComplete: !server.missingRate,
@@ -194,8 +210,15 @@ beforeEach(() => {
       }
       return respond(answer)
     }
-    if (path === '/forecast') return server.forecastFails ? respond({ detail: 'x' }, 500) : respond(forecast(Number(url.searchParams.get('days') ?? 30)))
-    if (path === '/dashboard') return server.dashboardFails ? respond({ detail: 'x' }, 500) : respond(dashboard())
+    if (path === '/forecast' || path === '/dashboard' || path === '/notifications/unread-count') {
+      const fails = path === '/forecast' ? server.forecastFails : path === '/dashboard' ? server.dashboardFails : server.unreadFails
+      const answer = fails
+        ? respond({ detail: 'x' }, 500)
+        : respond(path === '/forecast' ? forecast(Number(url.searchParams.get('days') ?? 30))
+          : path === '/dashboard' ? dashboard() : { count: figures().unread })
+      if (server.held) await new Promise<void>((resolve) => server.held!.push(resolve))
+      return answer
+    }
     if (path === '/commitments') {
       return respond([7, 8, 9].map((id) => ({
         id, targetKind: 'ACCOUNT_TRANSACTION', accountName: 'Conta Corrente', amount: id === 7 ? 612.4 : 2100,
@@ -607,6 +630,79 @@ describe('state changes', () => {
     await user.click(again)
     await waitFor(() => expect(row('Fatura Nubank')).toHaveTextContent(/Pagamento registrado/))
     expect(writes()).toHaveLength(1)
+  })
+})
+
+describe('figures after an answer', () => {
+  const bell = () => screen.getByRole('button', { name: /^Notificações/ })
+  const ahead = () => screen.getByRole('region', { name: 'O que vem pela frente' })
+
+  async function renderWithBell() {
+    client = createQueryClient({ queries: { retry: false } })
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectionProvider><MemoryRouter><NotificationBell /><HomePage /></MemoryRouter></ConnectionProvider>
+      </QueryClientProvider>,
+    )
+    await loaded()
+    await waitFor(() => expect(bell()).toHaveAccessibleName('Notificações: 3 não lidas'))
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('R$ 5.112,40')))
+  }
+  const expectFigures = async (balance: string, left: string, lowest: string, unread: number) => {
+    await waitFor(() => expect(sentence()).toHaveTextContent(money(balance)))
+    await waitFor(() => expect(ahead()).toHaveTextContent(money(`fica ${lowest}`)))
+    expect(screen.getByTestId('lead')).toHaveTextContent(money(`ficam ${left}`))
+    await waitFor(() => expect(bell()).toHaveAccessibleName(`Notificações: ${unread} não lidas`))
+  }
+
+  it('ends on the newest figures after two answers whose reads arrive late and out of order', async () => {
+    const user = userEvent.setup()
+    await renderWithBell()
+    server.held = []
+    await user.click(button('Plano de saúde', /Paguei: lançar/))
+    await within(row('Plano de saúde')).findByRole('button', { name: 'Desfazer' })
+    // Saved, not read back: nothing old is shown as current.
+    expect(sentence()).toHaveTextContent(/atualizando/)
+    expect(screen.getByTestId('lead')).toHaveTextContent(/Atualizando/)
+    expect(document.body).not.toHaveTextContent(money('R$ 5.112,40'))
+    expect(ahead()).not.toHaveTextContent(money('R$ 1.324,27'))
+    expect(bell()).not.toHaveAccessibleName(/3 não lidas/)
+    const early = server.held.splice(0)
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: 'É outro' }))
+    await user.click(button('Aluguel', /Paguei: lançar/))
+    await within(row('Aluguel')).findByRole('button', { name: 'Desfazer' })
+    const late = server.held.splice(0)
+    server.held = null
+    // The newer reads answer first, the older ones after them.
+    await act(async () => late.forEach((release) => release()))
+    await act(async () => early.forEach((release) => release()))
+    await expectFigures('R$ 2.400,00', 'R$ 300,05', 'R$ 1.100,00', 1)
+
+    await user.click(button('Plano de saúde', 'Desfazer'))
+    await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent(/estornado/))
+    await expectFigures('R$ 4.500,00', 'R$ 812,10', 'R$ 1.200,00', 2)
+  })
+
+  it.each([
+    ['the balance', 'dashboardFails'],
+    ['the forecast', 'forecastFails'],
+    ['the bell', 'unreadFails'],
+  ] as const)('never shows the old figure as current when the read of %s fails', async (_, failing) => {
+    const user = userEvent.setup()
+    await renderWithBell()
+    server[failing] = true
+    await user.click(button('Plano de saúde', /Paguei: lançar/))
+    await within(row('Plano de saúde')).findByRole('button', { name: 'Desfazer' })
+    if (failing === 'dashboardFails') {
+      await waitFor(() => expect(sentence()).toHaveTextContent(/saldo não carregou/))
+      expect(sentence()).not.toHaveTextContent(money('R$ 5.112,40'))
+    } else if (failing === 'forecastFails') {
+      await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(/não atualizou/))
+      expect(document.body).not.toHaveTextContent(money('R$ 1.324,27'))
+    } else {
+      await waitFor(() => expect(bell()).toHaveAccessibleName('Notificações: a contagem não carregou'))
+      expect(bell()).not.toHaveTextContent('3')
+    }
   })
 })
 
