@@ -1,9 +1,9 @@
 import type { ExchangeRate } from './types'
 
 /**
- * What the "Cotações mais recentes" header shows for one pair, taken from the rows
- * the page has already loaded. It picks and orders; it never computes: no
- * conversion, no difference between two rates, no age of a quote.
+ * What "Cotações mais recentes" shows for one pair, taken from the newest rows of
+ * the ledger. It picks and orders; it never computes: no conversion, no difference
+ * between two rates, and the age and state of a quote are the API's.
  */
 export interface PairSummary {
   /** "USD>BRL": the identity of the pair. */

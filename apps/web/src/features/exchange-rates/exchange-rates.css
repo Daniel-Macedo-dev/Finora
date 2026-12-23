@@ -36,61 +36,114 @@
   margin-bottom: var(--space-lg);
 }
 
+/* One column beside the history; stacked above it, as many as fit. */
 .fx-latest-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  column-gap: var(--space-lg);
   list-style: none;
   margin: 0;
   padding: 0;
   border-top: 1px solid var(--border);
 }
 
-/* Phone: one line per pair. Pair and date on the left, a small trend line, the
-   rate on the right in the serif figure. */
+/* Pair and rate, then the age line; a pair to update adds its button. */
 .fx-latest-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
-    'pair trend rate'
-    'date trend rate';
-  column-gap: var(--space-md);
+    'top top'
+    'age age'
+    'action trend';
+  align-content: start;
   align-items: center;
-  min-height: 4rem;
-  padding: var(--space-sm) 0;
+  gap: var(--space-xs) var(--space-sm);
+  padding: var(--space-3) 0;
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
+.fx-latest-item[data-freshness='FRESH'] {
+  grid-template-areas:
+    'top top'
+    'age trend';
+}
+
+/* A long rate takes a line of its own, still against the right edge. */
+.fx-latest-top {
+  grid-area: top;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--space-sm);
+}
+
 .fx-latest-pair {
-  grid-area: pair;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.fx-latest-date {
-  grid-area: date;
+.fx-latest-rate {
+  max-width: 100%;
+  margin-inline-start: auto;
+  font-size: var(--fs-figure);
+  font-weight: 500;
+  line-height: var(--lh-figure);
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.fx-latest-age {
+  grid-area: age;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-muted);
   font-variant-numeric: lining-nums tabular-nums;
+  text-wrap: pretty;
 }
 
-.fx-latest-rate {
-  grid-area: rate;
-  justify-self: end;
-  font-family: var(--font-serif);
-  font-size: var(--fs-title);
-  font-weight: var(--fw-serif);
-  line-height: var(--lh-figure);
-  font-variant-numeric: lining-nums tabular-nums;
-  white-space: nowrap;
+.fx-latest-item[data-freshness='STALE'] .fx-latest-age {
+  color: var(--warning);
+  font-weight: 500;
+}
+
+.fx-latest-item[data-freshness='WITHHELD'] .fx-latest-age {
+  color: var(--negative);
+  font-weight: 500;
+}
+
+.fx-latest-action {
+  grid-area: action;
+  justify-self: start;
 }
 
 .fx-latest-trend {
   grid-area: trend;
+  justify-self: end;
   display: flex;
   align-items: center;
 }
 
 .fx-latest-trend:empty {
   display: none;
+}
+
+.fx-latest-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.fx-latest-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.fx-latest-skeleton > .skeleton {
+  display: block;
+  height: 3.5rem;
 }
 
 .fx-section-head {
@@ -123,43 +176,9 @@
   fill: var(--chart-1);
 }
 
-/* Wide: the pairs sit side by side, separated by a vertical filete as in the
-   summary row of the overview. The list clips the first filete, so a wrapped row
-   starts clean too. */
 @media (min-width: 640px) {
   .fx-section-title {
     font-size: var(--fs-title);
-  }
-
-  .fx-latest-list {
-    display: grid;
-    /* auto-fill, not auto-fit: one pair after a filter keeps the width of a
-       column instead of stretching its trend line to the far edge. */
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-    overflow: hidden;
-  }
-
-  .fx-latest-item {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      'pair pair'
-      'rate trend'
-      'date date';
-    row-gap: var(--space-xs);
-    min-height: 0;
-    margin-left: -1px;
-    padding: var(--space-md) var(--space-lg);
-    border-left: 1px solid var(--border);
-  }
-
-  /* The first pair lines up with the page's left edge, like the title above. */
-  .fx-latest-item:first-child {
-    padding-inline-start: 0;
-  }
-
-  .fx-latest-rate {
-    justify-self: start;
-    font-size: var(--fs-figure);
   }
 }
 
@@ -219,8 +238,10 @@
   border-top: 1px solid var(--border);
 }
 
-/* The ledger sits on the page, not on a card: its header takes the page colour. */
+/* The ledger sits on the page, not on a card: its header takes the page colour.
+   It stays under the app's top bar while the rows scroll. */
 .fx-table.data th {
+  top: var(--topbar-height);
   background: var(--bg-page);
 }
 
@@ -262,10 +283,23 @@
       overflow-x: auto;
     }
 
+    /* Inside the box the top bar is not above the header. */
+    .fx-table.data th {
+      top: 0;
+    }
+
     /* The last column ends at the box edge: the ring is drawn inside. */
     .fx-table-wrap .fx-menu-trigger:focus-visible {
       outline-offset: -2px;
     }
+  }
+
+  /* With collapsed borders the shared hairline does not stay under a stuck
+     heading, and the rows are cut off with no rule. Separated, with no spacing,
+     it does. */
+  .fx-table.data {
+    border-collapse: separate;
+    border-spacing: 0;
   }
 
   .fx-table th:first-child,
@@ -340,6 +374,69 @@
   .fx-list table.data.reflow.fx-table tbody tr td.fx-pair {
     white-space: normal;
   }
+}
+
+/* ---------- two columns: the history, and the latest rates in view ---------- */
+
+/* Above 60rem, so the smallest app window (1000px with its frame) has both. */
+@media (min-width: 60.5rem) {
+  .fx-columns-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 27%, 18rem);
+    column-gap: var(--space-lg);
+    align-items: start;
+  }
+
+  .fx-columns-split > .fx-list {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  /* Its own scroll when the pairs do not fit the window. The inline padding
+     keeps a focus ring from being clipped by that scroll box. */
+  .fx-columns-split > .fx-latest {
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--space-md));
+    max-height: calc(100dvh - var(--topbar-height) - var(--space-xl));
+    overflow-y: auto;
+    margin: 0 calc(-1 * var(--space-xs));
+    padding: 0 var(--space-xs) var(--space-xs);
+  }
+
+  /* One line: a currency name needs more room than a date. */
+  .fx-columns-split .fx-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1.55fr)) repeat(2, minmax(0, 1fr));
+    margin-bottom: var(--space-sm);
+  }
+
+  /* Tighter than the shared controls, so "Dólar australiano (AUD)" is whole. */
+  .fx-columns-split .fx-filters .select,
+  .fx-columns-split .fx-filters .input {
+    padding-inline: var(--space-sm);
+    font-size: var(--fs-label);
+  }
+
+  .fx-columns-split .fx-filters .select {
+    padding-right: 1.75rem;
+    background-position: right var(--space-sm) center;
+  }
+
+  .fx-columns-split .fx-clear {
+    justify-self: start;
+  }
+
+  /* A row menu reached by Shift+Tab clears the pinned column headings. */
+  .fx-menu-trigger {
+    scroll-margin-top: var(--row-height);
+  }
+}
+
+/* The empty ledger and the load error use the whole page. */
+.fx-columns:not(.fx-columns-split) > .fx-list:not(:has(table)) {
+  max-width: none;
 }
 
 /* ---------- row menu ---------- */
