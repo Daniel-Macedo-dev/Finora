@@ -14,6 +14,7 @@ const messages = require('./messages')
 const { readState, writeState } = require('./state')
 const { ApiSupervisor } = require('./supervisor')
 const { createUpdater } = require('./updater')
+const { withFreshWebCache } = require('./webCache')
 const windows = require('./windows')
 
 // The Chromium profile (IndexedDB, service worker, cookies) lives in
@@ -137,13 +138,30 @@ async function start() {
     return refuse(`PORT BUSY ${config.PORT}`, messages.portBusy(config.PORT))
   }
 
-  // 3. An update over existing data: cold copy first (the API is not running yet).
+  // 3. No screen cached by another version may meet the new API (see webCache.js).
+  await withFreshWebCache(
+    {
+      verdict,
+      pgdata: paths.pgdata,
+      logsDir: paths.logsDir,
+      origin: config.ORIGIN,
+      clearStorageData: (options) => session.defaultSession.clearStorageData(options),
+      log,
+      refuse,
+    },
+    () => startData({ version, verdict, lastRunVersion: state.lastRunVersion, started }),
+  )
+}
+
+/** The rest of the start: everything that touches the data, then the window. */
+async function startData({ version, verdict, lastRunVersion, started }) {
+  // 4. An update over existing data: cold copy first (the API is not running yet).
   if (verdict === 'upgrade' && fs.existsSync(paths.pgdata)) {
     try {
       await coldBackup({
         pgdata: paths.pgdata,
         backupsDir: paths.backupsDir,
-        oldVersion: state.lastRunVersion,
+        oldVersion: lastRunVersion,
         keep: config.BACKUPS_KEPT,
         log,
       })
@@ -152,7 +170,7 @@ async function start() {
     }
   }
 
-  // 4. The API (and, inside it, PostgreSQL). Not if the user already closed the app.
+  // 5. The API (and, inside it, PostgreSQL). Not if the user already closed the app.
   if (shuttingDown) return
   supervisor = new ApiSupervisor({
     imageDir: apiImageDir(),

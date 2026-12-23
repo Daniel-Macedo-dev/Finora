@@ -1,7 +1,8 @@
 // Second run: data, vault and service worker survived the restart.
-// Usage: node scripts/flow-relaunch.mjs <path to Finora.exe>
+// Usage: node scripts/flow-relaunch.mjs <path to Finora.exe> [--fresh-page]
+//        --fresh-page: fail if the first page is the copy marked before an update (see update-test.mjs).
 import {
-  ORIGIN, VAULT_DB, closeApp, connectCdp, launchApp, log, loginOnPage, pwaFacts, readState,
+  ORIGIN, VAULT_DB, closeApp, connectCdp, hasStaleMark, launchApp, log, loginOnPage, pwaFacts, readState,
   requireExe, runMain, shot, waitForFirstHeading, waitForMain, waitUntil,
 } from './lib.mjs'
 
@@ -14,6 +15,10 @@ await runMain('flow-relaunch', async () => {
   const first = await waitForFirstHeading(page)
   const usableMs = Date.now() - app.t0
   log(`first heading is the ${first} page after ${usableMs} ms`)
+  if (process.argv.includes('--fresh-page')) {
+    if (await hasStaleMark(page)) throw new Error('the first page is still the one cached before the update')
+    log('FRESH PAGE OK the page cached before the update is gone')
+  }
 
   // Session cookies do not survive a restart: signing in again is expected.
   if (first === 'login') {
