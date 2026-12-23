@@ -2,7 +2,8 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn, spawnSync } = require('node:child_process')
+const childProcess = require('node:child_process')
+const { spawn, spawnSync } = childProcess
 const { once } = require('node:events')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -189,6 +190,8 @@ test('nothing is stopped while the data lock is not free, whoever asks', async (
 
 const POSTMASTER = 4242
 const BIN = 'C:\\Users\\x\\AppData\\Local\\Temp\\embedded-pg\\PG-0123\\bin'
+const ELSEWHERE = 'C:\\Program Files\\PostgreSQL\\16\\bin'
+const STARTED = 1_800_000_000 // the second the pretend postmaster 4242 was created and started
 
 /**
  * A pretend postmaster 4242 with its children, behind every Windows call, so no
@@ -207,14 +210,15 @@ function cluster({
   readable = () => true,
 } = {}) {
   const exe = `${bin}\\postgres.exe`
-  const processes = new Map(children.map((pid) => [pid, { parentPid: POSTMASTER, image: 'postgres.exe', exe }]))
-  if (alive) processes.set(POSTMASTER, { parentPid: 1, image, exe })
+  const child = () => ({ parentPid: POSTMASTER, image: 'postgres.exe', exe, created: STARTED + 1 })
+  const processes = new Map(children.map((pid) => [pid, child()]))
+  if (alive) processes.set(POSTMASTER, { parentPid: 1, image, exe, created: STARTED })
   // Another cluster on the same machine: never to be touched.
-  processes.set(9001, { parentPid: 9000, image: 'postgres.exe', exe })
+  processes.set(9001, { parentPid: 9000, image: 'postgres.exe', exe, created: STARTED + 1 })
   const actions = []
   const pgCtlCalls = []
   const stop = () => {
-    for (const pid of spawnsDuringStop) processes.set(pid, { parentPid: POSTMASTER, image: 'postgres.exe', exe })
+    for (const pid of spawnsDuringStop) processes.set(pid, child())
     for (const pid of [POSTMASTER, ...children]) {
       if (!outlivesStop.includes(pid) && !unkillable.includes(pid)) processes.delete(pid)
     }
@@ -226,7 +230,7 @@ function cluster({
       readable(processes)
         ? [...processes]
             .filter(([, p]) => p.image === 'postgres.exe' || p.listedAsPostgres)
-            .map(([pid, p]) => ({ pid, parentPid: p.parentPid, exe: p.exe }))
+            .map(([pid, p]) => ({ pid, parentPid: p.parentPid, created: p.created, exe: p.exe }))
         : null,
     pgCtlStop: (file, pgdata) => {
       actions.push('pg_ctl')
@@ -247,8 +251,8 @@ function cluster({
 }
 
 /** Stops the cluster of a fresh data folder whose postmaster.pid names 4242. */
-function stopCluster(t, fake) {
-  const pgdata = pgdataWith(`${POSTMASTER}\n`)
+function stopCluster(t, fake, pidFileText = `${POSTMASTER}\n/data\n${STARTED}\n`) {
+  const pgdata = pgdataWith(pidFileText)
   t.after(() => fs.rmSync(pgdata, { recursive: true, force: true }))
   return { pgdata, ...stopPostgresFromPidFile(pgdata, () => {}, fake.deps) }
 }
@@ -323,6 +327,93 @@ test('a process list that cannot be read after stopping a live postmaster fails 
   assert.equal(stopCluster(t, fake).state, 'failed')
 })
 
+test('a listing that fails halfway ends nothing by guess and fails the stop', async (t) => {
+  await t.test('right after the stop', (t) => {
+    const fake = cluster({ pgCtl: 'works', outlivesStop: [4244], readable: (processes) => processes.has(POSTMASTER) })
+
+    assert.equal(stopCluster(t, fake).state, 'failed')
+    assert.deepEqual(fake.actions, ['pg_ctl'])
+  })
+
+  await t.test('after a first leftover was ended', (t) => {
+    const fake = cluster({
+      pgCtl: 'works',
+      outlivesStop: [4244],
+      readable: (processes) => processes.has(POSTMASTER) || processes.has(4244),
+    })
+
+    assert.equal(stopCluster(t, fake).state, 'failed')
+    assert.deepEqual(fake.actions, ['pg_ctl', 'kill 4244'])
+  })
+})
+
+/** A live postmaster 4242, stopped by pg_ctl, whose child 4244 stays; `change` edits the processes. */
+function stopWithSurvivor(t, change) {
+  const fake = cluster({ pgCtl: 'works', outlivesStop: [4244] })
+  change(fake.processes)
+  return { ...fake, state: stopCluster(t, fake).state }
+}
+
+test('a postgres.exe older than the postmaster is not its child, whatever its parent pid', async (t) => {
+  for (const bin of [BIN, ELSEWHERE]) {
+    await t.test(bin, (t) => {
+      const { state, actions, processes } = stopWithSurvivor(t, (processes) =>
+        Object.assign(processes.get(4244), { created: STARTED - 1, exe: `${bin}\\postgres.exe` }),
+      )
+
+      assert.equal(state, 'killed')
+      assert.deepEqual(actions, ['pg_ctl'])
+      assert.ok(processes.has(4244))
+    })
+  }
+})
+
+test('one created in the same second as the postmaster is its child only from an embedded-pg folder', async (t) => {
+  for (const [name, bin, expected] of [
+    ['embedded', BIN, ['pg_ctl', 'kill 4244']],
+    ['installed elsewhere', ELSEWHERE, ['pg_ctl']],
+  ]) {
+    await t.test(name, (t) => {
+      const { state, actions } = stopWithSurvivor(t, (processes) =>
+        Object.assign(processes.get(4244), { created: STARTED, exe: `${bin}\\postgres.exe` }),
+      )
+
+      assert.equal(state, 'killed')
+      assert.deepEqual(actions, expected)
+    })
+  }
+})
+
+test('without the creation time of the postmaster or of the child, it is not ended and the stop fails', async (t) => {
+  for (const [name, pid] of [['the postmaster', POSTMASTER], ['the child', 4244]]) {
+    await t.test(name, (t) => {
+      const { state, actions, processes } = stopWithSurvivor(t, (processes) => {
+        processes.get(pid).created = null
+      })
+
+      assert.equal(state, 'failed')
+      assert.deepEqual(actions, ['pg_ctl'])
+      assert.ok(processes.has(4244))
+    })
+  }
+
+  for (const [name, first] of [
+    ['the first listing fails', () => null],
+    ['the first listing lacks the postmaster', (list) => list().filter((p) => p.pid !== POSTMASTER)],
+  ]) {
+    await t.test(name, (t) => {
+      const fake = cluster({ outlivesStop: [4244] })
+      const list = fake.deps.listPostgres
+      let reads = 0
+      fake.deps.listPostgres = () => (reads++ === 0 ? first(list) : list())
+      // Without the postmaster's entry there is no pg_ctl to run, so it is tree-killed.
+      assert.equal(stopCluster(t, fake).state, 'failed')
+      assert.deepEqual(fake.actions, [`kill ${POSTMASTER}`])
+      assert.ok(fake.processes.has(4244))
+    })
+  }
+})
+
 test('the leftovers of a dead postmaster are ended if they run from an embedded-pg folder', (t) => {
   const fake = cluster({ alive: false })
 
@@ -337,9 +428,67 @@ test('leftovers of a dead postmaster that cannot be ended fail the stop', (t) =>
   assert.equal(stopCluster(t, fake).state, 'failed')
 })
 
+test('with a dead postmaster, an older process with its pid as parent is left alone', (t) => {
+  const fake = cluster({ alive: false })
+  fake.processes.get(4243).created = STARTED - 1
+  fake.processes.get(4244).created = STARTED - 1
+
+  assert.equal(stopCluster(t, fake).state, 'none')
+  assert.deepEqual(fake.actions, [])
+})
+
+test('with a dead postmaster, what was created since its start is ended and the older is not', (t) => {
+  const fake = cluster({ alive: false, children: [4243, 4244, 4245] })
+  fake.processes.get(4243).created = STARTED - 1
+  fake.processes.get(4244).created = STARTED // same second, from an embedded-pg folder
+
+  assert.equal(stopCluster(t, fake).state, 'killed')
+  assert.deepEqual(fake.actions, ['kill 4244', 'kill 4245'])
+  assert.deepEqual([...fake.processes.keys()], [4243, 9001])
+})
+
+test('with a dead postmaster, an unknown creation or start time ends nothing and fails the stop', async (t) => {
+  await t.test('creation time of the process', (t) => {
+    const fake = cluster({ alive: false, children: [4243] })
+    fake.processes.get(4243).created = null
+
+    assert.equal(stopCluster(t, fake).state, 'failed')
+    assert.deepEqual(fake.actions, [])
+  })
+
+  for (const [name, text] of [
+    ['no start line', `${POSTMASTER}\n/data\n`],
+    ['empty start line', `${POSTMASTER}\n/data\n\n`],
+    ['garbled start line', `${POSTMASTER}\n/data\n18e8x\n`],
+  ]) {
+    await t.test(name, (t) => {
+      const fake = cluster({ alive: false })
+
+      assert.equal(stopCluster(t, fake, text).state, 'failed')
+      assert.deepEqual(fake.actions, [])
+    })
+  }
+})
+
+test('a listed process without a creation date has an unknown one, not an old one', (t) => {
+  const actions = []
+  t.mock.method(childProcess, 'spawnSync', (file) => {
+    actions.push(path.basename(file))
+    return { status: 0, stdout: `4243|${POSTMASTER}||${BIN}\\postgres.exe\r\nEND\r\n` }
+  })
+  // Loaded after the mock: the module takes spawnSync when it is required.
+  delete require.cache[require.resolve('../src/processes')]
+  const fresh = require('../src/processes')
+  const pgdata = pgdataWith(`${POSTMASTER}\n/data\n${STARTED}\n`)
+  t.after(() => fs.rmSync(pgdata, { recursive: true, force: true }))
+
+  assert.equal(fresh.stopPostgresFromPidFile(pgdata, () => {}, { pidAlive: () => false }).state, 'failed')
+  assert.deepEqual([...new Set(actions)], ['powershell.exe'])
+})
+
 test('with a dead postmaster nothing else is killed', async (t) => {
   for (const [name, options] of [
-    ['a PostgreSQL installed elsewhere', { bin: 'C:\\Program Files\\PostgreSQL\\16\\bin' }],
+    ['a PostgreSQL installed elsewhere', { bin: ELSEWHERE }],
     ['a folder that only looks alike', { bin: 'C:\\not-embedded-pg\\bin' }],
     ['no leftovers', { children: [] }],
     ['a list that cannot be read', { readable: () => false }],
@@ -390,6 +539,7 @@ test('a real leftover of a dead postmaster is found and ended', {
   fs.copyFileSync(process.execPath, exe)
 
   // The parent starts it and ends at once, leaving a leftover with a dead parent pid.
+  const startedAt = Math.floor(Date.now() / 1000) - 2
   const parent = spawnSync(
     process.execPath,
     [
@@ -404,8 +554,15 @@ test('a real leftover of a dead postmaster is found and ended', {
   assert.ok(pidAlive(leftover), 'the leftover is running')
   const pgdata = path.join(root, 'pgdata')
   fs.mkdirSync(pgdata)
-  fs.writeFileSync(path.join(pgdata, 'postmaster.pid'), `${parent.pid}\n`)
+  const startedSecond = (second) =>
+    fs.writeFileSync(path.join(pgdata, 'postmaster.pid'), `${parent.pid}\n${pgdata}\n${second}\n`)
 
+  // As if the postmaster had started later: the real creation time is read, and it is older.
+  startedSecond(startedAt + 3600)
+  assert.equal(stopPostgresFromPidFile(pgdata, () => {}).state, 'none')
+  assert.ok(pidAlive(leftover))
+
+  startedSecond(startedAt)
   assert.equal(stopPostgresFromPidFile(pgdata, () => {}).state, 'killed')
   assert.equal(pidAlive(leftover), false)
 })
