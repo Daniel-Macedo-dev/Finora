@@ -128,7 +128,8 @@ public class CreditCardService {
     }
 
     public CreditCardResponse unarchive(Long id, LocalDate today) {
-        CreditCard card = find(id);
+        // Locked: this writes every column, an edit committed meanwhile included.
+        CreditCard card = lock(id);
         card.setArchived(false);
         return toResponse(card, today);
     }

@@ -107,6 +107,7 @@ relaxar nenhuma asserção.
   status nunca virar com o calendário real.
 - **Concorrência** (`PurchaseLimitConcurrencyTest`): duas compras simultâneas não
   estouram o limite (lock pessimista no cartão).
+- **Mudanças simultâneas no cartão** (`CardConcurrentChangeIntegrationTest`, `CardBalanceConcurrencyIntegrationTest`): duas transações reais disputam o lock do cartão.
 - **Pagamentos** (`InvoicePaymentApiIntegrationTest`): compra sozinha não toca a
   conta; pagamento total/parcial reduz o saldo exatamente uma vez e restaura
   limite; overpayment rejeitado; estorno devolve tudo uma vez e não repete;
