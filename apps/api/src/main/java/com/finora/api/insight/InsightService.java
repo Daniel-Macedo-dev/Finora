@@ -35,6 +35,7 @@ import com.finora.api.insight.InsightDtos.InsightsResponse;
 import com.finora.api.financialcontext.FinancialContext;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.financialcontext.FinancialContextService;
+import com.finora.api.financialcontext.UpcomingCash;
 import com.finora.api.settings.AppSettings;
 import com.finora.api.settings.SettingsService;
 import com.finora.api.wishlist.PurchaseOption;
@@ -237,8 +238,8 @@ public class InsightService {
         cardUtilization(insights, userId);
         cardInstallmentBurden(insights, coverage, context, base);
         goalPace(insights, coverage, goalCandidates, context, base, today, todayRates);
-        affordableWishlist(insights, coverage, itemCandidates, context, config, base, today,
-                todayRates);
+        affordableWishlist(insights, coverage, itemCandidates, context, config, userId, base,
+                today, todayRates);
 
         return new InsightsResponse(month, base.name(), List.copyOf(insights),
                 coverage.toResponse());
@@ -859,27 +860,47 @@ public class InsightService {
     }
 
     /**
+     * The least the cash reaches over what is already recorded for the coming
+     * days, read the way the purchase analysis reads it.
+     */
+    private static Operand lowestCash(UpcomingCash upcoming, BigDecimal cash) {
+        if (!upcoming.missingCurrencies().isEmpty()) {
+            return Operand.missing(upcoming.missingCurrencies());
+        }
+        if (upcoming.appliedRates().stream().anyMatch(AppliedRate::actionableBlocked)) {
+            return Operand.stale();
+        }
+        return new Operand(upcoming.lowestFrom(cash).amount(), Verdict.USABLE, List.of(),
+                upcoming.appliedRates(), !upcoming.appliedRates().isEmpty());
+    }
+
+    /**
      * "You can afford this" is the most actionable thing the dashboard says.
      *
-     * <p>So the buffer is subtracted only once the cash it is subtracted from is
-     * proven to be in the base currency, and an item priced in another currency
-     * is measured against it only through a conversion on today's date, with one
-     * rounding. No quotation, or one past the limit, means no positive verdict:
-     * the item is withheld and listed.
+     * <p>So the buffer is subtracted from the lowest point of the coming days,
+     * not from today's cash, and only once both are proven to be in the base
+     * currency. An item priced in another currency is measured against it only
+     * through a conversion on today's date, with one rounding. No quotation, or
+     * one past the limit, means no positive verdict: the item is withheld and
+     * listed.
      */
     private void affordableWishlist(List<Insight> insights, Coverage coverage,
                                     List<WishlistItem> candidates, FinancialContext context,
-                                    AppSettings config, CurrencyCode base, LocalDate today,
-                                    TodayRates rates) {
+                                    AppSettings config, Long userId, CurrencyCode base,
+                                    LocalDate today, TodayRates rates) {
         if (candidates.isEmpty()) {
             return;
         }
         Operand cash = resolve(context.availableCash());
-        if (cash.verdict() != Verdict.USABLE) {
-            // The cash cannot be read, but the rule is withheld once for every
-            // reason: an item whose currency has no quotation is listed too.
+        // The coming days are walked from the cash, so they are read only once it is known.
+        Operand lowest = cash.verdict() == Verdict.USABLE
+                ? lowestCash(contextService.upcomingCash(userId, base, today), cash.amount())
+                : cash;
+        if (lowest.verdict() != Verdict.USABLE) {
+            // The cash or its lowest point cannot be read, but the rule is withheld
+            // once for every reason: an item without a quotation is listed too.
             List<Operand> operands = new ArrayList<>();
-            operands.add(cash);
+            operands.add(lowest);
             for (WishlistItem item : candidates) {
                 if (item.getCurrency() != base) {
                     operands.add(costInBase(item, cheapestCash(item), base, today, rates));
@@ -889,7 +910,7 @@ public class InsightService {
             return;
         }
         BigDecimal spendable = MoneyRules.normalize(
-                cash.amount().subtract(config.getMinimumCashBuffer()), base);
+                lowest.amount().subtract(config.getMinimumCashBuffer()), base);
         for (WishlistItem item : candidates) {
             BigDecimal cheapest = cheapestCash(item);
             CurrencyCode itemCurrency = item.getCurrency();
@@ -916,7 +937,7 @@ public class InsightService {
                     ("%s pode ser comprado à vista por %s mantendo a reserva mínima de caixa. "
                             + "Veja a análise completa na lista de desejos.").formatted(
                             item.getName(), stated)
-                            + staleNote(cash),
+                            + staleNote(cash, lowest),
                     amountOf(cost.amount(), base, cost.converted()),
                     base.name()));
         }
