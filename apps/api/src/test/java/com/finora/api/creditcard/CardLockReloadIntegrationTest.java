@@ -154,9 +154,8 @@ class CardLockReloadIntegrationTest extends AbstractIntegrationTest {
                 .isEqualTo(invoices.getFirst().referenceMonth());
     }
 
-    // An edit is left out: it has no archived-card rule, with or without a wait.
     @ParameterizedTest
-    @EnumSource(value = Path.class, names = "PURCHASE_EDIT", mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(Path.class)
     void cardArchivedDuringTheWaitRefusesThePurchase(Path path) throws Exception {
         long cardId = createCard("1000.00");
         Runnable purchase = prepare(path, cardId, today(), today());

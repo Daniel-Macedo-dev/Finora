@@ -31,6 +31,8 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -171,8 +173,9 @@ public class CardPurchaseService {
 
     /**
      * Metadata (description, merchant, category, notes) is always editable.
-     * Financial fields (amount, date, installment count) may only change while
-     * every affected invoice is still open and unpaid — the schedule is then
+     * Financial fields (amount, date, installment count) may only change on a
+     * card that is not archived, while every affected invoice is still open and
+     * unpaid and none of them would end below zero — the schedule is then
      * regenerated atomically under the card lock. Otherwise: cancel and
      * re-create the purchase.
      */
@@ -203,6 +206,11 @@ public class CardPurchaseService {
                 || !purchase.getPurchaseDate().equals(request.purchaseDate())
                 || purchase.getInstallmentCount() != request.installmentCount();
         if (financialChange) {
+            // An archived card is left out of the due lists: its balance must not rise.
+            if (card.isArchived()) {
+                throw new BusinessRuleException("CARD_ARCHIVED",
+                        "Este cartão está arquivado. Desarquive-o para alterar os valores da compra.");
+            }
             // The conversion record snapshots the confirmed financial values;
             // changing them here would desync the audit trail. Reverse and
             // convert again instead.
@@ -219,13 +227,16 @@ public class CardPurchaseService {
             }
             List<CardInstallment> old =
                     installments.findAllByPurchaseIdAndUserIdOrderBySequenceNumberAsc(purchaseId, userId);
+            Set<Long> affectedInvoices = invoiceIdsOf(old);
             installments.deleteAll(old);
             installments.flush();
             purchase.setPurchaseDate(request.purchaseDate());
             purchase.setTotalAmount(newTotal);
             purchase.setInstallmentCount(request.installmentCount());
             requireAvailableLimit(card, purchase.getTotalAmount());
-            generateInstallments(purchase);
+            affectedInvoices.addAll(invoiceIdsOf(generateInstallments(purchase)));
+            // Judged on the new schedule: value may have left one invoice for another.
+            requireNoInvoiceBelowZero(card, affectedInvoices, "alterar os valores da compra");
         }
         return toResponse(purchase);
     }
@@ -234,7 +245,9 @@ public class CardPurchaseService {
      * Cancels an unsettled purchase: the record and its installments remain in
      * history as CANCELLED, stop counting toward invoices and budgets, and the
      * consumed limit is released. Blocked once any affected invoice has a
-     * completed payment — money already moved; use adjustments instead.
+     * completed payment — money already moved; use adjustments instead — and
+     * while a credit needs these charges to keep its invoice from going below
+     * zero.
      */
     public PurchaseResponse cancel(Long cardId, Long purchaseId) {
         Long userId = currentUser.currentUserId();
@@ -259,7 +272,7 @@ public class CardPurchaseService {
     /** Owner-explicit cancellation core, also used by occurrence reversal. */
     public PurchaseResponse cancelGenerated(Long userId, Long cardId, Long purchaseId) {
         // Lock keeps the released limit consistent with concurrent purchases.
-        cards.findByIdAndUserIdForUpdate(cardId, userId)
+        CreditCard card = cards.findByIdAndUserIdForUpdate(cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Cartão", cardId));
         CardPurchase purchase = reload(userId, cardId, purchaseId);
         if (purchase.getStatus() != PurchaseStatus.ACTIVE) {
@@ -268,8 +281,10 @@ public class CardPurchaseService {
         }
         requireUnsettledSchedule(purchase, "cancelada");
         purchase.setStatus(PurchaseStatus.CANCELLED);
-        installments.findAllByPurchaseIdAndUserIdOrderBySequenceNumberAsc(purchaseId, userId)
-                .forEach(installment -> installment.setStatus(InstallmentStatus.CANCELLED));
+        List<CardInstallment> schedule =
+                installments.findAllByPurchaseIdAndUserIdOrderBySequenceNumberAsc(purchaseId, userId);
+        schedule.forEach(installment -> installment.setStatus(InstallmentStatus.CANCELLED));
+        requireNoInvoiceBelowZero(card, invoiceIdsOf(schedule), "cancelar a compra");
         return toResponse(purchase);
     }
 
@@ -309,7 +324,7 @@ public class CardPurchaseService {
      * Amounts come from the deterministic allocator, split in the card
      * currency's own smallest unit.
      */
-    private void generateInstallments(CardPurchase purchase) {
+    private List<CardInstallment> generateInstallments(CardPurchase purchase) {
         CreditCard card = purchase.getCard();
         List<BigDecimal> amounts;
         try {
@@ -334,7 +349,7 @@ public class CardPurchaseService {
                     purchase.getUserId(), purchase, invoice,
                     i + 1, amounts.size(), amounts.get(i)));
         }
-        installments.saveAll(schedule);
+        return installments.saveAll(schedule);
     }
 
     /** The smallest amount the currency can express: 0.01 for two decimals, 1 for JPY. */
@@ -359,6 +374,31 @@ public class CardPurchaseService {
                     "Uma fatura desta compra já recebeu pagamento; a compra não pode ser %s. "
                             .formatted(action)
                             + "Utilize um ajuste de crédito na fatura correspondente.");
+        }
+    }
+
+    private static Set<Long> invoiceIdsOf(List<CardInstallment> schedule) {
+        return schedule.stream()
+                .map(installment -> installment.getInvoice().getId())
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Rejects a change that leaves an invoice owing less than nothing: in the
+     * card's sum that surplus would hide what another invoice still owes. Runs
+     * after the change, and the refusal rolls it back.
+     */
+    private void requireNoInvoiceBelowZero(CreditCard card, Set<Long> invoiceIds, String action) {
+        boolean belowZero = invoiceIds.stream().anyMatch(invoiceId ->
+                invoiceService.outstandingAmount(invoiceId, card.getUserId()).signum() < 0);
+        if (belowZero) {
+            // An archived card refuses the credit reversal: it has to come back first.
+            String remedy = card.isArchived()
+                    ? "Este cartão está arquivado: desarquive-o e estorne esse crédito na fatura "
+                    : "Estorne esse crédito na fatura ";
+            throw new BusinessRuleException("PURCHASE_COVERED_BY_CREDIT",
+                    "Uma fatura desta compra tem um crédito e ficaria negativa. "
+                            + remedy + "antes de " + action + ".");
         }
     }
 
