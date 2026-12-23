@@ -11,6 +11,10 @@ const { killTreeSync, killPostgresFromPidFile } = require('./processes')
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// The embedded PostgreSQL library (io.zonky) logs this free text when another
+// process holds pgdata; the API itself exits with the generic code 1.
+const DATA_LOCK_LINE = /could not lock [^\r\n]*epg-lock/
+
 /** The jpackage launcher is FinoraApi.exe, or FinoraApiV2.exe in the update test image. */
 function findLauncher(imageDir) {
   const name = fs.readdirSync(imageDir).find((entry) => /^FinoraApi.*\.exe$/i.test(entry))
@@ -58,6 +62,7 @@ class ApiSupervisor {
     this.exitCode = null
     this.stopping = false
     this.stopPromise = null
+    this.logStart = null // size of api.log before this launch wrote to it
     this.onUnexpectedExit = null
     this.exitSignal = new Promise((resolve) => {
       this.resolveExit = resolve
@@ -70,6 +75,7 @@ class ApiSupervisor {
     truncateIfOver(this.paths.apiLog, config.LOG_MAX_BYTES)
     const out = fs.openSync(this.paths.apiLog, 'a')
     try {
+      this.logStart = fs.fstatSync(out).size
       this.child = spawn(launcher, [], {
         cwd: this.imageDir,
         windowsHide: true,
@@ -95,6 +101,23 @@ class ApiSupervisor {
       this.resolveExit()
       if (!this.stopping && this.onUnexpectedExit) this.onUnexpectedExit(code)
     })
+  }
+
+  /** True when this launch's API exited after being refused the data lock. False if api.log cannot be read. */
+  refusedByDataLock() {
+    if (!this.exited) return false
+    try {
+      const file = fs.openSync(this.paths.apiLog, 'r')
+      try {
+        const appended = Buffer.alloc(Math.max(0, fs.fstatSync(file).size - this.logStart))
+        const length = fs.readSync(file, appended, 0, appended.length, this.logStart)
+        return DATA_LOCK_LINE.test(appended.toString('utf8', 0, length))
+      } finally {
+        fs.closeSync(file)
+      }
+    } catch {
+      return false
+    }
   }
 
   /** Resolves when healthy; rejects when the API exits first or the time runs out. */
