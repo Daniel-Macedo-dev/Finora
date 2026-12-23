@@ -216,6 +216,21 @@ describe('a connected session whose copy locks', () => {
     },
   )
 
+  it('keeps the form past the inactivity limit armed before the background lock', async () => {
+    const tab = await filling()
+
+    // The key press arms the inactivity timer under the same clock as the other.
+    await after(20, () => {
+      fireEvent.keyDown(window, { key: 'a' })
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    expect(tab.ref.vault.state).toBe('LOCKED')
+    expect(screen.getByLabelText('Nome')).toBe(tab.input)
+    expect(tab.input).toHaveValue('Reserva de emerg')
+  })
+
   it('saves the form filled before the lock exactly once', async () => {
     await filling()
     await locks['the background lock']()
