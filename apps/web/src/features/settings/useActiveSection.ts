@@ -79,7 +79,9 @@ const LANDING_SLACK = 2
  * While the choice is pinned or held, content that arrives late and resizes the
  * page does not push the chosen section away: it is scrolled to the top again.
  * That stops for good, until the next choice, once the reader scrolls by any
- * means.
+ * means or presses the pointer anywhere: what grows the page then is likely what
+ * they pressed, and it must not move from under them. A press leaves the section
+ * marked.
  */
 export function useActiveSection(ids: readonly string[]): [string | null, (id: string) => void] {
   const [active, setActive] = useState<string | null>(null)
@@ -92,8 +94,8 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
   // left it: where it landed may put an earlier-starting neighbour above the
   // reading line, and the end of the jump must not undo the click.
   const landed = useRef<{ id: string; scrollTop: number } | null>(null)
-  // Set by a choice, null once the reader has scrolled: while set, the page may be
-  // moved to keep the chosen section at the top. `at` is where the page was last
+  // Set by a choice, null once the reader has scrolled or pressed: while set, the
+  // page may be moved to keep the chosen section at the top. `at` is where it was last
   // seen for that choice, unknown until the jump is over or reports a scroll.
   const follow = useRef<{ at: { scrollTop: number; height: number } | null } | null>(null)
   const key = ids.join('|')
@@ -230,6 +232,12 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       }
     }
 
+    // A press is not a scroll: the choice stays marked, only the page stops being
+    // moved. A press on an index link is followed by its click, which chooses again.
+    function stopFollowing() {
+      follow.current = null
+    }
+
     function armIdle() {
       clearIdle()
       idleTimer = setTimeout(endJump, JUMP_IDLE_MS)
@@ -269,6 +277,7 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
     window.addEventListener('wheel', takeOver, { passive: true })
     window.addEventListener('touchmove', takeOver, { passive: true })
     window.addEventListener('keydown', takeOver)
+    window.addEventListener('pointerdown', stopFollowing, { passive: true })
 
     // Content above a section (lists, forms) loads late and moves it.
     const observer =
@@ -290,6 +299,7 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       window.removeEventListener('wheel', takeOver)
       window.removeEventListener('touchmove', takeOver)
       window.removeEventListener('keydown', takeOver)
+      window.removeEventListener('pointerdown', stopFollowing)
       observer?.disconnect()
       if (frame !== 0) {
         window.cancelAnimationFrame(frame)

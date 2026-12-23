@@ -570,6 +570,46 @@ describe('useActiveSection', () => {
       expect(scrollTop).toBe(1000)
     })
 
+    it('does not move the page under a mouse press after the jump ended short of the top', async () => {
+      await arrive()
+      fireEvent.click(screen.getByRole('button', { name: 'Ir para c' }))
+      // The page is too short for "c" to reach the top.
+      await scrollPageTo(1700)
+      await fire('scrollend')
+
+      // The press that opens something: the page gets taller below.
+      await fire('pointerdown')
+      await grow(500, [])
+      expect(scrolled).toEqual([])
+      expect(scrollTop).toBe(1700)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+    })
+
+    it('does not move the page under a mouse press while the jump is still held', async () => {
+      await arrive()
+      await jumpTo('c')
+
+      await fire('pointerdown')
+      await grow(500, ['b', 'c'])
+      expect(scrolled).toEqual([])
+      expect(scrollTop).toBe(2000)
+      expect(screen.getByLabelText('ativa')).toHaveTextContent('c')
+    })
+
+    it('follows growth again when a link is clicked after a mouse press', async () => {
+      await arrive()
+      await jumpTo('b')
+      await fire('pointerdown')
+      await grow(500, ['b', 'c'])
+      expect(scrolled).toEqual([])
+
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Ir para c' }))
+      await jumpTo('c')
+      await grow(500, ['c'])
+      expect(scrolled).toEqual(['c'])
+      expect(tops.c).toBe(0)
+    })
+
     it('goes to the second section when it is clicked before the first settles', async () => {
       await arrive()
       await jumpTo('b')
@@ -590,10 +630,15 @@ describe('useActiveSection', () => {
     unmount()
 
     for (const [type, handler] of add.mock.calls) {
-      if (['scroll', 'scrollend', 'wheel', 'touchmove', 'keydown', 'resize'].includes(type)) {
+      if (
+        ['scroll', 'scrollend', 'wheel', 'touchmove', 'keydown', 'resize', 'pointerdown'].includes(
+          type,
+        )
+      ) {
         expect(remove).toHaveBeenCalledWith(type, handler)
       }
     }
     expect(add.mock.calls.some(([type]) => type === 'scrollend')).toBe(true)
+    expect(add.mock.calls.some(([type]) => type === 'pointerdown')).toBe(true)
   })
 })
