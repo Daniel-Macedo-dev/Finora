@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../lib/api'
 import { emptyPayload, type VaultPayload } from '../vaultCrypto'
 import { discardEntry, queueMutation, removeUnanswered, type QueueRequest } from './queue'
 import {
   claimBatch,
   mergeReplay,
+  releaseClaim,
   REPLAY_BATCH_SIZE,
   replayOnce,
   RETRY_POLICY,
@@ -832,6 +834,46 @@ describe('any order of sending, losing answers and discarding the option', () =>
         .toEqual([...typed].sort())
       expect(current.outbox, `seed ${seed}`).toEqual([])
     }
+  })
+})
+
+describe('an option discarded while its batch is out, then refused whole', () => {
+  const refusals = [
+    ['the session ended', new ApiError(401, 'Unauthorized', 'Sessão encerrada.')],
+    [
+      'another account is signed in',
+      new ApiError(409, 'Conflict', 'Outra conta.', 'SYNC_ACCOUNT_MISMATCH'),
+    ],
+  ] as const
+
+  /** What the app does: the discard lands during the send, the marks are then taken back. */
+  async function refusedWhole(refusal: ApiError, during: (claimed: VaultPayload) => VaultPayload) {
+    const before = queued([OPTION, NEW_PRICE])
+    const claimed = claimBatch(before)!
+    await expect(replayOnce(claimed, async () => Promise.reject(refusal))).rejects.toBe(refusal)
+    return releaseClaim(during(claimed), before)!
+  }
+
+  async function expectPriceSent(next: VaultPayload) {
+    expect(pricesIn(next)).toMatchObject([UNTIED_NEW])
+    expect((await sent(claimBatch(next) ?? next)).map((envelope) => envelope.resourceType))
+      .toEqual(['PRICE_SNAPSHOT'])
+  }
+
+  it.each(refusals)('sends the price without it when %s', async (_why, refusal) => {
+    await expectPriceSent(await refusedWhole(refusal, discardOption))
+  })
+
+  it.each(refusals)('control: the same when discarded after the release, %s', async (_why, refusal) => {
+    const released = await refusedWhole(refusal, (claimed) => claimed)
+
+    await expectPriceSent(discardOption(released))
+  })
+
+  it('leaves the price tied to an option that stays queued', async () => {
+    const released = await refusedWhole(refusals[0][1], (claimed) => claimed)
+
+    expect(pricesIn(released)).toMatchObject([{ dependencies: ['option-b'] }])
   })
 })
 

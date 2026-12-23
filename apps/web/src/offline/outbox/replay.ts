@@ -216,6 +216,14 @@ export function releaseClaim(
     )
     if (queuedSince) next = supersede(next, released, now)
   }
+  // A creation cancelled during its send has now left the queue, so what names
+  // it is untied. After the loop: a price must itself be released by then.
+  for (const creation of before.outbox) {
+    if (creation.operation !== 'CREATE' || !creation.notOnServer) continue
+    if (!next.outbox.some((entry) => sameResource(entry, creation))) {
+      next = untieFrom(next, creation)
+    }
+  }
   return next === vault ? null : pruneMappings(next)
 }
 
