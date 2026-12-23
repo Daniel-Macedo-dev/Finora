@@ -402,6 +402,15 @@ describe('the statement', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'O que vem pela frente' })).toHaveTextContent('menor saldo'))
   })
 
+  it('says which way still queues when the offline copy cannot send from this page', async () => {
+    vaultState = 'UNLOCKED_OFFLINE'
+    renderHome()
+    await loaded()
+    expect(screen.getByText(/Para anotar, use “Anotar gasto” no topo: entra na fila\./)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Anotar' })).toBeDisabled()
+    expect(screen.queryByText('Responder e anotar aqui precisam de conexão.')).not.toBeInTheDocument()
+  })
+
   it('says the forecast failed and keeps the balance and the writing line', async () => {
     server.forecastFails = true
     renderHome()

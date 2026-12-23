@@ -119,7 +119,7 @@ test.describe('from the offline copy', () => {
     await page.getByLabel('Senha offline').fill(password)
     await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()
     await expect(page.getByText(/Dados salvos em/)).toBeVisible()
-    await expect(page.getByText('Responder e anotar aqui precisam de conexão.')).toBeVisible()
+    await expect(page.getByText(/Para anotar, use “Anotar gasto” no topo/)).toBeVisible()
     await shoot(page, 'offline-copy')
   })
 })

@@ -298,7 +298,14 @@ export default function HomePage() {
           )}
           {forecast.data && !newForecast && !empty && waiting.size === 0 && <p className="home-lead">Nenhuma conta esperando.</p>}
           {/* Once for the page: the rows and the entry line do not repeat it. */}
-          {offline && !empty && <p className="home-needs">Responder e anotar aqui precisam de conexão.</p>}
+          {offline && !empty && (
+            <p className="home-needs">
+              {/* The banner says "Anotar gasto" queues: name it, since the line below does not. */}
+              {fromCopy
+                ? 'Responder aqui precisa de conexão. Para anotar, use “Anotar gasto” no topo: entra na fila.'
+                : 'Responder e anotar aqui precisam de conexão.'}
+            </p>
+          )}
         </div>
         {others.length > 0 && !oldBalance && !newBalance && (
           <p className="home-others">
