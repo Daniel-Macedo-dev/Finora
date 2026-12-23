@@ -12,6 +12,7 @@ import { useAccounts, useCategories } from '../shared/api'
 import { useWishlist } from '../wishlist/api'
 import { PAYMENT_METHOD_LABELS, type Account, type PaymentMethod } from '../shared/types'
 import type { OutboxEntry, ResourceMapping, SyncResourceType } from '../../offline/outbox/types'
+import { queuedCurrency } from './queuedCurrency'
 
 /**
  * Shows a conflict as two readable columns rather than raw data.
@@ -185,9 +186,9 @@ function cachedItemCurrency(
 
 /**
  * An item that only exists in the queue is denominated in what its CREATE says
- * now: a currency in its payload, otherwise the one stamped on the entry. That
- * is the latest revision, because revising an entry replaces it in place, so a
- * parent revised from reais to yen reads as yen.
+ * now (see `queuedCurrency`). That is the latest revision, because revising an
+ * entry replaces it in place, so a parent revised from reais to yen reads as
+ * yen.
  */
 function queuedItemCurrency(
   entries: readonly OutboxEntry[],
@@ -199,7 +200,7 @@ function queuedItemCurrency(
       candidate.operation === 'CREATE' &&
       candidate.clientResourceId === clientResourceId,
   )
-  return parent ? (validCurrency(parent.payload) ?? parent.baseCurrency ?? null) : null
+  return parent ? queuedCurrency(parent) : null
 }
 
 interface QueueView {
@@ -316,6 +317,14 @@ function refusedForAccount(entry: OutboxEntry): boolean {
 }
 
 /**
+ * An edit of a transaction the server already has. Only its record says what
+ * currency it is in: the account on the edit may be one it is being moved to.
+ */
+function editsSavedTransaction(entry: OutboxEntry, mappings: readonly ResourceMapping[]): boolean {
+  return editsTransaction(entry) && recordServerId(entry, mappings) !== null
+}
+
+/**
  * The account the record had before this edit (null: none), from the server
  * snapshot, the saved record or its queued creation. Undefined when unknown.
  */
@@ -361,7 +370,7 @@ function recordCurrency(
     const named = validCurrency(created.payload)
     if (named) return named
     const accountId = accountOf(created)
-    if (accountId === null) return created.baseCurrency ?? null
+    if (accountId === null) return queuedCurrency(created)
     return accounts.find((account) => account.id === accountId)?.currency ?? null
   }
   if (entry.resourceType === 'WISHLIST_ITEM') {
@@ -374,10 +383,11 @@ function recordCurrency(
 
 /**
  * Server snapshot, then the queued payload, then the owner of the amounts: the
- * parent item for a child, the account of a transaction that names one, the
- * record itself for an edit of a server record, the observed base currency for
- * the rest. Null when the owner is not known: the base never stands in for an
- * account or a record that is not loaded.
+ * parent item for a child, the record itself for an edit of a server record
+ * (a transaction moved to another account included), the account of any other
+ * transaction that names one, the observed base currency for the rest. Null
+ * when the owner is not known: the base never stands in for an account or a
+ * record that is not loaded, nor an account for a saved record.
  *
  * A real BASE_CURRENCY_CHANGED refusal carries no snapshot, and writes never
  * put a currency in a root payload, so without the base this would fall to
@@ -398,8 +408,11 @@ function resolveCurrency(
     ? parentCurrency(client, entry, records.wishlist, queue)
     : editsTransaction(entry) && accountId !== null
       ? // The record's currency, never the one of an account it was moved to.
+        // The account stands in only for a record still waiting in the queue.
         (recordCurrency(client, entry, records, queue, accounts) ??
-        (refusedForAccount(entry) ? null : (accountCurrency ?? null)))
+        (refusedForAccount(entry) || editsSavedTransaction(entry, queue.mappings)
+          ? null
+          : (accountCurrency ?? null)))
     : accountId !== null
       ? (accountCurrency ?? null)
       : keepsRecordCurrency(entry)
@@ -449,6 +462,8 @@ export interface EntryCurrencyState {
    * queued without any stamp keeps the legacy reais reading instead.
    */
   awaitingRecord: boolean
+  /** `awaitingRecord` because reading the saved transaction failed. */
+  unreadableRecord: boolean
   /**
    * A transaction on an account whose currency is not known: the accounts are
    * still loading, or none of them is it.
@@ -522,11 +537,13 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
     (entry.operation === 'CREATE' || (entry.resourceType === 'BUDGET' && !!entry.baseCurrency))
   const chosenId = accountOf(entry)
   const refused = refusedForAccount(entry)
-  const awaitingAccount = resolved === null && chosenId !== null && !refused
+  const recordOnly = refused || editsSavedTransaction(entry, vault?.mappings ?? [])
+  const awaitingAccount = resolved === null && chosenId !== null && !recordOnly
   const awaitingRecord =
     resolved === null &&
     keepsRecord &&
     (refused ||
+      (chosenId !== null && recordOnly) ||
       (chosenId === null && !(entry.resourceType === 'TRANSACTION' && !entry.baseCurrency)))
   const awaiting = awaitingParent || awaitingBase || awaitingAccount || awaitingRecord
   // A move to an account of another currency can only be refused: the way out
@@ -552,6 +569,7 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
     awaitingParent,
     awaitingBase,
     awaitingRecord,
+    unreadableRecord: awaitingRecord && transaction.isError,
     awaitingAccount,
     followsBase,
     // 'paused' (browser offline) is not a pending answer: nothing is coming.

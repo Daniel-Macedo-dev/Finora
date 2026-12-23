@@ -1,7 +1,8 @@
-import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
+import type { CurrencyCode } from '../../lib/money'
 import type { OutboxEntry, ResourceMapping } from '../../offline/outbox/types'
 import { asEdited, localId, projectList, type Projected } from '../../offline/outbox/projection'
 import { mappedServerId, type ParentRef } from '../../offline/outbox/useOutbox'
+import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import type { Category } from '../shared/types'
 import type {
   PurchaseOption,
@@ -69,57 +70,22 @@ function optionFrom(base: PurchaseOption | null, entry: OutboxEntry): PurchaseOp
 }
 
 /**
- * The base currency out of the cached `GET /settings` response.
- *
- * A queued item is created without a currency (the server gives it the user's
- * base currency when the queue drains), so until then its projection can only
- * show what the item is going to become. When the settings were never cached,
- * or hold something that is not a known currency, reais is the answer: the
- * only place that fallback lives, and only for a projection that will be
- * replaced by the server's own row.
- */
-export function settingsBaseCurrency(settings: unknown): CurrencyCode {
-  const candidate =
-    typeof settings === 'object' && settings !== null
-      ? (settings as { baseCurrency?: unknown }).baseCurrency
-      : undefined
-  return isCurrencyCode(candidate) ? candidate : 'BRL'
-}
-
-/**
- * The currency a queued item is denominated in: the one it was created with
- * (`payload.currency`), or the base when it was created without choosing one.
- *
- * Every projection and form that shows or parses a queued item's amounts goes
- * through this, so they all agree with what the replay will send.
- */
-export function queuedItemCurrency(
-  entry: OutboxEntry | null | undefined,
-  base: CurrencyCode,
-): CurrencyCode {
-  const chosen = (entry?.payload as { currency?: unknown } | undefined)?.currency
-  if (isCurrencyCode(chosen)) return chosen
-  return isCurrencyCode(entry?.baseCurrency) ? entry.baseCurrency : base
-}
-
-/**
  * Builds the detail view of an item that exists only in the queue.
  *
- * `baseCurrency` is a parameter so this stays pure: the caller reads it from
- * the cached settings (see {@link settingsBaseCurrency}). It is only the
- * fallback; the item's own queued currency wins (see {@link queuedItemCurrency}).
+ * `unstamped` is the currency of an entry that names none, neither in its
+ * payload nor on its stamp: the legacy base (see {@link queuedCurrency}).
  *
- * `categories` is the cached list, for the same reason: the queue holds only the
+ * `categories` is the cached list, so this stays pure: the queue holds only the
  * category's id. Without the list the id is kept and the name stays blank.
  */
 export function localItemDetail(
   entries: readonly OutboxEntry[],
   entry: OutboxEntry,
-  baseCurrency: CurrencyCode,
+  unstamped: CurrencyCode,
   categories: readonly Category[] = [],
 ): WishlistItemDetail {
   const item = asEdited(entry, entries)
-  const currency = queuedItemCurrency(item, baseCurrency)
+  const currency = queuedCurrency(item, unstamped)
   const payload = item.payload as Partial<WishlistItemRequest>
   const category =
     payload.categoryId == null

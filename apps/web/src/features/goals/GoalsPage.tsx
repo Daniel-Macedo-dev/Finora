@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, PiggyBank, CheckCircle2, Archive } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
@@ -25,6 +24,7 @@ import { localId, projectList } from '../../offline/outbox/projection'
 import { UNSUPPORTED_OFFLINE_MESSAGE } from '../../offline/outbox/useOutbox'
 import { useBaseCurrency } from '../commitments/api'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
+import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, useUpdateGoal } from './api'
 import { brToIso, isoToBr, maskDate, untilTargetDate } from './goal-dates'
 import type { Goal, GoalRequest } from './types'
@@ -46,29 +46,10 @@ const EMPTY_FORM: FormState = {
   archived: false,
 }
 
-/**
- * A goal as the page shows it. A goal that only exists in the offline queue has
- * no server currency yet and, with no cached settings either, none is invented:
- * `null` is a state the screen renders explicitly.
- */
-type GoalRow = Omit<Goal, 'currency' | 'percentAchieved'> & {
-  currency: CurrencyCode | null
+/** A goal as the page shows it, saved or still in the offline queue. */
+type GoalRow = Omit<Goal, 'percentAchieved'> & {
   /** The server's figure; null while a queued change waits to be applied. */
   percentAchieved: number | null
-}
-
-const plainAmount = new Intl.NumberFormat('pt-BR', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
-
-/** An amount in its own currency, or a bare number while the currency is unknown. */
-function GoalAmount({ value, currency }: { value: number; currency: CurrencyCode | null }) {
-  return currency ? (
-    <Money value={value} currency={currency} />
-  ) : (
-    <span className="money">{plainAmount.format(value)}</span>
-  )
 }
 
 /** The groups the page is written in, in reading order. */
@@ -79,7 +60,6 @@ const GOAL_GROUPS: Array<{ status: Goal['status']; title: string }> = [
 ]
 
 export default function GoalsPage() {
-  const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<GoalRow | null>(null)
   const [contributing, setContributing] = useState<GoalRow | null>(null)
@@ -92,8 +72,8 @@ export default function GoalsPage() {
   const createMutation = useCreateGoal()
   const updateMutation = useUpdateGoal()
   const contributeMutation = useContributeToGoal()
-  // The mutation only reads id, version and name, none of which depend on the
-  // currency a queued goal is still waiting to receive.
+  // The mutation only reads id, version and name, not the percentage a queued
+  // row is still waiting to receive.
   const deletion = useRecordConfirmation({
     mutation: useDeleteGoal(),
     idOf: (goal: GoalRow) => goal.id,
@@ -115,7 +95,7 @@ export default function GoalsPage() {
   // Who owns the currency of the form: the goal when editing (it never changes),
   // otherwise the user's choice (base currency by default).
   const formCurrency: CurrencyCode = editing
-    ? (editing.currency ?? fallbackCurrency)
+    ? editing.currency
     : (resolvedCurrency ?? fallbackCurrency)
   const formNoCents = currencyFractionDigits(formCurrency) === 0
   const contributionCurrency: CurrencyCode = contributing?.currency ?? fallbackCurrency
@@ -135,8 +115,8 @@ export default function GoalsPage() {
     setEditing(goal)
     setForm({
       name: goal.name,
-      target: moneyInputText(goal.targetAmount, goal.currency ?? fallbackCurrency),
-      current: moneyInputText(goal.currentAmount, goal.currency ?? fallbackCurrency),
+      target: moneyInputText(goal.targetAmount, goal.currency),
+      current: moneyInputText(goal.currentAmount, goal.currency),
       targetDate: isoToBr(goal.targetDate),
       archived: goal.status === 'ARCHIVED',
     })
@@ -238,13 +218,8 @@ export default function GoalsPage() {
    * inventing it locally would put a number on screen the server never agreed to.
    *
    * Currency: a row with a server base keeps the base's own. A goal created
-   * offline takes the user's cached base currency (FIN3-D8), read from the
-   * persisted settings without a request; with neither, it stays null.
+   * offline is in the one its queued entry names (see `queuedCurrency`).
    */
-  const cachedSettings = queryClient.getQueryData<{ baseCurrency?: unknown }>(['settings'])
-  const cachedBaseCurrency = isCurrencyCode(cachedSettings?.baseCurrency)
-    ? cachedSettings.baseCurrency
-    : null
   const rows = projectList<GoalRow>(
     goals.data ?? [],
     vault?.entries ?? [],
@@ -259,8 +234,7 @@ export default function GoalsPage() {
       return {
         id: base?.id ?? localId(entry.clientResourceId),
         name: String(payload.name ?? base?.name ?? entry.label),
-        // A queued create keeps the currency the user picked for it.
-        currency: base ? base.currency : isCurrencyCode(payload.currency) ? payload.currency : (entry.baseCurrency ?? cachedBaseCurrency),
+        currency: base ? base.currency : queuedCurrency(entry),
         targetAmount,
         currentAmount,
         remainingAmount,
@@ -384,10 +358,10 @@ export default function GoalsPage() {
                         <div className="goal-figures">
                           <p className="goal-amounts">
                             <span className="goal-current">
-                              <GoalAmount value={goal.currentAmount} currency={goal.currency} />
+                              <Money value={goal.currentAmount} currency={goal.currency} />
                             </span>{' '}
                             <span className="goal-target">
-                              de <GoalAmount value={goal.targetAmount} currency={goal.currency} />
+                              de <Money value={goal.targetAmount} currency={goal.currency} />
                             </span>
                           </p>
                           <p className="goal-percent">
@@ -422,7 +396,7 @@ export default function GoalsPage() {
                             {goal.status !== 'COMPLETED' && (
                               <span>
                                 Faltam{' '}
-                                <GoalAmount value={goal.remainingAmount} currency={goal.currency} />
+                                <Money value={goal.remainingAmount} currency={goal.currency} />
                               </span>
                             )}
                             {goal.targetDate && (
@@ -436,15 +410,12 @@ export default function GoalsPage() {
                         {goal.suggestedMonthlyContribution !== null && (
                           <p className="goal-suggest">
                             Guarde{' '}
-                            <GoalAmount
+                            <Money
                               value={goal.suggestedMonthlyContribution}
                               currency={goal.currency}
                             />
                             /mês
                           </p>
-                        )}
-                        {goal.currency === null && (
-                          <p className="goal-details">Moeda definida ao sincronizar.</p>
                         )}
                         {deletion.lateRefusals
                           .filter((refusal) => refusal.id === goal.id)
