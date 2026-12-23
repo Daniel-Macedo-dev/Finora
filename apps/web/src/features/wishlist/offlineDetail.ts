@@ -98,7 +98,8 @@ export function queuedItemCurrency(
   base: CurrencyCode,
 ): CurrencyCode {
   const chosen = (entry?.payload as { currency?: unknown } | undefined)?.currency
-  return isCurrencyCode(chosen) ? chosen : base
+  if (isCurrencyCode(chosen)) return chosen
+  return isCurrencyCode(entry?.baseCurrency) ? entry.baseCurrency : base
 }
 
 /**

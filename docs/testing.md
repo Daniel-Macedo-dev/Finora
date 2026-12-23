@@ -894,7 +894,10 @@ E2E.
 `transactions-offline-currency.test.tsx` cobre ainda, pela fila e pelo replay: a
 entrada antiga sem `baseCurrency` presa ao BRL, os centavos de um valor antigo sob
 base sem centavos e a mudança recusada que não cobre uma posterior aceita (e
-continua visível sem nenhuma aceita). Essa última regra também é testada em
+continua visível sem nenhuma aceita), a troca de conta de um lançamento salvo
+para outra moeda (barrada no formulário; numa fila antiga, reenviada sem a troca)
+e a linha antiga que segue em BRL depois de a base mudar, inclusive ao reabrir o
+app. Essa regra da mudança recusada também é testada em
 `goals-offline-edit.test.tsx`, `wishlist-list-currency.test.tsx` e
 `offlineDetail.test.ts`.
 

@@ -19,6 +19,8 @@ reais, o que rotulava como `R$` qualquer valor estrangeiro.
 - Código novo de UI passa a moeda do próprio recurso; moedas diferentes não se
   somam (`CurrencyTotals`).
 - Os testes de `<Money>` cobrem BRL, USD (nunca `R$`) e JPY (sem centavos).
+- Item enfileirado sem moeda própria usa a base carimbada na entrada, não a base
+  atual. BRL só entra para a entrada antiga sem carimbo, como o servidor a lê.
 
 ## Guardas contra a volta
 
