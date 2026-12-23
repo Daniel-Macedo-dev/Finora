@@ -13,6 +13,7 @@ import com.finora.api.commitment.occurrence.OccurrenceDtos.ProcessDueResponse;
 import com.finora.api.commitment.occurrence.OccurrenceService;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -261,6 +262,103 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
         assertThat(saved.get("active").asBoolean()).isFalse();
     }
 
+    @Test
+    void anEditShorteningTheEndWaitsForAnExecutionAndKeepsItsOccurrence() throws Exception {
+        long bill = savedBill();
+
+        changeWhileExecuting(bill, () -> commitmentService.update(bill, edit("10.00",
+                today.minusDays(1), ExecutionMode.AUTOMATIC, accountId, null)));
+
+        List<JsonNode> entries = entries();
+        assertThat(entries).hasSize(1);
+        assertThat(rows(bill, today)).singleElement().satisfies(row -> {
+            assertThat(row.get("status")).isEqualTo("MATERIALIZED");
+            assertThat(row.get("transaction_id")).isEqualTo(entries.get(0).get("id").asLong());
+        });
+    }
+
+    // ── an automatic run obeys what was committed while it waited ────────────
+
+    @Test
+    void processDuePostsNothingForABillSwitchedToManualOnACard() throws Exception {
+        long bill = bill("Conta mensal", today);
+
+        ProcessDueResponse response = processDueDuring(() -> commitmentService.update(bill,
+                edit("500.00", null, ExecutionMode.MANUAL, null, cardId)));
+
+        assertThat(purchases()).isEmpty();
+        assertThat(entries()).isEmpty();
+        assertThat(rows(bill, today)).isEmpty();
+        assertThat(response.materialized()).isZero();
+    }
+
+    @Test
+    void processDuePostsNothingForABillSwitchedToManualOnTheSameAccount() throws Exception {
+        long bill = bill("Conta mensal", today);
+
+        ProcessDueResponse response = processDueDuring(() -> commitmentService.update(bill,
+                edit("77.00", null, ExecutionMode.MANUAL, accountId, null)));
+
+        assertThat(entries()).isEmpty();
+        assertThat(rows(bill, today)).isEmpty();
+        assertThat(response.materialized()).isZero();
+    }
+
+    @Test
+    void processDuePostsNothingForASavedOccurrenceOfABillBeingPaused() throws Exception {
+        long bill = savedBill();
+
+        ProcessDueResponse response = processDueDuring(() -> commitmentService.pause(bill));
+
+        assertThat(entries()).isEmpty();
+        assertPending(bill, today);
+        assertThat(response.materialized()).isZero();
+    }
+
+    @Test
+    void aManualExecutionStillPostsABillSwitchedToManualMeanwhile() throws Exception {
+        long bill = bill("Conta mensal", today);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> edit = holdingEdit(() -> commitmentService.update(bill,
+                edit("77.00", null, ExecutionMode.MANUAL, accountId, null)), release);
+
+        Future<?> execution = execute(bill, today);
+        awaitLockWaiters(1, execution);
+        release.countDown();
+        edit.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        execution.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+        assertThat(entries()).singleElement()
+                .satisfies(entry -> assertThat(entry.get("amount").asDouble()).isEqualTo(77.0));
+    }
+
+    @Test
+    void processDuePostsNothingForAnOccurrenceMovedToNextMonthMeanwhile() throws Exception {
+        long bill = savedBill();
+
+        ProcessDueResponse response = processDueDuring(
+                () -> occurrenceService.reschedule(bill, today, today.plusMonths(1)));
+
+        assertThat(entries()).isEmpty();
+        assertPending(bill, today);
+        assertThat(response.materialized()).isZero();
+    }
+
+    @Test
+    void processDuePostsNothingForAPulledForwardOccurrenceMovedAwayMeanwhile() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        long bill = bill("Conta mensal", scheduled);
+        as(user, () -> occurrenceService.reschedule(bill, scheduled, today))
+                .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+        ProcessDueResponse response = processDueDuring(
+                () -> occurrenceService.reschedule(bill, scheduled, today.plusMonths(1)));
+
+        assertThat(entries()).isEmpty();
+        assertPending(bill, scheduled);
+        assertThat(response.materialized()).isZero();
+    }
+
     // ── races ────────────────────────────────────────────────────────────────
 
     /**
@@ -268,18 +366,36 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
      * moves before its date.
      */
     private void endWhileExecuting(long bill) throws Exception {
+        changeWhileExecuting(bill, () -> commitmentService.end(bill, today.minusDays(1)));
+    }
+
+    /** The execution holds the bill and its occurrence while the change arrives. */
+    private void changeWhileExecuting(long bill, Callable<Object> change) throws Exception {
         Future<?> execution;
         Future<?> edit;
         try (RowLock ignored = lock("accounts", accountId)) {
             execution = execute(bill, today);
             awaitLockWaiters(1, execution);
-            edit = as(user, () -> commitmentService.end(bill, today.minusDays(1)));
+            edit = as(user, change);
             awaitLockWaiters(2, edit);
             assertThat(execution.isDone()).isFalse();
             assertThat(edit.isDone()).isFalse();
         }
         execution.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         edit.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** "Process due" arriving while the change is still uncommitted. */
+    private ProcessDueResponse processDueDuring(Runnable change) throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> edit = holdingEdit(change, release);
+        Future<ProcessDueResponse> processing =
+                executor.submit(() -> occurrenceService.processDueForUser(user.id()));
+        awaitLockWaiters(1, processing);
+        assertThat(processing.isDone()).isFalse();
+        release.countDown();
+        edit.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        return processing.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
     private Future<?> execute(long bill, LocalDate scheduled) {
@@ -406,6 +522,27 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
                 {"name": "Cartão", "brand": "VISA", "creditLimit": %s,
                  "closingDay": 10, "dueDay": 17}
                 """.formatted(limit);
+    }
+
+    /** The monthly bill of {@link #bill} as an edit, with one destination. */
+    private CommitmentDtos.CommitmentRequest edit(String amount, LocalDate end,
+            ExecutionMode mode, Long account, Long card) {
+        return new CommitmentDtos.CommitmentRequest("Editada", new BigDecimal(amount), expense,
+                CommitmentCadence.MONTHLY, today.getDayOfMonth(), today.minusDays(6), end,
+                null, null, mode,
+                card == null ? RecurrenceTarget.ACCOUNT_TRANSACTION
+                        : RecurrenceTarget.CREDIT_CARD_PURCHASE,
+                account, card, null, null);
+    }
+
+    private JsonNode purchases() throws Exception {
+        return read("/api/credit-cards/%d/purchases".formatted(cardId)).get("content");
+    }
+
+    /** Still to be posted: no entry and no recorded failure. */
+    private void assertPending(long bill, LocalDate scheduled) {
+        assertThat(rows(bill, scheduled)).singleElement()
+                .satisfies(row -> assertThat(row.get("status")).isEqualTo("SCHEDULED"));
     }
 
     private List<Map<String, Object>> rows(long bill, LocalDate scheduled) {

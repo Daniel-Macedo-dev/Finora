@@ -4,6 +4,7 @@ import com.finora.api.account.Account;
 import com.finora.api.category.CategoryType;
 import com.finora.api.commitment.Commitment;
 import com.finora.api.commitment.CommitmentRepository;
+import com.finora.api.commitment.ExecutionMode;
 import com.finora.api.commitment.RecurrenceCalculator;
 import com.finora.api.commitment.RecurrenceTarget;
 import com.finora.api.common.error.BusinessRuleException;
@@ -61,7 +62,8 @@ public class OccurrenceMaterializer {
      * Claims and materializes one occurrence. Throws a business error when the
      * occurrence is not in a materializable state or the target rejects the
      * artifact (e.g. insufficient card limit) — in that case the transaction
-     * rolls back completely.
+     * rolls back completely. An automatic run also checks, under the locks,
+     * that the bill still runs on its own and the occurrence is still due.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public CommitmentOccurrence attempt(Long userId, Long commitmentId, LocalDate scheduledDate,
@@ -69,6 +71,14 @@ public class OccurrenceMaterializer {
         // Locked first: the end date and target read below cannot change until commit.
         Commitment commitment = commitments.findByIdAndUserIdForUpdate(commitmentId, userId)
                 .orElseThrow(() -> new NotFoundException("Compromisso", commitmentId));
+        // The run chose this bill before waiting for the lock. Same rule as
+        // CommitmentRepository.findAllAutomaticForUser.
+        if (automatic && !(commitment.isActive()
+                && commitment.getExecutionMode() == ExecutionMode.AUTOMATIC
+                && commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY)) {
+            throw new BusinessRuleException("COMMITMENT_NOT_AUTOMATIC",
+                    "Este recorrente não está mais em execução automática.");
+        }
         CommitmentOccurrence occurrence = claim(userId, commitment, scheduledDate);
         switch (occurrence.getStatus()) {
             case MATERIALIZED -> throw new BusinessRuleException("OCCURRENCE_ALREADY_MATERIALIZED",
@@ -82,6 +92,11 @@ public class OccurrenceMaterializer {
         // A moved or failed row outlives the end date: it is no longer owed.
         if (commitment.endsBefore(occurrence.getScheduledDate())) {
             throw dateOutsideRecurrence();
+        }
+        // It may have been rescheduled while the run waited.
+        if (automatic && occurrence.getEffectiveDate().isAfter(LocalDate.now(clock))) {
+            throw new BusinessRuleException("OCCURRENCE_NOT_DUE",
+                    "Esta ocorrência foi reagendada e ainda não venceu.");
         }
 
         Instant now = clock.instant();

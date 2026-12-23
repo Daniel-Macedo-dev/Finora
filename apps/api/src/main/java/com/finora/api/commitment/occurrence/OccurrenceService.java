@@ -367,12 +367,14 @@ public class OccurrenceService {
 
     /**
      * Failures that describe the occurrence's own state (already materialized,
-     * skipped, reversed) must not overwrite that state with FAILED.
+     * skipped, reversed), or that say an automatic run no longer owes it, must
+     * not overwrite that state with FAILED.
      */
     private static boolean isMaterializationFailure(BusinessRuleException failure) {
         return switch (failure.getCode()) {
             case "OCCURRENCE_ALREADY_MATERIALIZED", "OCCURRENCE_SKIPPED",
-                 "OCCURRENCE_REVERSED", "OCCURRENCE_DATE_INVALID" -> false;
+                 "OCCURRENCE_REVERSED", "OCCURRENCE_DATE_INVALID",
+                 "COMMITMENT_NOT_AUTOMATIC", "OCCURRENCE_NOT_DUE" -> false;
             default -> true;
         };
     }
