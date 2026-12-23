@@ -24,6 +24,18 @@
   flex: 1;
 }
 
+/* Large text on a phone: the month wraps between its words, and "Mês atual"
+   goes to a second line. At normal text the floor is still 8rem. */
+@media (max-width: 480px) {
+  .tx-toolbar .month-picker {
+    flex-wrap: wrap;
+  }
+
+  .tx-toolbar .month-picker-label {
+    min-width: min(8rem, 50vw - 2rem);
+  }
+}
+
 .tx-filters {
   display: none;
   flex: 1 0 100%;
@@ -99,6 +111,7 @@
    along its top edge, and a quiet link. */
 .ledger-empty {
   padding: var(--space-20);
+  padding-inline: clamp(var(--space-xs), 50vw - 7rem, var(--space-20));
   background: var(--parchment);
   border: 1px solid var(--parchment-edge);
   border-radius: var(--radius-xl);
@@ -111,6 +124,7 @@
   align-items: center;
   gap: var(--space-sm);
   padding: var(--space-lg) var(--space-md);
+  padding-inline: clamp(var(--space-xs), 50vw - 7rem, var(--space-md));
   border: 1.5px dashed var(--parchment-dash);
   border-radius: var(--radius-lg);
 }
@@ -137,7 +151,14 @@
   width: 100%;
   max-width: 280px;
   margin-top: var(--space-sm);
+  padding-block: var(--space-xs);
+  white-space: normal;
+  text-align: center;
   box-shadow: inset 0 2px 0 var(--brand);
+}
+
+.ledger-empty-cta > svg {
+  flex: none;
 }
 
 /* A quiet text link, still a 44px target. */
@@ -161,6 +182,7 @@
 
 .tx-panel {
   --tx-pad: var(--space-md);
+  container: tx-panel / inline-size;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -681,10 +703,12 @@
 /* ---------- pagination ---------- */
 
 .tx-pagination {
+  container: tx-pagination / inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-md);
+  gap: var(--space-sm) clamp(var(--space-xs), 50vw - 7rem, var(--space-md));
   margin-top: var(--space-md);
 }
 
@@ -693,6 +717,15 @@
   font-size: var(--fs-label);
   font-variant-numeric: lining-nums tabular-nums;
   text-align: center;
+}
+
+/* On the smallest phones the page count gives way first, so that "Próxima" does
+   not drop to a second line at normal text. */
+@media (max-width: 359.98px) {
+  .tx-pagination-info {
+    flex: 1 1 0%;
+    min-width: min-content;
+  }
 }
 
 /* ---------- dialogs ---------- */
@@ -738,6 +771,7 @@
 }
 
 .tx-form {
+  container: tx-form / inline-size;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -826,6 +860,12 @@
   padding: var(--space-3) var(--space-md);
   border-top: 1px solid var(--border);
   background: var(--bg-surface);
+}
+
+.tx-form > .form-footer .btn {
+  padding-block: var(--space-xs);
+  white-space: normal;
+  text-align: center;
 }
 
 /* Expense / income: a neutral linen track with an alabaster pill for the chosen
@@ -1055,4 +1095,118 @@
   color: var(--brand-ink);
   font-weight: var(--fw-label);
   text-decoration-color: var(--brand-soft-edge);
+}
+
+/* ---------- large text on a narrow screen ---------- */
+
+/* The rem in these queries follows the text size, so none of them applies at
+   normal text (the narrowest phone is 18rem there). Last in the sheet: they win
+   over the rules above by order. */
+
+@container tx-panel (max-width: 17rem) {
+  .tx-panel-head,
+  .tx-day {
+    padding-inline: var(--space-sm);
+  }
+
+  .tx-day {
+    flex-wrap: wrap;
+  }
+
+  /* The label takes what the result leaves; the result drops below it only when
+     the label's longest word and the result do not fit side by side. */
+  .tx-summary-toggle {
+    flex-wrap: wrap;
+  }
+
+  .tx-summary-toggle > span:first-child {
+    flex: 1 1 0%;
+    min-width: min-content;
+  }
+
+  .tx-day time {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .tx-day .regua {
+    flex: 1 1 0%;
+    min-width: 0;
+    margin-left: 0;
+  }
+
+  /* The amount takes its own line, under the description and the menu. */
+  .tx-row {
+    grid-template-columns: 8px minmax(0, 1fr) var(--target-min);
+    grid-template-areas:
+      'dot main menu'
+      'dot cat menu'
+      'dot amount amount';
+    column-gap: var(--space-sm);
+    padding-left: var(--space-sm);
+  }
+
+  .tx-row .tx-amount {
+    grid-area: amount;
+    justify-self: end;
+    padding: 0 var(--space-sm) var(--space-xs) 0;
+  }
+
+  .tx-main {
+    flex-wrap: wrap;
+  }
+
+  .tx-description,
+  .tx-category {
+    overflow-wrap: break-word;
+    white-space: normal;
+  }
+
+  /* The fixed pixel line heights are shorter than enlarged text: once it wraps,
+     the lines would sit on each other. */
+  .tx-description,
+  .tx-category,
+  .tx-kind {
+    line-height: var(--lh-label);
+  }
+
+  /* A figure drops under its label. */
+  .tx-stat {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+}
+
+@container tx-pagination (max-width: 17rem) {
+  .tx-pagination-info {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .tx-pagination .btn {
+    padding-inline: var(--space-xs);
+  }
+}
+
+@container tx-form (max-width: 17rem) {
+  .tx-form-body {
+    padding-inline: var(--space-sm);
+  }
+
+  /* Twenty columns have nineteen gaps, wider than the sheet by themselves. */
+  .tx-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tx-form-grid > * {
+    grid-column: 1 / -1;
+  }
+
+  .tx-segment {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  }
+
+  .tx-optional-tray {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

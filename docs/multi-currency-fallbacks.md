@@ -19,8 +19,19 @@ reais, o que rotulava como `R$` qualquer valor estrangeiro.
 - Código novo de UI passa a moeda do próprio recurso; moedas diferentes não se
   somam (`CurrencyTotals`).
 - Os testes de `<Money>` cobrem BRL, USD (nunca `R$`) e JPY (sem centavos).
-- Item enfileirado sem moeda própria usa a base carimbada na entrada, não a base
-  atual. BRL só entra para a entrada antiga sem carimbo, como o servidor a lê.
+- Criação enfileirada (meta, orçamento, item da lista de desejos) é mostrada,
+  na linha e no formulário, na moeda do payload; sem ela, na base carimbada na
+  entrada; sem carimbo, em BRL, como o servidor lê a entrada antiga. A base
+  atual nunca entra. A regra está em
+  `apps/web/src/features/offline-sync/queuedCurrency.ts`.
+- Opções e preços não têm moeda própria: são mostrados na moeda do item, seja
+  ele salvo no servidor ou ainda na fila (pela regra acima).
+- Uma opção ou um preço criado agora sob um item enfileirado sem carimbo é
+  carimbado em BRL, a moeda do item.
+- Ao editar e reenviar um lançamento já salvo no servidor, o diálogo espera a
+  leitura do registro (ou diz que não foi possível lê-lo) e não usa a moeda da
+  conta escolhida. A moeda do snapshot do conflito e a do payload continuam
+  valendo primeiro.
 
 ## Guardas contra a volta
 

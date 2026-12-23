@@ -71,7 +71,8 @@ public class NotificationSynchronizationService {
             // that knows which amount it was actually able to store.
             Notification.RefreshOutcome outcome = existing.refresh(event.id(), event.type(),
                     event.severity(), event.date(), event.title(), event.amount(),
-                    event.currency(), event.resourceType(), event.resourceId(), event.route(), now);
+                    event.currency(), event.resourceType(), event.resourceId(), event.route(),
+                    today, now);
             if (wasResolved) reactivated++;
             else switch (outcome) {
                 case REVISED -> escalated++;

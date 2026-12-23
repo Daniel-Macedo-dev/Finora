@@ -19,8 +19,8 @@ import useRecordConfirmation, {
   type Refusal,
 } from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
-import { formatMoney, isCurrencyCode } from '../../lib/money'
-import { mayBeOnServer, observedBaseCurrency } from '../../offline/outbox/queue'
+import { formatMoney } from '../../lib/money'
+import { mayBeOnServer } from '../../offline/outbox/queue'
 import WishlistItemForm from './WishlistItemForm'
 import PurchaseOptionForm from './PurchaseOptionForm'
 import ExecutePurchaseForm from './ExecutePurchaseDialog'
@@ -36,7 +36,7 @@ import {
 } from '../../offline/outbox/useOutbox'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { localId } from '../../offline/outbox/projection'
-import type { OutboxEntry } from '../../offline/outbox/types'
+import { LEGACY_BASE_CURRENCY, type OutboxEntry } from '../../offline/outbox/types'
 import { useActiveSection } from '../settings/useActiveSection'
 import type { Category } from '../shared/types'
 import { findBestOption, targetState } from './itemVerdict'
@@ -46,7 +46,6 @@ import {
   mappedServerId,
   projectItem,
   projectOptions,
-  settingsBaseCurrency,
 } from './offlineDetail'
 import {
   useAddOption,
@@ -225,20 +224,14 @@ export default function WishlistItemPage() {
     return <ErrorState error={item.error} onRetry={() => item.refetch()} />
   }
 
-  // A queued item has no currency of its own yet; the server will give it the
-  // base currency, which is what the cached settings say. Once sent under an open
-  // form, it has the one its entry was stamped with, wherever the base is now.
+  // A queued item is in the currency its entry names, whatever the base is now,
+  // and keeps it when it is sent under an open form.
   const categories = queryClient.getQueryData<Category[]>(['categories', 'EXPENSE'])
   // A server item is drawn with its queued edit laid over it, named by its state.
   const edited =
     !localEntry && item.data ? projectItem(item.data, entries, categories, vault?.mappings) : null
   const data = localEntry
-    ? localItemDetail(
-        localEntries,
-        localEntry,
-        kept?.entry.baseCurrency ?? settingsBaseCurrency(queryClient.getQueryData(['settings'])),
-        categories,
-      )
+    ? localItemDetail(localEntries, localEntry, LEGACY_BASE_CURRENCY, categories)
     : edited?.item
   const syncState = localEntry ? 'CREATED' : (edited?.pending ?? null)
   if (!data) {
@@ -269,20 +262,6 @@ export default function WishlistItemPage() {
       Não foi possível excluir a opção de “{record.merchant}”: {errorMessage(error)}
     </div>
   )
-
-  // The option form is told the currency whenever something names it: once the
-  // queue is sent, the queued entry it would look it up in is gone. A sent item
-  // was given the currency its entry was stamped with. The base is only taken
-  // from settings that were read, never from the reais the page draws meanwhile,
-  // and the queued item's own stamp then wins over it.
-  const chosenCurrency = (localEntry?.payload as { currency?: unknown } | undefined)?.currency
-  const readBase = observedBaseCurrency(queryClient.getQueryData(['settings']))
-  const optionCurrency = !localEntry
-    ? data.currency
-    : isCurrencyCode(chosenCurrency)
-      ? chosenCurrency
-      : (kept?.entry.baseCurrency ??
-        (readBase ? (localEntry.baseCurrency ?? readBase) : undefined))
 
   /** Negative option id → the identity the server will resolve it by. */
   const optionClientResourceIds: Record<number, string> = {}
@@ -664,7 +643,8 @@ export default function WishlistItemPage() {
         <PurchaseOptionForm
           key={editingOption?.id ?? 'new'}
           initial={editingOption ?? undefined}
-          currency={optionCurrency}
+          // Told, not looked up: once the queue is sent, the queued entry is gone.
+          currency={data.currency}
           busy={optionBusy}
           submitError={editingOption ? updateOption.error : addOption.error}
           onSubmit={handleOptionSubmit}

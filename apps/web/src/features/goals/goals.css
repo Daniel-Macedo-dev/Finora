@@ -207,13 +207,6 @@
   line-height: var(--lh-body-md);
 }
 
-.goal-details {
-  grid-column: 1 / -1;
-  color: var(--ink-secondary);
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-}
-
 /* Archived: said in words and in the badge, kept at full contrast. The ink steps
    down one tier (still above 4.5:1) and the fill goes neutral. No opacity. */
 .goal-row-archived .goal-name,

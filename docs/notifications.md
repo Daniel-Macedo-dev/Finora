@@ -103,6 +103,15 @@ incrementam a revisão. A nova revisão volta a ser não lida e elegível ao
 navegador; uma escalada cancela o adiamento corrente. Atualizações simples de
 título, valor ou rota preservam leitura, dispensa e adiamento.
 
+Há uma exceção na mudança de data, só para o risco de caixa
+(`INSUFFICIENT_CASH_PROJECTED`). Um saldo que já está negativo é projetado como
+"negativo hoje" a cada novo dia. Quando a data guardada é anterior a hoje e a
+nova data é hoje, o risco é o mesmo, apenas rolado para a frente: data, título e
+valor são atualizados sem nova revisão, e leitura, dispensa e adiamento
+continuam valendo. Qualquer outra mudança de data revisiona, assim como os
+outros motivos de revisão (reaparecimento após resolução, escalada e divergência
+de moeda).
+
 Leitura, dispensa, entrega no navegador e adiamento guardam a revisão a que se
 aplicam. Adiamentos aceitam apenas instantes futuros dentro de 30 dias. Uma
 fonte ausente após geração completa é marcada como resolvida, sem exclusão. Se
