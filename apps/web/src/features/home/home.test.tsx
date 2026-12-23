@@ -1022,7 +1022,7 @@ describe('reading the statement', () => {
     await loaded()
     const account = await screen.findByRole('combobox', { name: 'de' })
     await waitFor(() => expect(account).toHaveDisplayValue('Conta Corrente'))
-    expect(screen.getByRole('combobox', { name: 'Categoria' })).toHaveDisplayValue('Escolher categoria')
+    expect(screen.getByRole('combobox', { name: 'Categoria' })).toHaveDisplayValue('Categoria')
   })
 
   it('shows one date offline and online for the same balance', async () => {

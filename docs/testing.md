@@ -589,14 +589,21 @@ execução. Localizadores acessíveis (roles e labels), sem seletores CSS fráge
 `src/features/home/home.test.tsx` cobre cada resposta, o desfazer, os erros, o
 saldo provisório, a cotação em falta, a previsão que falha, a conta vazia, as
 linhas que abrem uma de cada vez, o foco, os lançamentos anteriores, a compra
-parcelada no cartão e o pagamento cuja resposta se perdeu. `e2e/home.spec.ts`
-mede a primeira tela de 390×844 (saldo, menor saldo, contas fechadas e a linha de
+parcelada no cartão e o pagamento cuja resposta se perdeu. Cobre também os
+números depois de uma resposta (leituras atrasadas, fora de ordem ou que falham:
+o valor antigo não passa por atual, no saldo, na previsão e no sino) e a linha
+das atrasadas com e sem `lateCount` e `lateTotal`. `e2e/home.spec.ts` mede a
+primeira tela de 390×844 (saldo, menor saldo, contas fechadas e a linha de
 anotar inteira), paga uma fatura atrasada e lança uma conta atrasada e desfaz as
-duas, confere alvos de 44 px e ausência de rolagem horizontal em 390 e 320 px e
-percorre a tela pelo teclado. `e2e/home-visual.spec.ts` captura os estados e a
-rolagem da tela nova e do Resumo do mês com `VISUAL_QA=1`, no navegador em pt-BR
-(`HOME_SHOTS_DIR` muda o destino), e conta as palavras da primeira tela: no
-máximo 120 em 1440 e 92 em 390.
+duas, confere que um saldo de nove dígitos, em reais ou em outra moeda, cabe em
+390 px e em 320 px com texto a 200% (no cabeçalho do extrato; o cabeçalho do
+aplicativo não entra nessa medida), confere alvos de 44 px e ausência de rolagem
+horizontal em 390 e 320 px, percorre a tela pelo teclado e mede os espaços de
+uma conta aberta. `e2e/home-visual.spec.ts` captura os estados, o cabeçalho com
+a linha de anotar fora de vista e a rolagem da tela nova e do Resumo do mês com
+`VISUAL_QA=1`, no navegador em pt-BR (`HOME_SHOTS_DIR` muda o destino), espera
+as leituras voltarem antes da captura de uma conta lançada e conta as palavras
+da primeira tela: no máximo 120 em 1440 e 92 em 390.
 
 ### QA visual
 

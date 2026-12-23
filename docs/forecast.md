@@ -211,7 +211,10 @@ requisição:
   resposta (uma linha cada, que abre com a resposta e o desfazer), o dia de hoje
   e o que vem pela frente, dia a dia, com o saldo depois de cada evento. Os
   saldos vêm da API; depois de uma leitura que falhou, o saldo previsto antigo
-  não é mostrado. "Desfazer" de uma conta lançada estorna o
+  não é mostrado, e entre uma gravação e a leitura nova a tela diz que está
+  atualizando. A linha das contas atrasadas usa `lateCount` e `lateTotal` do
+  resumo de cada moeda, campos opcionais: a web não soma, e sem eles a linha não
+  mostra número. "Desfazer" de uma conta lançada estorna o
   lançamento, e o estorno é definitivo: a data não volta a esperar resposta.
   A tela dá nome aos dois saldos (o que está nas contas e o fechamento de hoje)
   e, mesmo com a cópia offline de 90 dias, fala só dos próximos 30. Numa compra

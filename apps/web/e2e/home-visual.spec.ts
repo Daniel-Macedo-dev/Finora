@@ -146,16 +146,24 @@ test('the statement in its states', async ({ page }) => {
   await shoot(page, 'opening')
   await scrollFrames(page, 'new')
 
-  // The header once the entry line has left the screen. A shorter window, so
-  // that the end of the page is far enough down to leave it above.
+  // The header once the entry line has left the screen: the window is as short
+  // as it takes for the end of the page to leave the line above it.
+  await page.getByRole('button', { name: 'Lançamentos antigos' }).click()
   for (const size of VIEWS) {
-    await page.setViewportSize({ width: size.width, height: 500 })
+    await page.setViewportSize(size)
+    const height = await page.evaluate(() => {
+      const line = document.querySelector('.home-write')!.getBoundingClientRect().bottom + window.scrollY
+      return Math.min(500, Math.floor(document.documentElement.scrollHeight - line) + 40)
+    })
+    await page.setViewportSize({ width: size.width, height })
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
     await expect(page.getByRole('button', { name: 'Anotar gasto' })).toBeInViewport()
     await page.screenshot({ path: `${OUT}/anotar-gasto_${size.width}_light.png` })
     await page.evaluate(() => window.scrollTo(0, 0))
   }
   await page.setViewportSize(VIEWS[0])
+  await page.reload()
+  await expect(plan(page)).toBeVisible()
 
   await openRow(page, 'Plano de saúde familiar')
   await shoot(page, 'bill-open')

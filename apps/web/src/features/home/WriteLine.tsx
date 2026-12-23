@@ -80,7 +80,7 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
         <option value="">Sem conta</option>
       </select>
       <select className="select home-write-category" aria-label="Categoria" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-        <option value="">Escolher categoria</option>
+        <option value="">Categoria</option>
         {(categories.data ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
       </select>
       {/* Filled once there is something it would record. */}
