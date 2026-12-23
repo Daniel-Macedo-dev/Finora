@@ -3,7 +3,7 @@ import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import ActionMenu from '../../components/ActionMenu'
 import Dialog from '../../components/Dialog'
 import PageHeader from '../../components/PageHeader'
-import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, writeFailure } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import useRecordConfirmation, {
   placeRefusals,
@@ -218,7 +218,12 @@ export default function ExchangeRatesPage() {
   )
   const refusalNote = ({ id, record, error }: Refusal<ExchangeRate>) => (
     <p key={id} role="alert" className="field-error">
-      Não foi possível excluir a cotação {describe(record)}: {describeRateFailure(error).message}
+      {writeFailure(
+        `Não foi possível excluir a cotação ${describe(record)}`,
+        `Cotação ${describe(record)}`,
+        error,
+        describeRateFailure(error).message,
+      )}
     </p>
   )
 

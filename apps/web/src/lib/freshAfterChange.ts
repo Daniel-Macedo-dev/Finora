@@ -1,4 +1,6 @@
 import type { Query, QueryClient } from '@tanstack/react-query'
+import { AUTH_ME_KEY } from '../features/auth/api'
+import { UnconfirmedSaveError } from './api'
 
 /**
  * Keeps a change from being forgotten when a request made before it answers
@@ -31,6 +33,16 @@ export function keepFreshAfterChange(queryClient: QueryClient): void {
     cache.findAll(filters).forEach(watch)
     return invalidate(filters, options)
   }
+
+  // A save whose answer was lost may have been recorded, so the person has to
+  // be able to check: everything read is read again. While the API is still out
+  // the reads fail and stay invalidated, and go again once it answers. The
+  // session is left alone: a failed check of it would close the screen.
+  queryClient.getMutationCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'error') return
+    if (!(event.action.error instanceof UnconfirmedSaveError)) return
+    void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] !== AUTH_ME_KEY[0] })
+  })
 
   // A save may also write its answer straight into the cache.
   cache.subscribe((event) => {

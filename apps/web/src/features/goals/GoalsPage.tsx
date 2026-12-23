@@ -5,7 +5,7 @@ import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import useRecordConfirmation from '../../components/useRecordConfirmation'
 import { formatDate, formatPercent } from '../../lib/format'
 import { todayIso } from '../../lib/month'
@@ -421,7 +421,7 @@ export default function GoalsPage() {
                           .filter((refusal) => refusal.id === goal.id)
                           .map(({ id, error }) => (
                             <div key={id} role="alert" className="field-error">
-                              Não foi possível excluir “{goal.name}”: {errorMessage(error)}
+                              {writeFailure(`Não foi possível excluir “${goal.name}”`, `“${goal.name}”`, error)}
                             </div>
                           ))}
                         <div className="goal-actions">

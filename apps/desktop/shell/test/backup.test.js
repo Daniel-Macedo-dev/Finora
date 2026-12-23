@@ -190,6 +190,23 @@ test('coldBackup reads a postmaster.pid of a dead process and does not choke (de
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test('coldBackup copies, prunes and deletes nothing while the data lock is held', async (t) => {
+  const { dir, pgdata, backupsDir } = scratch()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(pgdata, 'epg-lock'), '')
+  const before = [1, 2, 3, 4].map((day) => `pgdata-0.0.${day}-2026120${day}T100000`)
+  before.push('pgdata-0.0.5-20261205T100000.partial')
+  for (const name of before) fs.mkdirSync(path.join(backupsDir, name), { recursive: true })
+  t.mock.method(fs, 'readSync', () => {
+    throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' })
+  })
+
+  await assert.rejects(coldBackup({ pgdata, backupsDir, oldVersion: '0.0.9', now: at(8), log: () => {} }), {
+    code: 'DATA_IN_USE',
+  })
+  assert.deepEqual(fs.readdirSync(backupsDir).sort(), before)
+})
+
 test('coldBackup fails loudly when there is no data directory', async () => {
   const { dir, backupsDir } = scratch()
   await assert.rejects(

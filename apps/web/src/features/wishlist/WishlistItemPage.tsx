@@ -13,7 +13,7 @@ import {
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import useRecordConfirmation, {
   placeRefusals,
   type Refusal,
@@ -259,7 +259,11 @@ export default function WishlistItemPage() {
   )
   const optionRefusalNote = ({ id, record, error }: Refusal<PurchaseOption>) => (
     <div key={id} role="alert" className="field-error">
-      Não foi possível excluir a opção de “{record.merchant}”: {errorMessage(error)}
+      {writeFailure(
+        `Não foi possível excluir a opção de “${record.merchant}”`,
+        `Opção de “${record.merchant}”`,
+        error,
+      )}
     </div>
   )
 
@@ -344,7 +348,7 @@ export default function WishlistItemPage() {
       {/* A refusal that arrives after the confirmation was closed. */}
       {itemDeletion.lateRefusals.map(({ id, record, error }) => (
         <div key={id} role="alert" className="field-error">
-          Não foi possível excluir “{record.name}”: {errorMessage(error)}
+          {writeFailure(`Não foi possível excluir “${record.name}”`, `“${record.name}”`, error)}
         </div>
       ))}
 
