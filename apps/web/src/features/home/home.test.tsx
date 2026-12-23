@@ -84,6 +84,14 @@ const server = {
   noRecoveryCode: false,
   /** Who `/auth/me` answers with, when a test is about the account. */
   account: null as null | { id: number; displayName: string; username: string; hasRecoveryCode: boolean },
+  /** When set, the dashboard's balance groups and the account list. */
+  balances: null as null | { currency: string; amount: number }[],
+  accounts: null as null | { currency: string; archived: boolean }[],
+  /** A likely bill and a later one in dollars. */
+  usdBill: false,
+  entriesFail: false,
+  entriesGate: null as null | Promise<void>,
+  commitmentsFail: false,
 }
 
 /** Recording a bill changes every figure; the values are the stand-in's own. */
@@ -105,7 +113,8 @@ function reset() {
     firstBalance: 0, accountsFail: false, accountsGate: null,
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false, noRecoveryCode: false, twoLikely: false,
-    account: null,
+    account: null, balances: null, accounts: null, usdBill: false, entriesFail: false, entriesGate: null,
+    commitmentsFail: false,
   })
 }
 
@@ -170,6 +179,16 @@ function events() {
     date: AHEAD_DAY, description: 'Internet', amount: -100, commitmentId: 9, scheduledDate: AHEAD_DAY,
     dueDate: AHEAD_DAY, dueStatus: 'AHEAD', balanceAfter: figures().lowest,
   }))
+  if (server.usdBill) {
+    const dollars = { currency: 'USD', accountId: 2, accountName: 'Conta em dólar' }
+    list.push(bill({
+      ...dollars, date: TODAY, description: 'Assinatura', amount: -50, commitmentId: 11, scheduledDate: RENT_DAY,
+      dueDate: RENT_DAY, dueStatus: 'LATE', likelyRecorded: true, balanceAfter: 50,
+    }), bill({
+      ...dollars, date: AHEAD_DAY, description: 'Hospedagem', amount: -10, commitmentId: 12, scheduledDate: AHEAD_DAY,
+      dueDate: AHEAD_DAY, dueStatus: 'AHEAD', balanceAfter: 40,
+    }))
+  }
   return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
 }
 
@@ -180,7 +199,10 @@ function forecast(days: number) {
       currency: 'BRL', openingBalance: figures().balance, closingBalance: 1324.27, lowestBalance: figures().lowest,
       lowestBalanceDate: AHEAD_DAY, firstNegativeDate: null, ...server.late,
       provisionalFrom: server.provisional && server.rent === 'SCHEDULED' ? TODAY : null,
-    }],
+    }, ...(server.usdBill ? [{
+      currency: 'USD', openingBalance: 100, closingBalance: 40, lowestBalance: 40, lowestBalanceDate: AHEAD_DAY,
+      firstNegativeDate: null, provisionalFrom: TODAY,
+    }] : [])],
   }
 }
 
@@ -188,11 +210,11 @@ function dashboard() {
   return {
     baseCurrency: 'BRL',
     accountBalances: {
-      byCurrency: server.empty ? (server.firstBalance ? [{ currency: 'BRL', amount: server.firstBalance }] : []) : [
+      byCurrency: server.balances ?? (server.empty ? (server.firstBalance ? [{ currency: 'BRL', amount: server.firstBalance }] : []) : [
         { currency: 'BRL', amount: figures().balance },
         ...(server.missingRate ? [{ currency: 'GBP', amount: 565 }] : []),
         ...(server.usdRate ? [{ currency: 'USD', amount: 100 }] : []),
-      ],
+      ]),
       baseComplete: !server.missingRate && !server.usdRate,
       converted: server.missingRate
         ? { status: 'INCOMPLETE', amount: null, missing: [{ from: 'GBP', to: 'BRL' }], appliedRates: [] }
@@ -276,6 +298,7 @@ beforeEach(() => {
       return answer
     }
     if (path === '/commitments') {
+      if (server.commitmentsFail) return respond({ detail: 'x' }, 500)
       return respond([7, 8, 9].map((id) => ({
         id, targetKind: 'ACCOUNT_TRANSACTION', accountName: 'Conta Corrente', amount: id === 7 ? 612.4 : 2100,
         category: { type: 'EXPENSE' }, currency: 'BRL', installmentCount: 1,
@@ -308,17 +331,27 @@ beforeEach(() => {
       return respond({ invoice: { outstandingAmount: owed() }, payments: server.payments })
     }
     if (path === '/transactions') {
-      const content = server.entries
-        .filter((date) => date.startsWith(url.searchParams.get('month') ?? ''))
+      if (server.entriesGate) await server.entriesGate
+      if (server.entriesFail) return respond({ detail: 'x' }, 500)
+      const all = server.entries
         .map((date, index) => ({
-          id: 100 + index + Number(date.slice(8, 10)), type: 'EXPENSE', amount: 10, currency: 'BRL', date,
+          id: 100 + index, type: 'EXPENSE', amount: 10, currency: 'BRL', date,
           description: `Lançamento ${date}`, category: { id: 4, name: 'Alimentação' }, account: null,
         }))
-      return respond({ content, totalElements: content.length })
+        .filter((entry) => entry.date.startsWith(url.searchParams.get('month') ?? ''))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+      const size = Number(url.searchParams.get('size'))
+      const from = Number(url.searchParams.get('page')) * size
+      return respond({
+        content: all.slice(from, from + size), totalElements: all.length, totalPages: Math.ceil(all.length / size),
+      })
     }
     if (path === '/accounts') {
       if (server.accountsGate) await server.accountsGate
       if (server.accountsFail) return respond({ detail: 'x' }, 500)
+      if (server.accounts) {
+        return respond(server.accounts.map((account, index) => ({ id: index + 1, name: `Conta ${index + 1}`, ...account })))
+      }
       const balance = server.zeroAccount ? 0 : 5112.4
       return respond(server.empty && !server.zeroAccount
         ? []
@@ -394,7 +427,7 @@ describe('the statement', () => {
     server.zeroAccount = true
     await act(() => client.refetchQueries({ queryKey: AUTH_ME_KEY }))
 
-    await waitFor(() => expect(sentence()).toHaveTextContent('Você ainda não tem uma conta com saldo.'))
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('Você tem R$ 0,00.')))
     expect(screen.queryByRole('article', { name: 'Plano de saúde' })).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Com o quê' })).toHaveValue('')
   })
@@ -595,6 +628,13 @@ describe('the statement', () => {
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(sentence()).toHaveTextContent(money('R$ 100,00'))
     expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
+    // Nor does the entry line: the list it would say that from did not load.
+    expect(screen.queryByText(/Para anotar um gasto/)).not.toBeInTheDocument()
+    expect(screen.getByText(/As contas não carregaram\./)).toBeInTheDocument()
+    server.accountsFail = false
+    server.empty = false
+    fireEvent.click(within(screen.getByText(/As contas não carregaram\./)).getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByRole('button', { name: 'Anotar' })).toBeInTheDocument()
   })
 
   it('offers no entry form while the account list is still being read', async () => {
@@ -1554,6 +1594,241 @@ describe('the writing line', () => {
     expect(what).toHaveFocus()
     expect(screen.getByRole('textbox', { name: 'Gastei' })).toHaveValue('')
     expect(writes()).toEqual(['/transactions'])
+  })
+})
+
+describe('the home says only what it knows', () => {
+  const settled = () => waitFor(() => expect(client.isFetching()).toBe(0))
+  const account = (currency: string, archived = false) => ({ currency, archived })
+  const STALE = 'Não deu para atualizar agora. Os números são da última leitura.'
+  const reread = (key: string) => act(() => client.refetchQueries({ queryKey: [key] }))
+  const changed = (key: string) => act(() => client.invalidateQueries({ queryKey: [key] }))
+
+  async function writeExpense(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole('option', { name: 'Alimentação' })
+    await user.type(screen.getByRole('textbox', { name: 'Gastei' }), '10')
+    await user.type(screen.getByRole('textbox', { name: 'Com o quê' }), 'Café')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Categoria' }), 'Alimentação')
+    await user.click(screen.getByRole('button', { name: 'Anotar' }))
+    await screen.findByText('Gasto anotado.')
+  }
+
+  it('says zero for the main currency the API leaves out, not what another one holds', async () => {
+    server.accounts = [account('BRL'), account('USD')]
+    server.balances = [{ currency: 'USD', amount: 50 }]
+    renderHome()
+    await loaded()
+    await settled()
+    expect(sentence()).toHaveTextContent(money('Você tem R$ 0,00 em reais.'))
+    expect(sentence()).toHaveTextContent('Cobre o previsto')
+  })
+
+  it('says zero in the currency of the account when none is in the main one', async () => {
+    server.empty = true
+    server.accounts = [account('USD')]
+    server.balances = []
+    renderHome()
+    await settled()
+    expect(sentence()).toHaveTextContent(/Você tem US\$\s0,00\./)
+  })
+
+  it('says a negative balance as such, with nothing about when money runs out', async () => {
+    server.balances = [{ currency: 'BRL', amount: -100 }]
+    renderHome()
+    await loaded()
+    await settled()
+    expect(sentence()).toHaveTextContent(money('Você está R$ 100,00 no negativo.'))
+    expect(sentence()).not.toHaveTextContent(/Falta dinheiro|Cobre|-R\$/)
+  })
+
+  it('says there is no active account when there is data and only archived ones', async () => {
+    server.accounts = [account('BRL', true)]
+    server.balances = []
+    renderHome()
+    await loaded()
+    await settled()
+    expect(sentence()).toHaveTextContent('Você não tem nenhuma conta ativa.')
+  })
+
+  it('claims nothing about accounts that have not answered', async () => {
+    server.balances = []
+    server.accountsGate = new Promise<void>(() => {})
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(client.isFetching()).toBe(1))
+    expect(sentence()).toHaveTextContent('Carregando o seu saldo…')
+    expect(screen.queryByText('Nenhuma conta esperando.')).not.toBeInTheDocument()
+  })
+
+  it('goes to zero when a save empties the account', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    server.balances = []
+    await writeExpense(user)
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('Você tem R$ 0,00.')))
+  })
+
+  it('keeps the balance and says the accounts did not load', async () => {
+    server.accountsFail = true
+    renderHome()
+    await loaded()
+    await settled()
+    expect(sentence()).toHaveTextContent(money('R$ 5.112,40'))
+    expect(screen.getByText(/As contas não carregaram\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Anotar' })).not.toBeInTheDocument()
+  })
+
+  it('marks the balances of a second currency as provisional too', async () => {
+    server.provisional = false
+    server.usdBill = true
+    renderHome()
+    await loaded()
+    const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    expect(within(ahead).getByText('saldos provisórios')).toBeInTheDocument()
+    expect(within(ahead).getByText('Hospedagem').closest('li')).toHaveTextContent(', provisório')
+    expect(within(ahead).getByText('Internet').closest('li')).not.toHaveTextContent('provisório')
+  })
+
+  it('says the entries are loading, and that they did not load, never that there are none', async () => {
+    let release = () => {}
+    server.entriesGate = new Promise<void>((resolve) => { release = resolve })
+    server.entriesFail = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(screen.getByRole('button', { name: 'Lançamentos antigos' }))
+    expect(screen.getAllByText('Carregando os lançamentos…').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Nada nos últimos/)).not.toBeInTheDocument()
+    await act(async () => release())
+    await waitFor(() => expect(screen.getAllByText(/Os lançamentos não carregaram\./).length).toBeGreaterThan(0))
+    expect(screen.queryByText(/Nada nos últimos/)).not.toBeInTheDocument()
+    server.entriesFail = false
+    server.entries = [TODAY]
+    const failed = screen.getAllByText(/Os lançamentos não carregaram\./)[0]
+    await user.click(within(failed).getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByText(`Lançamento ${TODAY}`)).toBeInTheDocument()
+  })
+
+  it('says the list may be old when the reread after a change fails', async () => {
+    server.entries = [TODAY]
+    renderHome()
+    await loaded()
+    await screen.findByText(`Lançamento ${TODAY}`)
+    server.entriesFail = true
+    await changed('transactions')
+    expect(await screen.findByText(/A lista pode estar desatualizada\./)).toBeInTheDocument()
+    expect(screen.getByText(`Lançamento ${TODAY}`)).toBeInTheDocument()
+  })
+
+  describe('the thirty days', () => {
+    const on = (day: Date) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(day)
+    }
+    afterEach(() => { vi.useRealTimers() })
+
+    it('reach a third month', async () => {
+      on(new Date(2027, 2, 1, 12))
+      server.empty = true
+      server.zeroAccount = true
+      server.entries = ['2027-01-31']
+      renderHome()
+      await settled()
+      fireEvent.click(screen.getByRole('button', { name: 'Lançamentos antigos' }))
+      expect(await screen.findByText('Lançamento 2027-01-31')).toBeInTheDocument()
+    })
+
+    it('lose nothing in a month with more than a page of entries', async () => {
+      on(new Date(2027, 2, 20, 12))
+      server.empty = true
+      server.zeroAccount = true
+      server.entries = [...Array<string>(100).fill('2027-03-20'), '2027-03-02']
+      renderHome()
+      await settled()
+      fireEvent.click(screen.getByRole('button', { name: 'Lançamentos antigos' }))
+      expect(await screen.findByText('Lançamento 2027-03-02')).toBeInTheDocument()
+    })
+  })
+
+  it('keeps the figures when a background reread fails with nothing changed', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(money('ficam R$ 1.424,27')))
+    server.forecastFails = true
+    server.dashboardFails = true
+    await reread('forecast')
+    await reread('dashboard')
+    expect(await screen.findByText(new RegExp(STALE))).toBeInTheDocument()
+    expect(sentence()).toHaveTextContent(money('R$ 5.112,40'))
+    expect(screen.getByTestId('lead')).toHaveTextContent(money('ficam R$ 1.424,27'))
+    expect(screen.getByRole('region', { name: 'O que vem pela frente' })).toHaveTextContent('menor saldo')
+    // Kept to be read, not to record from.
+    expect(button('Plano de saúde', /Paguei: lançar/)).toBeDisabled()
+    server.forecastFails = false
+    server.dashboardFails = false
+    await user.click(within(screen.getByText(new RegExp(STALE))).getByRole('button', { name: 'Tentar novamente' }))
+    await waitFor(() => expect(screen.queryByText(new RegExp(STALE))).not.toBeInTheDocument())
+  })
+
+  it('hides the figures when a change follows that failure and cannot be read', async () => {
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(money('ficam R$ 1.424,27')))
+    server.forecastFails = true
+    server.dashboardFails = true
+    await reread('forecast')
+    await reread('dashboard')
+    await changed('forecast')
+    await changed('dashboard')
+    await waitFor(() => expect(sentence()).toHaveTextContent('O seu saldo não carregou.'))
+    expect(screen.getByTestId('lead')).toHaveTextContent(/não atualizou/)
+    expect(document.body).not.toHaveTextContent(money('R$ 1.424,27'))
+    expect(document.body).not.toHaveTextContent(new RegExp(STALE))
+  })
+
+  it.each(['refused', 'lost'] as const)('leaves the focus on the amount after a %s invoice payment', async (how) => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    server.failWrites = how
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    await within(row('Fatura Nubank')).findByRole('alert')
+    await waitFor(() => expect(within(row('Fatura Nubank')).getByLabelText('Valor pago')).toHaveFocus())
+  })
+
+  it('offers to read the commitments again when a card purchase waits on them', async () => {
+    server.cardPlan = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await within(row('Plano de saúde')).findByRole('button', { name: /Lançar a compra/ })
+    server.commitmentsFail = true
+    await changed('commitments')
+    await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent('só depois de atualizar a previsão'))
+    server.commitmentsFail = false
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    await waitFor(() => expect(button('Plano de saúde', /Lançar a compra/)).toBeEnabled())
+  })
+
+  it('writes future balances in one form', async () => {
+    renderHome()
+    await loaded()
+    const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    for (const word of within(ahead).getAllByText('fica')) expect(word).not.toHaveClass('visually-hidden')
+    expect(readFileSync('src/features/home/home.css', 'utf8')).not.toContain('→')
+  })
+
+  it('puts the recovery notice above the title on first use', async () => {
+    server.empty = true
+    server.noRecoveryCode = true
+    renderHome()
+    await screen.findByRole('link', { name: 'Cadastrar a primeira conta' })
+    const link = await screen.findByRole('link', { name: 'Gerar código no perfil' })
+    expect(sentence().compareDocumentPosition(link) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
   })
 })
 

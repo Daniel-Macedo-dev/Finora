@@ -129,6 +129,8 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
   const primary = useRef<HTMLButtonElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
   const line = useRef<HTMLButtonElement>(null)
+  /** The amount of the payment form, while it is open. */
+  const amountField = useRef<HTMLInputElement>(null)
 
   const plannedOnly = commitment?.targetKind === 'PROJECTION_ONLY'
   // The API no longer lists it and nothing here answered it: there is nothing
@@ -146,13 +148,17 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
       // Given back only if the person has not moved on.
       if (document.activeElement === line.current) focusNext.current = true
     }
+    // A payment that failed because nothing is owed any more takes the form with it.
+    if (gone && error != null && document.activeElement === document.body) focusNext.current = true
     if (!focusNext.current || busy) return
     focusNext.current = false
     // A row closed meanwhile keeps the focus where the person put it. While the
     // answer is disabled by a read in flight, the row's line holds it.
     if (!open) return
     parked.current = held
-    ;(unchecked || held ? line.current : primary.current ?? said.current)?.focus()
+    // A failed payment leaves its form open: back to the amount that was sent.
+    const retype = error != null && !outcome ? amountField.current : null
+    ;(unchecked || held ? line.current : retype ?? primary.current ?? said.current)?.focus()
   }, [busy, outcome, rejected.length, held, gone]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The bell and the row are the same fact. */
@@ -435,6 +441,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
             titleId={`${id}-title`}
             noteId={`${id}-pay`}
             primary={outcome ? undefined : primary}
+            amountField={amountField}
             onPay={payInvoice}
           />
         )}
@@ -675,7 +682,7 @@ function Later({ income, unassigned, when, movable, disabled, describedBy, noteI
   )
 }
 
-function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleId, noteId, primary, onPay }: {
+function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleId, noteId, primary, amountField, onPay }: {
   event: ForecastEvent
   owed: number
   /** Nothing current says what is owed: the figure stands, sending waits. */
@@ -686,6 +693,7 @@ function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleI
   titleId: string
   noteId: string
   primary: RefObject<HTMLButtonElement | null> | undefined
+  amountField: RefObject<HTMLInputElement | null>
   onPay: (request: PaymentRequest) => void
 }) {
   const id = useId()
@@ -753,6 +761,7 @@ function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleI
       <label htmlFor={`${id}-amount`}>Valor pago</label>
       <label htmlFor={`${id}-date`}>Pago em</label>
       <input
+        ref={amountField}
         id={`${id}-amount`}
         className="input"
         inputMode="decimal"

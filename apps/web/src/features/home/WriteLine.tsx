@@ -35,6 +35,20 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   const currency = account?.currency ?? baseCurrency
   // The statement starts with an account: until there is one, nothing is written here.
   const noAccount = accounts.data !== undefined && open.length === 0
+  // A list that failed to load says nothing about which accounts there are.
+  const unread = !offline && open.length === 0
+    && (accounts.isError || accounts.errorUpdatedAt > accounts.dataUpdatedAt)
+
+  if (unread) {
+    return (
+      <p className="home-error">
+        As contas não carregaram.{' '}
+        <button type="button" className="home-link" data-offline-allowed="true" onClick={() => void accounts.refetch()}>
+          Tentar novamente
+        </button>
+      </p>
+    )
+  }
 
   if (noAccount) {
     return (
