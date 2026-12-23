@@ -30,9 +30,9 @@ public final class AuthDtos {
             @Pattern(regexp = NEW_USERNAME, message = NEW_USERNAME_MESSAGE)
             String username,
 
-            // 72 bytes is the BCrypt input limit.
             @NotBlank(message = "Informe a senha.")
             @Size(min = 8, max = 72, message = "A senha deve ter entre 8 e 72 caracteres.")
+            @PasswordBytes
             String password) {
 
         public RegisterRequest {
@@ -77,6 +77,7 @@ public final class AuthDtos {
 
             @NotBlank(message = "Informe a nova senha.")
             @Size(min = 8, max = 72, message = "A nova senha deve ter entre 8 e 72 caracteres.")
+            @PasswordBytes
             String newPassword) {
 
         public RecoverRequest {
@@ -103,6 +104,7 @@ public final class AuthDtos {
 
             @NotBlank(message = "Informe a senha.")
             @Size(min = 8, max = 72, message = "A senha deve ter entre 8 e 72 caracteres.")
+            @PasswordBytes
             String password) {
 
         public ClaimLegacyRequest {

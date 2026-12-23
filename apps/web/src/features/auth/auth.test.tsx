@@ -1159,6 +1159,131 @@ describe('código na tela de uma página pública quando a leitura da sessão fa
   })
 })
 
+const TOO_MANY_BYTES =
+  'A senha é longa demais: letras com acento, emojis e alguns símbolos ocupam mais espaço. Use uma senha mais curta.'
+
+/** The two public forms that set a password, the field and what else they ask. */
+const PASSWORD_SETTING_FORMS = [
+  {
+    name: 'cadastro',
+    page: '/register',
+    endpoint: '/auth/register',
+    others: [
+      ['Nome', 'Ana Exemplo'],
+      ['Usuário', 'ana.exemplo'],
+    ],
+    field: 'Senha',
+    confirmation: 'Confirmar senha',
+    bodyKey: 'password',
+    submit: 'Criar conta',
+    success: { status: 201, body: { ...AUTHENTICATED_USER, recoveryCode: CODE } },
+  },
+  {
+    name: 'recuperação',
+    page: '/forgot-password',
+    endpoint: '/auth/recover',
+    others: [
+      ['Usuário', 'usuaria.teste'],
+      ['Código de recuperação', CODE],
+    ],
+    field: 'Nova senha',
+    confirmation: 'Confirmar nova senha',
+    bodyKey: 'newPassword',
+    submit: 'Redefinir senha',
+    success: { status: 200, body: { recoveryCode: CODE } },
+  },
+]
+
+describe.each(PASSWORD_SETTING_FORMS)('limite de bytes da senha no formulário de $name', (form) => {
+  async function send(user: ReturnType<typeof userEvent.setup>, password: string) {
+    for (const [label, value] of [...form.others, [form.field, password], [form.confirmation, password]]) {
+      await user.clear(screen.getByLabelText(label))
+      await user.click(screen.getByLabelText(label))
+      await user.paste(value)
+    }
+    await user.click(screen.getByRole('button', { name: form.submit }))
+  }
+
+  // 37, 25 and 19 characters: inside 8 to 72, over 72 bytes.
+  it.each(['é'.repeat(37), '€'.repeat(25), '😀'.repeat(19), `${'é'.repeat(36)}a`])(
+    'a senha "%s" passa de 72 bytes: erro no campo e nada é enviado',
+    async (password) => {
+      const user = userEvent.setup()
+      mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+      renderAuthRoutes(form.page)
+
+      await send(user, password)
+
+      const field = screen.getByLabelText(form.field)
+      expectErrorUnderField(field, TOO_MANY_BYTES)
+      expect(field).not.toHaveAttribute('maxlength')
+      expect(field).toHaveValue(password)
+      expectNoRequestTo(form.endpoint)
+    },
+  )
+
+  it('com exatamente 72 bytes a senha é enviada inteira', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => jsonResponse(form.success.status, form.success.body),
+    })
+    renderAuthRoutes(form.page)
+
+    await send(user, 'é'.repeat(36))
+
+    await screen.findByRole('group', { name: 'Seu código' })
+    expect(bodySentTo(form.endpoint)).toMatchObject({ [form.bodyKey]: 'é'.repeat(36) })
+  })
+
+  it('com mais de 72 caracteres só aparece a mensagem de tamanho', async () => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderAuthRoutes(form.page)
+
+    await send(user, 'é'.repeat(73))
+
+    expect(screen.getByLabelText(form.field)).toHaveAccessibleDescription(
+      /senha deve ter entre 8 e 72 caracteres\.$/,
+    )
+    expect(screen.queryByText(TOO_MANY_BYTES)).not.toBeInTheDocument()
+  })
+
+  it('a recusa da API vai para o campo, o digitado fica e a senha corrigida é aceita', async () => {
+    const user = userEvent.setup()
+    let answer = () =>
+      jsonResponse(400, {
+        title: 'Dados inválidos',
+        errors: [{ field: form.bodyKey, message: TOO_MANY_BYTES }],
+      })
+    mockApi({ '/auth/me': () => jsonResponse(401, {}), [form.endpoint]: () => answer() })
+    renderAuthRoutes(form.page)
+
+    await send(user, 'senha-longa-1')
+
+    await waitFor(() =>
+      expectErrorUnderField(screen.getByLabelText(form.field), TOO_MANY_BYTES),
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    for (const [label, value] of form.others) {
+      expect(screen.getByLabelText(label)).toHaveValue(value)
+    }
+
+    answer = () => jsonResponse(form.success.status, form.success.body)
+    for (const label of [form.field, form.confirmation]) {
+      await user.clear(screen.getByLabelText(label))
+      await user.type(screen.getByLabelText(label), 'senha-curta-2')
+    }
+    await user.click(screen.getByRole('button', { name: form.submit }))
+
+    await screen.findByRole('group', { name: 'Seu código' })
+    expect(requestsTo(form.endpoint)).toHaveLength(2)
+    expect(JSON.parse(String(requestsTo(form.endpoint)[1][1]?.body))).toMatchObject({
+      [form.bodyKey]: 'senha-curta-2',
+    })
+  })
+})
+
 describe('RequireAuth', () => {
   function protectedApp() {
     return (

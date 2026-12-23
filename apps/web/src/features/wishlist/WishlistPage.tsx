@@ -215,7 +215,7 @@ export default function WishlistPage() {
           </section>
 
           <div className="wishlist-filter-bar">
-            <div className="wishlist-filter" role="group" aria-label="Filtrar por status">
+            <div className="wishlist-filter" role="group" aria-label="Filtrar por status" data-reads-only>
               <button
                 type="button"
                 className="wishlist-chip"
@@ -250,7 +250,7 @@ export default function WishlistPage() {
               <p>
                 Nenhum item com o status “{filter === 'ALL' ? '' : STATUS_LABELS[filter]}”.
               </p>
-              <button type="button" className="btn btn-secondary" onClick={() => setFilter('ALL')}>
+              <button type="button" className="btn btn-secondary" onClick={() => setFilter('ALL')} data-reads-only>
                 Limpar filtro
               </button>
             </div>

@@ -135,8 +135,9 @@ Worker. O servidor continua autoritativo.
 
 ## Etapa seguinte (concluída)
 
-O modo offline deixou de ser somente leitura para um conjunto explícito de
-operações seguras. A fila criptografada, os recibos de idempotência, as versões
+O modo offline da versão web deixou de ser somente leitura para um conjunto
+explícito de operações seguras; no aplicativo para Windows ele serve só para
+consultar. A fila criptografada, os recibos de idempotência, as versões
 otimistas e a resolução de conflitos estão descritos em
 [offline-sync.md](offline-sync.md); o cofre passou a `VAULT_SCHEMA_VERSION = 2` com
 migração não destrutiva a partir de V1. O formato dos dados dentro do texto
