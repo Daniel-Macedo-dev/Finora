@@ -356,11 +356,17 @@ export async function replayOnce(
   }
 }
 
-/** The changes of the same record still waiting behind a sent entry. */
+/**
+ * The changes of the same record still waiting behind a sent entry: those after
+ * it in the queue. An earlier one, re-queued, holds an older value.
+ */
 function waitingBehind(vault: VaultPayload, sent: OutboxEntry): OutboxEntry[] {
+  const place = vault.outbox.findIndex(
+    (entry) => entry.clientMutationId === sent.clientMutationId,
+  )
   return vault.outbox.filter(
-    (entry) =>
-      entry.clientMutationId !== sent.clientMutationId
+    (entry, position) =>
+      position > place
       // A change with no base version cannot have been applied by anyone.
       && (entry.notOnServer || entry.baseVersion == null)
       && (entry.status === 'PENDING'
@@ -484,6 +490,13 @@ export function mergeReplay(
 
     const { serverId, version } = applied
     if (serverId != null) next = recordApplied(next, before, serverId, version, now)
+    // Taken while the entry is still in the queue: its place tells what is after it.
+    const behind = present
+      ? waitingBehind(next, {
+          ...before,
+          target: serverId != null ? { serverId } : before.target,
+        })
+      : []
     // Any earlier record says the change was dropped here; the server has it.
     const recorded = next.syncHistory.some((record) => record.clientMutationId === id)
     next = archive(
@@ -495,8 +508,6 @@ export function mergeReplay(
     )
 
     if (present) {
-      const applied = { ...before, target: serverId != null ? { serverId } : before.target }
-      const behind = waitingBehind(next, applied)
       next = {
         ...next,
         outbox: next.outbox.flatMap((entry) => {

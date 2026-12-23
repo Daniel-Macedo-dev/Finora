@@ -148,14 +148,19 @@ export function sameRecord(
  * - its creation, while still queued in any state: one that is blocked, refused
  *   or in conflict has not made the record the change is about;
  * - an earlier one that is unanswered;
- * - an earlier one that is blocked: it is still to be sent, and sent after the
- *   later one it would put the older value back.
+ * - an earlier one that is still to be sent, blocked or re-queued: sent after
+ *   the later one it would put the older value back.
  */
 function waitsForAnswer(entries: OutboxEntry[], index: number): boolean {
   const entry = entries[index]
   return entries.some(
     (other, position) =>
-      ((position < index && (mayBeOnServer(other) || other.status === 'BLOCKED'))
+      ((position < index
+        && (mayBeOnServer(other)
+          || other.status === 'BLOCKED'
+          // One that depends on its own record is damage which only a later
+          // one can free: holding that one would hold both for ever.
+          || (isSendable(other) && !other.dependencies.includes(other.clientResourceId))))
         || (other.operation === 'CREATE' && entry.operation !== 'CREATE'))
       && sameRecord(other, entry),
   )
@@ -533,6 +538,18 @@ function certainlyNotApplied(entry: OutboxEntry): boolean {
 }
 
 /**
+ * The edits and deletions waiting on a creation the server cannot have: they
+ * leave with it when it is discarded.
+ */
+export function changesOfUnmade(
+  outbox: readonly OutboxEntry[],
+  creation: OutboxEntry,
+): OutboxEntry[] {
+  if (creation.operation !== 'CREATE' || !certainlyNotApplied(creation)) return []
+  return outbox.filter((entry) => entry.operation !== 'CREATE' && sameRecord(entry, creation))
+}
+
+/**
  * Turns the sent new prices of an option the server never had into unsent ones,
  * blocked ones included: it cannot hold a price that names such an option, so
  * asking again under a new key records nothing twice. What waited behind one,
@@ -736,7 +753,11 @@ export function discardEntry(
   outcome: 'DISCARDED' | 'KEPT_SERVER',
 ): VaultPayload {
   if (!mayBeOnServer(entry)) {
-    const dropped = archive(vault, entry, outcome)
+    // With no record there, the server would refuse whatever waits to change it.
+    const dropped = changesOfUnmade(vault.outbox, entry).reduce(
+      (current, later) => archive(current, later, 'DISCARDED'),
+      archive(vault, entry, outcome),
+    )
     return pruneMappings(entry.operation === 'CREATE' ? untieFrom(dropped, entry) : dropped)
   }
   const creation = entry.operation === 'CREATE'

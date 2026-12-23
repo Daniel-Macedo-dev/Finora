@@ -12,6 +12,8 @@ interface Stored {
   own: string
   option: number | null
   basePrice: unknown
+  /** Absent on a record a test put there: zero, as a new row. */
+  version?: number
 }
 
 /**
@@ -65,12 +67,23 @@ export function fakeServer() {
         detail: 'Conflito.',
       },
     })
-    const content = JSON.stringify([resourceType, operation, payload])
+    const rejected = (code: string) => ({
+      ...answered('REJECTED'),
+      error: { code, detail: code },
+    })
+    const { baseVersion } = envelope
+    const content = JSON.stringify([resourceType, operation, payload, baseVersion ?? null])
     const receipt = receipts.get(clientMutationId)
     if (receipt) {
       return receipt.content === content
         ? { ...receipt.result, status: 'ALREADY_APPLIED' as const }
         : conflicted('IDEMPOTENCY_KEY_REUSED')
+    }
+    // The envelope rules of the API's OfflineSyncService.
+    if (operation === 'CREATE') {
+      if (baseVersion != null) return rejected('SYNC_CREATE_WITH_BASE_VERSION')
+    } else if (baseVersion == null) {
+      return rejected('SYNC_BASE_VERSION_REQUIRED')
     }
     if (server.refuses(envelope)) return answered('REJECTED')
     if (resourceType === 'PURCHASE_OPTION' && operation === 'CREATE') {
@@ -98,13 +111,24 @@ export function fakeServer() {
       records.push(record)
     } else if (!record) {
       return conflicted('REMOTE_DELETED')
+    } else if (baseVersion !== (record.version ?? 0)) {
+      const stale = conflicted('VERSION_MISMATCH')
+      return { ...stale, conflict: { ...stale.conflict, serverVersion: record.version ?? 0 } }
     } else if (operation === 'UPDATE') {
-      Object.assign(record, { option: linked, basePrice: payload.basePrice })
+      Object.assign(record, {
+        option: linked,
+        basePrice: payload.basePrice,
+        version: (record.version ?? 0) + 1,
+      })
     } else {
       records.splice(records.indexOf(record), 1)
       for (const other of records) if (other.option === record.id) other.option = null
     }
-    const result = answered('APPLIED', record.id)
+    const result = {
+      ...answered('APPLIED', record.id),
+      ...(operation === 'UPDATE' ? { version: record.version! } : {}),
+      ...(operation === 'DELETE' ? { version: null } : {}),
+    }
     receipts.set(clientMutationId, { content, result })
     return result
   }

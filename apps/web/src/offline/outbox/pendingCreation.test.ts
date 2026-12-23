@@ -408,6 +408,120 @@ describe.each(TYPES)('a change behind a queued creation of %s', (resourceType) =
   })
 })
 
+describe('the order of two changes of one saved record', () => {
+  const saved = (basePrice: number, on: string | null = null): QueueRequest => ({
+    ...edit(basePrice, on, '9'),
+    serverId: 9,
+    baseVersion: 0,
+  })
+  /** The earlier one sent and unanswered, the later one queued behind it. */
+  function two(): VaultPayload {
+    const claimed = claimBatch(queued([saved(2, 'option-b')], queued([option()])))!
+    return queued([saved(3)], claimed)
+  }
+  const withFirst = (current: VaultPayload, change: Partial<OutboxEntry>): VaultPayload => ({
+    ...current,
+    outbox: current.outbox.map((entry) =>
+      entry.payload.basePrice === 2 ? { ...entry, ...change } : entry),
+  })
+  const first = (current: VaultPayload) =>
+    current.outbox.find((entry) => entry.payload.basePrice === 2)!
+
+  it.each([
+    ['"Tentar novamente" on a blocked one', (current: VaultPayload) =>
+      retry(withFirst(current, { status: 'BLOCKED' }), (entry) => entry.payload.basePrice === 2)],
+    ['"Tentar novamente" on an unanswered one', (current: VaultPayload) =>
+      retry(
+        withFirst(current, { status: 'FAILED_RETRYABLE' }),
+        (entry) => entry.payload.basePrice === 2,
+      )],
+    ['a revision or "Aplicar minha alteração"', (current: VaultPayload) =>
+      revise(current, first(current))],
+  ])('is kept after %s', (_what, requeue) => {
+    // Its option is refused, so the earlier one cannot be sent yet.
+    const current = requeue(two())
+    const refused: VaultPayload = {
+      ...current,
+      outbox: current.outbox.map((entry) =>
+        entry.resourceType === 'PURCHASE_OPTION'
+          ? { ...entry, status: 'FAILED_PERMANENT' }
+          : entry),
+    }
+
+    expect(orderForReplay(refused.outbox, refused.resourceMappings).ready).toEqual([])
+  })
+
+  it('does not lift an earlier change to the version a later one made', async () => {
+    const conflicted = withFirst(two(), { status: 'CONFLICT' })
+    const sent = claimBatch(conflicted)!
+    const outcome = await replayOnce(sent, async (envelopes) =>
+      envelopes
+        .filter((envelope) => envelope.payload.basePrice === 3)
+        .map((envelope) => ({
+          clientMutationId: envelope.clientMutationId,
+          resourceType: envelope.resourceType,
+          operation: envelope.operation,
+          status: 'APPLIED' as const,
+          clientResourceId: null,
+          resourceId: 9,
+          version: 1,
+          result: null,
+          conflict: null,
+          error: null,
+        })))
+    // The older one is re-queued while the later one is on its way.
+    const meanwhile = revise(sent, first(sent))
+
+    const merged = mergeReplay(meanwhile, sent, outcome)
+
+    expect(first(merged).baseVersion).toBe(0)
+  })
+})
+
+describe('discarding a creation the server cannot have', () => {
+  it.each([
+    ['an edit', edit(2)],
+    ['a deletion', removal()],
+  ])('discards %s waiting behind it too', async (_what, later) => {
+    const claimed = claimBatch(queued([price(1, null)]))!
+    const behind = queued([later], claimed)
+    const blocked: VaultPayload = {
+      ...behind,
+      outbox: behind.outbox.map((entry) =>
+        entry.operation === 'CREATE' ? { ...entry, status: 'BLOCKED' } : entry),
+    }
+
+    const next = discardEntry(blocked, blocked.outbox[0], 'DISCARDED')
+
+    expect(next.outbox).toEqual([])
+    expect(next.syncHistory).toHaveLength(2)
+  })
+
+  it('keeps what waits behind a creation that may be there', () => {
+    const behind = queued([edit(2)], claimBatch(queued([price(1, null)]))!)
+    const reused: VaultPayload = {
+      ...behind,
+      outbox: behind.outbox.map((entry) =>
+        entry.operation === 'CREATE'
+          ? {
+              ...entry,
+              status: 'CONFLICT',
+              conflict: {
+                conflictType: 'IDEMPOTENCY_KEY_REUSED',
+                localBaseVersion: null,
+                serverVersion: null,
+                serverSnapshot: null,
+                resolutionOptions: ['DISCARD_LOCAL'],
+                detail: 'Chave já usada.',
+              },
+            }
+          : entry),
+    }
+
+    expect(discardEntry(reused, reused.outbox[0], 'DISCARDED').outbox).toHaveLength(1)
+  })
+})
+
 describe('a change that names an option already discarded', () => {
   /** The option refused and discarded; the price it had is untied. */
   async function discarded(server: FakeServer) {
@@ -594,7 +708,11 @@ async function steps(seed: number, tick: () => void): Promise<string[]> {
     } else if (act === 7) {
       current = reload(current)
     } else if (act === 8) {
-      const chosen = current.outbox[next(Math.max(current.outbox.length, 1))]
+      // "Tentar novamente" on one of the rows that offer it.
+      const offered = current.outbox.filter(
+        (entry) => entry.status === 'BLOCKED' || entry.status === 'FAILED_RETRYABLE',
+      )
+      const chosen = offered[next(Math.max(offered.length, 1))]
       current = retry(current, (entry) => entry === chosen)
     } else if (act === 9) {
       refusedOptions.add(OPTIONS[next(2)])

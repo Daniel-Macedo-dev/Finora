@@ -7,6 +7,7 @@ import { EmptyState } from '../../components/states'
 import { useVault } from '../../offline/VaultProvider'
 import { useConnection } from '../../offline/connection'
 import {
+  changesOfUnmade,
   collectDependents,
   mayBeOnServer,
   tiedPrices,
@@ -52,6 +53,7 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
   const sentPrice = entry.operation === 'CREATE' && unansweredPrices(entries, entry).length > 0
   const when = (shown: boolean, text: string) => (shown ? ` ${text}` : '')
   const stays = (text: string) => when(unsentStays || sentPrice, text)
+  const laterGo = changesOfUnmade(entries, entry).length > 0
   if (retriesExhausted(entry)) {
     return {
       message:
@@ -70,7 +72,8 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
     return {
       message:
         `${asked}Esta alteração ainda não chegou ao servidor e será perdida definitivamente.`
-        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.'),
+        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.')
+        + when(laterGo, 'As alterações feitas depois neste registro também serão descartadas.'),
       confirmLabel: 'Descartar definitivamente',
       danger: true,
     }
@@ -101,14 +104,21 @@ export default function OfflineSyncPage() {
   const vault = useVault()
   const connection = useConnection()
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState<OutboxEntry | null>(null)
+  /** The entry being discarded, and the text the person was last asked about. */
+  const [confirming, setConfirming] =
+    useState<{ id: string; asked: ReturnType<typeof discardWording> } | null>(null)
   const [applying, setApplying] = useState<OutboxEntry | null>(null)
   const [editing, setEditing] = useState<OutboxEntry | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [password, setPassword] = useState('')
 
-  const discarding = confirming ? discardWording(confirming, vault.entries) : null
+  // Worded from the entry as it is now: it may have been sent since it was opened.
+  const target = vault.entries.find((entry) => entry.clientMutationId === confirming?.id)
+  // One that only informs does nothing, and stays as it was read.
+  const discarding = confirming?.asked.informsOnly
+    ? confirming.asked
+    : target ? discardWording(target, vault.entries) : null
   const online = connection.state === 'ONLINE'
   const unlocked = vault.state === 'UNLOCKED_ONLINE' || vault.state === 'UNLOCKED_OFFLINE'
   const canSync = online && vault.state === 'UNLOCKED_ONLINE' && !vault.replaying
@@ -126,7 +136,11 @@ export default function OfflineSyncPage() {
   }
 
   function confirmDiscard() {
-    const target = confirming
+    // A changed effect is shown and asked about again before anything is done.
+    if (target && discarding && discarding.message !== confirming?.asked.message) {
+      setConfirming({ id: target.clientMutationId, asked: discarding })
+      return
+    }
     setConfirming(null)
     if (!target) return
     void run(
@@ -324,7 +338,11 @@ export default function OfflineSyncPage() {
                   current === entry.clientMutationId ? null : entry.clientMutationId,
                 )
               }
-              onConfirmDiscard={setConfirming}
+              onConfirmDiscard={(chosen) =>
+                setConfirming({
+                  id: chosen.clientMutationId,
+                  asked: discardWording(chosen, vault.entries),
+                })}
               onConfirmApplyLocal={setApplying}
               onEditAndRetry={(target) => {
                 setActionError(null)
@@ -337,7 +355,7 @@ export default function OfflineSyncPage() {
       )}
 
       <ConfirmDialog
-        open={confirming !== null && !discarding?.informsOnly}
+        open={discarding !== null && !discarding.informsOnly}
         title="Descartar alteração offline"
         message={discarding?.message ?? ''}
         confirmLabel={discarding?.confirmLabel}
