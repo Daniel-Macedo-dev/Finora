@@ -81,6 +81,10 @@ export interface ForecastCurrencySummary {
   likelyRecordedTotal?: number
   /** Closings on or after this date are provisional; null when not provisional. */
   provisionalFrom?: string | null
+  /** Distinct bills past their due date and still waiting. */
+  lateCount?: number
+  /** What those bills add up to, as the API sums them. */
+  lateTotal?: number
 }
 
 /**

@@ -199,7 +199,13 @@ export default function HomePage() {
     after = <>Saldo previsto de hoje {whyButton}</>
   }
 
-  const lowestInList = !!summary && ahead.some((event) => event.date === summary.lowestBalanceDate)
+  // How many are late and how much: the API's two figures, or neither.
+  const late = [...waiting.values()].some((event) => event.dueStatus === 'LATE')
+  const lateFigures = oldForecast || newForecast ? [] : (forecast.data?.byCurrency ?? []).flatMap((entry) =>
+    entry.lateCount && entry.lateTotal !== undefined
+      ? [`${entry.lateCount} ${entry.lateCount === 1 ? 'conta atrasada' : 'contas atrasadas'} · ${formatMoney(Math.abs(entry.lateTotal), entry.currency)}`]
+      : [])
+
   const lowest = !empty && summary && summary.lowestBalanceDate <= until ? summary : null
   const provisionalAhead = !!summary
     && ahead.some((event) => event.currency === currency && isProvisionalOn(summary, event.date))
@@ -257,7 +263,7 @@ export default function HomePage() {
         <div data-testid="lead">
           {after && <p className="home-lead">{after}</p>}
           {lowest && (
-            <p className="home-lowest" data-in-list={lowestInList || undefined}>
+            <p className="home-lowest">
               Menor saldo: {formatMoney(lowest.lowestBalance, currency)} em {dayMonth(lowest.lowestBalanceDate)}
               {isProvisionalOn(lowest, lowest.lowestBalanceDate) ? ', provisório' : ''}
             </p>
@@ -323,6 +329,7 @@ export default function HomePage() {
           {ordered.length > 0 && (
             <section aria-label="Esperando a sua resposta" className="home-bills">
               <h2 className="visually-hidden">Esperando a sua resposta</h2>
+              {late && <p className="home-late-line">{lateFigures.length > 0 ? lateFigures.join('; ') : 'Contas atrasadas'}</p>}
               {ordered.map(([key, event]) => (
                 <WaitingRow
                   key={key}

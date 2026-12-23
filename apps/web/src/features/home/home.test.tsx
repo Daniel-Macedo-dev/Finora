@@ -59,6 +59,8 @@ const server = {
   /** While a list, each read of a figure waits here, holding what it saw. */
   held: null as null | (() => void)[],
   unreadFails: false,
+  /** The late count and total of the summary, when the API has them. */
+  late: {} as { lateCount?: number; lateTotal?: number },
 }
 
 /** Recording a bill changes every figure; the values are the stand-in's own. */
@@ -78,7 +80,7 @@ function reset() {
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
     down: false, gate: null, provisional: true, missingRate: false, empty: false,
     cardPlan: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
-    held: null, unreadFails: false,
+    held: null, unreadFails: false, late: {},
   })
 }
 
@@ -133,7 +135,7 @@ function forecast(days: number) {
     from: TODAY, to: addDays(TODAY, days), baseCurrency: 'BRL', events: events(),
     byCurrency: server.empty ? [] : [{
       currency: 'BRL', openingBalance: figures().balance, closingBalance: 1324.27, lowestBalance: figures().lowest,
-      lowestBalanceDate: AHEAD_DAY, firstNegativeDate: null,
+      lowestBalanceDate: AHEAD_DAY, firstNegativeDate: null, ...server.late,
       provisionalFrom: server.provisional && server.rent === 'SCHEDULED' ? TODAY : null,
     }],
   }
@@ -730,6 +732,37 @@ describe('figures after an answer', () => {
       await waitFor(() => expect(bell()).toHaveAccessibleName('Notificações: a contagem não carregou'))
       expect(bell()).not.toHaveTextContent('3')
     }
+  })
+})
+
+describe('the bills that are late', () => {
+  const bills = () => screen.getByRole('region', { name: 'Esperando a sua resposta' })
+
+  it('says how many and how much in one line, both as the API has them', async () => {
+    // Not the sum of the rows: the web shows what it is given.
+    server.late = { lateCount: 3, lateTotal: -3999.99 }
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(bills()).toHaveTextContent(money('3 contas atrasadas · R$ 3.999,99')))
+  })
+
+  it('shows no figure when the API does not give them', async () => {
+    renderHome()
+    await loaded()
+    expect(within(bills()).getByText('Contas atrasadas')).toBeInTheDocument()
+    expect(within(bills()).queryByText(/·/)).not.toBeInTheDocument()
+  })
+
+  it('opens the bill at the question from "já lançado?" under its name', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    const ask = await screen.findByRole('button', { name: 'já lançado?' })
+    expect(ask).toHaveAccessibleDescription('Aluguel')
+    await within(screen.getByRole('article', { name: 'Aluguel' })).findByText(/Lançamento igual em/)
+    await user.click(ask)
+    expect(line('Aluguel')).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => expect(within(row('Aluguel')).getByText(/Lançamento igual em/)).toHaveFocus())
   })
 })
 

@@ -271,8 +271,27 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   const to = [addDays(due, 10), todayIso()].sort()[0]
   const seen = settled ? [] : entries.filter((entry) => entry.date >= from && entry.date <= to)
 
+  const ask = !!event.likelyRecorded && !settled
+
+  // "já lançado?" opens the row where the question is.
+  const toQuestion = useRef(false)
+  const panel = useRef<HTMLDivElement>(null)
+  const askQuestion = () => {
+    toQuestion.current = true
+    if (!open) onToggle()
+    else focusQuestion()
+  }
+  function focusQuestion() {
+    toQuestion.current = false
+    const found = panel.current?.querySelector<HTMLElement>('[data-question]')
+    ;(found ?? panel.current)?.focus()
+  }
+  useEffect(() => {
+    if (open && toQuestion.current) focusQuestion()
+  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
-    <article className="home-row" data-outcome={outcome} data-late={(late && !settled) || undefined} aria-labelledby={`${id}-title`}>
+    <article className="home-row" data-outcome={outcome} data-ask={ask || undefined} data-late={(late && !settled) || undefined} aria-labelledby={`${id}-title`}>
       <h3>
         <button
           ref={line}
@@ -290,7 +309,8 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
               <>
                 {late && <span className="home-late">atrasada</span>}
                 {event.dueStatus === 'DUE_TODAY' && <span>vence hoje</span>}
-                {event.likelyRecorded && <span className="home-ask">já lançado?</span>}
+                {/* Seen under the name, as its own action; said here with the state. */}
+                {event.likelyRecorded && <span className="visually-hidden">já lançado?</span>}
               </>
             )}
           </span>
@@ -299,8 +319,20 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
           <span className="home-chev" aria-hidden="true" />
         </button>
       </h3>
+      {ask && (
+        <button
+          type="button"
+          className="home-ask"
+          data-offline-allowed="true"
+          aria-controls={`${id}-panel`}
+          aria-describedby={`${id}-title`}
+          onClick={askQuestion}
+        >
+          já lançado?
+        </button>
+      )}
 
-      <div className="home-answers" id={`${id}-panel`} hidden={!open}>
+      <div ref={panel} className="home-answers" id={`${id}-panel`} tabIndex={-1} hidden={!open}>
         {month && <p className="home-found">Fatura de {month}</p>}
         {outcome && outcome !== 'later' && (
           <>
@@ -366,7 +398,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
 
         {!invoice && !outcome && match && (
           <>
-            <p className="home-found" id={`${id}-match`}>
+            <p className="home-found" id={`${id}-match`} data-question tabIndex={-1}>
               Lançamento igual em {dayMonth(match.date)}: <b>{match.description}</b>
             </p>
             <button
