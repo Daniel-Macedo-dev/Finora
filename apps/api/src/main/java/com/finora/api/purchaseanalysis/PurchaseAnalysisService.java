@@ -21,6 +21,7 @@ import com.finora.api.exchangerate.RatePolicy;
 import com.finora.api.financialcontext.FinancialContext;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.financialcontext.FinancialContextService;
+import com.finora.api.financialcontext.UpcomingCash;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.AnalysisAssumptions;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.AnalysisResponse;
@@ -60,6 +61,9 @@ import org.springframework.transaction.annotation.Transactional;
  *       opportunity rate (rate 0 degrades to the nominal comparison);</li>
  *   <li>a CASH option is unsafe when paying it would leave available cash
  *       below the configured minimum buffer;</li>
+ *   <li>any option is also unsafe when its upfront cost, taken from the lowest
+ *       point the recorded entries of the coming days bring the cash to, would
+ *       leave less than that buffer;</li>
  *   <li>an INSTALLMENT option is unsafe when its monthly installment exceeds
  *       the average monthly surplus, or when installment + recurring
  *       commitments exceed the configured share of average income;</li>
@@ -128,12 +132,14 @@ public class PurchaseAnalysisService {
         CurrencyCode itemCurrency = item.getCurrency();
         ItemToBase toBase = ItemToBase.of(converter, rateBooks, userId, itemCurrency, base,
                 referenceDate);
+        UpcomingCash upcoming = contextService.upcomingCash(userId, base, referenceDate);
 
         // Eligibility is decided before a single subtraction, ratio or
         // present-value comparison runs. Computing mixed figures and hiding
         // them afterwards would leave the wrong numbers one refactor away from
         // being shown.
-        Eligibility eligibility = eligibility(item, itemCurrency, base, context, toBase);
+        Eligibility eligibility = eligibility(item, itemCurrency, base, context, upcoming,
+                toBase);
         if (!eligibility.reasons().isEmpty()) {
             return AnalysisResponse.exchangeRateRequired(
                     item.getId(), item.getName(), base.name(), itemCurrency.name(),
@@ -286,7 +292,8 @@ public class PurchaseAnalysisService {
      * otherwise valid analysis.
      */
     private static Eligibility eligibility(WishlistItem item, CurrencyCode itemCurrency,
-            CurrencyCode base, FinancialContext context, ItemToBase toBase) {
+            CurrencyCode base, FinancialContext context, UpcomingCash upcoming,
+            ItemToBase toBase) {
         List<UnavailableReason> reasons = new ArrayList<>();
         Set<CurrencyCode> missing = EnumSet.noneOf(CurrencyCode.class);
         List<List<AppliedRate>> applied = new ArrayList<>();
@@ -308,6 +315,17 @@ public class PurchaseAnalysisService {
             reasons.add(new UnavailableReason("AVAILABLE_CASH_INCOMPLETE",
                     "Parte do seu saldo disponível está em %s."
                             .formatted(join(gaps(context.availableCash(), missing)))));
+        }
+
+        // The recorded entries of the coming days follow the cash's rules.
+        if (upcoming.missingCurrencies().isEmpty()) {
+            applied.add(upcoming.appliedRates());
+        } else {
+            reasons.add(new UnavailableReason("UPCOMING_CASH_INCOMPLETE",
+                    "Parte dos seus lançamentos dos próximos dias está em %s."
+                            .formatted(join(upcoming.missingCurrencies()))));
+            upcoming.missingCurrencies()
+                    .forEach(name -> missing.add(CurrencyCode.parse(name)));
         }
 
         // No history at all is fine: the engine already falls back to a
@@ -368,13 +386,14 @@ public class PurchaseAnalysisService {
             return new Eligibility(List.copyOf(reasons), missing, null, List.of());
         }
 
+        UpcomingCash.LowestPoint lowest = upcoming.lowestFrom(cash);
         BaseAmounts amounts = foreignHistory
-                ? new BaseAmounts(base, cash, history.income(), history.expense(),
+                ? new BaseAmounts(base, cash, lowest, history.income(), history.expense(),
                         history.surplus(), commitments, cardOutstanding, nextInstallments,
                         history.months())
-                : new BaseAmounts(base, cash, income.baseAverage(), expenses.baseAverage(),
-                        surplus.baseAverage(), commitments, cardOutstanding, nextInstallments,
-                        income.baseMonthsUsed());
+                : new BaseAmounts(base, cash, lowest, income.baseAverage(),
+                        expenses.baseAverage(), surplus.baseAverage(), commitments,
+                        cardOutstanding, nextInstallments, income.baseMonthsUsed());
         List<AppliedRate> merged = AppliedRates.merge(applied).stream()
                 .sorted(Comparator.comparing((AppliedRate rate) -> rate.from())
                         .thenComparing(AppliedRate::rateDate)
@@ -491,6 +510,8 @@ public class PurchaseAnalysisService {
             /** The single currency every amount below is denominated in. */
             CurrencyCode currency,
             BigDecimal availableCash,
+            /** Where the recorded entries of the coming days take that cash at worst. */
+            UpcomingCash.LowestPoint lowestCash,
             BigDecimal avgMonthlyIncome,
             BigDecimal avgMonthlyExpense,
             BigDecimal avgMonthlySurplus,
@@ -535,6 +556,8 @@ public class PurchaseAnalysisService {
                                     money(cashAfter, context.currency()),
                                     money(config.getMinimumCashBuffer(), context.currency())),
                     true));
+        } else {
+            checkUpcomingExpenses(upfront, upfrontBase, config, context, toBase, issues);
         }
 
         boolean safe = issues.stream().noneMatch(OptionIssue::blocking);
@@ -554,6 +577,31 @@ public class PurchaseAnalysisService {
                 card,
                 safe,
                 issues);
+    }
+
+    /**
+     * Today's cash covers the upfront cost, but the entries already recorded for
+     * the coming days may not leave it there. Only safety reads that lowest
+     * point: {@code availableCash} and {@code cashAfterPurchase} stay today's.
+     */
+    private void checkUpcomingExpenses(BigDecimal upfront, BigDecimal upfrontBase,
+                                       AppSettings config, BaseAmounts context, ItemToBase toBase,
+                                       List<OptionIssue> issues) {
+        UpcomingCash.LowestPoint lowest = context.lowestCash();
+        BigDecimal left = ConvertedAmounts.round(
+                lowest.amount().subtract(upfrontBase), context.currency());
+        if (lowest.date() == null || left.compareTo(config.getMinimumCashBuffer()) >= 0) {
+            return;
+        }
+        issues.add(new OptionIssue(
+                "UPCOMING_EXPENSES",
+                ("Com o que você já lançou até %s, pagar %s deixaria o caixa em %s, abaixo da "
+                        + "reserva mínima de %s.")
+                        .formatted(lowest.date().format(BR_DATE),
+                                both(upfront, upfrontBase, toBase, context.currency()),
+                                money(left, context.currency()),
+                                money(config.getMinimumCashBuffer(), context.currency())),
+                true));
     }
 
     /**
@@ -767,11 +815,12 @@ public class PurchaseAnalysisService {
                                                    BaseAmounts context, List<AppliedRate> applied,
                                                    List<String> warnings) {
         // The gap to close: smallest shortfall between required cash (upfront +
-        // buffer) and available cash across the options, all in the base currency.
+        // buffer) and the cash at its lowest point across the options, all in the
+        // base currency. With nothing recorded ahead that point is today's cash.
         BigDecimal requiredAdditionalCash = analyses.stream()
                 .map(option -> option.upfrontCostBase()
                         .add(config.getMinimumCashBuffer())
-                        .subtract(context.availableCash()))
+                        .subtract(context.lowestCash().amount()))
                 .filter(gap -> gap.signum() > 0)
                 .min(Comparator.naturalOrder())
                 .map(gap -> ConvertedAmounts.round(gap, context.currency()))
