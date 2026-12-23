@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CommitmentsPage from './CommitmentsPage'
 import type { Commitment } from './types'
+import { ConnectionProvider } from '../../offline/connection'
 
 /**
  * The delete confirmation may be closed while the request is still on its way.
@@ -72,11 +73,12 @@ function installApi() {
         })
       }
       if (path === '/commitments/upcoming') {
-        return json({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+        return json({ from: '2026-03-01', to: '2026-06-01', items: [] })
       }
       if (path === '/commitments') {
         return server.listDown ? json({ status: 500, detail: DETAIL }, 500) : json(rows)
       }
+      if (path.endsWith('/occurrences')) return json({ from: '', to: '', occurrences: [] })
       return json([])
     }),
   )
@@ -89,9 +91,11 @@ function renderPage() {
   })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <CommitmentsPage />
-      </MemoryRouter>
+      <ConnectionProvider>
+        <MemoryRouter>
+          <CommitmentsPage />
+        </MemoryRouter>
+      </ConnectionProvider>
     </QueryClientProvider>,
   )
   return client
@@ -111,8 +115,9 @@ const closeWithEscape: Close = (dialog) =>
 
 async function askToDelete(description: string) {
   await userEvent.click(
-    await screen.findByRole('button', { name: `Mais ações de ${description}` }),
+    await screen.findByRole('button', { name: `Ocorrências de ${description}` }),
   )
+  await userEvent.click(screen.getByRole('button', { name: `Mais ações de ${description}` }))
   await userEvent.click(screen.getByRole('menuitem', { name: 'Excluir' }))
   return screen.getByRole('dialog', { name: 'Excluir recorrente' })
 }
@@ -150,8 +155,8 @@ describe('excluir um recorrente e fechar a confirmação durante o envio', () =>
 
     await server.writes[0].refuse()
 
-    const row = screen.getByRole('heading', { name: 'Academia' }).closest('li')!
-    expect(await within(row).findByRole('alert')).toHaveTextContent(DETAIL)
+    const panel = screen.getByRole('region', { name: 'Ocorrências de Academia' })
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(DETAIL)
     const dialog = await askToDelete('Academia')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(dialog).not.toHaveTextContent(DETAIL)
@@ -180,9 +185,7 @@ describe('excluir um recorrente e fechar a confirmação durante o envio', () =>
 
     await server.writes[0].succeed()
 
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Academia' })).not.toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.queryByText('Academia')).not.toBeInTheDocument())
     expect(screen.getByRole('dialog', { name: 'Excluir recorrente' })).toHaveTextContent('Internet')
   })
 })

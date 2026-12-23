@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import EndMarker from '../../components/EndMarker'
 import Money from '../../components/Money'
 import { ArcoFechado, Regua } from '../../components/signature'
@@ -22,27 +23,45 @@ function alignOf(position: number): 'start' | 'center' | 'end' {
   return position <= 15 ? 'start' : position >= 85 ? 'end' : 'center'
 }
 
+/** About the width of "Venceu 30/10" in percent of the line in the sums column. */
+const LABEL_SPAN = 33
+
+/** The stretch a label covers, in percent of the line, given where it is anchored. */
+function extentOf(position: number): [number, number] {
+  const align = alignOf(position)
+  if (align === 'start') return [position, position + LABEL_SPAN]
+  if (align === 'end') return [position - LABEL_SPAN, position]
+  return [position - LABEL_SPAN / 2, position + LABEL_SPAN / 2]
+}
+
 interface TimelineProps {
   closingDate: string
   dueDate: string
   today: string
+  /** Whether anything is still owed: only then can the invoice be late. */
+  owing: boolean
 }
 
 /**
  * The closing-to-due line: a thin line from the day the invoice closes to the
  * day it is due, continued as a dashed run when today is already past the due
- * date. The signature sits on today: a ring and a thin drop line. Dates only;
- * the horizontal scale is days, not money.
+ * date. The signature sits on today: a ring and a thin drop line. While the
+ * invoice has not closed yet the line starts today, so the marker never stands
+ * on the closing date. Dates only; the horizontal scale is days, not money.
  */
-function Timeline({ closingDate, dueDate, today }: TimelineProps) {
+function Timeline({ closingDate, dueDate, today, owing }: TimelineProps) {
   const closing = dayNumber(closingDate)
   const due = dayNumber(dueDate)
   const now = dayNumber(today)
-  const end = Math.max(due, now)
-  const span = end - closing || 1
-  const dueX = ((due - closing) / span) * 100
-  const nowX = Math.min(Math.max(((now - closing) / span) * 100, 0), 100)
+  const start = Math.min(closing, now)
+  const span = Math.max(due, now) - start || 1
+  const xOf = (day: number) => ((day - start) / span) * 100
+  const closingX = xOf(closing)
+  const dueX = xOf(due)
+  const nowX = xOf(now)
   const overdue = now > due
+  // The two dates under the line take a second row when one row would overlap them.
+  const stacked = extentOf(closingX)[1] > extentOf(dueX)[0]
   const todayText = `Hoje ${shortDate(today)}`
   // The verbs follow the calendar: a date that has passed is said in the past.
   const closingVerb = now > closing ? 'Fechou' : 'Fecha'
@@ -60,11 +79,11 @@ function Timeline({ closingDate, dueDate, today }: TimelineProps) {
         </span>
       </div>
       <div className="eq-track" aria-hidden="true">
-        {/* The calibrated rule under the whole span, closing to today, drawn first and
-            painted under the graphite and crimson runs. */}
+        {/* The calibrated rule under the whole span, drawn first and painted under
+            the graphite and crimson runs. */}
         <Regua className="eq-regua" sweep />
-        <span className="eq-line" style={{ left: 0, width: `${dueX}%` }} />
-        {overdue && (
+        <span className="eq-line" style={{ left: `${closingX}%`, width: `${dueX - closingX}%` }} />
+        {overdue && owing && (
           <span
             className="eq-line eq-line-dashed"
             data-tone="negative"
@@ -74,8 +93,12 @@ function Timeline({ closingDate, dueDate, today }: TimelineProps) {
         <span className="eq-tick" style={{ left: `${dueX}%` }} />
         <EndMarker left={nowX} top={50} dropTo={100} delay="320ms" stem="dashed" />
       </div>
-      <div className="eq-labels eq-labels-bottom" aria-hidden="true">
-        <span className="eq-tl eq-tl-start" style={{ left: '0%' }}>
+      <div
+        className="eq-labels eq-labels-bottom"
+        data-stacked={stacked ? '' : undefined}
+        aria-hidden="true"
+      >
+        <span className={`eq-tl eq-tl-${alignOf(closingX)}`} style={{ left: `${closingX}%` }}>
           {closingVerb} {shortDate(closingDate)}
         </span>
         <span className={`eq-tl eq-tl-${alignOf(dueX)}`} style={{ left: `${dueX}%` }}>
@@ -86,14 +109,20 @@ function Timeline({ closingDate, dueDate, today }: TimelineProps) {
   )
 }
 
+interface InvoiceEquationProps {
+  invoice: InvoiceSummary
+  /** The invoice's buttons, at the foot of the sum they act on. */
+  actions?: ReactNode
+}
+
 /**
- * The invoice as an equation, in one container and in this order: purchases,
- * plus adjustments, equals the invoice total; the total, minus what was paid,
- * equals what is outstanding. The five figures are the API's own fields; the
- * operators are text, and nothing here adds or subtracts. The due date and the
- * closing-to-due line share the container.
+ * The invoice as a sum, read from top to bottom: purchases, plus adjustments,
+ * equals the invoice total; the total, minus what was paid, equals what is
+ * outstanding. The five figures are the API's own fields; the operators are
+ * text, and nothing here adds or subtracts. The due date, the state, the
+ * closing-to-due line and the invoice's actions share the column.
  */
-export default function InvoiceEquation({ invoice }: { invoice: InvoiceSummary }) {
+export default function InvoiceEquation({ invoice, actions }: InvoiceEquationProps) {
   const currency = invoice.currency
   const terms = [
     { key: 'purchase', label: 'Compras', value: invoice.purchaseTotal, op: null, spoken: '' },
@@ -122,8 +151,6 @@ export default function InvoiceEquation({ invoice }: { invoice: InvoiceSummary }
               data-emphasis={term.key === 'total' || climax ? '' : undefined}
               data-owing={climax ? (owing ? 'true' : 'false') : undefined}
             >
-              {/* The operator is a sibling of the term in the row, so every operator
-                  (the climax's too) sits on the same line as the others. */}
               {term.op && (
                 <span className="eq-op" aria-hidden="true">
                   {term.op}
@@ -154,7 +181,13 @@ export default function InvoiceEquation({ invoice }: { invoice: InvoiceSummary }
         </p>
         <InvoiceStatusBadge status={invoice.status} />
       </div>
-      <Timeline closingDate={invoice.closingDate} dueDate={invoice.dueDate} today={todayIso()} />
+      <Timeline
+        closingDate={invoice.closingDate}
+        dueDate={invoice.dueDate}
+        today={todayIso()}
+        owing={owing}
+      />
+      {actions && <div className="eq-actions">{actions}</div>}
     </section>
   )
 }

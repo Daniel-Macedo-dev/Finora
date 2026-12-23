@@ -644,13 +644,18 @@ describe('reversing an invoice adjustment', () => {
     expect(screen.queryByRole('button', { name: 'Estornar ajuste Juros antigos' })).toBeNull()
   })
 
-  it('keeps the table valid: every row has as many cells as the header', async () => {
+  it('keeps the table valid: every row covers exactly the columns of the header', async () => {
     renderReversible()
     const lines = within(await screen.findByRole('region', { name: 'Lançamentos' }))
     const headers = lines.getAllByRole('columnheader')
     expect(headers.some((header) => header.textContent === 'Ações')).toBe(true)
     for (const row of lines.getAllByRole('row').slice(1)) {
-      expect(within(row).getAllByRole('cell')).toHaveLength(headers.length)
+      // An adjustment has no purchase date: one cell less, its description spans two.
+      const adjustment = row.classList.contains('cc-row-adjustment')
+      const cells = within(row).getAllByRole('cell') as HTMLTableCellElement[]
+      expect(cells).toHaveLength(adjustment ? headers.length - 1 : headers.length)
+      expect(cells[0].colSpan).toBe(adjustment ? 2 : 1)
+      expect(cells.reduce((columns, cell) => columns + cell.colSpan, 0)).toBe(headers.length)
     }
   })
 

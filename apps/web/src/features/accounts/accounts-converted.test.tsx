@@ -93,22 +93,31 @@ function json(body: unknown): Response {
   })
 }
 
-function renderOverview(totals: CurrencyTotals, archivedTotals: CurrencyTotals) {
+/** 300 dollars at 5,20: what the API returns for an all-dollar sheet. */
+const USD_ONLY_COMPLETE: ConvertedTotal = { ...COMPLETE, amount: 1560 }
+
+/** A person whose accounts are all in dollars, one of them archived. */
+const DOLLARS_ONLY: Account[] = [
+  account(2, 'Conta nos EUA', 'USD', 300),
+  account(3, 'Poupança antiga', 'USD', 300, true),
+]
+
+function renderOverview(
+  totals: CurrencyTotals,
+  archivedTotals: CurrencyTotals,
+  accounts: Account[] = [
+    account(1, 'Conta corrente', 'BRL', 8000),
+    account(2, 'Conta nos EUA', 'USD', 1200),
+    account(3, 'Poupança antiga', 'USD', 300, true),
+  ],
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input), 'http://localhost').pathname.replace(/^\/api/, '')
       if (path === '/auth/csrf') return json({})
       if (path === '/accounts/overview') {
-        return json({
-          accounts: [
-            account(1, 'Conta corrente', 'BRL', 8000),
-            account(2, 'Conta nos EUA', 'USD', 1200),
-            account(3, 'Poupança antiga', 'USD', 300, true),
-          ],
-          totals,
-          archivedTotals,
-        })
+        return json({ accounts, totals, archivedTotals })
       }
       return json([])
     }),
@@ -123,6 +132,13 @@ function renderOverview(totals: CurrencyTotals, archivedTotals: CurrencyTotals) 
   )
 }
 
+/** The subtotal in a currency group's heading. */
+function groupTotal(panel: HTMLElement, currency: 'BRL' | 'USD'): Element | null {
+  return within(panel)
+    .getByRole('group', { name: `Contas em ${currency}` })
+    .querySelector('.accounts-group-total')
+}
+
 describe('AccountsPage converted balances', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -135,21 +151,21 @@ describe('AccountsPage converted balances', () => {
     expect(within(panel).getByText(/convertido à taxa 5,20 de 09\/12\/2026/)).toBeInTheDocument()
   })
 
-  it('gives a completely converted mixed-currency total the display tier', async () => {
+  it('says a completely converted total once, after the currency groups', async () => {
     renderOverview(mixedTotals(COMPLETE), usdOnlyTotals(MISSING))
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
-    expect(panel).toHaveClass('accounts-total-display')
-    expect(panel).not.toHaveClass('accounts-total-figure')
+    expect(panel.textContent?.match(/14\.240,00/g)).toHaveLength(1)
+    expect(panel.lastElementChild).toHaveTextContent(/Total estimado em BRL R\$\s14\.240,00/)
   })
 
   it.each([
-    ['PARTIAL', { ...COMPLETE, amount: 8000, status: 'PARTIAL' as const }],
+    ['PARTIAL', { ...COMPLETE, amount: 7000, status: 'PARTIAL' as const }],
     ['RATE_MISSING', MISSING],
-  ])('keeps the figure tier when the converted total is %s', async (_status, converted) => {
+  ])('shows no converted figure when the converted total is %s', async (_status, converted) => {
     renderOverview(mixedTotals(converted), usdOnlyTotals(MISSING))
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
-    expect(panel).toHaveClass('accounts-total-figure')
-    expect(panel).not.toHaveClass('accounts-total-display')
+    expect(panel).not.toHaveTextContent(/Total estimado/)
+    expect(panel).not.toHaveTextContent(/7\.000,00/)
   })
 
   it('keeps the archived panel on its own native amount and links to the quotations', async () => {
@@ -157,7 +173,7 @@ describe('AccountsPage converted balances', () => {
     // The archived section is closed until asked for.
     await userEvent.click(await screen.findByRole('button', { name: 'Contas arquivadas (1)' }))
     const panel = await screen.findByRole('region', { name: 'Saldo das contas arquivadas' })
-    expect(within(panel).getByText('US$ 300,00')).toBeInTheDocument()
+    expect(groupTotal(panel, 'USD')).toHaveTextContent(/^total US\$\s300,00$/)
     expect(within(panel).getByText(/Valor em USD, não em BRL/)).toBeInTheDocument()
     expect(within(panel).getByRole('link', { name: /Cadastrar cotações/ })).toHaveAttribute(
       'href',
@@ -167,11 +183,59 @@ describe('AccountsPage converted balances', () => {
     expect(within(panel).queryByText(/convertido à taxa/)).not.toBeInTheDocument()
   })
 
+  it('estimates a single foreign currency in the base currency, after its own total', async () => {
+    renderOverview(usdOnlyTotals(USD_ONLY_COMPLETE), usdOnlyTotals(MISSING), DOLLARS_ONLY)
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
+
+    expect(groupTotal(panel, 'USD')).toHaveTextContent(/^total US\$\s300,00$/)
+    expect(panel.lastElementChild).toHaveTextContent(/Total estimado em BRL R\$\s1\.560,00/)
+    expect(panel.textContent?.match(/Total estimado/g)).toHaveLength(1)
+    expect(panel.textContent?.match(/1\.560,00/g)).toHaveLength(1)
+    expect(panel.textContent?.match(/convertido à taxa 5,20 de 09\/12\/2026/g)).toHaveLength(1)
+    expect(panel).not.toHaveTextContent(/não em BRL/)
+    expect(
+      screen.getByText(
+        'Saldo de cada conta na sua própria moeda; o total é uma estimativa convertida em BRL.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('estimates an archived sheet in a single foreign currency the same way', async () => {
+    renderOverview(usdOnlyTotals(MISSING), usdOnlyTotals(USD_ONLY_COMPLETE), DOLLARS_ONLY)
+    await userEvent.click(await screen.findByRole('button', { name: 'Contas arquivadas (1)' }))
+    const panel = await screen.findByRole('region', { name: 'Saldo das contas arquivadas' })
+
+    expect(groupTotal(panel, 'USD')).toHaveTextContent(/^total US\$\s300,00$/)
+    expect(panel.lastElementChild).toHaveTextContent(
+      /Total estimado em BRL, contas arquivadas R\$\s1\.560,00/,
+    )
+    expect(panel.textContent?.match(/1\.560,00/g)).toHaveLength(1)
+    expect(panel.textContent?.match(/convertido à taxa 5,20 de 09\/12\/2026/g)).toHaveLength(1)
+    expect(panel).not.toHaveTextContent(/não em BRL/)
+  })
+
+  it.each([
+    ['PARTIAL', { ...MISSING, amount: 700, status: 'PARTIAL' as const }],
+    ['RATE_MISSING', MISSING],
+  ])('keeps a single foreign currency native on both sheets when the conversion is %s', async (_status, converted) => {
+    renderOverview(usdOnlyTotals(converted), usdOnlyTotals(converted), DOLLARS_ONLY)
+    await userEvent.click(await screen.findByRole('button', { name: 'Contas arquivadas (1)' }))
+
+    for (const scope of ['ativas', 'arquivadas']) {
+      const panel = screen.getByRole('region', { name: `Saldo das contas ${scope}` })
+      expect(groupTotal(panel, 'USD')).toHaveTextContent(/^total US\$\s300,00$/)
+      expect(within(panel).getByText('Valor em USD, não em BRL')).toBeInTheDocument()
+      expect(within(panel).getByRole('note')).toHaveTextContent(/falta cotação de USD para BRL/)
+      expect(panel).not.toHaveTextContent(/Total estimado|convertido à taxa|700,00/)
+    }
+    expect(screen.getByText('Saldo de cada conta na sua própria moeda.')).toBeInTheDocument()
+  })
+
   it('keeps the native presentation when the overview has no converted block', async () => {
     renderOverview(mixedTotals(), usdOnlyTotals())
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
-    expect(within(panel).getByText('R$ 8.000,00')).toBeInTheDocument()
-    expect(within(panel).getByText('US$ 1.200,00')).toBeInTheDocument()
+    expect(groupTotal(panel, 'BRL')).toHaveTextContent(/^total R\$\s8\.000,00$/)
+    expect(groupTotal(panel, 'USD')).toHaveTextContent(/^total US\$\s1\.200,00$/)
     expect(within(panel).getByRole('note')).toHaveTextContent(/Sem total consolidado/)
     expect(within(panel).queryByRole('link')).not.toBeInTheDocument()
   })

@@ -162,3 +162,80 @@ describe('contrato da folha de estilo de transações', () => {
     expect(base?.body).toMatch(/flex-wrap\s*:\s*wrap/)
   })
 })
+
+describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
+  const windowRule = (selector: string) =>
+    rules
+      .filter((rule) => rule.media === '@media (min-width: 900px)' && rule.selector === selector)
+      .map((rule) => rule.body)
+      .join('\n')
+
+  it('os lançamentos e a coluna do mês ficam lado a lado, com 224 px para a coluna', () => {
+    expect(windowRule(':root')).toMatch(/--tx-column\s*:\s*14rem/)
+    expect(windowRule('.tx-panel')).toMatch(/grid-template-columns\s*:\s*minmax\(0, 1fr\) var\(--tx-column\)/)
+    expect(windowRule('.tx-ledger')).toMatch(/grid-column\s*:\s*1/)
+    expect(windowRule('.tx-panel-head')).toMatch(/grid-column\s*:\s*2/)
+    // Loading, error and "no match" leave the column its width.
+    expect(windowRule('.tx-alone')).toMatch(/margin-right\s*:[^;]*var\(--tx-column\)/)
+  })
+
+  it('a barra e a coluna ficam sob o cabeçalho do app enquanto a lista rola', () => {
+    expect(windowRule('.tx-toolbar')).toMatch(/position\s*:\s*sticky/)
+    expect(windowRule('.tx-toolbar')).toMatch(/top\s*:\s*var\(--topbar-height\)/)
+    expect(windowRule('.tx-toolbar')).toMatch(/flex-wrap\s*:\s*nowrap/)
+    expect(windowRule('.tx-panel-head')).toMatch(/position\s*:\s*sticky/)
+    expect(windowRule('.tx-panel-head')).toMatch(/top\s*:[^;]*var\(--topbar-height\)[^;]*var\(--tx-toolbar-height\)/)
+  })
+
+  it('a coluna só rola sozinha quando não cabe, sem quebrar em uma segunda coluna', () => {
+    const column = windowRule('.tx-panel-head')
+    expect(column).toMatch(/max-height\s*:\s*calc\(100dvh/)
+    expect(column).toMatch(/overflow-y\s*:\s*auto/)
+    expect(column).toMatch(/flex-wrap\s*:\s*nowrap/)
+  })
+
+  it('o dia fica preso sob a barra, por cima das linhas que passam', () => {
+    const day = windowRule('.tx-day')
+    expect(day).toMatch(/position\s*:\s*sticky/)
+    expect(day).toMatch(/top\s*:[^;]*var\(--topbar-height\)[^;]*var\(--tx-toolbar-height\)/)
+    expect(day).toMatch(/z-index\s*:\s*1/)
+  })
+
+  it('o dia solta quando resta menos de uma linha e tem borda suave embaixo', () => {
+    expect(windowRule('.tx-day')).toMatch(/margin-bottom\s*:\s*var\(--row-height\)/)
+    expect(windowRule('.tx-day + .tx-list')).toMatch(
+      /margin-top\s*:\s*calc\(-1 \* var\(--row-height\)\)/,
+    )
+    expect(windowRule('.tx-day::after')).toMatch(/linear-gradient\(var\(--border\), transparent\)/)
+  })
+
+  it('o menu da linha vem depois do valor, numa faixa de largura fixa', () => {
+    const row = windowRule('.tx-row')
+    expect(row).toMatch(/grid-template-areas\s*:\s*'dot main cat pay amount menu'/)
+    expect(row).toMatch(/minmax\(8\.5rem, auto\) 36px/)
+  })
+
+  it('a conta quebra em linhas sem ser cortada, e a forma de pagamento não quebra', () => {
+    const payment = rules.filter((rule) => /\.tx-payment-text|\.tx-account/.test(rule.selector))
+    expect(payment.length).toBeGreaterThan(0)
+    for (const rule of payment) {
+      expect(rule.body).not.toMatch(/white-space\s*:\s*(nowrap|pre\b)|text-overflow|overflow(-x|-y)?\s*:|line-clamp/)
+    }
+    expect(payment.some((rule) => /overflow-wrap\s*:\s*anywhere/.test(rule.body))).toBe(true)
+    const method = rules.find((rule) => rule.media === null && rule.selector === '.tx-method')
+    expect(method?.body).toMatch(/white-space\s*:\s*nowrap/)
+  })
+
+  it('uma régua separa uma moeda da seguinte no resumo', () => {
+    const between = rules.filter((rule) => rule.selector === '.tx-summary-row + .tx-summary-row')
+    expect(between.some((rule) => /border-top\s*:\s*1px solid var\(--border\)/.test(rule.body))).toBe(true)
+    // Nothing later takes the rule away again.
+    expect(between.filter((rule) => /border-top\s*:\s*0/.test(rule.body))).toEqual([])
+  })
+
+  it('o foco que volta para a lista não fica atrás da barra nem do dia presos', () => {
+    expect(windowRule('.tx-ledger :is(h2, a, button)')).toMatch(
+      /scroll-margin-top\s*:\s*calc\(var\(--tx-toolbar-height\) \+ var\(--space-xl\)\)/,
+    )
+  })
+})

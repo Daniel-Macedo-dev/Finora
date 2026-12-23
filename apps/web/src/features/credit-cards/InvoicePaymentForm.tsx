@@ -103,17 +103,75 @@ export default function InvoicePaymentForm({
   return (
     <form onSubmit={handleSubmit} noValidate className="cc-form">
       <div className="form-grid">
-        <p className="cc-payment-note">
-          O pagamento reduz o saldo da conta, mas não registra uma nova despesa — as parcelas
-          da fatura já contam como despesa nos seus meses.
-        </p>
+        <div className="cc-pay-amount">
+          <div className="field">
+            <span className="cc-mode-label" id="payment-mode-label">
+              Valor do pagamento
+            </span>
+            <div role="group" aria-labelledby="payment-mode-label" className="cc-amount-options">
+              <button
+                type="button"
+                aria-pressed={mode === 'full'}
+                className={`btn ${mode === 'full' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => changeMode('full')}
+              >
+                {/* One flex item: the button's gap must not split the sentence. */}
+                <span>
+                  Total em aberto (
+                  <span className="cc-amount-figure">
+                    {formatMoney(invoice.outstandingAmount, invoice.currency)}
+                  </span>
+                  )
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={mode === 'partial'}
+                className={`btn ${mode === 'partial' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => changeMode('partial')}
+              >
+                Valor parcial
+              </button>
+            </div>
+          </div>
 
-        <div className="form-columns">
-          <FormField label="Conta" error={errors.accountId}>
+          {mode === 'partial' && (
+            <FormField label={`Valor parcial (${invoice.currency})`} error={errors.amount}>
+              <input
+                className="input cc-amount-input"
+                inputMode={noCents ? 'numeric' : 'decimal'}
+                placeholder={noCents ? '0' : '0,00'}
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+              />
+            </FormField>
+          )}
+        </div>
+        {mode === 'full' && errors.amount && (
+          <div role="alert" className="field-error">
+            {errors.amount}
+          </div>
+        )}
+
+        <div className="form-columns cc-pay-account">
+          {/* The closed select may cut a long name and the balance after it, so the
+              chosen account's balance is repeated in full under the field. */}
+          <FormField
+            label="Conta"
+            error={errors.accountId}
+            hint={
+              accountId
+                ? `Saldo da conta: ${formatMoney(candidate!.currentBalance, candidate!.currency)}`
+                : undefined
+            }
+          >
             <select
               className="select"
               value={accountId}
-              onChange={(event) => setChosenAccountId(event.target.value)}
+              onChange={(event) => {
+                setChosenAccountId(event.target.value)
+                setErrors((state) => ({ ...state, accountId: undefined }))
+              }}
             >
               <option value="">Selecione…</option>
               {openAccounts.map((account) => {
@@ -144,55 +202,24 @@ export default function InvoicePaymentForm({
           </FormField>
         </div>
 
-        <div className="field">
-          <span className="cc-mode-label" id="payment-mode-label">
-            Valor do pagamento
-          </span>
-          <div role="group" aria-labelledby="payment-mode-label" className="cc-amount-options">
-            <button
-              type="button"
-              aria-pressed={mode === 'full'}
-              className={`btn ${mode === 'full' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => changeMode('full')}
-            >
-              Total em aberto ({formatMoney(invoice.outstandingAmount, invoice.currency)})
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === 'partial'}
-              className={`btn ${mode === 'partial' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => changeMode('partial')}
-            >
-              Valor parcial
-            </button>
-          </div>
-        </div>
-
-        {mode === 'partial' && (
-          <FormField label={`Valor parcial (${invoice.currency})`} error={errors.amount}>
-            <input
-              className="input"
-              inputMode={noCents ? 'numeric' : 'decimal'}
-              placeholder={noCents ? '0' : '0,00'}
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-            />
-          </FormField>
-        )}
-        {mode === 'full' && errors.amount && (
-          <div role="alert" className="field-error">
-            {errors.amount}
-          </div>
-        )}
-
         <FormField label="Observações (opcional)">
           <textarea
-            className="textarea"
+            className="textarea cc-notes"
+            rows={2}
             maxLength={2000}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
           />
         </FormField>
+      </div>
+
+      {/* Held at the bottom of the dialog: it stays in view when errors make the
+          form taller than the window. Outside the grid, so it can stick. */}
+      <div className="cc-form-foot">
+        <p className="cc-payment-note">
+          O pagamento reduz o saldo da conta, mas não registra uma nova despesa — as parcelas
+          da fatura já contam como despesa nos seus meses.
+        </p>
 
         {submitError != null && (
           <div role="alert" className="field-error">

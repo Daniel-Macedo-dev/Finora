@@ -135,14 +135,16 @@ public final class CommitmentDtos {
     /**
      * Upcoming commitments in a window.
      *
-     * <p>{@code totals} replaces what used to be one summed amount: commitments
-     * may settle in different currencies, and Finora cannot convert them, so a
-     * single figure is only offered when there is nothing left to convert.
+     * <p>Bills ({@code expenseTotals}) and income ({@code incomeTotals}), by the
+     * category's type, are never added together nor netted. Each is grouped by
+     * currency: a single figure is only offered when there is nothing left to
+     * convert.
      */
     public record UpcomingResponse(
             LocalDate from,
             LocalDate to,
-            CurrencyTotals totals,
+            CurrencyTotals expenseTotals,
+            CurrencyTotals incomeTotals,
             List<UpcomingCommitment> items) {
     }
 }

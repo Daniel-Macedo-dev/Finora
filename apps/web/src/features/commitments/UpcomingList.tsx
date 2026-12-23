@@ -58,6 +58,14 @@ function sameAmount(items: UpcomingItem[]): boolean {
   )
 }
 
+/** A bill carries a minus and an income a plus, so the two never read alike. */
+function ItemAmount({ item }: { item: UpcomingItem }) {
+  const income = item.category.type === 'INCOME'
+  return (
+    <Money value={income ? item.amount : -item.amount} currency={item.currency} plus={income} />
+  )
+}
+
 function CommitmentEntry({ group }: { group: CommitmentGroup }) {
   const [first] = group.items
   if (group.items.length === 1) {
@@ -65,7 +73,7 @@ function CommitmentEntry({ group }: { group: CommitmentGroup }) {
       <li className="upcoming-line">
         <span className="upcoming-name">{group.description}</span>
         <span className="upcoming-date">{formatDate(first.dueDate)}</span>
-        <Money value={first.amount} currency={first.currency} />
+        <ItemAmount item={first} />
       </li>
     )
   }
@@ -83,7 +91,7 @@ function CommitmentEntry({ group }: { group: CommitmentGroup }) {
           </span>
           {uniform && (
             <span className="upcoming-each">
-              <Money value={first.amount} currency={first.currency} />
+              <ItemAmount item={first} />
               <span className="upcoming-each-note">por data</span>
             </span>
           )}
@@ -95,7 +103,7 @@ function CommitmentEntry({ group }: { group: CommitmentGroup }) {
               className="upcoming-date-line"
             >
               <span className="upcoming-date">{formatDate(item.dueDate)}</span>
-              {!uniform && <Money value={item.amount} currency={item.currency} />}
+              {!uniform && <ItemAmount item={item} />}
             </li>
           ))}
         </ul>

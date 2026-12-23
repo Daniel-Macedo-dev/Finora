@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import OccurrencesDialog from './OccurrencesDialog'
+import Occurrences from './OccurrencesDialog'
 import type { Commitment, Occurrence } from './types'
 import { ConnectionProvider } from '../../offline/connection'
 
@@ -97,7 +97,7 @@ function renderDialog(row: Partial<Occurrence> = {}, definition: Commitment = co
     <QueryClientProvider client={client}>
       <ConnectionProvider>
         <MemoryRouter>
-          <OccurrencesDialog commitment={open ? definition : null} onClose={() => undefined} />
+          {open && <Occurrences commitment={definition} />}
         </MemoryRouter>
       </ConnectionProvider>
     </QueryClientProvider>
@@ -123,7 +123,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('OccurrencesDialog: conta encerrada', () => {
+describe('Occurrences: conta encerrada', () => {
   it('says the bill had ended and offers nothing for a row scheduled after the end', async () => {
     renderDialog()
 
@@ -194,7 +194,9 @@ describe('OccurrencesDialog: conta encerrada', () => {
     expect(posts[0]).toMatch(/\/unlink$/)
     expectNoPendingActions()
     // The focused button is gone and the row offers no other.
-    expect(screen.getByRole('button', { name: 'Fechar' })).toHaveFocus()
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-focus^="row-"]')).toHaveFocus(),
+    )
   })
 
   it('still reverses a posted row', async () => {

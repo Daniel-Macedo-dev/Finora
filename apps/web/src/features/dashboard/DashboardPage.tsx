@@ -4,7 +4,6 @@ import { AlertOctagon, AlertTriangle, CircleAlert, Clock } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
-import CurrencyTotal from '../../components/CurrencyTotal'
 import CurrencyStat, { ConvertedRateNote } from '../../components/CurrencyStat'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { ArcoFechado, BussolaDePartida, MiniCard, Regua } from '../../components/signature'
@@ -24,6 +23,7 @@ import RecoveryCodeNotice from './RecoveryCodeNotice'
 import ProgressBar from './ProgressBar'
 import { budgetTone } from './progress'
 import InvoiceStatusBadge from '../credit-cards/InvoiceStatusBadge'
+import UpcomingTotals from '../commitments/UpcomingTotals'
 import type { DashboardData } from './types'
 import './dashboard.css'
 
@@ -474,11 +474,12 @@ function CommitmentsSection({ data }: { data: DashboardData }) {
             <Money
               value={commitment.category.type === 'EXPENSE' ? -commitment.amount : commitment.amount}
               currency={commitment.currency}
+              plus={commitment.category.type === 'INCOME'}
             />
           </li>
         ))}
       </ul>
-      <CurrencyTotal label="Total projetado" totals={data.upcomingCommitmentsTotal} />
+      <UpcomingTotals expense={data.upcomingExpenseTotals} income={data.upcomingIncomeTotals} />
     </Section>
   )
 }
