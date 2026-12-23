@@ -13,6 +13,7 @@ import com.finora.api.commitment.occurrence.OccurrenceDtos.ProcessDueResponse;
 import com.finora.api.commitment.occurrence.OccurrenceService;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.transaction.PaymentMethod;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -359,6 +360,55 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
         assertThat(response.materialized()).isZero();
     }
 
+    @Test
+    void processDuePostsNoPurchaseForAnOccurrenceLeftBeforeANewStartMeanwhile() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        long bill = pulledForward(scheduled);
+
+        ProcessDueResponse response = processDueDuring(() -> commitmentService.update(bill,
+                startingAfter(scheduled, null, cardId)));
+
+        assertThat(purchases()).isEmpty();
+        assertThat(entries()).isEmpty();
+        assertPending(bill, scheduled);
+        assertThat(response.materialized()).isZero();
+    }
+
+    @Test
+    void processDuePostsNothingOnTheSameAccountBeforeANewStartMeanwhile() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        long bill = pulledForward(scheduled);
+
+        ProcessDueResponse response = processDueDuring(() -> commitmentService.update(bill,
+                startingAfter(scheduled, accountId, null)));
+
+        assertThat(entries()).isEmpty();
+        assertPending(bill, scheduled);
+        assertThat(response.materialized()).isZero();
+    }
+
+    /** Mapping a legacy credit bill to a card moves the automation horizon to today. */
+    @Test
+    void processDuePostsNoPurchaseBehindAHorizonSetMeanwhile() throws Exception {
+        LocalDate scheduled = today.minusDays(1);
+        long bill = bill("Conta mensal", scheduled);
+
+        ProcessDueResponse response = processDueDuring(() -> {
+            commitmentService.update(bill, new CommitmentDtos.CommitmentRequest("Legado",
+                    new BigDecimal("500.00"), expense, CommitmentCadence.MONTHLY,
+                    scheduled.getDayOfMonth(), scheduled.minusDays(6), null, null,
+                    PaymentMethod.CREDIT, ExecutionMode.MANUAL,
+                    RecurrenceTarget.PROJECTION_ONLY, null, null, null, null));
+            commitmentService.mapLegacyCredit(bill, new CommitmentDtos.MapLegacyCreditRequest(
+                    cardId, 1, ExecutionMode.AUTOMATIC));
+        });
+
+        assertThat(purchases()).isEmpty();
+        assertThat(entries()).isEmpty();
+        assertThat(rows(bill, scheduled)).isEmpty();
+        assertThat(response.materialized()).isZero();
+    }
+
     // ── races ────────────────────────────────────────────────────────────────
 
     /**
@@ -530,6 +580,25 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
         return new CommitmentDtos.CommitmentRequest("Editada", new BigDecimal(amount), expense,
                 CommitmentCadence.MONTHLY, today.getDayOfMonth(), today.minusDays(6), end,
                 null, null, mode,
+                card == null ? RecurrenceTarget.ACCOUNT_TRANSACTION
+                        : RecurrenceTarget.CREDIT_CARD_PURCHASE,
+                account, card, null, null);
+    }
+
+    /** A bill whose occurrence of {@code scheduled}, still ahead, was moved to today. */
+    private long pulledForward(LocalDate scheduled) throws Exception {
+        long bill = bill("Conta mensal", scheduled);
+        as(user, () -> occurrenceService.reschedule(bill, scheduled, today))
+                .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        return bill;
+    }
+
+    /** Still automatic, at a new amount, starting the day after {@code scheduled}. */
+    private CommitmentDtos.CommitmentRequest startingAfter(LocalDate scheduled,
+            Long account, Long card) {
+        return new CommitmentDtos.CommitmentRequest("Editada", new BigDecimal("500.00"), expense,
+                CommitmentCadence.MONTHLY, scheduled.getDayOfMonth(), scheduled.plusDays(1), null,
+                null, null, ExecutionMode.AUTOMATIC,
                 card == null ? RecurrenceTarget.ACCOUNT_TRANSACTION
                         : RecurrenceTarget.CREDIT_CARD_PURCHASE,
                 account, card, null, null);

@@ -79,6 +79,7 @@ pelo outro, porque os dois travam primeiro o recorrente: nada é lançado depois
 um fim já gravado, e a edição não apaga a ocorrência de um lançamento que acabou
 de ser feito. A execução automática também respeita uma pausa, uma troca para
 manual ou uma nova data gravada no mesmo instante, sem lançar nem marcar falha.
+Vale o mesmo para um novo início da automação.
 
 Sequência por tentativa, em transação própria (`REQUIRES_NEW`):
 

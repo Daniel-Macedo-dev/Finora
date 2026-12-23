@@ -230,8 +230,8 @@ relaxar nenhuma asserção.
 - **Trava do recorrente** (`OccurrenceBillLockTest`): com duas transações reais,
   execução e edição (fim, pausa) esperam uma pela outra, `process-due` lança os
   demais enquanto um é editado, a execução automática obedece à pausa, à troca
-  para manual e à nova data gravadas enquanto esperava, e pedidos de outro
-  usuário respondem 404 sem esperar pela trava.
+  para manual, à nova data e ao novo início da automação gravados enquanto
+  esperava, e pedidos de outro usuário respondem 404 sem esperar pela trava.
 - **Ocorrência movida e fim** (`OccurrenceEndedBillTest`, relógio controlado):
   recorrente encerrado não lança ocorrência movida (conta e cartão, pelo serviço
   e por `process-due`), nem por execução manual; pular e reativar, ou pausar e

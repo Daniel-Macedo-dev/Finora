@@ -89,8 +89,10 @@ public class OccurrenceMaterializer {
                     "Esta ocorrência foi estornada e não pode ser executada novamente.");
             case SCHEDULED, FAILED -> { /* materializable */ }
         }
-        // A moved or failed row outlives the end date: it is no longer owed.
-        if (commitment.endsBefore(occurrence.getScheduledDate())) {
+        // A moved or failed row outlives the end date: it is no longer owed. An
+        // automatic run also stays behind a start moved while it waited.
+        if (commitment.endsBefore(occurrence.getScheduledDate())
+                || automatic && !commitment.automationCovers(occurrence.getScheduledDate())) {
             throw dateOutsideRecurrence();
         }
         // It may have been rescheduled while the run waited.
