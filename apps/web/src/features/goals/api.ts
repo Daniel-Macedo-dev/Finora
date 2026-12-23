@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { isCurrencyCode } from '../../lib/money'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import {
   assertServerIds,
   useOfflineOutbox,
@@ -40,7 +41,7 @@ function toPayload(request: GoalRequest): Record<string, unknown> {
 export function useCreateGoal() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: async (request: GoalRequest): Promise<Goal | QueuedMutation> => {
       if (outbox.enabled) {
         return outbox.enqueue({
@@ -63,7 +64,7 @@ export function useUpdateGoal() {
   const outbox = useOfflineOutbox()
   const entries = useOptionalVault()?.entries
   const sentId = useSentId()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: async ({
       id,
       request,
@@ -119,7 +120,7 @@ export function useUpdateGoal() {
 export function useContributeToGoal() {
   const queryClient = useQueryClient()
   const sentId = useSentId()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: async ({ id, amount }: { id: number; amount: number }) => {
       const goal = sentId('GOAL', id)
       assertServerIds(goal)

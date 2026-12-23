@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError, queryString, type PageResponse } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
 import { isCurrencyCode } from '../../lib/money'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import { LEGACY_BASE_CURRENCY, type OutboxEntry } from '../../offline/outbox/types'
 import {
   assertServerIds,
@@ -84,7 +85,7 @@ function assertAccountCurrency(currency: string | undefined, target: string | un
 export function useCreateTransaction() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: async (request: TransactionRequest): Promise<Transaction | QueuedMutation> => {
       if (outbox.enabled) {
         // No CSRF bootstrap and no fetch: the change goes straight into the
@@ -121,7 +122,7 @@ export function useUpdateTransaction() {
   const vault = useOptionalVault()
   const accounts = useAccounts()
   const sentId = useSentId()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: async ({
       id,
       request,
@@ -163,7 +164,7 @@ export function useDeleteTransaction() {
   const queryClient = useQueryClient()
   const outbox = useOfflineOutbox()
   const sentId = useSentId()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: async (transaction: Transaction): Promise<void | QueuedMutation> => {
       if (outbox.enabled) {
         // A row still waiting in the queue is addressed by the identity it was

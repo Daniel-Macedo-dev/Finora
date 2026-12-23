@@ -1,6 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { invalidateAfterRefusal, refetchFinancialData } from '../../lib/financialData'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import { sendAsMutation } from '../../offline/connection'
 import type { SettingsData } from '../settings/BaseCurrencySetting'
 import type {
@@ -75,7 +76,8 @@ function refetchAfterOccurrence(queryClient: ReturnType<typeof useQueryClient>) 
 
 export function useCreateCommitment() {
   const queryClient = useQueryClient()
-  return useMutation({
+  // Guarded as a write of money: a definition made twice posts every bill twice.
+  return useGuardedMutation({
     mutationFn: (request: CommitmentRequest) => api.post<Commitment>('/commitments', request),
     onSuccess: () => invalidateDefinitions(queryClient),
   })
@@ -134,16 +136,19 @@ type OccurrenceAction = 'materialize' | 'retry' | 'skip' | 'unskip' | 'reverse'
 
 export function useOccurrenceAction(commitmentId: number | null) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ date, action }: { date: string; action: OccurrenceAction }) =>
-      api.post<Occurrence>(`/commitments/${commitmentId}/occurrences/${date}/${action}`, {}),
-    // A failed materialization still persists a FAILED occurrence, so the
-    // refresh must happen on settle, not only on success.
-    onSettled: (_data, error) => {
-      if (error) void invalidateAfterRefusal(queryClient, 'commitments', 'credit-cards')
-      else void refetchAfterOccurrence(queryClient)
+  return useGuardedMutation(
+    {
+      mutationFn: ({ date, action }: { date: string; action: OccurrenceAction }) =>
+        api.post<Occurrence>(`/commitments/${commitmentId}/occurrences/${date}/${action}`, {}),
+      // A failed materialization still persists a FAILED occurrence, so the
+      // refresh must happen on settle, not only on success.
+      onSettled: (_data, error) => {
+        if (error) void invalidateAfterRefusal(queryClient, 'commitments', 'credit-cards')
+        else void refetchAfterOccurrence(queryClient)
+      },
     },
-  })
+    commitmentId,
+  )
 }
 
 /** Entries offered for the given pending occurrences, one query per date. */
@@ -210,7 +215,7 @@ export function useRescheduleOccurrence(commitmentId: number | null) {
 
 export function useProcessDue() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: () => api.post<ProcessDueResult>('/commitments/process-due', {}),
     onSuccess: () => {
       void refetchAfterOccurrence(queryClient)

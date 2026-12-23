@@ -361,6 +361,9 @@ o diálogo (X e Escape; criar, salvar, ativar e excluir), cada recusa presa à s
 regra, duas recusas ao mesmo tempo e a resposta atrasada que não fecha nem
 renomeia o formulário de outra regra.
 
+Escritas de dinheiro (`singleFlight.test.tsx`): dois envios no mesmo instante fazem um pedido só, e a resposta, a recusa ou a queda liberam o próximo.
+Na tela da fatura (`invoice-payment-presses.test.tsx`): o diálogo de pagamento sob cliques repetidos e a pergunta de estorno com valor, data e conta.
+
 A confirmação de registro compartilhada (`useRecordConfirmation.test.tsx`) cobre
 o diálogo ocupado só para o registro enviado, a recusa que chega depois de
 fechar e fica presa ao seu registro, e o lugar dessas recusas numa lista.
