@@ -27,6 +27,9 @@ export function reportApiReachability(reachable: boolean): void {
 // stops listening to the browser's events; ConnectionProvider alone tells it.
 onlineManager.setEventListener(() => undefined)
 
+// The pause before asking again while the API is not answering.
+const PROBE_PAUSE_MS = 3_000
+
 // True from the browser's `offline` event to its `online` one.
 let networkDropped = false
 // Session checks that failed, and stay failed until one succeeds.
@@ -227,6 +230,36 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       listeners.delete(report)
     }
   }, [onNetworkLost, report, retry])
+
+  // While the API is not answering, nothing else may ask it for a long while,
+  // and a dialog may cover the button. So it is asked here, one question at a
+  // time. Silence changes nothing; an answer does what the button does.
+  const down = state !== 'ONLINE'
+  useEffect(() => {
+    if (!down) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const askLater = () => {
+      timer = setTimeout(() => {
+        // Not counted as news, so the button's own question still counts.
+        const asked = news.current
+        void probeApi().then((answers) => {
+          if (stopped) return
+          if (answers && asked === news.current) {
+            window.dispatchEvent(new Event('finora:retry-connection'))
+            report(true)
+          }
+          // Also after an answer: a failure may arrive before this stops.
+          askLater()
+        })
+      }, PROBE_PAUSE_MS)
+    }
+    askLater()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [down, report])
 
   useEffect(() => () => onlineManager.setOnline(true), [])
 
