@@ -101,7 +101,8 @@ convertidos, relatório anual e exportação dos dados) e a linguagem visual
 - **PWA instalável e acesso offline seguro** — shell estático offline, atualização
   controlada e cópia financeira opcional criptografada com senha local. Ver
   [docs/pwa-offline.md](docs/pwa-offline.md).
-- **Escrita offline com fila e resolução de conflitos** — transações comuns,
+- **Escrita offline com fila e resolução de conflitos** (o aplicativo para Windows
+  não a oferece) — transações comuns,
   orçamentos, metas, itens da lista de desejos, opções de compra e observações
   manuais de preço podem ser registrados sem conexão e enviados depois, com
   idempotência durável no servidor, versões otimistas e conflitos resolvidos pelo

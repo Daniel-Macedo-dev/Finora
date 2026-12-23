@@ -120,7 +120,11 @@ instalador da página oficial.
 - A API é a mesma do Finora, empacotada com o seu próprio ambiente Java, e traz um
   PostgreSQL 16 embutido; o frontend vai dentro dela.
 - A janela abre `http://127.0.0.1:57431`: API e interface na mesma origem, então
-  cookies, CSRF e o modo offline funcionam como no navegador.
+  cookies, CSRF e a cópia offline funcionam como no navegador.
+- A escrita offline é só da versão web. No aplicativo nada novo entra na fila: se a
+  API não responder, o salvamento falha na hora, avisa e mantém o formulário. O que
+  a 1.1.0 deixou na fila pode ser enviado, lido ou removido na central de
+  sincronização (ver [`offline-sync.md`](offline-sync.md)).
 - Como a API roda no próprio computador, ficar sem Wi-Fi ou internet com o Finora aberto
   não muda nada: ler e salvar continuam funcionando.
 
