@@ -55,7 +55,7 @@ const server = {
   zeroAccount: false,
   /** With `empty`: the balance the dashboard already has for a first account. */
   firstBalance: 0,
-  accountsFail: false,
+  accountsFail: false as boolean | 'network',
   accountsGate: null as null | Promise<void>,
   /** The plan is a recurring card purchase of R$ 300 in 3 installments. */
   cardPlan: false,
@@ -361,6 +361,7 @@ beforeEach(() => {
     }
     if (path === '/accounts') {
       if (server.accountsGate) await server.accountsGate
+      if (server.accountsFail === 'network') throw new TypeError('Failed to fetch')
       if (server.accountsFail) return respond({ detail: 'x' }, 500)
       if (server.accounts) {
         return respond(server.accounts.map((account, index) => ({ id: index + 1, name: `Conta ${index + 1}`, ...account })))
@@ -1897,6 +1898,43 @@ describe('no line states what a read has not said', () => {
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(sentence()).toHaveTextContent('O seu saldo não carregou.')
     expect(document.body).not.toHaveTextContent(FACTS)
+  })
+
+  describe('with a cached empty account list whose reread failed and nothing else', () => {
+    async function open(failure: true | 'network' = true) {
+      server.empty = true
+      server.accountsFail = failure
+      renderHome((cache) => cache.setQueryData(['accounts'], [], { updatedAt: Date.now() - 1000 }))
+      await waitFor(() => expect(client.isFetching()).toBe(0))
+    }
+    const again = () => screen.getByRole('button', { name: 'Tentar novamente' })
+
+    it.each([['by the server', true], ['on the network', 'network']] as const)(
+      'does not say the person has no account after a failure %s',
+      async (_, failure) => {
+        await open(failure)
+        expect(sentence()).toHaveTextContent('O seu saldo não carregou.')
+        expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
+        expect(screen.queryByRole('list', { name: 'O que vai aparecer aqui' })).not.toBeInTheDocument()
+        expect(document.body).not.toHaveTextContent(FACTS)
+        expect(again()).toBeInTheDocument()
+      },
+    )
+
+    it('hands the focus of "Tentar novamente" to the heading once the list is read', async () => {
+      await open()
+      server.accountsFail = false
+      await userEvent.click(again())
+      await waitFor(() => expect(sentence()).toHaveFocus())
+      expect(sentence()).toHaveTextContent('Seu extrato começa com uma conta.')
+    })
+
+    it('keeps the focus on "Tentar novamente" when the list fails again', async () => {
+      await open()
+      await userEvent.click(again())
+      await waitFor(() => expect(client.isFetching()).toBe(0))
+      expect(again()).toHaveFocus()
+    })
   })
 
   it.each([

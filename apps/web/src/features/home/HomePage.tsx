@@ -205,16 +205,17 @@ function Statement() {
   const open = inCurrency.filter((event) => !event.unassigned)
   const loose = inCurrency.length - open.length
 
+  // Nothing on screen says an account exists and the list has not answered: never,
+  // or with an empty list kept from before a reread that failed. It is not known
+  // whether there is anything to write into. The offline copy's list stands.
+  const accountUnknown =
+    (accounts.data === undefined || (!fromCopy && accounts.data.length === 0 && accountsUnread))
+    && balances.length === 0 && events.length === 0 && entries.length === 0 && ordered.length === 0
   // By the accounts, not the balances alone: the API lists no group for a zero
   // one. A balance still wins over a list that may be older than it.
   const empty =
-    !!dashboard.data && !!forecast.data && accounts.data?.length === 0 && balances.length === 0 && events.length === 0
-    && entries.length === 0 && ordered.length === 0
-  // Nothing on screen says an account exists and the list has never answered: it
-  // is not known yet whether there is anything to write into.
-  const accountUnknown =
-    accounts.data === undefined && balances.length === 0 && events.length === 0 && entries.length === 0
-    && ordered.length === 0
+    !accountUnknown && !!dashboard.data && !!forecast.data && accounts.data?.length === 0 && balances.length === 0
+    && events.length === 0 && entries.length === 0 && ordered.length === 0
 
   let headline: ReactNode
   if (dashboard.isPending) {
@@ -227,7 +228,7 @@ function Statement() {
         <strong><span className="home-updating">atualizando…</span></strong>
       </>
     )
-  } else if (!dashboard.data || oldBalance || (accountUnknown && accounts.isError)) {
+  } else if (!dashboard.data || oldBalance || (accountUnknown && accountsUnread)) {
     headline = <>O seu saldo não carregou.</>
   } else if (accountUnknown) {
     headline = <>Carregando o seu saldo…</>
@@ -464,7 +465,7 @@ function Statement() {
         )}
         {/* With the account unknown the forecast's own panel is not there to offer the retry. */}
         {(accountUnknown
-          ? accounts.isError || dashboard.isError || forecastFailed
+          ? accountsUnread || dashboard.isError || forecastFailed
           : !forecastFailed && ((dashboard.isError && !keptBalance) || oldBalance || definitionsFailed)) && (
           <p className="home-error" role="alert">
             Parte do extrato não carregou.{' '}
