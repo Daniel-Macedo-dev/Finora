@@ -6,6 +6,8 @@ import { errorMessage } from '../../components/states'
 import { currencyLabel } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS } from '../shared/types'
 import { useAccounts } from '../shared/api'
+import AccountOptions from './AccountOptions'
+import { accountKind } from './account-kind'
 import { useUploadStatement } from './api'
 import FileDropZone from './FileDropZone'
 import { MAX_UPLOAD_BYTES, type BatchDetail } from './types'
@@ -111,27 +113,21 @@ export default function StatementUploadDialog({
           label="Conta de destino"
           hint={
             chosenAccount
-              ? `${chosenAccount.name}: o extrato será lido em ${currencyLabel(chosenAccount.currency)}. Nada é convertido.`
+              ? `${chosenAccount.name} (${ACCOUNT_TYPE_LABELS[chosenAccount.type]}): o extrato será lido em ${currencyLabel(chosenAccount.currency)}. Nada é convertido.`
               : 'Somente contas correntes e poupanças recebem extratos. A moeda da conta é a moeda em que o extrato será lido — nada é convertido.'
           }
         >
           <select
-            className="select si-select"
+            className="select si-select si-account-select"
             value={accountId}
             title={
-              chosenAccount
-                ? `${chosenAccount.name} • ${ACCOUNT_TYPE_LABELS[chosenAccount.type]} • ${currencyLabel(chosenAccount.currency)}`
-                : undefined
+              chosenAccount ? `${chosenAccount.name} • ${accountKind(chosenAccount)}` : undefined
             }
             onChange={(event) => setAccountId(event.target.value)}
             required
           >
             <option value="">Escolha a conta</option>
-            {eligibleAccounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name} • {ACCOUNT_TYPE_LABELS[account.type]} • {currencyLabel(account.currency)}
-              </option>
-            ))}
+            <AccountOptions accounts={eligibleAccounts} />
           </select>
         </FormField>
 
