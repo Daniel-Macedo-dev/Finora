@@ -18,12 +18,12 @@ import org.springframework.transaction.annotation.Transactional;
  *         + account-linked incomes − account-linked regular expenses
  *           (only those with occurredOn &lt;= today)
  *         − completed, non-reversed credit-card invoice payments
- *           (all of them, whatever their date)
+ *           (only those with paidOn &lt;= today)
  * </pre>
  *
- * <p>"Today" is the business clock's date. A transaction dated later is stored
- * and forecast but has not moved money yet; it joins the balance on its day
- * with no write.
+ * <p>"Today" is the business clock's date. A transaction or an invoice payment
+ * dated later is stored and forecast but has not moved money yet; it joins the
+ * balance on its day with no write.
  *
  * <p>Card purchases never touch a bank account — only paying the invoice
  * moves cash, and it moves it exactly once (reversals restore it once).
@@ -45,10 +45,11 @@ public class AccountBalanceService {
     }
 
     public BigDecimal currentBalance(Account account) {
+        LocalDate today = LocalDate.now(clock);
         BigDecimal movement = accounts.netMovementThrough(
-                account.getId(), account.getUserId(), LocalDate.now(clock));
+                account.getId(), account.getUserId(), today);
         BigDecimal settled = invoicePayments.sumCompletedByAccount(
-                account.getId(), account.getUserId());
+                account.getId(), account.getUserId(), today);
         return account.getOpeningBalance()
                 .add(movement != null ? movement : BigDecimal.ZERO)
                 .subtract(settled);
@@ -66,9 +67,11 @@ public class AccountBalanceService {
      * @return balance per account id, in the caller's iteration order
      */
     public Map<Long, BigDecimal> currentBalances(Long userId, List<Account> accountList) {
+        LocalDate today = LocalDate.now(clock);
         Map<Long, BigDecimal> movements = toMap(
-                accounts.netMovementGroupedByAccount(userId, LocalDate.now(clock)));
-        Map<Long, BigDecimal> settled = toMap(invoicePayments.sumCompletedGroupedByAccount(userId));
+                accounts.netMovementGroupedByAccount(userId, today));
+        Map<Long, BigDecimal> settled = toMap(
+                invoicePayments.sumCompletedGroupedByAccount(userId, today));
         Map<Long, BigDecimal> balances = new LinkedHashMap<>();
         for (Account account : accountList) {
             balances.put(

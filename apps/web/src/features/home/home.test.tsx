@@ -10,7 +10,8 @@ import { currentMonth, todayIso } from '../../lib/month'
 import { AUTH_ME_KEY } from '../auth/api'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../../offline/connection'
 import { hydrateAllowedQueries } from '../../offline/queryPersistence'
-import { addDays, dayMonth } from './model'
+import { FORECAST_SOURCE_LABELS, type ForecastEvent } from '../forecast/types'
+import { addDays, dayMonth, isWaiting } from './model'
 
 let vaultState = 'ABSENT'
 vi.mock('../../offline/VaultProvider', () => ({
@@ -95,6 +96,8 @@ const server = {
   commitmentsFail: false,
   /** A read that never answers. */
   stuck: null as null | string,
+  /** A card payment recorded for a later day. */
+  payment: null as null | object,
   /** No recorded entry looks like the rent. */
   noLikely: false,
   invoiceGate: null as null | Promise<void>,
@@ -122,7 +125,7 @@ function reset() {
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false, noRecoveryCode: false, twoLikely: false,
     account: null, balances: null, accounts: null, usdBill: false, entriesFail: false, entriesGate: null,
-    commitmentsFail: false, stuck: null, noLikely: false, invoiceGate: null, lostThenDown: false,
+    commitmentsFail: false, stuck: null, noLikely: false, invoiceGate: null, lostThenDown: false, payment: null,
   })
 }
 
@@ -197,6 +200,7 @@ function events() {
       dueDate: AHEAD_DAY, dueStatus: 'AHEAD', balanceAfter: 40,
     }))
   }
+  if (server.payment) list.push({ ...server.payment })
   return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
 }
 
@@ -500,6 +504,23 @@ describe('the statement', () => {
     const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
     await waitFor(() => expect(ahead).toHaveTextContent(money('fica R$ 1.324,27')))
     expect(ahead).toHaveTextContent('menor saldo')
+  })
+
+  it('shows a card payment dated ahead as an ordinary line that asks nothing', async () => {
+    const payment = bill({
+      date: AHEAD_DAY, description: 'Pagamento da fatura Azul · julho', amount: -900, source: 'CARD_INVOICE_PAYMENT',
+      commitmentId: null, scheduledDate: null, invoiceId: 4, creditCardId: 2, dueDate: AHEAD_DAY, dueStatus: 'AHEAD',
+      balanceAfter: 424.27,
+    }) as unknown as ForecastEvent
+    server.payment = payment
+    renderHome()
+    await loaded()
+    const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    expect(isWaiting(payment)).toBe(false)
+    expect(await within(ahead).findByText('Pagamento da fatura Azul · julho')).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: payment.description })).not.toBeInTheDocument()
+    expect(within(ahead).queryByRole('link', { name: payment.description })).not.toBeInTheDocument()
+    expect(FORECAST_SOURCE_LABELS[payment.source]).toBe('Pagamento de fatura')
   })
 
   it('keeps the next installment ahead while the first one waits', async () => {
