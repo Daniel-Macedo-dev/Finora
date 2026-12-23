@@ -245,7 +245,7 @@ export default function ForecastPage() {
     <div className="forecast-page">
       <PageHeader
         title="Previsão de caixa"
-        description="Movimentação futura de caixa. Uma projeção, não uma garantia de saldo."
+        description="Projeção, não garantia de saldo."
       />
 
       <div className="forecast-toolbar">

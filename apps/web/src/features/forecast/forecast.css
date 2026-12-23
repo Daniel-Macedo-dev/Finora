@@ -69,10 +69,14 @@
   background: var(--bg-surface);
 }
 
+/* The group carries the only outline: a button inside it is text until it is
+   hovered, focused or chosen. */
 .forecast-horizons .forecast-horizon {
   min-height: var(--target-min);
   min-width: var(--target-min);
   padding-inline: var(--space-xs);
+  border-color: transparent;
+  border-radius: var(--radius-sm);
 }
 
 .forecast-horizons .forecast-horizon[aria-pressed='true'],

@@ -201,6 +201,36 @@ describe('ForecastPage', () => {
     expect(screen.getByRole('button', { name: '90 dias' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('says in one short line under the title that this is a projection, not a promise', async () => {
+    renderForecast(BASE_FORECAST)
+    expect(await screen.findByText('Projeção, não garantia de saldo.')).toHaveClass('page-description')
+    expect(screen.queryByText(/Movimentação futura/)).not.toBeInTheDocument()
+  })
+
+  it('outlines the group of horizons, not each button, and fills only the chosen one', async () => {
+    renderForecast(BASE_FORECAST)
+    await screen.findByText(/Menor saldo/)
+    const rules = [...cssRules('index.css'), ...cssRules('features/forecast/forecast.css')]
+    const group = screen.getByRole('group', { name: 'Horizonte da previsão' })
+    expect(declaredValue(group, 'border-color', rules)).toBe('var(--control-border)')
+    for (const button of within(group).getAllByRole('button')) {
+      expect(declaredValue(button, 'border-color', rules), button.textContent!).toBe('transparent')
+    }
+    const chosen = within(group).getByRole('button', { name: '90 dias', pressed: true })
+    expect(declaredValue(chosen, 'background', rules)).toBe('var(--bg-inset)')
+    expect(declaredValue(chosen, 'font-weight', rules)).toBe('600')
+    const other = within(group).getByRole('button', { name: '30 dias', pressed: false })
+    expect(declaredValue(other, 'background', rules)).toBe('transparent')
+    // Hover and the keyboard ring stay the shared ones: nothing here removes them.
+    const sheet = cssRules('features/forecast/forecast.css')
+    const removed = sheet.filter(
+      (rule) =>
+        rule.selectors.some((selector) => selector.includes('.forecast-horizon')) &&
+        rule.declarations.some(([name, value]) => name === 'outline' && /^(none|0)\b/.test(value)),
+    )
+    expect(removed).toEqual([])
+  })
+
   it('gives income an explicit plus sign next to its amount', async () => {
     renderForecast(BASE_FORECAST)
     const salary = (await screen.findByText('Salário')).closest('li')!
