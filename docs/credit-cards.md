@@ -65,12 +65,15 @@ passam ambas pela checagem de limite desatualizada. Depois de obter o lock, o
 cartão é relido: limite, dias de fechamento e vencimento e arquivamento alterados
 durante a espera já valem para a compra. Editar e cancelar uma compra, editar o
 cartão e arquivá-lo usam o mesmo lock e decidem pelo estado relido depois dele.
-Criar ou estornar ajuste e estornar pagamento também travam o cartão, sempre
-antes da fatura; desarquivar usa o mesmo lock.
+Pagar, estornar pagamento e criar ou estornar ajuste também travam o cartão,
+sempre antes da fatura; desarquivar usa o mesmo lock.
 Um cartão arquivado recusa o que aumentaria o saldo (ajuste de débito, estorno de
 ajuste de crédito e estorno de pagamento, com `CARD_ARCHIVED`) até ser
 desarquivado, e continua aceitando pagamento, ajuste de crédito e estorno de
-ajuste de débito.
+ajuste de débito. Nele também não mudam o valor, a data nem o número de
+parcelas de uma compra (`CARD_ARCHIVED`). O arquivamento olha fatura por fatura:
+qualquer uma com valor em aberto o impede (`CARD_HAS_OUTSTANDING_BALANCE`),
+mesmo que a soma do cartão esteja zerada.
 
 ## Limite disponível (`CardLimitService`)
 
@@ -122,6 +125,9 @@ consumido de novo. Estornar duas vezes é rejeitado. Histórico de pagamento nun
 - Cancelamento preserva a compra e as parcelas como `CANCELLED` (fora de faturas,
   orçamentos e limite), e é bloqueado quando já houve pagamento
   (`PURCHASE_INVOICE_ALREADY_PAID`) — dinheiro que já circulou exige ajuste.
+- Cancelar ou editar uma compra não pode deixar nenhuma fatura dela negativa
+  (`PURCHASE_COVERED_BY_CREDIT`): estorne antes o crédito na fatura. Vale também
+  para o estorno de ocorrência e de conversão que cancelam a compra.
 
 ## Ajustes de fatura
 
