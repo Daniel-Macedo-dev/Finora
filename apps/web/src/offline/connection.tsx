@@ -172,6 +172,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const current = useRef<ConnectionState>('ONLINE')
   // Bumped by every newer piece of news, so that a late probe answer is dropped.
   const news = useRef(0)
+  // Only the latest question of `ask` counts.
+  const latestQuestion = useRef(0)
 
   const move = useCallback((next: ConnectionState) => {
     current.current = next
@@ -190,14 +192,24 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     }
   }, [move])
 
-  /** Asks the API once. */
+  /** Asks the API, again if news arrives that the silence may be newer than. */
   const ask = useCallback((onSilence: () => void) => {
-    const asked = ++news.current
-    void probeApi().then((answers) => {
-      if (asked !== news.current) return
-      if (answers) report(true)
-      else onSilence()
-    })
+    const send = () => {
+      const question = ++latestQuestion.current
+      const asked = ++news.current
+      void probeApi().then((answers) => {
+        if (question !== latestQuestion.current) return
+        if (asked !== news.current) {
+          // The news may answer a request sent before this question, and while
+          // online nothing else would ask again.
+          if (!answers && current.current === 'ONLINE') send()
+          return
+        }
+        if (answers) report(true)
+        else onSilence()
+      })
+    }
+    send()
   }, [report])
 
   /** The browser says the network is gone: a reason to ask, not an answer. */
@@ -223,7 +235,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     listeners.add(report)
     if (!navigator.onLine) onNetworkLost()
     return () => {
-      news.current += 1
+      latestQuestion.current += 1
       networkDropped = false
       window.removeEventListener('offline', onOffline)
       window.removeEventListener('online', onOnline)
