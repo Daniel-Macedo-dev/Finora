@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { hashKey, QueryCache, QueryClient, useQueryClient } from '@tanstack/react-query'
+import { hashKey, onlineManager, QueryCache, QueryClient, useQueryClient } from '@tanstack/react-query'
 import { AUTH_ME_KEY, readSessionAccount } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
@@ -16,7 +16,7 @@ import { OfflineMutationError } from '../lib/api'
 import { isDesktopApp } from '../lib/desktop'
 import { invalidateFinancialData } from '../lib/financialData'
 import { isCurrencyCode, type CurrencyCode } from '../lib/money'
-import { dropAccountData } from './accountCache'
+import { dropAccountData, dropCopyData } from './accountCache'
 import {
   createVault,
   emptyPayload,
@@ -36,7 +36,7 @@ import {
   refreshSettingsInBackground,
   serializeAllowedQueries,
 } from './queryPersistence'
-import { sessionStamp, setOfflineUnlocked } from './session'
+import { isOfflineUnlocked, sessionStamp, setOfflineUnlocked } from './session'
 import {
   countByStatus,
   discardEntry,
@@ -226,6 +226,44 @@ function currentMonth(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 }
 
+/**
+ * For a copy about to be locked in this tab: its stored answers when the screens
+ * may stay, which takes a copy used online, under its owner's session as last
+ * read, holding only that account's answers. Undefined at any doubt. Asked
+ * before the copy is forgotten.
+ */
+function answersUnderKeptScreens(
+  client: QueryClient,
+  copy: VaultPayload | null,
+): VaultPayload['queries'] | undefined {
+  if (!copy?.ownViews || isOfflineUnlocked() || !onlineManager.isOnline()) return undefined
+  const read = client.getQueryState<AuthUser | null>(AUTH_ME_KEY)
+  return read?.status === 'success' && read.data?.id === copy.owner.id ? copy.queries : undefined
+}
+
+/** Everything but the session answer: nothing is asked again under no session. */
+function dropEndedSessionData(client: QueryClient): void {
+  client.removeQueries({ predicate: (query) => query.queryKey[0] !== AUTH_ME_KEY[0] })
+  client.getMutationCache().clear()
+}
+
+/**
+ * Screens were kept on the last answer about the session, and another tab may
+ * have changed the cookie since. So the server is asked. A failed read changes
+ * nothing.
+ */
+function confirmKeptSession(client: QueryClient, ownerId: number): void {
+  const sameSession = sessionStamp()
+  void readSessionAccount().then((account) => {
+    if (account === undefined || account?.id === ownerId) return
+    // What this tab learned meanwhile is newer, unless it is the same news.
+    const sameNews = account === null && client.getQueryData(AUTH_ME_KEY) === null
+    if (!sameSession() && !sameNews) return
+    client.setQueryData(AUTH_ME_KEY, account)
+    if (account === null) dropEndedSessionData(client)
+  })
+}
+
 export function VaultProvider({
   children,
   send = sendMutations,
@@ -269,20 +307,32 @@ export function VaultProvider({
   }, [])
 
   useEffect(() => {
+    // The answer may come after this provider is gone, when nothing may be set.
+    let ended = false
     void loadVault()
       .then((vault) => {
+        if (ended) return
         setState(vault ? 'LOCKED' : 'ABSENT')
         setUpdatedAt(vault?.updatedAt ?? null)
         setSize(vault ? encryptedSize(vault) : null)
       })
       .catch(() => {
+        if (ended) return
         setState('ABSENT')
         setError('O armazenamento offline não está disponível neste computador.')
       })
+    return () => {
+      ended = true
+    }
   }, [])
 
   const close = useCallback(
-    (owner: VaultPayload['owner'] | undefined) => {
+    (owner: VaultPayload['owner'] | undefined, refused = false) => {
+      // A refusal may come from the server while the cache still names the owner.
+      const underScreens = answersUnderKeptScreens(
+        queryClient,
+        session.current && !refused ? payloadRef.current : null,
+      )
       setOfflineUnlocked(false)
       locks.current += 1
       session.current = null
@@ -293,11 +343,14 @@ export function VaultProvider({
       // of the copy: dropping it would only have it asked for again.
       const account = queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY)
       if (account === null) {
-        // Nothing is asked again under no session.
-        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== AUTH_ME_KEY[0] })
-        queryClient.getMutationCache().clear()
+        dropEndedSessionData(queryClient)
       } else if (owner && isOtherAccount(account, owner)) {
         dropAccountData(queryClient)
+      } else if (underScreens) {
+        // Emptying the cache would take the session answer, and with it every
+        // screen and what was typed in it.
+        dropCopyData(queryClient, underScreens)
+        if (account) confirmKeptSession(queryClient, account.id)
       } else {
         queryClient.clear()
       }
@@ -312,7 +365,7 @@ export function VaultProvider({
   /** Locks because another account is signed in, and says so. */
   const refuse = useCallback(
     (owner: VaultPayload['owner']) => {
-      close(owner)
+      close(owner, true)
       closedBecause.current = OTHER_ACCOUNT_MESSAGE
       setError(OTHER_ACCOUNT_MESSAGE)
     },
@@ -1147,27 +1200,39 @@ export function VaultProvider({
     [refuseOtherAccount, save],
   )
 
+  // The lock timers follow whether a copy is open, not its contents: a save is
+  // not activity, and must not restart a countdown already running.
+  const open = payload !== null
+
   useEffect(() => {
-    if (!payload) return
-    const timeoutMs = 15 * 60_000
-    let timer = window.setTimeout(lock, timeoutMs)
+    if (!open) return
+    const inactivityMs = 15 * 60_000
+    const backgroundMs = 5 * 60_000
+    let inactivity = window.setTimeout(lock, inactivityMs)
+    let background: number | undefined
     const reset = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(lock, timeoutMs)
+      window.clearTimeout(inactivity)
+      inactivity = window.setTimeout(lock, inactivityMs)
     }
-    const hidden = () => {
-      if (document.hidden) timer = window.setTimeout(lock, 5 * 60_000)
+    const visibilityChanged = () => {
+      if (document.hidden) {
+        background ??= window.setTimeout(lock, backgroundMs)
+      } else {
+        window.clearTimeout(background)
+        background = undefined
+      }
     }
     window.addEventListener('pointerdown', reset)
     window.addEventListener('keydown', reset)
-    document.addEventListener('visibilitychange', hidden)
+    document.addEventListener('visibilitychange', visibilityChanged)
     return () => {
-      window.clearTimeout(timer)
+      window.clearTimeout(inactivity)
+      window.clearTimeout(background)
       window.removeEventListener('pointerdown', reset)
       window.removeEventListener('keydown', reset)
-      document.removeEventListener('visibilitychange', hidden)
+      document.removeEventListener('visibilitychange', visibilityChanged)
     }
-  }, [lock, payload])
+  }, [lock, open])
 
   const counts = useMemo(() => (payload ? countByStatus(payload) : EMPTY_COUNTS), [payload])
   const entries = useMemo(

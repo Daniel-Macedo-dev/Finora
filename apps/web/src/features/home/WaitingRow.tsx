@@ -16,6 +16,7 @@ import { useAccounts } from '../shared/api'
 import type { Transaction } from '../transactions/types'
 import Entries from './Entries'
 import { addDays, dayMonth, monthShort, refused } from './model'
+import { useFocusAfter } from './useFocusAfter'
 
 export type Outcome = 'recorded' | 'linked' | 'skipped' | 'moved' | 'paid' | 'reversed' | 'later'
 
@@ -129,6 +130,13 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
   const primary = useRef<HTMLButtonElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
   const line = useRef<HTMLButtonElement>(null)
+  /** The amount of the payment form, while it is open. */
+  const amountField = useRef<HTMLInputElement>(null)
+  const row = useRef<HTMLElement>(null)
+  /** The two "Conferir de novo": of a payment sent, and of the matching entries. */
+  const askAgain = useRef<HTMLButtonElement>(null)
+  const readAgain = useRef<HTMLButtonElement>(null)
+  const focusAfter = useFocusAfter()
 
   const plannedOnly = commitment?.targetKind === 'PROJECTION_ONLY'
   // The API no longer lists it and nothing here answered it: there is nothing
@@ -146,14 +154,20 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
       // Given back only if the person has not moved on.
       if (document.activeElement === line.current) focusNext.current = true
     }
+    // A payment that failed because nothing is owed any more takes the form with it.
+    if (gone && error != null && document.activeElement === document.body) focusNext.current = true
     if (!focusNext.current || busy) return
     focusNext.current = false
     // A row closed meanwhile keeps the focus where the person put it. While the
     // answer is disabled by a read in flight, the row's line holds it.
     if (!open) return
+    // Nor is it taken from someone who has moved on to another part of the page.
+    if (document.activeElement !== document.body && !row.current?.contains(document.activeElement)) return
     parked.current = held
-    ;(unchecked || held ? line.current : primary.current ?? said.current)?.focus()
-  }, [busy, outcome, rejected.length, held, gone]) // eslint-disable-line react-hooks/exhaustive-deps
+    // A failed payment leaves its form open: back to the amount that was sent.
+    const retype = error != null && !outcome ? amountField.current : null
+    ;(unchecked || held ? line.current : retype ?? primary.current ?? said.current)?.focus()
+  }, [busy, outcome, rejected.length, held, gone, checking]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The bell and the row are the same fact. */
   function refreshBell() {
@@ -231,6 +245,8 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
         if (found) next = settledAs(found, known, due, purchase)
       }
       if (cancelled) return
+      // "Conferir de novo" leaves with the answer: its focus goes on to the row.
+      if (askAgain.current && document.activeElement === askAgain.current) focusNext.current = true
       setChecking(false)
       // Nothing changed on the server: the refusal stays said.
       if (!next || (known?.outcome && next.outcome === known.outcome)) return
@@ -343,7 +359,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <article className="home-row" data-outcome={outcome} data-ask={ask || undefined} data-late={(late && !settled && !gone) || undefined} aria-labelledby={`${id}-title`}>
+    <article ref={row} className="home-row" data-outcome={outcome} data-ask={ask || undefined} data-late={(late && !settled && !gone) || undefined} aria-labelledby={`${id}-title`}>
       <h3>
         <button
           ref={line}
@@ -435,6 +451,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
             titleId={`${id}-title`}
             noteId={`${id}-pay`}
             primary={outcome ? undefined : primary}
+            amountField={amountField}
             onPay={payInvoice}
           />
         )}
@@ -442,6 +459,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
           <p className="home-note">
             Conferindo se o pagamento chegou.{' '}
             <button
+              ref={askAgain}
               type="button"
               className="home-link"
               data-offline-allowed="true"
@@ -537,7 +555,16 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
             {checkFailed && !offline && !plannedOnly && (
               <p className="home-error" role="alert">
                 Não deu para conferir se já está lançado.{' '}
-                <button type="button" className="home-link" data-offline-allowed="true" onClick={() => void read.refetch()}>
+                <button
+                  ref={readAgain}
+                  type="button"
+                  className="home-link"
+                  data-offline-allowed="true"
+                  // The question, the button again, or the posting button: what took this one's place.
+                  onClick={() => focusAfter(read.refetch(), () =>
+                    panel.current?.querySelector<HTMLElement>('[data-question]') ?? readAgain.current
+                      ?? (primary.current?.disabled ? line.current : primary.current))}
+                >
                   Conferir de novo
                 </button>
               </p>
@@ -675,7 +702,7 @@ function Later({ income, unassigned, when, movable, disabled, describedBy, noteI
   )
 }
 
-function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleId, noteId, primary, onPay }: {
+function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleId, noteId, primary, amountField, onPay }: {
   event: ForecastEvent
   owed: number
   /** Nothing current says what is owed: the figure stands, sending waits. */
@@ -686,12 +713,16 @@ function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleI
   titleId: string
   noteId: string
   primary: RefObject<HTMLButtonElement | null> | undefined
+  amountField: RefObject<HTMLInputElement | null>
   onPay: (request: PaymentRequest) => void
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const accounts = useAccounts()
   const payers = (accounts.data ?? []).filter((account) => !account.archived && account.currency === event.currency)
+  // Only a list that was read says there is none.
+  const noPayer = accounts.isError ? 'As contas não carregaram'
+    : accounts.data ? 'Nenhuma conta nesta moeda' : 'Carregando as contas…'
   const [chosen, setChosen] = useState('')
   const [typed, setTyped] = useState<string | null>(null)
   const [paidOn, setPaidOn] = useState(todayIso())
@@ -747,12 +778,13 @@ function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleI
     >
       <label className="home-pay-wide" htmlFor={`${id}-account`}>Saiu da conta</label>
       <select id={`${id}-account`} className="select home-pay-wide" value={accountId} onChange={(e) => setChosen(e.target.value)}>
-        {payers.length === 0 && <option value="">Nenhuma conta nesta moeda</option>}
+        {payers.length === 0 && <option value="">{noPayer}</option>}
         {payers.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
       </select>
       <label htmlFor={`${id}-amount`}>Valor pago</label>
       <label htmlFor={`${id}-date`}>Pago em</label>
       <input
+        ref={amountField}
         id={`${id}-amount`}
         className="input"
         inputMode="decimal"

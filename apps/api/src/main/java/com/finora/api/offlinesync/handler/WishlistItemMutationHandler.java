@@ -100,7 +100,7 @@ public class WishlistItemMutationHandler implements MutationHandler {
         WishlistItem existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(),
                 wishlist.get(existing.getId()),
-                "Este item foi alterado em outro dispositivo depois da sua edição offline.");
+                "Este item foi alterado depois desta mudança.");
         wishlist.update(existing.getId(), (WishlistItemRequest) command.payload());
         // The optimistic version is assigned at flush; read it only afterwards.
         command.flush().run();
@@ -113,7 +113,7 @@ public class WishlistItemMutationHandler implements MutationHandler {
         WishlistItem existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(),
                 wishlist.get(existing.getId()),
-                "Este item foi alterado em outro dispositivo depois da sua exclusão offline.");
+                "Este item foi alterado depois desta mudança.");
         Long id = existing.getId();
         wishlist.delete(id);
         return new AppliedMutation(existing.getClientResourceId(), id, null, null);
@@ -122,7 +122,7 @@ public class WishlistItemMutationHandler implements MutationHandler {
     private WishlistItem require(MutationCommand command) {
         return command.resolver().findWishlistItem(command.userId(), command.target())
                 .orElseThrow(() -> ResourceResolver.remoteDeleted(
-                        "Este item da lista de desejos não existe mais no servidor."));
+                        "Este item da lista de desejos não existe mais no Finora."));
     }
 
     private static String blankToNull(String value) {

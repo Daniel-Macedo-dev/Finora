@@ -342,6 +342,15 @@ saldo atual da conta, enquanto a previsão o listava como ainda por vir. O saldo
 passou a contar só as transações até a data de hoje, igual à abertura da
 previsão. Sem migração nem mudança de API. Ver [domain-model.md](domain-model.md).
 
+**Dívida do cartão não se esconde: corrigido.** Sem migração. Ver
+[credit-cards.md](credit-cards.md).
+
+- Cartão arquivado recusa edição financeira da compra.
+- Cancelamento ou edição nunca deixa uma fatura abaixo de zero.
+- Arquivar verifica cada fatura.
+- A conversão de crédito legado agora anuncia o bloqueio por crédito antes do
+  estorno.
+
 ### Primeira tela: Extrato
 
 Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
@@ -352,7 +361,9 @@ de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
 dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
 a carregar a fonte do app sem internet. Em seguida, a tela deixou de oferecer
 desfazer depois de uma recusa do servidor, de lançar ou pagar com a previsão
-desatualizada e de repetir um gasto sem avisar quando a resposta se perde. Ver
+desatualizada e de repetir um gasto sem avisar quando a resposta se perde. A
+tela também passou a dizer só o que sabe: saldo zero e negativo como tais, e
+nenhuma lista não lida apresentada como vazia ou completa. Ver
 [forecast.md](forecast.md) e [design/DESIGN.md](design/DESIGN.md).
 
 ## Aplicativo para Windows

@@ -316,6 +316,34 @@ describe('SettingsPage: the typed assumptions', () => {
 })
 
 describe('SettingsPage: when the settings cannot be read', () => {
+  const sentences = [
+    'A moeda base não pôde ser lida agora.',
+    'As premissas não puderam ser lidas agora.',
+  ]
+
+  it('does not ask twice to try again when the API did not answer', async () => {
+    const { NetworkError } = await import('../../lib/api')
+    apiGet.mockRejectedValue(new NetworkError())
+    renderPage()
+
+    for (const sentence of sentences) {
+      expect(await screen.findByText(sentence)).toBeInTheDocument()
+    }
+    for (const alert of screen.getAllByRole('alert')) {
+      expect(alert).not.toHaveTextContent('Tente novamente.')
+    }
+  })
+
+  it('keeps the advice to try again after any other failure', async () => {
+    const { ApiError } = await import('../../lib/api')
+    apiGet.mockRejectedValue(new ApiError(500, 'Erro', 'Erro interno.'))
+    renderPage()
+
+    for (const sentence of sentences) {
+      expect(await screen.findByText(`${sentence} Tente novamente.`)).toBeInTheDocument()
+    }
+  })
+
   it('offers a retry in the base currency and in the assumptions, and recovers', async () => {
     const { NetworkError } = await import('../../lib/api')
     apiGet.mockRejectedValueOnce(new NetworkError())

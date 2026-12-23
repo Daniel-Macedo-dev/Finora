@@ -192,12 +192,17 @@
 /* Money coming in: its plus sign, weight and a patch, in the colour of income. */
 .home-day li[data-income] .home-what-amount { padding: 0 var(--space-sm); background: var(--positive-soft); border-radius: var(--radius-xs); color: var(--positive); font-weight: var(--fw-strong); }
 /* The balance after each event is quiet; only the lowest one speaks up. */
-.home-ends { display: flex; justify-content: flex-end; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-xs) !important; font-size: var(--fs-label); color: var(--ink-secondary); }
-.home-ends b { font-size: var(--fs-body-md); font-weight: var(--fw-label); }
-.home-day li:not([data-lowest]) .home-ends b::before { content: '→ ' / ''; font-weight: var(--fw-body); }
+.home-ends { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-xs) !important; font-size: var(--fs-label); color: var(--ink-secondary); }
+/* A minus sign never leaves its figure; the words above give way instead. */
+.home-ends b { font-size: var(--fs-body-md); font-weight: var(--fw-label); white-space: nowrap; }
 .home-day li[data-lowest] :is(.home-low, .home-ends b) { color: var(--accent); }
 .home-day li[data-lowest] .home-ends b { font-size: var(--fs-headline); font-weight: var(--fw-strong); }
-.home-low { margin-right: auto; font-weight: var(--fw-strong); }
+.home-low { margin-right: auto; font-weight: var(--fw-strong); white-space: nowrap; }
+
+/* One line in the app's window, so the entry line stays in sight under it. */
+.home .recovery-notice-body { gap: var(--space-sm); }
+.home .recovery-notice-text { flex-basis: 0; font-size: var(--fs-caption); }
+.home .recovery-notice .btn { padding-inline: var(--space-sm); }
 
 .home-older { margin-top: var(--space-sm); }
 .home-older > a { display: inline-flex; align-items: center; min-height: var(--target-min); color: var(--ink-primary); }
