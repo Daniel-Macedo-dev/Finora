@@ -330,6 +330,8 @@ npm run typecheck    # tsc -b
 npm run lint         # oxlint
 ```
 
+Um arquivo CSS alterado faz `npm run test -- --changed <base>` rodar todos os testes web.
+
 Testes de comportamento, não de snapshot: `formatDate/formatMonth/formatPercent`
 (inclusive imunidade a timezone), `<Money>` com moeda obrigatória (BRL, USD sem
 `R$`, JPY sem centavos), `parseMoneyInput` pt-BR, `ApiError`/`NetworkError`,
