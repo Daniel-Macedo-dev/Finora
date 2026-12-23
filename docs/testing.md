@@ -263,6 +263,9 @@ relaxar nenhuma asserção.
   avisa a conta trazida para a janela, mantém a mesma linha ao mover de novo, a
   resolve quando é adiada para depois dela e a mantém quando é antecipada para
   antes.
+- **Notificações de risco de caixa** (`NotificationCashRiskRolloverTest`, com as
+  regras da linha em `NotificationTest`): o sync em dias diferentes mantém o
+  aviso lido, dispensado ou adiado enquanto o saldo segue negativo.
 - **Migração** (`MigrationFromPopulatedV8Test`): banco V8 populado → V9
   preservando todos os dados; legados migram `MANUAL`/`PROJECTION_ONLY` (nunca
   auto-executam); constraints e FKs de posse do V9 válidas.
