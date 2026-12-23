@@ -20,6 +20,10 @@ Storage. Caches estáticos obsoletos são removidos na ativação. Um worker nov
 aguardando, a interface anuncia a atualização e só envia `SKIP_WAITING` após a
 ação “Atualizar agora”; o helper do Workbox recarrega após a troca do controller.
 
+No aplicativo para Windows a tela nova vale já na primeira abertura depois de uma
+atualização: antes de subir a API, o shell apaga só o service worker e o Cache
+Storage da origem, nunca o IndexedDB, o `localStorage` ou os cookies.
+
 Quando o arquivo de uma página não carrega, a tela de erro toma o lugar da
 página e só recarrega a pedido da pessoa, nunca sozinha:
 
