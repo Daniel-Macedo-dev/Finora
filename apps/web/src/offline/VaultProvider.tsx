@@ -14,6 +14,7 @@ import type { AuthUser } from '../features/auth/types'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
 import { invalidateFinancialData } from '../lib/financialData'
 import { isCurrencyCode, type CurrencyCode } from '../lib/money'
+import { dropAccountData } from './accountCache'
 import {
   createVault,
   emptyPayload,
@@ -288,9 +289,12 @@ export function VaultProvider({
       // An answer saying the session ended or is another account's is not part
       // of the copy: dropping it would only have it asked for again.
       const account = queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY)
-      if (account === null || (owner && isOtherAccount(account, owner))) {
+      if (account === null) {
+        // Nothing is asked again under no session.
         queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== AUTH_ME_KEY[0] })
         queryClient.getMutationCache().clear()
+      } else if (owner && isOtherAccount(account, owner)) {
+        dropAccountData(queryClient)
       } else {
         queryClient.clear()
       }

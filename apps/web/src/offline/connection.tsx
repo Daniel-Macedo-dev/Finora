@@ -10,6 +10,7 @@ import {
 import { AUTH_ME_KEY } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { ApiError, NetworkError, probeApi } from '../lib/api'
+import { dropAccountData } from './accountCache'
 import { advanceSession, isOfflineUnlocked } from './session'
 
 export type ConnectionState = 'ONLINE' | 'OFFLINE' | 'RECONNECTING'
@@ -116,10 +117,7 @@ function followSession(client: QueryClient): void {
     if (known !== undefined) advanceSession()
     known = account
     if (account === null) return
-    if (lastSignedIn !== undefined && lastSignedIn !== account) {
-      client.removeQueries({ predicate: (query) => query.queryKey[0] !== AUTH_ME_KEY[0] })
-      client.getMutationCache().clear()
-    }
+    if (lastSignedIn !== undefined && lastSignedIn !== account) dropAccountData(client)
     lastSignedIn = account
   })
 }
