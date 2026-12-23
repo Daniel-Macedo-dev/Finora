@@ -365,7 +365,10 @@ Enquanto a criação de um registro está na fila, **em qualquer estado**
 (bloqueada, recusada, em conflito ou sem resposta), nenhuma mudança posterior
 dele é enviada nem sai da fila sozinha: ela espera, ou é incorporada à criação
 quando o servidor com certeza não a tem. O mesmo vale atrás de uma mudança
-anterior bloqueada, para o valor antigo não sobrescrever o novo. Uma observação
+anterior bloqueada ou ainda por enviar (inclusive reenfileirada por "Tentar
+novamente", "Aplicar minha alteração" ou "Editar e tentar de novo"), para o
+valor antigo não sobrescrever o novo. A resposta de uma mudança só atualiza a
+versão das que vêm **depois** dela na fila. Uma observação
 de preço que ainda nomeie uma opção descartada ou excluída (um formulário que
 ficou aberto) entra na fila sem o vínculo, com o aviso na entrada.
 
@@ -441,7 +444,10 @@ aparelho (ver [Descartar](#descartar)).
 
 A tela nunca diz que uma mudança foi descartada se o servidor puder ficar com
 ela. Vale para "Descartar", "Descartar minha alteração" e "Manter o do servidor",
-e o diálogo do "Descartar" diz antes qual dos casos se aplica:
+e o diálogo do "Descartar" diz antes qual dos casos se aplica, lendo a entrada
+como está agora: se o efeito mudar com o diálogo aberto, mostra o novo texto e
+pergunta de novo. Descartar uma criação que o servidor com certeza não tem leva
+junto as edições e exclusões que esperavam por ela:
 
 - **nunca enviada, ou já respondida sem ser aplicada**: sai da fila e fica no
   histórico como descartada. Se for a criação de uma opção de compra, os preços

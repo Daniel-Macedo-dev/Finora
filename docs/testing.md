@@ -351,9 +351,12 @@ resposta, inclusive com a opção recusada no reenvio, e sequências aleatórias
 semente fixa: cada preço digitado fica no servidor uma única vez.
 `pendingCreation.test.ts` cobre, por tipo de registro, que nada é enviado antes
 da criação que está na fila, e sorteia recusas, respostas perdidas ou parciais,
-edições e exclusões sobre duas opções. A variável `QUEUE_SEEDS` aumenta o número
-de sementes fora da suíte (por exemplo, 20000); o teste informa quantas falharam.
-O servidor falso dos dois arquivos está em `fakeServer.ts`.
+edições, exclusões e "Tentar novamente" sobre duas opções. Ids e relógio saem da
+semente, e a mesma semente repete o mesmo caminho. A variável `QUEUE_SEEDS`
+aumenta o número de sementes fora da suíte (por exemplo, 20000); o teste informa
+quantas falharam. O servidor falso, em `fakeServer.ts`, confere `baseVersion`
+como a API. `retry-order.test.tsx` fixa que um valor antigo reenfileirado não
+sobrescreve o mais novo.
 `discard-tied-option.test.tsx` cobre o texto do descarte, inclusive o de um item
 com preços, e o aviso na linha;
 `option-delete-dialog.test.tsx`, o aviso ao excluir uma opção na fila, com
