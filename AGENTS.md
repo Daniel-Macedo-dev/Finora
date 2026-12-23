@@ -10,6 +10,16 @@ código, e a divergência é registrada junto com a mudança.
 Esta entrada não autoriza implementação, gasto, publicação, tag ou release. O
 trabalho é delimitado por um pedido explícito do mantenedor.
 
+## O que é o produto
+
+O Finora é um aplicativo para Windows, que a pessoa baixa e instala. Não é um
+site nem um aplicativo de celular: `apps/web` é a interface que a janela do
+aplicativo mostra. Sem pedido explícito, não se trabalha em larguras de celular,
+em segunda aba do navegador nem em site hospedado. As telas são desenhadas e
+capturadas nos tamanhos de janela 1280x800 (ao abrir), 1000x700 (mínimo) e
+1920x1080, nos temas claro e escuro. O web continua sendo compilado e testado
+como aplicação web no CI.
+
 ## Estrutura
 
 - `apps/api`: Spring Boot 4.1 com Java 21 e Maven wrapper. Pacotes por domínio
