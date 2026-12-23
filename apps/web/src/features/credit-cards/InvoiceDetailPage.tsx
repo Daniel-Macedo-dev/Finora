@@ -14,6 +14,7 @@ import useRecordConfirmation, {
   type Refusal,
 } from '../../components/useRecordConfirmation'
 import { formatDate, formatMonth } from '../../lib/format'
+import { formatMoney } from '../../lib/money'
 import { CardPageLoading } from './CreditCardLoading'
 import InvoiceAdjustmentForm from './InvoiceAdjustmentForm'
 import InvoiceBreadcrumb from './InvoiceBreadcrumb'
@@ -496,7 +497,7 @@ export default function InvoiceDetailPage() {
         message={
           paymentReversal.error != null
             ? errorMessage(paymentReversal.error)
-            : `Estornar o pagamento de ${formatDate(reversing?.paidOn)}? O valor volta para a conta ${reversing?.accountName}, a fatura volta a ficar em aberto e o registro permanece no histórico.`
+            : `Estornar o pagamento de ${formatMoney(reversing?.amount, currency)}, feito em ${formatDate(reversing?.paidOn)}? O valor volta para a conta ${reversing?.accountName}, a fatura volta a ficar em aberto e o registro permanece no histórico.`
         }
         confirmLabel="Estornar"
         danger
