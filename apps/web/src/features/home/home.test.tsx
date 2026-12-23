@@ -52,6 +52,8 @@ const server = {
   rentDue: null as string | null,
   candidatesGate: null as null | Promise<void>,
   candidatesFail: false,
+  /** The days with a recorded entry. */
+  entries: [] as string[],
 }
 
 function reset() {
@@ -59,7 +61,7 @@ function reset() {
     posts: [], plan: 'SCHEDULED', planLinked: false, planDate: LATE_DAY, rent: 'SCHEDULED', rentLinked: false,
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
     down: false, gate: null, provisional: true, missingRate: false, empty: false,
-    cardPlan: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false,
+    cardPlan: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
   })
 }
 
@@ -223,7 +225,15 @@ beforeEach(() => {
     if (path.includes('/invoices/')) {
       return respond({ payments: server.payments })
     }
-    if (path === '/transactions') return respond({ content: [], totalElements: 0 })
+    if (path === '/transactions') {
+      const content = server.entries
+        .filter((date) => date.startsWith(url.searchParams.get('month') ?? ''))
+        .map((date, index) => ({
+          id: 100 + index + Number(date.slice(8, 10)), type: 'EXPENSE', amount: 10, currency: 'BRL', date,
+          description: `Lançamento ${date}`, category: { id: 4, name: 'Alimentação' }, account: null,
+        }))
+      return respond({ content, totalElements: content.length })
+    }
     if (path === '/accounts') {
       return respond(server.empty ? [] : [{ id: 1, name: 'Conta Corrente', currency: 'BRL', currentBalance: 5112.4, archived: false }])
     }
@@ -694,6 +704,33 @@ describe('a bill that may already be recorded', () => {
     server.candidatesFail = false
     await user.click(button('Aluguel', 'Conferir de novo'))
     expect(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ })).toBeEnabled()
+  })
+})
+
+describe('past entries', () => {
+  it('shows inside a bill only the entries around its due day, and the rest at the end', async () => {
+    const near = addDays(LATE_DAY, -2)
+    const far = addDays(LATE_DAY, 12)
+    server.entries = [near, far]
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    const link = await within(row('Plano de saúde')).findByRole('button', {
+      name: `Ver lançamentos de ${dayMonth(addDays(LATE_DAY, -5))} a ${dayMonth(addDays(LATE_DAY, 10))}`,
+    })
+    await user.click(link)
+    expect(row('Plano de saúde')).toHaveTextContent(`Lançamento ${near}`)
+    expect(row('Plano de saúde')).not.toHaveTextContent(`Lançamento ${far}`)
+
+    await user.click(screen.getByRole('button', { name: 'Lançamentos antigos' }))
+    expect(screen.getByText(`Lançamento ${far}`)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Ver todos em Transações' })).toHaveAttribute('href', '/transactions')
+  })
+
+  it('offers no link inside a bill with nothing recorded around it', async () => {
+    renderHome()
+    await loaded()
+    expect(within(row('Plano de saúde')).queryByRole('button', { name: /Ver lançamentos/ })).not.toBeInTheDocument()
   })
 })
 

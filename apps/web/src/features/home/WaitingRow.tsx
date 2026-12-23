@@ -13,6 +13,8 @@ import { usePayInvoice, useReversePayment } from '../credit-cards/api'
 import type { InvoiceDetail, PaymentRequest } from '../credit-cards/types'
 import type { ForecastEvent } from '../forecast/types'
 import { useAccounts } from '../shared/api'
+import type { Transaction } from '../transactions/types'
+import Entries from './Entries'
 import { addDays, dayMonth, monthShort } from './model'
 
 export type Outcome = 'recorded' | 'linked' | 'skipped' | 'moved' | 'paid' | 'reversed' | 'later'
@@ -41,6 +43,8 @@ interface Props {
   open: boolean
   onToggle: () => void
   onState: (state: RowState) => void
+  /** Every entry the statement has read, up to today. */
+  entries: Transaction[]
 }
 
 /** The word a settled bill carries on its closed line. */
@@ -53,8 +57,9 @@ const SETTLED_WORD: Record<Exclude<Outcome, 'later'>, string> = {
   reversed: 'estornada',
 }
 
-export default function WaitingRow({ billId, event, state, stillWaiting, commitment, offline, open, onToggle, onState }: Props) {
+export default function WaitingRow({ billId, event, state, stillWaiting, commitment, offline, open, onToggle, onState, entries }: Props) {
   const id = useId()
+  const [showSeen, setShowSeen] = useState(false)
   const queryClient = useQueryClient()
   const connection = useConnection()
   const invoice = event.source === 'CARD_INVOICE'
@@ -250,6 +255,10 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   const recordedOn = state?.on ? ` com data de ${dayMonth(state.on)}` : ''
   const match = candidate && !notThatOne ? candidate : undefined
   const paid = income ? 'Recebi' : 'Paguei'
+  // What was recorded around this bill's own due day, never past today.
+  const from = addDays(due, -5)
+  const to = [addDays(due, 10), todayIso()].sort()[0]
+  const seen = settled ? [] : entries.filter((entry) => entry.date >= from && entry.date <= to)
 
   return (
     <article className="home-row" data-outcome={outcome} data-late={(late && !settled) || undefined} aria-labelledby={`${id}-title`}>
@@ -442,6 +451,21 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
               })
             }
           />
+        )}
+
+        {seen.length > 0 && (
+          <div>
+            <button
+              type="button"
+              className="home-link"
+              data-offline-allowed="true"
+              aria-expanded={showSeen}
+              onClick={() => setShowSeen(!showSeen)}
+            >
+              Ver lançamentos de {dayMonth(from)} a {dayMonth(to)}
+            </button>
+            {showSeen && <Entries entries={seen} dated />}
+          </div>
         )}
 
         {busy && <p className="home-note" role="status">Salvando…</p>}

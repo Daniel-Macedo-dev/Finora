@@ -83,9 +83,10 @@ export default function HomePage() {
   const ahead = events.filter((event) => event.date <= end && !waiting.has(billKey(event)))
   const days = [...new Set(ahead.map((event) => event.date))]
 
-  const entries = [...(thisMonth.data?.content ?? []), ...(lastMonth.data?.content ?? [])]
-    .filter((entry) => entry.date >= addDays(today, -SPAN_DAYS) && entry.date <= today)
+  const read = [...(thisMonth.data?.content ?? []), ...(lastMonth.data?.content ?? [])]
+    .filter((entry) => entry.date <= today)
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+  const entries = read.filter((entry) => entry.date >= addDays(today, -SPAN_DAYS))
   const todays = entries.filter((entry) => entry.date === today)
   const before = entries.filter((entry) => entry.date < today)
 
@@ -302,6 +303,7 @@ export default function HomePage() {
                   open={openBill === key}
                   onToggle={() => setOpenBill(openBill === key ? null : key)}
                   onState={setRow}
+                  entries={read}
                 />
               ))}
             </section>
