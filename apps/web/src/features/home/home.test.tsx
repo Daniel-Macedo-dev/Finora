@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { currentMonth, todayIso } from '../../lib/month'
+import { AUTH_ME_KEY } from '../auth/api'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../../offline/connection'
 import { hydrateAllowedQueries } from '../../offline/queryPersistence'
 import { addDays, dayMonth } from './model'
@@ -78,6 +79,8 @@ const server = {
   lateIncome: false,
   /** The signed-in account has no recovery code. */
   noRecoveryCode: false,
+  /** Who `/auth/me` answers with, when a test is about the account. */
+  account: null as null | { id: number; displayName: string; username: string; hasRecoveryCode: boolean },
 }
 
 /** Recording a bill changes every figure; the values are the stand-in's own. */
@@ -99,6 +102,7 @@ function reset() {
     firstBalance: 0, accountsFail: false, accountsGate: null,
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false, noRecoveryCode: false,
+    account: null,
   })
 }
 
@@ -308,6 +312,7 @@ beforeEach(() => {
         ? []
         : [{ id: 1, name: 'Conta Corrente', currency: 'BRL', currentBalance: balance, archived: false }])
     }
+    if (path === '/auth/me' && server.account) return respond(server.account)
     if (path === '/auth/me' && server.noRecoveryCode) {
       return respond({ id: 1, displayName: 'Ana', username: 'ana', hasRecoveryCode: false })
     }
@@ -360,6 +365,26 @@ describe('the statement', () => {
     expect(button('Plano de saúde', money('Paguei: lançar R$ 612,40'))).toHaveAccessibleDescription(/registra em Conta Corrente/)
     expect(button('Plano de saúde', 'Ainda não')).toBeEnabled()
     expect(button('Plano de saúde', 'Não vou pagar')).toBeEnabled()
+  })
+
+  it('keeps no answered bill or typed text once the session is another account', async () => {
+    const ana = { id: 1, displayName: 'Ana', username: 'ana', hasRecoveryCode: true }
+    server.account = ana
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    fireEvent.click(button('Plano de saúde', 'Ainda não'))
+    await user.type(screen.getByRole('textbox', { name: 'Com o quê' }), 'Presente')
+
+    // The tab's cookie is now Bia's, who has one account and no bills.
+    server.account = { ...ana, id: 2, displayName: 'Bia', username: 'bia' }
+    server.empty = true
+    server.zeroAccount = true
+    await act(() => client.refetchQueries({ queryKey: AUTH_ME_KEY }))
+
+    await waitFor(() => expect(sentence()).toHaveTextContent('Você ainda não tem uma conta com saldo.'))
+    expect(screen.queryByRole('article', { name: 'Plano de saúde' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Com o quê' })).toHaveValue('')
   })
 
   it('keeps each bill to one closed line, opens one at a time and keeps what was typed', async () => {

@@ -7,6 +7,7 @@ import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { currentMonth, todayIso } from '../../lib/month'
 import { useConnection } from '../../offline/connection'
 import { useOptionalVault } from '../../offline/VaultProvider'
+import { useCurrentUser } from '../auth/api'
 import { useCommitments } from '../commitments/api'
 import { useDashboard } from '../dashboard/api'
 import RecoveryCodeNotice from '../dashboard/RecoveryCodeNotice'
@@ -46,7 +47,15 @@ function useMonthEntries(month: string, offline: boolean) {
 
 const signed = (value: number, currency: CurrencyCode) => `${value > 0 ? '+ ' : ''}${formatMoney(Math.abs(value), currency)}`
 
+/** Answered bills, open rows and typed text are one account's: another one starts clean. */
 export default function HomePage() {
+  const signedIn = useCurrentUser().data?.id
+  const vault = useOptionalVault()
+  // Opened from the offline copy, the account is the copy's owner.
+  return <Statement key={signedIn ?? vault?.owner?.id} />
+}
+
+function Statement() {
   const today = todayIso()
   const vault = useOptionalVault()
   const connection = useConnection()

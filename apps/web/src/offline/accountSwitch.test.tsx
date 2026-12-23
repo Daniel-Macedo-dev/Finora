@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { focusManager, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Suspense } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -143,6 +143,9 @@ async function openGoals() {
     </QueryClientProvider>,
   )
   await waitFor(() => expect(goalsShown(ana)).toBeGreaterThan(0), SLOW)
+  // Who is signed in is said at the foot of "Ir para…": left open to be read.
+  fireEvent.click(screen.getByRole('button', { name: 'Ir para…' }))
+  expect(shellNames(ana)).toBe(true)
   return ref
 }
 
