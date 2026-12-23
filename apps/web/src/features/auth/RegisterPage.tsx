@@ -8,6 +8,7 @@ import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
 import RecoveryCodeStep from './RecoveryCodeStep'
 import { serverFieldErrors } from './fieldErrors'
+import { passwordBytesError } from './passwordBytes'
 import { useCurrentUser, useRegister } from './api'
 
 interface FieldErrors {
@@ -133,8 +134,12 @@ export default function RegisterPage() {
     if (!USERNAME_RULE.test(username.trim().toLowerCase())) {
       next.username = USERNAME_ERROR
     }
-    if (password.length < 8 || password.length > 72) {
-      next.password = 'A senha deve ter entre 8 e 72 caracteres.'
+    const passwordRefusal =
+      password.length < 8 || password.length > 72
+        ? 'A senha deve ter entre 8 e 72 caracteres.'
+        : passwordBytesError(password)
+    if (passwordRefusal) {
+      next.password = passwordRefusal
     }
     if (confirmPassword !== password) {
       next.confirmPassword = 'As senhas não coincidem.'

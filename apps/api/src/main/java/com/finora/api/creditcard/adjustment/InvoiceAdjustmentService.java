@@ -7,6 +7,7 @@ import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.money.CurrencyCode;
 import com.finora.api.common.money.MoneyRules;
+import com.finora.api.creditcard.CreditCardRepository;
 import com.finora.api.creditcard.adjustment.AdjustmentDtos.AdjustmentRequest;
 import com.finora.api.creditcard.adjustment.AdjustmentDtos.AdjustmentResponse;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
@@ -35,6 +36,7 @@ public class InvoiceAdjustmentService {
     private final CardInstallmentRepository installments;
     private final InvoicePaymentRepository payments;
     private final CategoryRepository categories;
+    private final CreditCardRepository cards;
     private final CurrentUserProvider currentUser;
 
     public InvoiceAdjustmentService(InvoiceAdjustmentRepository adjustments,
@@ -42,7 +44,9 @@ public class InvoiceAdjustmentService {
                                     CardInstallmentRepository installments,
                                     InvoicePaymentRepository payments,
                                     CategoryRepository categories,
+                                    CreditCardRepository cards,
                                     CurrentUserProvider currentUser) {
+        this.cards = cards;
         this.adjustments = adjustments;
         this.invoices = invoices;
         this.installments = installments;
@@ -53,6 +57,9 @@ public class InvoiceAdjustmentService {
 
     public AdjustmentResponse create(Long cardId, Long invoiceId, AdjustmentRequest request) {
         Long userId = currentUser.currentUserId();
+        // Card locked first: an archive cannot check the balance while it changes.
+        cards.findByIdAndUserIdForUpdate(cardId, userId)
+                .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         // Locked: adjustments shift the outstanding amount that payments check.
         CardInvoice invoice = invoices.findByIdAndCardIdAndUserIdForUpdate(invoiceId, cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
@@ -94,6 +101,9 @@ public class InvoiceAdjustmentService {
 
     public AdjustmentResponse reverse(Long cardId, Long invoiceId, Long adjustmentId) {
         Long userId = currentUser.currentUserId();
+        // Card before invoice, as in create(): a reversal moves the balance too.
+        cards.findByIdAndUserIdForUpdate(cardId, userId)
+                .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         CardInvoice invoice = invoices.findByIdAndCardIdAndUserIdForUpdate(invoiceId, cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         InvoiceAdjustment adjustment = adjustments
