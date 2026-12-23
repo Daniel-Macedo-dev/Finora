@@ -122,6 +122,9 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     for (const verdict of ['Saudável', 'Perto do limite', 'Estourado']) {
       await expect(row.getByText(verdict)).toHaveCount(0)
     }
+    // One stale budget keeps the whole month from being declared in order.
+    await expect(page.getByText('1 com cotação antiga')).toBeVisible()
+    await expect(page.getByText('Todos dentro do planejado')).toHaveCount(0)
   })
 
   test('um dia sem cotação volta a "Consumo incompleto", sem veredito de saudável', async ({
@@ -140,6 +143,8 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     await expect(row.getByText('Restante indisponível')).toBeVisible()
     await expect(row.getByText(/Convertido a/)).toHaveCount(0)
     await expect(row.getByText('Saudável')).toHaveCount(0)
+    await expect(page.getByText('1 com consumo incompleto')).toBeVisible()
+    await expect(page.getByText('Todos dentro do planejado')).toHaveCount(0)
   })
 
   test('a cotação de outra pessoa não converte o meu gasto', async ({ page, browser }) => {
@@ -168,5 +173,6 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     const row = budgetRow(page, 'Alimentação')
     await expect(row.getByText('Saudável')).toBeVisible()
     await expect(row.getByText('Cotação antiga')).toHaveCount(0)
+    await expect(page.getByText('Todos dentro do planejado')).toBeVisible()
   })
 })
