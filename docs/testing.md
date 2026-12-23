@@ -283,6 +283,12 @@ relaxar nenhuma asserção.
   preservando todos os dados; legados migram `MANUAL`/`PROJECTION_ONLY` (nunca
   auto-executam); constraints e FKs de posse do V9 válidas.
 
+- **Saldo até hoje** (`AccountBalanceDateTest`, relógio controlado): lançamento de
+  amanhã fora do saldo (conta, visão geral, painel, "Posso comprar isso?" e
+  abertura da previsão) e uma vez na previsão; o de hoje dentro; transferência
+  (despesa e receita) só a partir da data; cada moeda com o seu saldo; ao virar o
+  dia, o lançamento entra sem nenhuma escrita.
+
 - `PurchaseAnalysisEngineTest` fixa a data de referência (2026-07-15) e cobre os
   cenários críticos: à vista mais barato e seguro; à vista violando a reserva;
   parcelado sem juros vencendo à vista com taxa positiva; parcela acima da sobra;
