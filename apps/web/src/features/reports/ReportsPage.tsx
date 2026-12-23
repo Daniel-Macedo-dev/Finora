@@ -29,7 +29,7 @@ function parseYear(raw: string | null, fallback: number): number {
 
 function failureText(error: unknown): string {
   if (error instanceof NetworkError) {
-    return 'Baixar o CSV exige conexão com o servidor. Reconecte-se e tente novamente.'
+    return 'Baixar o CSV só funciona quando o Finora está respondendo. Tente novamente.'
   }
   if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
     return 'Sua sessão expirou. Entre de novo e tente outra vez.'

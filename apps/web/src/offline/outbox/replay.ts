@@ -298,7 +298,7 @@ export async function replayOnce(
     // The batch may or may not have been applied — that is precisely the
     // ambiguity receipts exist for. Marking these failed would be a guess;
     // marking them retryable lets the same mutation ids ask the server.
-    const detail = error instanceof Error ? error.message : 'Falha de conexão durante a sincronização.'
+    const detail = error instanceof Error ? error.message : 'O Finora não respondeu durante a sincronização.'
     for (const entry of batch) {
       next = withEntry(next, entry.clientMutationId, (current) =>
         scheduleRetry(current, detail, now()),
@@ -328,7 +328,7 @@ export async function replayOnce(
       // The server answers every input; a gap is a protocol violation, not a
       // reason to assume success.
       next = withEntry(next, entry.clientMutationId, (current) =>
-        scheduleRetry(current, 'O servidor não respondeu a esta operação.', now()),
+        scheduleRetry(current, 'O Finora não respondeu a esta operação.', now()),
       )
       continue
     }
@@ -393,7 +393,7 @@ export async function replayOnce(
             detail: result.error.detail,
             ...(result.error.fieldErrors ? { fieldErrors: result.error.fieldErrors } : {}),
           }
-        : { code: 'SYNC_REJECTED', detail: 'O servidor recusou esta alteração.' },
+        : { code: 'SYNC_REJECTED', detail: 'O Finora recusou esta alteração.' },
     }))
   }
 

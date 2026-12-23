@@ -597,7 +597,7 @@ describe('a copy written the old way, holding answers of another account', () =>
 
     await refreshFromScreen()
 
-    await screen.findByText(/Não foi possível conectar/, undefined, SLOW)
+    await screen.findByText(/O Finora não respondeu\. Tente de novo/, undefined, SLOW)
     expect(await loadVault()).toStrictEqual(before)
   }, 40_000)
 

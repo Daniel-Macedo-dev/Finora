@@ -216,6 +216,13 @@ public class InvoiceService {
         return summarize(invoice, purchaseTotal, adjustmentsNet, paid, count, today);
     }
 
+    /** What one invoice still owes: active charges and net adjustments, less payments. */
+    public BigDecimal outstandingAmount(Long invoiceId, Long userId) {
+        return installments.sumActiveByInvoice(invoiceId, userId)
+                .add(adjustments.sumActiveNetByInvoice(invoiceId, userId))
+                .subtract(payments.sumCompletedByInvoice(invoiceId, userId));
+    }
+
     /** The invoice cycle a purchase made today would enter (may not exist as a row yet). */
     public static InvoiceCycle currentCycle(CreditCard card, LocalDate today) {
         return InvoiceCycleCalculator.cycleForPurchase(card.getClosingDay(), card.getDueDay(), today);

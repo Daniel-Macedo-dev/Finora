@@ -600,7 +600,7 @@ describe('ProfilePage: Código de recuperação', () => {
       'RECOVERY_CODE_CHANGED',
       'O código de recuperação mudou. Atualize a página e tente de novo.',
     ],
-    [500, undefined, 'Algo deu errado ao falar com o servidor.'],
+    [500, undefined, 'Algo deu errado ao falar com o Finora.'],
   ])('%s aparece como alerta da seção e o formulário continua aberto', async (status, code, detail) => {
     const user = userEvent.setup()
     mockApi({
