@@ -53,7 +53,7 @@
 .home-ghosts li { display: flex; align-items: center; min-height: 3.5rem; padding-inline: var(--space-md); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); font-size: var(--fs-label); color: var(--ink-muted); }
 
 /* What cannot be pressed is not a filled block. */
-.home .btn:disabled { opacity: 1; background: transparent; box-shadow: none; border: 1px dashed var(--border-strong); color: var(--ink-muted); }
+.home .btn:disabled, .home .btn[type='submit'][aria-disabled='true'] { opacity: 1; background: transparent; box-shadow: none; border: 1px dashed var(--border-strong); color: var(--ink-muted); }
 
 /* ---------- bills: one line each ---------- */
 
