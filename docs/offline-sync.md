@@ -319,7 +319,12 @@ dos valores (o item pai, para opção de compra e histórico de preço; a conta,
 para o lançamento que nomeia uma; o próprio registro, para a edição de uma meta,
 de um item ou de um lançamento sem conta; a moeda base, para criações, orçamentos
 e recusas por troca de base). O formulário de "Editar e tentar de novo" usa a
-mesma ordem. Enquanto a moeda da conta ou do registro não é conhecida, nenhuma
+mesma ordem, com uma exceção: na edição de um lançamento já salvo vale a moeda do
+registro, não a da conta escolhida. O app não enfileira a mudança para uma conta
+de outra moeda; se uma fila antiga já a tem, o formulário avisa e reenvia o
+lançamento com a conta que ele tinha. Na lista, uma criação sem moeda e sem conta
+continua na base carimbada nela (ou BRL, sem carimbo), mesmo que a base mude.
+Enquanto a moeda da conta ou do registro não é conhecida, nenhuma
 outra entra no lugar: os valores aparecem sem moeda e o formulário não salva. O
 mesmo vale para a base de uma criação ou de um orçamento carimbado. BRL só resta,
 na leitura, para dado antigo sem moeda em lugar nenhum: a edição de lançamento ou

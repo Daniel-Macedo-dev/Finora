@@ -70,11 +70,15 @@ function keepQueuedCurrency(
   const typedIn =
     named ?? (accountId == null ? (create.baseCurrency ?? LEGACY_BASE_CURRENCY) : undefined)
   const target = currencyOf(request.accountId)
-  if (typedIn && target && target !== typedIn) {
-    const detail = `Este lançamento é em ${typedIn} e não pode ser movido para uma conta em ${target}.`
-    throw new ApiError(422, 'Moeda diferente', detail, 'ACCOUNT_CURRENCY_MISMATCH')
-  }
+  assertAccountCurrency(typedIn, target)
   return request
+}
+
+/** The server's refusal, said before the change enters the queue. */
+function assertAccountCurrency(currency: string | undefined, target: string | undefined) {
+  if (!currency || !target || currency === target) return
+  const detail = `Este lançamento é em ${currency} e não pode ser movido para uma conta em ${target}.`
+  throw new ApiError(422, 'Moeda diferente', detail, 'ACCOUNT_CURRENCY_MISMATCH')
 }
 
 export function useCreateTransaction() {
@@ -107,6 +111,8 @@ export interface UpdateTransactionInput {
   version?: number
   /** Set when editing something this device created offline. */
   clientResourceId?: string
+  /** The record's own currency, which the server never changes. */
+  currency?: string
 }
 
 export function useUpdateTransaction() {
@@ -121,12 +127,17 @@ export function useUpdateTransaction() {
       request,
       version,
       clientResourceId,
+      currency,
     }: UpdateTransactionInput): Promise<Transaction | QueuedMutation> => {
       if (outbox.enabled) {
         const local = clientResourceId ?? outbox.localResourceId(id)
         const create = vault?.entries.find(
           (entry) => entry.operation === 'CREATE' && entry.clientResourceId === local,
         )
+        if (!create && request.accountId != null) {
+          const target = accounts.data?.find((account) => account.id === request.accountId)
+          assertAccountCurrency(currency, target?.currency)
+        }
         const queued = create
           ? keepQueuedCurrency(request, create, accounts.data ?? [])
           : request
