@@ -163,6 +163,10 @@ nada é apagado nem alterado, e não há migração.
 Não há orfanamento silencioso: o vínculo ocorrência↔artefato é limpo na mesma
 transação do desfazimento.
 
+A resposta da ocorrência também traz `purchaseCardId`, o cartão em que está a
+compra (nulo sem compra), lido numa consulta só para a lista toda. Os links da
+tela abrem esse cartão, e não o destino atual do recorrente.
+
 ## Já está lançado (V19)
 
 Uma conta que a pessoa já registrou (digitada ou importada do extrato) pode ser
