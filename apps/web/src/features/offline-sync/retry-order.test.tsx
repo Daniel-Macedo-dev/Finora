@@ -144,6 +144,45 @@ describe('a later edit of a price whose earlier edit waits on a refused option',
   }, 30_000)
 })
 
+describe('a conflicted edit revised to a new value, with a later edit queued', () => {
+  it.each([
+    ['its option refused and then discarded', true],
+    ['no option', false],
+  ])('ends with the value typed last: %s', async (_how, withOption) => {
+    const { server, api, run, queue, sync } = await open()
+    server.records.push(
+      { id: 9, type: 'PRICE_SNAPSHOT', own: '9', option: null, basePrice: 1, version: 1 },
+    )
+    server.refuses = (envelope) => envelope.resourceType === 'PURCHASE_OPTION'
+    if (withOption) {
+      await queue({
+        resourceType: 'PURCHASE_OPTION',
+        operation: 'CREATE',
+        clientResourceId: 'option-b',
+        baseVersion: null,
+        payload: { item: { serverId: 3 } },
+        label: 'Loja B',
+      })
+    }
+    await queue(edit(2, withOption ? 'option-b' : undefined))
+    await sync(1)
+    await queue(edit(3, undefined, 1))
+    const old = api.vault.entries.find((entry) => entry.status === 'CONFLICT')!
+
+    await run(() => api.vault.reviseAndRetry(
+      old.clientMutationId, { ...old.payload, basePrice: 4 }, { expectedCurrency: null }))
+    await sync()
+    if (withOption) {
+      const option = api.vault.entries.find((entry) => entry.resourceType === 'PURCHASE_OPTION')!
+      await run(() => api.vault.discard(option.clientMutationId))
+      await sync()
+    }
+
+    expect(server.of('PRICE_SNAPSHOT').map((price) => price.basePrice)).toEqual([4])
+    expect(api.vault.entries).toEqual([])
+  }, 30_000)
+})
+
 describe('an older edit re-queued from a conflict, with a later one queued', () => {
   it.each(['APPLY_LOCAL', 'revise'] as const)('is sent first: %s', async (how) => {
     const { server, api, run, queue, sync } = await open()

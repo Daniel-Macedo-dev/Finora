@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reviseQueued } from '../../offline/outbox/queue'
 import type { OutboxEntry, SyncResourceType } from '../../offline/outbox/types'
 
 const vault = vi.hoisted(() => ({
@@ -1060,6 +1061,37 @@ describe('installments', () => {
     ).toBeVisible()
     expect(screen.getByText('Informe um valor maior que zero.')).toBeVisible()
     expect(reviseAndRetry).not.toHaveBeenCalled()
+  })
+})
+
+describe('saving without typing anything', () => {
+  it.each<[SyncResourceType, Record<string, unknown>]>([
+    ['TRANSACTION', { amount: '25.00', description: 'Mercado ', date: '2026-07-01', notes: null }],
+    ['BUDGET', { month: '2026-07', limitAmount: 400, categoryId: 3 }],
+    ['GOAL', { name: 'Viagem', targetAmount: 25, currentAmount: 0, targetDate: null }],
+    ['WISHLIST_ITEM', { name: 'Fone', notes: '', referencePrice: null, targetPrice: 60.5 }],
+    ['PURCHASE_OPTION', { merchant: 'Loja', basePrice: 100, shipping: 0, installmentCount: null }],
+    ['PRICE_SNAPSHOT', { merchant: 'Loja', basePrice: 2, observedOn: '2026-07-01', offerUrl: null }],
+  ])('leaves a %s where it was in the queue', async (resourceType, payload) => {
+    const entry = entryOf(resourceType, payload)
+    Object.assign(entry.conflict!, { serverSnapshot: { currency: 'BRL' } })
+    const later = {
+      ...entry,
+      clientMutationId: 'm-2',
+      status: 'PENDING' as const,
+      conflict: null,
+      payload: { name: 'depois' },
+    }
+    const user = userEvent.setup()
+    renderDialog(entry)
+
+    await user.click(await screen.findByRole('button', { name: 'Salvar e tentar de novo' }))
+    await waitFor(() => expect(reviseAndRetry).toHaveBeenCalled())
+
+    const submitted = reviseAndRetry.mock.calls[0][1] as Record<string, unknown>
+    expect(reviseQueued([entry, later], entry, submitted, 'BRL').map((one) => one.payload))
+      .toEqual([submitted, later.payload])
+    expect(submitted).toEqual(payload)
   })
 })
 

@@ -741,6 +741,85 @@ function untie(
 }
 
 /**
+ * Whether two payload values ask for the same thing. Key order, a field absent
+ * or null and a number written as text say nothing new, and neither does naming
+ * by its client id a parent that an older queue named by its list number.
+ */
+function sameValue(before: unknown, after: unknown): boolean {
+  if (before === after) return true
+  if (before == null || after == null) return before == null && after == null
+  if (typeof before === 'object' && typeof after === 'object') {
+    const left = before as Record<string, unknown>
+    const right = after as Record<string, unknown>
+    const named = right.clientResourceId
+    if (typeof named === 'string' && left.serverId === localId(named)) return true
+    return [...new Set([...Object.keys(left), ...Object.keys(right)])]
+      .every((key) => sameValue(left[key], right[key]))
+  }
+  const numeric = typeof before === 'number' ? after : typeof after === 'number' ? before : null
+  return typeof numeric === 'string' && numeric.trim() !== '' && Number(before) === Number(after)
+}
+
+/** Whether a revision asks for something else than the entry already did. */
+function asksSomethingElse(entry: OutboxEntry, payload: Record<string, unknown>): boolean {
+  // The edit form never offers the account: it only takes back a move to one of
+  // another currency, which nobody typed.
+  const compared = entry.resourceType === 'TRANSACTION'
+    ? { ...payload, accountId: entry.payload.accountId }
+    : payload
+  return !sameValue(entry.payload, compared)
+}
+
+/**
+ * The queue after "Editar e tentar de novo" on one of its entries.
+ *
+ * The revision is a different request: a new key, the version the server
+ * reported and the currency its amounts were typed in.
+ *
+ * New values in an edit are also the last thing the person typed, so it goes
+ * after the later changes of its record: from its old place it would be sent
+ * first, and they would overwrite it. A creation stays ahead of its edits, and
+ * a revision with nothing new keeps its place.
+ */
+export function reviseQueued(
+  outbox: readonly OutboxEntry[],
+  entry: OutboxEntry,
+  payload: Record<string, unknown>,
+  currency: CurrencyCode | null,
+  now = new Date().toISOString(),
+): OutboxEntry[] {
+  const { baseCurrency: _stale, ...rest } = entry
+  void _stale
+  const revised: OutboxEntry = {
+    ...rest,
+    ...(currency ? { baseCurrency: currency } : {}),
+    clientMutationId: newId(),
+    payload,
+    baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,
+    status: 'PENDING',
+    attemptCount: 0,
+    nextAttemptAt: null,
+    lastError: null,
+    conflict: null,
+    notOnServer: true,
+    updatedAt: now,
+  }
+  const later = entry.operation === 'UPDATE' && asksSomethingElse(entry, payload)
+    ? outbox.slice(outbox.indexOf(entry) + 1).filter((other) => sameRecord(other, entry))
+    : []
+  const last = later.at(-1)
+  if (!last) return outbox.map((other) => (other === entry ? revised : other))
+  // The replay also orders by creation time, so the entry is as new as its place.
+  const createdAt = new Date(
+    Math.max(Date.parse(now), ...later.map((other) => Date.parse(other.createdAt) + 1)),
+  ).toISOString()
+  return outbox.flatMap((other) => {
+    if (other === entry) return []
+    return other === last ? [other, { ...revised, createdAt }] : [other]
+  })
+}
+
+/**
  * Drops a queued change at the person's request, recording it.
  *
  * A change the server may hold is never claimed to be dropped. A creation gets
