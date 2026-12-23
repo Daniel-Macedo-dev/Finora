@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ArrowRightLeft, CheckCircle2, CircleDollarSign, Layers, Undo2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Layers, ListFilter } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import CurrencyStat from '../../components/CurrencyStat'
 import FormField from '../../components/FormField'
@@ -17,6 +18,7 @@ import {
   MAX_BATCH_SIZE,
   type ConversionInventoryItem,
   type ConversionInventoryState,
+  type ConversionInventorySummary,
 } from './types'
 import './legacy-conversions.css'
 
@@ -32,6 +34,64 @@ function isConvertible(item: ConversionInventoryItem): boolean {
   return item.state === 'ELIGIBLE' || item.state === 'REVERSED'
 }
 
+function stateTitle({ state, stateMessage }: ConversionInventoryItem): string {
+  const label = INVENTORY_STATE_LABELS[state]
+  return stateMessage ? `${label}. ${stateMessage}` : label
+}
+
+/**
+ * A ref that writes its node's height to a property on the root, for as long as
+ * the node is on screen. The pinned sentence and the action bar both grow with
+ * their content (two currencies, large text), and the scroll paddings follow.
+ */
+function heightPublisher(property: string) {
+  return (node: HTMLElement | null) => {
+    if (!node || typeof ResizeObserver !== 'function') return
+    const root = document.documentElement
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty(property, `${node.offsetHeight}px`)
+    })
+    observer.observe(node, { box: 'border-box' })
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty(property)
+    }
+  }
+}
+
+const publishLeadHeight = heightPublisher('--lc-lead-height')
+const publishBarHeight = heightPublisher('--lc-bar-height')
+
+/**
+ * What is left, in one sentence. It speaks of everything pending, not of the
+ * filtered rows. `pendingAmount` adds numbers of different currencies, so only
+ * the grouped totals are shown; a payload without them (old or cached) gets no
+ * figure at all rather than a guessed currency.
+ */
+function PendingSentence({ summary }: { summary: ConversionInventorySummary }) {
+  const { eligibleCount, pendingTotals } = summary
+  const count =
+    eligibleCount === 0
+      ? 'Nenhuma compra antiga para converter'
+      : eligibleCount === 1
+        ? '1 compra antiga para converter'
+        : `${eligibleCount} compras antigas para converter`
+  const totals = eligibleCount > 0 ? pendingTotals : undefined
+  return (
+    <div className="lc-lead" ref={publishLeadHeight}>
+      {count}
+      {totals && (
+        <>
+          {', '}
+          <CurrencyStat totals={totals} />
+        </>
+      )}
+      {/* A figure that carries a note or a list of currencies ends itself. */}
+      {(!totals || totals.baseComplete) && '.'}
+    </div>
+  )
+}
+
 export default function LegacyConversionsPage() {
   const [month, setMonth] = useState('')
   const [from, setFrom] = useState('')
@@ -41,6 +101,7 @@ export default function LegacyConversionsPage() {
   const [maxAmount, setMaxAmount] = useState('')
   const [state, setState] = useState<ConversionInventoryState | ''>('')
   const [page, setPage] = useState(0)
+  const [filtersToggled, setFiltersToggled] = useState(false)
   const [converting, setConverting] = useState<ConversionInventoryItem | null>(null)
   const [inspectingId, setInspectingId] = useState<number | null>(null)
   const [selected, setSelected] = useState<Map<number, ConversionInventoryItem>>(new Map())
@@ -105,197 +166,183 @@ export default function LegacyConversionsPage() {
   }
 
   const hasFilters = Boolean(month || from || to || categoryId || minAmount || maxAmount || state)
+  // A filter in use keeps the fields on screen: nothing narrows the list unseen.
+  const filtersOpen = hasFilters || filtersToggled
+  const summary = data?.summary
+  const finished = summary !== undefined && summary.eligibleCount === 0 && summary.convertedCount > 0
+  const firstUse =
+    summary !== undefined &&
+    summary.eligibleCount === 0 &&
+    summary.convertedCount === 0 &&
+    summary.reversedCount === 0 &&
+    pageItems.length === 0 &&
+    !hasFilters
+  const showBar = summary !== undefined && (summary.eligibleCount > 0 || selected.size > 0)
+  // With nothing left anywhere and nothing tickable here, the column would be empty.
+  const selectable = (summary?.eligibleCount ?? 0) > 0 || convertibleOnPage.length > 0
 
   return (
-    <>
+    <div className="lc-page">
       <PageHeader
         title="Crédito legado"
-        description="Converta compras antigas no crédito em compras de cartão reais, com faturas e parcelas exatas."
+        actions={
+          summary && (
+            // Showing fields writes nothing, so it stays usable offline.
+            <button
+              type="button"
+              className="btn btn-secondary"
+              data-offline-allowed="true"
+              aria-expanded={filtersOpen}
+              aria-controls={filtersOpen ? 'lc-filters' : undefined}
+              aria-disabled={hasFilters || undefined}
+              title={hasFilters ? 'Há um filtro em uso: limpe-o para recolher.' : undefined}
+              onClick={() => {
+                if (!hasFilters) setFiltersToggled((open) => !open)
+              }}
+            >
+              <ListFilter size={16} aria-hidden="true" />
+              Filtrar
+            </button>
+          )
+        }
       />
+
+      {/* A child of the page, not of the header, so it stays while the list scrolls. */}
+      {summary && !finished && !firstUse && <PendingSentence summary={summary} />}
 
       {inventory.isPending ? (
         <div className="lc-loading">
-          <div aria-hidden="true">
-            <LoadingCards variant="stat" count={4} />
-          </div>
-          <LoadingCards variant="table" count={4} />
+          <LoadingCards variant="table" count={8} />
         </div>
       ) : inventory.isError ? (
         <ErrorState error={inventory.error} onRetry={() => inventory.refetch()} />
       ) : data ? (
         <>
-          <div className="lc-stats">
-            <div className="card stat-card">
-              <span className="stat-label">
-                <ArrowRightLeft size={16} aria-hidden="true" />
-                Elegíveis para conversão
-              </span>
-              <span className="stat-value">{data.summary.eligibleCount}</span>
-            </div>
-            <div className="card stat-card">
-              <span className="stat-label">
-                <CheckCircle2 size={16} aria-hidden="true" />
-                Convertidas
-              </span>
-              <span className="stat-value">{data.summary.convertedCount}</span>
-            </div>
-            <div className="card stat-card">
-              <span className="stat-label">
-                <Undo2 size={16} aria-hidden="true" />
-                Estornadas
-              </span>
-              <span className="stat-value">{data.summary.reversedCount}</span>
-            </div>
-            {/* `pendingAmount` adds numbers of different currencies, so only the
-                grouped totals are shown. A payload without them (old or cached)
-                gets no figure at all rather than a guessed currency. */}
-            {data.summary.pendingTotals && (
-              <div className="card stat-card">
-                <span className="stat-label">
-                  <CircleDollarSign size={16} aria-hidden="true" />
-                  Valor histórico pendente
-                </span>
-                <span className="stat-value">
-                  <CurrencyStat totals={data.summary.pendingTotals} />
-                </span>
-              </div>
-            )}
-          </div>
+          {finished && (
+            <section className="lc-done" aria-labelledby="lc-done-title">
+              <h2 id="lc-done-title">Nada mais para converter</h2>
+              <p>
+                As compras antigas convertidas agora são compras de cartão. Acompanhe as faturas em{' '}
+                <Link to="/credit-cards">Cartões</Link>.
+              </p>
+            </section>
+          )}
 
           {/* The host is a size container: the filter bar follows the room the page
-              has (the sidebar eats ~260px of the viewport), not the viewport. Each
-              control has a visible label; the period (month, from, to) leads, the
-              category and state follow, the two amounts close. Month and dates are
-              pt-BR text fields: a native date control speaks the browser's locale. */}
-          <div className="lc-filters-host">
-            <div className="lc-filters" role="group" aria-label="Filtros do crédito legado">
-              <FormField label="Mês">
-                <DateTextInput
-                  kind="month"
-                  aria-label="Filtrar por mês"
-                  value={month}
-                  onChange={(iso) => {
-                    setMonth(iso)
-                    resetToFirstPage()
-                  }}
-                />
-              </FormField>
-              <FormField label="De">
-                <DateTextInput
-                  kind="date"
-                  aria-label="De (data inicial)"
-                  value={from}
-                  onChange={(iso) => {
-                    setFrom(iso)
-                    resetToFirstPage()
-                  }}
-                />
-              </FormField>
-              <FormField label="Até">
-                <DateTextInput
-                  kind="date"
-                  aria-label="Até (data final)"
-                  value={to}
-                  onChange={(iso) => {
-                    setTo(iso)
-                    resetToFirstPage()
-                  }}
-                />
-              </FormField>
-              <FormField label="Categoria">
-                <select
-                  className="select"
-                  aria-label="Filtrar por categoria"
-                  value={categoryId}
-                  onChange={(event) => {
-                    setCategoryId(event.target.value)
-                    resetToFirstPage()
-                  }}
-                >
-                  <option value="">Todas</option>
-                  {(categories.data ?? []).map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Estado">
-                <select
-                  className="select"
-                  aria-label="Filtrar por estado da conversão"
-                  value={state}
-                  onChange={(event) => {
-                    setState(event.target.value as ConversionInventoryState | '')
-                    resetToFirstPage()
-                  }}
-                >
-                  <option value="">Todos</option>
-                  {Object.entries(INVENTORY_STATE_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Valor mínimo">
-                <input
-                  className="input"
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="0.01"
-                  placeholder="0,00"
-                  value={minAmount}
-                  onChange={(event) => {
-                    setMinAmount(event.target.value)
-                    resetToFirstPage()
-                  }}
-                />
-              </FormField>
-              <FormField label="Valor máximo">
-                <input
-                  className="input"
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="0.01"
-                  placeholder="0,00"
-                  value={maxAmount}
-                  onChange={(event) => {
-                    setMaxAmount(event.target.value)
-                    resetToFirstPage()
-                  }}
-                />
-              </FormField>
-            </div>
-          </div>
-
-          {selected.size > 0 && (
-            <div className="lc-selection-bar" role="status">
-              <span>
-                {selected.size === 1
-                  ? '1 transação selecionada'
-                  : `${selected.size} transações selecionadas`}
-                {selected.size >= MAX_BATCH_SIZE && ` (máximo de ${MAX_BATCH_SIZE} por lote)`}
-              </span>
-              <span className="lc-selection-actions">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => setSelected(new Map())}
-                >
-                  Limpar seleção
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setBatchOpen(true)}
-                >
-                  <Layers size={16} aria-hidden="true" />
-                  Converter selecionadas
-                </button>
-              </span>
+              has, not the viewport. Each control has a visible label; the period
+              (month, from, to) leads, the category and state follow, the two amounts
+              close. Month and dates are pt-BR text fields: a native date control
+              speaks the browser's locale. */}
+          {filtersOpen && (
+            <div className="lc-filters-host" id="lc-filters">
+              <div className="lc-filters" role="group" aria-label="Filtros do crédito legado">
+                <FormField label="Mês">
+                  <DateTextInput
+                    kind="month"
+                    aria-label="Filtrar por mês"
+                    value={month}
+                    onChange={(iso) => {
+                      setMonth(iso)
+                      setFiltersToggled(true)
+                      resetToFirstPage()
+                    }}
+                  />
+                </FormField>
+                <FormField label="De">
+                  <DateTextInput
+                    kind="date"
+                    aria-label="De (data inicial)"
+                    value={from}
+                    onChange={(iso) => {
+                      setFrom(iso)
+                      setFiltersToggled(true)
+                      resetToFirstPage()
+                    }}
+                  />
+                </FormField>
+                <FormField label="Até">
+                  <DateTextInput
+                    kind="date"
+                    aria-label="Até (data final)"
+                    value={to}
+                    onChange={(iso) => {
+                      setTo(iso)
+                      setFiltersToggled(true)
+                      resetToFirstPage()
+                    }}
+                  />
+                </FormField>
+                <FormField label="Categoria">
+                  <select
+                    className="select"
+                    aria-label="Filtrar por categoria"
+                    value={categoryId}
+                    onChange={(event) => {
+                      setCategoryId(event.target.value)
+                      setFiltersToggled(true)
+                      resetToFirstPage()
+                    }}
+                  >
+                    <option value="">Todas</option>
+                    {(categories.data ?? []).map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+                <FormField label="Estado">
+                  <select
+                    className="select"
+                    aria-label="Filtrar por estado da conversão"
+                    value={state}
+                    onChange={(event) => {
+                      setState(event.target.value as ConversionInventoryState | '')
+                      setFiltersToggled(true)
+                      resetToFirstPage()
+                    }}
+                  >
+                    <option value="">Todos</option>
+                    {Object.entries(INVENTORY_STATE_LABELS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+                <FormField label="Valor mínimo">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    placeholder="0,00"
+                    value={minAmount}
+                    onChange={(event) => {
+                      setMinAmount(event.target.value)
+                      setFiltersToggled(true)
+                      resetToFirstPage()
+                    }}
+                  />
+                </FormField>
+                <FormField label="Valor máximo">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    placeholder="0,00"
+                    value={maxAmount}
+                    onChange={(event) => {
+                      setMaxAmount(event.target.value)
+                      setFiltersToggled(true)
+                      resetToFirstPage()
+                    }}
+                  />
+                </FormField>
+              </div>
             </div>
           )}
 
@@ -324,53 +371,63 @@ export default function LegacyConversionsPage() {
                 aria-label="Compras antigas no crédito"
                 aria-busy={inventory.isPlaceholderData}
               >
-                <table className="data lc-table lc-selectable">
+                <table
+                  className={`data lc-table lc-inventory${selectable ? ' lc-selectable' : ''}`}
+                >
                   <caption className="visually-hidden">Compras antigas no crédito</caption>
                   <thead>
                     <tr>
-                      <th scope="col">
-                        <label className="lc-select-all">
-                          <input
-                            type="checkbox"
-                            aria-label="Selecionar todas as elegíveis da página"
-                            checked={allOnPageSelected}
-                            disabled={convertibleOnPage.length === 0 || inventory.isPlaceholderData}
-                            onChange={toggleAllOnPage}
-                          />
-                          <span className="lc-select-all-text" aria-hidden="true">
-                            Selecionar todas
-                          </span>
-                        </label>
-                      </th>
+                      {selectable && (
+                        <th scope="col">
+                          <label
+                            className="lc-select-all"
+                            data-none={convertibleOnPage.length === 0 || undefined}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label="Selecionar todas as elegíveis da página"
+                              checked={allOnPageSelected}
+                              disabled={
+                                convertibleOnPage.length === 0 || inventory.isPlaceholderData
+                              }
+                              onChange={toggleAllOnPage}
+                            />
+                            <span className="lc-select-all-text" aria-hidden="true">
+                              Selecionar todas
+                            </span>
+                          </label>
+                        </th>
+                      )}
                       <th scope="col">Data</th>
                       <th scope="col">Descrição</th>
                       <th scope="col">Categoria</th>
                       <th scope="col" className="num">
                         Valor
                       </th>
-                      <th scope="col">Estado</th>
                       <th scope="col">
-                        <span className="visually-hidden">Ações</span>
+                        <span className="visually-hidden">Estado e ações</span>
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {pageItems.map((item) => (
-                      <tr key={item.transactionId}>
-                        <td data-select>
-                          <input
-                            type="checkbox"
-                            aria-label={`Selecionar ${item.description}`}
-                            checked={selected.has(item.transactionId)}
-                            disabled={
-                              inventory.isPlaceholderData ||
-                              !isConvertible(item) ||
-                              (!selected.has(item.transactionId) &&
-                                selected.size >= MAX_BATCH_SIZE)
-                            }
-                            onChange={() => toggleSelected(item)}
-                          />
-                        </td>
+                      <tr key={item.transactionId} data-closed={!isConvertible(item) || undefined}>
+                        {selectable && (
+                          <td data-select>
+                            <input
+                              type="checkbox"
+                              aria-label={`Selecionar ${item.description}`}
+                              checked={selected.has(item.transactionId)}
+                              disabled={
+                                inventory.isPlaceholderData ||
+                                !isConvertible(item) ||
+                                (!selected.has(item.transactionId) &&
+                                  selected.size >= MAX_BATCH_SIZE)
+                              }
+                              onChange={() => toggleSelected(item)}
+                            />
+                          </td>
+                        )}
                         <td className="lc-date" data-secondary data-label="Data">
                           {formatDate(item.date)}
                         </td>
@@ -378,7 +435,6 @@ export default function LegacyConversionsPage() {
                           id={`lc-description-${item.transactionId}`}
                           className="lc-description"
                           data-label="Descrição"
-                          title={item.description}
                         >
                           {item.description}
                         </td>
@@ -392,47 +448,49 @@ export default function LegacyConversionsPage() {
                         <td className="num" data-label="Valor">
                           <Money value={-item.amount} currency={item.currency} />
                         </td>
-                        <td className="lc-state" data-secondary data-label="Estado">
-                          <span
-                            className={`badge lc-badge-fit ${STATE_BADGES[item.state]}`}
-                            title={
-                              item.stateMessage
-                                ? `${INVENTORY_STATE_LABELS[item.state]}. ${item.stateMessage}`
-                                : INVENTORY_STATE_LABELS[item.state]
-                            }
-                          >
-                            {INVENTORY_STATE_LABELS[item.state]}
-                            {item.stateMessage && (
-                              <span className="visually-hidden">. {item.stateMessage}</span>
+                        <td data-actions>
+                          <span className="lc-end">
+                            {/* "Elegível" is what the Converter button already says, so
+                                it is read out but not painted on every row. */}
+                            <span
+                              className={
+                                item.state === 'ELIGIBLE'
+                                  ? 'visually-hidden'
+                                  : `badge lc-badge-fit ${STATE_BADGES[item.state]}`
+                              }
+                              title={stateTitle(item)}
+                            >
+                              {INVENTORY_STATE_LABELS[item.state]}
+                              {item.stateMessage && (
+                                <span className="visually-hidden">. {item.stateMessage}</span>
+                              )}
+                            </span>
+                            {/* Quiet row actions: the button name stays short and the
+                                row says which purchase it belongs to. */}
+                            {item.conversionId !== null && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost lc-row-action lc-row-action-neutral"
+                                disabled={inventory.isPlaceholderData}
+                                aria-describedby={`lc-description-${item.transactionId}`}
+                                onClick={() => setInspectingId(item.conversionId)}
+                              >
+                                Ver conversão
+                              </button>
+                            )}
+                            {isConvertible(item) && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost lc-row-action"
+                                disabled={inventory.isPlaceholderData}
+                                aria-describedby={`lc-description-${item.transactionId}`}
+                                title={item.state === 'ELIGIBLE' ? stateTitle(item) : undefined}
+                                onClick={() => setConverting(item)}
+                              >
+                                Converter
+                              </button>
                             )}
                           </span>
-                        </td>
-                        <td data-actions>
-                          {/* Quiet row actions: the description, the amount and the state
-                              lead; the button name stays short and the row says which
-                              purchase it belongs to. */}
-                          {isConvertible(item) && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost lc-row-action"
-                              disabled={inventory.isPlaceholderData}
-                              aria-describedby={`lc-description-${item.transactionId}`}
-                              onClick={() => setConverting(item)}
-                            >
-                              Converter
-                            </button>
-                          )}
-                          {item.conversionId !== null && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost lc-row-action lc-row-action-neutral"
-                              disabled={inventory.isPlaceholderData}
-                              aria-describedby={`lc-description-${item.transactionId}`}
-                              onClick={() => setInspectingId(item.conversionId)}
-                            >
-                              Ver conversão
-                            </button>
-                          )}
                         </td>
                       </tr>
                     ))}
@@ -465,6 +523,42 @@ export default function LegacyConversionsPage() {
               )}
             </>
           )}
+
+          {showBar && (
+            <div className="lc-bar" ref={publishBarHeight}>
+              <div className="lc-bar-inner">
+                <span aria-live="polite">
+                  {selected.size === 0
+                    ? 'Nenhuma transação selecionada'
+                    : selected.size === 1
+                      ? '1 transação selecionada'
+                      : `${selected.size} transações selecionadas`}
+                  {selected.size >= MAX_BATCH_SIZE && ` (máximo de ${MAX_BATCH_SIZE} por lote)`}
+                </span>
+                {/* The key remounts the buttons when they wake up: the offline sweep
+                    only sees added nodes, and must reach them again. */}
+                <span className="lc-bar-actions" key={selected.size === 0 ? 'idle' : 'armed'}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={selected.size === 0}
+                    onClick={() => setSelected(new Map())}
+                  >
+                    Limpar seleção
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={selected.size === 0}
+                    onClick={() => setBatchOpen(true)}
+                  >
+                    <Layers size={16} aria-hidden="true" />
+                    Converter selecionadas
+                  </button>
+                </span>
+              </div>
+            </div>
+          )}
         </>
       ) : null}
 
@@ -494,6 +588,6 @@ export default function LegacyConversionsPage() {
           onFinished={() => setSelected(new Map())}
         />
       )}
-    </>
+    </div>
   )
 }

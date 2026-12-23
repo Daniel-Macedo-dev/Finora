@@ -292,8 +292,8 @@ describe('LegacyConversionsPage currencies', () => {
     mockApi({ inventory: inventory([USD_ITEM, JPY_ITEM], MIXED_TOTALS) })
     renderWithProviders(<LegacyConversionsPage />)
 
-    const label = await screen.findByText('Valor histórico pendente')
-    const stat = label.closest('.stat-card') as HTMLElement
+    const label = await screen.findByText(/compras antigas para converter/)
+    const stat = label.closest('.lc-lead') as HTMLElement
     expect(within(stat).getByText(amount(USD_1250))).toBeInTheDocument()
     expect(within(stat).getByText(amount(JPY_1200))).toBeInTheDocument()
     expect(within(stat).getByRole('note')).toHaveTextContent(/Sem total consolidado/)
@@ -305,8 +305,8 @@ describe('LegacyConversionsPage currencies', () => {
     mockApi({ inventory: inventory([USD_ITEM], USD_ONLY_TOTALS) })
     renderWithProviders(<LegacyConversionsPage />)
 
-    const label = await screen.findByText('Valor histórico pendente')
-    const stat = label.closest('.stat-card') as HTMLElement
+    const label = await screen.findByText(/compra antiga para converter/)
+    const stat = label.closest('.lc-lead') as HTMLElement
     expect(within(stat).getByText(amount(USD_1250))).toBeInTheDocument()
     expect(within(stat).getByText('Valor em USD, não em BRL')).toBeInTheDocument()
   })
@@ -315,7 +315,8 @@ describe('LegacyConversionsPage currencies', () => {
     mockApi({ inventory: inventory([USD_ITEM]) })
     renderWithProviders(<LegacyConversionsPage />)
 
-    await screen.findByText('Elegíveis para conversão')
+    const label = await screen.findByText(/compra antiga para converter/)
+    expect(label.closest('.lc-lead')!.querySelector('[data-money]')).toBeNull()
     expect(screen.queryByText('Valor histórico pendente')).not.toBeInTheDocument()
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument()
     expect(screen.queryByText(/2\.450/)).not.toBeInTheDocument()

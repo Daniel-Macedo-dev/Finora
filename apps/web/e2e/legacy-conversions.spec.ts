@@ -68,12 +68,13 @@ test.describe('Cenário — Conversão assistida de crédito legado', () => {
     expect((await (await pageGet(page, '/dashboard?month=2025-11')).json()).expense.baseTotal).toBe(300)
     expect((await (await pageGet(page, '/dashboard?month=2025-12')).json()).expense.baseTotal).toBe(0)
 
-    // Inventory shows the eligible source with its summary.
+    // Inventory shows the eligible source and says what is left.
     await page.goto('/legacy-credit')
-    await expect(page.getByText('Elegíveis para conversão')).toBeVisible()
+    await expect(page.getByText('1 compra antiga para converter')).toBeVisible()
     await expect(page.getByText('Compra antiga de 300')).toBeVisible()
 
     // Filters narrow by month.
+    await page.getByRole('button', { name: 'Filtrar' }).click()
     await page.getByLabel('Filtrar por mês').fill('10/2025')
     await expect(page.getByText('Nenhum crédito legado encontrado')).toBeVisible()
     await page.getByLabel('Filtrar por mês').fill('11/2025')
@@ -367,7 +368,7 @@ test.describe('Cenário — Conversão assistida de crédito legado', () => {
     await seedCard(page, 'Cartão Roxo', 10000)
 
     await page.goto('/legacy-credit')
-    await expect(page.getByText('Elegíveis para conversão')).toBeVisible()
+    await expect(page.getByText('1 compra antiga para converter')).toBeVisible()
     await page.getByRole('button', { name: 'Converter', exact: true }).click()
     await expect(page.getByText('Valor histórico', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Avançar' }).click()
