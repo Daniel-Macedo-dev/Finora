@@ -115,7 +115,9 @@ teste e K1 chega ao app só por `FINORA_DEV_UPDATE_PUBLIC_KEYS`. Cada passo impr
 `UPDATE TEST OK`. O app que o instalador reabre
 depois da atualização não tem porta de depuração: é fechado por `taskkill` sem `/F` (WM_CLOSE).
 A sessão não sobrevive ao reinício, então `flow-relaunch` entra de novo; `RELAUNCH OK <ms>` conta até o
-primeiro título (Visão geral ou Entrar), e o tempo até o painel após o login sai numa linha à parte.
+primeiro título (o da tela inicial, que muda com os dados, ou "Entrar no Finora"), e o tempo até a tela inicial após o
+login sai numa linha à parte. Os textos que os scripts procuram na tela ficam em `scripts/ui-texts.mjs`;
+`test/uiTexts.test.js` falha quando um deles some do código.
 
 ## Desinstalação
 
@@ -333,6 +335,6 @@ Do `scripts/update-test.mjs` (`UPDATE TEST OK`), do `shell.log` e dos scripts av
 Copiadas para uma pasta mantida fora do repositório:
 
 - `pwa-loading.png`: janela "Abrindo o Finora…".
-- `pwa-dashboard.png`: "Visão geral" (pt-BR) na janela instalada, com a conta e o lançamento criados.
+- `pwa-dashboard.png`: a tela inicial (pt-BR) na janela instalada, depois de criados a conta e o lançamento.
 - `relaunch-loading.png`, `relaunch-transactions.png`: segunda abertura e lançamentos mantidos.
 - `downgrade-refused.png`: janela de erro de downgrade.
