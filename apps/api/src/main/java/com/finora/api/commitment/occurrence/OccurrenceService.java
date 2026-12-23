@@ -202,7 +202,7 @@ public class OccurrenceService {
     @Transactional
     public OccurrenceResponse reverse(Long commitmentId, LocalDate scheduledDate) {
         Long userId = currentUser.currentUserId();
-        Commitment commitment = findForUpdate(userId, commitmentId);
+        findForUpdate(userId, commitmentId);
         CommitmentOccurrence occurrence = occurrences
                 .findByIdentityForUpdate(commitmentId, scheduledDate, userId)
                 .orElseThrow(() -> new NotFoundException("Ocorrência", commitmentId));
@@ -302,7 +302,7 @@ public class OccurrenceService {
         } catch (BusinessRuleException failure) {
             if (isMaterializationFailure(failure)) {
                 materializer.recordFailure(userId, commitmentId, scheduledDate,
-                        failure.getCode(), failure.getMessage());
+                        failure.getCode(), failure.getMessage(), automatic);
             }
             throw failure;
         }
@@ -343,9 +343,15 @@ public class OccurrenceService {
                     materialize(userId, commitment.getId(), date, true);
                     materialized++;
                 } catch (BusinessRuleException failure) {
-                    log.warn("Recurring occurrence {} of commitment {} failed: {}",
+                    log.warn("Recurring occurrence {} of commitment {} was not posted: {}",
                             date, commitment.getId(), failure.getCode());
-                    failed++;
+                    // A refusal records nothing, so there is no failure to count.
+                    if (isMaterializationFailure(failure)) {
+                        failed++;
+                    }
+                } catch (NotFoundException missing) {
+                    requireDeleted(userId, commitment.getId(), missing);
+                    break;
                 }
             }
             // Rescheduled occurrences pulled before their original date.
@@ -359,7 +365,12 @@ public class OccurrenceService {
                                 occurrence.getScheduledDate(), true);
                         materialized++;
                     } catch (BusinessRuleException failure) {
-                        failed++;
+                        if (isMaterializationFailure(failure)) {
+                            failed++;
+                        }
+                    } catch (NotFoundException missing) {
+                        requireDeleted(userId, commitment.getId(), missing);
+                        break;
                     }
                 }
             }
@@ -370,6 +381,14 @@ public class OccurrenceService {
     /** API entry: processes the authenticated user's due occurrences. */
     public ProcessDueResponse processDueForCurrentUser() {
         return processDueForUser(currentUser.currentUserId());
+    }
+
+    /** A bill deleted while the run waited is left out; anything else not found is not. */
+    private void requireDeleted(Long userId, Long commitmentId, NotFoundException missing) {
+        if (commitments.findByIdAndUserId(commitmentId, userId).isPresent()) {
+            throw missing;
+        }
+        log.info("Commitment {} no longer exists; skipped", commitmentId);
     }
 
     /**

@@ -80,7 +80,9 @@ um fim já gravado, e a edição não apaga a ocorrência de um lançamento que 
 de ser feito. A execução automática também respeita uma pausa, uma troca para
 manual ou uma nova data gravada no mesmo instante, sem lançar nem marcar falha.
 Vale o mesmo para um novo início da automação; uma ocorrência que falhou nesse
-intervalo continua `FAILED`, para nova tentativa manual.
+intervalo continua `FAILED`, para nova tentativa manual. Só conta em `failed` a
+falha de negócio da própria tentativa, e um recorrente excluído durante o
+processamento é ignorado, sem interromper os demais.
 
 Sequência por tentativa, em transação própria (`REQUIRES_NEW`):
 
@@ -153,7 +155,8 @@ nada é apagado nem alterado, e não há migração.
 
 - destino conta: a transação gerada é desvinculada e apagada (saldo restaurado);
 - destino cartão: usa o cancelamento do próprio domínio de cartões — fatura
-  liquidada bloqueia o estorno com o erro do domínio de cartões;
+  liquidada bloqueia o estorno com o erro do domínio de cartões. O cartão é o da
+  compra, mesmo que o recorrente tenha mudado de destino depois;
 - a ocorrência fica `REVERSED` (terminal): o processamento automático não a
   recria e um segundo estorno é rejeitado (`OCCURRENCE_NOT_MATERIALIZED`).
 
