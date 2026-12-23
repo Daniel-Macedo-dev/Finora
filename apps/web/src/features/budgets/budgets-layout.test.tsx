@@ -219,6 +219,7 @@ describe('o comprimento da marca vem do percentUsed, num eixo que termina em 150
     const row = await rowOf('Mercado')
     expect(markLength(row)).toBeCloseTo(length)
     expect(within(row).queryByText('»')).not.toBeInTheDocument()
+    expect(within(row).queryByText(`${percentUsed}%`)).not.toBeInTheDocument()
   })
 
   it('acima de 150% a marca para no fim do eixo e termina em "»"', async () => {
@@ -229,7 +230,9 @@ describe('o comprimento da marca vem do percentUsed, num eixo que termina em 150
     const row = await rowOf('Moradia')
     expect(markLength(row)).toBe(100)
     expect(within(row).getByText('»')).toBeInTheDocument()
-    // The words carry the figure the mark no longer shows.
+    // The percentage the capped mark can no longer show is printed beside it.
+    expect(within(row).getByText('230%')).toBeInTheDocument()
+    // And the words carry the amount.
     expect(plain(row)).toContain('Excedeu em R$ 1.300,00')
     expect(
       within(row).getByRole('img', { name: 'Moradia: 230% do limite consumido' }),

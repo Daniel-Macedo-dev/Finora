@@ -558,7 +558,7 @@ export default function BudgetsPage() {
                 <span className="budget-scale">
                   0%<span className="budget-scale-limit">limite</span>
                 </span>
-                <span className="budget-num">Gasto de limite</span>
+                <span className="budget-num">Gasto / limite</span>
                 <span className="budget-num">Resta</span>
                 <span>Situação</span>
               </div>
@@ -610,9 +610,11 @@ export default function BudgetsPage() {
                             <span className="budget-remaining">Restante indisponível</span>
                           ) : budget.remainingAmount >= 0 ? (
                             <span className="budget-remaining">
-                              {budget.status === 'EXCEEDED' && 'Limite atingido · '}
+                              {budget.status === 'EXCEEDED' && (
+                                <span className="budget-floor">Limite atingido </span>
+                              )}
                               <span className="budget-phrase">
-                                {budget.status === 'EXCEEDED' ? 'restam ' : 'Restam '}
+                                Restam{' '}
                                 <Money value={budget.remainingAmount} currency={budget.currency} />
                               </span>
                             </span>

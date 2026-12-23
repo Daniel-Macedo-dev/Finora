@@ -120,6 +120,10 @@
 
 .budget-over {
   color: var(--negative);
+}
+
+/* The amount carries the weight; the words before it stay as they are. */
+.budget-over .money {
   font-weight: var(--fw-strong);
 }
 
@@ -171,6 +175,17 @@
   transform: translateY(-55%);
   font-weight: var(--fw-strong);
   line-height: 1;
+}
+
+/* Under the mark and left of the limit line. */
+.budget-beyond-figure {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-strong);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .budget-tone-healthy {
@@ -325,9 +340,14 @@
   .budget-table {
     display: grid;
     grid-template-columns:
-      fit-content(13rem) minmax(5rem, 1fr) auto auto
+      fit-content(13rem) minmax(auto, 1fr) auto auto
       minmax(6.5rem, 7.5rem) 5.5rem;
     column-gap: var(--space-3);
+  }
+
+  /* The ruler's floor sits on the cell, so a printed figure can raise it. */
+  .budget-ruler {
+    min-width: 5rem;
   }
 
   .budget-head,
