@@ -5,7 +5,8 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { Regua } from '../../components/signature'
 import { errorMessage } from '../../components/states'
-import { api, ApiError } from '../../lib/api'
+import { api, ApiError, NetworkError, OfflineMutationError } from '../../lib/api'
+import { isDesktopApp } from '../../lib/desktop'
 import {
   currencyFractionDigits,
   currencyOptions,
@@ -44,6 +45,9 @@ interface FieldErrors {
 
 /** Currency used only while the user's settings have not arrived. */
 const FALLBACK_CURRENCY: CurrencyCode = currencyOptions[0].code
+
+/** What the Windows app says of a save the API did not answer. */
+const NOT_ANSWERED = 'O Finora não respondeu: nada foi salvo.'
 
 export default function TransactionForm({
   initial,
@@ -115,11 +119,23 @@ export default function TransactionForm({
     setCategoryId('')
   }
 
+  // Windows app only; the web build words these cases by itself.
+  const windowsApp = isDesktopApp()
+  // With no answer there is no category to choose, so that is what stops the save.
+  const noList = windowsApp && !categories.data && categories.error instanceof NetworkError
+  const unanswered =
+    noList
+    || (windowsApp
+      && (submitError instanceof NetworkError || submitError instanceof OfflineMutationError))
+  const refusal = offlineRefusal || (unanswered ? NOT_ANSWERED : null)
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     // The reason is already on screen, and the fields keep what was typed.
-    if (offlineRefusal) {
+    if (offlineRefusal || noList) {
       setErrors({})
+      // Asking again is how the list arrives once the API answers.
+      if (noList) void categories.refetch()
       return
     }
     const invalidAmount = 'Informe um valor maior que zero.'
@@ -296,7 +312,7 @@ export default function TransactionForm({
           <div className="tx-span">
             {/* A list that could not be loaded says so instead of standing empty;
                 the full reason is by the buttons. */}
-            {offlineRefusal && !categories.data && !initial ? (
+            {(offlineRefusal || noList) && !categories.data && !initial ? (
               <div className="field" role="group" aria-labelledby={categoryLabelId}>
                 <span className="tx-type-label" id={categoryLabelId}>
                   Categoria
@@ -398,9 +414,9 @@ export default function TransactionForm({
 
       {/* Outside the scrolling block on purpose: a refusal from the server is
           read next to the button that caused it, wherever the sheet is scrolled. */}
-      {(offlineRefusal || submitError != null) && (
+      {(refusal || submitError != null) && (
         <div role="alert" className="field-error tx-form-error">
-          {offlineRefusal
+          {refusal
             || (serverFieldErrors.length > 0
               ? serverFieldErrors.map((fieldError) => fieldError.message).join(' ')
               : errorMessage(submitError))}

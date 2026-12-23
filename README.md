@@ -104,9 +104,8 @@ convertidos, relatório anual e exportação dos dados) e a linguagem visual
   controlada), também dentro do aplicativo. Fora dele, a mesma interface web pode
   ser instalada como PWA. Ver
   [docs/pwa-offline.md](docs/pwa-offline.md).
-- **Escrita offline com fila e resolução de conflitos** — "offline" aqui é não
-  alcançar a API; no aplicativo ela roda no próprio computador, então ficar sem
-  internet não põe nada na fila. Transações comuns,
+- **Escrita offline com fila e resolução de conflitos** (o aplicativo para Windows
+  não a oferece) — "offline" aqui é não alcançar a API. Transações comuns,
   orçamentos, metas, itens da lista de desejos, opções de compra e observações
   manuais de preço podem ser registrados sem conexão e enviados depois, com
   idempotência durável no servidor, versões otimistas e conflitos resolvidos pelo

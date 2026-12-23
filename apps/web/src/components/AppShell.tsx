@@ -21,6 +21,7 @@ import VaultDeletionDialog from '../offline/VaultDeletionDialog'
 import { useVaultRemoval } from '../offline/useVaultRemoval'
 import OfflineUnavailable from '../offline/OfflineUnavailable'
 import { UNSUPPORTED_OFFLINE_MESSAGE } from '../offline/outbox/useOutbox'
+import { isDesktopApp } from '../lib/desktop'
 import SyncIndicator from '../features/offline-sync/SyncIndicator'
 import { useReplayTriggers } from '../features/offline-sync/useReplayTriggers'
 import { initialsOf } from '../features/profile/initials'
@@ -162,9 +163,12 @@ export default function AppShell() {
   const vault = useVault()
   useReplayTriggers()
   const offlineUnlocked = vault.state === 'UNLOCKED_OFFLINE'
-  // On the statement the offline copy's own notice says it all: a second banner
-  // would promise a queue that this screen does not write to.
-  const oneNotice = offlineUnlocked && location.pathname === '/dashboard' && connection.state === 'OFFLINE'
+  const windowsApp = isDesktopApp()
+  // On the web statement the offline copy's own notice says it all: a second
+  // banner would promise a queue that this screen does not write to. The Windows
+  // app's banner promises none, so it always shows.
+  const oneNotice =
+    !windowsApp && offlineUnlocked && location.pathname === '/dashboard' && connection.state === 'OFFLINE'
   const offlineRouteSupported =
     new Set(['/dashboard', '/month-summary', '/transactions', '/credit-cards', '/budgets', '/commitments', '/forecast', '/goals', '/wishlist', '/settings', '/notifications', '/offline-sync']).has(location.pathname)
     // A wishlist item's own page is where purchase options and price
@@ -173,12 +177,22 @@ export default function AppShell() {
     // offline dataset for that reason; an exact-match list quietly excluded it.
     || /^\/wishlist\/[^/]+$/.test(location.pathname)
   /** Routes whose domains can be queued while offline. */
-  const offlineWritableRoute =
+  const queueableRoute =
     location.pathname === '/transactions'
     || location.pathname === '/budgets'
     || location.pathname === '/goals'
-    || location.pathname === '/offline-sync'
     || location.pathname.startsWith('/wishlist')
+  /**
+   * Nothing is queued in the Windows app. The sync centre stays usable there, to
+   * send or remove what was queued.
+   */
+  const offlineWritableRoute =
+    location.pathname === '/offline-sync' || (!windowsApp && queueableRoute)
+  /**
+   * Read-only only because this is the Windows app: what these pages mark with
+   * `data-reads-only` changes what is shown and nothing else, so it stays on.
+   */
+  const keepsReading = windowsApp && queueableRoute
 
   const closeGoTo = useCallback((event?: SyntheticEvent) => {
     // A dialog opened from inside this one (the sign-out warning) has its own
@@ -220,7 +234,7 @@ export default function AppShell() {
 
   function confirmSaved(request: TransactionRequest) {
     const what = request.type === 'INCOME' ? 'Receita anotada.' : 'Gasto anotado.'
-    setSaved(offlineUnlocked ? `${what} Será enviado quando a conexão voltar.` : what)
+    setSaved(offlineUnlocked && !windowsApp ? `${what} Será enviado quando a conexão voltar.` : what)
   }
 
   useEffect(() => {
@@ -259,6 +273,7 @@ export default function AppShell() {
       : "#main-content button:not([data-offline-allowed='true'])"
     const disableMutations = () => {
       document.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => {
+        if (keepsReading && button.closest('[data-reads-only]')) return
         if (!button.disabled) {
           button.dataset.offlineDisabled = 'true'
           button.disabled = true
@@ -293,7 +308,7 @@ export default function AppShell() {
         button.removeAttribute('title')
       })
     }
-  }, [location.pathname, offlineUnlocked, offlineWritableRoute])
+  }, [location.pathname, offlineUnlocked, offlineWritableRoute, keepsReading])
 
   return (
     <div className={`app-shell ${offlineUnlocked ? 'offline-unlocked' : ''}`}>
@@ -371,21 +386,23 @@ export default function AppShell() {
       <main id="main-content" className="app-main">
         {offlineUnlocked && (
           <div className="offline-context" role="status">
-            {/* The label is about this page only: "Anotar gasto" queues from any
-                of them. */}
+            {/* The label is about this page only: on the web "Anotar gasto" queues
+                from any of them. In the Windows app the whole copy is read-only. */}
             <strong>
               {offlineWritableRoute
                 ? 'Modo offline'
-                : offlineRouteSupported
-                  ? 'Modo offline (esta tela é somente leitura)'
-                  : 'Modo offline (esta tela não está disponível)'}
+                : !offlineRouteSupported
+                  ? 'Modo offline (esta tela não está disponível)'
+                  : windowsApp
+                    ? 'Modo offline (somente leitura)'
+                    : 'Modo offline (esta tela é somente leitura)'}
             </strong>
             <span>Dados salvos em {vault.updatedAt ? new Date(vault.updatedAt).toLocaleString('pt-BR') : 'data desconhecida'}.</span>
             <span>
-              {offlineRouteSupported && !offlineWritableRoute && 'Os valores podem estar desatualizados. '}
-              {offlineWritableRoute
+              {offlineRouteSupported && (windowsApp || !offlineWritableRoute) && 'Os valores podem estar desatualizados. '}
+              {!windowsApp && (offlineWritableRoute
                 ? 'As alterações desta tela ficam na fila até a conexão voltar.'
-                : '“Anotar gasto” continua entrando na fila.'}
+                : '“Anotar gasto” continua entrando na fila.')}
             </span>
             {oneNotice && (
               <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={connection.retry}>Tentar novamente</button>
@@ -414,8 +431,9 @@ export default function AppShell() {
         />
       </Dialog>
 
-      {/* Saving goes through the same queue as the transactions page, so it works
-          offline on every page. The person stays where they were. */}
+      {/* Saving goes the same way as on the transactions page: on the web through
+          the queue, so it works offline on every page; in the Windows app straight
+          to the API. The person stays where they were. */}
       <TransactionDialog open={expenseOpen} onClose={() => setExpenseOpen(false)} onSaved={confirmSaved} />
       <p className="shell-saved" role="status">
         {saved}

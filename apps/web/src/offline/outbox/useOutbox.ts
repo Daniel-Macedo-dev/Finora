@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { isDesktopApp } from '../../lib/desktop'
 import { useOptionalVault } from '../VaultProvider'
 import { localId } from './projection'
 import { observedBaseCurrency, type QueueRequest } from './queue'
@@ -144,10 +145,12 @@ export function serverRead<T>(ids: number[], read: () => Promise<T>) {
 export function useOfflineOutbox() {
   const vault = useOptionalVault()
   const queryClient = useQueryClient()
-  const enabled = vault?.state === 'UNLOCKED_OFFLINE'
+  // The Windows app never queues: every save goes to the API and fails if it
+  // does not answer.
+  const enabled = !isDesktopApp() && vault?.state === 'UNLOCKED_OFFLINE'
 
   return {
-    /** True only while the app is offline with the vault unlocked. */
+    /** True only on the web, while offline with the vault unlocked. */
     enabled,
     /** Fresh identity for a resource being created offline. */
     newResourceId: newId,
@@ -188,5 +191,6 @@ export function useOfflineOutbox() {
 }
 
 /** The message every unsupported control shows while offline. */
-export const UNSUPPORTED_OFFLINE_MESSAGE =
-  'Esta ação ainda exige conexão e não pode ser adicionada à fila offline.'
+export const UNSUPPORTED_OFFLINE_MESSAGE = isDesktopApp()
+  ? 'O Finora não respondeu: nada foi salvo.'
+  : 'Esta ação ainda exige conexão e não pode ser adicionada à fila offline.'

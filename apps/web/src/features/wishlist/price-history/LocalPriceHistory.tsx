@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { EmptyState } from '../../../components/states'
+import { isDesktopApp } from '../../../lib/desktop'
 import { formatDate } from '../../../lib/format'
 import { formatMoney, type CurrencyCode } from '../../../lib/money'
 import PendingBadge from '../../offline-sync/PendingBadge'
@@ -40,6 +41,7 @@ export default function LocalPriceHistory({
   onFormOpenChange,
 }: Props) {
   const [formOpen, setFormOpen] = useState(false)
+  const windowsApp = isDesktopApp()
   useEffect(() => {
     onFormOpenChange?.(formOpen)
     return () => onFormOpenChange?.(false)
@@ -68,15 +70,26 @@ export default function LocalPriceHistory({
             registradas offline.
           </p>
         </div>
-        <button className="btn btn-primary" type="button" onClick={() => setFormOpen(true)}>
-          <Plus size={16} aria-hidden="true" /> Registrar preço
-        </button>
+        {/* The Windows app queues nothing new: the item is sent first. */}
+        {windowsApp ? (
+          <p className="price-lede">
+            Envie o item pela central de sincronização para registrar preços.
+          </p>
+        ) : (
+          <button className="btn btn-primary" type="button" onClick={() => setFormOpen(true)}>
+            <Plus size={16} aria-hidden="true" /> Registrar preço
+          </button>
+        )}
       </div>
 
       {observations.length === 0 ? (
         <EmptyState
           title="Nenhum preço observado"
-          description="Registre um preço para acompanhá-lo assim que o item for sincronizado."
+          description={
+            windowsApp
+              ? 'Nenhuma observação deste item está na fila.'
+              : 'Registre um preço para acompanhá-lo assim que o item for sincronizado.'
+          }
         />
       ) : (
         <div className="price-table-wrap">

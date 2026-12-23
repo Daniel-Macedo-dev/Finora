@@ -345,6 +345,7 @@ export default function TransactionsPage() {
         <button
           type="button"
           className="btn btn-secondary tx-filter-toggle"
+          data-reads-only
           aria-expanded={filtersOpen}
           aria-controls="tx-filters"
           onClick={() => setFiltersOpen((value) => !value)}
@@ -413,7 +414,7 @@ export default function TransactionsPage() {
           <p className="tx-nomatch-body">
             Tente outro nome ou outra categoria, ou limpe os filtros para ver o mês inteiro.
           </p>
-          <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+          <button type="button" className="btn btn-secondary" onClick={clearFilters} data-reads-only>
             Limpar filtros
           </button>
         </div>
@@ -431,6 +432,7 @@ export default function TransactionsPage() {
                   <button
                     type="button"
                     className="tx-summary-toggle"
+                    data-reads-only
                     aria-expanded={summaryOpen}
                     aria-controls="tx-summary-lines"
                     onClick={() => setSummaryOpen((value) => !value)}
@@ -598,7 +600,7 @@ export default function TransactionsPage() {
           </section>
 
           {data.totalPages > 1 && (
-            <nav className="tx-pagination" aria-label="Paginação">
+            <nav className="tx-pagination" aria-label="Paginação" data-reads-only>
               <button
                 type="button"
                 className="btn btn-secondary"
