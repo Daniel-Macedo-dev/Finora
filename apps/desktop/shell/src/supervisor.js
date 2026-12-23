@@ -163,8 +163,9 @@ class ApiSupervisor {
   killLeftoversSync() {
     if (this.child && !this.exited && this.child.pid) {
       this.log(`API TREE KILL pid=${this.child.pid} ok=${killTreeSync(this.child.pid)}`)
-      waitForDataLock(this.paths.pgdata) // the lock of the API just killed
     }
+    // The lock of our API, just killed or just ended, can take a moment to be released.
+    if (this.child) waitForDataLock(this.paths.pgdata)
     killPostgresFromPidFile(this.paths.pgdata, this.log)
   }
 }
