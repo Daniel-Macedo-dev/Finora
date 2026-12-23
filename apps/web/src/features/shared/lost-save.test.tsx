@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErrorState } from '../../components/states'
-import { ApiError, NetworkError } from '../../lib/api'
+import { api, ApiError, NetworkError } from '../../lib/api'
 import { keepFreshAfterChange } from '../../lib/freshAfterChange'
 import { todayIso } from '../../lib/month'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../../offline/connection'
@@ -145,7 +145,24 @@ beforeEach(() => {
   )
 })
 
-afterEach(() => {
+/**
+ * A lost save is remembered until a save of its method and route is answered,
+ * so answer each one: no test may start with what another one lost.
+ */
+async function forgetLostSaves() {
+  server.down = false
+  server.writes = 'ok'
+  setOfflineUnlocked(false)
+  for (const write of [...server.sent]) {
+    const [method, path] = write.split(' ')
+    if (method === 'DELETE') await api.delete(path)
+    else if (method === 'PUT') await api.put(path, {})
+    else await api.post(path, {})
+  }
+}
+
+afterEach(async () => {
+  await forgetLostSaves()
   Object.defineProperty(navigator, 'userAgent', { value: browserAgent, configurable: true })
   document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
   setOfflineUnlocked(false)
@@ -340,12 +357,88 @@ describe('S6: the API comes back', () => {
   })
 })
 
-describe('S7: a lost answer to an edit or a delete', () => {
-  async function openAction(user: User, action: string) {
-    await user.click(await screen.findByRole('button', { name: 'Ações de Aluguel' }))
-    await user.click(await screen.findByRole('menuitem', { name: action }))
+async function openAction(user: User, action: string) {
+  await user.click(await screen.findByRole('button', { name: 'Ações de Aluguel' }))
+  await user.click(await screen.findByRole('menuitem', { name: action }))
+}
+
+describe('S8: saving again while the API is still out', () => {
+  async function pressAgain(user: User, button: HTMLElement) {
+    const before = vi.mocked(fetch).mock.calls.length
+    await user.click(button)
+    await act(() => new Promise<void>((done) => setTimeout(done, 50)))
+    // The press reached the client, which asked for the API before giving up.
+    expect(vi.mocked(fetch).mock.calls.slice(before).map(([input]) => String(input))).toContain('/api/auth/csrf')
   }
 
+  /** The API answers again, and the screen shows it has read from it. */
+  async function comeBack() {
+    server.down = false
+    server.transactions = [...server.transactions, transaction(3, 'Chegou depois')]
+    act(() => void window.dispatchEvent(new Event('online')))
+    expect(await screen.findByTitle('Chegou depois')).toBeInTheDocument()
+  }
+
+  /** The API stops again, and a read tells the app. */
+  async function goOut() {
+    server.down = true
+    await act(() => api.get('/notifications').then(() => undefined, () => undefined))
+  }
+
+  /**
+   * Press while still out, then again after the API came back and left: the
+   * first save may be recorded both times, and it was sent only once.
+   */
+  async function expectStillLost(
+    user: User,
+    form: ReturnType<typeof within>,
+    button: string,
+    sent: string,
+  ) {
+    await expectAlert(form, LOST)
+
+    await pressAgain(user, form.getByRole('button', { name: button }))
+    await expectAlert(form, LOST)
+    expect(server.sent).toEqual([sent])
+
+    await comeBack()
+    await expectAlert(form, LOST)
+
+    await goOut()
+    await pressAgain(user, form.getByRole('button', { name: button }))
+    await expectAlert(form, LOST)
+    expect(server.sent).toEqual([sent])
+  }
+
+  it('keeps saying it cannot tell about a new transaction', async () => {
+    const user = openTransactions()
+    const form = await fillTransaction(user)
+    await submitTransaction(user)
+
+    await expectStillLost(user, form, 'Adicionar transação', 'POST /transactions')
+  })
+
+  it('does the same for a delete', async () => {
+    const user = openTransactions()
+    await openAction(user, 'Excluir')
+    const dialog = dialogNamed('Excluir transação')
+    await user.click(dialog.getByRole('button', { name: 'Excluir' }))
+
+    await expectStillLost(user, dialog, 'Excluir', 'DELETE /transactions/1')
+  })
+
+  it('does the same for an edit', async () => {
+    const user = openTransactions()
+    await openAction(user, 'Editar')
+    const form = dialogNamed('Editar transação')
+    await form.findByRole('option', { name: 'Alimentação' })
+    await user.click(form.getByRole('button', { name: 'Salvar alterações' }))
+
+    await expectStillLost(user, form, 'Salvar alterações', 'PUT /transactions/1')
+  })
+})
+
+describe('S7: a lost answer to an edit or a delete', () => {
   it('says it cannot tell after an edit', async () => {
     const user = openTransactions()
     await openAction(user, 'Editar')

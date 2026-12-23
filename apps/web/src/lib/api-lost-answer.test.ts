@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, NetworkError, NotSentError, UnconfirmedSaveError } from './api'
+
+// Lost saves are remembered for as long as the module lives: each test gets its own.
+let client: typeof import('./api')
+let api: (typeof import('./api'))['api']
+let ApiError: (typeof import('./api'))['ApiError']
+let NetworkError: (typeof import('./api'))['NetworkError']
+let NotSentError: (typeof import('./api'))['NotSentError']
+let OfflineMutationError: (typeof import('./api'))['OfflineMutationError']
+let UnconfirmedSaveError: (typeof import('./api'))['UnconfirmedSaveError']
+let setOfflineUnlocked: (typeof import('../offline/session'))['setOfflineUnlocked']
 
 /**
  * A save can be recorded while its answer is lost. The client is the one place
@@ -44,6 +53,10 @@ const failure = (request: Promise<unknown>) =>
   )
 
 beforeEach(async () => {
+  vi.resetModules()
+  client = await import('./api')
+  ;({ api, ApiError, NetworkError, NotSentError, OfflineMutationError, UnconfirmedSaveError } = client)
+  ;({ setOfflineUnlocked } = await import('../offline/session'))
   calls = []
   answer = () => json({})
   vi.stubGlobal(
@@ -154,6 +167,115 @@ describe('a write that never left', () => {
     await expect(api.post('/transactions', { amount: 1 })).resolves.toEqual({ id: 1 })
 
     expect(sent()).toEqual(['POST /transactions'])
+  })
+})
+
+describe('a lost save tried again while the API has not answered since', () => {
+  const post = () => api.post('/transactions', { amount: 1 })
+
+  /** The write leaves, its answer is lost and the API stays out. */
+  async function lose(write: () => Promise<unknown>) {
+    // The CSRF request answers, so the write leaves even after an earlier loss.
+    answer = loseWrites
+    expect((await failure(write())).message).toBe(LOST)
+    answer = down
+  }
+
+  it.each(WRITES)('still cannot tell, however many times, and sends nothing (%s)', async (_name, write) => {
+    await lose(write)
+
+    for (let repeat = 0; repeat < 3; repeat += 1) {
+      const error = await failure(write())
+      expect(error).toBeInstanceOf(UnconfirmedSaveError)
+      expect(error.message).toBe(LOST)
+    }
+    expect(sent()).toHaveLength(1)
+  })
+
+  it('counts a lost body as a lost save', async () => {
+    answer = (method) => (method === 'GET' ? json({}) : cutOff())
+    await failure(post())
+    answer = down
+
+    expect((await failure(post())).message).toBe(LOST)
+    expect(sent()).toHaveLength(1)
+  })
+
+  it('knows the save by its method and route, whatever the query', async () => {
+    await lose(() => api.delete('/transactions/1?version=1'))
+
+    expect((await failure(api.delete('/transactions/1?version=2'))).message).toBe(LOST)
+  })
+
+  it('remembers each lost save, not only the last one', async () => {
+    await lose(post)
+    answer = (method) => (method === 'GET' ? json({}) : down())
+    // The CSRF request answers, so this one leaves and is lost too.
+    expect((await failure(api.put('/goals/1', {}))).message).toBe(LOST)
+    answer = down
+
+    expect((await failure(post())).message).toBe(LOST)
+    expect((await failure(api.put('/goals/1', {}))).message).toBe(LOST)
+  })
+
+  it.each([
+    ['another route', () => api.post('/goals', {})],
+    ['another record', () => api.put('/transactions/2', {})],
+    ['another method on the same route', () => api.delete('/transactions')],
+  ] as [string, () => Promise<unknown>][])('says nothing was saved for %s', async (_case, other) => {
+    await lose(post)
+
+    const error = await failure(other())
+
+    expect(error).toBeInstanceOf(NotSentError)
+    expect(error.message).toBe(NOT_SENT)
+  })
+
+  it.each([
+    ['a read', () => api.get('/dashboard')],
+    ['the probe', () => client.probeApi()],
+    ['another save', () => api.post('/goals', {})],
+    ['a save of another record', () => api.put('/transactions/2', {})],
+  ] as [string, () => Promise<unknown>][])('keeps it after %s is answered', async (_case, ask) => {
+    await lose(post)
+    answer = () => json({})
+    await ask()
+    answer = down
+    await failure(api.get('/dashboard'))
+    calls = []
+
+    expect((await failure(post())).message).toBe(LOST)
+    expect(sent()).toEqual([])
+  })
+
+  it.each([
+    ['success', () => json({ id: 1 })],
+    ['a refusal', () => json({ detail: 'Valor recusado.' }, 422)],
+  ])('forgets only the save whose method and route got an answer: %s', async (_case, reply) => {
+    const goal = () => api.post('/goals', {})
+    await lose(post)
+    await lose(goal)
+    answer = reply
+    await post().catch(() => undefined)
+    answer = down
+    await failure(api.get('/dashboard'))
+
+    expect((await failure(post())).message).toBe(NOT_SENT)
+    expect((await failure(goal())).message).toBe(LOST)
+  })
+
+  it('says the same when the copy unlocked offline is what stops the repeat', async () => {
+    await lose(post)
+    setOfflineUnlocked(true)
+
+    const repeat = await failure(post())
+    const other = await failure(api.post('/goals', {}))
+    setOfflineUnlocked(false)
+
+    expect(repeat).toBeInstanceOf(UnconfirmedSaveError)
+    expect(repeat.message).toBe(LOST)
+    expect(other).toBeInstanceOf(OfflineMutationError)
+    expect(sent()).toHaveLength(1)
   })
 })
 

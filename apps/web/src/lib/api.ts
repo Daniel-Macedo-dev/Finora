@@ -100,9 +100,32 @@ function savesData(path: string, init?: RequestInit): boolean {
 /** True when the last thing asked of the API got no answer. */
 let silent = false
 
+/**
+ * Saves whose answer was lost. Until a save of the same method and route gets an
+ * answer, trying one again, even without sending it, cannot say nothing was
+ * saved: news of the connection alone does not tell whether it was recorded.
+ */
+const lostSaves = new Set<string>()
+
+/** Method and route: what makes a press the same save as a lost one. */
+function saveKey(path: string, init?: RequestInit): string {
+  return `${(init?.method ?? 'GET').toUpperCase()} ${path.split('?')[0]}`
+}
+
 function noAnswer(): void {
   silent = true
   reportApiReachability(false)
+}
+
+function lostSave(path: string, init?: RequestInit): UnconfirmedSaveError {
+  lostSaves.add(saveKey(path, init))
+  noAnswer()
+  return new UnconfirmedSaveError()
+}
+
+/** Why a request stopped before leaving: `otherwise`, unless it repeats a lost save. */
+function unsent(path: string, init: RequestInit | undefined, otherwise: Error): Error {
+  return lostSaves.has(saveKey(path, init)) ? new UnconfirmedSaveError() : otherwise
 }
 
 /**
@@ -235,7 +258,7 @@ export async function probeApi(): Promise<boolean> {
 async function send(path: string, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? 'GET').toUpperCase()
   if (UNSAFE_METHODS.has(method) && isOfflineUnlocked()) {
-    throw new OfflineMutationError()
+    throw unsent(path, init, new OfflineMutationError())
   }
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -244,11 +267,11 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   const saves = savesData(path, init)
   if (UNSAFE_METHODS.has(method)) {
     // A save only leaves for an API that is there: otherwise it can be said,
-    // truthfully, that nothing was saved.
-    const answered = await ensureCsrfToken(saves && silent)
-    if (saves && !answered) {
+    // truthfully, that nothing was saved (unless an earlier press was lost).
+    const reached = await ensureCsrfToken(saves && silent)
+    if (saves && !reached) {
       noAnswer()
-      throw new NotSentError()
+      throw unsent(path, init, new NotSentError())
     }
     const token = readCookie('XSRF-TOKEN')
     if (token) {
@@ -263,10 +286,13 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
       headers,
     })
   } catch {
+    if (saves) throw lostSave(path, init)
     noAnswer()
-    throw saves ? new UnconfirmedSaveError() : new NetworkError()
+    throw new NetworkError()
   }
   silent = false
+  // Success or refusal, this save was answered.
+  lostSaves.delete(saveKey(path, init))
   reportApiReachability(true)
   if (!response.ok) {
     // Mutations are never replayed automatically: a CSRF/session failure on a
@@ -283,8 +309,7 @@ async function readBody<T>(path: string, init: RequestInit | undefined, read: ()
   } catch (error) {
     // A body that arrived and cannot be parsed is not a lost answer.
     if (error instanceof SyntaxError || !savesData(path, init)) throw error
-    noAnswer()
-    throw new UnconfirmedSaveError()
+    throw lostSave(path, init)
   }
 }
 
