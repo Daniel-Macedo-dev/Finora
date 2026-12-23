@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { loginViaUi, logoutViaUi, registerViaUi, submitLogin } from './helpers.ts'
+import { expectHome, loginViaUi, logoutViaUi, registerViaUi, submitLogin } from './helpers.ts'
 
 const NEW_PASSWORD = 'senha-recuperada-7'
 const INVALID = 'Usuário ou código de recuperação inválidos.'
@@ -85,6 +85,6 @@ test.describe('Cenário — Recuperação de conta pelo código', () => {
     // The recovery screen also has "Usuário": wait until the login screen replaced it.
     await expect(page.getByRole('heading', { name: 'Entrar no Finora' })).toBeVisible()
     await submitLogin(page, identity.username, identity.password)
-    await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(page)
   })
 })

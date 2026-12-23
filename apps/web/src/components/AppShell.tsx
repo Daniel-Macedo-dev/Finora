@@ -1,30 +1,15 @@
-import { Suspense, useEffect, useId, useState, useSyncExternalStore } from 'react'
-import { matchPath, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Suspense, useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LoadingCards } from './states'
 import { PageErrorBoundary } from './ErrorBoundaries'
 import Dialog from './Dialog'
+import AppShellGoTo from './AppShellGoTo'
+import { useConnectionNotice } from './connectionNotice'
+import { PLACES } from './appShellDestinations'
 import { Wordmark } from './signature'
-import {
-  ArrowLeftRight,
-  Coins,
-  CreditCard,
-  Ellipsis,
-  FileText,
-  FileUp,
-  Gift,
-  History,
-  House,
-  Landmark,
-  LogOut,
-  RefreshCw,
-  Repeat,
-  Settings,
-  Target,
-  TrendingUp,
-  Wallet,
-  WifiOff,
-  type LucideIcon,
-} from 'lucide-react'
+import { LogOut, RefreshCw, Search, WifiOff } from 'lucide-react'
+import TransactionDialog from '../features/transactions/TransactionDialog'
+import type { TransactionRequest } from '../features/transactions/types'
 import { useCurrentUser, useLogout } from '../features/auth/api'
 import NotificationBell from '../features/notifications/NotificationBell'
 import './AppShell.css'
@@ -41,114 +26,8 @@ import SyncIndicator from '../features/offline-sync/SyncIndicator'
 import { useReplayTriggers } from '../features/offline-sync/useReplayTriggers'
 import { initialsOf } from '../features/profile/initials'
 
-interface NavItem {
-  to: string
-  /** The full name: the accessible name and the label in the sidebar and the "Mais" sheet. */
-  label: string
-  icon: LucideIcon
-}
-
-/**
- * The four groups of the navigation, as the 220px sidebar and the "Mais" sheet
- * both show them: a small plain heading over its items. Every route of the app
- * is listed exactly once.
- */
-const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<NavItem> }> = [
-  {
-    label: 'Dia a dia',
-    items: [
-      { to: '/dashboard', label: 'Visão geral', icon: House },
-      { to: '/transactions', label: 'Transações', icon: ArrowLeftRight },
-      { to: '/commitments', label: 'Recorrentes', icon: Repeat },
-      { to: '/statement-imports', label: 'Importar extrato', icon: FileUp },
-    ],
-  },
-  {
-    label: 'Cartões e crédito',
-    items: [
-      { to: '/credit-cards', label: 'Cartões', icon: CreditCard },
-      { to: '/legacy-credit', label: 'Crédito legado', icon: History },
-    ],
-  },
-  {
-    label: 'Planejamento',
-    items: [
-      { to: '/budgets', label: 'Orçamentos', icon: Wallet },
-      { to: '/goals', label: 'Metas', icon: Target },
-      { to: '/forecast', label: 'Previsão', icon: TrendingUp },
-      { to: '/reports', label: 'Relatório anual', icon: FileText },
-      { to: '/wishlist', label: 'Lista de desejos', icon: Gift },
-    ],
-  },
-  {
-    label: 'Conta',
-    items: [
-      { to: '/accounts', label: 'Contas', icon: Landmark },
-      { to: '/exchange-rates', label: 'Câmbio', icon: Coins },
-      { to: '/settings', label: 'Configurações', icon: Settings },
-    ],
-  },
-]
-
-const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items)
-
-/** The four destinations that get a tab; everything else lives behind "Mais". */
-const TAB_ITEMS = [
-  { to: '/dashboard', label: 'Início', icon: House },
-  { to: '/transactions', label: 'Transações', icon: ArrowLeftRight },
-  { to: '/credit-cards', label: 'Cartões', icon: CreditCard },
-  { to: '/goals', label: 'Metas', icon: Target },
-]
-
-/** What the shell hands to the page inside it. */
-export interface ShellOutletContext {
-  /** Opens the "Mais" sheet; absent where the sidebar replaces it. */
-  openMore?: () => void
-}
-
-/** Same threshold as the 900px breakpoint in AppShell.css: sidebar from here up. */
-const DESKTOP_QUERY = '(min-width: 900px)'
-
-/** True from 900px up, where the sidebar replaces the tab bar and the sheet. */
-function useDesktopLayout(): boolean {
-  return useSyncExternalStore(
-    (notify) => {
-      if (typeof window.matchMedia !== 'function') return () => undefined
-      const query = window.matchMedia(DESKTOP_QUERY)
-      query.addEventListener('change', notify)
-      return () => query.removeEventListener('change', notify)
-    },
-    () => (typeof window.matchMedia === 'function' ? window.matchMedia(DESKTOP_QUERY).matches : true),
-    () => true,
-  )
-}
-
-/**
- * One list per group, each under a small sentence-case heading. The lists are
- * deliberately not named after their heading: a list called "Conta" or
- * "Cartões" would answer to the same label as the form fields of the pages.
- */
-function NavGroups({ onNavigate }: { onNavigate?: () => void }) {
-  return (
-    <>
-      {NAV_GROUPS.map((group) => (
-        <div key={group.label} className="nav-group">
-          <p className="nav-group-label">{group.label}</p>
-          <ul className="nav-list">
-            {group.items.map(({ to, label, icon: Icon }) => (
-              <li key={to}>
-                <NavLink to={to} className="nav-link" onClick={onNavigate}>
-                  <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
-                  <span className="nav-link-label">{label}</span>
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </>
-  )
-}
+/** How long the confirmation of a save made from the frame stays on screen. */
+const SAVED_NOTICE_MS = 4000
 
 /** The first name only, so it is never cut mid-word. */
 function firstNameOf(name: string): string {
@@ -272,22 +151,31 @@ export function UserPanel({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export default function AppShell() {
-  const [moreOpen, setMoreOpen] = useState(false)
+  const [goToOpen, setGoToOpen] = useState(false)
+  const [expenseOpen, setExpenseOpen] = useState(false)
+  const [saved, setSaved] = useState('')
+  const headerRef = useRef<HTMLElement>(null)
+  const accountRef = useRef<HTMLDivElement>(null)
   const location = useLocation()
   const connection = useConnection()
+  const banner = useConnectionNotice()?.banner
   const pwa = usePwa()
   const vault = useVault()
-  const desktop = useDesktopLayout()
   useReplayTriggers()
   const offlineUnlocked = vault.state === 'UNLOCKED_OFFLINE'
+  const windowsApp = isDesktopApp()
+  // On the web statement the offline copy's own notice says it all: a second
+  // banner would promise a queue that this screen does not write to. The Windows
+  // app's banner promises none, so it always shows.
+  const oneNotice =
+    !windowsApp && offlineUnlocked && location.pathname === '/dashboard' && connection.state === 'OFFLINE'
   const offlineRouteSupported =
-    new Set(['/dashboard', '/transactions', '/credit-cards', '/budgets', '/commitments', '/forecast', '/goals', '/wishlist', '/settings', '/notifications', '/offline-sync']).has(location.pathname)
+    new Set(['/dashboard', '/month-summary', '/transactions', '/credit-cards', '/budgets', '/commitments', '/forecast', '/goals', '/wishlist', '/settings', '/notifications', '/offline-sync']).has(location.pathname)
     // A wishlist item's own page is where purchase options and price
     // observations are added, so it has to be reachable offline for the
     // dependency chain to exist at all. Its detail query is part of the bounded
     // offline dataset for that reason; an exact-match list quietly excluded it.
     || /^\/wishlist\/[^/]+$/.test(location.pathname)
-  const windowsApp = isDesktopApp()
   /** Routes whose domains can be queued while offline. */
   const queueableRoute =
     location.pathname === '/transactions'
@@ -306,21 +194,70 @@ export default function AppShell() {
    */
   const keepsReading = windowsApp && queueableRoute
 
-  // "Mais" opens the shared Dialog (a bottom sheet below 640px): focus, Escape,
-  // the inert background and the return of focus to the button come from it.
-  const closeSheet = () => setMoreOpen(false)
+  const closeGoTo = useCallback((event?: SyntheticEvent) => {
+    // A dialog opened from inside this one (the sign-out warning) has its own
+    // Escape, which React also hands to the dialog around it.
+    if (event && (event.type === 'cancel' || event.type === 'close') && event.target !== event.currentTarget) {
+      return
+    }
+    // Closing unmounts UserPanel, and a sign-out still on the wire would then
+    // lose the step that deletes the local copy.
+    if (accountRef.current?.querySelector('button[aria-label="Sair da conta"]:disabled:not([aria-describedby])')) {
+      event?.preventDefault()
+      return
+    }
+    setGoToOpen(false)
+  }, [])
 
-  // A link inside the sheet closes it itself; this covers the other way a route
-  // changes, such as the browser's back button.
+  // Both frame dialogs belong to the page they were opened on: a link inside
+  // them, or the browser's back button, closes them.
   useEffect(() => {
-    setMoreOpen(false)
-  }, [location.pathname])
+    closeGoTo()
+    setExpenseOpen(false)
+  }, [location.key, closeGoTo])
 
-  // A sheet left open while the window grows into the desktop layout has no
-  // reason to exist any more.
+  // "Ir para…" and its Ctrl/Cmd+K. It never opens over another dialog, where
+  // following a destination would throw away what was being typed.
   useEffect(() => {
-    if (desktop) setMoreOpen(false)
-  }, [desktop])
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() !== 'k') return
+      const dialogs = document.querySelectorAll('dialog[open]')
+      if (dialogs.length > 1 || (dialogs.length === 1 && !dialogs[0].querySelector('.goto'))) return
+      event.preventDefault()
+      if (dialogs.length === 0) setGoToOpen(true)
+      else closeGoTo()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [closeGoTo])
+
+  function confirmSaved(request: TransactionRequest) {
+    const what = request.type === 'INCOME' ? 'Receita anotada.' : 'Gasto anotado.'
+    setSaved(offlineUnlocked && !windowsApp ? `${what} Será enviado quando a conexão voltar.` : what)
+  }
+
+  useEffect(() => {
+    if (!saved) return
+    const timer = window.setTimeout(() => setSaved(''), SAVED_NOTICE_MS)
+    return () => window.clearTimeout(timer)
+  }, [saved])
+
+  // The top bar is sticky and can take two or three lines (narrow phone, large
+  // text, pending sync): page headings that stick under it need its real height.
+  useEffect(() => {
+    const header = headerRef.current
+    if (!header || typeof ResizeObserver !== 'function') return
+    const root = document.documentElement
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty('--topbar-height', `${header.offsetHeight}px`)
+    })
+    observer.observe(header)
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty('--topbar-height')
+    }
+  }, [])
 
   // Offline mode is no longer read-only, but only the allowlisted domains can
   // be queued. On those routes everything is enabled except controls marked as
@@ -373,27 +310,15 @@ export default function AppShell() {
     }
   }, [location.pathname, offlineUnlocked, offlineWritableRoute, keepsReading])
 
-  /** "Mais" is the current place when the route is in the sheet but has no tab. */
-  const moreIsCurrent = [...NAV_ITEMS.map((item) => item.to), '/profile'].some(
-    (to) =>
-      !TAB_ITEMS.some((tab) => tab.to === to) &&
-      matchPath({ path: to, end: false }, location.pathname) !== null,
-  )
-
-  /** Lets a page offer a way back into the sheet, only where the sheet exists. */
-  const outletContext: ShellOutletContext = {
-    openMore: desktop ? undefined : () => setMoreOpen(true),
-  }
-
   return (
     <div className={`app-shell ${offlineUnlocked ? 'offline-unlocked' : ''}`}>
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo
       </a>
-      {connection.state !== 'ONLINE' && (
+      {connection.state !== 'ONLINE' && !oneNotice && (
         <div className="connection-banner" role="status" aria-live="polite">
           {connection.state === 'OFFLINE' ? <WifiOff size={18} strokeWidth={1.8} aria-hidden="true" /> : <RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" />}
-          <span>{windowsApp ? 'Sem resposta do Finora. Nada novo pode ser salvo agora.' : connection.state === 'OFFLINE' ? 'Sem conexão. Algumas alterações podem ser feitas e ficam na fila até a conexão voltar.' : 'Reconectando ao Finora…'}</span>
+          <span>{banner}</span>
           <button type="button" className="btn btn-secondary" onClick={connection.retry}>Tentar novamente</button>
         </div>
       )}
@@ -406,85 +331,113 @@ export default function AppShell() {
         </div>
       )}
 
-      <nav className="sidebar" aria-label="Navegação principal">
-        <div className="sidebar-brand">
-          <Wordmark />
-        </div>
-        <div className="sidebar-nav">
-          <NavGroups />
-        </div>
-        <div className="sidebar-footer">
-          <UserPanel />
-        </div>
-      </nav>
-
-      {/* One header, outside <main> on every width: the sync indicator and the bell
-          are shell controls, so the offline sweep scoped to #main-content never
-          sees them. Below 900px it is the sticky top bar (wordmark + tools); from
-          900px the wordmark is hidden and the tools float to the end of the
-          content column, where the page header row makes room for them. */}
-      <header className="shell-header">
-        <span className="shell-header-brand">
-          <Wordmark size="sm" />
-        </span>
-        <div className="shell-tools">
-          <SyncIndicator />
-          <NotificationBell />
+      {/* The whole frame is one sticky header outside <main>, so the offline sweep
+          scoped to #main-content never reaches its controls. From 900px one line:
+          places, then tools and the two actions; below it the places take a line
+          of their own. The sync indicator and the bell stay quiet until there is
+          something to say. */}
+      <header className="shell-header" ref={headerRef}>
+        <div className="shell-bar">
+          <span className="shell-brand">
+            <Wordmark size="sm" />
+          </span>
+          <nav className="shell-places" aria-label="Navegação principal">
+            <ul>
+              {PLACES.map((place) => (
+                <li key={place.to}>
+                  <NavLink to={place.to} className="shell-place">
+                    {place.label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="shell-actions">
+            <div className="shell-tools">
+              <SyncIndicator />
+              <NotificationBell />
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+K Meta+K"
+              onClick={() => setGoToOpen(true)}
+            >
+              {/* On a phone the glass stands alone; the name stays for readers. */}
+              <Search className="shell-goto-icon" size={20} strokeWidth={1.8} aria-hidden="true" />
+              <span className="shell-goto-label">Ir para…</span>
+              <kbd className="shell-key" aria-hidden="true">
+                {/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K'}
+              </kbd>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost shell-add"
+              aria-haspopup="dialog"
+              onClick={() => setExpenseOpen(true)}
+            >
+              Anotar gasto
+            </button>
+          </div>
         </div>
       </header>
 
       <main id="main-content" className="app-main">
         {offlineUnlocked && (
           <div className="offline-context" role="status">
-            <strong>{offlineWritableRoute ? 'Modo offline' : 'Modo offline (somente leitura)'}</strong>
+            {/* The label is about this page only: on the web "Anotar gasto" queues
+                from any of them. In the Windows app the whole copy is read-only. */}
+            <strong>
+              {offlineWritableRoute
+                ? 'Modo offline'
+                : !offlineRouteSupported
+                  ? 'Modo offline (esta tela não está disponível)'
+                  : windowsApp
+                    ? 'Modo offline (somente leitura)'
+                    : 'Modo offline (esta tela é somente leitura)'}
+            </strong>
             <span>Dados salvos em {vault.updatedAt ? new Date(vault.updatedAt).toLocaleString('pt-BR') : 'data desconhecida'}.</span>
             <span>
-              {offlineWritableRoute && !windowsApp
+              {offlineRouteSupported && (windowsApp || !offlineWritableRoute) && 'Os valores podem estar desatualizados. '}
+              {!windowsApp && (offlineWritableRoute
                 ? 'As alterações desta tela ficam na fila até a conexão voltar.'
-                : 'Os valores podem estar desatualizados.'}
+                : '“Anotar gasto” continua entrando na fila.')}
             </span>
+            {oneNotice && (
+              <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={connection.retry}>Tentar novamente</button>
+            )}
             <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
           </div>
         )}
         {offlineUnlocked && !offlineRouteSupported ? <OfflineUnavailable /> : (
           <PageErrorBoundary>
             <Suspense fallback={<LoadingCards count={3} height={120} />}>
-              <Outlet context={outletContext} />
+              <Outlet />
             </Suspense>
           </PageErrorBoundary>
         )}
       </main>
 
-      <nav className="tabbar" aria-label="Navegação rápida">
-        {TAB_ITEMS.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} className="tabbar-item">
-            <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
-            <span>{label}</span>
-          </NavLink>
-        ))}
-        <button
-          type="button"
-          className="tabbar-item"
-          data-current={moreIsCurrent ? 'true' : undefined}
-          aria-haspopup="dialog"
-          aria-expanded={moreOpen}
-          onClick={() => setMoreOpen(true)}
-        >
-          <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" />
-          <span>Mais</span>
-        </button>
-      </nav>
-
-      <Dialog open={moreOpen} title="Navegação" onClose={closeSheet}>
-        <div className="nav-sheet">
-          <nav aria-label="Todas as seções">
-            <NavGroups onNavigate={closeSheet} />
-          </nav>
-          <div className="nav-sheet-user">
-            <UserPanel onNavigate={closeSheet} />
-          </div>
-        </div>
+      <Dialog open={goToOpen} title="Ir para" onClose={closeGoTo} wide>
+        <AppShellGoTo
+          onClose={closeGoTo}
+          footer={
+            <div ref={accountRef}>
+              {/* Already on the profile, following its link changes no route. */}
+              <UserPanel onNavigate={closeGoTo} />
+            </div>
+          }
+        />
       </Dialog>
+
+      {/* Saving goes the same way as on the transactions page: on the web through
+          the queue, so it works offline on every page; in the Windows app straight
+          to the API. The person stays where they were. */}
+      <TransactionDialog open={expenseOpen} onClose={() => setExpenseOpen(false)} onSaved={confirmSaved} />
+      <p className="shell-saved" role="status">
+        {saved}
+      </p>
     </div>
   )
 }

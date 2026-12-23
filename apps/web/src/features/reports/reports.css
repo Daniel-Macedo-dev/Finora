@@ -420,11 +420,11 @@ button.report-strip-cell:hover {
   scroll-margin-top: var(--space-md);
 }
 
-/* The month's heading stays on screen while the month does. Below 900px the
-   shell's top bar is sticky too (AppShell.css), so this one sits under it. */
+/* The month's heading stays on screen while the month does, under the shell's
+   sticky top bar (--topbar-height, AppShell.css). */
 .report-month-title {
   position: sticky;
-  top: 0;
+  top: var(--topbar-height);
   z-index: 2;
   margin: 0;
   background: var(--bg-page);
@@ -438,10 +438,6 @@ button.report-strip-cell:hover {
 @media (max-width: 899.98px) {
   .report-month {
     scroll-margin-top: calc(var(--topbar-height) + var(--space-xs));
-  }
-
-  .report-month-title {
-    top: var(--topbar-height);
   }
 }
 

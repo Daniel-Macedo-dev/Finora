@@ -20,7 +20,7 @@
    Breakpoint convention
    Three breakpoints, mobile first (min-width):
      640px   small tablet and up (tables stop being rows)
-     900px   desktop layouts (icon rail, two-column pages)
+     900px   desktop layouts (one-line header, two-column pages)
      1280px  wide desktop
    "Below 640" is written as `max-width: 639.98px` so it never overlaps
    `min-width: 640px` on fractional viewports.
@@ -127,8 +127,7 @@
   --transition-base: var(--dur-enter) var(--ease);
 
   /* Layout */
-  --sidebar-width: 220px;
-  --page-max-width: 1180px;
+  --page-max-width: 1080px;
   --page-gutter: 1rem;
 
   /* The accent is the brass datum: used for the Marco, the active tab cap and

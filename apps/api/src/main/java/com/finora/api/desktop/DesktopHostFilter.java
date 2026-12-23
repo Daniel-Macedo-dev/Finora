@@ -20,6 +20,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * server really bound (it may be 0 in the configuration). Everything else,
  * static files and {@code /api} alike, gets {@code 421}.
  *
+ * <p>One more value is accepted when {@code finora.desktop.origin-port} is set:
+ * exactly {@code 127.0.0.1:<origin port>}. The shell's window keeps a fixed
+ * origin and only connects to the bound port, so its requests name the origin
+ * port. {@code localhost:<origin port>} is not accepted. A value that is not a
+ * port number stops the start.
+ *
  * <p>Until the server has reported its port nothing is accepted.
  */
 @Component
@@ -30,7 +36,27 @@ class DesktopHostFilter extends OncePerRequestFilter {
     private static final byte[] BODY =
             "Host not allowed\n".getBytes(StandardCharsets.US_ASCII);
 
+    /** {@code 127.0.0.1:<origin port>}, or null when no origin port is configured. */
+    private final String originHost;
+
     private volatile int port = -1;
+
+    DesktopHostFilter(DesktopProperties properties) {
+        this.originHost = originHost(properties.originPort());
+    }
+
+    private static String originHost(String originPort) {
+        if (originPort == null || originPort.isBlank()) {
+            return null;
+        }
+        // Digits only, and few enough to parse; the range is checked below.
+        int value = originPort.matches("[0-9]{1,5}") ? Integer.parseInt(originPort) : 0;
+        if (value < 1 || value > 65535) {
+            throw new IllegalStateException(
+                    "finora.desktop.origin-port must be a port number (1-65535): " + originPort);
+        }
+        return "127.0.0.1:" + value;
+    }
 
     @EventListener
     void onWebServerReady(WebServerInitializedEvent event) {
@@ -60,6 +86,7 @@ class DesktopHostFilter extends OncePerRequestFilter {
             return false;
         }
         return host.equals("127.0.0.1:" + expected)
-                || host.equalsIgnoreCase("localhost:" + expected);
+                || host.equalsIgnoreCase("localhost:" + expected)
+                || host.equals(originHost);
     }
 }

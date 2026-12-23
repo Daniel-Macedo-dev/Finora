@@ -1,0 +1,230 @@
+/* The first screen: one sentence, one line for each bill that waits, then the
+   days. Ink on the page; brass only marks the line of today. */
+.home {
+  --home-brass: #d9a021;
+  max-width: 68rem;
+  margin-inline: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.home :is(h1, h2, h3, p, ul, ol) { margin: 0; padding: 0; }
+.home :is(ul, ol) { list-style: none; }
+
+/* ---------- the sentence ---------- */
+
+.home-head { container-type: inline-size; padding: var(--space-sm) 0 var(--space-xl); }
+.home-head h1 { font-size: var(--fs-headline); font-weight: var(--fw-body); line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
+/* The size gives way only when the digits would not fit: about 0.62em each. */
+.home-head h1 strong { font-size: min(3.5rem, 100cqi / (var(--chars, 12) * 0.62)); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1; white-space: nowrap; }
+.home-in { font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-updating { font-size: var(--fs-headline); font-weight: var(--fw-label); color: var(--ink-secondary); }
+.home-cover { margin-left: var(--space-xs); color: var(--ink-secondary); }
+.home .home-lead { margin-top: var(--space-sm); font-size: 1.3125rem; line-height: 1.35; color: var(--ink-secondary); }
+.home-lead b { font-weight: var(--fw-strong); color: var(--ink-primary); }
+.home-figure { white-space: nowrap; }
+.home-prov {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  margin-block: -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  font-weight: var(--fw-label);
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.home .home-lowest { margin-top: var(--space-sm); font-size: 1.0625rem; font-weight: var(--fw-label); }
+.home-lowest b { display: inline-block; font-size: min(1em, 100cqi / (var(--chars, 12) * 0.62)); font-weight: var(--fw-strong); white-space: nowrap; color: var(--accent); }
+.home .home-needs { margin-top: var(--space-sm); font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-why { max-width: 26rem; margin-top: var(--space-md); padding: var(--space-3) var(--space-md) 0; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.home-why .home-link { margin-right: var(--space-md); }
+.home .home-others { margin-top: var(--space-xs); font-size: var(--fs-label); color: var(--ink-muted); }
+.home :is(.home-others, .home-title, .home-what) a { display: inline-block; min-width: var(--target-min); padding-block: var(--space-3); margin-block: calc(var(--space-3) * -1); color: var(--ink-primary); }
+.home-first { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
+
+.home h2 { font-size: var(--fs-title); font-weight: var(--fw-strong); }
+
+/* Empty account: the outline of what will appear, nothing to press. */
+.home .home-ghosts { display: grid; gap: var(--space-sm); max-width: 37.5rem; margin-top: var(--space-xl); }
+.home-ghosts li { display: flex; align-items: center; min-height: 3.5rem; padding-inline: var(--space-md); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); font-size: var(--fs-label); color: var(--ink-muted); }
+
+/* What cannot be pressed is not a filled block. */
+.home .btn:disabled { opacity: 1; background: transparent; box-shadow: none; border: 1px dashed var(--border-strong); color: var(--ink-muted); }
+
+/* ---------- bills: one line each ---------- */
+
+.home-bills { border-top: 1px solid var(--border); }
+.home .home-late-line { padding: var(--space-3) 0; border-bottom: 1px solid var(--border); font-size: var(--fs-body-md); font-weight: var(--fw-strong); }
+.home-row { position: relative; border-bottom: 1px solid var(--border); }
+.home-row h3 { font: inherit; }
+/* Two lines in every row: date and name, then the state under the date. */
+.home-line {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto 0.75rem;
+  grid-template-areas: 'date name amount chev' 'mark name amount chev';
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  column-gap: var(--space-sm);
+  width: 100%;
+  min-height: 4.25rem;
+  padding: var(--space-3) 0 var(--space-sm);
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: var(--fs-body-md);
+  text-align: left;
+  cursor: pointer;
+}
+.home-line-date { grid-area: date; font-weight: var(--fw-label); }
+.home-line-mark { grid-area: mark; display: flex; flex-direction: column; font-size: var(--fs-caption); line-height: 1.3; font-weight: var(--fw-strong); white-space: nowrap; }
+.home-line-name { grid-area: name; font-weight: var(--fw-label); overflow-wrap: anywhere; }
+.home-line-amount { grid-area: amount; min-width: 6.5rem; font-weight: var(--fw-strong); text-align: right; white-space: nowrap; }
+.home-chev { grid-area: chev; width: 0.5rem; height: 0.5rem; margin-top: 0.4375rem; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: translateY(-2px) rotate(45deg); }
+.home-line[aria-expanded='true'] .home-chev { transform: translateY(2px) rotate(-135deg); }
+.home-late, .home-row[data-late] .home-line-date { color: var(--negative); }
+/* Room under the name for the question, which is a control of its own. */
+.home-row[data-ask] .home-line-name { padding-bottom: 1.375rem; }
+.home-ask {
+  position: absolute;
+  top: 1.625rem;
+  left: calc(4.5rem + var(--space-sm));
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-strong);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+/* One grid for every answer: 12px between buttons, 16px between groups. */
+.home-answers { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); max-width: 32rem; padding: var(--space-xs) 0 var(--space-md) 5rem; }
+.home-answers[hidden] { display: none; }
+.home-answers > * { grid-column: 1 / -1; min-width: 0; }
+.home-answers > .home-half { grid-column: auto; }
+.home .home-answers .btn, .home .home-write .btn { min-height: var(--target-min); }
+.home-effect, .home-note { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-secondary); }
+.home .home-answers > .home-effect { margin-top: calc(var(--space-xs) * -1); }
+.home-found { color: var(--ink-secondary); font-size: var(--fs-body-md); }
+.home-found b, .home-outcome { color: var(--ink-primary); }
+.home-outcome { font-size: var(--fs-body-md); }
+.home-error { font-size: var(--fs-label); color: var(--negative); }
+
+.home-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.home-link:disabled { cursor: default; color: var(--ink-muted); }
+.home-answers > .home-link { justify-self: start; }
+
+/* A label sits 6px from its field; the next group, 16px further down. */
+.home-move, .home-pay { display: grid; gap: calc(var(--space-xs) * 1.5) var(--space-3); margin-block: var(--space-xs) !important; }
+.home-move { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: calc(var(--space-xs) * 1.5); }
+.home-move > .btn { margin-left: calc(var(--space-xs) * 1.5); }
+.home-pay { grid-template-columns: 1fr 1fr; font-size: var(--fs-label); }
+.home-pay > * { min-width: 0; margin: 0; }
+.home-pay > :is(label:not(:first-child), .btn) { margin-top: calc(var(--space-sm) + var(--space-xs) / 2); }
+.home-pay-wide { grid-column: 1 / -1; }
+.home-pay .home-link { justify-self: start; }
+
+/* ---------- entries ---------- */
+
+.home-entries li { display: flex; align-items: center; gap: var(--space-3); min-height: var(--target-min); border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-body-md); }
+.home-entry-date { color: var(--ink-muted); font-size: var(--fs-label); }
+.home-entry-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.home-entry-amount { font-weight: var(--fw-strong); white-space: nowrap; }
+
+/* ---------- today: the line of now ---------- */
+
+.home-today-section { margin-top: var(--space-xl); padding-top: var(--space-3); border-top: 2px solid var(--home-brass); }
+/* One grid: amount and description, then what the entry uses. */
+.home-write { display: grid; grid-template-columns: auto 5.25rem minmax(0, 1fr) 7rem; align-items: center; gap: var(--space-sm); margin: var(--space-sm) 0 var(--space-xs); }
+.home-write > label:not(.visually-hidden) { font-weight: var(--fw-strong); }
+.home-write :is(.input, .select) { width: 100%; min-width: 0; min-height: 3rem; }
+.home-write .select { padding-inline: var(--space-sm) 1.75rem; background-position-x: right var(--space-sm); font-size: var(--fs-label); text-overflow: ellipsis; }
+.home-write .input + .input { grid-column: 3 / -1; }
+.home-write-account { grid-column: 1 / 3; }
+.home-write-category { grid-column: 3; }
+.home .home-write .btn { min-height: 3rem; padding-inline: var(--space-3); }
+.home-write > p { grid-column: 1 / -1; }
+.home-write .home-write-said { font-size: var(--fs-label); }
+.home-write-said:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+
+.home .home-logged { margin-top: var(--space-md); font-size: var(--fs-label); font-weight: var(--fw-label); color: var(--ink-secondary); }
+
+/* ---------- what is ahead ---------- */
+
+.home-ahead-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-xs) var(--space-3); padding-bottom: var(--space-sm); border-bottom: 1px solid var(--border); }
+.home-ahead-head span { font-size: var(--fs-label); font-weight: var(--fw-label); color: var(--ink-secondary); }
+.home-day { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); gap: 0 var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.home-day-date { align-self: start; line-height: 1; }
+.home-day-date b { font-size: var(--fs-headline); font-weight: var(--fw-strong); letter-spacing: -0.03em; }
+.home-day-date span { display: block; margin-top: 3px; font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-day li + li { margin-top: var(--space-3); }
+.home-what { display: flex; justify-content: space-between; gap: var(--space-3); }
+.home-what > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.home-what-amount { white-space: nowrap; }
+/* Money coming in: its plus sign, weight and a patch, in the colour of income. */
+.home-day li[data-income] .home-what-amount { padding: 0 var(--space-sm); background: var(--positive-soft); border-radius: var(--radius-xs); color: var(--positive); font-weight: var(--fw-strong); }
+/* The balance after each event is quiet; only the lowest one speaks up. */
+.home-ends { display: flex; justify-content: flex-end; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-xs) !important; font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-ends b { font-size: var(--fs-body-md); font-weight: var(--fw-label); }
+.home-day li:not([data-lowest]) .home-ends b::before { content: '→ ' / ''; font-weight: var(--fw-body); }
+.home-day li[data-lowest] :is(.home-low, .home-ends b) { color: var(--accent); }
+.home-day li[data-lowest] .home-ends b { font-size: var(--fs-headline); font-weight: var(--fw-strong); }
+.home-low { margin-right: auto; font-weight: var(--fw-strong); }
+
+.home-older { margin-top: var(--space-sm); }
+.home-older > a { display: inline-flex; align-items: center; min-height: var(--target-min); color: var(--ink-primary); }
+
+@media (min-width: 900px) {
+  .home-head { padding-block: var(--space-md) var(--space-xl); }
+  /* The list beside already heads its balances "saldos provisórios". */
+  .home-lowest-prov { display: none; }
+  .home-cols { display: grid; grid-template-columns: minmax(0, 37.5rem) minmax(0, 1fr); gap: var(--space-xl) 4rem; align-items: start; }
+  .home-ahead-side { padding-left: 2.5rem; border-left: 1px solid var(--border); }
+}
+
+@media (max-width: 899.98px) {
+  .home-head { padding-bottom: var(--space-lg); }
+  .home-have, .home-head h1 strong, .home-cover { display: block; }
+  .home-head h1 strong { font-size: min(2.875rem, 100cqi / (var(--chars, 12) * 0.62)); }
+  .home-cover { margin: var(--space-xs) 0 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: 0; }
+  .home-in { display: block; }
+  .home .home-lead { margin-top: var(--space-3); font-size: var(--fs-body-md); }
+  .home .home-lowest { font-size: var(--fs-title); }
+  .home-line-amount { min-width: 0; }
+  .home-answers { padding-left: 0; max-width: none; }
+  .home-move { grid-template-columns: auto minmax(0, 1fr); }
+  .home-move > .btn { grid-column: 1 / -1; margin: calc(var(--space-xs) * 1.5) 0 0; }
+  .home-write { grid-template-columns: auto 5.25rem minmax(0, 1fr); }
+  .home-write .input + .input, .home-write-category { grid-column: 3; }
+  .home-write .btn { grid-column: 1 / -1; }
+  .home-today-section { margin-top: var(--space-lg); }
+  .home-ahead-side { margin-top: var(--space-xl); }
+}

@@ -260,7 +260,7 @@ O Finora é um livro-caixa moderno: calmo, sério, usado todo dia para conferir 
 
 Quatro decisões sustentam o visual:
 
-1. **Um dado de latão por tela.** O latão não é uma cor de ação: é o marco (o ponto "agora"), o boné da aba ativa, a ficha do item ativo da navegação e a linha de destaque do gráfico. Nunca pinta botões nem enfeita todo número.
+1. **Um dado de latão por tela.** O latão não é uma cor de ação: é o marco (o ponto "agora", o dia escolhido) e a linha de destaque do gráfico. Nunca pinta botões, nunca entra na navegação nem enfeita todo número.
 2. **Grafite para agir.** O botão primário é grafite (invertido no tema escuro). Isso mantém a ação principal inconfundível e deixa o latão livre para a função de marco.
 3. **Número esculpido.** O inteiro carrega o valor; o símbolo da moeda e os centavos recuam em tamanho e tom. O mesmo desenho vale na lista, na tabela e no herói.
 4. **Moeda sempre presente e nunca somada.** Cada valor leva o seu símbolo (`R$`, `US$`, `€`, `JP¥`); o resumo mostra uma linha por moeda. Total convertido só aparece com a cotação à vista, e uma moeda sem cotação é dita em palavras, não escondida.
@@ -274,7 +274,7 @@ Papéis:
 - **Superfícies:** `bg-page` (papel), `bg-surface` (cartão), `bg-subtle` (faixas e cabeçalhos de dia), `bg-inset` (áreas rebaixadas). No tema escuro o cartão é mais claro que a página.
 - **Tinta:** `ink-primary`, `ink-secondary`, `ink-muted`, `ink-inverse`. Texto de apoio nunca usa opacidade para esmaecer.
 - **Linhas:** `border` (contorno de cartão), `border-subtle` (divisória de linha), `border-rule` (a régua calibrada e a linha de base dos gráficos), `control-border` e `border-strong` (campos e botões, com 3:1).
-- **Latão:** `brand` é o dado (preenchimento do marco e dos pontos do gráfico), o mesmo nos dois temas. Como texto, o latão é `brand-ink`/`accent`, mais escuro no claro e amarelo claro no escuro. `brand-soft` e `brand-soft-edge` dão a ficha do item ativo; `brand-halo` é o halo translúcido do marco; `brand-on` é o texto sobre o preenchimento de latão.
+- **Latão:** `brand` é o dado (preenchimento do marco e dos pontos do gráfico), o mesmo nos dois temas. Como texto, o latão é `brand-ink`/`accent`, mais escuro no claro e amarelo claro no escuro. `brand-soft` e `brand-soft-edge` dão a ficha de uma escolha marcada dentro de uma página (nunca na navegação); `brand-halo` é o halo translúcido do marco; `brand-on` é o texto sobre o preenchimento de latão.
 - **Pergaminho:** `surface-parchment` (a bandeja; o mesmo valor de `parchment`, com um valor próprio no tema escuro), `parchment-track`, `parchment-edge`, `parchment-dash`. É o único lugar em que um tom quente passa do croma dos neutros, marcado com `[data-moment]`: a bandeja do herói da visão geral e o convite da lista vazia. Uma bandeja leva uma **crista de latão de 3 px**, uma barra rente ao topo dentro de uma caixa com `overflow: hidden` (nunca um `border-top` numa caixa arredondada, que se estrangula nos cantos). O cartão comum não leva crista, lingueta nem régua no título. **No máximo dois `[data-moment]` por tela.**
 - **Estado:** `positive`, `negative`, `warning`, `info`, cada um com `-soft` para fundo. O aviso é siena queimada no claro, não latão: um aviso não é a marca.
 - **Ação:** `cta-bg`, `cta-bg-hover`, `cta-ink` (grafite no claro; marfim no escuro); `cta-highlight` é o filete claro de 1 px no topo do botão primário; `cta-icon` é o latão do ícone inicial de uma chamada de herói ou de estado vazio (latão no claro, âmbar escuro `#7b5200` sobre o marfim do tema escuro).
@@ -358,9 +358,19 @@ Texto de apoio: nenhum texto fica abaixo de 12 px nas folhas compartilhadas (a `
 
 Regras: títulos com `text-wrap: balance`, parágrafos com `pretty`; linha de leitura abaixo de 70 caracteres; rótulos de grupo da navegação em caixa de frase, sem caixa-alta espaçada.
 
+## Structure
+
+A moldura é papel e tinta e fica quieta: a tela é o conteúdo. De cima para baixo:
+
+1. **Avisos** de conexão e de nova versão, só quando existem.
+2. **Cabeçalho** fixo, um só, fora do `<main>`: a marca, os quatro lugares (Extrato, Contas, Cartões, Orçamentos), o indicador de sincronização e o sino, "Ir para…" e "Anotar gasto".
+3. **Conteúdo** numa coluna centrada de até 1080 px, a mesma largura do cabeçalho. Uma página sem período (Contas, Configurações) começa na mesma borda esquerda da marca.
+
+Não há lateral, barra inferior nem folha "Mais".
+
 ## Layout
 
-Breakpoints: **640** (as tabelas deixam de ser linhas empilhadas), **900** (a barra inferior dá lugar à lateral de 220 px) e **1280** (largura máxima do conteúdo, 1180 px).
+Breakpoints: **640** (as tabelas deixam de ser linhas empilhadas) e **900** (o cabeçalho passa de duas linhas a uma). O conteúdo para de crescer em 1080 px e fica centrado.
 
 Escala de espaçamento em 4/8/16/24/32/48/64 px (`xs` a `section`); margem lateral da página de 16 px no celular, 24 px a partir de 640 e 32 px a partir de 1100.
 
@@ -368,16 +378,37 @@ Alvos de toque: 44 px em tudo que se toca (botões, campos, linhas, abas, itens 
 
 ### Navegação
 
-Quatorze destinos mais o perfil, em quatro grupos de rótulo simples em caixa de frase:
+**Quatro lugares sempre à vista**, na mesma ordem em qualquer largura: **Extrato** (`/dashboard`), **Contas**, **Cartões** e **Orçamentos**, na marcação `nav` "Navegação principal". São texto sem ícone; o lugar atual leva tinta cheia, peso 600 e um traço de 3 px em `ink-primary` embaixo (`aria-current="page"`). Nada de latão.
 
-- **Dia a dia:** Visão geral, Transações, Recorrentes, Importar extrato.
-- **Cartões e crédito:** Cartões, Crédito legado.
-- **Planejamento:** Orçamentos, Metas, Previsão, Relatório anual, Lista de desejos.
-- **Conta:** Contas, Câmbio, Configurações.
+**"Ir para…"** (botão, ou Ctrl+K / Cmd+K) abre o `Dialog` compartilhado com um campo e todos os outros destinos, cada um com poucas palavras sobre o que há nele:
 
-Lateral de 220 px no desktop, com a marca (o arco de grafite com um ponto de latão e a palavra "Finora") no topo e o painel do usuário (iniciais, primeiro nome e botão de sair) no rodapé. Cada item tem ícone de 18 px com traço de 1,75 e rótulo de texto; o item ativo recebe a ficha `brand-soft` com contorno `brand-soft-edge` e peso 600. As listas dos grupos não levam nome de grupo para não colidirem com os rótulos de campo das páginas.
+- **Acompanhar:** Resumo do mês, Transações, Relatório anual.
+- **Registrar:** Importar extrato, Recorrentes, Crédito legado.
+- **Planejar:** Metas, Previsão, Lista de desejos.
+- **Ajustes:** Câmbio, Configurações, Minha conta, Notificações, Sincronização offline.
 
-No celular, uma barra inferior de 4 rem com cinco abas: Início, Transações, Cartões, Metas e **Mais**. Ícones de 20 px com traço de 1,75; a aba ativa leva um boné de latão de 20 x 3 px e peso 600. "Mais" abre o `Dialog` compartilhado como folha inferior com os mesmos quatro grupos e o painel do usuário. Foco, Escape, fundo inerte e a volta do foco ao botão vêm do `Dialog`.
+O campo filtra enquanto se digita, sem diferenciar acentos nem maiúsculas; as setas percorrem os links, Enter abre (no campo, o primeiro resultado, que fica marcado), Escape fecha e o foco volta para onde estava. A partir de 640 px a lista completa usa duas colunas, para não esconder nada abaixo da dobra. No rodapé ficam o painel do usuário (iniciais, primeiro nome) e o botão de sair, com o aviso de cópia offline de sempre. Em tela de toque o campo não recebe o foco sozinho, para o teclado não cobrir a lista. Os grupos não dão nome às listas, para não colidirem com os rótulos de campo das páginas. Um teste compara os lugares e a lista com as rotas do `App.tsx`: página nova entra num dos dois.
+
+**"Anotar gasto"** abre, de qualquer página, o mesmo formulário de transação da lista, com a mesma criação e a mesma fila offline. Depois de salvar, a pessoa fica onde estava e um aviso curto confirma.
+
+Sem conexão, só a cópia offline desbloqueada sem internet recebe lançamentos, e não depois de o navegador avisar a queda com o app já aberto (o React Query segura a gravação). Nos outros casos o formulário não envia: diz o motivo (cópia bloqueada, inexistente, aberta com internet ou queda com o app aberto) uma vez, junto aos botões, com uma linha curta no lugar da lista de categorias que não carregou, guarda o que foi digitado e volta a salvar quando a conexão volta. A faixa de sem conexão e o formulário tiram a frase do mesmo lugar (`connectionNotice.ts`), e nenhuma promete fila que não existe. O aviso de modo offline fala só da tela atual e diz que "Anotar gasto" continua entrando na fila.
+
+O estado normal é silencioso. O que foge dele aparece sem abrir nada: não lidas no sino, itens pendentes ou com falha no indicador de sincronização, faixa de sem conexão ou de nova versão e o aviso de modo offline no topo do conteúdo.
+
+### Extrato (primeira tela)
+
+Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previsto), as contas que esperam resposta, hoje com a linha de anotar, e o que vem pela frente. A partir de 900 px o que vem pela frente fica numa segunda coluna.
+
+- **Frase:** o saldo lidera, em algarismos tabulares com `-0.02em` (no celular, sozinho na linha, a 2,875rem; diminui só quando os dígitos não cabem). Abaixo, quanto fica pagando as contas em aberto, com "provisório" quando a API diz; tocar nele nomeia a conta e leva até ela. Depois, em linha própria e com mais peso, o menor saldo previsto e a data, em qualquer largura. "em reais" é pequeno.
+- **Figura velha não passa por atual:** depois de uma gravação, enquanto a leitura nova não chega, saldo, saldos previstos e sino dizem que estão atualizando (ou não mostram contagem); se a leitura falha, dizem que não carregou.
+- **Contas:** acima das atrasadas, uma linha com quantas são e quanto somam ("3 atrasadas listadas · R$ …"), os dois valores vindos da API (sem eles, "Contas atrasadas", sem número). "Listadas" porque a previsão deixa de fora recorrentes atrasadas há mais de 30 dias: não é a dívida inteira. Receita atrasada não ganha essa linha. Uma linha fechada cada (data e, embaixo dela, o estado; nome; valor alinhado à direita), num botão com `aria-expanded`; abrir uma fecha a outra, e o que foi digitado fica. O atraso é a palavra "atrasada", em vermelho. A conta que talvez já esteja lançada leva "já lançado?" sob o nome, um controle próprio que abre a linha na pergunta.
+- **Conta aberta:** o botão diz o que acontece e com quanto. Preenchido é o clique que grava; só a resposta que registra dinheiro tem uma linha de consequência. O que "Ainda não", "Não vou pagar" e a ligação fizeram é dito depois do toque, com "Desfazer". "Ver lançamentos" mostra de 5 dias antes a 10 depois do vencimento, nunca além de hoje. Espaços: 6 px do rótulo ao campo, 16 entre grupos, 12 entre botões.
+- **Hoje:** a linha de anotar é uma grade só: valor e descrição, depois conta e categoria, cada uma trocável; "Anotar" ocupa a última coluna (no celular, a largura toda) e fica preenchido quando há um valor. Cabe inteira na primeira tela de 390×844. O que já foi anotado no dia vem sob "Anotado hoje". Enquanto a linha está à vista o cabeçalho não oferece "Anotar gasto"; fora de vista, oferece, e abre o diálogo de sempre (que entra na fila sem conexão, sem tirar a pessoa de onde está).
+- **Pela frente:** por dia, cada evento com o saldo depois dele, discreto e precedido de uma seta. O menor saldo diz "menor saldo" e "fica R$ …", maior e na cor `accent`; a entrada leva o sinal, o peso e a cor `positive`. Nada depende só da cor. Não há sublinhado pontilhado: o título da coluna diz "saldos provisórios". Se a previsão falha, o título fica, com a mensagem e "Tentar novamente" dentro do painel.
+- **Latão** é apenas a linha de hoje.
+- **Sem conexão:** o que precisa do servidor é dito uma vez; com a cópia offline, a frase aponta o "Anotar gasto" do topo, que entra na fila. Botão desabilitado não é um bloco preenchido.
+- **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
+- **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
 
 ### Tabelas e listas
 
@@ -398,7 +429,7 @@ Sem desfoque de vidro e sem gradientes decorativos; o único brilho é o halo tr
 
 ## Shapes
 
-Raios por elemento: `xs` 4 px para etiquetas em linha e barras; `sm` 6 px para itens de navegação e opções de segmento; `md` 10 px para campos e botões; `lg` 14 px para cartões e painéis; `xl` 18 px para diálogos e para os cantos superiores da folha inferior; `full` para chips, pontos e barras de progresso.
+Raios por elemento: `xs` 4 px para etiquetas em linha e barras; `sm` 6 px para as linhas de "Ir para…" e opções de segmento; `md` 10 px para campos e botões; `lg` 14 px para cartões e painéis; `xl` 18 px para diálogos e para os cantos superiores da folha inferior; `full` para chips, pontos e barras de progresso.
 
 ## Signature: selo e régua de cadência
 
@@ -428,8 +459,8 @@ Regra de ouro: **um dado de latão por tela, nunca dois competindo**. O marco e 
 - **Botões**: primário grafite (`cta-bg`) com um filete claro de 1 px no topo (`inset 0 1px 0 cta-highlight`, no lugar de uma borda amarela estrangulada), secundário com borda `control-border`, fantasma sem borda; altura 44 px, `white-space: nowrap`, uma única ação primária por tela. Numa chamada de herói ou de estado vazio (dentro de um `[data-moment]` ou com `data-hero`) o ícone inicial (o `+`, por exemplo) leva o traço em `cta-icon`, nunca um preenchimento de latão. Campos têm borda `control-border` (3:1) e altura de 44 px. Um campo inválido com foco troca a borda por `1,5 px` em `negative` e ganha um único halo de 3 px (`negative-halo`), sem segundo contorno.
 - **Pílulas de estado** (`badge`, `badge-positive`, `badge-negative`, `badge-warning`, `badge-info`, `badge-neutral`): sem borda, `radius` total, `padding: 3px 10px`, fundo `-soft` do tom, texto no tom e um ponto de 6 px antes da palavra; a neutra usa `bg-inset` e `ink-secondary`. O texto está sempre presente, então a cor nunca está sozinha. Contraste de 4,5:1 ou mais sobre o próprio fundo, `bg-surface` e `bg-page` (medidas na seção de contraste).
 - **Item de alerta** (`AlertItem`, em `components/AlertItem.tsx`, classe `alert-item`): recebe `tone` (`negative`, `warning`, `positive`, `info` ou `neutral`), vira `data-tone` e aceita `role` (`alert` ou `status`, nenhum por padrão) e `as` (`div` ou `li`). Fundo `bg-surface` com um contorno de 1 px, e uma régua sólida de 2 px à esquerda no tom do estado (`negative`, `warning`, `positive`, `info`; a neutra usa `border-strong`), desenhada como uma barra rente dentro da caixa com `overflow: hidden`, nunca como borda numa caixa arredondada. Nenhum fundo tingido, nenhum ponto de latão num alerta de estado e nenhuma cor de tom no texto: o texto é `ink-primary` e `ink-secondary` (4,5:1 ou mais sobre `bg-surface` nos dois temas) e a palavra do estado ("Precisa de ação") vai nos filhos. As réguas passam de 3:1 sobre o cartão. Um título, um parágrafo (em `ink-secondary`), um `Money` e um link ou botão compõem direto como filhos; o link ou botão filho direto mantém a própria largura e um alvo de 44 px de altura. A lista de observações da visão geral ainda usa um item próprio (`.insight-item`, com véu de cor e ponto de latão) e deve passar a usar este.
-- **Diálogo e folha**: botão de fechar de 44 x 44 px sem borda em repouso, com o fundo `bg-subtle` ao passar o mouse; o rodapé de ações tem uma divisória de 1 px (`border`) em cima em qualquer largura, com 16 px antes e depois dela; o formulário de transação, a folha de recorrentes, a importação de cotações e o pé da lista de desejos já desenham o próprio rodapé e mantêm o seu espaçamento (os dois últimos, também a própria divisória); com um diálogo aberto a página atrás não rola (inclui a folha "Mais").
-- **Segmentos** (`Segmented`, em `components/Segmented.tsx`, classes `segmented`, `segmented-option` e `segmented-dot`): recebe `label` (o nome do grupo), `options` (`value`, `label` e um `tone` opcional para o ponto), `value` e `onChange`. É um `role="group"` de botões com `aria-pressed`, cada um com alvo de 44 px, escolhidos com Tab e Enter ou Espaço. A opção ativa é elevada (`bg-surface`, borda de 1 px em `border` e a sombra suave de camada elevada, que o tema escuro não tem) sobre um trilho `bg-subtle`, sem borda de baixo colorida. Em modo de alto contraste (`forced-colors`) a opção ativa usa `Highlight` e `HighlightText`. Sob as opções corre uma régua calibrada de 1 px (`border-rule`) e um marco sólido de latão de 8 px (o Datum) fica sob a opção ativa e desliza até a próxima com uma transição curta de `transform`, só dentro de `prefers-reduced-motion: no-preference`. As regras são todas presas ao atributo `data-datum`, que só o componente põe, para não se misturarem com as classes de mesmo nome de uma folha de página. Ainda têm controle próprio: o formulário de transação (`.tx-segment`, com a borda amarela de baixo, que deve trocar a marcação por `Segmented`), a escolha de tema nas configurações (`.segmented` em `settings.css`, com preenchimento e contorno de latão), o horizonte da previsão e o seletor de moeda do gráfico da visão geral. As **abas** da barra inferior seguem com o boné de latão de 20 x 3 px.
+- **Diálogo e folha**: botão de fechar de 44 x 44 px sem borda em repouso, com o fundo `bg-subtle` ao passar o mouse; o rodapé de ações tem uma divisória de 1 px (`border`) em cima em qualquer largura, com 16 px antes e depois dela; o formulário de transação, a folha de recorrentes, a importação de cotações e o pé da lista de desejos já desenham o próprio rodapé e mantêm o seu espaçamento (os dois últimos, também a própria divisória); com um diálogo aberto a página atrás não rola (inclui "Ir para…").
+- **Segmentos** (`Segmented`, em `components/Segmented.tsx`, classes `segmented`, `segmented-option` e `segmented-dot`): recebe `label` (o nome do grupo), `options` (`value`, `label` e um `tone` opcional para o ponto), `value` e `onChange`. É um `role="group"` de botões com `aria-pressed`, cada um com alvo de 44 px, escolhidos com Tab e Enter ou Espaço. A opção ativa é elevada (`bg-surface`, borda de 1 px em `border` e a sombra suave de camada elevada, que o tema escuro não tem) sobre um trilho `bg-subtle`, sem borda de baixo colorida. Em modo de alto contraste (`forced-colors`) a opção ativa usa `Highlight` e `HighlightText`. Sob as opções corre uma régua calibrada de 1 px (`border-rule`) e um marco sólido de latão de 8 px (o Datum) fica sob a opção ativa e desliza até a próxima com uma transição curta de `transform`, só dentro de `prefers-reduced-motion: no-preference`. As regras são todas presas ao atributo `data-datum`, que só o componente põe, para não se misturarem com as classes de mesmo nome de uma folha de página. Ainda têm controle próprio: o formulário de transação (`.tx-segment`, com a borda amarela de baixo, que deve trocar a marcação por `Segmented`), a escolha de tema nas configurações (`.segmented` em `settings.css`, com preenchimento e contorno de latão), o horizonte da previsão e o seletor de moeda do gráfico da visão geral.
 - **Menu de ações** (`ActionMenu`, em `components/ActionMenu.tsx`, sobre o `DropdownMenu` do Radix; é a única fonte de `role="menu"`): recebe `label` (o nome do menu), `trigger` (o botão da tela, com nome e aparência próprios) e `items` (`label`, e opcionalmente `accessibleName`, `icon`, `danger`, `divided`, `disabled`, `to` e `onSelect`). Superfície elevada `bg-surface`, borda de 1 px em `border`, raio `md`, `shadow-raised`, largura mínima de 12,5 rem; itens de 44 px; o destrutivo em `negative`, e `divided` põe um fio de 1 px acima. Abre no clique (um toque que vira rolagem não abre), com Enter, Espaço, seta para baixo (primeiro item) ou para cima (último). Setas dão a volta, Home, End e digitação movem, Escape fecha e devolve o foco ao botão, Tab fecha e segue adiante. Antes da ação o foco vai para o botão, para um diálogo aberto por ela ter para onde voltar. O menu vira para cima quando não cabe embaixo, sem passar sob o cabeçalho nem sob a barra de abas.
 
 ## States
@@ -467,7 +498,7 @@ O produto é um aplicativo para Windows: desenha-se nos tamanhos da janela, 1280
 
 O leiaute de celular descrito neste documento (abaixo de 900 px) existe no código, mas não é alvo de desenho e não recebe trabalho novo.
 
-Abaixo de 900 px a navegação é a barra inferior com a folha "Mais"; a partir de 900, a lateral de 220 px. A visão geral tem uma coluna no celular e duas a partir de 1100 px (o painel de resultado e as seções de dinheiro à esquerda; categorias, compromissos e observações à direita). Abaixo de 900 px os filtros da lista de transações ficam atrás de um botão "Filtros" que mostra quantos estão ativos. Tabelas reflowam abaixo de 640 px; a folha de formulário rola por conta própria, com o rodapé de ações sempre à vista. Nenhuma tela tem rolagem horizontal, e nenhum valor monetário é cortado.
+A navegação fica no topo em qualquer largura. Abaixo de 900 px o cabeçalho tem duas linhas (marca, sino e as duas ações; embaixo, os quatro lugares de ponta a ponta) e, a 320 px, as ações podem descer para uma linha própria; a partir de 900, uma linha só. A dica "Ctrl K" aparece só a partir de 900 px e com ponteiro fino. "Ir para…" é uma folha inferior de altura fixa abaixo de 640 px e um diálogo perto do topo acima disso. A visão geral tem uma coluna no celular e duas a partir de 1100 px (o painel de resultado e as seções de dinheiro à esquerda; categorias, compromissos e observações à direita). Abaixo de 900 px os filtros da lista de transações ficam atrás de um botão "Filtros" que mostra quantos estão ativos. Tabelas reflowam abaixo de 640 px; a folha de formulário rola por conta própria, com o rodapé de ações sempre à vista. Nenhuma tela tem rolagem horizontal, e nenhum valor monetário é cortado.
 
 ## Do's and Don'ts
 

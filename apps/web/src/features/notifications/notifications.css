@@ -89,7 +89,7 @@
   font-weight: 600;
 }
 
-/* Below the sidebar breakpoint the bell sits in the top bar; the panel opens
+/* On narrow windows the panel opens
    under it across the screen, above the tab bar. */
 @media (max-width: 899.98px) {
   .notification-panel {

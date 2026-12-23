@@ -342,6 +342,17 @@ saldo atual da conta, enquanto a previsão o listava como ainda por vir. O saldo
 passou a contar só as transações até a data de hoje, igual à abertura da
 previsão. Sem migração nem mudança de API. Ver [domain-model.md](domain-model.md).
 
+### Primeira tela: Extrato
+
+Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
+as contas que esperam resposta respondidas na própria linha e o saldo depois de
+cada evento à frente.
+A visão geral anterior segue em "Resumo do mês" (`/month-summary`). Numa rodada
+de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
+dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
+a carregar a fonte do app sem internet. Ver
+[forecast.md](forecast.md) e [design/DESIGN.md](design/DESIGN.md).
+
 ## Aplicativo para Windows
 
 O Finora ganhou um aplicativo para Windows (Electron, API com PostgreSQL embutido,

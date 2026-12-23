@@ -158,7 +158,7 @@ test('o fechamento do câmbio: sem cotação cada tela diz o que falta; com ela,
   })
 
   await test.step('painel: o saldo convertido e as observações citam a mesma taxa', async () => {
-    await page.goto('/dashboard')
+    await page.goto('/month-summary')
     const balances = page.getByRole('region', { name: 'Saldo das contas' })
     await expect(balances).toContainText(/R\$\s14\.240,00/)
     // Each currency keeps its own row beside the converted figure.

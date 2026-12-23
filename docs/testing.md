@@ -107,6 +107,7 @@ relaxar nenhuma asserção.
   status nunca virar com o calendário real.
 - **Concorrência** (`PurchaseLimitConcurrencyTest`): duas compras simultâneas não
   estouram o limite (lock pessimista no cartão).
+- **Mudanças simultâneas no cartão** (`CardConcurrentChangeIntegrationTest`, `CardBalanceConcurrencyIntegrationTest`): duas transações reais disputam o lock do cartão.
 - **Pagamentos** (`InvoicePaymentApiIntegrationTest`): compra sozinha não toca a
   conta; pagamento total/parcial reduz o saldo exatamente uma vez e restaura
   limite; overpayment rejeitado; estorno devolve tudo uma vez e não repete;
@@ -616,6 +617,27 @@ As datas dos cenários recorrentes são calculadas por offset a partir de hoje �
 as asserções derivam dos mesmos offsets, então o resultado independe do dia de
 execução. Localizadores acessíveis (roles e labels), sem seletores CSS frágeis.
 
+### Extrato (primeira tela)
+
+`src/features/home/home.test.tsx` cobre cada resposta, o desfazer, os erros, o
+saldo provisório, a cotação em falta, a previsão que falha, a conta vazia, as
+linhas que abrem uma de cada vez, o foco, os lançamentos anteriores, a compra
+parcelada no cartão e o pagamento cuja resposta se perdeu. Cobre também os
+números depois de uma resposta (leituras atrasadas, fora de ordem ou que falham:
+o valor antigo não passa por atual, no saldo, na previsão e no sino) e a linha
+das atrasadas com e sem `lateCount` e `lateTotal`. `e2e/home.spec.ts` mede a
+primeira tela de 390×844 (saldo, menor saldo, contas fechadas e a linha de
+anotar inteira), paga uma fatura atrasada e lança uma conta atrasada e desfaz as
+duas, confere que um saldo de nove dígitos, em reais ou em outra moeda, cabe em
+390 px e em 320 px com texto a 200% (no cabeçalho do extrato; o cabeçalho do
+aplicativo não entra nessa medida), confere alvos de 44 px e ausência de rolagem
+horizontal em 390 e 320 px, percorre a tela pelo teclado e mede os espaços de
+uma conta aberta. `e2e/home-visual.spec.ts` captura os estados, o cabeçalho com
+a linha de anotar fora de vista e a rolagem da tela nova e do Resumo do mês com
+`VISUAL_QA=1`, no navegador em pt-BR (`HOME_SHOTS_DIR` muda o destino), espera
+as leituras voltarem antes da captura de uma conta lançada e conta as palavras
+da primeira tela: no máximo 120 em 1440 e 92 em 390.
+
 ### QA visual
 
 ```bash
@@ -849,9 +871,9 @@ passos: [`apps/desktop/README.md`](../apps/desktop/README.md).
 `vaultCrypto.test.ts`, `vaultStorage.test.ts`, `queryPersistence.test.ts` e
 `api.test.ts` cobrem criptografia autenticada, corrupção, storage, allowlist e
 mutação bloqueada antes da rede. Após `npm run build`, `npm run verify:pwa` valida
-manifesto/ícones/SW/fallback e `/api` NetworkOnly. `pwa-offline.spec.ts` contém 12
-jornadas Chromium no preview de produção, inclusive reload sem rede e ausência de
-plaintext/JSON de API nos storages.
+manifesto/ícones/SW/fallback e `/api` NetworkOnly. `pwa-offline.spec.ts` contém 13
+jornadas Chromium no preview de produção, inclusive reload sem rede, a fonte do
+app carregada do precache e ausência de plaintext/JSON de API nos storages.
 
 ### Sincronização offline
 

@@ -4,7 +4,7 @@
    name, balance, one labelled action and a menu); archived accounts sit behind
    a disclosure. Every value comes from the tokens in index.css.
    Breakpoints: 640, 900, 1280; the row switches layout by the width of its own
-   list, not of the window, because the sidebar takes 260px of it. */
+   list, not of the window, because the list is narrower than the window. */
 
 /* The shared page title is a body-size heading; this page sets it in the
    headline tier of DESIGN.md. */

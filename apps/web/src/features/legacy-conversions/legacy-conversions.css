@@ -87,7 +87,7 @@
 /* ---------- filters and selection ---------- */
 
 /* Every control has a visible label. The host is a size container, so the bar
-   follows the room the page has (the sidebar eats ~260px of the viewport), not
+   follows the room the page has, not
    the viewport. Below 34rem (a phone) it is three full rows on a six-column
    grid: the period (month, from, to) in thirds, then category and state in
    halves, then the two amounts in halves. From 34rem to 60rem it is two rows
@@ -113,8 +113,8 @@
   grid-column: span 3;
 }
 
-/* Middle tier (tablet and the narrow desktop widths; at a 901px viewport the
-   sidebar leaves the bar about 35.6rem): two deliberate rows on a twelve-column
+/* Middle tier (tablet and the narrow desktop widths, a bar from 34rem): two
+   deliberate rows on a twelve-column
    grid. Row 1: month, from, to, category (a quarter each). Row 2: state and the
    two amounts (a third each). */
 @container lc-filters (min-width: 34rem) {
@@ -394,7 +394,7 @@ table.data.lc-table td[data-actions] .btn + .btn {
 }
 
 /* Stacked rows only when the host is narrower than 640px (it is a size
-   container, so the sidebar's share between 901 and 1200px of viewport counts).
+   container: what counts is its own width, not the viewport's).
    Wider than that the table stays a table and scrolls inside its `.table-wrap`
    host; the page never scrolls sideways. */
 @container lc-host (max-width: 639.98px) {

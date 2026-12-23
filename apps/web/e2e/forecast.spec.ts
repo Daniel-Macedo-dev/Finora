@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { pageGet, pagePost, registerViaUi } from './helpers.ts'
+import { goTo, pageGet, pagePost, registerViaUi } from './helpers.ts'
 
 /**
  * Cash-flow forecast: recurring projections, card cash applied on the invoice
@@ -165,7 +165,7 @@ test.describe('Cenário — Previsão de caixa', () => {
     await expect(page.getByText(/Saldo hoje/)).toBeVisible()
 
     // Dashboard integration: compact future-cash summary, no duplicate page.
-    await page.goto('/dashboard')
+    await page.goto('/month-summary')
     await expect(page.getByText('Caixa futuro (30 dias)')).toBeVisible()
     await expect(page.getByText('Saldo projetado')).toBeVisible()
     await expect(page.getByText(/Próximo recorrente:/)).toBeVisible()
@@ -281,8 +281,9 @@ test.describe('Cenário — Recorrentes e previsão no celular (390px)', () => {
       })
     ).json()
 
-    await page.getByRole('button', { name: 'Mais', exact: true }).click()
-    await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Recorrentes' }).click()
+    // The first screen already read the accounts, before this one existed.
+    await page.reload()
+    await goTo(page, 'Recorrentes')
     await expect(page.getByRole('heading', { name: 'Recorrentes' })).toBeVisible()
 
     await page.getByRole('button', { name: 'Novo recorrente' }).first().click()
@@ -299,8 +300,7 @@ test.describe('Cenário — Recorrentes e previsão no celular (390px)', () => {
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(page.getByText('Internet fibra').first()).toBeVisible()
 
-    await page.getByRole('button', { name: 'Mais', exact: true }).click()
-    await page.getByRole('dialog', { name: 'Navegação' }).getByRole('link', { name: 'Previsão' }).click()
+    await goTo(page, 'Previsão')
     await expect(page.getByRole('heading', { name: 'Previsão de caixa' })).toBeVisible()
     await expect(page.getByText(/Saldo hoje/)).toBeVisible()
     await expect(page.getByText('Internet fibra').first()).toBeVisible()

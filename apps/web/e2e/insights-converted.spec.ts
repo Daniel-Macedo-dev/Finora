@@ -119,7 +119,7 @@ async function usdRate(page: Page, rateDate: Date, rate: number) {
 
 /** Opens the dashboard and waits for the insights panel to have resolved. */
 async function openDashboard(page: Page) {
-  await page.goto('/dashboard')
+  await page.goto('/month-summary')
   await expect(page.getByRole('heading', { name: 'Observações' })).toBeVisible()
   await expect(panel(page).getByText('Analisando dados…')).toHaveCount(0)
   await expect(panel(page).locator('.skeleton')).toHaveCount(0)

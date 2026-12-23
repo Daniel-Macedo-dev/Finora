@@ -27,7 +27,7 @@ test.describe('Cenário — Registrar atividade financeira (autenticado)', () =>
     await expect(dialog).toBeHidden()
     await expect(page.getByText('Supermercado semanal', { exact: true })).toBeVisible()
 
-    await page.goto('/dashboard')
+    await page.goto('/month-summary')
     // The month's result is the headline; income and expense sit in the strip under it.
     const stats = page.getByRole('region', { name: 'Resultado do mês' })
     await expect(stats.getByText('R$ 5.000,00').first()).toBeVisible()

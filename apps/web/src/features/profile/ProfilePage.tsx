@@ -1,7 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { AlertCircle, Check, ChevronLeft } from 'lucide-react'
-import { useOutletContext } from 'react-router-dom'
-import type { ShellOutletContext } from '../../components/AppShell'
+import { AlertCircle, Check } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { initialsOf } from './initials'
@@ -11,6 +9,8 @@ import { formatDate } from '../../lib/format'
 import { ApiError } from '../../lib/api'
 import { useChangePassword, useCurrentUser, useUpdateProfile } from '../auth/api'
 import PasswordInput from '../auth/PasswordInput'
+import { serverFieldErrors } from '../auth/fieldErrors'
+import { passwordBytesError } from '../auth/passwordBytes'
 import type { AuthUser } from '../auth/types'
 import RecoveryCodeSection from './RecoveryCodeSection'
 import './profile.css'
@@ -50,7 +50,6 @@ export default function ProfilePage() {
 }
 
 function AccountRecord({ user }: { user: AuthUser }) {
-  const shell = useOutletContext<ShellOutletContext | null>()
   const updateProfile = useUpdateProfile()
   const changePassword = useChangePassword()
 
@@ -105,8 +104,11 @@ function AccountRecord({ user }: { user: AuthUser }) {
     if (!currentPassword) {
       next.currentPassword = 'Informe a senha atual.'
     }
+    const bytesError = passwordBytesError(newPassword)
     if (newPassword.length < 8 || newPassword.length > 72) {
       next.newPassword = 'A nova senha deve ter entre 8 e 72 caracteres.'
+    } else if (bytesError) {
+      next.newPassword = bytesError
     } else if (confirmNewPassword !== newPassword) {
       next.confirmNewPassword = 'A confirmação não coincide com a nova senha.'
     }
@@ -129,15 +131,20 @@ function AccountRecord({ user }: { user: AuthUser }) {
     )
   }
 
-  // The wrong current password belongs under "Senha atual"; any other server
-  // failure has no field and stays a form-level message.
+  // The wrong current password belongs under "Senha atual" and a refused new one
+  // under "Nova senha"; any other server failure has no field and stays a
+  // form-level message.
   const currentPasswordRejected =
     changePassword.error instanceof ApiError &&
     changePassword.error.code === 'CURRENT_PASSWORD_INVALID'
   const currentPasswordError =
     passwordErrors.currentPassword ?? (currentPasswordRejected ? 'Senha atual incorreta.' : undefined)
+  const rejected = serverFieldErrors(changePassword.error, ['newPassword'])
+  const newPasswordError = passwordErrors.newPassword ?? rejected?.newPassword
   const passwordServerError =
-    changePassword.error && !currentPasswordRejected ? errorMessage(changePassword.error) : null
+    changePassword.error && !currentPasswordRejected && !rejected
+      ? errorMessage(changePassword.error)
+      : null
 
   const showNameSaved = nameSaved && !updateProfile.error
   const hasPasswordError = Object.values(passwordErrors).some(Boolean)
@@ -145,12 +152,6 @@ function AccountRecord({ user }: { user: AuthUser }) {
 
   return (
     <div className="profile-page">
-      {shell?.openMore && (
-        <button type="button" className="btn btn-ghost profile-back" aria-haspopup="dialog" onClick={shell.openMore}>
-          <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />
-          Mais
-        </button>
-      )}
       <PageHeader
         title="Minha conta"
         description="Quem você é no Finora e como sua conta é protegida."
@@ -253,8 +254,8 @@ function AccountRecord({ user }: { user: AuthUser }) {
           {/* The hint gives way to the error (no dangling aria-describedby). */}
           <FormField
             label="Nova senha"
-            error={passwordErrors.newPassword}
-            hint={passwordErrors.newPassword ? undefined : 'Entre 8 e 72 caracteres.'}
+            error={newPasswordError}
+            hint={newPasswordError ? undefined : 'Entre 8 e 72 caracteres.'}
           >
             <PasswordInput
               autoComplete="new-password"

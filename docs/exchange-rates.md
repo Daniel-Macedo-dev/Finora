@@ -189,7 +189,9 @@ A preencher em FX-S4 (`docs/exchange-rate-conversion.md`).
 
 ## Tela "Câmbio"
 
-Rota `/exchange-rates`, item "Câmbio" na navegação lateral. É só online: a rota
+Rota `/exchange-rates`, item "Câmbio" em "Ir para…" (grupo Ajustes). O Extrato
+(a primeira tela) diz em palavras qual cotação falta e leva até aqui, sem
+mostrar um total geral incompleto. É só online: a rota
 não entra em `offlineRouteSupported`, como as demais de câmbio (decisão D-12). O
 código vive em `apps/web/src/features/exchange-rates/`.
 

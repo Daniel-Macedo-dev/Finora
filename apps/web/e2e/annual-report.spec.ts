@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { categoryId, pagePost, registerViaUi, uniqueIdentity } from './helpers.ts'
+import { categoryId, goTo, pagePost, registerViaUi, uniqueIdentity } from './helpers.ts'
 
 /**
  * The annual report (FX-S9) against the real stack.
@@ -176,8 +176,8 @@ test('o relatório é só do dono: outro usuário não vê os lançamentos dele'
 test('o item "Relatório anual" está na navegação e leva à tela', async ({ page }) => {
   await registerViaUi(page, uniqueIdentity('rep'))
 
-  await page.goto('/dashboard')
-  await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link', { name: 'Relatório anual' }).click()
+  await page.goto('/month-summary')
+  await goTo(page, 'Relatório anual')
 
   await expect(page).toHaveURL(/\/reports$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Relatório anual' })).toBeVisible()

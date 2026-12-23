@@ -71,7 +71,7 @@ test('sem cotação o saldo fica em cada moeda, com o caminho para cadastrá-la;
   await expect(converted.getByRole('link', { name: /Cadastrar cotações/ })).toHaveCount(0)
 
   // The dashboard headline agrees with the accounts screen.
-  await page.goto('/dashboard')
+  await page.goto('/month-summary')
   const balances = page.getByRole('region', { name: 'Saldo das contas' })
   await expect(balances).toContainText(/Total convertido para reais/)
   await expect(balances).toContainText(/R\$\s14\.240,00/)
@@ -181,7 +181,7 @@ test.describe('visual', () => {
   const SCREENS: Screen[] = [
     {
       name: 'dashboard',
-      path: '/dashboard',
+      path: '/month-summary',
       async ready(page, state) {
         const hero = page.getByRole('region', { name: 'Saldo das contas' })
         const stats = page.getByRole('region', { name: 'Resultado do mês' })

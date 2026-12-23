@@ -861,7 +861,7 @@ table.data.cc-table td.cc-total-cell {
 }
 
 /* Stacked rows, only when the section is narrower than 640px (it is a size
-   container, so the sidebar's share between 901 and 1200px of viewport counts).
+   container: what counts is its own width, not the viewport's).
    Wider than that the table stays a table inside its `.table-wrap`, which is
    the only thing that may scroll sideways; the page never does. Same contract
    as the shared `table.data.reflow` block in index.css: text on the left, the

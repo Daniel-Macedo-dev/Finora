@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { passRecoveryCodeStep, uniqueIdentity } from './helpers.ts'
+import { expectHome, goTo, openGoTo, passRecoveryCodeStep, uniqueIdentity } from './helpers.ts'
 
 test.describe.serial('PWA e acesso offline seguro', () => {
   let context: BrowserContext
@@ -44,7 +44,7 @@ test.describe.serial('PWA e acesso offline seguro', () => {
     const response = await responsePromise
     expect(response.status(), await response.text()).toBe(201)
     await passRecoveryCodeStep(page)
-    await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
+    await expectHome(page)
     await page.goto('/settings')
     await expect(page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' })).toBeVisible()
   })
@@ -77,6 +77,16 @@ test.describe.serial('PWA e acesso offline seguro', () => {
     await expect(page.getByRole('heading', { name: 'Desbloquear dados offline' })).toBeVisible()
   })
 
+  test('a fonte do app carrega com a rede desligada', async () => {
+    const offline = await page.evaluate(async () => {
+      const keys = await Promise.all((await caches.keys()).map(async (name) => (await caches.open(name)).keys()))
+      const cached = keys.flat().some((request) => /DMSans.*\.ttf/.test(request.url))
+      const faces = await document.fonts.load("400 16px 'DM Sans'")
+      return { cached, status: faces.map((face) => face.status) }
+    })
+    expect(offline).toEqual({ cached: true, status: ['loaded'] })
+  })
+
   test('senha errada falha fechada sem revelar dados', async () => {
     await page.getByLabel('Senha offline').fill('senha-totalmente-errada')
     await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()
@@ -99,7 +109,7 @@ test.describe.serial('PWA e acesso offline seguro', () => {
   })
 
   test('rota não preparada explica como recuperar acesso', async () => {
-    await page.getByRole('link', { name: 'Importar extrato' }).click()
+    await goTo(page, 'Importar extrato')
     await expect(page.getByRole('heading', { name: 'Conteúdo indisponível offline' })).toBeVisible()
     await expect(page.getByText('Conecte-se e atualize os dados offline.')).toBeVisible()
   })
@@ -112,6 +122,7 @@ test.describe.serial('PWA e acesso offline seguro', () => {
     // Reconnecting reloads, which drops the in-memory key, so the copy is
     // locked by the time this runs — its queue is unreadable and signing out
     // says so rather than deleting on the assumption that it is empty.
+    await openGoTo(page)
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(page.getByRole('heading', { name: 'A cópia offline está bloqueada' })).toBeVisible()
     await page.getByRole('button', { name: 'Descartar cópia e sair' }).click()

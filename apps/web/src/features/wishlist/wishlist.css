@@ -724,7 +724,7 @@
     grid-column: 2;
     grid-row: 1;
     position: sticky;
-    top: var(--space-lg);
+    top: calc(var(--topbar-height) + var(--space-md));
   }
 
   .wishlist-detail-main {

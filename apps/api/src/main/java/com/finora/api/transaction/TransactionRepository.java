@@ -197,6 +197,27 @@ public interface TransactionRepository
                                                  @Param("after") LocalDate after,
                                                  @Param("through") LocalDate through);
 
+    /**
+     * What is recorded on the owner's non-archived accounts after a day, up to
+     * another: {@code [date, currency, type, accountId, paymentMethod, amount,
+     * count]}. The account, method and amount are in the grain so that the two
+     * legs of a transfer between own accounts can be paired.
+     */
+    @Query("""
+            select t.occurredOn, t.currency, t.type, a.id, t.paymentMethod, t.amount, count(t)
+            from Transaction t
+            join t.account a
+            where t.userId = :userId
+              and a.archived = false
+              and t.financiallyActive = true
+              and t.occurredOn > :after
+              and t.occurredOn <= :through
+            group by t.occurredOn, t.currency, t.type, a.id, t.paymentMethod, t.amount
+            """)
+    List<Object[]> countAccountRowsGroupedByDay(@Param("userId") Long userId,
+                                                @Param("after") LocalDate after,
+                                                @Param("through") LocalDate through);
+
     // ── Statement import ────────────────────────────────────────────────────
 
     /**

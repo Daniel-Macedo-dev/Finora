@@ -16,7 +16,7 @@ completos dessa rodada estão em [`apps/desktop/README.md`](../apps/desktop/READ
 - Memória: na medição, o Finora aberto usou cerca de 1,05 a 1,09 GB somando a janela, a
   API e o banco (a soma superestima, porque memória compartilhada é contada em cada
   processo).
-- A porta local `57431` livre (ver [Limitações](#limitações)).
+- A porta local `27431` livre (ver [Limitações](#limitações)).
 
 ## Instalar
 
@@ -123,7 +123,9 @@ instalador da página oficial.
 - A API é a mesma do Finora, empacotada com o seu próprio ambiente Java, e traz um
   PostgreSQL 16 embutido; o frontend vai dentro dela.
 - A janela abre `http://127.0.0.1:57431`: API e interface na mesma origem, então
-  cookies, CSRF e o service worker da interface funcionam nessa origem local.
+  cookies, CSRF e o service worker da interface funcionam nessa origem local. A API
+  escuta, na verdade, na porta `27431` do próprio computador, e a janela é direcionada
+  para ela.
 - A escrita offline é só da versão web. No aplicativo nada novo entra na fila: se a
   API não responder, o salvamento falha na hora, avisa e mantém o formulário. O que
   a 1.1.0 deixou na fila pode ser enviado, lido ou removido na central de
@@ -140,9 +142,11 @@ quem constrói e publica, em [`apps/desktop/README.md`](../apps/desktop/README.m
   [Instalar](#instalar)).
 - **Sem loja:** a distribuição é pelas versões do projeto no GitHub.
 - **Só Windows**, 64 bits. Não há versão para macOS, Linux ou celular.
-- **Porta fixa `57431`:** a origem da janela guarda o cofre offline e o service worker,
-  então o Finora nunca escolhe outra porta. Com a porta ocupada, a janela avisa para
-  fechar o outro programa e abrir o Finora de novo.
+- **Porta fixa `27431`:** o Finora nunca escolhe outra porta. Com a porta ocupada, a
+  janela avisa para fechar o outro programa e abrir o Finora de novo; se o Windows
+  recusar a porta, avisa para reiniciar o computador. A origem da janela continua
+  `http://127.0.0.1:57431`, que guarda o cofre offline e o service worker; nada precisa
+  escutar na `57431`, então o Finora abre mesmo que o Windows a tenha reservado.
 - **Uma instalação por usuário do Windows**, com os dados deste usuário.
 - O consumo de memória e de espaço inclui a API e o banco no seu computador (ver
   [Requisitos](#requisitos)).
