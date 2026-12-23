@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -7,6 +7,7 @@ import LoginPage from './LoginPage'
 import RegisterPage from './RegisterPage'
 import ForgotPasswordPage from './ForgotPasswordPage'
 import RequireAuth from './RequireAuth'
+import { cssRules, declaredValue } from '../../components/cascadeForTests'
 
 /** The field is flagged invalid and describedby points at its own message. */
 function expectErrorUnderField(field: HTMLElement, message: string) {
@@ -638,7 +639,7 @@ describe('ForgotPasswordPage', () => {
     let release: (response: Response) => void = () => {}
     answer = () => new Promise<Response>((resolve) => (release = resolve))
     await user.click(submit)
-    expect(await screen.findByRole('button', { name: 'Redefinindo…' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Redefinindo…' })).toHaveAttribute('aria-disabled', 'true')
     release(jsonResponse(500, { detail: 'Falha no servidor.' }))
     expect(await screen.findByText('Falha no servidor.')).toBeInTheDocument()
 
@@ -907,6 +908,146 @@ describe.each(SECRET_FORMS)('formulário de $name com o pedido a caminho', (form
     expectNoSecretCached(client)
     onlineManager.setOnline(true)
     expect(requestsTo(form.endpoint)).toHaveLength(1)
+  })
+})
+
+describe.each(SECRET_FORMS)('formulário de $name enviado pelo botão com o teclado', (form) => {
+  const submitName = { login: 'Entrar', cadastro: 'Criar conta', recuperação: 'Redefinir senha' }[form.name]!
+
+  /** Fills the form, holds the answer and tabs from the last field to the submit button. */
+  async function reachSubmit(user: ReturnType<typeof userEvent.setup>) {
+    let release: (response: Response) => void = () => {}
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => new Promise<Response>((resolve) => (release = resolve)),
+    })
+    renderAuthRoutes(form.page)
+    for (const [label, value] of form.fields) {
+      await user.click(screen.getByLabelText(label))
+      await user.paste(value)
+    }
+    const submit = screen.getByRole('button', { name: submitName })
+    for (let step = 0; step < 6 && document.activeElement !== submit; step++) await user.tab()
+    expect(submit).toHaveFocus()
+    return { submit, release: (status: number, body: unknown) => release(jsonResponse(status, body)) }
+  }
+
+  it('o botão guarda o foco durante o pedido e depois da recusa, e o Tab segue dali', async () => {
+    const user = userEvent.setup()
+    const { submit, release } = await reachSubmit(user)
+
+    await user.keyboard('{Enter}')
+
+    await screen.findByRole('button', { name: form.busy })
+    // A disabled button loses the focus in a browser: it only says it is busy.
+    expect(submit).not.toHaveAttribute('disabled')
+    expect(submit).toHaveAttribute('aria-disabled', 'true')
+    expect(submit).toHaveFocus()
+
+    release(form.refusal.status, form.refusal.body)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(form.message)
+    expect(submit).not.toHaveAttribute('aria-disabled')
+    expect(submit).toHaveFocus()
+    expect(submit.closest('form')).toContainElement(document.activeElement as HTMLElement)
+    // Back into the form, then forward again in its order, and on past its end.
+    const [lastLabel] = form.fields[form.fields.length - 1]
+    await user.tab({ shift: true })
+    expect(submit.closest('form')).toContainElement(document.activeElement as HTMLElement)
+    expect(document.activeElement).toBe(
+      screen.getByLabelText(lastLabel).parentElement!.querySelector('button') ??
+        screen.getByLabelText(lastLabel),
+    )
+    await user.tab()
+    expect(submit).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('link', { name: form.name === 'login' ? 'Esqueci minha senha' : form.leave })).toHaveFocus()
+  })
+
+  it('um segundo Enter, no campo ou no botão, não envia de novo', async () => {
+    const user = userEvent.setup()
+    const { submit, release } = await reachSubmit(user)
+
+    await user.keyboard('{Enter}')
+    await screen.findByRole('button', { name: form.busy })
+    expect(submit).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByLabelText(form.fields[0][0]))
+    await user.keyboard('{Enter}')
+
+    expect(requestsTo(form.endpoint)).toHaveLength(1)
+    release(form.refusal.status, form.refusal.body)
+    await screen.findByRole('alert')
+    expect(requestsTo(form.endpoint)).toHaveLength(1)
+
+    // Once answered, the form can be sent again.
+    await user.click(submit)
+    await waitFor(() => expect(requestsTo(form.endpoint)).toHaveLength(2))
+  })
+
+  it('dois envios no mesmo instante fazem um pedido só', async () => {
+    const user = userEvent.setup()
+    const { submit } = await reachSubmit(user)
+
+    // Before React has rendered anything about the first one.
+    act(() => {
+      fireEvent.submit(submit.closest('form')!)
+      fireEvent.submit(submit.closest('form')!)
+    })
+    await screen.findByRole('button', { name: form.busy })
+
+    expect(requestsTo(form.endpoint)).toHaveLength(1)
+  })
+})
+
+describe('o botão ocupado e o botão desativado', () => {
+  const SHARED = cssRules('index.css')
+
+  /** What the shared sheet declares for each of the two ways of being unavailable. */
+  function looks(theme: 'light' | 'dark', variant: string, state: string) {
+    const root = document.documentElement
+    root.dataset.theme = theme
+    const host = document.createElement('div')
+    host.innerHTML = `<button class="btn ${variant}" ${state}>Entrar</button>`
+    document.body.append(host)
+    const button = host.querySelector('button')!
+    const declared = Object.fromEntries(
+      ['opacity', 'cursor', 'background', 'color', 'border-color', 'box-shadow'].map((property) => [
+        property,
+        declaredValue(button, property, SHARED),
+      ]),
+    )
+    host.remove()
+    delete root.dataset.theme
+    return declared
+  }
+
+  const DISABLED = 'type="button" disabled'
+  const BUSY = 'type="submit" aria-disabled="true"'
+
+  it.each(['light', 'dark'] as const)('são iguais no tema %s', (theme) => {
+    for (const variant of ['btn-primary', 'btn-secondary']) {
+      expect(looks(theme, variant, BUSY)).toEqual(looks(theme, variant, DISABLED))
+      expect(looks(theme, variant, BUSY)).toMatchObject({ opacity: '0.55', cursor: 'not-allowed' })
+    }
+  })
+
+  it('o primário usa um fundo discreto só no tema escuro', () => {
+    expect(looks('dark', 'btn-primary', DISABLED)).toMatchObject({
+      background: 'var(--bg-inset)',
+      color: 'var(--ink-primary)',
+      'box-shadow': 'none',
+    })
+    expect(looks('light', 'btn-primary', DISABLED)).toMatchObject({
+      background: 'var(--cta-bg)',
+      color: 'var(--cta-ink)',
+    })
+  })
+
+  it('outro controle com aria-disabled fica como estava', () => {
+    const other = looks('dark', 'btn-primary', 'type="button" aria-disabled="true"')
+    expect(other).toMatchObject({ background: 'var(--cta-bg)' })
+    expect(other.opacity).toBeUndefined()
   })
 })
 

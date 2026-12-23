@@ -1,5 +1,6 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryString } from '../../lib/api'
+import { useKeepPreviousData } from '../../offline/accountCache'
 import type {
   BatchConversionResponse,
   BatchConvertRequest,
@@ -14,6 +15,7 @@ import type {
 const PAGE_SIZE = 20
 
 export function useConversionInventory(filters: InventoryFilters) {
+  const keepPreviousData = useKeepPreviousData()
   return useQuery({
     queryKey: ['legacy-conversions', 'inventory', filters],
     queryFn: () =>

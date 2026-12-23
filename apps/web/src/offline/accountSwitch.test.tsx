@@ -121,7 +121,7 @@ async function openGoals() {
       if (error instanceof ApiError && error.isUnauthenticated) client.setQueryData(AUTH_ME_KEY, null)
     },
   })
-  const ref = {} as { vault: ReturnType<typeof useVault> }
+  const ref = { client } as { client: typeof client; vault: ReturnType<typeof useVault> }
   function Probe() {
     ref.vault = useVault()
     return null
@@ -189,6 +189,33 @@ describe.each([
       expect(goalsShown(bia)).toBeGreaterThan(0)
     }, SLOW)
     if (unlocked) expect(tab.vault.state).toBe('LOCKED')
+  }, 40_000)
+})
+
+describe('a read sent as Ana and answered once the tab knows the session is Bia', () => {
+  it('leaves nothing of Ana on screen or in the query cache', async () => {
+    const tab = await openGoals()
+    const asAna = hold('/goals')
+    act(() => void tab.client.refetchQueries({ queryKey: ['goals'] }))
+    await asAna.asked()
+
+    // Bia's own read is held too, so it cannot cover up Ana's late answer.
+    account = bia
+    const asBia = hold('/goals')
+    await act(() => tab.client.refetchQueries({ queryKey: AUTH_ME_KEY }))
+    await asBia.asked()
+    await asAna.release()
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    const cached = () =>
+      JSON.stringify(tab.client.getQueryCache().getAll().map((query) => query.state.data))
+    expect(goalsShown(ana)).toBe(0)
+    expect(cached()).not.toContain('Ana')
+
+    await asBia.release()
+    await waitFor(() => expect(goalsShown(bia)).toBeGreaterThan(0), SLOW)
+    expect(goalsShown(ana)).toBe(0)
+    expect(cached()).not.toContain('Ana')
   }, 40_000)
 })
 

@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import CommitmentsPage from './CommitmentsPage'
 import type { Commitment } from './types'
 import { emptyTotals } from '../../lib/money'
+import { ConnectionProvider } from '../../offline/connection'
 
 /**
  * Row actions and the "Próximos 2 meses" panel. The row has one visible action
@@ -98,9 +99,11 @@ function renderPage() {
   })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <CommitmentsPage />
-      </MemoryRouter>
+      <ConnectionProvider>
+        <MemoryRouter>
+          <CommitmentsPage />
+        </MemoryRouter>
+      </ConnectionProvider>
     </QueryClientProvider>,
   )
 }

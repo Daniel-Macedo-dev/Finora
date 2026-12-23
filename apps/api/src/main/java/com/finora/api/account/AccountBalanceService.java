@@ -2,6 +2,8 @@ package com.finora.api.account;
 
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,8 +16,14 @@ import org.springframework.transaction.annotation.Transactional;
  * <pre>
  * balance = opening balance
  *         + account-linked incomes − account-linked regular expenses
+ *           (only those with occurredOn &lt;= today)
  *         − completed, non-reversed credit-card invoice payments
+ *           (all of them, whatever their date)
  * </pre>
+ *
+ * <p>"Today" is the business clock's date. A transaction dated later is stored
+ * and forecast but has not moved money yet; it joins the balance on its day
+ * with no write.
  *
  * <p>Card purchases never touch a bank account — only paying the invoice
  * moves cash, and it moves it exactly once (reversals restore it once).
@@ -26,15 +34,19 @@ public class AccountBalanceService {
 
     private final AccountRepository accounts;
     private final InvoicePaymentRepository invoicePayments;
+    private final Clock clock;
 
     public AccountBalanceService(AccountRepository accounts,
-                                 InvoicePaymentRepository invoicePayments) {
+                                 InvoicePaymentRepository invoicePayments,
+                                 Clock clock) {
         this.accounts = accounts;
         this.invoicePayments = invoicePayments;
+        this.clock = clock;
     }
 
     public BigDecimal currentBalance(Account account) {
-        BigDecimal movement = accounts.netMovement(account.getId(), account.getUserId());
+        BigDecimal movement = accounts.netMovementThrough(
+                account.getId(), account.getUserId(), LocalDate.now(clock));
         BigDecimal settled = invoicePayments.sumCompletedByAccount(
                 account.getId(), account.getUserId());
         return account.getOpeningBalance()
@@ -54,7 +66,8 @@ public class AccountBalanceService {
      * @return balance per account id, in the caller's iteration order
      */
     public Map<Long, BigDecimal> currentBalances(Long userId, List<Account> accountList) {
-        Map<Long, BigDecimal> movements = toMap(accounts.netMovementGroupedByAccount(userId));
+        Map<Long, BigDecimal> movements = toMap(
+                accounts.netMovementGroupedByAccount(userId, LocalDate.now(clock)));
         Map<Long, BigDecimal> settled = toMap(invoicePayments.sumCompletedGroupedByAccount(userId));
         Map<Long, BigDecimal> balances = new LinkedHashMap<>();
         for (Account account : accountList) {
