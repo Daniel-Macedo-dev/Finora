@@ -19,9 +19,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The transactional core of linking. The occurrence is claimed under the same
- * lock as materialization, then the entry row is locked so it cannot be deleted
- * or cancelled underneath. Nothing on the entry is written.
+ * The transactional core of linking. The bill and the occurrence are claimed
+ * under the same locks as materialization, then the entry row is locked so it
+ * cannot be deleted or cancelled underneath. Nothing on the entry is written.
  */
 @Service
 public class OccurrenceLinker {
@@ -54,7 +54,7 @@ public class OccurrenceLinker {
             throw new BusinessRuleException("OCCURRENCE_LINK_ENTRY_REQUIRED",
                     "Escolha um único lançamento para vincular.");
         }
-        Commitment commitment = commitments.findByIdAndUserId(commitmentId, userId)
+        Commitment commitment = commitments.findByIdAndUserIdForUpdate(commitmentId, userId)
                 .orElseThrow(() -> new NotFoundException("Compromisso", commitmentId));
         CommitmentOccurrence occurrence = materializer.claim(userId, commitment, scheduledDate);
         switch (occurrence.getStatus()) {
@@ -105,6 +105,9 @@ public class OccurrenceLinker {
 
     @Transactional
     public CommitmentOccurrence unlink(Long userId, Long commitmentId, LocalDate scheduledDate) {
+        // Bill before occurrence. An absent or foreign bill locks nothing and
+        // is answered by the occurrence lookup below.
+        commitments.findByIdAndUserIdForUpdate(commitmentId, userId);
         CommitmentOccurrence occurrence = occurrences
                 .findByIdentityForUpdate(commitmentId, scheduledDate, userId)
                 .orElseThrow(() -> new NotFoundException("Ocorrência", commitmentId));
