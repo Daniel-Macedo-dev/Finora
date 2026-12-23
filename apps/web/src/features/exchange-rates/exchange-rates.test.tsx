@@ -214,6 +214,12 @@ describe('cotações mais recentes', () => {
     return within(section).getAllByRole('listitem')
   }
 
+  /** The column has its own request: wait for its items, not for the table. */
+  async function findLatest() {
+    const section = await screen.findByRole('region', { name: 'Cotações mais recentes' })
+    return within(section).findAllByRole('listitem')
+  }
+
   it('mostra a cotação de data mais nova de cada par, com o par, a taxa e a data', async () => {
     installApi([
       USD_ROW,
@@ -224,24 +230,134 @@ describe('cotações mais recentes', () => {
     renderPage()
     await screen.findByRole('table')
 
-    const items = latestItems()
+    const items = await findLatest()
     expect(items).toHaveLength(2)
     expect(items[0]).toHaveTextContent('USD → BRL')
     expect(items[0]).toHaveTextContent('5,5000')
-    expect(items[0]).toHaveTextContent('09/12/2026')
+    expect(items[0]).toHaveTextContent('de 09/12')
     expect(items[0]).not.toHaveTextContent('5,4321')
     expect(items[1]).toHaveTextContent('EUR → BRL')
     expect(items[1]).toHaveTextContent('6,12345')
-    expect(items[1]).toHaveTextContent('07/12/2026')
+    expect(items[1]).toHaveTextContent('de 07/12')
   })
 
-  it('não inventa idade nem "defasada": só o que a lista já tem', async () => {
-    installApi([USD_ROW, EUR_ROW])
+  it.each([
+    [0, 'de 05/12 · hoje'],
+    [1, 'de 05/12 · há 1 dia'],
+    [2, 'de 05/12 · há 2 dias'],
+  ])('diz a data e a idade de uma cotação em dia (%i)', async (ageDays, line) => {
+    installApi([rate({ id: 1, ageDays, freshness: 'FRESH' })])
     renderPage()
     await screen.findByRole('table')
 
-    const section = screen.getByRole('region', { name: 'Cotações mais recentes' })
-    expect(section).not.toHaveTextContent(/defasad|sem cotação|dias|%/i)
+    const [item] = await findLatest()
+    expect(within(item).getByText(line)).toBeInTheDocument()
+    expect(within(item).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('diz em palavras que uma cotação é antiga e oferece atualizar o par', async () => {
+    installApi([rate({ id: 1, from: 'EUR', ageDays: 9, freshness: 'STALE' })])
+    renderPage()
+    await screen.findByRole('table')
+
+    const [item] = await findLatest()
+    expect(within(item).getByText('Cotação antiga · há 9 dias')).toBeInTheDocument()
+    expect(within(item).getByRole('button', { name: 'Atualizar EUR → BRL' })).toHaveTextContent(
+      'Atualizar',
+    )
+  })
+
+  it('diz em palavras que uma cotação muito antiga deixa as análises sem veredito', async () => {
+    installApi([rate({ id: 1, from: 'GBP', ageDays: 40, freshness: 'WITHHELD' })])
+    renderPage()
+    await screen.findByRole('table')
+
+    const [item] = await findLatest()
+    expect(
+      within(item).getByText(
+        'há 40 dias · ainda converte, mas análises e orçamentos ficam sem veredito',
+      ),
+    ).toBeInTheDocument()
+    expect(within(item).getByRole('button', { name: 'Atualizar GBP → BRL' })).toBeInTheDocument()
+  })
+
+  it('Atualizar abre "Nova cotação" com o par preenchido e devolve o foco ao fechar', async () => {
+    installApi([rate({ id: 1, from: 'EUR', ageDays: 9, freshness: 'STALE' })])
+    renderPage()
+    const update = await screen.findByRole('button', { name: 'Atualizar EUR → BRL' })
+
+    await userEvent.click(update)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Nova cotação' })
+    expect(within(dialog).getByLabelText('Moeda de origem')).toHaveValue('EUR')
+    expect(within(dialog).getByLabelText('Moeda de destino')).toHaveValue('BRL')
+    expect(within(dialog).getByLabelText('Taxa')).toHaveValue('')
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    expect(update).toHaveFocus()
+  })
+
+  it('depois de atualizar o par, o botão some e o foco vai ao título da coluna', async () => {
+    installApi([
+      rate({ id: 1, from: 'EUR', rateDate: '2026-11-20', ageDays: 15, freshness: 'STALE' }),
+    ])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Atualizar EUR → BRL' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Nova cotação' })
+
+    await fillForm(dialog, { date: '2026-12-05', rate: '6,2' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Registrar cotação' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Cotações mais recentes' })).toHaveFocus(),
+    )
+    expect(screen.queryByRole('button', { name: 'Atualizar EUR → BRL' })).not.toBeInTheDocument()
+    expect(latestItems()[0]).toHaveTextContent('6,2000')
+  })
+
+  it('vem antes do histórico no documento, para o Tab chegar nela primeiro', async () => {
+    installApi([rate({ id: 1, ageDays: 9, freshness: 'STALE' })])
+    renderPage()
+    await screen.findByRole('table')
+
+    const update = screen.getByRole('button', { name: 'Atualizar USD → BRL' })
+    const firstFilter = screen.getByLabelText('Filtrar por moeda de origem')
+    expect(update.compareDocumentPosition(firstFilter)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('pede as 100 cotações mais novas, sem filtro, e não mostra aviso quando lê todas', async () => {
+    const api = installApi([USD_ROW])
+    renderPage()
+    await screen.findByRole('table')
+
+    const sizes = api.callsTo('GET', '/exchange-rates').map((call) => call.query.toString())
+    expect(sizes).toContain('size=100')
+    expect(screen.queryByText('Pares das 100 cotações mais novas')).not.toBeInTheDocument()
+  })
+
+  it('avisa quando há mais de 100 cotações e um par antigo pode faltar', async () => {
+    installApi(
+      Array.from({ length: 101 }, (_, index) =>
+        rate({ id: index + 1, rateDate: `2026-${String((index % 9) + 1).padStart(2, '0')}-01` }),
+      ),
+    )
+    renderPage()
+
+    expect(await screen.findByText('Pares das 100 cotações mais novas')).toBeInTheDocument()
+  })
+
+  it('quando só ela falha, diz o motivo e deixa tentar de novo, com o histórico na tela', async () => {
+    const api = installApi([USD_ROW])
+    api.failLatest = { status: 500 }
+    renderPage()
+    await screen.findByRole('table')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Não foi possível carregar as cotações mais recentes.')
+
+    api.failLatest = null
+    await userEvent.click(within(alert).getByRole('button', { name: 'Tentar novamente' }))
+    await waitFor(() => expect(latestItems()).toHaveLength(1))
   })
 
   it('desenha a linha de tendência só com pontos suficientes, e escondida de leitores de tela', async () => {
@@ -255,47 +371,63 @@ describe('cotações mais recentes', () => {
     await screen.findByRole('table')
 
     // EUR has the newest date, so its pair leads; it has a single point.
-    const [eur, usd] = latestItems()
+    const [eur, usd] = await findLatest()
     const line = usd.querySelector('svg')
     expect(line).not.toBeNull()
     expect(line).toHaveAttribute('aria-hidden', 'true')
     expect(eur.querySelector('svg')).toBeNull()
   })
 
-  it('segue a lista quando um filtro de par a estreita', async () => {
+  it('continua com todos os pares quando um filtro de par estreita a lista', async () => {
     installApi([USD_ROW, EUR_ROW])
     renderPage()
     await screen.findByRole('table')
 
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por moeda de origem'), 'EUR')
 
-    await waitFor(() => expect(latestItems()).toHaveLength(1))
-    expect(latestItems()[0]).toHaveTextContent('EUR → BRL')
+    await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(1))
+    expect(await findLatest()).toHaveLength(2)
   })
 
-  it('some quando há janela de datas, porque "mais recente" deixaria de ser verdade', async () => {
+  it('continua quando o filtro não encontra nada', async () => {
     installApi([USD_ROW, EUR_ROW])
     renderPage()
     await screen.findByRole('table')
 
-    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-12-01' } })
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por moeda de origem'), 'JPY')
 
-    await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(2))
-    expect(screen.queryByRole('region', { name: 'Cotações mais recentes' })).not.toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Nenhuma cotação encontrada' })
+    expect(await findLatest()).toHaveLength(2)
   })
 
-  it('some a partir da segunda página, onde as linhas não são as mais novas', async () => {
+  it('continua com os mesmos pares quando há janela de datas', async () => {
+    installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await screen.findByRole('table')
+
+    fireEvent.change(screen.getByLabelText('Data final'), { target: { value: '2026-12-06' } })
+
+    await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(1))
+    expect(await findLatest()).toHaveLength(2)
+  })
+
+  it('continua com a cotação mais nova na segunda página da lista', async () => {
     const many = Array.from({ length: 25 }, (_, index) =>
-      rate({ id: index + 1, rateDate: `2026-11-${String(index + 1).padStart(2, '0')}` }),
+      rate({
+        id: index + 1,
+        rateDate: `2026-11-${String(index + 1).padStart(2, '0')}`,
+        rate: `${index + 1}.0000000000`,
+      }),
     )
     installApi(many)
     renderPage()
-    expect(await screen.findByRole('region', { name: 'Cotações mais recentes' })).toBeInTheDocument()
+    expect((await findLatest())[0]).toHaveTextContent('25,0000')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Próxima' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Próxima' }))
     await screen.findByText('Página 2 de 2')
+    await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(5))
 
-    expect(screen.queryByRole('region', { name: 'Cotações mais recentes' })).not.toBeInTheDocument()
+    expect(latestItems()[0]).toHaveTextContent('25,0000')
   })
 })
 
