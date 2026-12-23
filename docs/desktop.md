@@ -50,12 +50,15 @@ de medição:
 | Aberturas seguintes | 14,5 s (duas vezes) e 22,2 s (logo depois de reinstalar) |
 | Fechar o aplicativo | 1,0 a 2,8 s |
 
-Depois, cadastre-se e use como no navegador. A sessão não sobrevive ao fechamento do
+Depois, cadastre-se e comece a usar. A sessão não sobrevive ao fechamento do
 aplicativo: ao abrir de novo, entre outra vez. Contas, lançamentos e o cofre offline
 continuam onde estavam.
 
 Só uma janela do Finora abre por vez: abrir um segundo atalho apenas traz a primeira
 janela para a frente.
+
+A janela abre em 1280x800 e não fica menor que 1000x700. O menu tem **Arquivo** e
+**Ajuda**, sem opções de zoom. Links para outros endereços abrem no navegador.
 
 ## Onde ficam os dados
 
@@ -120,7 +123,7 @@ instalador da página oficial.
 - A API é a mesma do Finora, empacotada com o seu próprio ambiente Java, e traz um
   PostgreSQL 16 embutido; o frontend vai dentro dela.
 - A janela abre `http://127.0.0.1:57431`: API e interface na mesma origem, então
-  cookies, CSRF e a cópia offline funcionam como no navegador.
+  cookies, CSRF e o service worker da interface funcionam nessa origem local.
 - A escrita offline é só da versão web. No aplicativo nada novo entra na fila: se a
   API não responder, o salvamento falha na hora, avisa e mantém o formulário. O que
   a 1.1.0 deixou na fila pode ser enviado, lido ou removido na central de
@@ -136,10 +139,10 @@ quem constrói e publica, em [`apps/desktop/README.md`](../apps/desktop/README.m
 - **Sem assinatura de código paga:** o SmartScreen avisa na instalação (ver
   [Instalar](#instalar)).
 - **Sem loja:** a distribuição é pelas versões do projeto no GitHub.
-- **Só Windows**, 64 bits. Não há versão para macOS, Linux ou celular (no celular, use a
-  versão web instalável).
+- **Só Windows**, 64 bits. Não há versão para macOS, Linux ou celular.
 - **Porta fixa `57431`:** a origem da janela guarda o cofre offline e o service worker,
   então o Finora nunca escolhe outra porta. Com a porta ocupada, a janela avisa para
   fechar o outro programa e abrir o Finora de novo.
 - **Uma instalação por usuário do Windows**, com os dados deste usuário.
-- Consumo de memória e espaço maiores que os da versão web (ver [Requisitos](#requisitos)).
+- O consumo de memória e de espaço inclui a API e o banco no seu computador (ver
+  [Requisitos](#requisitos)).
