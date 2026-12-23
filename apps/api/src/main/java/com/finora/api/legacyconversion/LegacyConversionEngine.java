@@ -4,6 +4,7 @@ import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.format.PtBrFormat;
 import com.finora.api.common.money.MoneyRules;
+import com.finora.api.creditcard.CreditCardRepository;
 import com.finora.api.creditcard.purchase.CardPurchase;
 import com.finora.api.creditcard.purchase.CardPurchaseService;
 import com.finora.api.creditcard.purchase.PurchaseDtos.PurchaseRequest;
@@ -24,10 +25,11 @@ import org.springframework.transaction.annotation.Transactional;
  * <ol>
  *   <li>the source transaction row is claimed under a pessimistic lock —
  *       concurrent conversions and reversals of the same source serialize;</li>
- *   <li>eligibility and the full allocation validation re-run inside the
- *       transaction through the preview service;</li>
+ *   <li>the card is locked, then eligibility and the full allocation
+ *       validation re-run inside the transaction through the preview
+ *       service;</li>
  *   <li>the real purchase is created through the card-purchase domain (which
- *       locks the card and re-checks the limit);</li>
+ *       takes the same card lock and re-checks the limit);</li>
  *   <li>the conversion record is persisted and the source financially
  *       deactivated — atomically.</li>
  * </ol>
@@ -45,17 +47,20 @@ public class LegacyConversionEngine {
     private final LegacyConversionRepository conversions;
     private final TransactionRepository transactions;
     private final LegacyConversionPreviewService previews;
+    private final CreditCardRepository cards;
     private final CardPurchaseService cardPurchases;
     private final Clock clock;
 
     public LegacyConversionEngine(LegacyConversionRepository conversions,
                                   TransactionRepository transactions,
                                   LegacyConversionPreviewService previews,
+                                  CreditCardRepository cards,
                                   CardPurchaseService cardPurchases,
                                   Clock clock) {
         this.conversions = conversions;
         this.transactions = transactions;
         this.previews = previews;
+        this.cards = cards;
         this.cardPurchases = cardPurchases;
         this.clock = clock;
     }
@@ -76,6 +81,11 @@ public class LegacyConversionEngine {
         if (existing.isPresent()) {
             return existing.get();
         }
+
+        // Lock the card before the preview reads it, so the validation and the
+        // recorded month use the same card as the purchase. A missing or
+        // foreign card is left for the preview to report.
+        cards.findByIdAndUserIdForUpdate(input.cardId(), userId);
 
         // Full re-validation inside the transaction; the preview also computes
         // the confirmed first invoice month used in the persisted record.
