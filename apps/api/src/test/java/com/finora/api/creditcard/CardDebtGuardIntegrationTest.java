@@ -272,14 +272,7 @@ class CardDebtGuardIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void aConversionCoveredByACreditStaysActiveUntilTheCreditIsReversed() throws Exception {
-        long sourceId = createdId(post("/api/transactions"), """
-                {"type": "EXPENSE", "amount": 50.00, "description": "Compra antiga",
-                 "date": "%s", "categoryId": %d}
-                """.formatted(today(), categoryId));
-        jdbc.update("UPDATE transactions SET payment_method = 'CREDIT', legacy_credit = TRUE "
-                + "WHERE id = ?", sourceId);
-        LegacyCreditConversion conversion = conversions.convert(user.id(),
-                new PreviewInput(sourceId, cardId, today(), 1, null));
+        LegacyCreditConversion conversion = conversion("50.00", 1);
         long purchaseId = conversion.getCardPurchaseId();
         long invoiceId = invoiceOf(purchaseId, 1);
         long creditId = credit(invoiceId, "50.00");
@@ -293,6 +286,74 @@ class CardDebtGuardIntegrationTest extends AbstractIntegrationTest {
         assertThat(send(post(reverse), null).status()).isEqualTo(200);
         assertThat(conversionState(conversion.getId())).isEqualTo("REVERSED:true");
         assertThat(purchaseStatus(purchaseId)).isEqualTo("CANCELLED");
+    }
+
+    // ── a conversion says what would refuse its reversal ─────────────────────
+
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    void aConversionCoveredByACreditSaysSoBeforeTheReversal(boolean archived) throws Exception {
+        LegacyCreditConversion conversion = conversion("50.00", 1);
+        credit(invoiceOf(conversion.getCardPurchaseId(), 1), "50.00");
+        if (archived) {
+            assertThat(send(post(card() + "/archive"), null).status()).isEqualTo(200);
+        }
+
+        assertCoveredByCredit(conversion,
+                archived ? COVERED_CANCEL_ARCHIVED : COVERED_CANCEL);
+    }
+
+    @Test
+    void aCreditOnTheSecondInstallmentAloneBlocksTheConversionReversal() throws Exception {
+        LegacyCreditConversion conversion = conversion("90.00", 3);
+        credit(invoiceOf(conversion.getCardPurchaseId(), 2), "20.00");
+
+        assertCoveredByCredit(conversion, COVERED_CANCEL);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"50.00", "80.00"})
+    void aCreditThatOtherPurchasesStillCoverLeavesTheConversionReversible(String other)
+            throws Exception {
+        LegacyCreditConversion conversion = conversion("50.00", 1);
+        purchase(other, today(), 1);
+        credit(invoiceOf(conversion.getCardPurchaseId(), 1), "50.00");
+
+        assertReversal(conversion, true, null, null);
+        assertThat(send(post(reversePath(conversion)), null).status()).isEqualTo(200);
+    }
+
+    @Test
+    void aConversionIsReversibleAgainOnceTheCreditIsReversed() throws Exception {
+        LegacyCreditConversion conversion = conversion("50.00", 1);
+        long invoiceId = invoiceOf(conversion.getCardPurchaseId(), 1);
+        long creditId = credit(invoiceId, "50.00");
+
+        reverseCredit(invoiceId, creditId);
+
+        assertReversal(conversion, true, null, null);
+    }
+
+    @Test
+    void aPaidInvoiceIsAnnouncedAheadOfTheCredit() throws Exception {
+        LegacyCreditConversion conversion = conversion("50.00", 1);
+        long invoiceId = invoiceOf(conversion.getCardPurchaseId(), 1);
+        credit(invoiceId, "20.00");
+        assertThat(send(post("%s/invoices/%d/payments".formatted(card(), invoiceId)),
+                paymentBody(account(), "30.00")).status()).isEqualTo(201);
+
+        assertReversal(conversion, false, "CONVERSION_SETTLED",
+                "Uma fatura da compra gerada já recebeu pagamento; "
+                        + "estorne o pagamento antes de estornar a conversão.");
+    }
+
+    @Test
+    void aReversedConversionStillSaysItWasReversed() throws Exception {
+        LegacyCreditConversion conversion = conversion("50.00", 1);
+        assertThat(send(post(reversePath(conversion)), null).status()).isEqualTo(200);
+
+        assertReversal(conversion, false, "CONVERSION_NOT_ACTIVE",
+                "Esta conversão já foi estornada.");
     }
 
     // ── archiving looks at every invoice ─────────────────────────────────────
@@ -515,6 +576,51 @@ class CardDebtGuardIntegrationTest extends AbstractIntegrationTest {
         } catch (InterruptedException e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** A legacy credit expense of today converted into a purchase on the card. */
+    private LegacyCreditConversion conversion(String amount, int installments) throws Exception {
+        long sourceId = createdId(post("/api/transactions"), """
+                {"type": "EXPENSE", "amount": %s, "description": "Compra antiga",
+                 "date": "%s", "categoryId": %d}
+                """.formatted(amount, today(), categoryId));
+        jdbc.update("UPDATE transactions SET payment_method = 'CREDIT', legacy_credit = TRUE "
+                + "WHERE id = ?", sourceId);
+        return conversions.convert(user.id(),
+                new PreviewInput(sourceId, cardId, today(), installments, null));
+    }
+
+    private static String reversePath(LegacyCreditConversion conversion) {
+        return "/api/legacy-conversions/%d/reverse".formatted(conversion.getId());
+    }
+
+    /** The detail announces the credit, changes nothing, and the reversal refuses alike. */
+    private void assertCoveredByCredit(LegacyCreditConversion conversion, String message)
+            throws Exception {
+        Map<String, Object> before = savedState();
+
+        assertReversal(conversion, false, "PURCHASE_COVERED_BY_CREDIT", message);
+        assertThat(savedState()).isEqualTo(before);
+        assertThat(conversionState(conversion.getId())).isEqualTo("ACTIVE:false");
+
+        assertRefused(send(post(reversePath(conversion)), null),
+                "PURCHASE_COVERED_BY_CREDIT", message);
+    }
+
+    private void assertReversal(LegacyCreditConversion conversion, boolean reversible,
+                                String code, String message) throws Exception {
+        var response = mockMvc.perform(get("/api/legacy-conversions/" + conversion.getId())
+                .cookie(user.session())).andReturn().getResponse();
+        String content = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(response.getStatus()).as(content).isEqualTo(200);
+        JsonNode detail = objectMapper.readTree(content);
+        assertThat(detail.get("reversible").asBoolean()).as(content).isEqualTo(reversible);
+        assertThat(textOrNull(detail, "reversalBlockedCode")).isEqualTo(code);
+        assertThat(textOrNull(detail, "reversalBlockedMessage")).isEqualTo(message);
+    }
+
+    private static String textOrNull(JsonNode node, String field) {
+        return node.hasNonNull(field) ? node.get(field).asString() : null;
     }
 
     /** A purchase of 50.00 fully credited, then the card archived. */
