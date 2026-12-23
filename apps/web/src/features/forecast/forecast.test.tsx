@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cssRules, declaredValue } from '../../components/cascadeForTests'
 import ForecastPage from './ForecastPage'
 import type { Forecast, ForecastCurrencySummary, ForecastEvent } from './types'
+import type { Account } from '../shared/types'
 
 const BRL_SUMMARY: ForecastCurrencySummary = {
   currency: 'BRL',
@@ -99,7 +100,10 @@ function jsonResponse(body: unknown): Response {
   })
 }
 
-function renderForecast(forecast: Forecast) {
+/** What the accounts list answers: a list, nothing yet, or an error. */
+type AccountsAnswer = Account[] | 'pending' | 'failed'
+
+function renderForecast(forecast: Forecast, accounts: AccountsAnswer = []) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -108,7 +112,9 @@ function renderForecast(forecast: Forecast) {
         return jsonResponse(forecast)
       }
       if (url.includes('/accounts')) {
-        return jsonResponse([])
+        if (accounts === 'pending') return new Promise<Response>(() => {})
+        if (accounts === 'failed') return new Response('{}', { status: 500 })
+        return jsonResponse(accounts)
       }
       return jsonResponse([])
     }),
@@ -126,6 +132,18 @@ function renderForecast(forecast: Forecast) {
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+/** The text an element shows: what is there only for a screen reader is left out. */
+function seenText(element: Element): string {
+  const copy = element.cloneNode(true) as Element
+  copy.querySelectorAll('.visually-hidden').forEach((hidden) => hidden.remove())
+  return copy.textContent ?? ''
+}
+
+function expectHiddenWord(element: Element) {
+  expect(element).toHaveTextContent('provisório')
+  expect(seenText(element)).not.toContain('provisório')
+}
 
 describe('ForecastPage', () => {
   it('answers in one sentence with the lowest balance and its date, then the flows behind it', async () => {
@@ -181,6 +199,36 @@ describe('ForecastPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '30 dias' }))
     expect(screen.getByRole('button', { name: '30 dias' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '90 dias' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('says in one short line under the title that this is a projection, not a promise', async () => {
+    renderForecast(BASE_FORECAST)
+    expect(await screen.findByText('Projeção, não garantia de saldo.')).toHaveClass('page-description')
+    expect(screen.queryByText(/Movimentação futura/)).not.toBeInTheDocument()
+  })
+
+  it('outlines the group of horizons, not each button, and fills only the chosen one', async () => {
+    renderForecast(BASE_FORECAST)
+    await screen.findByText(/Menor saldo/)
+    const rules = [...cssRules('index.css'), ...cssRules('features/forecast/forecast.css')]
+    const group = screen.getByRole('group', { name: 'Horizonte da previsão' })
+    expect(declaredValue(group, 'border-color', rules)).toBe('var(--control-border)')
+    for (const button of within(group).getAllByRole('button')) {
+      expect(declaredValue(button, 'border-color', rules), button.textContent!).toBe('transparent')
+    }
+    const chosen = within(group).getByRole('button', { name: '90 dias', pressed: true })
+    expect(declaredValue(chosen, 'background', rules)).toBe('var(--bg-inset)')
+    expect(declaredValue(chosen, 'font-weight', rules)).toBe('600')
+    const other = within(group).getByRole('button', { name: '30 dias', pressed: false })
+    expect(declaredValue(other, 'background', rules)).toBe('transparent')
+    // Hover and the keyboard ring stay the shared ones: nothing here removes them.
+    const sheet = cssRules('features/forecast/forecast.css')
+    const removed = sheet.filter(
+      (rule) =>
+        rule.selectors.some((selector) => selector.includes('.forecast-horizon')) &&
+        rule.declarations.some(([name, value]) => name === 'outline' && /^(none|0)\b/.test(value)),
+    )
+    expect(removed).toEqual([])
   })
 
   it('gives income an explicit plus sign next to its amount', async () => {
@@ -488,7 +536,10 @@ describe('ForecastPage', () => {
       expect(screen.getAllByRole('heading', { level: 3 })[0]).toBe(heading)
       const rows = within(screen.getByRole('list', { name: /^Atrasadas listadas/ })).getAllByRole('listitem')
       expect(rows).toHaveLength(2)
-      expect(rows[0]).toHaveTextContent('atrasada · venceu 05/07')
+      // The heading already says they are late: the row says only since when.
+      expect(rows[0].querySelector('time')).toHaveTextContent(/^venceu 05\/07$/)
+      expect(rows[0]).not.toHaveTextContent('atrasada')
+      expect(rows[0].querySelector('time')).toHaveClass('forecast-event-late')
       expect(rows[0].querySelector('time')).toHaveAttribute('datetime', '2026-07-05')
       expect(rows[0]).toHaveTextContent('já lançado?')
       expect(rows[1]).not.toHaveTextContent('já lançado?')
@@ -503,10 +554,13 @@ describe('ForecastPage', () => {
       })
       const before = (await screen.findByText('Condomínio')).closest('li')!
       expect(before).not.toHaveTextContent('provisório')
-      expect(screen.getByText('Salário').closest('li')).toHaveTextContent('provisório')
+      // A row and a month heading say it to a screen reader only.
+      expectHiddenWord(screen.getByText('Salário').closest('li')!)
       const month = screen.getByRole('heading', { name: /^Agosto de 2026/ }).parentElement!
-      expect(month.querySelector('[data-col="end"]')).toHaveTextContent('provisório')
-      expect(document.querySelector('.forecast-answer-end')).toHaveTextContent('provisório')
+      expectHiddenWord(month.querySelector('[data-col="end"]')!)
+      // The lowest balance is provisional here, so the answer shows the word there and not again.
+      expect(seenText(document.querySelector('.forecast-answer-lowest')!)).toContain('provisório')
+      expectHiddenWord(document.querySelector('.forecast-answer-end')!)
       expect(document.querySelector('.forecast-answer-today')).not.toHaveTextContent('provisório')
     })
 
@@ -519,7 +573,9 @@ describe('ForecastPage', () => {
       const heading = await screen.findByRole('heading', { name: 'Em atraso' })
       expect(heading).not.toHaveTextContent('R$')
       expect(screen.queryByText(/Atrasadas listadas/)).not.toBeInTheDocument()
-      expect(screen.getByText('Reembolso').closest('li')).toHaveTextContent('atrasada · venceu 05/07')
+      const row = screen.getByText('Reembolso').closest('li')!
+      expect(row.querySelector('time')).toHaveTextContent(/^venceu 05\/07$/)
+      expect(row).not.toHaveTextContent('atrasada')
     })
 
     it('shows nothing of them on an older offline copy without the late fields', async () => {
@@ -546,10 +602,359 @@ describe('ForecastPage', () => {
     expect(screen.queryByText('Salário')).not.toBeInTheDocument()
   })
 
-  it('labels each event with its deterministic source', async () => {
+  it('keeps the projected recurring source silent and writes every other source', async () => {
+    const base = BASE_FORECAST.events[0]
+    const from = (source: ForecastEvent['source'], description: string): ForecastEvent => ({
+      ...base,
+      source,
+      description,
+    })
+    renderForecast({
+      ...BASE_FORECAST,
+      events: [
+        from('RECURRING_ACCOUNT_OCCURRENCE', 'Aluguel'),
+        from('ACTUAL_TRANSACTION', 'Presente'),
+        from('CARD_INVOICE', 'Fatura Roxa'),
+        from('CARD_INVOICE_PAYMENT', 'Pagamento Roxo'),
+        from('PROJECTED_RECURRING_CARD_PURCHASE', 'Assinatura'),
+      ],
+    })
+    const row = async (name: string) => (await screen.findByText(name)).closest('li')!
+    expect(await row('Aluguel')).not.toHaveTextContent('Recorrente projetado')
+    expect(await row('Presente')).toHaveTextContent('Lançamento registrado')
+    expect(await row('Fatura Roxa')).toHaveTextContent('Fatura de cartão')
+    expect(await row('Pagamento Roxo')).toHaveTextContent('Pagamento de fatura')
+    expect(await row('Assinatura')).toHaveTextContent('Compra recorrente projetada')
+    expect(screen.queryByText(/Recorrente projetado/)).not.toBeInTheDocument()
+  })
+
+  it('sets the lowest balance amount as large as the page title, and no other figure of the answer', async () => {
     renderForecast(BASE_FORECAST)
-    expect(await screen.findByText(/Recorrente projetado/)).toBeInTheDocument()
-    expect(screen.getByText(/Fatura de cartão(?! no vencimento)/)).toBeInTheDocument()
+    await screen.findByText(/Menor saldo/)
+    const rules = [...cssRules('index.css'), ...cssRules('features/forecast/forecast.css')]
+    const amount = (part: string) => document.querySelector(`.forecast-answer-${part} .money`)!
+    expect(declaredValue(amount('lowest'), 'font-size', rules)).toBe('var(--fs-headline)')
+    expect(declaredValue(amount('lowest'), 'font-weight', rules)).toBe('600')
+    for (const part of ['today', 'end']) {
+      expect(declaredValue(amount(part), 'font-size', rules), part).toBeUndefined()
+    }
+  })
+
+  describe('provisional balances', () => {
+    const base = BASE_FORECAST.events[0]
+    const entry = (description: string, date: string, over: Partial<ForecastEvent> = {}): ForecastEvent => ({
+      ...base,
+      description,
+      date,
+      commitmentId: null,
+      ...over,
+    })
+    const weekly = (date: string) => entry('Feira', date, { amount: -100, commitmentId: 7 })
+    const month = (name: string) => ({ month: name, inflows: 0, outflows: 0, net: 0, endBalance: 2500 })
+    const from = (provisionalFrom: string, events: ForecastEvent[], months = ['2026-08']): Forecast => ({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, provisionalFrom, months: months.map(month) }],
+      events,
+    })
+    const says = (day: string) =>
+      `Saldos provisórios a partir de ${day}: um item com “já lançado?” pode estar contado duas vezes.`
+    const notes = () => [...document.querySelectorAll('.forecast-provisional-note')]
+    const heading = (name: RegExp) => screen.getByRole('heading', { level: 3, name })
+    const precedes = (first: Node, second: Node) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    /** The items of a month's list, the line among them told apart from the rows. */
+    const items = (name: RegExp) =>
+      [...screen.getByRole('list', { name }).children].map((item) =>
+        item.classList.contains('forecast-provisional-note')
+          ? 'line'
+          : item.querySelector('.forecast-event-link, .forecast-event-text, .forecast-series-name')!.textContent,
+      )
+
+    it('says it once, above the late group when that comes first, and keeps the word off every row', async () => {
+      const late = entry('Condomínio', '2026-07-14', { dueDate: '2026-07-05', dueStatus: 'LATE', likelyRecorded: true })
+      renderForecast({
+        ...from('2026-07-14', [late, entry('Salário', '2026-08-01')]),
+        byCurrency: [{ ...BRL_SUMMARY, lateCount: 1, lateTotal: -650, provisionalFrom: '2026-07-14' }],
+      })
+      await screen.findByText('Salário')
+      expect(notes().map((note) => note.textContent)).toEqual([says('14/07')])
+      expect(precedes(notes()[0], heading(/^Atrasadas listadas/))).toBe(true)
+      // Outside the heading, which stays pinned over the rows.
+      expect(notes()[0].closest('.forecast-month-heading')).toBeNull()
+      for (const name of ['Condomínio', 'Salário']) expectHiddenWord(screen.getByText(name).closest('li')!)
+      expectHiddenWord(heading(/^Agosto de 2026/).parentElement!)
+      expect(screen.getByText('Condomínio').closest('li')).toHaveTextContent('já lançado?')
+    })
+
+    it('puts it between two rows of a month when the start is in the middle of it', async () => {
+      renderForecast(
+        from('2026-08-10', [
+          entry('Salário', '2026-08-01'),
+          entry('Luz', '2026-08-10'),
+          entry('Água', '2026-08-20'),
+        ]),
+      )
+      await screen.findByText('Salário')
+      expect(items(/^Agosto de 2026/)).toEqual(['Salário', 'line', 'Luz', 'Água'])
+      expect(notes()).toHaveLength(1)
+      expect(notes()[0].tagName).toBe('LI')
+      expect(notes()[0]).toHaveTextContent(says('10/08'))
+      expect(screen.getByText('Salário').closest('li')).not.toHaveTextContent('provisório')
+      expectHiddenWord(screen.getByText('Luz').closest('li')!)
+      // The month closes after the start.
+      expectHiddenWord(heading(/^Agosto de 2026/).parentElement!)
+    })
+
+    it('puts it above the heading of a later month that starts provisional', async () => {
+      renderForecast(
+        from('2026-09-01', [entry('Salário', '2026-08-01'), entry('Luz', '2026-09-05')], ['2026-08', '2026-09']),
+      )
+      await screen.findByText('Salário')
+      expect(notes()).toHaveLength(1)
+      expect(precedes(screen.getByText('Salário'), notes()[0])).toBe(true)
+      expect(precedes(notes()[0], heading(/^Setembro de 2026/))).toBe(true)
+      expect(heading(/^Agosto de 2026/).parentElement).not.toHaveTextContent('provisório')
+    })
+
+    it('puts it above the month when a collapsed series that is first has a later occurrence', async () => {
+      renderForecast(from('2026-08-10', [weekly('2026-08-03'), weekly('2026-08-10'), entry('Luz', '2026-08-20')]))
+      await screen.findByText('Feira')
+      expect(notes()).toHaveLength(1)
+      expect(precedes(notes()[0], heading(/^Agosto de 2026/))).toBe(true)
+      // Opened, the series keeps the line where it is and the word off its rows.
+      await userEvent.click(screen.getByRole('button', { name: /^Feira/ }))
+      const [first, second] = within(screen.getByRole('list', { name: /^Feira: ocorrências/ })).getAllByRole('listitem')
+      expect(notes()).toHaveLength(1)
+      expect(first).not.toHaveTextContent('provisório')
+      expectHiddenWord(second)
+    })
+
+    it('puts it before a collapsed series whose later occurrence is the first provisional one', async () => {
+      renderForecast(
+        from('2026-08-09', [entry('Salário', '2026-08-01'), weekly('2026-08-02'), weekly('2026-08-09')]),
+      )
+      await screen.findByText('Salário')
+      expect(items(/^Agosto de 2026/)).toEqual(['Salário', 'line', 'Feira'])
+    })
+
+    it.each([
+      ['missing, as on an older offline copy', undefined],
+      ['null', null],
+    ])('has no line and no word anywhere when the field is %s', async (_case, provisionalFrom) => {
+      renderForecast({ ...BASE_FORECAST, byCurrency: [{ ...BRL_SUMMARY, provisionalFrom }] })
+      await screen.findByText('Salário')
+      expect(notes()).toHaveLength(0)
+      expect(document.querySelector('.forecast-currency')).not.toHaveTextContent(/provisóri/i)
+    })
+
+    it('gives each currency its own line', async () => {
+      renderForecast({
+        ...BASE_FORECAST,
+        byCurrency: [
+          { ...BRL_SUMMARY, provisionalFrom: '2026-08-10' },
+          { ...USD_SUMMARY, provisionalFrom: '2026-08-02' },
+        ],
+        events: [
+          entry('Salário', '2026-08-01'),
+          entry('Luz', '2026-08-10'),
+          entry('Hosting', '2026-08-02', { currency: 'USD' }),
+        ],
+      })
+      await screen.findByText('Salário')
+      expect(notes().map((note) => note.textContent)).toEqual([says('10/08')])
+      await userEvent.click(screen.getByRole('tab', { name: 'USD' }))
+      expect(notes().map((note) => note.textContent)).toEqual([says('02/08')])
+    })
+
+    it.each([
+      ['beside the lowest balance when its date is provisional', '2026-08-05', 'lowest', 'end'],
+      ['beside the end balance when only that one is', '2026-08-06', 'end', 'lowest'],
+    ])('shows the word once in the answer, %s', async (_case, provisionalFrom, seen, other) => {
+      // The lowest balance is on 05/08 and the horizon ends on 12/10.
+      renderForecast(from(provisionalFrom, BASE_FORECAST.events))
+      await screen.findByText('Salário')
+      const answer = document.querySelector('.forecast-answer')!
+      const part = (name: string) => answer.querySelector(`.forecast-answer-${name}`)!
+      expect(seenText(answer).match(/provisório/g)).toHaveLength(1)
+      expect(seenText(part(seen))).toContain('provisório')
+      expect(seenText(part(other))).not.toContain('provisório')
+      // The other figure keeps the word for a screen reader when it is provisional too.
+      if (other === 'end') expectHiddenWord(part(other))
+      else expect(part(other)).not.toHaveTextContent('provisório')
+      expect(part('today')).not.toHaveTextContent('provisório')
+    })
+  })
+
+  describe('the account of a row', () => {
+    const account = (id: number, name: string, over: Partial<Account> = {}): Account => ({
+      id,
+      name,
+      type: 'CHECKING',
+      openingBalance: 0,
+      currentBalance: 0,
+      currency: 'BRL',
+      archived: false,
+      displayOrder: id,
+      ...over,
+    })
+    const MAIN = account(10, 'Conta Principal')
+    const WALLET = account(11, 'Carteira')
+    const entry = (description: string, of: Account | null, over: Partial<ForecastEvent> = {}): ForecastEvent => ({
+      ...BASE_FORECAST.events[0],
+      description,
+      amount: -50,
+      currency: of?.currency ?? 'BRL',
+      accountId: of?.id ?? null,
+      accountName: of?.name ?? null,
+      unassigned: of === null,
+      ...over,
+    })
+    const weekly = (date: string, of: Account) => entry('Feira', of, { date, commitmentId: 7 })
+    const withEvents = (events: ForecastEvent[]): Forecast => ({ ...BASE_FORECAST, events })
+    const line = () => screen.queryByText(/salvo quando a linha diz outra conta/)
+    const row = (name: string) => screen.getByText(name).closest<HTMLElement>('.forecast-event')!
+    const accountsLoaded = () => screen.findByRole('option', { name: /^Conta Principal/ })
+
+    const MIXED = [
+      entry('Aluguel', MAIN),
+      entry('Luz', MAIN),
+      entry('Água', MAIN),
+      entry('Gás', MAIN),
+      entry('Presente', WALLET),
+      weekly('2026-08-03', WALLET),
+      weekly('2026-08-10', WALLET),
+    ]
+
+    it('names the usual account once at the top, and on a row only another account, series included', async () => {
+      renderForecast(withEvents(MIXED), [MAIN, WALLET])
+      const note = await screen.findByText('Conta Principal, salvo quando a linha diz outra conta.')
+      expect(note.compareDocumentPosition(row('Aluguel')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      for (const name of ['Aluguel', 'Luz', 'Água', 'Gás']) {
+        expect(row(name), name).not.toHaveTextContent('Conta Principal')
+      }
+      expect(row('Presente')).toHaveTextContent('Carteira')
+      expect(row('Feira')).toHaveTextContent('Carteira')
+      await userEvent.click(screen.getByRole('button', { name: /^Feira/ }))
+      const occurrences = within(screen.getByRole('list', { name: /^Feira: ocorrências/ })).getAllByRole('listitem')
+      expect(occurrences).toHaveLength(2)
+      for (const occurrence of occurrences) expect(occurrence).toHaveTextContent('Carteira')
+    })
+
+    it('counts every occurrence of a series as a row, never money', async () => {
+      // Carteira: one large entry. Conta Principal: two small occurrences of a series.
+      renderForecast(
+        withEvents([entry('Presente', WALLET, { amount: -9000 }), weekly('2026-08-03', MAIN), weekly('2026-08-10', MAIN)]),
+        [MAIN, WALLET],
+      )
+      await screen.findByText(/^Conta Principal, salvo/)
+      expect(row('Presente')).toHaveTextContent('Carteira')
+      expect(row('Feira')).not.toHaveTextContent('Conta Principal')
+    })
+
+    it.each([
+      ['a tie', [entry('Aluguel', MAIN), entry('Presente', WALLET)]],
+      [
+        'exactly half',
+        [entry('Aluguel', MAIN), entry('Luz', MAIN), entry('Presente', WALLET), entry('Livro', account(12, 'Poupança'))],
+      ],
+    ])('names the account on every row, with no line, on %s', async (_case, events) => {
+      renderForecast(withEvents(events), [MAIN, WALLET])
+      await accountsLoaded()
+      expect(line()).not.toBeInTheDocument()
+      for (const event of events) expect(row(event.description)).toHaveTextContent(event.accountName!)
+    })
+
+    it('counts only the events that have an account, and always says when there is none', async () => {
+      renderForecast(
+        withEvents([
+          entry('Aluguel', MAIN),
+          entry('Luz', MAIN),
+          entry('Presente', WALLET),
+          entry('Solto', null),
+          entry('Avulso', null),
+          entry('Extra', null),
+        ]),
+        [MAIN, WALLET],
+      )
+      await screen.findByText(/^Conta Principal, salvo/)
+      expect(row('Aluguel')).not.toHaveTextContent('Conta Principal')
+      expect(row('Presente')).toHaveTextContent('Carteira')
+      for (const name of ['Solto', 'Avulso', 'Extra']) expect(row(name)).toHaveTextContent('sem conta definida')
+    })
+
+    it('names no row of the account that is filtered, and writes no line', async () => {
+      renderForecast(withEvents([entry('Aluguel', MAIN), entry('Luz', MAIN), entry('Solto', null)]), [MAIN, WALLET])
+      await accountsLoaded()
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filtrar por conta' }), '10')
+      await screen.findByText('Aluguel')
+      expect(line()).not.toBeInTheDocument()
+      expect(row('Aluguel')).not.toHaveTextContent('Conta Principal')
+      expect(row('Luz')).not.toHaveTextContent('Conta Principal')
+      expect(row('Solto')).toHaveTextContent('sem conta definida')
+    })
+
+    it('says nothing about the account to a person with a single open one', async () => {
+      renderForecast(withEvents([entry('Aluguel', MAIN)]), [MAIN, account(11, 'Carteira', { archived: true })])
+      await accountsLoaded()
+      expect(row('Aluguel')).not.toHaveTextContent('Conta Principal')
+      expect(line()).not.toBeInTheDocument()
+    })
+
+    it('keeps the name of an archived account when the single open one is another', async () => {
+      renderForecast(withEvents([entry('Aluguel', WALLET)]), [MAIN, account(11, 'Carteira', { archived: true })])
+      await accountsLoaded()
+      expect(row('Aluguel')).toHaveTextContent('Carteira')
+      expect(line()).not.toBeInTheDocument()
+    })
+
+    it.each(['pending', 'failed'] as const)('keeps every name while the accounts list is %s', async (answer) => {
+      renderForecast(withEvents(MIXED), answer)
+      await screen.findByText('Aluguel')
+      expect(row('Aluguel')).toHaveTextContent('Conta Principal')
+      expect(row('Presente')).toHaveTextContent('Carteira')
+      expect(line()).not.toBeInTheDocument()
+    })
+
+    it('finds the usual account of each currency on its own, with its own line', async () => {
+      const dollars = account(20, 'Wise', { currency: 'USD' })
+      const broker = account(21, 'Corretora', { currency: 'USD' })
+      renderForecast(
+        {
+          ...withEvents([
+            entry('Aluguel', MAIN),
+            entry('Luz', MAIN),
+            entry('Presente', WALLET),
+            entry('Hosting', dollars),
+            entry('Domain', dollars),
+            entry('Books', broker),
+          ]),
+          byCurrency: [BRL_SUMMARY, USD_SUMMARY],
+        },
+        [MAIN, WALLET, dollars, broker],
+      )
+      await screen.findByText('Conta Principal, salvo quando a linha diz outra conta.')
+      expect(row('Aluguel')).not.toHaveTextContent('Conta Principal')
+      expect(row('Presente')).toHaveTextContent('Carteira')
+
+      await userEvent.click(screen.getByRole('tab', { name: 'USD' }))
+      expect(screen.getByText('Wise, salvo quando a linha diz outra conta.')).toBeInTheDocument()
+      expect(screen.queryByText(/^Conta Principal, salvo/)).not.toBeInTheDocument()
+      expect(row('Hosting')).not.toHaveTextContent('Wise')
+      expect(row('Books')).toHaveTextContent('Corretora')
+    })
+
+    it('draws no empty source and marks the row left with a single line', async () => {
+      renderForecast(withEvents([weekly('2026-08-03', MAIN), weekly('2026-08-10', MAIN)]), [MAIN, WALLET])
+      await screen.findByText(/^Conta Principal, salvo/)
+      expect(row('Feira').querySelector('.forecast-event-source')).toBeNull()
+      expect(row('Feira')).toHaveAttribute('data-single')
+      // An occurrence still has its balance on the second line.
+      await userEvent.click(screen.getByRole('button', { name: /^Feira/ }))
+      const [first] = within(screen.getByRole('list', { name: /^Feira: ocorrências/ })).getAllByRole('listitem')
+      expect(first.querySelector('.forecast-event-source')).toBeNull()
+      expect(first).not.toHaveAttribute('data-single')
+      expect(first.querySelector('.forecast-event-balance')).not.toBeNull()
+    })
   })
 
   it('links invoice events to the invoice detail page', async () => {
@@ -906,7 +1311,7 @@ describe('forecast.css', () => {
   it('sets no display-size figure and keeps the curve short, so the ledger is on the first screen', async () => {
     const css = await loadCss()
     expect(css).not.toMatch(/--fs-(display|hero)/)
-    expect(css.match(/\.balance-plot\s*\{[^}]*\}/)?.[0] ?? '').toContain('height: 6.5rem')
+    expect(css.match(/\.balance-plot\s*\{[^}]*\}/)?.[0] ?? '').toContain('height: 5.25rem')
   })
 
   it('never cuts a name: description, account and source wrap', async () => {
@@ -923,6 +1328,14 @@ describe('forecast.css', () => {
     for (const selector of ['\\.forecast-event-link', '\\.forecast-event-meta', '\\.forecast-series-name']) {
       expect(css.match(new RegExp(`^${selector}\\s*\\{[^}]*\\}`, 'm'))?.[0] ?? '').toContain('overflow-wrap: anywhere')
     }
+  })
+
+  it('holds a row without a source together: no loose separator, the balance on its own line', async () => {
+    const css = await loadCss()
+    expect(css).toMatch(/\.forecast-event-date:last-child::after\s*\{\s*content: none;/)
+    // With large text the source was what broke the line before the balance.
+    const stacked = css.slice(css.indexOf('@container forecast-events'))
+    expect(stacked.match(/\.forecast-event-balance\s*\{[^}]*order: 4;[^}]*\}/)?.[0]).toContain('flex: 0 0 100%')
   })
 
   it('sets the amounts and balances of the events in tabular numerals', async () => {

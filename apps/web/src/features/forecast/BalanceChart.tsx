@@ -864,7 +864,7 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
             margin={{
               top: Math.round((compact ? 8 : 28) * textScale),
               right: CHART_MARGIN_RIGHT,
-              bottom: 4,
+              bottom: compact ? 0 : 4,
               left: 0,
             }}
           >
@@ -879,7 +879,8 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
               interval={0}
               axisLine={{ stroke: 'var(--border-strong)' }}
               tickLine={false}
-              height={Math.round(30 * textScale)}
+              // Compact ends the band a little under the dates.
+              height={Math.round((compact ? 24 : 30) * textScale)}
               tick={(props: Omit<TickProps, 'longSpan' | 'textScale' | 'ticks' | 't0' | 't1'>) => (
                 <DateTick
                   {...props}

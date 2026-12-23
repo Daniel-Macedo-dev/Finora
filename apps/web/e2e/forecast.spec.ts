@@ -141,7 +141,8 @@ test.describe('Cenário — Previsão de caixa', () => {
     await expect(page.getByRole('alert')).toContainText('negativo em')
     await expect(page.getByText(/Sem conta, fora do saldo/)).toBeVisible()
     await expect(page.getByText('Renda extra').first()).toBeVisible()
-    await expect(page.getByText(/Recorrente projetado/).first()).toBeVisible()
+    // The projected recurring source goes without saying on this page.
+    await expect(page.getByText(/Recorrente projetado/)).toHaveCount(0)
 
     // Events are grouped by month, and a recurring event repeated inside a month is
     // one row that opens into its occurrences.
