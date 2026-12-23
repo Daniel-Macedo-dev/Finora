@@ -635,7 +635,7 @@ export default function DashboardPage() {
         <ErrorState
           error={dashboard.error}
           onRetry={() => dashboard.refetch()}
-          hint="Confira sua conexão e tente novamente. Seus dados continuam guardados."
+          hint="Tente novamente. Seus dados continuam guardados."
         />
       </>
     )

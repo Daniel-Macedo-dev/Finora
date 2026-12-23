@@ -840,7 +840,7 @@ describe('discarding', () => {
     await discard(api, clientMutationId)
 
     // Still queued, and says why; nothing claims it was dropped.
-    expect(entryOf(api, 'CREATE').lastError?.detail).toContain('pode estar no servidor')
+    expect(entryOf(api, 'CREATE').lastError?.detail).toContain('pode estar no Finora')
     expect(await outcomes()).toEqual([])
     expect(listed(api)).toEqual([])
     await sync(api)
@@ -937,7 +937,7 @@ describe('discarding', () => {
           { name: 'Outra' },
           { expectedCurrency: 'BRL' },
         ),
-      ).rejects.toThrow('pode estar no servidor')
+      ).rejects.toThrow('pode estar no Finora')
       await api.current!.resolve(entryOf(api, 'CREATE').clientMutationId, 'APPLY_LOCAL')
     })
 
@@ -946,7 +946,7 @@ describe('discarding', () => {
 })
 
 describe('lock or another account around the write that marks a batch as sent', () => {
-  const message = 'A sessão online pertence a outra conta.'
+  const message = 'A sessão aberta no Finora pertence a outra conta.'
   const queued = async (entries: number) => {
     const server = fakeServer()
     const api = await enabled(server)

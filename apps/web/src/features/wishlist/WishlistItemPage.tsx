@@ -32,7 +32,7 @@ import { useOptionalVault } from '../../offline/VaultProvider'
 import {
   isQueued,
   LocalRecordError,
-  UNSUPPORTED_OFFLINE_MESSAGE,
+  AWAITING_SYNC_MESSAGE,
 } from '../../offline/outbox/useOutbox'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { localId } from '../../offline/outbox/projection'
@@ -518,7 +518,7 @@ export default function WishlistItemPage() {
                           // An option that only exists in the queue has no server
                           // values to capture, and no id to capture them against.
                           disabled={option.id < 0}
-                          title={option.id < 0 ? UNSUPPORTED_OFFLINE_MESSAGE : undefined}
+                          title={option.id < 0 ? AWAITING_SYNC_MESSAGE : undefined}
                           onClick={() => setCapturingOption(option)}
                         >
                           <Tag size={15} aria-hidden="true" />
@@ -533,7 +533,7 @@ export default function WishlistItemPage() {
                             data-offline-blocked="true"
                             disabled={option.id < 0 || isLocalItem}
                             title={
-                              option.id < 0 || isLocalItem ? UNSUPPORTED_OFFLINE_MESSAGE : undefined
+                              option.id < 0 || isLocalItem ? AWAITING_SYNC_MESSAGE : undefined
                             }
                             onClick={() => {
                               executePurchase.reset()
@@ -605,7 +605,7 @@ export default function WishlistItemPage() {
             </div>
             {isLocalItem ? (
               <p className="wishlist-note">
-                A análise é calculada pelo servidor e ficará disponível assim que este item for
+                A análise é calculada pelo Finora e ficará disponível assim que este item for
                 sincronizado.
               </p>
             ) : !hasOptions ? (

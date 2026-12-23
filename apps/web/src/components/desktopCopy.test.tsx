@@ -144,7 +144,7 @@ describe('the Windows app offers no offline writing', () => {
     renderWith(<SettingsPage />)
 
     expect(
-      await screen.findByText(/neste dispositivo para consultar sem conexão\./),
+      await screen.findByText(/neste computador para consultá-los se o Finora não responder\./),
     ).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/e registrar/)
   })

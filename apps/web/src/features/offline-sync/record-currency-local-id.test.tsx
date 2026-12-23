@@ -180,7 +180,7 @@ describe('a refused edit of a record in yen', () => {
     const save = dialog.getByRole('button', { name: 'Salvar e tentar de novo' })
     expect(save).toBeDisabled()
     expect(save).toHaveAccessibleDescription(
-      'A moeda deste registro ainda não é conhecida. Conecte-se para salvar.',
+      'A moeda deste registro ainda não é conhecida. Salve quando o Finora responder.',
     )
     await person.click(save)
     expect(api.vault.entries[0].status).toBe('FAILED_PERMANENT')

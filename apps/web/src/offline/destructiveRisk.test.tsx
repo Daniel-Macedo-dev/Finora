@@ -178,7 +178,7 @@ describe('sair da conta', () => {
     expect(
       screen.getByRole('heading', { name: 'A cópia offline está bloqueada' }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/pode conter alterações que ainda não foram enviadas/)).toBeInTheDocument()
+    expect(screen.getByText(/pode ter alterações que ainda não foram gravadas no Finora/)).toBeInTheDocument()
     expect(screen.getByText(/não pode verificar isso agora/)).toBeInTheDocument()
   })
 
@@ -195,7 +195,7 @@ describe('sair da conta', () => {
     ).toBeInTheDocument()
     // And it must not invent a number it does not have.
     expect(screen.queryByText(/Há 0 alteração/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/alteração\(ões\) offline que ainda não chegaram/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/alteração\(ões\) offline que ainda não foram gravadas/)).not.toBeInTheDocument()
   })
 
   it('avisa que o conteúdo não pôde ser verificado quando o cofre está ilegível', async () => {
@@ -317,7 +317,7 @@ describe('sair da conta', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sair da conta' }))
 
     expect(
-      screen.getByText('Os dados já enviados ao servidor não são apagados.'),
+      screen.getByText('O que já foi gravado não é apagado.'),
     ).toBeInTheDocument()
   })
 

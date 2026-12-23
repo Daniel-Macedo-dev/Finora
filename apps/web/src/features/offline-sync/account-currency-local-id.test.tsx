@@ -100,7 +100,7 @@ describe('a queued transaction on a foreign-currency account', () => {
       expect(screen.getByLabelText('Valor')).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Salvar e tentar de novo' })).toBeDisabled()
       expect(
-        screen.getByText('A moeda da conta ainda não é conhecida. Conecte-se para salvar.'),
+        screen.getByText('A moeda da conta ainda não é conhecida. Salve quando o Finora responder.'),
       ).toBeInTheDocument()
       await act(async () => releaseAccounts())
       expect(await screen.findByLabelText('Valor (JPY)')).toHaveValue('1500')

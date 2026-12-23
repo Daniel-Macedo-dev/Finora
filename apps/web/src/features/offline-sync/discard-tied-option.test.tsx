@@ -157,10 +157,10 @@ describe('discarding a queued option with a price tied to it', () => {
     const dialog = await openDiscard(person)
 
     expect(
-      dialog.getByText(/Um preço ligado a ela que foi enviado sem resposta também sai deste aparelho\./),
+      dialog.getByText(/Um preço ligado a ela que foi enviado sem resposta também sai deste computador\./),
     ).toBeInTheDocument()
     expect(dialog.queryByText(/ainda não foi enviado/)).not.toBeInTheDocument()
-    await person.click(dialog.getByRole('button', { name: 'Remover deste aparelho' }))
+    await person.click(dialog.getByRole('button', { name: 'Remover deste computador' }))
 
     await waitFor(() => expect(screen.queryByText('Preço anotado')).not.toBeInTheDocument())
   })

@@ -838,7 +838,7 @@ describe('estados', () => {
 
     const alert = await screen.findByRole('alert')
     expect(within(alert).getByText('Não foi possível carregar os dados')).toBeInTheDocument()
-    expect(within(alert).getByText(/Confira sua conexão/)).toBeInTheDocument()
+    expect(within(alert).getByText('Tente novamente. Seus dados continuam guardados.')).toBeInTheDocument()
 
     const before = fetchMock.mock.calls.filter(([input]) => String(input).includes('/dashboard')).length
     await userEvent.click(within(alert).getByRole('button', { name: 'Tentar novamente' }))
