@@ -858,10 +858,11 @@ test.describe('Aplicativo para Windows com fila de uma versão anterior', () => 
     const page = await context.newPage()
     await registerAndEnableVault(page, uniqueIdentity('desktop-queue'))
 
-    // Queued as on the web, and kept from being sent on reconnecting.
-    await setAutoReplay(page, false)
+    // Queued as on the web, and kept from being sent on reconnecting. The
+    // setting is changed on the open copy: online and locked it is disabled.
     await goOfflineAndUnlock(context, page)
     await createTransactionOffline(page, 'Padaria da fila', '15,00')
+    await setAutoReplay(page, false)
     await context.setOffline(false)
 
     // From the next load on, the same copy is opened by the Windows app.
