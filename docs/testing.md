@@ -346,8 +346,12 @@ mesmo quando a recusa chega com ele aberto.
 O preço digitado ligado a uma opção na fila que é descartada (`untie.test.ts`,
 fila e replay reais) cobre o vínculo salvo que se mantém, a observação nova que
 não fica presa nem some e a dependência da criação que substitui uma recusada.
+Com um servidor falso idempotente, cobre também a observação enviada e sem
+resposta, inclusive com a opção recusada no reenvio, e sequências aleatórias com
+semente fixa: cada preço digitado fica no servidor uma única vez.
 `discard-tied-option.test.tsx` cobre o texto do descarte e o aviso na linha;
-`option-delete-dialog.test.tsx`, o aviso ao excluir uma opção na fila.
+`option-delete-dialog.test.tsx`, o aviso ao excluir uma opção na fila, com
+observação enviada ou não.
 `open-forms-local-id.test.tsx` salva, exclui e aporta, pelo id do servidor, o que
 estava aberto durante o envio, e `budgets-refused-edit.test.tsx` fixa que um limite recusado
 deixa de cobrir a linha depois de outro aceito.
