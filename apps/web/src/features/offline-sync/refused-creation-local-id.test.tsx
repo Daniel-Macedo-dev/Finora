@@ -151,7 +151,8 @@ describe('a creation the server refused', () => {
 })
 
 describe('which refused rows offer the edit', () => {
-  function row(overrides: Partial<OutboxEntry>) {
+  /** Returns once the provider has its answer, so no test ends ahead of it. */
+  async function row(overrides: Partial<OutboxEntry>) {
     const entry: OutboxEntry = {
       clientMutationId: 'm-1',
       resourceType: 'GOAL',
@@ -173,9 +174,15 @@ describe('which refused rows offer the edit', () => {
     }
     const onEditAndRetry = vi.fn()
     const nothing = () => {}
+    let state = ''
+    function Probe() {
+      state = useVault().state
+      return null
+    }
     render(
       <QueryClientProvider client={new QueryClient()}>
         <VaultProvider>
+          <Probe />
           <SyncEntryRow
             entry={entry}
             expanded={false}
@@ -188,6 +195,7 @@ describe('which refused rows offer the edit', () => {
         </VaultProvider>
       </QueryClientProvider>,
     )
+    await waitFor(() => expect(state).toBe('ABSENT'))
     return { entry, onEditAndRetry }
   }
 
@@ -197,7 +205,7 @@ describe('which refused rows offer the edit', () => {
     ['refused edit', { operation: 'UPDATE', target: { serverId: 3 } }],
     ['refused price record', { resourceType: 'PRICE_SNAPSHOT', payload: { merchant: 'Loja' } }],
   ] as [string, Partial<OutboxEntry>][])('offers it for a %s', async (_, overrides) => {
-    const { entry, onEditAndRetry } = row(overrides)
+    const { entry, onEditAndRetry } = await row(overrides)
 
     await userEvent.setup().click(edit()!)
 
@@ -210,8 +218,8 @@ describe('which refused rows offer the edit', () => {
     ['pending change', { status: 'PENDING' }],
     ['change waiting on another', { status: 'BLOCKED' }],
     ['temporary failure', { status: 'FAILED_RETRYABLE' }],
-  ] as [string, Partial<OutboxEntry>][])('does not offer it for a %s', (_, overrides) => {
-    row(overrides)
+  ] as [string, Partial<OutboxEntry>][])('does not offer it for a %s', async (_, overrides) => {
+    await row(overrides)
 
     expect(edit()).not.toBeInTheDocument()
   })
