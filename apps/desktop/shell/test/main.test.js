@@ -21,6 +21,7 @@ function tempDir(t) {
 }
 
 const PG_BIN = 'C:\\Temp\\embedded-pg\\PG-0123\\bin'
+const STARTED = 1_800_000_000 // the second the pretend postmaster started
 
 /**
  * The processes and the data lock of a pretend Windows. tasklist, taskkill, the
@@ -50,7 +51,11 @@ function installFakeWindows(t, machine) {
     const tool = path.basename(file).toLowerCase()
     const databases = [...machine.processes].filter(([, image]) => image === 'postgres.exe').map(([pid]) => pid)
     if (tool === 'powershell.exe') {
-      const lines = databases.map((pid) => `${pid}|${machine.parents.get(pid) ?? 1}|${PG_BIN}\\postgres.exe`)
+      // A process with a parent given was created after it.
+      const lines = databases.map((pid) => {
+        const created = machine.parents.has(pid) ? STARTED + 1 : STARTED
+        return `${pid}|${machine.parents.get(pid) ?? 1}|${created}|${PG_BIN}\\postgres.exe`
+      })
       return { status: 0, stdout: [...lines, 'END', ''].join('\r\n') }
     }
     if (tool === 'pg_ctl.exe') {
@@ -367,7 +372,7 @@ const POSTGRES = 5555
 function writePostmaster(dir) {
   fs.mkdirSync(path.join(dir, 'pgdata'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'pgdata', 'epg-lock'), '')
-  fs.writeFileSync(path.join(dir, 'pgdata', 'postmaster.pid'), `${POSTGRES}\n`)
+  fs.writeFileSync(path.join(dir, 'pgdata', 'postmaster.pid'), `${POSTGRES}\n${dir}\n${STARTED}\n`)
 }
 
 /** A data folder an earlier launch used: its database, and the version it recorded. */
