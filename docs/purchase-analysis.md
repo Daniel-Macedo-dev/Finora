@@ -90,9 +90,10 @@ só até hoje; sem esta regra, uma conta com 1.000 e uma despesa de 900 lançada
 para amanhã recebia "compre à vista" para uma opção de 800.
 
 - **O que entra:** lançamentos do próprio usuário em contas não arquivadas (as
-  mesmas do caixa), financeiramente ativos, com data depois de hoje e até 30 dias
-  à frente, pelo `Clock` injetado. Contas previstas e faturas de cartão continuam
-  só na previsão. Lançamento sem conta não move caixa e não entra.
+  mesmas do caixa), financeiramente ativos, e pagamentos de fatura concluídos
+  dessas contas, com data depois de hoje e até 30 dias à frente, pelo `Clock`
+  injetado. Contas previstas e faturas de cartão em aberto continuam só na
+  previsão. Lançamento sem conta não move caixa e não entra.
 - **Como se anda:** dia a dia, em ordem, a partir do caixa de hoje; no mesmo dia
   as despesas vêm antes das receitas. Vale o **ponto mais baixo**. Uma receita
   lançada antes da despesa ajuda; uma lançada depois não.

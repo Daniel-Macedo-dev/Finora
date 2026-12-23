@@ -105,11 +105,16 @@ armazenado — não há scheduler. Precedência:
 `POST /credit-cards/{id}/invoices/{invId}/payments` — total ou parcial, de uma
 conta própria não arquivada; não pode exceder o valor em aberto
 (`PAYMENT_EXCEEDS_OUTSTANDING`, checado sob lock da fatura). O pagamento reduz o
-saldo derivado da conta exatamente uma vez:
+saldo derivado da conta exatamente uma vez, a partir da sua data (`paidOn`):
 
 ```
 saldo da conta = saldo inicial + receitas − despesas − pagamentos de fatura
+                 (só o que tem data até hoje)
 ```
+
+Com data futura, a fatura fica paga e o limite livre na hora, mas o dinheiro só
+sai da conta no dia; até lá o pagamento aparece na
+[previsão](forecast.md).
 
 Pagamento errado se **estorna** (`…/payments/{payId}/reverse`) — o registro
 permanece como `REVERSED`, saldo da conta e valor em aberto voltam, o limite é
