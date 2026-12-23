@@ -59,6 +59,23 @@ export function useExchangeRates(filters: RateFilters) {
   })
 }
 
+/** The server's largest page. */
+const LATEST_SIZE = 100
+
+/**
+ * The newest rates of every pair, apart from the list: no filter and no page
+ * applies to it. Same key prefix, so a change to the ledger refreshes it too.
+ */
+export function useLatestExchangeRates() {
+  return useQuery({
+    queryKey: ['exchange-rates', 'latest'],
+    queryFn: () =>
+      api.get<PageResponse<ExchangeRate>>(
+        `/exchange-rates${queryString({ size: LATEST_SIZE })}`,
+      ),
+  })
+}
+
 export function useCreateExchangeRate() {
   const queryClient = useQueryClient()
   return useMutation({
