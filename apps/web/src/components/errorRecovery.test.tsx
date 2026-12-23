@@ -81,7 +81,7 @@ const retryButton = () => screen.getByRole('button', { name: 'Tentar novamente' 
 /** Not `disabled`, which would drop the focus: the button only says it is busy. */
 const BUSY = ['aria-disabled', 'true'] as const
 const opened = () => screen.findByRole('heading', { name: 'Metas' })
-const broken = () => screen.findByRole('heading', { name: 'Não foi possível abrir esta página' })
+const broken = () => screen.findByRole('heading', { name: 'Não foi possível abrir esta tela' })
 function disabledButton() {
   const button = document.createElement('button')
   button.className = 'btn btn-secondary'
@@ -832,7 +832,7 @@ describe('a recovery that fails, with the session gate around the shell', () => 
     await settle()
 
     expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(asked)
-    expect(screen.getByRole('heading', { name: 'Não foi possível abrir esta página' })).toBe(heading)
+    expect(screen.getByRole('heading', { name: 'Não foi possível abrir esta tela' })).toBe(heading)
     expect(link).toHaveFocus()
   })
 

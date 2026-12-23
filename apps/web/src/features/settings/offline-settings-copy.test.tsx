@@ -98,7 +98,7 @@ describe('layout do acesso offline', () => {
     expect(block).not.toContainElement(facts)
     expect(block).toContainElement(screen.getByLabelText('Senha offline (mínimo de 12 caracteres)'))
     expect(block).toContainElement(
-      screen.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' }),
+      screen.getByRole('button', { name: 'Ativar acesso offline neste computador' }),
     )
 
     const warning = block.querySelector('.settings-notice-warning') as HTMLElement
@@ -117,7 +117,7 @@ describe('layout do acesso offline', () => {
     expect(details).not.toHaveAttribute('open')
     expect(details).toHaveTextContent('O acesso offline é opcional.')
     expect(details).toHaveTextContent(
-      'somente com o aplicativo aberto, com conexão e com a cópia offline desbloqueada',
+      'somente com o aplicativo aberto, com o Finora respondendo e com a cópia offline desbloqueada',
     )
   })
 })

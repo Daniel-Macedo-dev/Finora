@@ -68,9 +68,9 @@ const REJECTION_MESSAGES: Record<QueueRejection, string> = {
     'Este registro já está marcado para exclusão offline. Descarte a exclusão antes de editá-lo.',
   RECORD_UNAVAILABLE:
     'Este registro não pode mais ser alterado aqui: ele foi excluído ou já saiu da cópia offline. '
-    + 'Conecte-se e atualize os dados antes de tentar de novo.',
+    + 'Quando o Finora responder, atualize os dados antes de tentar de novo.',
   CREATE_UNRESOLVED:
-    'A criação deste registro ainda não foi aceita pelo servidor. Resolva-a na central de '
+    'A criação deste registro ainda não foi aceita pelo Finora. Resolva-a na central de '
     + 'sincronização antes de alterá-lo ou excluí-lo.',
 }
 
@@ -718,10 +718,10 @@ export function discardEntry(
   const explanation = {
     code: 'SYNC_SENT_UNANSWERED',
     detail: creation
-      ? 'Esta criação já foi enviada e pode estar no servidor. Ela continua na fila para ser '
+      ? 'Esta criação já foi enviada e pode estar no Finora. Ela continua na fila para ser '
         + 'conferida, e o registro será excluído em seguida.'
-      : 'Esta alteração já foi enviada e pode estar no servidor, por isso não pode ser '
-        + 'descartada. Ela continua na fila até o servidor responder.',
+      : 'Esta alteração já foi enviada e pode estar no Finora, por isso não pode ser '
+        + 'descartada. Ela continua na fila até o Finora responder.',
   }
   return {
     ...next,

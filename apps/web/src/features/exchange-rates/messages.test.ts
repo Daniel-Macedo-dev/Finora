@@ -46,7 +46,7 @@ describe('describeRateFailure', () => {
     expect(describeRateFailure(problem(500, undefined, 'Falha no servidor.')).message).toBe(
       'Falha no servidor.',
     )
-    expect(describeRateFailure(new NetworkError()).message).toMatch(/conectar/)
+    expect(describeRateFailure(new NetworkError()).message).toMatch(/O Finora não respondeu\. Tente de novo/)
     expect(describeRateFailure('boom').message).toMatch(/inesperado/)
   })
 })

@@ -4,7 +4,6 @@ import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { api } from '../../lib/api'
-import { isDesktopApp } from '../../lib/desktop'
 import { parsePercentInput } from '../../lib/format'
 import { isBlankAmount, moneyInputText, readMoneyInput, type MoneyReading } from '../../lib/money'
 import { applyThemePreference, getThemePreference, type ThemePreference } from '../../lib/theme'
@@ -82,7 +81,7 @@ export default function SettingsPage() {
     { id: SECTION_IDS.assumptions, label: 'Premissas' },
     { id: SECTION_IDS.notifications, label: 'Notificações' },
     { id: SECTION_IDS.dataExport, label: 'Exportar dados' },
-    { id: SECTION_IDS.offline, label: 'Aplicativo e acesso offline' },
+    { id: SECTION_IDS.offline, label: 'Acesso offline' },
     ...(showDanger ? [{ id: SECTION_IDS.danger, label: 'Zona de risco' }] : []),
   ]
   const [active, setActive] = useActiveSection(index.map((item) => item.id))
@@ -207,7 +206,7 @@ export default function SettingsPage() {
               <SettingsSection
                 id={SECTION_IDS.appearance}
                 title="Aparência"
-                lead="Como o Finora aparece neste dispositivo. “Sistema” acompanha a preferência do seu aparelho."
+                lead="Como o Finora aparece neste computador. “Sistema” acompanha o tema do Windows."
               >
                 <div role="group" aria-label="Tema" className="segmented">
                   {THEME_OPTIONS.map(([value, label]) => (
@@ -235,7 +234,7 @@ export default function SettingsPage() {
                   <ErrorState
                     error={settings.error}
                     onRetry={() => settings.refetch()}
-                    hint="A moeda base não pôde ser lida agora. Confira sua conexão e tente novamente."
+                    hint="A moeda base não pôde ser lida agora. Tente novamente."
                   />
                 ) : (
                   <LoadingCards count={1} height={56} />
@@ -267,7 +266,7 @@ export default function SettingsPage() {
                   <ErrorState
                     error={settings.error}
                     onRetry={() => settings.refetch()}
-                    hint="As premissas não puderam ser lidas agora. Confira sua conexão e tente novamente."
+                    hint="As premissas não puderam ser lidas agora. Tente novamente."
                   />
                 ) : (
                   <LoadingCards count={2} height={56} />
@@ -373,7 +372,7 @@ export default function SettingsPage() {
             <SettingsSection
               id={SECTION_IDS.notifications}
               title="Notificações"
-              lead="Quais avisos o Finora mostra na caixa de entrada e no navegador."
+              lead="Quais avisos o Finora mostra na caixa de entrada e nas notificações do Windows."
             >
               <div className="settings-notifications" data-permission={browserPermission}>
                 <NotificationPreferences />
@@ -390,8 +389,8 @@ export default function SettingsPage() {
 
             <SettingsSection
               id={SECTION_IDS.offline}
-              title="Aplicativo e acesso offline"
-              lead={`Instale o Finora e, se quiser, guarde uma cópia criptografada dos seus dados neste dispositivo para consultar${isDesktopApp() ? '' : ' e registrar'} sem conexão.`}
+              title="Acesso offline"
+              lead="Se quiser, guarde uma cópia criptografada dos seus dados neste computador para consultá-los se o Finora não responder."
             >
               <OfflineSettings part="status" />
             </SettingsSection>

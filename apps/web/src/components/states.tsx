@@ -53,7 +53,7 @@ export function errorMessage(error: unknown): string {
 export function ErrorState({
   error,
   onRetry,
-  hint = 'Confira sua conexão e tente novamente.',
+  hint = 'Tente novamente.',
 }: ErrorStateProps) {
   return (
     <div className="state-box state-error" role="alert">

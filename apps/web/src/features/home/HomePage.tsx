@@ -340,8 +340,8 @@ function Statement() {
             <p className="home-needs">
               {/* The banner says "Anotar gasto" queues: name it, since the line below does not. */}
               {fromCopy && !isDesktopApp()
-                ? 'Responder aqui precisa de conexão. Para anotar, use “Anotar gasto” no topo: entra na fila.'
-                : 'Responder e anotar aqui precisam de conexão.'}
+                ? 'Responder aqui só funciona quando o Finora está respondendo. Para anotar, use “Anotar gasto” no topo: entra na fila.'
+                : 'Responder e anotar aqui só funcionam quando o Finora está respondendo.'}
             </p>
           )}
         </div>

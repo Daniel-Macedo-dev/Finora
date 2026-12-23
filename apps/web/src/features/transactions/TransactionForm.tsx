@@ -317,7 +317,7 @@ export default function TransactionForm({
                 <span className="tx-type-label" id={categoryLabelId}>
                   Categoria
                 </span>
-                <p className="field-hint">As categorias não carregaram sem conexão.</p>
+                <p className="field-hint">As categorias não carregaram porque o Finora não respondeu.</p>
               </div>
             ) : (
               <FormField label="Categoria" error={errors.categoryId}>

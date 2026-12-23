@@ -57,7 +57,7 @@ function refusalOf(
   }
   if (offlineReadOnly) {
     return {
-      text: 'Trocar a moeda base exige conexão. Com a cópia offline aberta, esta tela é somente leitura.',
+      text: 'Trocar a moeda base só funciona quando o Finora está respondendo. Com a cópia offline aberta, esta tela é somente leitura.',
       syncLink: false,
       waiting: false,
     }
@@ -70,19 +70,19 @@ function refusalOf(
       return { text: pendingText(pendingTotal), syncLink: true, waiting: false }
     case 'UNKNOWN_LOCKED':
       return {
-        text: 'Este dispositivo tem uma cópia offline bloqueada, que pode guardar alterações não sincronizadas. Para trocar a moeda base, desbloqueie para verificar.',
+        text: 'Este computador tem uma cópia offline bloqueada, que pode guardar alterações não sincronizadas. Para trocar a moeda base, desbloqueie para verificar.',
         syncLink: true,
         waiting: false,
       }
     case 'UNKNOWN_CORRUPTED':
       return {
-        text: 'A cópia offline deste dispositivo não pôde ser lida e pode guardar alterações não sincronizadas. Para trocar a moeda base, desbloqueie para verificar.',
+        text: 'A cópia offline deste computador não pôde ser lida e pode guardar alterações não sincronizadas. Para trocar a moeda base, desbloqueie para verificar.',
         syncLink: true,
         waiting: false,
       }
     case 'BUSY':
       return {
-        text: 'A cópia offline deste dispositivo ainda está sendo verificada. Aguarde um instante para trocar a moeda base.',
+        text: 'A cópia offline deste computador ainda está sendo verificada. Aguarde um instante para trocar a moeda base.',
         syncLink: false,
         waiting: true,
       }
