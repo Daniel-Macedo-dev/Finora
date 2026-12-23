@@ -19,6 +19,8 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ['budgets'] })
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   queryClient.invalidateQueries({ queryKey: ['insights'] })
+  // A budget stops the base currency from changing.
+  queryClient.invalidateQueries({ queryKey: ['settings'] })
 }
 
 function toPayload(request: BudgetRequest): Record<string, unknown> {

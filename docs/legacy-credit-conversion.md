@@ -132,8 +132,11 @@ além de chaves compostas `(id, user_id)` contra vínculos entre donos.
 **Guarda de liquidação**: se alguma fatura com parcela ativa da compra gerada
 tem pagamento **concluído**, o estorno é bloqueado (`CONVERSION_SETTLED`) — o
 dinheiro já se moveu e história liquidada não se reescreve. Ciclos passados
-apenas fechados não bloqueiam (avisam). O detalhe
-(`GET /api/legacy-conversions/{id}`) publica `reversible` e o motivo do
+apenas fechados não bloqueiam (avisam). O estorno também é bloqueado quando a
+compra está coberta por um crédito na fatura (`PURCHASE_COVERED_BY_CREDIT`): sem
+as parcelas dela, alguma fatura ficaria negativa. É preciso estornar antes esse
+crédito na fatura (e, se o cartão estiver arquivado, desarquivá-lo primeiro). O
+detalhe (`GET /api/legacy-conversions/{id}`) publica `reversible` e o motivo do
 bloqueio antes de o usuário tentar.
 
 A ordem de locks do estorno espelha a do motor (origem → conversão → cartão), e

@@ -6,6 +6,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query'
 import { api, type PageResponse } from '../../lib/api'
+import { invalidateFinancialData } from '../../lib/financialData'
 import type {
   AdjustmentRequest,
   AdjustmentResponse,
@@ -57,25 +58,11 @@ export function useCardPurchases(cardId: number, page: number) {
   })
 }
 
-/**
- * Card writes ripple into every financial aggregate: limits, invoices,
- * budgets (installments), dashboard and insights, plus account balances for
- * payments. One helper keeps the invalidation set consistent.
- */
-function invalidateCardData(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ['credit-cards'] })
-  queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-  queryClient.invalidateQueries({ queryKey: ['insights'] })
-  queryClient.invalidateQueries({ queryKey: ['budgets'] })
-  queryClient.invalidateQueries({ queryKey: ['accounts'] })
-  queryClient.invalidateQueries({ queryKey: ['forecast'] })
-}
-
 export function useCreateCreditCard() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (request: CreditCardRequest) => api.post<CreditCard>('/credit-cards', request),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -84,7 +71,7 @@ export function useUpdateCreditCard() {
   return useMutation({
     mutationFn: ({ id, request }: { id: number; request: CreditCardRequest }) =>
       api.put<CreditCard>(`/credit-cards/${id}`, request),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -93,7 +80,7 @@ export function useArchiveCreditCard() {
   return useMutation({
     mutationFn: ({ id, archive }: { id: number; archive: boolean }) =>
       api.post<CreditCard>(`/credit-cards/${id}/${archive ? 'archive' : 'unarchive'}`),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -136,11 +123,7 @@ export function useDeleteCreditCard() {
       // the aggregates refresh.
       dropDeletedQueries(queryClient, ['credit-cards', id])
       queryClient.invalidateQueries({ queryKey: ['credit-cards'], exact: true })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      queryClient.invalidateQueries({ queryKey: ['insights'] })
-      queryClient.invalidateQueries({ queryKey: ['budgets'] })
-      queryClient.invalidateQueries({ queryKey: ['accounts'] })
-      queryClient.invalidateQueries({ queryKey: ['forecast'] })
+      invalidateFinancialData(queryClient, 'credit-cards')
     },
   })
 }
@@ -150,7 +133,7 @@ export function useCreatePurchase(cardId: number) {
   return useMutation({
     mutationFn: (request: PurchaseRequest) =>
       api.post<CardPurchase>(`/credit-cards/${cardId}/purchases`, request),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -159,7 +142,7 @@ export function useUpdatePurchase(cardId: number) {
   return useMutation({
     mutationFn: ({ purchaseId, request }: { purchaseId: number; request: PurchaseRequest }) =>
       api.put<CardPurchase>(`/credit-cards/${cardId}/purchases/${purchaseId}`, request),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -168,7 +151,7 @@ export function useCancelPurchase(cardId: number) {
   return useMutation({
     mutationFn: (purchaseId: number) =>
       api.post<CardPurchase>(`/credit-cards/${cardId}/purchases/${purchaseId}/cancel`),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -180,7 +163,7 @@ export function usePayInvoice(cardId: number, invoiceId: number) {
         `/credit-cards/${cardId}/invoices/${invoiceId}/payments`,
         request,
       ),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -192,7 +175,7 @@ export function useCreateAdjustment(cardId: number, invoiceId: number) {
         `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments`,
         request,
       ),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -203,7 +186,7 @@ export function useReverseAdjustment(cardId: number, invoiceId: number) {
       api.post<AdjustmentResponse>(
         `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments/${adjustmentId}/reverse`,
       ),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -214,6 +197,6 @@ export function useReversePayment(cardId: number, invoiceId: number) {
       api.post<PaymentResponse>(
         `/credit-cards/${cardId}/invoices/${invoiceId}/payments/${paymentId}/reverse`,
       ),
-    onSuccess: () => invalidateCardData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
