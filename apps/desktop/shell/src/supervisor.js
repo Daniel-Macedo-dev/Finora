@@ -78,7 +78,9 @@ class ApiSupervisor {
           ...process.env,
           FINORA_DESKTOP_DATA_DIR: this.paths.dataDir,
           FINORA_DESKTOP_SHUTDOWN_TOKEN: this.token,
-          FINORA_DESKTOP_PORT: String(config.PORT),
+          FINORA_DESKTOP_PORT: String(config.LISTEN_PORT),
+          // The window's requests say Host: <origin port>; the API accepts that one too.
+          FINORA_DESKTOP_ORIGIN_PORT: String(config.ORIGIN_PORT),
         },
       })
     } finally {

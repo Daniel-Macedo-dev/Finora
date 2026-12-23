@@ -3,10 +3,11 @@
 server:
   # Loopback only: the desktop shell is the sole client.
   address: 127.0.0.1
-  # FIXED port. The web build is served by this process, so its origin
-  # (http://127.0.0.1:<port>) is the key of the offline vault (IndexedDB) and
-  # of the service worker: a port that changes is a vault that looks empty.
-  # A busy port makes the start fail on purpose; there is no fallback port.
+  # LISTEN port. The default is for a standalone run. The desktop shell sets
+  # FINORA_DESKTOP_PORT=27431, a fixed port below the range Windows reserves
+  # from, while its window keeps the origin http://127.0.0.1:57431 (see
+  # finora.desktop.origin-port below). A busy port makes the start fail on
+  # purpose; there is no fallback port.
   # The chosen port is still announced in <data dir>/api.port and as
   # "FINORA_API_PORT=<n>" on stdout (tests set FINORA_DESKTOP_PORT=0).
   port: ${FINORA_DESKTOP_PORT:57431}
@@ -25,6 +26,11 @@ finora:
     # user's session cookie. FINORA_CORS_ALLOWED_ORIGINS can still set one (dev).
     allowed-origins: ${FINORA_CORS_ALLOWED_ORIGINS:}
   desktop:
+    # Port of the window's origin when the shell makes it connect to another
+    # port: the origin is the key of the offline vault (IndexedDB) and of the
+    # service worker, so it never changes. The Host check then also accepts
+    # 127.0.0.1:<this port>. Blank = only the port the server listens on.
+    origin-port: ${FINORA_DESKTOP_ORIGIN_PORT:}
     # Secret the shell sends in X-Finora-Shell-Token to POST /desktop/shutdown.
     # Blank = the endpoint is off (404). Never logged.
     shutdown-token: ${FINORA_DESKTOP_SHUTDOWN_TOKEN:}

@@ -16,9 +16,9 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, hasStaleMark, hasStarted, isMainProcess, killStarted, killTree,
-  launchApp, listProcesses, log, markPrecachedPage, markStarted, portListening, processesUnder, pwaFacts, runMain, shot,
-  sleep, waitForFirstHeading, waitForMain, waitForPage, waitUntil,
+  CDP_PORT, LISTEN_PORT, ROOT, closeApp, closeByExe, connectCdp, hasStaleMark, hasStarted, isMainProcess, killStarted,
+  killTree, launchApp, listProcesses, log, markPrecachedPage, markStarted, portListening, processesUnder, pwaFacts, runMain,
+  shot, sleep, waitForFirstHeading, waitForMain, waitForPage, waitUntil,
 } from './lib.mjs'
 import { signUpdate } from './sign-update.mjs'
 
@@ -289,7 +289,7 @@ if (!args.includes('--force') && (fs.existsSync(installDir) || fs.existsSync(pat
 if (!args.includes('--force') && fs.existsSync(pending) && fs.readdirSync(pending).length > 0) {
   refuse(`found a downloaded update in ${pending}. Refusing; remove it or pass --force`)
 }
-if (await portListening(PORT) || await portListening(FEED_PORT)) refuse(`port ${PORT} or ${FEED_PORT} is already in use`)
+if (await portListening(LISTEN_PORT) || await portListening(FEED_PORT)) refuse(`port ${LISTEN_PORT} or ${FEED_PORT} is already in use`)
 
 await runMain('update-test', async () => {
   process.once('exit', cleanup)
@@ -377,7 +377,7 @@ await runMain('update-test', async () => {
     const browser = await connectCdp(CDP_PORT)
     const page = await waitForPage(browser, async (p) => p.url().startsWith('data:') && /mais antiga/.test(await p.textContent('body')), { timeout: 60000 })
     await shot(page, 'downgrade-refused')
-    if (await portListening(PORT)) throw new Error(`port ${PORT} is listening: the API started`)
+    if (await portListening(LISTEN_PORT)) throw new Error(`port ${LISTEN_PORT} is listening: the API started`)
     if (processesUnder(installDir).some((p) => /^FinoraApi/i.test(p.name))) throw new Error('an API process is running')
     const state = JSON.parse(fs.readFileSync(path.join(data, 'shell-state.json'), 'utf8'))
     if (state.lastRunVersion !== '0.0.2') throw new Error(`state changed to ${state.lastRunVersion}`)

@@ -9,6 +9,9 @@ import java.net.Socket;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -99,6 +102,77 @@ class DesktopServesWebTest {
         try (DesktopTestApp app = DesktopTestApp.start(dataDir, FAKE_WEB)) {
             assertThat(rawStatus(app.port(), "POST", "/desktop/shutdown",
                     "127.0.0.1:" + app.port(), "anything")).isEqualTo(404);
+        }
+    }
+
+    /**
+     * The shell's window: it connects to the bound port but says the origin port
+     * in {@code Host} and {@code Origin}. Real Tomcat, session and CSRF.
+     */
+    @Test
+    void signInWorksWithTheOriginPortInHostAndOrigin() throws Exception {
+        try (DesktopTestApp app = DesktopTestApp.start(dataDir, FAKE_WEB,
+                "--finora.desktop.origin-port=57431",
+                "--finora.desktop.shutdown-token=" + TOKEN)) {
+            String host = "127.0.0.1:57431";
+            Map<String, String> cookies = new LinkedHashMap<>();
+            String user = """
+                    {"displayName": "Origem", "username": "origem.finora.test", "password": "senha-secreta-123"}
+                    """;
+
+            assertThat(browser(app.port(), host, "GET", "/api/auth/csrf", null, cookies)).isEqualTo(204);
+            assertThat(browser(app.port(), host, "POST", "/api/auth/register", user, cookies)).isEqualTo(201);
+            cookies.clear();
+            assertThat(browser(app.port(), host, "GET", "/api/auth/csrf", null, cookies)).isEqualTo(204);
+            assertThat(browser(app.port(), host, "POST", "/api/auth/login", """
+                    {"username": "origem.finora.test", "password": "senha-secreta-123"}
+                    """, cookies)).isEqualTo(200);
+            assertThat(cookies).containsKey("FINORA_SESSION");
+            assertThat(browser(app.port(), host, "GET", "/api/accounts", null, cookies)).isEqualTo(200);
+
+            assertThat(rawStatus(app.port(), "GET", "/", "localhost:57431", null)).isEqualTo(421);
+            assertThat(rawStatus(app.port(), "POST", "/desktop/shutdown", host, "nope")).isEqualTo(403);
+        }
+    }
+
+    /**
+     * A request as the window sends it: same-origin headers, cookies kept, and the
+     * CSRF cookie echoed in its header. Returns the status.
+     */
+    private static int browser(int port, String host, String method, String path, String json,
+            Map<String, String> cookies) throws Exception {
+        byte[] body = json == null ? new byte[0] : json.getBytes(StandardCharsets.UTF_8);
+        StringBuilder head = new StringBuilder()
+                .append(method).append(' ').append(path).append(" HTTP/1.1\r\n")
+                .append("Host: ").append(host).append("\r\n")
+                .append("Connection: close\r\n");
+        if (!cookies.isEmpty()) {
+            head.append("Cookie: ").append(cookies.entrySet().stream()
+                    .map(cookie -> cookie.getKey() + "=" + cookie.getValue())
+                    .collect(Collectors.joining("; "))).append("\r\n");
+        }
+        if ("POST".equals(method)) {
+            head.append("Origin: http://").append(host).append("\r\n")
+                    .append("X-XSRF-TOKEN: ").append(cookies.getOrDefault("XSRF-TOKEN", "")).append("\r\n")
+                    .append("Content-Type: application/json\r\n")
+                    .append("Content-Length: ").append(body.length).append("\r\n");
+        }
+        head.append("\r\n");
+        try (Socket socket = new Socket(InetAddress.getByName("127.0.0.1"), port)) {
+            socket.setSoTimeout(15_000);
+            socket.getOutputStream().write(head.toString().getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().write(body);
+            socket.getOutputStream().flush();
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+            String[] lines = response.split("\r\n\r\n", 2)[0].split("\r\n");
+            for (String line : lines) {
+                if (line.regionMatches(true, 0, "Set-Cookie:", 0, "Set-Cookie:".length())) {
+                    String pair = line.substring("Set-Cookie:".length()).trim().split(";", 2)[0];
+                    int eq = pair.indexOf('=');
+                    cookies.put(pair.substring(0, eq), pair.substring(eq + 1));
+                }
+            }
+            return Integer.parseInt(lines[0].split(" ")[1]);
         }
     }
 

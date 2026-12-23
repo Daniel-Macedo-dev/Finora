@@ -15,7 +15,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { app, BrowserWindow, session } = require('electron')
 
-const { PORT: APP_PORT } = require('../../src/config')
+const { ORIGIN_PORT, LISTEN_PORT } = require('../../src/config')
 const { withFreshWebCache } = require('../../src/webCache')
 
 const STEP = process.env.WEB_CACHE_CHECK_STEP
@@ -167,7 +167,7 @@ async function listen(server) {
   for (;;) {
     await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
     const { port } = server.address()
-    if (port !== APP_PORT) return port // the installed app's port is never used here
+    if (port !== ORIGIN_PORT && port !== LISTEN_PORT) return port // the installed app's ports are never used here
     await new Promise((resolve) => server.close(resolve))
   }
 }

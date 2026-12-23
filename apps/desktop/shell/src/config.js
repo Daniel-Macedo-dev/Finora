@@ -7,11 +7,18 @@ const os = require('node:os')
 const path = require('node:path')
 
 // The origin is the key of the offline vault (IndexedDB) and of the service
-// worker. It never changes: a busy port is an error, not a reason to pick another.
-const PORT = 57431
-const ORIGIN = `http://127.0.0.1:${PORT}`
-const HEALTH_URL = `${ORIGIN}/api/auth/csrf` // 204 when the API is up
-const SHUTDOWN_URL = `${ORIGIN}/desktop/shutdown`
+// worker. It never changes. Nothing needs to listen on its port: Windows can
+// reserve it (it is in the dynamic range), so the API listens on LISTEN_PORT,
+// below that range, and Chromium is told to connect there.
+const ORIGIN_PORT = 57431
+const ORIGIN = `http://127.0.0.1:${ORIGIN_PORT}`
+// Fixed too: a listen port that cannot be bound is an error, not a reason to pick another.
+const LISTEN_PORT = 27431
+// Value of Chromium's host-resolver-rules switch. It only affects Chromium.
+const HOST_RESOLVER_RULES = `MAP 127.0.0.1:${ORIGIN_PORT} 127.0.0.1:${LISTEN_PORT}`
+// Node requests (main process and scripts) are not mapped: they use the listen port.
+const HEALTH_URL = `http://127.0.0.1:${LISTEN_PORT}/api/auth/csrf` // 204 when the API is up
+const SHUTDOWN_URL = `http://127.0.0.1:${LISTEN_PORT}/desktop/shutdown`
 
 const HEALTH_POLL_MS = 500
 const HEALTH_TIMEOUT_MS = 120_000
@@ -58,8 +65,10 @@ function paths() {
 }
 
 module.exports = {
-  PORT,
+  ORIGIN_PORT,
   ORIGIN,
+  LISTEN_PORT,
+  HOST_RESOLVER_RULES,
   HEALTH_URL,
   SHUTDOWN_URL,
   HEALTH_POLL_MS,
