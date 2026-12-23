@@ -450,6 +450,8 @@ Motivos de apoio, usados onde há espaço para contar algo:
 
 Regra de ouro: **um dado de latão por tela, nunca dois competindo**. O marco e a régua se repetem como sistema, não como decoração.
 
+**Ícone do produto:** fora da interface (janela, barra de tarefas, menu Iniciar, instalador, favicon e PWA), Finora é um "F" em `brand-on` sobre uma ficha arredondada em `brand`, nos valores do tema claro (`#191713` sobre `#dda528`) nos dois temas, sem gradiente nem outro desenho; o `maskable` leva o latão até a borda. As fontes são `apps/desktop/shell/build/icon.svg` e, para 16, 24 e 32 px, `icon-small.svg`; `make-icons.mjs`, na mesma pasta, gera o `icon.ico`. Os SVG de `apps/web/public` repetem o desenho à mão.
+
 ## Components
 
 - **Herói do mês (`hero-tray`)**: na visão geral, uma bandeja de pergaminho (`[data-moment]`) com o resultado do mês em `hero`, o escopo ("Consolidado em BRL"), uma pílula de poupança ("Poupou 45,4%", ou "Taxa de poupança indisponível" quando não há como calcular), a faixa de receitas e despesas e o gráfico de linhas do mês. O gráfico tem uma só moeda por vez e um seletor de moeda; mostra a linha cheia de despesas, a linha tracejada de receitas, a linha de base calibrada e o marco no mês atual. Traz uma tabela equivalente oculta e um nome acessível com o intervalo de valores.
