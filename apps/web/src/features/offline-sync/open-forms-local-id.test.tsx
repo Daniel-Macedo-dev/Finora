@@ -6,6 +6,7 @@ import { useState, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { currentMonth } from '../../lib/month'
+import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import { localId } from '../../offline/outbox/projection'
 import type { QueueRequest } from '../../offline/outbox/queue'
@@ -109,9 +110,11 @@ async function pageWithQueued(page: ReactElement, request: QueueRequest) {
   render(
     <QueryClientProvider client={client}>
       <VaultProvider send={send}>
-        <MemoryRouter>
-          <Gate />
-        </MemoryRouter>
+        <ConnectionProvider>
+          <MemoryRouter>
+            <Gate />
+          </MemoryRouter>
+        </ConnectionProvider>
       </VaultProvider>
     </QueryClientProvider>,
   )
