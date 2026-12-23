@@ -50,6 +50,9 @@
 /* Empty: the chart with nothing to draw is a flat line. */
 .state-empty {
   padding: var(--space-lg);
+  /* Large text on a narrow screen: a full rem padding would leave less room
+     than one word or the button needs, so the sides give way. */
+  padding-inline: clamp(var(--space-xs), 50vw - 7rem, var(--space-lg));
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
