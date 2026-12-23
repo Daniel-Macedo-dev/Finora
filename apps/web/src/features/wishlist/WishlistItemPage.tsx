@@ -279,7 +279,8 @@ export default function WishlistItemPage() {
     ? data.currency
     : isCurrencyCode(chosenCurrency)
       ? chosenCurrency
-      : (kept?.entry.baseCurrency ??
+      : (localEntry.baseCurrency ??
+        kept?.entry.baseCurrency ??
         observedBaseCurrency(queryClient.getQueryData(['settings'])))
 
   /** Negative option id → the identity the server will resolve it by. */

@@ -260,7 +260,7 @@ export default function GoalsPage() {
         id: base?.id ?? localId(entry.clientResourceId),
         name: String(payload.name ?? base?.name ?? entry.label),
         // A queued create keeps the currency the user picked for it.
-        currency: base ? base.currency : isCurrencyCode(payload.currency) ? payload.currency : cachedBaseCurrency,
+        currency: base ? base.currency : isCurrencyCode(payload.currency) ? payload.currency : (entry.baseCurrency ?? cachedBaseCurrency),
         targetAmount,
         currentAmount,
         remainingAmount,
