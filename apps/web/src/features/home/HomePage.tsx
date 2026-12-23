@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useQuery, useQueryClient, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { ConvertedRateNote } from '../../components/CurrencyStat'
 import { api, queryString, type PageResponse } from '../../lib/api'
 import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { currentMonth, todayIso } from '../../lib/month'
@@ -319,18 +320,22 @@ export default function HomePage() {
           )}
         </div>
         {others.length > 0 && !oldBalance && !newBalance && (
-          <p className="home-others">
-            Fora {currency === 'BRL' ? 'dos reais' : 'da moeda principal'}:{' '}
-            {others.map((entry) => formatMoney(entry.amount, entry.currency)).join('; ')}.{' '}
-            {missing.length > 0 ? (
-              <>
-                Sem total geral, falta a cotação {missing.map((code) => CURRENCY_OF[code]).join(' e ')}.{' '}
-                <Link to="/exchange-rates">Informar cotação</Link>
-              </>
-            ) : converted?.status === 'COMPLETE' && converted.amount != null ? (
-              `Somando tudo, ${formatMoney(converted.amount, base)}.`
-            ) : null}
-          </p>
+          <>
+            <p className="home-others">
+              Fora {currency === 'BRL' ? 'dos reais' : 'da moeda principal'}:{' '}
+              {others.map((entry) => formatMoney(entry.amount, entry.currency)).join('; ')}.{' '}
+              {missing.length > 0 ? (
+                <>
+                  Sem total geral, falta a cotação {missing.map((code) => CURRENCY_OF[code]).join(' e ')}.{' '}
+                  <Link to="/exchange-rates">Informar cotação</Link>
+                </>
+              ) : converted?.status === 'COMPLETE' && converted.amount != null ? (
+                `Somando tudo, ${formatMoney(converted.amount, base)}.`
+              ) : null}
+            </p>
+            {/* A converted total only with its quotation in sight. */}
+            {converted?.status === 'COMPLETE' && <ConvertedRateNote converted={converted} />}
+          </>
         )}
         {!forecastFailed && (dashboard.isError || oldBalance) && (
           <p className="home-error" role="alert">

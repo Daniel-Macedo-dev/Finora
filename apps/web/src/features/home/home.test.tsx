@@ -44,6 +44,8 @@ const server = {
   gate: null as null | Promise<void>,
   provisional: true,
   missingRate: false,
+  /** Dollars in an account too, converted with a quotation 20 days old. */
+  usdRate: false,
   empty: false,
   /** With `empty`: there is one account, at zero. */
   zeroAccount: false,
@@ -87,7 +89,7 @@ function reset() {
   Object.assign(server, {
     posts: [], plan: 'SCHEDULED', planLinked: false, planDate: LATE_DAY, rent: 'SCHEDULED', rentLinked: false,
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
-    down: false, gate: null, provisional: true, missingRate: false, empty: false, zeroAccount: false,
+    down: false, gate: null, provisional: true, missingRate: false, usdRate: false, empty: false, zeroAccount: false,
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false,
   })
@@ -170,11 +172,20 @@ function dashboard() {
       byCurrency: server.empty ? [] : [
         { currency: 'BRL', amount: figures().balance },
         ...(server.missingRate ? [{ currency: 'GBP', amount: 565 }] : []),
+        ...(server.usdRate ? [{ currency: 'USD', amount: 100 }] : []),
       ],
-      baseComplete: !server.missingRate,
+      baseComplete: !server.missingRate && !server.usdRate,
       converted: server.missingRate
         ? { status: 'INCOMPLETE', amount: null, missing: [{ from: 'GBP', to: 'BRL' }], appliedRates: [] }
-        : null,
+        : server.usdRate
+          ? {
+              currency: 'BRL', status: 'COMPLETE', amount: 5632.4, missing: [],
+              appliedRates: [{
+                from: 'USD', to: 'BRL', direction: 'DIRECT', rate: '5.2', rateDate: addDays(TODAY, -20), ageDays: 20,
+                stale: true, actionableBlocked: false, source: 'MANUAL',
+              }],
+            }
+          : null,
     },
   }
 }
@@ -424,6 +435,17 @@ describe('the statement', () => {
     await loaded()
     expect(await screen.findByText(/falta a cotação da libra/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Informar cotação' })).toHaveAttribute('href', '/exchange-rates')
+  })
+
+  it('shows the rate, its date and its age under the total of everything', async () => {
+    server.usdRate = true
+    renderHome()
+    await loaded()
+    expect(await screen.findByText(/Somando tudo/)).toBeInTheDocument()
+    const day = addDays(TODAY, -20).split('-').reverse().join('/')
+    expect(screen.getByText(
+      `USD para BRL: convertido à taxa 5,20 de ${day}. Cotação defasada, com 20 dias.`,
+    )).toBeInTheDocument()
   })
 
   it('keeps the heading of what is ahead when the forecast fails, with the retry inside it', async () => {
