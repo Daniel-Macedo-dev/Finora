@@ -921,7 +921,7 @@ Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node 
 sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
 rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
 verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
-assinatura (137 testes, todos aprovados na última execução). As chaves de teste nascem
+assinatura (201 testes, todos aprovados na última execução). As chaves de teste nascem
 na memória; nenhuma chave privada vai a disco nem é impressa.
 
 API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`
