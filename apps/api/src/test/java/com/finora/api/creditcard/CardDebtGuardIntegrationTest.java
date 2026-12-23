@@ -1,6 +1,7 @@
 package com.finora.api.creditcard;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -8,9 +9,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
+import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.creditcard.adjustment.AdjustmentDtos.AdjustmentRequest;
 import com.finora.api.creditcard.adjustment.AdjustmentKind;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentService;
+import com.finora.api.creditcard.invoice.CardInvoiceRepository;
+import com.finora.api.creditcard.payment.InvoicePaymentService;
+import com.finora.api.creditcard.payment.PaymentDtos.PaymentRequest;
+import com.finora.api.creditcard.purchase.CardPurchaseService;
+import com.finora.api.creditcard.purchase.PurchaseDtos.PurchaseRequest;
 import com.finora.api.legacyconversion.LegacyConversionEngine;
 import com.finora.api.legacyconversion.LegacyConversionPreviewService.PreviewInput;
 import com.finora.api.legacyconversion.LegacyCreditConversion;
@@ -34,6 +41,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -79,6 +87,15 @@ class CardDebtGuardIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private LegacyConversionEngine conversions;
+
+    @Autowired
+    private CardPurchaseService purchases;
+
+    @Autowired
+    private InvoicePaymentService payments;
+
+    @Autowired
+    private CardInvoiceRepository invoices;
 
     private TestUser user;
     private Long categoryId;
@@ -345,6 +362,72 @@ class CardDebtGuardIntegrationTest extends AbstractIntegrationTest {
         assertThat(usedLimit()).isEqualByComparingTo("0");
     }
 
+    // ── payments and purchase changes wait for each other ────────────────────
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EDIT", "CANCEL"})
+    void aPaymentCommittedDuringTheWaitIsSeen(String operation) throws Exception {
+        long purchaseId = purchase("50.00", today(), 1);
+        long invoiceId = invoiceOf(purchaseId, 1);
+        long accountId = account();
+
+        Answer answer = whileAnotherChangeHoldsTheCard(
+                () -> payments.pay(cardId, invoiceId, new PaymentRequest(
+                        accountId, new BigDecimal("50.00"), today(), null)),
+                () -> operation.equals("EDIT")
+                        ? edit(purchaseId, "Compra", "30.00", today(), 1)
+                        : cancel(purchaseId));
+
+        assertRefused(answer, "PURCHASE_INVOICE_ALREADY_PAID", null);
+        assertThat(purchaseStatus(purchaseId)).isEqualTo("ACTIVE");
+        assertThat(usedLimit()).isEqualByComparingTo("0");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EDIT", "CANCEL"})
+    void aPaymentWaitingForAPurchaseChangeSeesWhatIsStillOwed(String operation)
+            throws Exception {
+        long purchaseId = purchase("50.00", today(), 1);
+        long invoiceId = invoiceOf(purchaseId, 1);
+        long accountId = account();
+
+        Answer answer = whileAnotherChangeHoldsTheCard(
+                () -> {
+                    if (operation.equals("EDIT")) {
+                        purchases.update(cardId, purchaseId, new PurchaseRequest("Compra", null,
+                                categoryId, today(), new BigDecimal("30.00"), 1, null), today());
+                    } else {
+                        purchases.cancel(cardId, purchaseId);
+                    }
+                },
+                () -> send(post("%s/invoices/%d/payments".formatted(card(), invoiceId)),
+                        paymentBody(accountId, "50.00")));
+
+        assertRefused(answer, "PAYMENT_EXCEEDS_OUTSTANDING", null);
+        assertThat(usedLimit()).isEqualByComparingTo(operation.equals("EDIT") ? "30" : "0");
+    }
+
+    @Test
+    void aPaymentJudgesTheInvoiceAsItIsUnderTheLock() throws Exception {
+        long purchaseId = purchase("50.00", today(), 1);
+        long invoiceId = invoiceOf(purchaseId, 1);
+        long accountId = account();
+        TransactionTemplate meanwhile = new TransactionTemplate(transactionManager);
+        meanwhile.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        actAs(user);
+
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager)
+                .executeWithoutResult(tx -> {
+                    invoices.findById(invoiceId).orElseThrow();
+                    meanwhile.executeWithoutResult(
+                            other -> purchases.cancel(cardId, purchaseId));
+                    payments.pay(cardId, invoiceId, new PaymentRequest(
+                            accountId, new BigDecimal("50.00"), today(), null));
+                }))
+                .isInstanceOfSatisfying(BusinessRuleException.class, refusal ->
+                        assertThat(refusal.getCode()).isEqualTo("PAYMENT_EXCEEDS_OUTSTANDING"));
+    }
+
     // ── ownership ────────────────────────────────────────────────────────────
 
     @Test
@@ -359,11 +442,15 @@ class CardDebtGuardIntegrationTest extends AbstractIntegrationTest {
                 """);
         Long strangersCategory = categoryId(user, "Compras", CategoryType.EXPENSE);
         String body = purchaseBody(strangersCategory, "Compra", "80.00", today(), 1);
+        long invoiceId = invoiceOf(purchaseId, 1);
+        String payment = paymentBody(account(), "1.00");
 
         for (long card : new long[] {cardId, strangersCard}) {
             String path = "/api/credit-cards/%d/purchases/%d".formatted(card, purchaseId);
             assertThat(send(put(path), body).status()).isEqualTo(404);
             assertThat(send(post(path + "/cancel"), null).status()).isEqualTo(404);
+            assertThat(send(post("/api/credit-cards/%d/invoices/%d/payments"
+                    .formatted(card, invoiceId)), payment).status()).isEqualTo(404);
         }
         assertThat(send(post(card() + "/archive"), null).status()).isEqualTo(404);
 
@@ -446,6 +533,18 @@ class CardDebtGuardIntegrationTest extends AbstractIntegrationTest {
                 purchaseId);
         jdbc.update("UPDATE credit_card_installments SET status = 'CANCELLED' "
                 + "WHERE purchase_id = ?", purchaseId);
+    }
+
+    private long account() throws Exception {
+        return createdId(post("/api/accounts"), """
+                {"name": "Conta", "type": "CHECKING", "openingBalance": 1000.00}
+                """);
+    }
+
+    private String paymentBody(long accountId, String amount) {
+        return """
+                {"accountId": %d, "amount": %s, "paidOn": "%s"}
+                """.formatted(accountId, amount, today());
     }
 
     private long purchase(String amount, LocalDate date, int installments) throws Exception {
