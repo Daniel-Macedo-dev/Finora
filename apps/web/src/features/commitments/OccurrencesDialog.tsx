@@ -293,7 +293,11 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                   {preview.data.occurrences.map((occurrence) => {
                     const offersLink = occurrence.effectiveDate <= linkHorizon
                     const asks = occurrence.confirmationDue
-                    const failed = occurrence.status === 'FAILED' && !asks
+                    const pending =
+                      occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED'
+                    // Nothing is owed: no status to act on, no retry, no action.
+                    const ended = pending && occurrence.afterEnd
+                    const failed = occurrence.status === 'FAILED' && !asks && !ended
                     return (
                     <tr key={occurrence.scheduledDate}>
                       <td>
@@ -307,14 +311,25 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                       </td>
                       <td>
                         <span
-                          className={`badge ${asks ? 'badge-info' : STATUS_BADGE[occurrence.status]}`}
+                          className={`badge ${
+                            ended
+                              ? 'badge-neutral occurrence-ended'
+                              : asks
+                                ? 'badge-info'
+                                : STATUS_BADGE[occurrence.status]
+                          }`}
                         >
                           {failed && <AlertOctagon size={13} aria-hidden="true" />}
-                          {occurrence.linked
-                            ? 'Já lançada'
-                            : asks
-                              ? 'Já está lançado?'
-                              : OCCURRENCE_STATUS_LABELS[occurrence.status]}
+                          {ended
+                            ? // A list older than this answer may not know the end date yet.
+                              commitment.endDate
+                              ? `Depois do fim do recorrente (${formatDate(commitment.endDate)})`
+                              : 'Depois do fim do recorrente'
+                            : occurrence.linked
+                              ? 'Já lançada'
+                              : asks
+                                ? 'Já está lançado?'
+                                : OCCURRENCE_STATUS_LABELS[occurrence.status]}
                         </span>
                         {failed && occurrence.failureMessage && (
                           <span className="occurrence-failure"> {occurrence.failureMessage}</span>
@@ -361,7 +376,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                             flex box stops being a table cell and its row borders
                             no longer line up with the other cells. */}
                         <div className="occurrence-actions">
-                          {(occurrence.status === 'SCHEDULED' || occurrence.status === 'FAILED') && (
+                          {pending && !ended && (
                             <>
                               {offersLink && (
                                 <button
@@ -407,7 +422,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                               </button>
                             </>
                           )}
-                          {occurrence.status === 'SKIPPED' && (
+                          {occurrence.status === 'SKIPPED' && !occurrence.afterEnd && (
                             <button
                               type="button"
                               className="btn btn-ghost btn-small"

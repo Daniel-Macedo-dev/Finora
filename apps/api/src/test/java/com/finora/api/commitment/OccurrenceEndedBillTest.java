@@ -295,6 +295,161 @@ class OccurrenceEndedBillTest extends AbstractIntegrationTest {
         assertThat(nextDueDate(bill)).isEqualTo(today.plusDays(8).toString());
     }
 
+    // ── what the occurrence answers ──────────────────────────────────────────
+
+    @Test
+    void theAnswerSaysTheOccurrenceIsAfterTheEndAndAsksNothing() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        LocalDate start = today.minusDays(6);
+        long bill = endedBill(Target.ACCOUNT, scheduled);
+        likelyEntry();
+
+        for (JsonNode row : List.of(previewed(bill, scheduled), historical(bill, scheduled))) {
+            assertThat(row.get("afterEnd").asBoolean()).isTrue();
+            assertThat(row.get("confirmationDue").asBoolean()).isFalse();
+            assertThat(row.get("status").asString()).isEqualTo("SCHEDULED");
+        }
+
+        update(bill, Target.ACCOUNT, start, scheduled, null);
+
+        for (JsonNode row : List.of(previewed(bill, scheduled), historical(bill, scheduled))) {
+            assertThat(row.get("afterEnd").asBoolean()).isFalse();
+            assertThat(row.get("confirmationDue").asBoolean()).isTrue();
+        }
+    }
+
+    @Test
+    void theEndDateItselfIsNotAfterTheEnd() throws Exception {
+        LocalDate scheduled = today.plusDays(5);
+        long bill = monthly(Target.ACCOUNT, today.minusDays(1), scheduled);
+        move(bill, scheduled, today);
+        end(bill, scheduled);
+        likelyEntry();
+
+        JsonNode row = previewed(bill, scheduled);
+        assertThat(row.get("afterEnd").asBoolean()).isFalse();
+        assertThat(row.get("confirmationDue").asBoolean()).isTrue();
+    }
+
+    @Test
+    void everyActionAnswersThatTheOccurrenceIsAfterTheEnd() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        long bill = endedBill(Target.ACCOUNT, scheduled);
+        long entry = likelyEntry();
+
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "reschedule")),
+                "{\"newDate\": \"%s\"}".formatted(today), 200));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "skip")), null, 200));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "unskip")), null, 200));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "link")),
+                "{\"transactionId\": %d}".formatted(entry), 200));
+        assertAfterEnd(previewed(bill, scheduled));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "unlink")), null, 200));
+    }
+
+    @Test
+    void anOccurrencePostedBeforeTheBillEndedCanStillBeReversed() throws Exception {
+        LocalDate scheduled = today.plusDays(10);
+        long bill = monthly(Target.ACCOUNT, today.minusDays(1), scheduled);
+        JsonNode posted = send(post(occurrence(bill, scheduled, "materialize")), null, 200);
+        assertThat(posted.get("afterEnd").asBoolean()).isFalse();
+        end(bill, today);
+
+        assertAfterEnd(previewed(bill, scheduled));
+        assertAfterEnd(send(post(occurrence(bill, scheduled, "reverse")), null, 200));
+    }
+
+    private static void assertAfterEnd(JsonNode row) {
+        assertThat(row.get("afterEnd").asBoolean()).as(row.toString()).isTrue();
+        assertThat(row.get("confirmationDue").asBoolean()).isFalse();
+    }
+
+    /** An unlinked entry that matches the bill today, so the API would ask about it. */
+    private long likelyEntry() throws Exception {
+        return create("/api/transactions", """
+                {"type": "EXPENSE", "amount": 10.00, "description": "Já paga", "date": "%s",
+                 "categoryId": %d, "accountId": %d}
+                """.formatted(today, expense, accountId));
+    }
+
+    private JsonNode previewed(long bill, LocalDate scheduled) throws Exception {
+        String url = "/api/commitments/%d/occurrences?from=%s&to=%s"
+                .formatted(bill, today.minusDays(31), today.plusDays(60));
+        return rowOf(read(url).get("occurrences"), scheduled);
+    }
+
+    private JsonNode historical(long bill, LocalDate scheduled) throws Exception {
+        String url = "/api/commitments/%d/occurrences/history".formatted(bill);
+        return rowOf(read(url).get("content"), scheduled);
+    }
+
+    private static JsonNode rowOf(JsonNode rows, LocalDate scheduled) {
+        for (JsonNode row : rows) {
+            if (row.get("scheduledDate").asString().equals(scheduled.toString())) {
+                return row;
+            }
+        }
+        throw new AssertionError("no occurrence scheduled on " + scheduled);
+    }
+
+    // ── failures a retry can still clear ─────────────────────────────────────
+
+    @Test
+    void aFailedRowAfterTheEndIsNotCountedAsAFailure() throws Exception {
+        LocalDate start = today.minusDays(6);
+        long bill = failedBill(start);
+        assertFailures(bill, 1);
+
+        assertThat(failuresIn(end(bill, today.minusDays(1)))).isZero();
+
+        assertThat(statusOf(bill, today)).isEqualTo("FAILED");
+        assertFailures(bill, 0);
+        for (String action : List.of("pause", "resume")) {
+            String url = "/api/commitments/%d/%s".formatted(bill, action);
+            assertThat(failuresIn(send(post(url), null, 200))).as(action).isZero();
+        }
+
+        archiveAccount(false);
+        assertThat(failuresIn(update(bill, Target.ACCOUNT, start, today, null))).isEqualTo(1);
+        assertFailures(bill, 1);
+    }
+
+    @Test
+    void aFailedRowOnTheEndDateStaysCounted() throws Exception {
+        long bill = failedBill(today.minusDays(6));
+
+        assertThat(failuresIn(end(bill, today))).isEqualTo(1);
+
+        assertFailures(bill, 1);
+    }
+
+    /** An automatic bill whose occurrence of today failed: its account was archived. */
+    private long failedBill(LocalDate start) throws Exception {
+        long bill = monthly(Target.ACCOUNT, start, today);
+        archiveAccount(true);
+        assertThat(processDue()).isEqualTo(new ProcessDueResponse(0, 1, 0));
+        return bill;
+    }
+
+    private void archiveAccount(boolean archived) throws Exception {
+        send(put("/api/accounts/" + accountId), """
+                {"name": "Conta", "type": "CHECKING", "openingBalance": 1000.00,
+                 "archived": %s}
+                """.formatted(archived), 200);
+    }
+
+    /** The count in the bill's own answer, in the list and on the dashboard. */
+    private void assertFailures(long bill, int expected) throws Exception {
+        assertThat(failuresIn(read("/api/commitments/" + bill))).as("get").isEqualTo(expected);
+        assertThat(failuresIn(read("/api/commitments").get(0))).as("list").isEqualTo(expected);
+        assertThat(failuresIn(read("/api/dashboard").get("futureCash")))
+                .as("dashboard").isEqualTo(expected);
+    }
+
+    private static int failuresIn(JsonNode answer) {
+        return answer.get("failedOccurrences").asInt();
+    }
+
     // ── next due date ────────────────────────────────────────────────────────
 
     @Test
@@ -350,9 +505,9 @@ class OccurrenceEndedBillTest extends AbstractIntegrationTest {
         return create("/api/commitments", body(target, start, scheduled, null));
     }
 
-    private void update(long bill, Target target, LocalDate start, LocalDate scheduled,
-                        LocalDate end) throws Exception {
-        send(put("/api/commitments/" + bill), body(target, start, scheduled, end), 200);
+    private JsonNode update(long bill, Target target, LocalDate start, LocalDate scheduled,
+                            LocalDate end) throws Exception {
+        return send(put("/api/commitments/" + bill), body(target, start, scheduled, end), 200);
     }
 
     private String body(Target target, LocalDate start, LocalDate scheduled, LocalDate end) {
@@ -380,8 +535,8 @@ class OccurrenceEndedBillTest extends AbstractIntegrationTest {
                 "{\"newDate\": \"%s\"}".formatted(newDate), 200);
     }
 
-    private void end(long bill, LocalDate endDate) throws Exception {
-        send(post("/api/commitments/%d/end".formatted(bill)),
+    private JsonNode end(long bill, LocalDate endDate) throws Exception {
+        return send(post("/api/commitments/%d/end".formatted(bill)),
                 "{\"endDate\": \"%s\"}".formatted(endDate), 200);
     }
 
