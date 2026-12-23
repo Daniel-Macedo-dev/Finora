@@ -1420,6 +1420,12 @@ td > .si-refusal:last-child {
     display: none;
   }
 
+  /* No amount column here: the shared second track would be empty, and its gap
+     would take the room a date needs at large text. */
+  .si-raw-preview table.data.reflow tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* The long confirm label wraps instead of running out of the screen. */
   .si-confirm-actions .btn {
     flex: 1 1 100%;
@@ -1683,5 +1689,35 @@ td > .si-refusal:last-child {
     overflow: visible;
     overflow-wrap: anywhere;
     white-space: normal;
+  }
+}
+
+/* The batch facts and the confirmation totals, on the same measure: at large
+   text half a phone is narrower than a date or a word. */
+@media (max-width: 639.98px) {
+  .si-batch-header,
+  .si-confirm {
+    container: si-block / inline-size;
+  }
+}
+
+@container si-block (max-width: 16rem) {
+  .si-batch-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .si-confirm-summary > div {
+    flex-wrap: wrap;
+  }
+
+  /* The term wraps first, down to its longest word; the value moves under it
+     only when the two still do not fit. */
+  .si-confirm-summary dt {
+    flex: 1 1 0%;
+    min-width: min-content;
+  }
+
+  .si-confirm-summary dd {
+    margin-inline-start: auto;
   }
 }

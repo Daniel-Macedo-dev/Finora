@@ -113,6 +113,39 @@ describe('history row waiting for its columns on a phone', () => {
   })
 })
 
+describe('words and dates at large text', () => {
+  const narrow = () => atRule(statementCss, '@container si-block (max-width: 16rem)').body
+
+  it('queries the width of the batch header and of the confirmation', () => {
+    expect(statementCss).toMatch(
+      /\.si-batch-header,\s*\.si-confirm \{\s*container:\s*si-block \/ inline-size;/,
+    )
+  })
+
+  it('gives each batch fact the whole line', () => {
+    expect(ruleBody(narrow(), '.si-batch-meta')).toMatch(
+      /grid-template-columns:\s*minmax\(0, 1fr\)\s*;/,
+    )
+  })
+
+  it('moves a confirmation value under its term when the two do not fit', () => {
+    expect(ruleBody(narrow(), '.si-confirm-summary > div')).toMatch(/flex-wrap:\s*wrap\s*;/)
+    // The term wraps first, down to its longest word, so a short value stays beside it.
+    const term = ruleBody(narrow(), '.si-confirm-summary dt')
+    expect(term).toMatch(/flex:\s*1 1 0%\s*;/)
+    expect(term).toMatch(/min-width:\s*min-content\s*;/)
+    // Still against the end edge, as when it shares the line.
+    expect(ruleBody(narrow(), '.si-confirm-summary dd')).toMatch(/margin-inline-start:\s*auto\s*;/)
+  })
+
+  it('gives a raw file row no empty second track', () => {
+    const phone = statementCss.slice(statementCss.indexOf('/* ── Phone: every row'))
+    expect(ruleBody(phone, '.si-raw-preview table.data.reflow tbody tr')).toMatch(
+      /grid-template-columns:\s*minmax\(0, 1fr\)\s*;/,
+    )
+  })
+})
+
 describe('.si-check against the shared .field > label rule', () => {
   afterEach(() => {
     document.head.innerHTML = ''
