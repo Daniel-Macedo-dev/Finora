@@ -1660,6 +1660,18 @@ describe('the home says only what it knows', () => {
     expect(screen.queryByText('Nenhuma conta esperando.')).not.toBeInTheDocument()
   })
 
+  it('does not say no bill waits when the balance did not load', async () => {
+    // A forecast with nothing waiting in it.
+    server.empty = true
+    server.zeroAccount = true
+    server.dashboardFails = true
+    renderHome()
+    await settled()
+    expect(sentence()).toHaveTextContent('O seu saldo não carregou.')
+    expect(client.getQueryState(['forecast', 30, null])!.status).toBe('success')
+    expect(screen.queryByText('Nenhuma conta esperando.')).not.toBeInTheDocument()
+  })
+
   it('goes to zero when a save empties the account', async () => {
     const user = userEvent.setup()
     renderHome()
