@@ -4,6 +4,7 @@ import com.finora.api.account.Account;
 import com.finora.api.category.CategoryType;
 import com.finora.api.commitment.Commitment;
 import com.finora.api.commitment.CommitmentRepository;
+import com.finora.api.commitment.ExecutionMode;
 import com.finora.api.commitment.RecurrenceCalculator;
 import com.finora.api.commitment.RecurrenceTarget;
 import com.finora.api.common.error.BusinessRuleException;
@@ -25,16 +26,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The transactional core of occurrence materialization. Each attempt runs in
- * its own transaction (REQUIRES_NEW): the occurrence row is claimed under a
- * pessimistic lock, the artifact is created through the owning domain's rules
- * and the occurrence is marked — atomically. A failed attempt leaves no
- * partial artifact; the failure is then recorded in a separate transaction so
- * the rollback cannot erase it.
+ * its own transaction (REQUIRES_NEW): the bill is locked, then the occurrence
+ * row is claimed under a pessimistic lock, the artifact is created through the
+ * owning domain's rules and the occurrence is marked — atomically. A failed
+ * attempt leaves no partial artifact; the failure is then recorded in a
+ * separate transaction so the rollback cannot erase it.
  *
- * <p>Duplicate protection is layered: the identity lock serializes racing
- * processors, the unique (commitment, scheduled date) constraint stops
- * concurrent inserts, and the partial unique indexes on the artifact links
- * are the final database backstop.
+ * <p>Duplicate protection is layered: the bill and identity locks serialize
+ * racing processors and edits, the unique (commitment, scheduled date)
+ * constraint stops concurrent inserts, and the partial unique indexes on the
+ * artifact links are the final database backstop.
  */
 @Service
 public class OccurrenceMaterializer {
@@ -61,13 +62,23 @@ public class OccurrenceMaterializer {
      * Claims and materializes one occurrence. Throws a business error when the
      * occurrence is not in a materializable state or the target rejects the
      * artifact (e.g. insufficient card limit) — in that case the transaction
-     * rolls back completely.
+     * rolls back completely. An automatic run also checks, under the locks,
+     * that the bill still runs on its own and the occurrence is still due.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public CommitmentOccurrence attempt(Long userId, Long commitmentId, LocalDate scheduledDate,
                                         boolean automatic) {
-        Commitment commitment = commitments.findByIdAndUserId(commitmentId, userId)
+        // Locked first: the end date and target read below cannot change until commit.
+        Commitment commitment = commitments.findByIdAndUserIdForUpdate(commitmentId, userId)
                 .orElseThrow(() -> new NotFoundException("Compromisso", commitmentId));
+        // The run chose this bill before waiting for the lock. Same rule as
+        // CommitmentRepository.findAllAutomaticForUser.
+        if (automatic && !(commitment.isActive()
+                && commitment.getExecutionMode() == ExecutionMode.AUTOMATIC
+                && commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY)) {
+            throw new BusinessRuleException("COMMITMENT_NOT_AUTOMATIC",
+                    "Este recorrente não está mais em execução automática.");
+        }
         CommitmentOccurrence occurrence = claim(userId, commitment, scheduledDate);
         switch (occurrence.getStatus()) {
             case MATERIALIZED -> throw new BusinessRuleException("OCCURRENCE_ALREADY_MATERIALIZED",
@@ -76,11 +87,25 @@ public class OccurrenceMaterializer {
                     "Esta ocorrência foi pulada. Reative-a antes de executar.");
             case REVERSED -> throw new BusinessRuleException("OCCURRENCE_REVERSED",
                     "Esta ocorrência foi estornada e não pode ser executada novamente.");
-            case SCHEDULED, FAILED -> { /* materializable */ }
+            case FAILED -> {
+                // The run only picks pending rows: a failure is retried by hand.
+                if (automatic) {
+                    throw new BusinessRuleException("OCCURRENCE_FAILED",
+                            "Esta ocorrência falhou e só é executada de novo manualmente.");
+                }
+            }
+            case SCHEDULED -> { /* materializable */ }
         }
-        // A moved or failed row outlives the end date: it is no longer owed.
-        if (commitment.endsBefore(occurrence.getScheduledDate())) {
+        // A moved or failed row outlives the end date: it is no longer owed. An
+        // automatic run also stays behind a start moved while it waited.
+        if (commitment.endsBefore(occurrence.getScheduledDate())
+                || automatic && !commitment.automationCovers(occurrence.getScheduledDate())) {
             throw dateOutsideRecurrence();
+        }
+        // It may have been rescheduled while the run waited.
+        if (automatic && occurrence.getEffectiveDate().isAfter(LocalDate.now(clock))) {
+            throw new BusinessRuleException("OCCURRENCE_NOT_DUE",
+                    "Esta ocorrência foi reagendada e ainda não venceu.");
         }
 
         Instant now = clock.instant();
@@ -108,7 +133,8 @@ public class OccurrenceMaterializer {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(Long userId, Long commitmentId, LocalDate scheduledDate,
                               String code, String message) {
-        Commitment commitment = commitments.findByIdAndUserId(commitmentId, userId).orElse(null);
+        Commitment commitment = commitments.findByIdAndUserIdForUpdate(commitmentId, userId)
+                .orElse(null);
         if (commitment == null) {
             return;
         }

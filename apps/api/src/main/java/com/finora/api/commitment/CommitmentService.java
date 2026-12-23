@@ -231,7 +231,7 @@ public class CommitmentService {
      */
     public CommitmentResponse update(Long id, CommitmentRequest request) {
         Long userId = currentUser.currentUserId();
-        Commitment commitment = find(id);
+        Commitment commitment = findForUpdate(id);
         Category category = resolveCategory(userId, request.categoryId());
         validate(request, category);
         assertCurrencyUnchanged(commitment, request.currency());
@@ -264,7 +264,7 @@ public class CommitmentService {
     public CommitmentResponse mapLegacyCredit(Long id,
                                               CommitmentDtos.MapLegacyCreditRequest request) {
         Long userId = currentUser.currentUserId();
-        Commitment commitment = find(id);
+        Commitment commitment = findForUpdate(id);
         boolean legacyCredit = commitment.getPaymentMethod() == PaymentMethod.CREDIT
                 && commitment.getTargetKind() == RecurrenceTarget.PROJECTION_ONLY;
         if (!legacyCredit) {
@@ -310,7 +310,7 @@ public class CommitmentService {
 
     /** End: the definition stops recurring after the given date (inclusive). */
     public CommitmentResponse end(Long id, LocalDate endDate) {
-        Commitment commitment = find(id);
+        Commitment commitment = findForUpdate(id);
         if (endDate.isBefore(commitment.getStartDate())) {
             throw new BusinessRuleException("COMMITMENT_INVALID_PERIOD",
                     "A data final não pode ser anterior à data de início.");
@@ -328,7 +328,7 @@ public class CommitmentService {
      * pause or end the definition instead. Plain SCHEDULED rows go with it.
      */
     public void delete(Long id) {
-        Commitment commitment = find(id);
+        Commitment commitment = findForUpdate(id);
         boolean hasHistory = occurrences.existsByCommitmentIdAndStatusIn(commitment.getId(),
                 List.of(OccurrenceStatus.MATERIALIZED, OccurrenceStatus.SKIPPED,
                         OccurrenceStatus.FAILED, OccurrenceStatus.REVERSED));
@@ -343,7 +343,7 @@ public class CommitmentService {
     }
 
     private CommitmentResponse setActive(Long id, boolean active) {
-        Commitment commitment = find(id);
+        Commitment commitment = findForUpdate(id);
         commitment.setActive(active);
         Map<Long, Long> failedCounts = failedCountsByCommitment(commitment.getUserId());
         return toResponse(commitment, LocalDate.now(clock),
@@ -554,6 +554,12 @@ public class CommitmentService {
 
     private Commitment find(Long id) {
         return commitments.findByIdAndUserId(id, currentUser.currentUserId())
+                .orElseThrow(() -> new NotFoundException("Compromisso", id));
+    }
+
+    /** For writes: must be the first load of the bill in the transaction. */
+    private Commitment findForUpdate(Long id) {
+        return commitments.findByIdAndUserIdForUpdate(id, currentUser.currentUserId())
                 .orElseThrow(() -> new NotFoundException("Compromisso", id));
     }
 
