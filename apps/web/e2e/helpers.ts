@@ -4,40 +4,65 @@ import { API } from './env.ts'
 let userCounter = 0
 
 export interface TestIdentity {
-  email: string
+  username: string
   password: string
   displayName: string
+  /** Known once the account was created through the UI. */
+  recoveryCode?: string
 }
 
 /** A unique identity per call — E2E isolation comes from distinct users, not
  * from destructive global cleanup (which no longer exists post-auth). */
 export function uniqueIdentity(prefix = 'user'): TestIdentity {
   userCounter += 1
-  const stamp = `${Date.now()}-${userCounter}`
+  // The sign-up rule allows 32 characters: a base36 stamp keeps room for the
+  // prefix, which is cut if it still does not fit.
+  const stamp = `-${Date.now().toString(36)}-${userCounter}`
   return {
-    email: `${prefix}-${stamp}@finora.test`,
+    username: `${prefix.slice(0, 32 - stamp.length)}${stamp}`,
     password: 'senha-de-teste-123',
     displayName: `Pessoa ${prefix} ${userCounter}`,
   }
+}
+
+/**
+ * The step that follows every sign-up: the code is on screen once, and the app
+ * is only reachable after saying it was kept. Returns the code.
+ */
+export async function passRecoveryCodeStep(page: Page): Promise<string> {
+  await expect(
+    page.getByRole('heading', { name: 'Guarde seu código de recuperação' }),
+  ).toBeVisible()
+  // textContent, not innerText: the hyphen between the two rows is not drawn.
+  const code = ((await page.getByRole('group', { name: 'Seu código' }).textContent()) ?? '').trim()
+  await page.getByLabel('Guardei meu código em um lugar seguro').check()
+  await page.getByRole('button', { name: 'Continuar para a visão geral' }).click()
+  return code
 }
 
 /** Registers a user through the UI and lands on the authenticated dashboard. */
 export async function registerViaUi(page: Page, identity = uniqueIdentity()): Promise<TestIdentity> {
   await page.goto('/register')
   await page.getByLabel('Nome').fill(identity.displayName)
-  await page.getByLabel('E-mail').fill(identity.email)
+  await page.getByLabel('Usuário').fill(identity.username)
   await page.getByLabel('Senha', { exact: true }).fill(identity.password)
   await page.getByLabel('Confirmar senha').fill(identity.password)
   await page.getByRole('button', { name: 'Criar conta' }).click()
+  identity.recoveryCode = await passRecoveryCodeStep(page)
   await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
   return identity
 }
 
+/** Fills the login form that is already on screen and submits it. */
+export async function submitLogin(page: Page, username: string, password: string): Promise<void> {
+  await page.getByLabel('Usuário').fill(username)
+  await page.getByLabel('Senha', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Entrar' }).click()
+}
+
 export async function loginViaUi(page: Page, identity: TestIdentity): Promise<void> {
   await page.goto('/login')
-  await page.getByLabel('E-mail').fill(identity.email)
-  await page.getByLabel('Senha', { exact: true }).fill(identity.password)
-  await page.getByRole('button', { name: 'Entrar' }).click()
+  await submitLogin(page, identity.username, identity.password)
   await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
 }
 
@@ -61,7 +86,7 @@ export async function apiSession(request: APIRequestContext, identity = uniqueId
     headers: { 'X-XSRF-TOKEN': token },
     data: {
       displayName: identity.displayName,
-      email: identity.email,
+      username: identity.username,
       password: identity.password,
     },
   })

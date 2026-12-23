@@ -1,8 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { onlineManager, QueryCache, QueryClient, type DefaultOptions, type Query } from '@tanstack/react-query'
+import {
+  MutationCache,
+  onlineManager,
+  QueryCache,
+  QueryClient,
+  type DefaultOptions,
+  type Query,
+} from '@tanstack/react-query'
 import { AUTH_ME_KEY } from '../features/auth/api'
-import { NetworkError, probeApi } from '../lib/api'
-import { isOfflineUnlocked } from './session'
+import type { AuthUser } from '../features/auth/types'
+import { ApiError, NetworkError, probeApi } from '../lib/api'
+import { dropAccountData } from './accountCache'
+import { advanceSession, isOfflineUnlocked } from './session'
 
 export type ConnectionState = 'ONLINE' | 'OFFLINE' | 'RECONNECTING'
 
@@ -44,12 +53,82 @@ function keepDataOnNetworkError(error: Error, query: Query<unknown, unknown, unk
   }
 }
 
+/**
+ * A 401 on a mutation ends the session, as on a query, except where it refuses
+ * the credentials sent (`meta.refusesCredentials`). It only ends the session
+ * that sent the request: by the time of the answer this tab may show another
+ * account, or the same one signed in again, which emptied this cache.
+ */
+function sessionEndingMutations(client: () => QueryClient): MutationCache {
+  const askedBy = new WeakMap<object, number>()
+  const signedIn = () => client().getQueryData<AuthUser | null>(AUTH_ME_KEY)?.id
+  return new MutationCache({
+    onMutate: (_variables, mutation) => {
+      const account = signedIn()
+      if (account !== undefined) askedBy.set(mutation, account)
+    },
+    onError: (error, _variables, _context, mutation) => {
+      if (!(error instanceof ApiError && error.isUnauthenticated)) return
+      if (mutation.meta?.refusesCredentials) return
+      const account = askedBy.get(mutation)
+      if (account === undefined || signedIn() !== account) return
+      if (!client().getMutationCache().getAll().some((kept) => kept === mutation)) return
+      client().setQueryData(AUTH_ME_KEY, null)
+    },
+  })
+}
+
+/**
+ * For a request a screen sends itself: it goes through the mutation cache, so a
+ * 401 ends the session by the rule above. The answer, which may be a whole
+ * exported file, is not kept there.
+ */
+export async function sendAsMutation<T>(client: QueryClient, request: () => Promise<T>): Promise<T> {
+  const cache = client.getMutationCache()
+  const mutation = cache.build<T, Error, void, unknown>(client, {
+    mutationFn: request,
+    // As a plain request: sent or failed, never paused.
+    networkMode: 'always',
+  })
+  try {
+    return await mutation.execute()
+  } finally {
+    cache.remove(mutation)
+  }
+}
+
+/**
+ * The one place a change of session is noticed: the account known to this tab
+ * becoming nobody or another one, or somebody signing in where nobody was. The
+ * first answer, a failed read and a cleared cache are not changes.
+ *
+ * What another account had cached is dropped here too, whoever learned of it.
+ */
+function followSession(client: QueryClient): void {
+  let known: number | null | undefined
+  let lastSignedIn: number | undefined
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'success') return
+    if (event.query.queryKey[0] !== AUTH_ME_KEY[0]) return
+    const answer = event.query.state.data as AuthUser | null | undefined
+    if (answer === undefined) return
+    const account = answer?.id ?? null
+    if (account === known) return
+    if (known !== undefined) advanceSession()
+    known = account
+    if (account === null) return
+    if (lastSignedIn !== undefined && lastSignedIn !== account) dropAccountData(client)
+    lastSignedIn = account
+  })
+}
+
 /** The application's query client, with the network policy that goes with the provider below. */
 export function createQueryClient(options: {
   queries?: DefaultOptions['queries']
   onQueryError?: (error: Error) => void
 } = {}): QueryClient {
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
+    mutationCache: sessionEndingMutations(() => client),
     queryCache: new QueryCache({
       onSuccess: (_data, query) => {
         failedSessionChecks.delete(query)
@@ -71,6 +150,9 @@ export function createQueryClient(options: {
       mutations: { networkMode: 'always' },
     },
   })
+  // Subscribed first, so every other reader of the session sees it counted.
+  followSession(client)
+  return client
 }
 
 interface ConnectionContextValue {

@@ -6,6 +6,7 @@ import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
+import { serverFieldErrors } from './fieldErrors'
 import { useCurrentUser, useLogin } from './api'
 
 interface LocationState {
@@ -14,12 +15,12 @@ interface LocationState {
 }
 
 interface FieldErrors {
-  email?: string
+  username?: string
   password?: string
 }
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
 
@@ -47,24 +48,25 @@ export default function LoginPage() {
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const next: FieldErrors = {}
-    if (!email.trim()) {
-      next.email = 'Informe seu e-mail.'
+    if (!username.trim()) {
+      next.username = 'Informe seu usuário.'
     }
     if (!password) {
       next.password = 'Informe sua senha.'
     }
     setErrors(next)
-    if (next.email || next.password) {
+    if (next.username || next.password) {
       login.reset()
       return
     }
-    login.mutate({ email: email.trim(), password })
+    login.mutate({ username: username.trim(), password })
   }
 
+  const rejected = serverFieldErrors(login.error, ['username', 'password'])
   const serverError =
     login.error instanceof ApiError && login.error.status === 401
-      ? 'E-mail ou senha inválidos.'
-      : login.error
+      ? 'Usuário ou senha inválidos.'
+      : login.error && !rejected
         ? errorMessage(login.error)
         : null
 
@@ -78,23 +80,30 @@ export default function LoginPage() {
         )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          <FormField label="E-mail" error={errors.email}>
+          <FormField label="Usuário" error={errors.username ?? rejected?.username}>
+            {/* No maxLength: an older account's username can be as long as an e-mail. */}
             <input
               className="input"
-              type="email"
-              autoComplete="email"
-              value={email}
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={username}
+              // Locked while sending: an answer only ever speaks of what was sent.
+              readOnly={login.isPending}
               onChange={(event) => {
-                setEmail(event.target.value)
-                setErrors((current) => ({ ...current, email: undefined }))
+                setUsername(event.target.value)
+                setErrors((current) => ({ ...current, username: undefined }))
                 clearServerError()
               }}
             />
           </FormField>
-          <FormField label="Senha" error={errors.password}>
+          <FormField label="Senha" error={errors.password ?? rejected?.password}>
             <PasswordInput
               autoComplete="current-password"
               value={password}
+              readOnly={login.isPending}
               onChange={(value) => {
                 setPassword(value)
                 setErrors((current) => ({ ...current, password: undefined }))
@@ -115,9 +124,14 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <p className="auth-switch">
-          Ainda não tem conta? <Link to="/register">Criar conta</Link>
-        </p>
+        <div className="auth-links">
+          <p className="auth-switch">
+            <Link to="/forgot-password">Esqueci minha senha</Link>
+          </p>
+          <p className="auth-switch">
+            Ainda não tem conta? <Link to="/register">Criar conta</Link>
+          </p>
+        </div>
     </AuthShell>
   )
 }

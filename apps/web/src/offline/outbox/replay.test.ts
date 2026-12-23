@@ -22,7 +22,7 @@ import {
 import type { OutboxEntry } from './types'
 import type { CurrencyCode } from '../../lib/money'
 
-const owner = { id: 1, displayName: 'Dona', email: 'owner@example.test' }
+const owner = { id: 1, displayName: 'Dona', username: 'dona.sintetica' }
 
 function vault(entries: OutboxEntry[]): VaultPayload {
   return { ...emptyPayload(owner, '2026-07-01T00:00:00.000Z', []), outbox: entries }

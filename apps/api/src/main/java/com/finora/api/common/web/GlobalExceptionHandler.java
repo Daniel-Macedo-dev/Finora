@@ -3,6 +3,7 @@ package com.finora.api.common.web;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.ConflictException;
 import com.finora.api.common.error.NotFoundException;
+import com.finora.api.common.error.RecoveryInvalidException;
 import com.finora.api.common.error.TooManyAttemptsException;
 import com.finora.api.common.error.ViolatedConstraint;
 import com.finora.api.exchangerate.ExchangeRate;
@@ -111,6 +112,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setType(URI.create("https://finora.app/errors/upload-too-large"));
         problem.setProperty("code", "STATEMENT_FILE_TOO_LARGE");
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).headers(headers).body(problem);
+    }
+
+    /** One body for every failed recovery: no user-existence disclosure. */
+    @ExceptionHandler(RecoveryInvalidException.class)
+    ProblemDetail handleRecoveryInvalid(RecoveryInvalidException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        problem.setTitle("Falha de recuperação");
+        problem.setType(URI.create("https://finora.app/errors/invalid-recovery"));
+        problem.setProperty("code", "AUTH_RECOVERY_INVALID");
+        return problem;
     }
 
     /**

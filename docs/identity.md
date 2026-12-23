@@ -119,6 +119,7 @@ Todos os erros são `application/problem+json` (RFC 9457). Colunas: código
 | `USERNAME_ALREADY_TAKEN` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | Este usuário já existe. |
 | `CURRENT_PASSWORD_INVALID` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | Senha atual incorreta. |
 | `RECOVERY_CODE_CHANGED` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | O código de recuperação mudou. Atualize a página e tente de novo. |
+| `LEGACY_CLAIM_INVALID` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | Código de migração inválido. |
 | `LEGACY_CLAIM_UNAVAILABLE` | 422 | Regra de negócio violada | `https://finora.app/errors/business-rule` | "A migração de dados anteriores não está habilitada." (reivindicação desabilitada) ou "Não há dados anteriores aguardando migração." (nenhuma conta pendente; é a resposta de quem perde a corrida de versão, pois a conta pendente já foi reivindicada) |
 | `CREDENTIALS_CHANGED` | 409 | Conflito de versão | `https://finora.app/errors/version-conflict` | Seus dados de acesso mudaram em outra sessão. Tente de novo. |
 | `AUTH_UNAUTHENTICATED` | 401 | Não autenticado | `https://finora.app/errors/unauthenticated` | Faça login para continuar. |

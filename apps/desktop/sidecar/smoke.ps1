@@ -203,15 +203,22 @@ function Invoke-Api($Api, [string]$Method, [string]$Path, $Body) {
     Invoke-WebRequest @params
 }
 
-function Open-Session($Run, [string]$Email, [switch]$Register) {
+function Open-Session($Run, [string]$Login, [switch]$Register) {
+    # `username` is what the API reads. A v1 image from before usernames reads
+    # `email` instead; each one ignores the field it does not know.
     $api = New-Session $Run
     [void](Invoke-Api $api GET '/api/auth/csrf' $null)
     if ($Register) {
-        [void](Invoke-Api $api POST '/api/auth/register' @{ displayName = 'Smoke'; email = $Email; password = $Password })
+        $body = @{ displayName = 'Smoke'; username = $Login; email = "$Login@finora.test"; password = $Password }
+        $user = (Invoke-Api $api POST '/api/auth/register' $body).Content | ConvertFrom-Json
+        # An old v1 answers without a username: it signs in by e-mail, and the
+        # upgrade turns that same text into the username.
+        if (-not $user.username) { $Login = $user.email }
         $api = New-Session $Run
         [void](Invoke-Api $api GET '/api/auth/csrf' $null)
     }
-    [void](Invoke-Api $api POST '/api/auth/login' @{ email = $Email; password = $Password })
+    [void](Invoke-Api $api POST '/api/auth/login' @{ username = $Login; email = $Login; password = $Password })
+    $api | Add-Member -NotePropertyName Login -NotePropertyValue $Login
     $api
 }
 
@@ -233,14 +240,14 @@ function Invoke-FirstStart([string]$Image, [string]$Data, [string]$StateFile, [s
     $run = Start-Api $Image $Data $Tag
     Write-Host "healthy after $($run.HealthyMs) ms"
     Write-Host (Write-WorkingSet $run)
-    $email = 'smoke-{0}@finora.test' -f ([guid]::NewGuid().ToString('N').Substring(0, 8))
+    $username = 'smoke-{0}' -f ([guid]::NewGuid().ToString('N').Substring(0, 8))
     $name = 'Conta Smoke {0}' -f ([guid]::NewGuid().ToString('N').Substring(0, 6))
-    $api = Open-Session $run $email -Register
+    $api = Open-Session $run $username -Register
     $created = Invoke-Api $api POST '/api/accounts' @{ name = $name; type = 'CHECKING'; openingBalance = 1000.00 }
     if ($created.StatusCode -ne 201) { throw "create account answered $($created.StatusCode)" }
     Assert-Contains (Get-AccountNames $api) $name
     Write-Host "created account: $name"
-    @{ email = $email; account = $name } | ConvertTo-Json | Set-Content $StateFile -Encoding ASCII
+    @{ username = $api.Login; account = $name } | ConvertTo-Json | Set-Content $StateFile -Encoding ASCII
     $run
 }
 
@@ -248,7 +255,7 @@ function Invoke-SecondStart([string]$Image, [string]$Data, [string]$StateFile, [
     $state = Get-Content $StateFile -Raw | ConvertFrom-Json
     $run = Start-Api $Image $Data $Tag
     Write-Host "second start healthy after $($run.HealthyMs) ms"
-    $api = Open-Session $run $state.email
+    $api = Open-Session $run $state.username
     Assert-Contains (Get-AccountNames $api) $state.account
     Write-Host "DATA SURVIVED ($($state.account))"
     $run

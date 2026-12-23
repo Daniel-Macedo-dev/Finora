@@ -33,7 +33,7 @@ import jakarta.servlet.http.HttpServletResponse;
  *       {@code X-XSRF-TOKEN} header for unsafe methods (the supported Spring
  *       Security SPA integration: BREACH-protected rendering with plain
  *       header comparison).</li>
- *   <li>Public surface: register, login, legacy claim and CSRF bootstrap.
+ *   <li>Public surface: register, login, legacy claim, recovery and CSRF bootstrap.
  *       Everything else under /api requires authentication and returns a 401
  *       Problem Details body instead of a redirect.</li>
  * </ul>
@@ -55,6 +55,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/claim-legacy").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/recover").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())

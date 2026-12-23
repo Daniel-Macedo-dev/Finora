@@ -8,12 +8,13 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { AUTH_ME_KEY } from '../features/auth/api'
+import { QueryCache, QueryClient, useQueryClient } from '@tanstack/react-query'
+import { AUTH_ME_KEY, readSessionAccount } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
 import { invalidateFinancialData } from '../lib/financialData'
 import { isCurrencyCode, type CurrencyCode } from '../lib/money'
+import { dropAccountData } from './accountCache'
 import {
   createVault,
   emptyPayload,
@@ -33,7 +34,7 @@ import {
   refreshSettingsInBackground,
   serializeAllowedQueries,
 } from './queryPersistence'
-import { setOfflineUnlocked } from './session'
+import { sessionStamp, setOfflineUnlocked } from './session'
 import {
   countByStatus,
   discardEntry,
@@ -48,7 +49,10 @@ import {
 } from './outbox/queue'
 import {
   claimBatch,
+  isQueueOwnerRefusal,
+  isSessionEnd,
   mergeReplay,
+  releaseClaim,
   replayOnce,
   retriesExhausted,
   type ReplayOutcome,
@@ -91,6 +95,16 @@ export interface ReviseOptions {
    * nothing names one (no base known): then no currency is stamped at all.
    */
   expectedCurrency: CurrencyCode | null
+}
+
+/**
+ * The replay under way: whether the copy it started from is still open, and
+ * whether the session closed it, in which case what it had already sent is still
+ * stored. The key stays with the run itself.
+ */
+interface ReplayMark {
+  sameCopy: () => boolean
+  closedBySession: boolean
 }
 
 /** Purchase options and price snapshots are denominated by their parent item. */
@@ -190,6 +204,9 @@ const genericError =
   'Não foi possível desbloquear os dados. Verifique a senha ou exclua a cópia local.'
 const lockedMessage = 'A cópia offline está bloqueada.'
 const missingMessage = 'A cópia offline não existe mais.'
+const sessionEndedMessage = 'A sessão terminou. Entre novamente para preparar a cópia offline.'
+const unconfirmedMessage =
+  'Não foi possível confirmar a conta conectada, então nada foi salvo. Tente novamente.'
 
 const EMPTY_COUNTS: VaultCounts = {
   total: 0,
@@ -228,6 +245,10 @@ export function VaultProvider({
   const payloadRef = useRef<VaultPayload | null>(null)
   // Counts the locks, so a wait that began with no key still notices one.
   const locks = useRef(0)
+  // Set only while a replay runs, so no key is kept once it ends: see `ReplayMark`.
+  const running = useRef<ReplayMark | null>(null)
+  // What a write that finds the copy closed is told.
+  const closedBecause = useRef(lockedMessage)
 
   /**
    * Marks the copy as it is now. The returned check says, after a wait, whether
@@ -257,21 +278,70 @@ export function VaultProvider({
       })
   }, [])
 
-  const lock = useCallback(() => {
-    setOfflineUnlocked(false)
-    locks.current += 1
-    session.current = null
-    setDecrypted(null)
-    queryClient.clear()
-    setState((current) => (current === 'ABSENT' ? 'ABSENT' : 'LOCKED'))
-    broadcast({ type: 'VAULT_LOCKED' })
-  }, [queryClient, setDecrypted])
+  const close = useCallback(
+    (owner: VaultPayload['owner'] | undefined) => {
+      setOfflineUnlocked(false)
+      locks.current += 1
+      session.current = null
+      if (running.current) running.current.closedBySession = false
+      closedBecause.current = lockedMessage
+      setDecrypted(null)
+      // An answer saying the session ended or is another account's is not part
+      // of the copy: dropping it would only have it asked for again.
+      const account = queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY)
+      if (account === null) {
+        // Nothing is asked again under no session.
+        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== AUTH_ME_KEY[0] })
+        queryClient.getMutationCache().clear()
+      } else if (owner && isOtherAccount(account, owner)) {
+        dropAccountData(queryClient)
+      } else {
+        queryClient.clear()
+      }
+      setState((current) => (current === 'ABSENT' ? 'ABSENT' : 'LOCKED'))
+      broadcast({ type: 'VAULT_LOCKED' })
+    },
+    [queryClient, setDecrypted],
+  )
+
+  const lock = useCallback(() => close(payloadRef.current?.owner), [close])
 
   /** Locks because another account is signed in, and says so. */
-  const refuse = useCallback(() => {
-    lock()
-    setError(OTHER_ACCOUNT_MESSAGE)
-  }, [lock])
+  const refuse = useCallback(
+    (owner: VaultPayload['owner']) => {
+      close(owner)
+      closedBecause.current = OTHER_ACCOUNT_MESSAGE
+      setError(OTHER_ACCOUNT_MESSAGE)
+    },
+    [close],
+  )
+
+  // An open copy is closed the moment the session ends or becomes another
+  // account, not at its next write. Only an answer counts: a failed read of the
+  // session changes nothing.
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'success') return
+        if (event.query.queryKey[0] !== AUTH_ME_KEY[0]) return
+        const opened = session.current
+        const owner = payloadRef.current?.owner
+        if (!opened || !owner) return
+        const account = event.query.state.data as AuthUser | null
+        // Asked before closing, which ends every copy's sameness.
+        const itsReplay = running.current?.sameCopy() ? running.current : null
+        if (account === null) {
+          close(owner)
+          setError(null)
+        } else if (isOtherAccount(account, owner)) {
+          refuse(owner)
+        } else {
+          return
+        }
+        if (itsReplay) itsReplay.closedBySession = true
+      }),
+    [close, queryClient, refuse],
+  )
 
   /**
    * Reads the cached session only; never asks the server. With a connection the
@@ -298,14 +368,21 @@ export function VaultProvider({
    * anywhere in encrypt-or-write leaves the previous record readable. Losing a
    * queued mutation to a half-finished write would mean losing the only copy.
    * A record that is gone, or that this key cannot open, is left alone.
+   *
+   * `run` is a replay storing what it sent: it writes with the copy it started
+   * from, even after the session closed that copy.
    */
   const save = useCallback(
-    async (change: (current: VaultPayload) => VaultPayload | null): Promise<VaultPayload> => {
-      const active = session.current
-      if (!active) throw new Error(lockedMessage)
-      const sameCopy = holdCopy()
+    async (
+      change: (current: VaultPayload) => VaultPayload | null,
+      run?: { key: VaultSession; mark: ReplayMark },
+    ): Promise<VaultPayload> => {
+      const active = run?.key ?? session.current
+      if (!active) throw new Error(closedBecause.current)
+      const sameCopy = run?.mark.sameCopy ?? holdCopy()
+      const writable = () => sameCopy() || run?.mark.closedBySession === true
       return withWriteLock(async () => {
-        if (!sameCopy()) throw new Error(lockedMessage)
+        if (!writable()) throw new Error(closedBecause.current)
         const stored = await loadVault()
         if (!stored) throw new Error(missingMessage)
         const current = await reopenVault(stored, active)
@@ -316,7 +393,7 @@ export function VaultProvider({
         }
         const encrypted = await resealVault(next, active)
         // Locked meanwhile: the record may since have been rewritten or deleted.
-        if (!sameCopy()) throw new Error(lockedMessage)
+        if (!writable()) throw new Error(closedBecause.current)
         await saveVault(encrypted)
         // Stored, but a copy closed during the write stays off the screen.
         if (!sameCopy()) return next
@@ -348,7 +425,7 @@ export function VaultProvider({
         const reread = await reopenVault(stored, active)
         if (!sameCopy()) return
         if (signedInAsOther(reread.owner, state === 'UNLOCKED_ONLINE')) {
-          refuse()
+          refuse(reread.owner)
           return
         }
         setDecrypted(reread)
@@ -365,28 +442,87 @@ export function VaultProvider({
       user: AuthUser,
       password: string,
       sameCopy: () => boolean,
+      sameSession: () => boolean,
       /** Throws when what is stored by now must not be replaced. */
       ensureReplaceable: () => Promise<void>,
-      createdAt?: string,
+      /** The record being replaced, read and found to be this account's. */
+      previous?: { createdAt: string; queries: VaultPayload['queries'] },
     ) => {
       // The dataset is fetched with whatever session the browser holds by then,
       // so the account is compared again after the waits.
       const ensureStillMine = () => {
         if (signedInAsOther(user)) {
-          refuse()
+          refuse(user)
           throw new Error(OTHER_ACCOUNT_MESSAGE)
         }
         if (!sameCopy()) throw new Error(lockedMessage)
+        // With no key open yet, the session ending leaves the copy as it was.
+        if (!sameSession()) throw new Error(sessionEndedMessage)
       }
-      await fetchOfflineDataset(queryClient, currentMonth())
+      // Only what is read from here on is stored: the app's cache may hold what
+      // another account's cookie was answered. It is read into a cache of its
+      // own, which reacts to errors as the app's does, so a 401 ends the session.
+      // An error that arrives once another account has signed in here says
+      // nothing about that one's session.
+      const reactions = queryClient.getQueryCache().config
+      const reading = new QueryClient({
+        queryCache: new QueryCache({
+          ...reactions,
+          onError: (error, query) => {
+            if (!signedInAsOther(user)) reactions.onError?.(error, query)
+          },
+        }),
+        defaultOptions: queryClient.getDefaultOptions(),
+      })
+      // Views screens had cached that the dataset does not list, such as the
+      // items last opened, are asked again by whoever read them.
+      const views = serializeAllowedQueries(queryClient).map(({ queryKey }) => ({
+        queryKey,
+        queryFn: queryClient.getQueryCache().find({ queryKey, exact: true })?.options.queryFn,
+      }))
+      let queries: ReturnType<typeof serializeAllowedQueries>
+      try {
+        await fetchOfflineDataset(reading, currentMonth())
+        await Promise.allSettled(
+          views.map(async ({ queryKey, queryFn }) => {
+            if (typeof queryFn !== 'function') return
+            await reading.ensureQueryData({ queryKey, queryFn, retry: false })
+          }),
+        )
+        // What was not read now stays as the record being replaced has it, never
+        // as the app's cache does.
+        for (const { queryKey, data, dataUpdatedAt } of previous?.queries ?? []) {
+          if (reading.getQueryData(queryKey) === undefined) {
+            reading.setQueryData(queryKey, data, { updatedAt: dataUpdatedAt })
+          }
+        }
+        queries = serializeAllowedQueries(reading)
+      } catch (error) {
+        // The session may have changed meanwhile: say that.
+        ensureStillMine()
+        throw error
+      } finally {
+        reading.clear()
+      }
       ensureStillMine()
+      // Another tab may have changed the cookie without this tab's cache knowing,
+      // and then what was just fetched is another account's.
+      const account = await readSessionAccount()
+      if (account !== undefined && account?.id !== user.id) {
+        queryClient.setQueryData(AUTH_ME_KEY, account)
+      }
+      ensureStillMine()
+      if (account === null) throw new Error(sessionEndedMessage)
+      // What was read is stored as the owner's and no server check follows, as
+      // one does for a batch. Not an account change: nothing is locked.
+      if (account === undefined) throw new Error(unconfirmedMessage)
       const preparedAt = new Date().toISOString()
       const next = emptyPayload(
-        { id: user.id, displayName: user.displayName, email: user.email },
+        { id: user.id, displayName: user.displayName, username: user.username },
         preparedAt,
-        serializeAllowedQueries(queryClient),
+        queries,
       )
-      const { encrypted, session: created } = await createVault(next, password, createdAt)
+      const { encrypted, session: created } = await createVault(next, password, previous?.createdAt)
       // Round-trips the record before trusting it: a vault that cannot be read
       // back is worse than no vault at all.
       const verified = await unlockVault(encrypted, password)
@@ -402,14 +538,24 @@ export function VaultProvider({
       // The record is stored; it only opens if nothing changed during the write.
       if (signedInAsOther(user)) {
         setState('LOCKED')
-        refuse()
+        refuse(user)
         throw new Error(OTHER_ACCOUNT_MESSAGE)
       }
-      if (!sameCopy()) {
+      if (!sameCopy() || !sameSession()) {
         if (!session.current) setState('LOCKED')
         return
       }
       session.current = created
+      if (running.current) running.current.closedBySession = false
+      closedBecause.current = lockedMessage
+      // The screens show what the copy holds, unless they have read it since.
+      hydrateAllowedQueries(
+        queryClient,
+        queries.filter(
+          ({ queryKey, dataUpdatedAt }) =>
+            (queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) <= dataUpdatedAt,
+        ),
+      )
       setDecrypted(next)
       setState('UNLOCKED_ONLINE')
       setError(null)
@@ -420,13 +566,14 @@ export function VaultProvider({
   const enable = useCallback(
     async (user: AuthUser, password: string) => {
       const sameCopy = holdCopy()
+      const sameSession = sessionStamp()
       const ensureNone = async () => {
         if (await loadVault()) {
           throw new Error('Já existe uma cópia offline neste perfil. Exclua-a antes de criar outra.')
         }
       }
       await ensureNone()
-      await write(user, password, sameCopy, ensureNone)
+      await write(user, password, sameCopy, sameSession, ensureNone)
     },
     [holdCopy, write],
   )
@@ -435,7 +582,9 @@ export function VaultProvider({
     async (password: string, online: boolean) => {
       setState('UNLOCKING')
       setError(null)
+      const sameSession = sessionStamp()
       let refused = false
+      let sessionChanged = false
       try {
         const encrypted = await loadVault()
         if (!encrypted) {
@@ -446,8 +595,11 @@ export function VaultProvider({
         // Checked before anything keeps the key or reaches the cache. The
         // cache belongs to the signed-in account, so it is left as it is.
         refused = signedInAsOther(decrypted.owner, online)
-        if (!refused) {
+        sessionChanged = !sameSession()
+        if (!refused && !sessionChanged) {
           session.current = opened
+          if (running.current) running.current.closedBySession = false
+          closedBecause.current = lockedMessage
           hydrateAllowedQueries(queryClient, decrypted.queries, { includeSettings: !online })
           setDecrypted(decrypted)
           setUpdatedAt(decrypted.preparedAt)
@@ -480,6 +632,10 @@ export function VaultProvider({
         // Rejects like a wrong password, so the forms drop what was typed.
         throw new Error(OTHER_ACCOUNT_MESSAGE)
       }
+      if (sessionChanged) {
+        setState('LOCKED')
+        throw new Error(sessionEndedMessage)
+      }
     },
     [queryClient, save, setDecrypted, signedInAsOther],
   )
@@ -487,6 +643,7 @@ export function VaultProvider({
   const refresh = useCallback(
     async (user: AuthUser, password: string) => {
       const sameCopy = holdCopy()
+      const sameSession = sessionStamp()
       // Asked again before replacing: a change may be queued during the download.
       const ensureNothingToLose = async () => {
         const existing = await loadVault()
@@ -500,17 +657,18 @@ export function VaultProvider({
             'Há alterações offline pendentes. Sincronize-as antes de recriar a cópia local.',
           )
         }
-        return existing
+        return { createdAt: existing.createdAt, queries: decrypted.queries }
       }
-      const { createdAt } = await ensureNothingToLose()
+      const previous = await ensureNothingToLose()
       await write(
         user,
         password,
         sameCopy,
+        sameSession,
         async () => {
           await ensureNothingToLose()
         },
-        createdAt,
+        previous,
       )
     },
     [holdCopy, write],
@@ -564,7 +722,7 @@ export function VaultProvider({
   const refuseOtherAccount = useCallback(
     (owner: VaultPayload['owner']) => {
       if (!signedInAsOther(owner, state === 'UNLOCKED_ONLINE')) return
-      refuse()
+      refuse(owner)
       throw new Error(OTHER_ACCOUNT_MESSAGE)
     },
     [refuse, signedInAsOther, state],
@@ -573,7 +731,7 @@ export function VaultProvider({
   const queue = useCallback(
     async (request: QueueRequest) => {
       const current = payloadRef.current
-      if (!current) throw new Error(lockedMessage)
+      if (!current) throw new Error(closedBecause.current)
       refuseOtherAccount(current.owner)
       let queued: OutboxEntry | null = null
       await save((stored) => {
@@ -590,9 +748,14 @@ export function VaultProvider({
 
   const replay = useCallback(async (): Promise<ReplayOutcome | null> => {
     const current = payloadRef.current
-    if (!current || state !== 'UNLOCKED_ONLINE') return null
+    const key = session.current
+    if (!current || !key || state !== 'UNLOCKED_ONLINE') return null
     // The run belongs to the copy as it is open now, before any waiting.
     const sameCopy = holdCopy()
+    const mark: ReplayMark = { sameCopy, closedBySession: false }
+    const run = { key, mark }
+    // Open as it was, or closed by the session: its results may still be stored.
+    const recordable = () => sameCopy() || mark.closedBySession
     // Asked after every wait: a lock forgets the session, and the session can
     // change hands while the copy stays open.
     const stillMine = () => sameCopy() && !signedInAsOther(current.owner)
@@ -600,6 +763,8 @@ export function VaultProvider({
     try {
       return await withReplayLock(async () => {
         if (!stillMine()) return null
+        // Only the run that holds the turn is marked; cleared as it ends.
+        running.current = mark
         broadcast({ type: 'REPLAY_STARTED' })
         // A queue longer than one batch is drained in place rather than left
         // for the next trigger: making the user press "sync" once per twenty
@@ -610,47 +775,107 @@ export function VaultProvider({
         // Only a conflict the server reports in this replay says the cached
         // base is stale; an old unresolved one in the outbox says nothing new.
         let baseCurrencyChanged = false
-        const observingSend: SendBatch = async (envelopes) => {
-          const results = await send(envelopes)
+        const observingSend: SendBatch = async (envelopes, ownerUserId) => {
+          const results = await send(envelopes, ownerUserId)
           if (results.some((result) => result.conflict?.conflictType === 'BASE_CURRENCY_CHANGED')) {
             baseCurrencyChanged = true
           }
           return results
         }
+        // Asked of the server, since a sign-in on another tab leaves this cache as
+        // it was, and before each claim, so a batch kept back is never marked.
+        const sessionAllows = async () => {
+          const account = await readSessionAccount()
+          if (!stillMine()) return false
+          if (account !== undefined && account?.id !== current.owner.id) {
+            // Telling the cache closes the copy.
+            queryClient.setQueryData(AUTH_ME_KEY, account)
+            return false
+          }
+          return true
+        }
         // What is stored now, which may be ahead of what this tab last showed,
-        // with the next batch marked as sent before it leaves.
-        const claim = () => save(claimBatch)
-        let queued = await claim()
-        if (!stillMine()) return null
+        // with the next batch marked as sent before it leaves. `release` takes
+        // those marks back when the batch certainly did not get through.
+        const claim = async () => {
+          if (!stillMine()) return null
+          let before: VaultPayload | undefined
+          // Saved without `run`: a copy the session closed by now sends nothing.
+          const payload = await save((stored) => {
+            before = stored
+            return claimBatch(stored)
+          })
+          // A copy that can no longer be written keeps the marks: the app then
+          // asks the server about those entries, which is safe.
+          const release = () =>
+            save((stored) => releaseClaim(stored, before!), run).then(
+              () => {},
+              () => {},
+            )
+          if (stillMine()) return { payload, release }
+          await release()
+          return null
+        }
+        type Claim = NonNullable<Awaited<ReturnType<typeof claim>>>
+        // The server's refusal closes the copy, as news of the session does.
+        const closeRefused = (error: unknown) => {
+          if (!sameCopy()) return
+          if (isSessionEnd(error)) {
+            // Telling the cache closes the copy.
+            queryClient.setQueryData(AUTH_ME_KEY, null)
+          } else {
+            refuse(current.owner)
+            mark.closedBySession = true
+          }
+        }
+        const sendClaimed = async ({ payload, release }: Claim) => {
+          try {
+            return await replayOnce(payload, observingSend)
+          } catch (error) {
+            // Refused whole, nothing applied. The copy closes before any wait;
+            // the marks are then taken back while the replay lock is held, so no
+            // other run has sent these entries meanwhile.
+            if (isQueueOwnerRefusal(error) || isSessionEnd(error)) {
+              closeRefused(error)
+              await release()
+            }
+            throw error
+          }
+        }
+        if (!(await sessionAllows())) return null
+        const first = await claim()
+        if (!first) return null
+        let queued = first.payload
         // Saved after every batch, and only its results: the queue may have
         // changed during the send, and the next batch starts from what it is.
         const record = async (sent: VaultPayload, result: ReplayOutcome) => {
-          // A copy closed since the run began is not written over. What was sent
-          // stays queued, marked as sent, so no later change in any tab removes
-          // it, and the server recognises the same mutation ids.
-          if (!sameCopy()) return
-          // Stored even if another account signed in, so it is not sent again.
-          queued = await save((stored) => pruneMappings(mergeReplay(stored, sent, result)))
+          // A copy locked or reopened since the run began is not written over. What
+          // was sent stays queued, marked as sent, so no later change in any tab
+          // removes it, and the server recognises the same mutation ids.
+          if (!recordable()) return
+          // Stored even if the session changed meanwhile, so it is not sent again.
+          queued = await save((stored) => pruneMappings(mergeReplay(stored, sent, result)), run)
         }
-        let outcome = await replayOnce(queued, observingSend)
-        await record(queued, outcome)
+        let outcome = await sendClaimed(first)
+        await record(first.payload, outcome)
         let applied = outcome.applied
         let conflicts = outcome.conflicts
         let rejected = outcome.rejected
         for (let round = 1; round < MAX_ROUNDS; round += 1) {
           if (outcome.transportError || outcome.applied === 0 || !stillMine()) break
-          const sent = await claim()
-          if (!stillMine()) break
-          const next = await replayOnce(sent, observingSend)
+          if (!(await sessionAllows())) break
+          const batch = await claim()
+          if (!batch) break
+          const next = await sendClaimed(batch)
           if (!next.sent) break
           outcome = next
           applied += next.applied
           conflicts += next.conflicts
           rejected += next.rejected
-          await record(sent, next)
+          await record(batch.payload, next)
         }
         const totals = { ...outcome, payload: queued, applied, conflicts, rejected }
-        if (!sameCopy()) return totals
+        if (!recordable()) return totals
         broadcast({ type: 'REPLAY_FINISHED', applied, conflicts })
         if (!stillMine()) return totals
         // A refused base currency proves the cached one is stale.
@@ -664,19 +889,27 @@ export function VaultProvider({
         return totals
       })
     } catch (error) {
+      // The server found another account's cookie on the batch: nothing in the
+      // queue was touched, and the copy is closed by now.
+      if (isQueueOwnerRefusal(error)) {
+        if (!session.current) setError(OTHER_ACCOUNT_MESSAGE)
+        return null
+      }
+      if (isSessionEnd(error)) return null
       // A closed copy just ends its run; there is nothing left to report on.
       if (!sameCopy()) return null
       throw error
     } finally {
+      if (running.current === mark) running.current = null
       // Whatever failed, the copy does not stay open under another account. A
       // copy reopened since is not this run's to close.
       if (signedInAsOther(current.owner)) {
-        if (sameCopy()) lock()
+        if (sameCopy()) refuse(current.owner)
         if (!session.current) setError(OTHER_ACCOUNT_MESSAGE)
       }
       setReplaying(false)
     }
-  }, [holdCopy, lock, queryClient, save, send, signedInAsOther, state])
+  }, [holdCopy, queryClient, refuse, save, send, signedInAsOther, state])
 
   /**
    * Resolves to false, writing nothing, when the entry is no longer queued or

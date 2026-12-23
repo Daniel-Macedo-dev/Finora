@@ -33,7 +33,8 @@ const password = 'senha-local-segura'
 const user = {
   id: 7,
   displayName: 'Dona',
-  email: 'owner@example.test',
+  username: 'dona.sintetica',
+  hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 
@@ -49,6 +50,7 @@ beforeEach(async () => {
       const path = String(input).replace(/^.*\/api/, '')
       const method = init?.method ?? 'GET'
       if (method !== 'GET') writes.push(`${method} ${path}`)
+      if (path === '/auth/me') return new Response(JSON.stringify(user))
       const body = path.startsWith('/settings')
         ? { baseCurrency: 'BRL' }
         : path.startsWith('/categories')

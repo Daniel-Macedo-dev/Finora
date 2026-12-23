@@ -37,7 +37,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 final class DesktopTestApp implements AutoCloseable {
 
-    private static final AtomicLong EMAIL_SEQUENCE = new AtomicLong();
+    private static final AtomicLong USERNAME_SEQUENCE = new AtomicLong();
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final ConfigurableApplicationContext context;
@@ -121,19 +121,19 @@ final class DesktopTestApp implements AutoCloseable {
     /** Registers a fresh user (CSRF bootstrap included) and keeps the session. */
     String register() throws Exception {
         assertStatus(get("/api/auth/csrf"), 204);
-        String email = "desktop%d@finora.test".formatted(EMAIL_SEQUENCE.incrementAndGet());
+        String username = "desktop%d.finora.test".formatted(USERNAME_SEQUENCE.incrementAndGet());
         assertStatus(post("/api/auth/register", """
-                {"displayName": "Desktop", "email": "%s", "password": "%s"}
-                """.formatted(email, PASSWORD)), 201);
-        return email;
+                {"displayName": "Desktop", "username": "%s", "password": "%s"}
+                """.formatted(username, PASSWORD)), 201);
+        return username;
     }
 
-    void login(String email) throws Exception {
+    void login(String username) throws Exception {
         cookies.clear();
         assertStatus(get("/api/auth/csrf"), 204);
         assertStatus(post("/api/auth/login", """
-                {"email": "%s", "password": "%s"}
-                """.formatted(email, PASSWORD)), 200);
+                {"username": "%s", "password": "%s"}
+                """.formatted(username, PASSWORD)), 200);
     }
 
     long createAccount(String name) throws Exception {

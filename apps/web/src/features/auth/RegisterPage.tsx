@@ -1,24 +1,34 @@
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AlertCircle } from 'lucide-react'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
 import { ApiError } from '../../lib/api'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
+import RecoveryCodeStep from './RecoveryCodeStep'
+import { serverFieldErrors } from './fieldErrors'
 import { useCurrentUser, useRegister } from './api'
 
 interface FieldErrors {
   displayName?: string
-  email?: string
+  username?: string
   password?: string
   confirmPassword?: string
 }
 
-interface EmailInputProps {
+/** The sign-up rule, checked on what the account will be called: trimmed, lower case. */
+const USERNAME_RULE = /^[a-z0-9._-]{3,32}$/
+const USERNAME_ERROR =
+  'O usuário deve ter de 3 a 32 caracteres: letras sem acento, números, ponto, hífen ou sublinhado.'
+const USERNAME_HINT =
+  'De 3 a 32 caracteres: letras sem acento, números, ponto, hífen ou sublinhado.'
+
+interface UsernameInputProps {
   value: string
   onChange: (value: string) => void
-  /** The server says this e-mail already has an account. */
+  readOnly: boolean
+  /** The server says this username already has an account. */
   duplicate: boolean
   /** Injected by FormField. */
   id?: string
@@ -27,37 +37,42 @@ interface EmailInputProps {
 }
 
 /**
- * E-mail control for the register form. Besides the plain input it owns the
- * "already registered" message, which needs a real link to /login and so
- * cannot be the plain-text error of `FormField`: the message sits right under
- * the field, and the input points at it with aria-invalid / aria-describedby.
+ * Username control for the register form. Besides the plain input it owns the
+ * "already exists" message, which needs a real link to /login and so cannot be
+ * the plain-text error of `FormField`: the message sits right under the field,
+ * and the input points at it with aria-invalid / aria-describedby.
  */
-function EmailInput({
+function UsernameInput({
   value,
   onChange,
+  readOnly,
   duplicate,
   id,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
-}: EmailInputProps) {
+}: UsernameInputProps) {
   const duplicateId = id ? `${id}-duplicate` : undefined
   const describedBy = [duplicate ? duplicateId : null, ariaDescribedBy].filter(Boolean).join(' ')
   return (
     <>
+      {/* No maxLength: what is typed is never cut, the rule is checked on submit. */}
       <input
         id={id}
         className="input"
-        type="email"
-        autoComplete="email"
-        maxLength={255}
+        type="text"
+        autoComplete="username"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
         value={value}
+        readOnly={readOnly}
         aria-invalid={ariaInvalid || duplicate ? true : undefined}
         aria-describedby={describedBy || undefined}
         onChange={(event) => onChange(event.target.value)}
       />
       {duplicate && (
         <span id={duplicateId} className="field-error" role="alert">
-          Este e-mail já possui uma conta. Tente <Link to="/login">entrar</Link>.
+          Este usuário já existe. Tente <Link to="/login">entrar</Link>.
         </span>
       )}
     </>
@@ -66,16 +81,37 @@ function EmailInput({
 
 export default function RegisterPage() {
   const [displayName, setDisplayName] = useState('')
-  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null)
 
+  const navigate = useNavigate()
   const currentUser = useCurrentUser()
-  const register = useRegister()
+  const register = useRegister((code) => {
+    setRecoveryCode(code)
+    // The form is done with: its passwords are not kept.
+    setPassword('')
+    setConfirmPassword('')
+  })
 
-  if (currentUser.data) {
+  // Signing up opens the session, but the person leaves this page only after
+  // keeping the code.
+  if (currentUser.data && !recoveryCode && !register.isPending) {
     return <Navigate to="/dashboard" replace />
+  }
+
+  if (recoveryCode) {
+    return (
+      <AuthShell title="Guarde seu código de recuperação" subtitle="Sua conta foi criada." compact>
+        <RecoveryCodeStep
+          code={recoveryCode}
+          actionLabel="Continuar para a visão geral"
+          onContinue={() => navigate('/dashboard', { replace: true })}
+        />
+      </AuthShell>
+    )
   }
 
   /** Editing any field clears its own error and the previous server message. */
@@ -92,8 +128,8 @@ export default function RegisterPage() {
     if (!displayName.trim()) {
       next.displayName = 'Informe seu nome.'
     }
-    if (!email.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
-      next.email = 'Informe um e-mail válido.'
+    if (!USERNAME_RULE.test(username.trim().toLowerCase())) {
+      next.username = USERNAME_ERROR
     }
     if (password.length < 8 || password.length > 72) {
       next.password = 'A senha deve ter entre 8 e 72 caracteres.'
@@ -108,12 +144,16 @@ export default function RegisterPage() {
       register.reset()
       return
     }
-    register.mutate({ displayName: displayName.trim(), email: email.trim(), password })
+    register.mutate({ displayName: displayName.trim(), username: username.trim(), password })
   }
 
-  const duplicateEmail =
-    register.error instanceof ApiError && register.error.code === 'EMAIL_ALREADY_REGISTERED'
-  const serverError = register.error && !duplicateEmail ? errorMessage(register.error) : null
+  const duplicateUsername =
+    register.error instanceof ApiError && register.error.code === 'USERNAME_ALREADY_TAKEN'
+  const rejected = serverFieldErrors(register.error, ['displayName', 'username', 'password'])
+  const serverError =
+    register.error && !duplicateUsername && !rejected ? errorMessage(register.error) : null
+  const usernameError = errors.username ?? rejected?.username
+  const passwordError = errors.password ?? rejected?.password
 
   return (
     <AuthShell
@@ -122,38 +162,46 @@ export default function RegisterPage() {
       compact
     >
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          <FormField label="Nome" error={errors.displayName}>
+          <FormField label="Nome" error={errors.displayName ?? rejected?.displayName}>
             <input
               className="input"
               autoComplete="name"
               maxLength={100}
               value={displayName}
+              // Locked while sending: an answer only ever speaks of what was sent.
+              readOnly={register.isPending}
               onChange={(event) => {
                 setDisplayName(event.target.value)
                 clearError('displayName')
               }}
             />
           </FormField>
-          <FormField label="E-mail" error={errors.email}>
-            <EmailInput
-              value={email}
-              duplicate={duplicateEmail && !errors.email}
-              onChange={(value) => {
-                setEmail(value)
-                clearError('email')
-              }}
-            />
-          </FormField>
           {/* The hint gives way to the error: FormField would still list the
               hint's id in aria-describedby while not rendering it. */}
           <FormField
+            label="Usuário"
+            error={usernameError}
+            hint={usernameError || duplicateUsername ? undefined : USERNAME_HINT}
+          >
+            <UsernameInput
+              value={username}
+              readOnly={register.isPending}
+              duplicate={duplicateUsername && !errors.username}
+              onChange={(value) => {
+                setUsername(value)
+                clearError('username')
+              }}
+            />
+          </FormField>
+          <FormField
             label="Senha"
-            error={errors.password}
-            hint={errors.password ? undefined : 'Entre 8 e 72 caracteres.'}
+            error={passwordError}
+            hint={passwordError ? undefined : 'Entre 8 e 72 caracteres.'}
           >
             <PasswordInput
               autoComplete="new-password"
               value={password}
+              readOnly={register.isPending}
               onChange={(value) => {
                 setPassword(value)
                 clearError('password')
@@ -165,6 +213,7 @@ export default function RegisterPage() {
               autoComplete="new-password"
               subject="confirmação da senha"
               value={confirmPassword}
+              readOnly={register.isPending}
               onChange={(value) => {
                 setConfirmPassword(value)
                 clearError('confirmPassword')

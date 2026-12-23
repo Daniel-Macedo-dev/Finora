@@ -1,7 +1,9 @@
 package com.finora.api.identity;
 
+import com.finora.api.identity.AuthDtos.RecoveryCodeResponse;
 import com.finora.api.identity.AuthDtos.UserResponse;
 import com.finora.api.identity.ProfileDtos.ChangePasswordRequest;
+import com.finora.api.identity.ProfileDtos.RecoveryCodeRequest;
 import com.finora.api.identity.ProfileDtos.UpdateProfileRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -16,9 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProfileController {
 
     private final ProfileService service;
+    private final RecoveryService recoveryService;
 
-    public ProfileController(ProfileService service) {
+    public ProfileController(ProfileService service, RecoveryService recoveryService) {
         this.service = service;
+        this.recoveryService = recoveryService;
     }
 
     @PutMapping
@@ -34,5 +38,10 @@ public class ProfileController {
                 : "";
         return UserResponse.from(
                 service.changePassword(request.currentPassword(), request.newPassword(), sessionId));
+    }
+
+    @PostMapping("/recovery-code")
+    public RecoveryCodeResponse newRecoveryCode(@Valid @RequestBody RecoveryCodeRequest request) {
+        return new RecoveryCodeResponse(recoveryService.regenerate(request.currentPassword()));
     }
 }

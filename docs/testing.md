@@ -51,10 +51,23 @@ relaxar nenhuma asserção.
 
 - **Autenticação** (`AuthFlowTest`): registro cria usuário + categorias padrão +
   settings atomicamente e estabelece sessão; senha guardada como hash BCrypt;
-  normalização de e-mail e rejeição de duplicata case-insensitive; login válido,
-  falhas genéricas (senha errada e e-mail inexistente produzem corpos idênticos —
-  sem enumeração); logout invalida a sessão; CSRF ausente/ inválido é rejeitado e o
-  bootstrap funciona; troca de senha invalida as outras sessões mantendo a atual.
+  normalização do nome de usuário e rejeição de duplicata case-insensitive; login
+  válido, falhas genéricas (senha errada e nome de usuário inexistente produzem
+  corpos idênticos, sem enumeração); logout invalida a sessão; CSRF ausente/
+  inválido é rejeitado e o bootstrap funciona; troca de senha invalida as outras
+  sessões mantendo a atual.
+- **Recuperação** (`RecoveryCodeFlowTest`): código mostrado uma vez e guardado só
+  como hash, leitura tolerante a espaços, hífens e minúsculas, recusas idênticas
+  byte a byte, exatamente uma comparação BCrypt por forma válida, corridas de
+  escrita de credenciais com um só vencedor e geração de código no perfil.
+- **Limites de tentativa** (`AuthThrottleFlowTest`, `RecoveryThrottleFlowTest`,
+  `LoginThrottleTest`): chaves por nome de usuário e por endereço, mapas
+  separados de login e recuperação e a liberação do bloqueio de login pela
+  recuperação.
+- **Migração para nome de usuário** (`MigrationFromPopulatedV19Test`): a V20 sobre
+  um banco V19 populado, com ocorrências vinculadas, e o caminho V18 → V19 → V20;
+  `UsernameMigrationLoginTest` prova que a conta antiga entra com o texto que já
+  usava e `SessionAcrossUpgradeTest`, que a sessão aberta antes continua válida.
 - **Persistência de sessão** (`AuthFlowTest.sessionsArePersistedInTheJdbcStore`):
   verifica a linha em `SPRING_SESSION` indexada pelo principal — prova o store JDBC,
   não sessões em memória.
@@ -453,8 +466,9 @@ docker rm finora-e2e-<id2>
 Risco residual: uma API iniciada sem `FINORA_DB_URL` usa o banco de
 desenvolvimento por padrão; confira sempre a variável antes de subir a API.
 
-Isolamento por identidade: cada cenário **registra um usuário único** (e-mail
-determinístico) via UI, então enxerga apenas os próprios dados — não há mais limpeza
+Isolamento por identidade: cada cenário **registra um usuário único** (nome de
+usuário de até 32 caracteres, gerado por `uniqueIdentity`) via UI, passando pelo
+passo do código de recuperação, então enxerga apenas os próprios dados — não há mais limpeza
 global destrutiva por API aberta (que seria um bypass de posse). Cenários: registrar
 e entrar no app; registrar receita/despesa e conferir lista + dashboard; orçamento
 com consumo/estado e prevenção de duplicidade; planejar compra com opções à
@@ -465,7 +479,10 @@ crédito legado preservado e novo crédito genérico redirecionado; fluxo mobile
 390px); **isolamento entre usuários** (B não vê os
 dados de A pela UI nem por ID direto na API, e sua análise de compra é inacessível);
 **ciclo de sessão** (expiração leva ao login e permite reentrar; troca de senha
-mantém a sessão atual e permite login com a nova); navegação e autenticação mobile
+mantém a sessão atual e permite login com a nova); **recuperação de conta**
+(`account-recovery.spec.ts`: esqueci a senha com o código guardado, senha nova
+entrando, código novo mostrado uma vez e o antigo recusado; código em minúsculas
+e com espaços; código errado recusado); navegação e autenticação mobile
 (390px: registro, drawer, criar transação, menu de usuário, logout);
 **sincronização offline** (`offline-sync.spec.ts`, 29 jornadas: criar offline sem
 nenhuma requisição sair do navegador, indicador do shell, aviso de totais
@@ -661,7 +678,7 @@ gráfico congelado por onde o ponteiro parou.
 
 Dois estados × quatro viewports × dois temas: **16 capturas**, em
 `qa-screenshots/purchase-analysis/`, com o estado, o viewport e o tema no nome do
-arquivo. Além das checagens comuns, cada quadro confere a rota, o e-mail do
+arquivo. Além das checagens comuns, cada quadro confere a rota, o nome de
 usuário autenticado, o nome do item, e — no estado indisponível — que nenhum
 veredito, badge de segurança, bloco de premissas ou valor monetário chegou à tela.
 Um zero disfarçado de valor ausente reprovaria pela mesma asserção.
