@@ -1502,6 +1502,18 @@ describe('forecast.css', () => {
     expect(stacked.match(/\.forecast-event-balance\s*\{[^}]*order: 4;[^}]*\}/)?.[0]).toContain('flex: 0 0 100%')
   })
 
+  it('keeps air under the dates of the chart and starts every quiet line where the text of the rows starts', async () => {
+    const css = await loadCss()
+    expect(css.match(/\.forecast-hero-side > \.balance-chart\s*\{[^}]*\}/)?.[0]).toContain(
+      'margin-bottom: var(--space-sm)',
+    )
+    expect(css.match(/\.forecast-event\s*\{[^}]*\}/)?.[0]).toContain('var(--space-sm) var(--space-sm)')
+    for (const line of ['unassigned', 'multi-note', 'list-note', 'provisional-note']) {
+      const rule = css.match(new RegExp(`\\.forecast-${line}\\s*\\{[^}]*\\}`))?.[0]
+      expect(rule, line).toContain('padding-inline: var(--space-sm)')
+    }
+  })
+
   it('sets the amounts and balances of the events in tabular numerals', async () => {
     const css = await loadCss()
     for (const selector of ['\\.forecast-event-amount', '\\.forecast-event-balance']) {

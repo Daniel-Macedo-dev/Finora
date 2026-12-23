@@ -310,6 +310,11 @@
   min-width: 0;
 }
 
+/* Air under the chart's dates, whatever follows: a note or the list. */
+.forecast-hero-side > .balance-chart {
+  margin-bottom: var(--space-sm);
+}
+
 .forecast-notes {
   display: flex;
   flex-wrap: wrap;
@@ -335,6 +340,8 @@
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
+  /* The same left edge as the text of the rows under it. */
+  padding-inline: var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
