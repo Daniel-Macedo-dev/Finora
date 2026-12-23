@@ -10,7 +10,7 @@ import type { CreditCard, InvoiceStatus, InvoiceSummary } from './types'
 
 /**
  * What is owed on an overdue invoice keeps the danger colour: the line on the
- * card of the list ("Venceu em …") and the amount on each row under "Vencidas".
+ * card of the list ("Venceu em …") and the amount of each overdue month.
  * Both are coloured by a class, so the amount's sign and integer must follow it;
  * an invoice that is not overdue stays neutral.
  */
@@ -104,16 +104,16 @@ describe('overdue amounts keep the danger colour', () => {
     stubApi({ '/credit-cards': [overdue, calm] })
     renderAt(<CreditCardsPage />, '/')
 
-    const late = await screen.findByRole('link', { name: /Cartão Atrasado/ })
+    const late = (await screen.findByRole('link', { name: /Cartão Atrasado/ })).closest('li')!
     const line = late.querySelector('.cc-card-overdue-line .money-int')!
     expect(line).toHaveTextContent('500')
     expect(colourOf(line, rules)).toBe('var(--negative)')
 
-    const calmLink = screen.getByRole('link', { name: /Cartão Tranquilo/ })
-    expect(calmLink.querySelector('.cc-card-overdue-line')).toBeNull()
+    const calmRow = screen.getByRole('link', { name: /Cartão Tranquilo/ }).closest('li')!
+    expect(calmRow.querySelector('.cc-card-overdue-line')).toBeNull()
   })
 
-  it('on the amount of each row under "Vencidas" only', async () => {
+  it('on the amount of an overdue month only', async () => {
     stubApi({
       '/credit-cards/1': card(),
       '/credit-cards/1/invoices': [
@@ -130,13 +130,15 @@ describe('overdue amounts keep the danger colour', () => {
       '/credit-cards/1',
     )
 
-    const overdue = within(await screen.findByRole('region', { name: 'Faturas vencidas do cartão' }))
-    const owed = overdue.getByText('111', { selector: '.money-int' })
+    const month = async (name: string) =>
+      within((await screen.findByRole('link', { name })).closest('li')!)
+    const owed = (await month('fevereiro de 2031')).getByText('111', { selector: '.money-int' })
     expect(colourOf(owed, rules)).toBe('var(--negative)')
 
-    const history = within(screen.getByRole('region', { name: 'Faturas do cartão' }))
-    for (const cell of history.getAllByText(/^0$/, { selector: '.money-int' })) {
-      expect(colourOf(cell, rules)).not.toBe('var(--negative)')
+    for (const name of ['dezembro de 2030', 'março de 2031']) {
+      for (const figure of (await month(name)).getAllByText(/^300$/, { selector: '.money-int' })) {
+        expect(colourOf(figure, rules)).not.toBe('var(--negative)')
+      }
     }
   })
 })
