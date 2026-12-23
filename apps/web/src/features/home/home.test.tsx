@@ -48,6 +48,8 @@ const server = {
   cardPlan: false,
   /** The invoice due day of that purchase, when it is not the purchase's own day. */
   cardDue: null as string | null,
+  /** The second installment of that purchase, 25 days ahead. */
+  nextInstallment: false,
   /** Payments on the invoice; a partial one leaves it waiting. */
   payments: [] as { id: number; amount: number; paidOn: string; status: string }[],
   /** The plan is due ahead (a likely entry), or has no account. */
@@ -83,7 +85,7 @@ function reset() {
     posts: [], plan: 'SCHEDULED', planLinked: false, planDate: LATE_DAY, rent: 'SCHEDULED', rentLinked: false,
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
     down: false, gate: null, provisional: true, missingRate: false, empty: false,
-    cardPlan: false, cardDue: null, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
+    cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false,
   })
 }
@@ -118,6 +120,13 @@ function events() {
           }
         : {}),
       ...(server.unassigned ? { accountId: null, accountName: null, unassigned: true, balanceAfter: null } : {}),
+    }))
+  }
+  if (server.nextInstallment) {
+    list.push(bill({
+      date: addDays(TODAY, 25), description: 'Plano de saúde', amount: -100, commitmentId: 7, scheduledDate: LATE_DAY,
+      dueDate: addDays(TODAY, 25), dueStatus: 'AHEAD', balanceAfter: 1224.27,
+      source: 'PROJECTED_RECURRING_CARD_PURCHASE', creditCardId: 2,
     }))
   }
   if (server.rent === 'SCHEDULED') {
@@ -376,6 +385,17 @@ describe('the statement', () => {
     const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
     await waitFor(() => expect(ahead).toHaveTextContent(money('fica R$ 1.324,27')))
     expect(ahead).toHaveTextContent('menor saldo')
+  })
+
+  it('keeps the next installment ahead while the first one waits', async () => {
+    server.cardPlan = true
+    server.nextInstallment = true
+    renderHome()
+    await loaded()
+    const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    // Only the second one: the first is the row that waits.
+    expect(within(ahead).getByText('Plano de saúde')).toBeInTheDocument()
+    expect(ahead).toHaveTextContent(`${dayMonth(addDays(TODAY, 25))}: Plano de saúde`)
   })
 
   it('marks the lowest balance and the income with words and the app colours, with no dotted underline', async () => {

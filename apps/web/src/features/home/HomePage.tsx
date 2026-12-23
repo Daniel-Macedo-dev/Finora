@@ -87,7 +87,9 @@ export default function HomePage() {
   }
   const ordered = [...bills].sort(([, a], [, b]) => (a.dueDate ?? a.date).localeCompare(b.dueDate ?? b.date))
 
-  const ahead = events.filter((event) => event.date <= end && !waiting.has(billKey(event)))
+  // Only the line that waits leaves: a later installment shares its key and stays.
+  const asked = new Set(waiting.values())
+  const ahead = events.filter((event) => event.date <= end && !asked.has(event))
   const days = [...new Set(ahead.map((event) => event.date))]
 
   const read = [...(thisMonth.data?.content ?? []), ...(lastMonth.data?.content ?? [])]
