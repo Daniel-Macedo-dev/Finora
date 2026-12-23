@@ -143,6 +143,9 @@ src/
 
 - **Estado do servidor** vive no TanStack Query (staleTime 30s; retry apenas para
   falhas de rede/5xx). Mutations invalidam somente as chaves realmente afetadas.
+  Quando uma gravação é enviada e a resposta se perde, `lib/api.ts` diz que não
+  deu para confirmar (só diz que nada foi salvo se nada saiu), não reenvia, e as
+  listas são lidas de novo.
   Uma requisição feita antes de uma alteração pode responder depois dela e
   apagar a invalidação. Por isso `lib/freshAfterChange.ts`, ligado ao
   `QueryClient` em `main.tsx`, invalida a entrada de novo quando essa resposta

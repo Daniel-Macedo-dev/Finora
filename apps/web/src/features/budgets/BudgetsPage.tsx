@@ -16,7 +16,7 @@ import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import useRecordConfirmation, {
   placeRefusals,
   type Refusal,
@@ -406,7 +406,11 @@ export default function BudgetsPage() {
   )
   const refusalNote = ({ id, record, error }: Refusal<Budget>) => (
     <div key={id} role="alert" className="field-error budget-refusal">
-      Não foi possível excluir o orçamento de “{record.category.name}”: {errorMessage(error)}
+      {writeFailure(
+        `Não foi possível excluir o orçamento de “${record.category.name}”`,
+        `Orçamento de “${record.category.name}”`,
+        error,
+      )}
     </div>
   )
 
