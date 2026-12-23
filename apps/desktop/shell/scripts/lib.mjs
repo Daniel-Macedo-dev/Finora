@@ -60,13 +60,15 @@ export const markStarted = () => (ranSomething = true)
 export const hasStarted = () => ranSomething
 
 export function listProcesses() {
+  // UTF-8 out: in the console code page a "•" or an arrow in any command line breaks the JSON.
   const script =
+    'try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}; ' +
     'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,WorkingSetSize | ConvertTo-Json -Compress'
   const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
   })
-  const parsed = JSON.parse(out || '[]')
+  const parsed = JSON.parse(out.replace(/^\uFEFF/, '') || '[]')
   return (Array.isArray(parsed) ? parsed : [parsed]).map((p) => ({
     pid: p.ProcessId,
     ppid: p.ParentProcessId,
