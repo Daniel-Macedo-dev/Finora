@@ -33,7 +33,8 @@ const DASHBOARD: DashboardData = {
   topCategories: [],
   trend: [],
   upcomingCommitments: [],
-  upcomingCommitmentsTotal: TOTALS,
+  upcomingExpenseTotals: TOTALS,
+  upcomingIncomeTotals: TOTALS,
   goals: [],
   // Without any record the page shows its empty state instead of the panels.
   recentTransactions: [

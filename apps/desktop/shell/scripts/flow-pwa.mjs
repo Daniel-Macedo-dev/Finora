@@ -1,9 +1,10 @@
 // First run of the installed app: register, create data, check the PWA pieces, close gracefully.
 // Usage: node scripts/flow-pwa.mjs <path to Finora.exe>
 import {
-  ORIGIN, VAULT_DB, closeApp, connectCdp, launchApp, log, pwaFacts, registerViaUi, requireExe,
-  runMain, shot, uniqueIdentity, waitForMain, waitUntil, writeState,
+  ORIGIN, VAULT_DB, closeApp, connectCdp, homeHeading, launchApp, log, pwaFacts, registerViaUi, requireExe,
+  runMain, shot, startsWith, uniqueIdentity, waitForMain, waitUntil, writeState,
 } from './lib.mjs'
+import { UI } from './ui-texts.mjs'
 
 await runMain('flow-pwa', async () => {
   const exe = requireExe(process.argv[2])
@@ -29,29 +30,30 @@ await runMain('flow-pwa', async () => {
   writeState({ identity, accountName, description })
 
   // one account
-  await page.getByRole('link', { name: 'Contas', exact: true }).click()
-  await page.getByRole('heading', { name: 'Contas', level: 1 }).waitFor()
-  await page.getByRole('button', { name: 'Nova conta' }).first().click()
-  const accountDialog = page.getByRole('dialog', { name: 'Nova conta' })
-  await accountDialog.getByLabel('Nome da conta').fill(accountName)
-  await accountDialog.getByLabel('Saldo inicial').fill('1.000,00')
-  await accountDialog.getByRole('button', { name: 'Criar conta' }).click()
+  await page.getByRole('link', { name: UI.accountsLink.text, exact: true }).click()
+  await page.getByRole('heading', { name: UI.accountsTitle.text, level: 1 }).waitFor()
+  await page.getByRole('button', { name: UI.accountNew.text }).first().click()
+  const accountDialog = page.getByRole('dialog', { name: UI.accountDialog.text })
+  await accountDialog.getByLabel(UI.accountName.text).fill(accountName)
+  await accountDialog.getByLabel(UI.accountBalance.text).fill('1.000,00')
+  await accountDialog.getByRole('button', { name: UI.accountSubmit.text }).click()
   await accountDialog.waitFor({ state: 'hidden' })
   await page.getByRole('heading', { name: accountName }).waitFor()
   log(`DATA account "${accountName}" created`)
 
   // one transaction on that account
   await page.goto(`${ORIGIN}/transactions`)
-  await page.getByRole('button', { name: 'Nova transação' }).first().click()
+  // The user is new, so the list is empty: wait for its own button (see ui-texts.mjs).
+  await page.getByRole('button', { name: startsWith(UI.transactionStart.text) }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel(/^Valor \(/).fill('123,45')
-  await dialog.getByLabel('Descrição').fill(description)
-  const category = dialog.getByLabel('Categoria')
+  await dialog.getByLabel(startsWith(UI.transactionAmount.text)).fill('123,45')
+  await dialog.getByLabel(UI.transactionDescription.text).fill(description)
+  const category = dialog.getByLabel(UI.transactionCategory.text)
   const firstCategory = category.locator('option').nth(1)
   await firstCategory.waitFor({ state: 'attached' })
   await category.selectOption(await firstCategory.getAttribute('value'))
-  await dialog.getByLabel('Conta (opcional)').selectOption({ label: accountName })
-  await dialog.getByRole('button', { name: 'Adicionar transação' }).click()
+  await dialog.getByLabel(UI.transactionAccount.text).selectOption({ label: accountName })
+  await dialog.getByRole('button', { name: UI.transactionSubmit.text }).click()
   await dialog.waitFor({ state: 'hidden' })
   await page.getByText(description).first().waitFor()
   log(`DATA transaction "${description}" created`)
@@ -67,7 +69,7 @@ await runMain('flow-pwa', async () => {
   log(`PWA OK cache storage ${facts.cacheEntries} entries, none under /api`)
 
   await page.goto(`${ORIGIN}/dashboard`)
-  await page.getByRole('heading', { name: 'Visão geral' }).waitFor()
+  await homeHeading(page).waitFor()
   await shot(page, 'pwa-dashboard')
 
   await closeApp(app, browser)

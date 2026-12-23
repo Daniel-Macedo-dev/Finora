@@ -167,6 +167,7 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
   const app = {
     isPackaged: false,
     setName: () => {},
+    setAppUserModelId: () => {},
     setPath: () => {},
     getPath: () => dir,
     getVersion: () => '1.0.0',

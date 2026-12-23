@@ -1,10 +1,10 @@
-/* Accounts, direction A "Caderno".
-   The total is the one large number, with the currencies it is made of beside
-   it (under it on a phone); each account is a light row of its own (type tile,
-   name, balance, one labelled action and a menu); archived accounts sit behind
-   a disclosure. Every value comes from the tokens in index.css.
-   Breakpoints: 640, 900, 1280; the row switches layout by the width of its own
-   list, not of the window, because the list is narrower than the window. */
+/* Accounts: a balance sheet.
+   One line per account under a pinned row of column headings, grouped by
+   currency; each group carries the subtotal the API returned, in the same
+   column as the balances. The balance is the heaviest thing on a line. Every
+   value comes from the tokens in index.css.
+   The sheet lays itself out by its own width: columns from 46rem up, stacked
+   lines below. */
 
 /* The shared page title is a body-size heading; this page sets it in the
    headline tier of DESIGN.md. */
@@ -18,24 +18,23 @@
   color: var(--ink-secondary);
 }
 
-/* One gap between sections, everywhere: the active ledger and the archived
-   disclosure are separated by exactly this much. */
+/* Closer to the sheet than the shared header: the height goes to rows. */
+.accounts-page .page-header {
+  margin-bottom: var(--space-md);
+}
+
 .accounts-content {
+  --accounts-columns: minmax(0, 1fr) 9.5rem 8.5rem 11rem 5.75rem;
   display: flex;
   flex-direction: column;
-  gap: var(--space-xl);
+  container: accounts-sheet / inline-size;
 }
 
-.accounts-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-/* The section title is the global serif h2; it also receives programmatic
-   focus after a delete, so the ring stays tight to the text. */
+/* It also receives programmatic focus after a delete, so the ring stays tight
+   to the text. */
 .accounts-section-title {
   align-self: flex-start;
+  margin-bottom: var(--space-sm);
   border-radius: var(--radius-sm);
 }
 
@@ -66,131 +65,71 @@
   border-radius: var(--radius-sm);
 }
 
-/* ---------- totals ---------- */
+/* ---------- column headings ---------- */
 
-/* The figure and, when the API returned several currencies for one total, the
-   strip of them. They sit side by side while there is room and stack when not. */
-.accounts-total {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-md) var(--space-xl);
-  padding-bottom: var(--space-lg);
+/* Pinned flush under the app header: one pixel of overlap, so a fractional
+   header height never lets a row show between the two. */
+.accounts-columns {
+  display: none;
+  position: sticky;
+  top: calc(var(--topbar-height) - 1px);
+  z-index: 2;
+  padding: var(--space-sm);
+  background: var(--bg-page);
   border-bottom: 1px solid var(--border-strong);
-}
-
-.accounts-total-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.accounts-total-label {
-  font-size: var(--fs-body-md);
   color: var(--ink-secondary);
-}
-
-.accounts-total-main .money {
-  font-family: var(--font-serif);
-  font-weight: var(--fw-serif);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-/* The page's one display-size number: the active balance, when it is a single
-   figure. */
-.accounts-total.accounts-total-display .accounts-total-main .money {
-  font-size: var(--fs-display);
-  line-height: var(--lh-display);
-  letter-spacing: var(--ls-display);
-}
-
-/* Everything else is figure size: archived totals, and an active total that
-   has to be listed one currency at a time. */
-.accounts-total.accounts-total-figure .accounts-total-main .money {
-  font-size: var(--fs-figure);
-  line-height: var(--lh-figure);
-}
-
-.accounts-total-main .currency-stat-list li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
-}
-
-@media (min-width: 640px) {
-  .accounts-total-main .currency-stat-list {
-    flex-direction: row;
-    flex-wrap: wrap;
-    column-gap: var(--space-xl);
-    row-gap: var(--space-xs);
-  }
-}
-
-/* A balance that could not be converted: the explanation, then the link to
-   register the quotation, stacked with a gap and in the label type. (The same
-   block lives in dashboard.css; each page loads only its own stylesheet.) */
-.accounts-total-main .currency-missing {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-xs);
-}
-
-.accounts-total-main .currency-missing-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.5rem;
-  font-family: var(--font-sans);
   font-size: var(--fs-label);
-  font-weight: 650;
-  font-variant-numeric: normal;
+  font-weight: var(--fw-label);
+  line-height: var(--lh-label);
 }
 
-@media (pointer: coarse) {
-  .accounts-total-main .currency-missing-link {
-    min-height: 2.75rem;
-  }
+.accounts-columns-figure {
+  text-align: right;
 }
 
-/* The currencies a converted total is made of, as the API listed them: a row of
-   chips under the figure on a phone, a short ledger beside it on a wide page. */
-.accounts-currency-strip {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* ---------- currency groups ---------- */
+
+/* "BRL ———— total R$ x": the subtotal ends where the balances end. */
+.accounts-group-heading {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.accounts-chip {
-  display: inline-flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-sm);
-  padding: var(--space-xs) var(--space-md);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  white-space: nowrap;
+  gap: var(--space-xs) var(--space-md);
+  padding: var(--space-sm) var(--space-sm) var(--space-xs);
 }
 
-.accounts-chip .money {
-  font-size: var(--fs-body-md);
-  font-weight: 600;
-  line-height: var(--lh-body-md);
+.accounts-group-code {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-strong);
   color: var(--ink-primary);
 }
 
-@media (min-width: 900px) {
-  .accounts-currency-strip {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    min-width: 15rem;
-  }
+.accounts-group-code::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-rule);
+}
+
+.accounts-group-total {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.accounts-group-total-label {
+  margin-inline-end: var(--space-xs);
+  font-size: var(--fs-label);
+  color: var(--ink-secondary);
+}
+
+.accounts-group-total .money {
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-strong);
 }
 
 /* ---------- account rows ---------- */
@@ -199,97 +138,107 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  /* The row lays itself out by the room its list has. */
-  container: account-list / inline-size;
+  background: var(--bg-surface);
+  border-block: 1px solid var(--border);
 }
 
-/* Phone: the type tile, then the name and the balance on one baseline, the
-   opening balance under them and the actions on a row of their own. The balance
-   column is as wide as the number, so an amount is never cut off, and it is
-   aligned to the FIRST line of the name, whatever the name does after it. */
+.account-list:empty {
+  display: none;
+}
+
+/* Stacked: name and balance, then type and opening balance, then actions. */
 .account-row {
   display: grid;
-  /* The tile column is a literal length (2.25rem): the tile fills it. */
-  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
-  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
-    'tile title balance'
-    'tile opening opening'
-    '. actions actions';
-  column-gap: var(--space-sm);
-  row-gap: var(--space-xs);
-  padding: var(--space-md);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+    'title balance'
+    'type opening'
+    'actions actions';
+  align-items: baseline;
+  column-gap: var(--space-md);
+  padding: var(--space-sm);
   /* A grid item with a long unbroken name must be allowed to shrink. */
   min-width: 0;
 }
 
-/* The type of the account as a picture. The words are on the row already, so
-   the icon is decoration. */
-.account-type-tile {
-  grid-area: tile;
-  align-self: start;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  aspect-ratio: 1;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  border-radius: var(--radius-sm);
+.account-row + .account-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (hover: hover) {
+  .account-row:hover {
+    background: var(--bg-subtle);
+  }
 }
 
 .account-title {
   grid-area: title;
   align-self: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-sm);
   min-width: 0;
 }
 
-.account-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs) var(--space-sm);
-}
-
 .account-name {
+  min-width: 0;
   font-size: var(--fs-body-md);
-  font-weight: 600;
+  font-weight: 500;
   line-height: var(--lh-body-md);
   overflow-wrap: anywhere;
-  text-wrap: balance;
 }
 
-.account-meta {
+.account-type {
+  grid-area: type;
+  align-self: baseline;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+/* The type as a small picture beside its word: decoration only. */
+.account-type-tile {
+  display: inline-block;
+  margin-inline-end: var(--space-sm);
+  vertical-align: text-bottom;
   color: var(--ink-muted);
 }
 
+.account-type-tile svg {
+  display: block;
+}
+
+.account-opening {
+  grid-area: opening;
+  align-self: baseline;
+  justify-self: end;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+.account-opening .money {
+  font-weight: 400;
+}
+
+/* The signature of the sheet: heavier than everything else on the line. */
 .account-balance {
   grid-area: balance;
   align-self: baseline;
   justify-self: end;
-  padding-inline-start: var(--space-sm);
-  font-family: var(--font-serif);
+  /* Holds the hidden label, so it never widens the page. */
+  position: relative;
   font-size: var(--fs-body-lg);
-  font-weight: var(--fw-serif);
   line-height: var(--lh-body-lg);
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
   text-align: right;
 }
 
-.account-opening {
-  grid-area: opening;
-  align-self: start;
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-muted);
+.account-balance .money {
+  font-weight: var(--fw-strong);
 }
 
 /* Archived rows are marked by the badge, by a flatter surface and by their
@@ -298,14 +247,8 @@
   background: var(--bg-subtle);
 }
 
-.account-archived .account-type-tile {
-  background: var(--bg-inset);
-  color: var(--ink-secondary);
-}
-
 .account-archived .account-name,
 .account-archived .account-balance {
-  font-weight: 500;
   color: var(--ink-secondary);
 }
 
@@ -315,16 +258,22 @@
 
 .account-actions {
   grid-area: actions;
+  align-self: start;
+  justify-self: end;
   display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin-top: var(--space-sm);
+  gap: var(--space-xs);
 }
 
-/* 44px targets: "Editar" has its words, the menu trigger is an icon, and both
-   are as tall as a finger. */
+/* 44px targets. Quiet at rest, so the balances lead the line. */
 .account-actions .btn {
   min-height: var(--target-min);
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+
+.account-actions .btn:hover {
+  border-color: var(--control-border);
+  color: var(--ink-primary);
 }
 
 .account-actions .account-menu-trigger {
@@ -333,60 +282,161 @@
 
 .account-error {
   grid-column: 1 / -1;
-  margin-top: var(--space-sm);
+  padding-bottom: var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
 }
 
-/* Wide list: one line per account, the balance and the actions in columns of
-   their own, so every row lines up with the next. */
-@container account-list (min-width: 46rem) {
+/* ---------- under the groups: the estimate, or why there is none ---------- */
+
+.accounts-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  padding: var(--space-md) var(--space-sm) 0;
+}
+
+.accounts-summary-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: stretch;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.accounts-summary-label {
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  color: var(--ink-primary);
+}
+
+.accounts-summary-total .money {
+  font-size: var(--fs-figure);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-figure);
+}
+
+.accounts-summary-note {
+  max-width: 70ch;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+/* A balance that could not be converted: the explanation, then the link to
+   register the quotation, stacked with a gap and in the label type. (The same
+   block lives in dashboard.css; each page loads only its own stylesheet.) */
+.accounts-summary .currency-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.accounts-summary .currency-missing-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-strong);
+}
+
+@media (pointer: coarse) {
+  .accounts-summary .currency-missing-link {
+    min-height: 2.75rem;
+  }
+}
+
+/* ---------- columns, where the sheet is wide enough ---------- */
+
+.account-opening-label {
+  font-size: var(--fs-label);
+}
+
+@container accounts-sheet (min-width: 46rem) {
+  .accounts-columns,
   .account-row {
-    grid-template-columns: 2.5rem minmax(0, 1fr) minmax(11rem, auto) auto;
-    grid-template-rows: auto 1fr;
-    grid-template-areas:
-      'tile title balance actions'
-      'tile title opening actions';
+    display: grid;
+    grid-template-columns: var(--accounts-columns);
     column-gap: var(--space-md);
-    padding: var(--space-md) var(--space-lg);
   }
 
-  .account-name {
-    font-size: var(--fs-body-lg);
-    line-height: var(--lh-body-lg);
+  /* Totals stop short of the actions column, so they end where the balances
+     end: the 5.75rem of the actions and one column gap, plus the row's padding
+     where the wrapper does not already give it. */
+  .accounts-group-heading {
+    padding-inline-end: calc(var(--space-sm) + 5.75rem + var(--space-md));
   }
 
+  .accounts-summary-total {
+    padding-inline-end: calc(5.75rem + var(--space-md));
+  }
+
+  .account-row {
+    grid-template-areas: 'title type opening balance actions';
+    padding-block: 0;
+  }
+
+  /* Text is padded to sit level with the first line of the 44px actions, and a
+     name that wraps grows the line without moving the figures off its first. */
+  .account-title,
+  .account-type,
+  .account-opening,
   .account-balance {
-    font-size: var(--fs-title);
-    line-height: var(--lh-title);
-  }
-
-  .account-opening {
-    justify-self: end;
-    text-align: right;
+    padding-block: calc(var(--space-sm) + var(--space-xs));
   }
 
   .account-actions {
-    align-self: center;
-    margin-top: 0;
+    justify-self: stretch;
+    justify-content: flex-end;
+    padding-block: 1px;
+  }
+
+  /* The column heading says it to the eye; the words stay for a screen reader. */
+  .account-opening {
+    position: relative;
+  }
+
+  .account-opening-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* A control reached by keyboard must clear the pinned headings, not only the
+   app header the page already scrolls clear of. */
+@media (min-width: 900px) {
+  .account-row .btn,
+  .accounts-archived-toggle,
+  .accounts-summary .currency-missing-link {
+    scroll-margin-top: calc(var(--space-xl) + var(--space-sm));
   }
 }
 
 /* ---------- the trigger of the row menu ---------- */
 
-.account-menu-trigger[aria-expanded='true'] {
+.account-actions .account-menu-trigger[aria-expanded='true'] {
   background: var(--bg-subtle);
   color: var(--ink-primary);
 }
 
 /* ---------- archived accounts: a disclosure, closed until asked for ---------- */
 
+.accounts-archived {
+  margin-top: var(--space-md);
+}
+
 .accounts-archived-toggle {
   display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
   min-height: var(--target-min);
-  margin-inline-start: calc(-1 * var(--space-sm));
   padding: 0 var(--space-sm);
   border: 0;
   border-radius: var(--radius-sm);
@@ -418,7 +468,13 @@
 .accounts-archived-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--space-xs);
+}
+
+/* The note stands off the disclosure above it. */
+.accounts-archived-panel > .accounts-section-note {
+  margin-top: var(--space-sm);
+  padding-inline: var(--space-sm);
 }
 
 /* ---------- the currency of an account being edited: a value, not a field ---------- */

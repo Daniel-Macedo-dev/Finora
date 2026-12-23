@@ -9,3 +9,14 @@
     finoraKeepData:
   ${endIf}
 !macroend
+
+; Finora.exe carries Electron's icon (signAndEditExecutable: false), so the Start menu shortcut is
+; rewritten with the packed one. This runs after the template's own shortcut step, on a new install
+; and on an update (which keeps the old shortcut). A shortcut the person removed stays removed.
+!macro customInstall
+  ${if} ${FileExists} "$newStartMenuLink"
+    CreateShortCut "$newStartMenuLink" "$appExe" "" "$INSTDIR\resources\icon.ico" 0 "" "" "${APP_DESCRIPTION}"
+    ClearErrors
+    WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
+  ${endIf}
+!macroend

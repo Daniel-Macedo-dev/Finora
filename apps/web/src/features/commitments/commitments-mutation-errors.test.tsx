@@ -59,7 +59,7 @@ function mockApi(status: number) {
       return json({ type: 'about:blank', title: 'Conflito', status, detail: TOGGLE_DETAIL }, status)
     }
     if (url.includes('/commitments/upcoming')) {
-      return json({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+      return json({ from: '2026-03-01', to: '2026-06-01', items: [] })
     }
     if (url.includes('/occurrences')) return json({ from: '', to: '', occurrences: [] })
     if (url.includes('/commitments')) return json([COMMITMENT])

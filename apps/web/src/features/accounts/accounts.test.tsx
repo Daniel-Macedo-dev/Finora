@@ -171,6 +171,15 @@ function card(name: string): HTMLElement {
   return screen.getByRole('heading', { name }).closest('li')!
 }
 
+function group(currency: CurrencyCode): HTMLElement {
+  return screen.getByRole('group', { name: `Contas em ${currency}` })
+}
+
+/** The subtotal in a currency group's heading. */
+function groupTotal(currency: CurrencyCode): Element | null {
+  return group(currency).querySelector('.accounts-group-total')
+}
+
 /** Archive, restore and delete live in the row's "Mais ações" menu. */
 async function chooseFromMenu(accountName: string, item: string) {
   await user.click(screen.getByRole('button', { name: `Mais ações de ${accountName}` }))
@@ -210,6 +219,37 @@ describe('accounts list', () => {
     expect(totals).toHaveTextContent(/JP¥\s*12\.000/)
     // 1.500,50 + 250 + 12.000 = 13.750,50: a number that means nothing.
     expect(document.body).not.toHaveTextContent(/13\.750/)
+  })
+
+  it('says the total of a single currency once, with no estimate line', async () => {
+    installApi([
+      account({ id: 1, name: 'Nubank', currentBalance: 1000 }),
+      account({ id: 2, name: 'Carteira', currentBalance: 500 }),
+    ])
+    renderPage()
+    await screen.findByRole('heading', { name: 'Nubank' })
+
+    const totals = screen.getByRole('region', { name: 'Saldo das contas ativas' })
+    expect(totals.textContent?.match(/R\$\s1\.500,00/g)).toHaveLength(1)
+    expect(groupTotal('BRL')).toHaveTextContent(/^total R\$\s1\.500,00$/)
+    expect(screen.getAllByRole('group', { name: /^Contas em / })).toHaveLength(1)
+    expect(document.body).not.toHaveTextContent(/estimad/i)
+    expect(document.body).not.toHaveTextContent(/total convertido/i)
+  })
+
+  it('gives each of two currencies its own total and adds them nowhere', async () => {
+    installApi([
+      account({ id: 1, name: 'Nubank', currentBalance: 4345 }),
+      account({ id: 2, name: 'Wise', currency: 'USD', currentBalance: 800 }),
+    ])
+    renderPage()
+    await screen.findByRole('heading', { name: 'Nubank' })
+
+    expect(groupTotal('BRL')).toHaveTextContent(/^total R\$\s4\.345,00$/)
+    expect(groupTotal('USD')).toHaveTextContent(/^total US\$\s800,00$/)
+    expect(within(group('BRL')).getByRole('heading', { name: 'Nubank' })).toBeInTheDocument()
+    expect(within(group('USD')).getByRole('heading', { name: 'Wise' })).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/5\.145/)
   })
 
   it('keeps archived accounts and their totals in a section of their own', async () => {
@@ -466,6 +506,26 @@ describe('editing an account', () => {
   })
 })
 
+describe('saving an edit', () => {
+  it('shows the new balance on the row and in the total of its group only', async () => {
+    const api = installApi(MIXED)
+    renderPage()
+    await screen.findByRole('heading', { name: 'Wise USD' })
+
+    await user.click(screen.getByRole('button', { name: 'Editar Wise USD' }))
+    const dialog = screen.getByRole('dialog', { name: 'Editar conta' })
+    // The balance moved on the server meanwhile: the save must bring it in.
+    api.accounts[2].currentBalance = 400
+    await user.selectOptions(within(dialog).getByLabelText('Tipo'), 'SAVINGS')
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }))
+
+    await waitFor(() => expect(groupTotal('USD')).toHaveTextContent(/US\$\s400,00/))
+    expect(card('Wise USD').querySelector('.account-balance')).toHaveTextContent(/US\$\s400,00/)
+    expect(groupTotal('BRL')).toHaveTextContent(/R\$\s1\.500,50/)
+    expect(screen.getByText('Conta "Wise USD" atualizada.')).toBeInTheDocument()
+  })
+})
+
 describe('archiving', () => {
   it('archives an account and moves it to the archived section', async () => {
     const api = installApi(MIXED)
@@ -553,6 +613,22 @@ describe('deleting', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Contas ativas' })).toHaveFocus(),
     )
+  })
+
+  it('moves focus to the empty-state action after the last account is deleted', async () => {
+    installApi([account({ id: 1, name: 'Carteira' })])
+    renderPage()
+    await screen.findByRole('heading', { name: 'Carteira' })
+
+    await chooseFromMenu('Carteira', 'Excluir')
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Excluir conta' })).getByRole('button', {
+        name: 'Excluir',
+      }),
+    )
+
+    expect(await screen.findByText('Nenhuma conta cadastrada')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nova conta' })).toHaveFocus())
   })
 
   it('keeps the dialog open and says why when the server refuses', async () => {

@@ -206,13 +206,19 @@ preferência de recorrentes. Executar mesmo assim continua possível.
 [design/DESIGN.md](design/DESIGN.md)). As ocorrências e todas as suas ações ficam
 nesse painel, numa região chamada "Ocorrências de <descrição>".
 
+- Só a exceção leva palavra: "Falhou", "Atrasada", "Pausada" ou "Encerrada".
+  Uma conta ativa sem exceção não leva nenhuma, porque a tela não tem como
+  provar que nada está devendo.
 - "Falhou" vem de `failedOccurrences`.
 - "Atrasada" vem de `GET /api/forecast?days=30`: um evento com o mesmo
   `commitmentId` e `dueStatus = LATE` (a data mostrada é o `dueDate`, e a
-  ocorrência marcada é a do `scheduledDate`). Sem essa resposta, a lista
-  funciona sem a marca, avisa que não verificou os atrasos e diz "Ativa" no
-  lugar de "Em dia". A previsão não traz atrasos de mais de 30 dias, então
-  eles também não são marcados aqui.
+  ocorrência marcada é a do `scheduledDate`). Só a pausa retira a marca: a conta
+  já encerrada que ficou devendo continua em "Precisa de você". Sem essa
+  resposta, a lista funciona sem a marca e avisa que não verificou os atrasos. A
+  previsão não traz atrasos de mais de 30 dias, então eles também não são
+  marcados aqui.
+- "Ativos" segue a próxima data (`nextDueDate`), sem data no fim, e o nome no
+  empate.
 - Com a cópia offline, escolher uma conta continua permitido (só lê); as ações
   que gravam ficam desabilitadas.
 - Sem resposta da API, o que nunca foi lido (as datas do escolhido ou os
@@ -230,7 +236,10 @@ ocorrência, não só o calendário da definição:
 - a reagendada aparece na data efetiva (`dueDate`), inclusive quando vem de uma
   data agendada fora da janela, e sai quando é movida para fora dela;
 - `scheduledDate` é a identidade da ocorrência para as rotas abaixo;
-- os totais somam apenas os itens listados.
+- os totais somam apenas os itens listados, com o que há a pagar
+  (`expenseTotals`; no dashboard, `upcomingExpenseTotals`) separado do que há a
+  receber (`incomeTotals`; `upcomingIncomeTotals`), pelo tipo da categoria: os
+  dois nunca são somados nem compensados.
 
 `nextDueDate` (lista de definições) segue a mesma regra: é a data efetiva da
 primeira ocorrência pendente de hoje em diante.

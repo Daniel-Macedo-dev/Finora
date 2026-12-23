@@ -123,13 +123,15 @@ export default function CommitmentPanel({
           />{' '}
           <span>por ocorrência</span>
         </p>
-        <p className="commitment-panel-state" data-state={state.word}>
-          <strong>{state.word}</strong>
-          {state.late?.since &&
-            `${state.word === 'Falhou' ? ', venceu em' : ' desde'} ${formatDate(state.late.since)}`}
-          {state.group === 'need' && state.paused && ', pausada'}
-          {state.group === 'need' && state.ended && ', encerrada'}
-        </p>
+        {state.word && (
+          <p className="commitment-panel-state" data-state={state.word}>
+            <strong>{state.word}</strong>
+            {state.late?.since &&
+              `${state.word === 'Falhou' ? ', venceu em' : ' desde'} ${formatDate(state.late.since)}`}
+            {state.group === 'need' && state.paused && ', pausada'}
+            {state.group === 'need' && state.ended && ', encerrada'}
+          </p>
+        )}
       </div>
 
       {notices}

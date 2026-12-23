@@ -5,6 +5,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { chromium } from 'playwright-core'
+import { HOME, UI } from './ui-texts.mjs'
 
 const require = createRequire(import.meta.url)
 const config = require('../src/config.js')
@@ -177,10 +178,16 @@ export async function waitForMain(browser, { shotName, timeout = 180000 } = {}) 
   }, { timeout })
 }
 
-/** First of: dashboard heading or login heading. Returns 'dashboard' | 'login'. */
+/** A name that begins with this text, read literally. */
+export const startsWith = (text) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
+
+/** The home's heading, whatever it says (same locator as expectHome in apps/web/e2e/helpers.ts). */
+export const homeHeading = (page) => page.locator(`.${HOME.className} h1`)
+
+/** First of: home heading or login heading. Returns 'dashboard' | 'login'. */
 export async function waitForFirstHeading(page, timeout = 120000) {
-  const dashboard = page.getByRole('heading', { name: 'Visão geral' })
-  const login = page.getByRole('heading', { name: /^Entrar/ })
+  const dashboard = homeHeading(page)
+  const login = page.getByRole('heading', { name: startsWith(UI.loginTitle.text) })
   await dashboard.or(login).first().waitFor({ state: 'visible', timeout })
   return (await dashboard.count()) > 0 ? 'dashboard' : 'login'
 }
@@ -253,23 +260,23 @@ export function uniqueIdentity() {
 
 export async function registerViaUi(page, identity) {
   await page.goto(`${ORIGIN}/register`)
-  await page.getByLabel('Nome').fill(identity.displayName)
-  await page.getByLabel('Usuário').fill(identity.username)
-  await page.getByLabel('Senha', { exact: true }).fill(identity.password)
-  await page.getByLabel('Confirmar senha').fill(identity.password)
-  await page.getByRole('button', { name: 'Criar conta' }).click()
+  await page.getByLabel(UI.registerName.text).fill(identity.displayName)
+  await page.getByLabel(UI.registerUsername.text).fill(identity.username)
+  await page.getByLabel(UI.registerPassword.text, { exact: true }).fill(identity.password)
+  await page.getByLabel(UI.registerConfirm.text).fill(identity.password)
+  await page.getByRole('button', { name: UI.registerSubmit.text }).click()
   // The recovery code is shown once and must be acknowledged before going on.
-  await page.getByLabel('Guardei meu código em um lugar seguro').check({ timeout: 60000 })
-  await page.getByRole('button', { name: 'Continuar para a visão geral' }).click()
-  await page.getByRole('heading', { name: 'Visão geral' }).waitFor({ state: 'visible', timeout: 60000 })
+  await page.getByLabel(UI.recoveryKept.text).check({ timeout: 60000 })
+  await page.getByRole('button', { name: UI.recoveryContinue.text }).click()
+  await homeHeading(page).waitFor({ state: 'visible', timeout: 60000 })
 }
 
-/** On the login page already (or go there), sign in and wait for the dashboard. */
+/** On the login page already (or go there), sign in and wait for the home. */
 export async function loginOnPage(page, identity) {
-  await page.getByLabel('Usuário').fill(identity.username)
-  await page.getByLabel('Senha', { exact: true }).fill(identity.password)
-  await page.getByRole('button', { name: 'Entrar' }).click()
-  await page.getByRole('heading', { name: 'Visão geral' }).waitFor({ state: 'visible', timeout: 60000 })
+  await page.getByLabel(UI.loginUsername.text).fill(identity.username)
+  await page.getByLabel(UI.loginPassword.text, { exact: true }).fill(identity.password)
+  await page.getByRole('button', { name: UI.loginSubmit.text }).click()
+  await homeHeading(page).waitFor({ state: 'visible', timeout: 60000 })
 }
 
 /** Service worker, vault IndexedDB and Cache Storage facts, read inside the page. */

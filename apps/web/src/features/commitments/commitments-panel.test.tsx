@@ -88,12 +88,19 @@ function json(body: unknown, status = 200): Response {
 interface ServerOptions {
   rows?: Commitment[]
   forecastDown?: boolean
+  /** The definitions the forecast marks as late. */
+  lateIds?: number[]
   /** The API refuses to execute; `leavesFailure` when it records the failed attempt. */
   refusal?: { detail: string; leavesFailure: boolean }
 }
 
 /** A small API: what is late, failed or executed changes the way the real one would. */
-function renderPage({ rows = [RENT, CONDO, GYM, CLUB], forecastDown, refusal }: ServerOptions = {}) {
+function renderPage({
+  rows = [RENT, CONDO, GYM, CLUB],
+  forecastDown,
+  lateIds = [2],
+  refusal,
+}: ServerOptions = {}) {
   const server = { rows, row: occurrence(), late: true }
   vi.stubGlobal(
     'fetch',
@@ -130,7 +137,12 @@ function renderPage({ rows = [RENT, CONDO, GYM, CLUB], forecastDown, refusal }: 
         if (forecastDown) return json({ status: 500, detail: 'falhou' }, 500)
         return json({
           events: server.late
-            ? [{ commitmentId: 2, dueStatus: 'LATE', dueDate: DUE, scheduledDate: DUE }]
+            ? lateIds.map((commitmentId) => ({
+                commitmentId,
+                dueStatus: 'LATE',
+                dueDate: DUE,
+                scheduledDate: DUE,
+              }))
             : [],
         })
       }
@@ -166,6 +178,13 @@ const rowOf = (description: string) => rowButton(description).closest('li') as H
 const groupTitleOf = (description: string) =>
   rowButton(description).closest('.commitment-group')?.querySelector('h2')?.textContent
 
+/** The word of an exception; null for a bill with nothing to say. */
+const wordOf = (description: string) =>
+  rowOf(description).querySelector('.commitment-state')?.textContent ?? null
+
+const panelState = (panel: HTMLElement) =>
+  panel.querySelector('.commitment-panel-state')?.textContent ?? null
+
 async function choose(description: string) {
   await userEvent.click(
     await screen.findByRole('button', { name: `Ocorrências de ${description}` }),
@@ -200,7 +219,9 @@ describe('a lista diz primeiro o que precisa da pessoa', () => {
     expect(within(rowOf('Condomínio')).getByText('Atrasada')).toBeInTheDocument()
     expect(within(rowOf('Condomínio')).getByText(`Venceu em ${br(DUE)}`)).toBeInTheDocument()
     expect(within(rowOf('Academia')).getByText('Falhou')).toBeInTheDocument()
-    expect(within(rowOf('Aluguel')).getByText('Em dia')).toBeInTheDocument()
+    // The forecast leaves out very old arrears: an active bill claims nothing.
+    expect(wordOf('Aluguel')).toBeNull()
+    expect(screen.queryByText(/^(Em dia|Ativa)$/)).not.toBeInTheDocument()
 
     const folded = screen.getByRole('button', { name: 'Pausados (1)' })
     expect(folded).toHaveAttribute('aria-expanded', 'false')
@@ -211,19 +232,96 @@ describe('a lista diz primeiro o que precisa da pessoa', () => {
     expect(within(rowOf('Clube')).getByText('Pausada')).toBeInTheDocument()
   })
 
-  it('funciona sem a previsão: nenhuma marca de atraso e nada de "em dia"', async () => {
+  it('funciona sem a previsão: nenhuma marca de atraso e nenhuma palavra nas ativas', async () => {
     renderPage({ forecastDown: true })
     await screen.findByRole('button', { name: 'Ocorrências de Condomínio' })
 
     expect(screen.getByText('Não foi possível verificar os atrasos agora.')).toBeInTheDocument()
     expect(screen.queryByText('Atrasada')).not.toBeInTheDocument()
-    expect(screen.queryByText('Em dia')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^(Em dia|Ativa)$/)).not.toBeInTheDocument()
     expect(groupTitleOf('Condomínio')).toBe('Ativos')
-    expect(within(rowOf('Condomínio')).getByText('Ativa')).toBeInTheDocument()
+    expect(wordOf('Condomínio')).toBeNull()
     expect(within(rowOf('Academia')).getByText('Falhou')).toBeInTheDocument()
 
     const panel = await choose('Condomínio')
     expect(await within(panel).findByText('Agendada')).toBeInTheDocument()
+    expect(panelState(panel)).toBeNull()
+  })
+
+  it('ordena as ativas pela próxima data, sem data no fim e empate pelo nome', async () => {
+    renderPage({
+      lateIds: [],
+      rows: [
+        commitment(1, 'Sem data', { nextDueDate: null }),
+        commitment(2, 'Zelador', { nextDueDate: isoFromToday(3) }),
+        commitment(3, 'Água', { nextDueDate: isoFromToday(3) }),
+        commitment(4, 'Depois', { nextDueDate: isoFromToday(40) }),
+        commitment(5, 'Antes', { nextDueDate: isoFromToday(1) }),
+      ],
+    })
+    await screen.findByRole('button', { name: 'Ocorrências de Antes' })
+
+    expect(
+      screen
+        .getAllByRole('button', { name: /^Ocorrências de / })
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(
+      ['Antes', 'Água', 'Zelador', 'Depois', 'Sem data'].map((name) => `Ocorrências de ${name}`),
+    )
+  })
+})
+
+describe('encerrada ou pausada com data atrasada', () => {
+  /** Ended after the late date, so that date still counts. */
+  const ENDED = commitment(5, 'Sofá', { endDate: isoFromToday(-1), nextDueDate: null })
+
+  it('a encerrada e atrasada precisa da pessoa, na linha, no grupo e no painel', async () => {
+    renderPage({ rows: [RENT, ENDED], lateIds: [5] })
+    const panel = await choose('Sofá')
+
+    expect(groupTitleOf('Sofá')).toBe('Precisa de você')
+    expect(wordOf('Sofá')).toBe('Atrasada')
+    expect(within(rowOf('Sofá')).getByText('Encerrada')).toBeInTheDocument()
+    expect(within(rowOf('Sofá')).getByText(`Venceu em ${br(DUE)}`)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Encerrados/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Fora das projeções/)).not.toBeInTheDocument()
+    expect(panelState(panel)).toBe(`Atrasada desde ${br(DUE)}, encerrada`)
+    // The same word on the date, not "Agendada".
+    await waitFor(() => expect(within(panel).getAllByText('Atrasada')).toHaveLength(2))
+    expect(within(panel).queryByText('Agendada')).not.toBeInTheDocument()
+
+    await execute(panel)
+
+    // Nothing is owed any more: it folds away, opened, still chosen.
+    expect(await within(panel).findByText('Executada')).toBeInTheDocument()
+    await waitFor(() => expect(wordOf('Sofá')).toBe('Encerrada'))
+    expect(screen.getByRole('button', { name: 'Encerrados (1)' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    expect(rowButton('Sofá')).toHaveAttribute('aria-current', 'true')
+    expect(panelState(panel)).toBe('Encerrada')
+  })
+
+  it('a falha continua na frente, com o atraso e o fim ditos', async () => {
+    renderPage({ rows: [{ ...ENDED, failedOccurrences: 1 }], lateIds: [5] })
+    const panel = await choose('Sofá')
+
+    expect(groupTitleOf('Sofá')).toBe('Precisa de você')
+    expect(wordOf('Sofá')).toBe('Falhou')
+    expect(within(rowOf('Sofá')).getByText('Encerrada')).toBeInTheDocument()
+    expect(within(rowOf('Sofá')).getByText(`Venceu em ${br(DUE)}`)).toBeInTheDocument()
+    expect(panelState(panel)).toBe(`Falhou, venceu em ${br(DUE)}, encerrada`)
+  })
+
+  it('a pausada não leva marca de atraso', async () => {
+    renderPage({ rows: [CLUB], lateIds: [4] })
+    await screen.findByRole('button', { name: 'Ocorrências de Clube' })
+
+    expect(groupTitleOf('Clube')).toBe('Pausados (1)')
+    expect(wordOf('Clube')).toBe('Pausada')
+    expect(screen.queryByText('Atrasada')).not.toBeInTheDocument()
+    expect(screen.queryByText(`Venceu em ${br(DUE)}`)).not.toBeInTheDocument()
   })
 })
 
@@ -238,8 +336,8 @@ describe('linha, grupo e painel concordam', () => {
 
     expect(await within(panel).findByText('Executada')).toBeInTheDocument()
     await waitFor(() => expect(groupTitleOf('Condomínio')).toBe('Ativos'))
-    expect(within(rowOf('Condomínio')).getByText('Em dia')).toBeInTheDocument()
-    expect(within(panel).getByText('Em dia')).toBeInTheDocument()
+    expect(wordOf('Condomínio')).toBeNull()
+    expect(panelState(panel)).toBeNull()
     expect(screen.queryByText('Atrasada')).not.toBeInTheDocument()
     expect(rowButton('Condomínio')).toHaveAttribute('aria-current', 'true')
     // The button that was pressed is gone: focus stays on its date.

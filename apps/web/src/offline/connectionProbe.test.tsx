@@ -295,6 +295,112 @@ describe('when nothing is asked', () => {
   })
 })
 
+/** Holds the next request until the test says whether it was answered. */
+function holdNext() {
+  let resolve: (response: Response) => void = () => {}
+  let reject: (error: Error) => void = () => {}
+  fetchStub.mockImplementationOnce((input, init) => {
+    server.calls.push(`${init?.method ?? 'GET'} ${String(input).replace(/^\/api/, '')}`)
+    return new Promise<Response>((answered, failed) => {
+      resolve = answered
+      reject = failed
+    })
+  })
+  return {
+    answer: () => act(async () => resolve(json([]))),
+    silence: () => act(async () => reject(new TypeError('Failed to fetch'))),
+  }
+}
+
+/** Sends an ordinary request whose answer the test holds. */
+function sendHeld() {
+  const request = holdNext()
+  void api.get('/notifications')
+  return request
+}
+
+const loseNetwork = () => act(() => {
+  window.dispatchEvent(new Event('offline'))
+})
+
+const pressRetry = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+}
+
+describe('news arrives while a question is out', () => {
+  it.each([
+    ['the network is reported lost', loseNetwork, 'OFFLINE'],
+    ['the button is pressed', pressRetry, 'RECONNECTING'],
+  ])('notices the silence after an earlier request is answered, when %s', async (_name, askNow, expected) => {
+    await openScreen()
+    const earlier = sendHeld()
+    const question = holdNext()
+    askNow()
+    server.up = false
+
+    await earlier.answer()
+    await question.silence()
+    await wait(0)
+
+    expect(state()).toBe(expected)
+    expect(server.probes()).toBe(2)
+  })
+
+  it.each([
+    ['sent before the question', true],
+    ['sent after the question', false],
+  ])('stays online without blinking when the next question is answered, after a request %s', async (_name, before) => {
+    const { seen } = await openScreen()
+    const earlier = before ? sendHeld() : null
+    const question = holdNext()
+    loseNetwork()
+    const request = earlier ?? sendHeld()
+
+    await request.answer()
+    await question.silence()
+    await wait(600_000)
+
+    expect(state()).toBe('ONLINE')
+    expect(new Set(seen)).toEqual(new Set(['ONLINE']))
+    expect(server.probes()).toBe(2)
+  })
+
+  it('does not ask again for a question that a newer one replaced', async () => {
+    await openScreen()
+    const older = holdNext()
+    loseNetwork()
+    holdNext()
+    pressRetry()
+
+    await older.silence()
+    await wait(600_000)
+
+    expect(server.probes()).toBe(2)
+    expect(state()).toBe('ONLINE')
+  })
+
+  it.each([
+    ['with no news', false],
+    ['after a late answer', true],
+  ])('changes nothing once the provider is gone, %s', async (_name, late) => {
+    const { seen, unmount } = await openScreen()
+    const earlier = sendHeld()
+    const question = holdNext()
+    loseNetwork()
+    if (late) await earlier.answer()
+    const before = seen.length
+
+    unmount()
+    await question.silence()
+    await wait(600_000)
+
+    expect(server.probes()).toBe(1)
+    expect(seen).toHaveLength(before)
+    expect(onlineManager.isOnline()).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 /** Stands for the protected app, which replays the queue as AppShell does. */
 function App() {
   const vault = useVault()

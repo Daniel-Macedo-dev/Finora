@@ -195,11 +195,15 @@ describe('1. the long card name never widens the page', () => {
     expect(name).toHaveClass('cc-identity-name')
     expect(name.closest('.cc-identity')).not.toBeNull()
     expect(within(header).getByText('final 4242')).toBeInTheDocument()
-    // The actions beside the title never carry the name.
-    const actions = header.querySelector('.cc-detail-actions') as HTMLElement
+    // The header holds no button: the actions sit in the sums column and never
+    // carry the name.
+    expect(within(header).queryByRole('button')).toBeNull()
+    const summary = screen.getByRole('region', { name: 'Resumo da fatura' })
+    const actions = summary.querySelector('.eq-actions') as HTMLElement
     expect(actions).not.toBeNull()
     expect(actions.textContent).not.toContain(LONG_NAME)
     expect(within(actions).getByRole('button', { name: 'Pagar fatura' })).toBeInTheDocument()
+    expect(within(actions).getByRole('button', { name: 'Novo ajuste' })).toBeInTheDocument()
   })
 
   it('wraps the card name anywhere instead of letting it widen the row', () => {
@@ -431,7 +435,11 @@ describe('5. the undo sits on the adjustment title line', () => {
     const lines = within(screen.getByRole('region', { name: 'Lançamentos' }))
     const headers = lines.getAllByRole('columnheader')
     const row = lines.getByRole('row', { name: /Anuidade/ })
-    expect(within(row).getAllByRole('cell')).toHaveLength(headers.length)
+    // One cell less than the headers, because the description spans two columns.
+    const cells = within(row).getAllByRole('cell') as HTMLTableCellElement[]
+    expect(cells).toHaveLength(headers.length - 1)
+    expect(cells[0].colSpan).toBe(2)
+    expect(cells.reduce((columns, cell) => columns + cell.colSpan, 0)).toBe(headers.length)
     expect(row.textContent).toMatch(/R\$\s49,90$/)
   })
 })

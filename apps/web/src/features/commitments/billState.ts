@@ -25,29 +25,28 @@ export function lateBills(events: ForecastEvent[]): Map<number, LateBill> {
   return bills
 }
 
-export type BillWord = 'Falhou' | 'Atrasada' | 'Em dia' | 'Ativa' | 'Pausada' | 'Encerrada'
+export type BillWord = 'Falhou' | 'Atrasada' | 'Pausada' | 'Encerrada'
 export type BillGroup = 'need' | 'active' | 'folded'
 
 export interface BillState {
-  word: BillWord
+  /** Only an exception has a word: the forecast cannot prove that nothing is owed. */
+  word: BillWord | null
   group: BillGroup
   ended: boolean
   paused: boolean
   late: LateBill | null
 }
 
-/**
- * `late` is null while the forecast has not answered or could not be read: an
- * active bill is then only "Ativa", never claimed to be "Em dia".
- */
+/** `late` is null while the forecast has not answered or could not be read. */
 export function billState(commitment: Commitment, late: Map<number, LateBill> | null): BillState {
   const ended = commitment.endDate !== null && commitment.endDate < todayIso()
   const paused = !ended && !commitment.active
-  const lateBill = ended || paused ? null : (late?.get(commitment.id) ?? null)
+  // Pausing drops the mark; ending does not forgive what already fell due.
+  const lateBill = commitment.active ? (late?.get(commitment.id) ?? null) : null
   const base = { ended, paused, late: lateBill }
   if (commitment.failedOccurrences > 0) return { ...base, word: 'Falhou', group: 'need' }
+  if (lateBill) return { ...base, word: 'Atrasada', group: 'need' }
   if (ended) return { ...base, word: 'Encerrada', group: 'folded' }
   if (paused) return { ...base, word: 'Pausada', group: 'folded' }
-  if (lateBill) return { ...base, word: 'Atrasada', group: 'need' }
-  return { ...base, word: late ? 'Em dia' : 'Ativa', group: 'active' }
+  return { ...base, word: null, group: 'active' }
 }

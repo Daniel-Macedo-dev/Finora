@@ -128,7 +128,8 @@
   border-color: var(--brand-soft-edge);
 }
 
-/* The page's signature: the state, in words, in a column of its own. */
+/* The page's signature: an exception, in words, in a column of its own. A bill
+   with nothing to say has no column, and its name takes the width. */
 .commitment-state {
   grid-area: state;
   color: var(--ink-muted);
@@ -191,12 +192,19 @@
 @container commitment-list (min-width: 17rem) {
   .commitment-row {
     display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title title'
+      'next amount';
+    align-content: center;
+    align-items: baseline;
+  }
+
+  .commitment-row-worded {
     grid-template-columns: 4.5rem minmax(0, 1fr) auto;
     grid-template-areas:
       'state title title'
       'state next amount';
-    align-content: center;
-    align-items: baseline;
   }
 }
 

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { CalendarClock, ChevronRight, Plus, RefreshCw } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
-import CurrencyTotal from '../../components/CurrencyTotal'
 import Dialog from '../../components/Dialog'
 import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
@@ -15,6 +14,7 @@ import CommitmentForm from './CommitmentForm'
 import CommitmentPanel from './CommitmentPanel'
 import Unavailable from './Unavailable'
 import UpcomingList from './UpcomingList'
+import UpcomingTotals from './UpcomingTotals'
 import LegacyCardMappingDialog from './LegacyCardMappingDialog'
 import {
   useCommitments,
@@ -41,6 +41,16 @@ function rowDate({ commitment, state }: Bill): string {
   return commitment.nextDueDate
     ? `Próximo: ${formatDate(commitment.nextDueDate)}`
     : 'Sem próxima ocorrência'
+}
+
+/** By the next date (ISO text), a bill without one last, ties by name. */
+function byNextDate({ commitment: a }: Bill, { commitment: b }: Bill): number {
+  if (a.nextDueDate !== b.nextDueDate) {
+    if (a.nextDueDate === null) return 1
+    if (b.nextDueDate === null) return -1
+    return a.nextDueDate < b.nextDueDate ? -1 : 1
+  }
+  return a.description.localeCompare(b.description, 'pt-BR')
 }
 
 /** Names the folded group after what is really in it. */
@@ -94,7 +104,7 @@ export default function CommitmentsPage() {
     state: billState(commitment, late),
   }))
   const need = bills.filter((bill) => bill.state.group === 'need')
-  const active = bills.filter((bill) => bill.state.group === 'active')
+  const active = bills.filter((bill) => bill.state.group === 'active').sort(byNextDate)
   const folded = bills.filter((bill) => bill.state.group === 'folded')
   // A deleted bill is no longer found: the panel goes back to the next months.
   const chosen = bills.find((bill) => bill.commitment.id === chosenId) ?? null
@@ -190,18 +200,20 @@ export default function CommitmentsPage() {
       <li key={id} className="commitment-item">
         <button
           type="button"
-          className="commitment-row"
+          className={`commitment-row${state.word ? ' commitment-row-worded' : ''}`}
           data-bill={id}
           // Choosing only reads, so the offline copy keeps it enabled.
           data-offline-allowed="true"
           aria-label={`Ocorrências de ${commitment.description}`}
-          aria-describedby={`bill-${id}-state bill-${id}-amount bill-${id}-date`}
+          aria-describedby={`${state.word ? `bill-${id}-state ` : ''}bill-${id}-amount bill-${id}-date`}
           aria-current={isChosen ? 'true' : undefined}
           onClick={() => setChosenId(id)}
         >
-          <span id={`bill-${id}-state`} className="commitment-state" data-state={state.word}>
-            {state.word}
-          </span>
+          {state.word && (
+            <span id={`bill-${id}-state`} className="commitment-state" data-state={state.word}>
+              {state.word}
+            </span>
+          )}
           <span className="commitment-title">
             <span className="commitment-description">{commitment.description}</span>
             {commitment.executionMode === 'AUTOMATIC' && (
@@ -377,8 +389,11 @@ export default function CommitmentsPage() {
                 <p className="panel-empty">Nenhum vencimento na janela projetada.</p>
               ) : (
                 <>
-                  <CurrencyTotal label="Total projetado" totals={upcoming.data.totals} />
                   <UpcomingList items={upcoming.data.items} />
+                  <UpcomingTotals
+                    expense={upcoming.data.expenseTotals}
+                    income={upcoming.data.incomeTotals}
+                  />
                 </>
               )}
             </aside>
