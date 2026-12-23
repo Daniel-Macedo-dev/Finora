@@ -265,7 +265,7 @@ describe('local "today" at 22:30 in UTC-3', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
         if (url.includes('/commitments/upcoming')) {
-          return jsonResponse({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+          return jsonResponse({ from: '2026-03-01', to: '2026-06-01', items: [] })
         }
         if (url.includes('/commitments')) return jsonResponse([COMMITMENT])
         return jsonResponse([])
@@ -283,7 +283,7 @@ describe('local "today" at 22:30 in UTC-3', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
         if (url.includes('/commitments/upcoming')) {
-          return jsonResponse({ from: '2026-03-01', to: '2026-06-01', totals: { byCurrency: {} }, items: [] })
+          return jsonResponse({ from: '2026-03-01', to: '2026-06-01', items: [] })
         }
         if (url.includes('/commitments')) return jsonResponse([{ ...COMMITMENT, endDate: '2026-03-13' }])
         return jsonResponse([])

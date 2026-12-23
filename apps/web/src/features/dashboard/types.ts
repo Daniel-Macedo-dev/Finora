@@ -145,8 +145,12 @@ export interface DashboardData {
   /** One homogeneous series per currency present in the window. */
   trend: MonthTrendSeries[]
   upcomingCommitments: UpcomingCommitment[]
-  /** Grouped native totals; commitments may settle in different currencies. */
-  upcomingCommitmentsTotal: CurrencyTotals
+  /**
+   * Bills and income among the upcoming commitments, never added together.
+   * Absent in offline copies saved before they existed.
+   */
+  upcomingExpenseTotals?: CurrencyTotals
+  upcomingIncomeTotals?: CurrencyTotals
   goals: GoalSnapshot[]
   recentTransactions: Transaction[]
   cards: CardsOverview | null
