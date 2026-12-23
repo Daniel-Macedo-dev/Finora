@@ -8,6 +8,7 @@ import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
 import RecoveryCodeStep from './RecoveryCodeStep'
 import { serverFieldErrors } from './fieldErrors'
+import { passwordBytesError } from './passwordBytes'
 import { useCurrentUser, useRecover } from './api'
 
 interface FieldErrors {
@@ -82,8 +83,11 @@ export default function ForgotPasswordPage() {
     if (!recoveryCode.trim()) {
       next.recoveryCode = 'Informe o código de recuperação.'
     }
+    const bytesError = passwordBytesError(newPassword)
     if (newPassword.length < 8 || newPassword.length > 72) {
       next.newPassword = 'A nova senha deve ter entre 8 e 72 caracteres.'
+    } else if (bytesError) {
+      next.newPassword = bytesError
     } else if (confirmNewPassword !== newPassword) {
       next.confirmNewPassword = 'A confirmação não coincide com a nova senha.'
     }
