@@ -37,7 +37,9 @@ const server = {
   invoicePaid: false,
   forecastFails: false,
   dashboardFails: false,
-  failWrites: null as null | 'refused' | 'lost',
+  failWrites: null as null | 'refused' | 'lost' | 'broken',
+  /** A second entry that could be the rent. */
+  twoLikely: false,
   /** The write is applied and the answer is lost on the way back. */
   appliedThenLost: false,
   /** Nothing answers: the connection is gone. */
@@ -101,7 +103,7 @@ function reset() {
     down: false, gate: null, provisional: true, missingRate: false, usdRate: false, empty: false, zeroAccount: false,
     firstBalance: 0, accountsFail: false, accountsGate: null,
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
-    held: null, unreadFails: false, late: {}, lateIncome: false, noRecoveryCode: false,
+    held: null, unreadFails: false, late: {}, lateIncome: false, noRecoveryCode: false, twoLikely: false,
     account: null,
   })
 }
@@ -113,6 +115,11 @@ function bill(over: Record<string, unknown>) {
     ...over,
   }
 }
+
+/** What the invoice still owes, as the API would say it. */
+const owed = () => Math.round((975.73 - server.payments
+  .filter((line) => line.status === 'COMPLETED')
+  .reduce((sum, line) => sum + line.amount, 0)) * 100) / 100
 
 function events() {
   if (server.empty) return []
@@ -154,7 +161,7 @@ function events() {
   }
   if (!server.invoicePaid) {
     list.push(bill({
-      date: TODAY, description: 'Fatura Nubank', amount: -975.73, source: 'CARD_INVOICE', commitmentId: null,
+      date: TODAY, description: 'Fatura Nubank', amount: -owed(), source: 'CARD_INVOICE', commitmentId: null,
       scheduledDate: null, invoiceId: 3, creditCardId: 2, dueDate: RENT_DAY, dueStatus: 'LATE', balanceAfter: figures().left,
     }))
   }
@@ -223,14 +230,14 @@ function write(path: string, body: Record<string, unknown>) {
     const payment = { id: 55 + server.payments.length, amount: Number(body.amount), paidOn: String(body.paidOn), status: 'COMPLETED' }
     server.payments.push(payment)
     server.invoicePaid = payment.amount === 975.73
-    return payment
+    return { ...payment, invoiceOutstandingAmount: owed() }
   }
   const reversed = /payments\/(\d+)\/reverse$/.exec(path)
   if (reversed) {
     const payment = server.payments.find((line) => line.id === Number(reversed[1]))
     if (payment) payment.status = 'REVERSED'
     server.invoicePaid = false
-    return payment
+    return { ...payment, invoiceOutstandingAmount: owed() }
   }
   return { id: 99 }
 }
@@ -250,6 +257,7 @@ beforeEach(() => {
       if (server.gate) await server.gate
       if (server.failWrites === 'refused') return respond({ detail: 'Não foi possível lançar agora.' }, 409)
       if (server.failWrites === 'lost') throw new TypeError('Failed to fetch')
+      if (server.failWrites === 'broken') return respond({ detail: 'Erro interno.' }, 500)
       const answer = write(path, init?.body ? JSON.parse(String(init.body)) : {})
       if (server.appliedThenLost) {
         server.down = true
@@ -283,7 +291,8 @@ beforeEach(() => {
       if (server.candidatesFail) return respond({ detail: 'x' }, 500)
       // As the API does: an answered occurrence has no entry left to offer.
       if (server.rent !== 'SCHEDULED') return respond([])
-      return respond([{ source: 'TRANSACTION', id: 31, description: 'Aluguel pago', date: RENT_DAY, amount: 2100, currency: 'BRL', likely: true }])
+      const first = { source: 'TRANSACTION', id: 31, description: 'Aluguel pago', date: RENT_DAY, amount: 2100, currency: 'BRL', likely: true }
+      return respond(server.twoLikely ? [first, { ...first, id: 32, description: 'Aluguel em dobro' }] : [first])
     }
     if (path.endsWith('/occurrences')) {
       const plan = path.includes('/commitments/7/')
@@ -293,7 +302,7 @@ beforeEach(() => {
       }] })
     }
     if (path.includes('/invoices/')) {
-      return respond({ payments: server.payments })
+      return respond({ invoice: { outstandingAmount: owed() }, payments: server.payments })
     }
     if (path === '/transactions') {
       const content = server.entries
@@ -900,14 +909,16 @@ describe('figures after an answer', () => {
     expect(ahead()).not.toHaveTextContent(money('R$ 1.324,27'))
     expect(bell()).not.toHaveAccessibleName(/3 não lidas/)
     const early = server.held.splice(0)
-    await user.click(await within(row('Aluguel')).findByRole('button', { name: 'É outro' }))
-    await user.click(button('Aluguel', /Paguei: lançar/))
-    await within(row('Aluguel')).findByRole('button', { name: 'Desfazer' })
+    // Nothing is posted from the forecast still being read; a link posts nothing new.
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ }))
+    // The link's own reads of the figures are on their way.
+    await waitFor(() => expect(server.held!.length).toBeGreaterThanOrEqual(2))
     const late = server.held.splice(0)
     server.held = null
     // The newer reads answer first, the older ones after them.
     await act(async () => late.forEach((release) => release()))
     await act(async () => early.forEach((release) => release()))
+    await within(row('Aluguel')).findByRole('button', { name: 'Desfazer' })
     await expectFigures('R$ 2.400,00', 'R$ 300,05', 'R$ 1.100,00', 1)
 
     await user.click(button('Plano de saúde', 'Desfazer'))
@@ -1246,6 +1257,274 @@ describe('reading the statement', () => {
     await loaded()
     await waitFor(() => expect(sentence()).toHaveTextContent(`até ${dayMonth(addDays(TODAY, 30))}`))
     expect(sentence()).not.toHaveTextContent(`até ${dayMonth(addDays(TODAY, 90))}`)
+  })
+})
+
+describe('a refusal is not a lost answer', () => {
+  const plan = () => within(row('Plano de saúde'))
+  const noAnswers = () => {
+    expect(plan().queryByRole('button', { name: /lançar|Não vou|Ainda não|Mudar a data/ })).not.toBeInTheDocument()
+    expect(plan().queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+  }
+
+  it.each([
+    ['Paguei: lançar', /Paguei: lançar/],
+    ['Não vou pagar', /Não vou pagar/],
+  ])('"%s" refused for a bill already posted offers no undo, posting or skip', async (_, label) => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    // The automatic run posted it and the screen has not heard yet.
+    server.plan = 'MATERIALIZED'
+    server.failWrites = 'refused'
+    await user.click(button('Plano de saúde', label))
+    expect(await plan().findByRole('alert')).toHaveTextContent('Não foi possível lançar agora.')
+    await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent('não está mais esperando resposta'))
+    // A new connection report asks nothing about a refusal.
+    act(() => { reportApiReachability(false) })
+    act(() => { reportApiReachability(true) })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    noAnswers()
+    expect(plan().getByRole('alert')).toHaveTextContent('Não foi possível lançar agora.')
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('a refused payment of an invoice already paid offers no payment or undo', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    server.invoicePaid = true
+    server.failWrites = 'refused'
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    const invoice = () => within(row('Fatura Nubank'))
+    expect(await invoice().findByRole('alert')).toHaveTextContent('Não foi possível lançar agora.')
+    await waitFor(() => expect(row('Fatura Nubank')).toHaveTextContent('não está mais esperando resposta'))
+    expect(invoice().queryByRole('button', { name: /Registrar|Desfazer/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('every likely entry is asked about', () => {
+  it('asks about the second one, and records only after each was rejected', async () => {
+    server.twoLikely = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: 'É outro' }))
+    expect(row('Aluguel')).toHaveTextContent('Aluguel em dobro')
+    expect(within(row('Aluguel')).queryByRole('button', { name: /Paguei/ })).not.toBeInTheDocument()
+    expect(button('Aluguel', /É esse: ligar/)).toHaveFocus()
+    await user.click(button('Aluguel', 'É outro'))
+    expect(button('Aluguel', /Paguei: lançar/)).toHaveFocus()
+    expect(writes()).toEqual([])
+  })
+})
+
+describe('nothing is recorded from a forecast that is not current', () => {
+  const WAIT = 'só depois de atualizar a previsão'
+
+  async function writeExpense(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole('option', { name: 'Alimentação' })
+    await user.type(screen.getByRole('textbox', { name: 'Gastei' }), '612,40')
+    await user.type(screen.getByRole('textbox', { name: 'Com o quê' }), 'Plano de saúde')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Categoria' }), 'Alimentação')
+    await user.click(screen.getByRole('button', { name: 'Anotar' }))
+    await screen.findByText('Gasto anotado.')
+  }
+
+  it('holds "Paguei: lançar" when the reread after a written expense fails', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    server.forecastFails = true
+    await writeExpense(user)
+    const yes = button('Plano de saúde', /Paguei: lançar/)
+    await waitFor(() => expect(yes).toBeDisabled())
+    expect(yes).toHaveAccessibleDescription(new RegExp(WAIT))
+    await user.click(yes)
+    expect(writes()).toEqual(['/transactions'])
+  })
+
+  it('holds it while the forecast is read again, then gives it back', async () => {
+    renderHome()
+    await loaded()
+    button('Plano de saúde', /Paguei: lançar/)
+    server.held = []
+    act(() => { void client.invalidateQueries({ queryKey: ['forecast'] }) })
+    await waitFor(() => expect(button('Plano de saúde', /Paguei: lançar/)).toBeDisabled())
+    expect(row('Plano de saúde')).toHaveTextContent(WAIT)
+    const release = server.held
+    server.held = null
+    await act(async () => release.forEach((done) => done()))
+    await waitFor(() => expect(button('Plano de saúde', /Paguei: lançar/)).toBeEnabled())
+  })
+
+  it('holds the invoice payment too, and says why', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    server.forecastFails = true
+    await act(() => client.invalidateQueries({ queryKey: ['forecast'] }))
+    const pay = button('Fatura Nubank', /^Registrar R\$/)
+    await waitFor(() => expect(pay).toBeDisabled())
+    expect(pay).toHaveAccessibleDescription(new RegExp(WAIT))
+  })
+
+  it('keeps focus on the row when a refusal leaves the button waiting, then gives it the button', async () => {
+    server.failWrites = 'refused'
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    button('Plano de saúde', /Paguei: lançar/)
+    let release!: () => void
+    server.gate = new Promise((resolve) => { release = resolve })
+    await user.click(button('Plano de saúde', /Paguei: lançar/))
+    server.held = []
+    await act(async () => release())
+    await waitFor(() => expect(line('Plano de saúde')).toHaveFocus())
+    const reads = server.held
+    server.held = null
+    await act(async () => reads.forEach((done) => done()))
+    await waitFor(() => expect(button('Plano de saúde', /Paguei: lançar/)).toHaveFocus())
+  })
+})
+
+describe('the writing line', () => {
+  async function fill(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole('option', { name: 'Alimentação' })
+    await screen.findByRole('option', { name: 'Conta Corrente' })
+    await user.type(screen.getByRole('textbox', { name: 'Gastei' }), '12,50')
+    await user.type(screen.getByRole('textbox', { name: 'Com o quê' }), 'Café')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Categoria' }), 'Alimentação')
+  }
+  const sent = () => vi.mocked(fetch).mock.calls.find(
+    ([input, init]) => init?.method === 'POST' && String(input).endsWith('/transactions'),
+  )!
+  const entryReads = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/transactions?')).length
+  const UNKNOWN = 'Não deu para confirmar se o gasto foi salvo. Confira em "Anotado hoje" antes de anotar de novo.'
+
+  it.each(['lost', 'broken'] as const)('says it cannot tell after a %s answer and reads today again', async (how) => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await fill(user)
+    const before = entryReads()
+    server.failWrites = how
+    await user.click(screen.getByRole('button', { name: 'Anotar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNKNOWN)
+    expect(screen.getByRole('textbox', { name: 'Gastei' })).toHaveValue('12,50')
+    expect(screen.getByRole('textbox', { name: 'Com o quê' })).toHaveValue('Café')
+    await waitFor(() => expect(entryReads()).toBeGreaterThan(before))
+  })
+
+  it('keeps the server message when the expense is refused', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await fill(user)
+    server.failWrites = 'refused'
+    await user.click(screen.getByRole('button', { name: 'Anotar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível lançar agora.')
+    expect(screen.queryByText(UNKNOWN)).not.toBeInTheDocument()
+  })
+
+  it('sends no currency with "Sem conta", so the server uses the base one', async () => {
+    // Neither read says which currency is the base.
+    server.dashboardFails = true
+    server.forecastFails = true
+    const user = userEvent.setup()
+    renderHome()
+    await fill(user)
+    await user.selectOptions(screen.getByRole('combobox', { name: 'de' }), 'Sem conta')
+    await user.click(screen.getByRole('button', { name: 'Anotar' }))
+    await screen.findByText('Gasto anotado.')
+    const body = JSON.parse(String(sent()[1]!.body))
+    expect(body).not.toHaveProperty('currency')
+    expect(body.accountId).toBeNull()
+  })
+
+  it('erases nothing typed during the save, keeps focus and sends once', async () => {
+    let release!: () => void
+    server.gate = new Promise((resolve) => { release = resolve })
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await fill(user)
+    const save = screen.getByRole('button', { name: 'Anotar' })
+    await user.click(save)
+    // Busy, but still the control that holds the focus.
+    await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'true'))
+    expect(save).not.toHaveAttribute('disabled')
+    await user.click(save)
+    const what = screen.getByRole('textbox', { name: 'Com o quê' })
+    await user.clear(what)
+    await user.type(what, 'Pão')
+    await act(async () => release())
+    await screen.findByText('Gasto anotado.')
+    expect(what).toHaveValue('Pão')
+    expect(what).toHaveFocus()
+    expect(screen.getByRole('textbox', { name: 'Gastei' })).toHaveValue('')
+    expect(writes()).toEqual(['/transactions'])
+  })
+})
+
+describe('what an invoice still owes', () => {
+  const offer = (value: string) => new RegExp(`Registrar pagamento de ${money(value).source}`)
+
+  async function payPart(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    const amount = within(row('Fatura Nubank')).getByLabelText('Valor pago')
+    await user.clear(amount)
+    await user.type(amount, '100')
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    await waitFor(() => expect(row('Fatura Nubank')).toHaveTextContent(/Pagamento registrado/))
+  }
+
+  it('offers only the rest after a part payment and all again after its undo, with no new forecast', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    server.forecastFails = true
+    await payPart(user)
+    await user.click(button('Fatura Nubank', offer('R$ 875,73')))
+    expect(within(row('Fatura Nubank')).getByLabelText('Valor pago')).toHaveValue('875,73')
+    expect(button('Fatura Nubank', /^Registrar R\$/)).toBeEnabled()
+    await user.click(button('Fatura Nubank', 'Desfazer'))
+    await within(row('Fatura Nubank')).findByRole('button', { name: offer('R$ 975,73') })
+  })
+
+  it('offers nothing after paying all of it, with no new forecast', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    server.forecastFails = true
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    await waitFor(() => expect(row('Fatura Nubank')).toHaveTextContent(/Pagamento registrado/))
+    expect(within(row('Fatura Nubank')).queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument()
+  })
+
+  it('takes the owed amount from the recovery of a lost part payment', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    const amount = within(row('Fatura Nubank')).getByLabelText('Valor pago')
+    await user.clear(amount)
+    await user.type(amount, '100')
+    server.forecastFails = true
+    server.appliedThenLost = true
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    await within(row('Fatura Nubank')).findByRole('alert')
+    server.appliedThenLost = false
+    server.down = false
+    act(() => { reportApiReachability(true) })
+    await waitFor(() => expect(button('Fatura Nubank', offer('R$ 875,73'))).toBeInTheDocument())
   })
 })
 

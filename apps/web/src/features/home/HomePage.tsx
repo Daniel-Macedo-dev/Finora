@@ -78,6 +78,12 @@ function Statement() {
   const newBalance = updating(dashboard, ['dashboard', currentMonth()])
   const newForecast = updating(forecast, ['forecast', days30or90, null])
   const commitments = useCommitments()
+  // Nothing is recorded from figures that a read in flight, or a failed one, may
+  // change. The offline copy records nothing and keeps its figures.
+  const forecastCurrent = fromCopy
+    || (!forecast.isFetching && !client.getQueryState(['forecast', days30or90, null])?.isInvalidated && !outdated(forecast))
+  // A card purchase's total and card come from its definition.
+  const definitionsCurrent = fromCopy || (!commitments.isFetching && !outdated(commitments))
   const accounts = useAccounts()
   const thisMonth = useMonthEntries(today.slice(0, 7), fromCopy)
   const lastMonth = useMonthEntries(addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7), fromCopy)
@@ -397,6 +403,8 @@ function Statement() {
                   event={event}
                   state={rows[key]}
                   stillWaiting={waiting.has(key)}
+                  current={forecastCurrent && (event.source !== 'PROJECTED_RECURRING_CARD_PURCHASE' || definitionsCurrent)}
+                  forecastAt={forecast.dataUpdatedAt}
                   commitment={commitments.data?.find((entry) => entry.id === event.commitmentId)}
                   offline={offline}
                   open={openBill === key}

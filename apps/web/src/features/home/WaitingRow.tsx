@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { errorMessage } from '../../components/states'
-import { api } from '../../lib/api'
+import { api, ApiError } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
 import { formatMoney, parseMoneyInput } from '../../lib/money'
 import { todayIso } from '../../lib/month'
@@ -15,7 +15,7 @@ import type { ForecastEvent } from '../forecast/types'
 import { useAccounts } from '../shared/api'
 import type { Transaction } from '../transactions/types'
 import Entries from './Entries'
-import { addDays, dayMonth, monthShort } from './model'
+import { addDays, dayMonth, monthShort, refused } from './model'
 
 export type Outcome = 'recorded' | 'linked' | 'skipped' | 'moved' | 'paid' | 'reversed' | 'later'
 
@@ -29,6 +29,9 @@ export interface RowState {
   /** The day the bill was on before it was moved, to move it back. */
   movedFrom?: string
   paymentId?: number
+  /** What the invoice still owes as last answered by the API, and when. */
+  owed?: number
+  owedAt?: number
 }
 
 interface Props {
@@ -37,6 +40,10 @@ interface Props {
   state: RowState | undefined
   /** False once the API no longer lists the bill among those that wait. */
   stillWaiting: boolean
+  /** False while the forecast is being read again, or after that read failed. */
+  current: boolean
+  /** When the forecast on screen arrived. */
+  forecastAt: number
   commitment: Commitment | undefined
   offline: boolean
   /** Closed, the row is one line; what was typed inside stays. */
@@ -57,7 +64,7 @@ const SETTLED_WORD: Record<Exclude<Outcome, 'later'>, string> = {
   reversed: 'estornada',
 }
 
-export default function WaitingRow({ billId, event, state, stillWaiting, commitment, offline, open, onToggle, onState, entries }: Props) {
+export default function WaitingRow({ billId, event, state, stillWaiting, current, forecastAt, commitment, offline, open, onToggle, onState, entries }: Props) {
   const id = useId()
   const [showSeen, setShowSeen] = useState(false)
   const queryClient = useQueryClient()
@@ -79,8 +86,11 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
 
   const asksLink = !invoice && !!event.likelyRecorded && !outcome
   const candidates = useLinkCandidates(event.commitmentId, asksLink ? [date] : [])
-  const candidate = asksLink ? candidates[0]?.data?.find((entry) => entry.likely) : undefined
-  const [notThatOne, setNotThatOne] = useState(false)
+  // Each likely entry is asked about until the person has rejected all of them.
+  const [rejected, setRejected] = useState<string[]>([])
+  const match = asksLink
+    ? candidates[0]?.data?.find((entry) => entry.likely && !rejected.includes(`${entry.source}-${entry.id}`))
+    : undefined
   // Until the matching entries have answered, recording could count the bill twice.
   // A list read before a link or its undo is not an answer: the read in flight,
   // or the failed one, holds the button too.
@@ -104,14 +114,30 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   const said = useRef<HTMLParagraphElement>(null)
   const line = useRef<HTMLButtonElement>(null)
 
+  const plannedOnly = commitment?.targetKind === 'PROJECTION_ONLY'
+  // The API no longer lists it and nothing here answered it: there is nothing
+  // left to post, skip or move. Only a current forecast can say so.
+  // Not while this row's own answer is on its way: that is what dropped it.
+  const gone = !busy && !stillWaiting && current && (!outcome || outcome === 'later')
+  // The posting button waits for the forecast.
+  const held = !current && !invoice && !outcome && !match && !plannedOnly
+  const parked = useRef(false)
+
   // After a person's action the row changes; focus goes to what took its place.
   useEffect(() => {
+    if (parked.current && !held && !busy) {
+      parked.current = false
+      // Given back only if the person has not moved on.
+      if (document.activeElement === line.current) focusNext.current = true
+    }
     if (!focusNext.current || busy) return
     focusNext.current = false
     // A row closed meanwhile keeps the focus where the person put it. While the
-    // entries are read again the answer is disabled: the row's line holds it.
-    if (open) (unchecked ? line.current : primary.current ?? said.current)?.focus()
-  }, [busy, outcome, notThatOne]) // eslint-disable-line react-hooks/exhaustive-deps
+    // answer is disabled by a read in flight, the row's line holds it.
+    if (!open) return
+    parked.current = held
+    ;(unchecked || held ? line.current : primary.current ?? said.current)?.focus()
+  }, [busy, outcome, rejected.length, held, gone]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The bell and the row are the same fact. */
   function refreshBell() {
@@ -130,7 +156,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
     attempted.current = null
     setBusy(true)
     setError(null)
-    onState(fresh ? { event } : { ...state, event })
+    onState(fresh ? { event, owed: state?.owed, owedAt: state?.owedAt } : { ...state, event })
     try {
       const next = await work()
       uncertain.current = false
@@ -141,9 +167,12 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
       void queryClient.invalidateQueries({ queryKey: ['commitments'] })
       void queryClient.invalidateQueries({ queryKey: ['credit-cards'] })
     } catch (failure) {
-      uncertain.current = true
+      // A refusal saved nothing: recovering from it could offer to undo a record
+      // somebody else made. A refused retry of a lost undo keeps that recovery.
+      const lost = !refused(failure)
+      uncertain.current = lost || (uncertain.current && !!state?.outcome && state.outcome !== 'later')
       // Set by the payment itself, so only when one really went out.
-      setChecking(attempted.current !== null)
+      setChecking(lost && attempted.current !== null)
       setError(failure)
       invalidateFinancialData(queryClient)
     } finally {
@@ -166,6 +195,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
       if (invoice) {
         const detail = await api.get<InvoiceDetail>(invoicePath)
         const sent = attempted.current
+        const balance = () => ({ owed: detail.invoice.outstandingAmount, owedAt: Date.now() })
         if (sent) {
           // Only a payment that was not there before can be the one just sent.
           const payment = detail.payments.find(
@@ -173,9 +203,9 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
               !sent.before.has(line.id) && line.status === 'COMPLETED'
               && line.amount === sent.request.amount && line.paidOn === sent.request.paidOn,
           )
-          if (payment) next = { outcome: 'paid', paymentId: payment.id, on: payment.paidOn }
+          if (payment) next = { outcome: 'paid', paymentId: payment.id, on: payment.paidOn, ...balance() }
         } else if (detail.payments.find((line) => line.id === known?.paymentId)?.status === 'REVERSED') {
-          next = {}
+          next = balance()
         }
       } else {
         const preview = await api.get<OccurrencePreview>(
@@ -206,7 +236,9 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   const act = (action: 'materialize' | 'skip' | 'unskip' | 'reverse', next?: Outcome) =>
     send(async () => {
       const result = await occurrence.mutateAsync({ date, action })
-      if (result.status === 'FAILED') throw new Error(result.failureMessage ?? 'Não foi possível lançar.')
+      if (result.status === 'FAILED') {
+        throw new ApiError(422, 'Não lançado', result.failureMessage ?? 'Não foi possível lançar.')
+      }
       return { outcome: next, on: result.effectiveDate }
     })
 
@@ -227,8 +259,8 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
     }
     if (outcome === 'paid') {
       return send(async () => {
-        await reversePayment.mutateAsync(state!.paymentId!)
-        return {}
+        const reversed = await reversePayment.mutateAsync(state!.paymentId!)
+        return { owed: reversed.invoiceOutstandingAmount, owedAt: Date.now() }
       })
     }
   }
@@ -238,16 +270,21 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
       const detail = await api.get<InvoiceDetail>(invoicePath)
       attempted.current = { request, before: new Set(detail.payments.map((line) => line.id)) }
       const payment = await pay.mutateAsync(request)
-      return { outcome: 'paid', paymentId: payment.id, on: request.paidOn }
+      return {
+        outcome: 'paid', paymentId: payment.id, on: request.paidOn,
+        owed: payment.invoiceOutstandingAmount, owedAt: Date.now(),
+      }
     }, true)
   }
 
-  const amount = formatMoney(Math.abs(event.amount), event.currency)
+  // A payment's answer says what is still owed until a newer forecast does.
+  const answered = invoice && state?.owedAt !== undefined && forecastAt <= state.owedAt ? state.owed : undefined
+  const owed = answered ?? Math.abs(event.amount)
+  const amount = formatMoney(owed > 0 ? owed : Math.abs(event.amount), event.currency)
   const late = event.dueStatus === 'LATE'
   // A part paid invoice still owes: it keeps its lateness.
-  const settled = !!outcome && outcome !== 'later' && !(outcome === 'paid' && stillWaiting)
+  const settled = !!outcome && outcome !== 'later' && !(outcome === 'paid' && stillWaiting && owed > 0)
   const shownDate = (settled && state?.on) || due
-  const plannedOnly = commitment?.targetKind === 'PROJECTION_ONLY'
   const where = invoice || purchase ? null : (event.accountName ?? commitment?.accountName)
   // The whole purchase as the definition has it; the line only carries one installment.
   const bought = purchase && commitment
@@ -262,7 +299,6 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   // A moved bill is on its new day further down, with its amount there.
   const showAmount = outcome !== 'moved'
   const recordedOn = state?.on ? ` com data de ${dayMonth(state.on)}` : ''
-  const match = candidate && !notThatOne ? candidate : undefined
   // The closed line names the card; which month is said once it is open.
   const [name, month] = invoice ? event.description.split(' · ') : [event.description]
   const paid = income ? 'Recebi' : 'Paguei'
@@ -271,7 +307,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   const to = [addDays(due, 10), todayIso()].sort()[0]
   const seen = settled ? [] : entries.filter((entry) => entry.date >= from && entry.date <= to)
 
-  const ask = !!event.likelyRecorded && !settled
+  const ask = !!event.likelyRecorded && !settled && !gone
 
   // "já lançado?" opens the row where the question is.
   const toQuestion = useRef(false)
@@ -291,7 +327,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <article className="home-row" data-outcome={outcome} data-ask={ask || undefined} data-late={(late && !settled) || undefined} aria-labelledby={`${id}-title`}>
+    <article className="home-row" data-outcome={outcome} data-ask={ask || undefined} data-late={(late && !settled && !gone) || undefined} aria-labelledby={`${id}-title`}>
       <h3>
         <button
           ref={line}
@@ -305,7 +341,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
         >
           <span className="home-line-date">{shownDate.slice(8, 10)} {monthShort(shownDate)}</span>
           <span className="home-line-mark">
-            {settled ? <span>{SETTLED_WORD[outcome as keyof typeof SETTLED_WORD]}</span> : (
+            {settled ? <span>{SETTLED_WORD[outcome as keyof typeof SETTLED_WORD]}</span> : gone ? <span>encerrada</span> : (
               <>
                 {late && <span className="home-late">atrasada</span>}
                 {event.dueStatus === 'DUE_TODAY' && <span>vence hoje</span>}
@@ -365,10 +401,18 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
           </>
         )}
 
-        {invoice && (!outcome || (outcome === 'paid' && stillWaiting)) && (
+        {gone && (
+          <p ref={said} className="home-outcome" role="status" tabIndex={-1}>
+            Esta conta não está mais esperando resposta.
+          </p>
+        )}
+
+        {invoice && !gone && owed > 0 && (!outcome || (outcome === 'paid' && stillWaiting)) && (
           <PayInvoice
             key={round}
             event={event}
+            owed={owed}
+            stale={!current && answered === undefined}
             disabled={disabled || checking}
             offline={offline}
             describedBy={describedBy}
@@ -396,7 +440,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
           </p>
         )}
 
-        {!invoice && !outcome && match && (
+        {!invoice && !outcome && !gone && match && (
           <>
             <p className="home-found" id={`${id}-match`} data-question tabIndex={-1}>
               Lançamento igual em {dayMonth(match.date)}: <b>{match.description}</b>
@@ -419,14 +463,14 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
             </button>
             <button type="button" className="btn btn-secondary" data-offline-allowed="true" aria-describedby={`${id}-title`} onClick={() => {
               focusNext.current = true
-              setNotThatOne(true)
+              setRejected([...rejected, `${match.source}-${match.id}`])
             }}>
               É outro
             </button>
           </>
         )}
 
-        {!invoice && !outcome && !match && (
+        {!invoice && !outcome && !gone && !match && (
           <>
             {!plannedOnly && (
               <>
@@ -435,14 +479,14 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
                   type="button"
                   className="btn btn-primary"
                   data-offline-allowed="true"
-                  disabled={disabled || unchecked || (purchase && !bought)}
+                  disabled={disabled || !current || unchecked || (purchase && !bought)}
                   aria-describedby={describedBy('yes')}
                   onClick={() => void act('materialize', 'recorded')}
                 >
                   {purchase ? `Lançar a compra${bought ? ` de ${bought.total}` : ''}` : `${paid}: lançar ${amount}`}
                 </button>
                 <p id={`${id}-yes`} className="home-effect">
-                  {unchecked
+                  {!current && !offline ? 'só depois de atualizar a previsão' : unchecked
                     ? (checkFailed ? 'só depois de conferir' : 'conferindo o que já está lançado…')
                     : purchase
                       ? (bought ? `registra ${bought.parts} no cartão ${bought.card}` : 'carregando a compra…')
@@ -485,7 +529,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
           </>
         )}
 
-        {outcome === 'later' && (
+        {outcome === 'later' && !gone && (
           <Later
             income={income}
             unassigned={event.unassigned || plannedOnly}
@@ -615,8 +659,11 @@ function Later({ income, unassigned, when, movable, disabled, describedBy, noteI
   )
 }
 
-function PayInvoice({ event, disabled, offline, describedBy, titleId, noteId, primary, onPay }: {
+function PayInvoice({ event, owed, stale, disabled, offline, describedBy, titleId, noteId, primary, onPay }: {
   event: ForecastEvent
+  owed: number
+  /** Nothing current says what is owed: the figure stands, sending waits. */
+  stale: boolean
   disabled: boolean
   offline: boolean
   describedBy: (what: string) => string
@@ -633,7 +680,6 @@ function PayInvoice({ event, disabled, offline, describedBy, titleId, noteId, pr
   const [typed, setTyped] = useState<string | null>(null)
   const [paidOn, setPaidOn] = useState(todayIso())
   const [refused, setRefused] = useState('')
-  const owed = Math.abs(event.amount)
   const accountId = chosen || String(payers.find((account) => account.id === event.accountId)?.id ?? payers[0]?.id ?? '')
   // What the submit button will record, as typed.
   const sending = typed === null ? owed : parseMoneyInput(typed, event.currency)
@@ -672,7 +718,7 @@ function PayInvoice({ event, disabled, offline, describedBy, titleId, noteId, pr
       noValidate
       onSubmit={(submit) => {
         submit.preventDefault()
-        if (disabled) return
+        if (disabled || stale) return
         const amount = sending
         if (!accountId) return setRefused('Escolha a conta de onde saiu.')
         if (amount === null || amount <= 0 || amount > owed) {
@@ -702,12 +748,15 @@ function PayInvoice({ event, disabled, offline, describedBy, titleId, noteId, pr
         type="submit"
         className="btn btn-primary home-pay-wide"
         data-offline-allowed="true"
-        disabled={disabled}
+        disabled={disabled || stale}
         aria-describedby={`${describedBy('pay')}`}
       >
         {sending !== null && sending > 0 ? `Registrar ${formatMoney(sending, event.currency)}` : 'Registrar pagamento'}
       </button>
-      <p id={noteId} className="home-note home-pay-wide">O Finora só anota. O pagamento você faz no seu banco.</p>
+      <p id={noteId} className="home-note home-pay-wide">
+        {stale && !offline && 'Registrar só depois de atualizar a previsão. '}
+        O Finora só anota. O pagamento você faz no seu banco.
+      </p>
       {refused && <p className="home-error home-pay-wide" role="alert">{refused}</p>}
       <button type="button" className="home-link" data-offline-allowed="true" onClick={() => toggle(false)}>Fechar</button>
     </form>
