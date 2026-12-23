@@ -166,7 +166,7 @@ class DesktopWebServingTest {
 
     @Test
     void everythingIsRejectedUntilThePortIsKnown() throws Exception {
-        DesktopHostFilter unconfigured = new DesktopHostFilter();
+        DesktopHostFilter unconfigured = new DesktopHostFilter(new DesktopProperties(null, null));
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
         request.addHeader("Host", LOOPBACK_HOST);
         MockHttpServletResponse response = new MockHttpServletResponse();

@@ -3,11 +3,13 @@ package com.finora.api.desktop;
 import com.finora.api.common.config.SecurityConfig;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.context.annotation.Bean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
@@ -19,6 +21,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
  */
 @TestConfiguration
 @EnableWebMvc
+@EnableConfigurationProperties(DesktopProperties.class)
 @Import({
     SecurityConfig.class,
     DesktopWebConfig.class,
@@ -55,6 +58,12 @@ class DesktopWebSliceConfig {
 
         @GetMapping("/api/auth/csrf")
         ResponseEntity<Void> csrf(CsrfToken token) {
+            return ResponseEntity.noContent().build();
+        }
+
+        /** A public write, to see CORS and CSRF on a POST. */
+        @PostMapping("/api/auth/login")
+        ResponseEntity<Void> login() {
             return ResponseEntity.noContent().build();
         }
     }
