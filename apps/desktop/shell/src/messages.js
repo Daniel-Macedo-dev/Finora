@@ -27,6 +27,10 @@ module.exports = {
     'Não foi possível guardar a cópia de segurança dos seus dados antes de atualizar. ' +
     `Nada foi alterado. Libere espaço em disco e abra o Finora de novo. Veja os registros em ${logsDir}.`,
 
+  webCacheFailed: (logsDir) =>
+    'Não foi possível preparar a tela da nova versão do Finora. Feche esta janela e abra o Finora de novo. ' +
+    `Se acontecer outra vez, veja os registros em ${logsDir}.`,
+
   closeToExit: 'Feche esta janela para sair.',
 
   update: {

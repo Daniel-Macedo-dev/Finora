@@ -16,8 +16,9 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, hasStarted, isMainProcess, killStarted, killTree, launchApp,
-  listProcesses, log, markStarted, portListening, processesUnder, runMain, shot, sleep, waitForPage, waitUntil,
+  CDP_PORT, PORT, ROOT, closeApp, closeByExe, connectCdp, hasStaleMark, hasStarted, isMainProcess, killStarted, killTree,
+  launchApp, listProcesses, log, markPrecachedPage, markStarted, portListening, processesUnder, pwaFacts, runMain, shot,
+  sleep, waitForFirstHeading, waitForMain, waitForPage, waitUntil,
 } from './lib.mjs'
 import { signUpdate } from './sign-update.mjs'
 
@@ -325,6 +326,20 @@ await runMain('update-test', async () => {
     if (!runNode('flow-relaunch.mjs', exe)) throw new Error('flow-relaunch failed: data not intact after the refused updates')
   })
 
+  await step('mark the page cached by 0.0.1 and see the service worker serve it', async () => {
+    const app = launchApp(exe)
+    const browser = await connectCdp(app.port)
+    const page = await waitForMain(browser)
+    await waitForFirstHeading(page)
+    await waitUntil('an activated service worker', async () => (await pwaFacts(page)).state === 'activated', { interval: 1000 })
+    const marked = await markPrecachedPage(page)
+    if (marked !== 1) throw new Error(`expected one precached index.html, marked ${marked}`)
+    await page.reload()
+    await waitForFirstHeading(page)
+    if (!(await hasStaleMark(page))) throw new Error('the service worker did not serve the marked page')
+    await closeApp(app, browser)
+  })
+
   await step('update 0.0.1 -> 0.0.2 through electron-updater (signed with K1)', async () => {
     Object.assign(feedState, { dirs: scenarios.happy.dirs, aliases: {}, blocked: new Set() })
     const shellOffset = sizeOf(shellLog)
@@ -339,6 +354,7 @@ await runMain('update-test', async () => {
     log(`update total ${((Date.now() - t0) / 1000).toFixed(1)} s (installer + backup + migration after handoff: ${((Date.now() - tInstalling) / 1000).toFixed(1)} s)`)
     const text = tailFrom(shellLog, shellOffset)
     if (/update refused: /.test(text)) throw new Error('the signed update was refused')
+    if (!/WEB CACHE CLEARED /.test(text)) throw new Error('no WEB CACHE CLEARED line in shell.log after the update')
     const backup = /BACKUP OK (.+)/.exec(text)
     if (!backup || !/pgdata-0\.0\.1-/.test(backup[1])) throw new Error('no BACKUP OK pgdata-0.0.1-* line in shell.log')
     if (!fs.readdirSync(path.join(data, 'backups')).some((n) => /^pgdata-0\.0\.1-/.test(n))) throw new Error('backup folder missing')
@@ -348,8 +364,8 @@ await runMain('update-test', async () => {
     await closeByExe(exe)
   })
 
-  await step('flow-relaunch on 0.0.2 (data, vault, service worker)', async () => {
-    if (!runNode('flow-relaunch.mjs', exe)) throw new Error('flow-relaunch failed')
+  await step('flow-relaunch on 0.0.2 (new page, data, vault, service worker)', async () => {
+    if (!runNode('flow-relaunch.mjs', exe, '--fresh-page')) throw new Error('flow-relaunch failed')
   })
 
   await step('downgrade refused (0.0.1 installer over 0.0.2)', async () => {
