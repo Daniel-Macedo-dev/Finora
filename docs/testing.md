@@ -295,6 +295,11 @@ relaxar nenhuma asserção.
   abertura da previsão) e uma vez na previsão; o de hoje dentro; transferência
   (despesa e receita) só a partir da data; cada moeda com o seu saldo; ao virar o
   dia, o lançamento entra sem nenhuma escrita.
+- **"Compra viável" e os próximos dias** (`InsightWishlistUpcomingExpensesTest`):
+  o insight desconta o que já está lançado, como "Posso comprar isso?"; receita de
+  hoje cobre a despesa, a do dia seguinte não; fora de 30 dias, de outro usuário
+  ou transferência própria não mudam nada; moeda sem cotação, cotação antiga ou
+  defasada nos lançamentos futuros.
 
 - `PurchaseAnalysisEngineTest` fixa a data de referência (2026-07-15) e cobre os
   cenários críticos: à vista mais barato e seguro; à vista violando a reserva;
