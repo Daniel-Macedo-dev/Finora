@@ -119,6 +119,40 @@ test('o índice de Configurações leva à seção de exportação', async ({ pa
   await expect(page.getByRole('heading', { level: 2, name: 'Exportar dados' })).toBeInViewport()
 })
 
+test('a seção clicada fica no topo quando o que está acima termina de carregar', async ({
+  page,
+  context,
+}) => {
+  await registerViaUi(page, uniqueIdentity('exp-late'))
+
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  // context.route, not page.route: the service worker would hide the request from the page.
+  await context.route(/\/api\/(settings|notification-preferences)$/, async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/settings')
+  // Still loading: what is above the section has not taken its final height.
+  await expect(page.locator('.skeleton').first()).toBeVisible()
+
+  await page
+    .getByRole('navigation', { name: 'Seções de configurações' })
+    .getByRole('link', { name: 'Exportar dados' })
+    .click()
+  await expect(page).toHaveURL(/#settings-exportar$/)
+
+  release()
+  await expect(page.locator('.skeleton')).toHaveCount(0)
+
+  // In the viewport is not enough: pushed down, the heading can still be on screen.
+  const heading = page.getByRole('heading', { level: 2, name: 'Exportar dados' })
+  await expect(heading).toBeInViewport()
+  await expect.poll(async () => (await heading.boundingBox())?.y).toBeLessThan(150)
+})
+
 test('baixa o CSV de transações com o cabeçalho e a descrição, e protege fórmulas', async ({
   page,
 }) => {

@@ -75,6 +75,13 @@ const LANDING_SLACK = 2
  * no wheel, touch or key), the scroll position decides again. The reader taking
  * over with the wheel, a touch or a key gives the decision back at once, with no
  * hold. The pin never outlives the jump.
+ *
+ * While the choice is pinned or held, content that arrives late and resizes the
+ * page does not push the chosen section away: it is scrolled to the top again.
+ * That stops for good, until the next choice, once the reader scrolls by any
+ * means or presses the pointer anywhere: what grows the page then is likely what
+ * they pressed, and it must not move from under them. A press leaves the section
+ * marked.
  */
 export function useActiveSection(ids: readonly string[]): [string | null, (id: string) => void] {
   const [active, setActive] = useState<string | null>(null)
@@ -87,12 +94,17 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
   // left it: where it landed may put an earlier-starting neighbour above the
   // reading line, and the end of the jump must not undo the click.
   const landed = useRef<{ id: string; scrollTop: number } | null>(null)
+  // Set by a choice, null once the reader has scrolled or pressed: while set, the
+  // page may be moved to keep the chosen section at the top. `at` is where it was last
+  // seen for that choice, unknown until the jump is over or reports a scroll.
+  const follow = useRef<{ at: { scrollTop: number; height: number } | null } | null>(null)
   const key = ids.join('|')
 
   const choose = useCallback((id: string) => {
     pinned.current = id
     pinnedAt.current = Date.now()
     landed.current = null
+    follow.current = { at: null }
     setActive(id)
     startJump.current?.()
   }, [])
@@ -118,6 +130,46 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       }
     }
 
+    function seeHere() {
+      const root = document.scrollingElement ?? document.documentElement
+      return { scrollTop: root.scrollTop, height: root.scrollHeight }
+    }
+
+    // A scrollbar drag sends nothing but scroll events, so the reader is told by
+    // the position: it changed while the page kept its height. A change that comes
+    // with another height is the layout's (the browser's scroll anchoring, a
+    // shorter page clamping the scroll), not the reader's.
+    function readerMoved() {
+      if (follow.current === null) {
+        return true
+      }
+      const here = seeHere()
+      const at = follow.current.at
+      if (at === null || at.height !== here.height) {
+        follow.current.at = here
+        return false
+      }
+      if (Math.abs(here.scrollTop - at.scrollTop) <= LANDING_SLACK) {
+        return false
+      }
+      follow.current = null
+      return true
+    }
+
+    // The page changed size: put the chosen section back at the top.
+    function keepChoiceAtTop() {
+      const id = pinned.current ?? landed.current?.id
+      if (id === undefined || readerMoved()) {
+        return
+      }
+      document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
+      const here = seeHere()
+      follow.current = { at: here }
+      if (landed.current !== null) {
+        landed.current.scrollTop = here.scrollTop
+      }
+    }
+
     function measure() {
       frame = 0
       if (pinned.current !== null) {
@@ -125,9 +177,12 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       }
       const root = document.scrollingElement ?? document.documentElement
       if (landed.current !== null) {
-        if (Math.abs(root.scrollTop - landed.current.scrollTop) <= LANDING_SLACK) {
+        if (
+          Math.abs(root.scrollTop - landed.current.scrollTop) <= LANDING_SLACK ||
+          !readerMoved()
+        ) {
           // Still where the jump left the page (a resize or a late layout
-          // included): the choice stands.
+          // included), or moved by the layout alone: the choice stands.
           return
         }
         landed.current = null
@@ -156,6 +211,8 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
     function endJump() {
       clearTimers()
       if (pinned.current !== null) {
+        // Notes where a jump that sent no scroll event left the page.
+        readerMoved()
         const root = document.scrollingElement ?? document.documentElement
         landed.current = { id: pinned.current, scrollTop: root.scrollTop }
         pinned.current = null
@@ -167,11 +224,18 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
     // The reader took over (wheel, touch, key): the scroll position decides at once.
     function takeOver() {
       clearTimers()
+      follow.current = null
       if (pinned.current !== null || landed.current !== null) {
         pinned.current = null
         landed.current = null
         schedule()
       }
+    }
+
+    // A press is not a scroll: the choice stays marked, only the page stops being
+    // moved. A press on an index link is followed by its click, which chooses again.
+    function stopFollowing() {
+      follow.current = null
     }
 
     function armIdle() {
@@ -191,6 +255,7 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
 
     function onScroll() {
       if (pinned.current !== null) {
+        readerMoved()
         // The jump is still moving the page: wait for it to stop.
         armIdle()
       } else {
@@ -212,10 +277,16 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
     window.addEventListener('wheel', takeOver, { passive: true })
     window.addEventListener('touchmove', takeOver, { passive: true })
     window.addEventListener('keydown', takeOver)
+    window.addEventListener('pointerdown', stopFollowing, { passive: true })
 
     // Content above a section (lists, forms) loads late and moves it.
     const observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => schedule())
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            keepChoiceAtTop()
+            schedule()
+          })
     observer?.observe(document.body)
 
     schedule()
@@ -228,6 +299,7 @@ export function useActiveSection(ids: readonly string[]): [string | null, (id: s
       window.removeEventListener('wheel', takeOver)
       window.removeEventListener('touchmove', takeOver)
       window.removeEventListener('keydown', takeOver)
+      window.removeEventListener('pointerdown', stopFollowing)
       observer?.disconnect()
       if (frame !== 0) {
         window.cancelAnimationFrame(frame)
