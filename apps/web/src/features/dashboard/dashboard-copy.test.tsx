@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import DashboardPage from './DashboardPage'
@@ -106,6 +106,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** The observations live in a panel behind their button. */
+async function openObservations() {
+  fireEvent.click(await screen.findByRole('button', { name: /Observações/ }))
+}
+
 describe('textos do painel em português', () => {
   it('compara a despesa "em relação ao mês anterior", sem "vs"', async () => {
     renderDashboard()
@@ -116,6 +121,7 @@ describe('textos do painel em português', () => {
 
   it('chama o painel de observações de "Observações", não de "Insights"', async () => {
     renderDashboard()
+    await openObservations()
 
     expect(await screen.findByRole('region', { name: 'Observações' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Observações' })).toBeInTheDocument()
@@ -125,6 +131,7 @@ describe('textos do painel em português', () => {
 
   it('diz "observações" na mensagem de erro do painel, sem "insights"', async () => {
     renderDashboard(true)
+    await openObservations()
 
     expect(
       await screen.findByText('Não foi possível gerar as observações agora.'),
@@ -134,6 +141,7 @@ describe('textos do painel em português', () => {
 
   it('diz "observações" no estado vazio do painel, sem "insights"', async () => {
     renderDashboard()
+    await openObservations()
 
     expect(
       await screen.findByText(/Nada digno de nota por enquanto\. As observações aparecem/),

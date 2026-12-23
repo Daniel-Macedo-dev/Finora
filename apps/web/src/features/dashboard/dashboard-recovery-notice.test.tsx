@@ -120,10 +120,8 @@ function renderDashboard({ me, populated = true, connection = false }: Options) 
 
 /** The page is drawn and the session question has been answered. */
 async function settled(client: QueryClient, populated = true) {
-  await screen.findByText(
-    populated ? 'Saldo das contas' : 'Registre sua primeira transação para ver a linha do mês',
-    { selector: 'h2' },
-  )
+  if (populated) await screen.findByRole('region', { name: 'Resultado do mês' })
+  else await screen.findByText('Registre sua primeira transação para ver o resumo do mês', { selector: 'h2' })
   await waitFor(() => expect(client.isFetching()).toBe(0))
 }
 
@@ -166,10 +164,9 @@ describe('aviso de conta sem código de recuperação', () => {
       '/profile',
     )
     expect(screen.getByRole('button', { name: 'Dispensar' })).toBeInTheDocument()
-    const content = screen.getByText(
-      populated ? 'Saldo das contas' : 'Registre sua primeira transação para ver a linha do mês',
-      { selector: 'h2' },
-    )
+    const content = populated
+      ? screen.getByRole('region', { name: 'Resultado do mês' })
+      : screen.getByText('Registre sua primeira transação para ver o resumo do mês', { selector: 'h2' })
     expect(note.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -190,7 +187,7 @@ describe('aviso de conta sem código de recuperação', () => {
 
   it('não aparece enquanto a sessão carrega', async () => {
     const { client } = renderDashboard({ me: () => new Promise<Response>(() => {}) })
-    await screen.findByText('Saldo das contas', { selector: 'h2' })
+    await screen.findByRole('region', { name: 'Resultado do mês' })
 
     expect(client.getQueryData(['auth', 'me'])).toBeUndefined()
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
