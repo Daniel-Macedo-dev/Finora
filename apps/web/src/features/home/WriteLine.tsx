@@ -73,22 +73,20 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
       <label htmlFor={`${id}-amount`}>Gastei</label>
       <input id={`${id}-amount`} className="input" inputMode="decimal" placeholder="0,00" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} />
       <input id={`${id}-what`} className="input" aria-label="Com o quê" placeholder="com o quê?" maxLength={200} autoComplete="off" value={description} onChange={(e) => setDescription(e.target.value)} />
-      <button type="submit" className="btn btn-secondary home-save" data-offline-allowed="true" disabled={create.isPending || offline}>
+      {/* What the entry will use, in sight and one touch from another choice. */}
+      <label className="visually-hidden" htmlFor={`${id}-account`}>de</label>
+      <select id={`${id}-account`} className="select home-write-account" value={chosen} onChange={(e) => setAccountId(e.target.value)}>
+        {open.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+        <option value="">Sem conta</option>
+      </select>
+      <select className="select home-write-category" aria-label="Categoria" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+        <option value="">Escolher categoria</option>
+        {(categories.data ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+      </select>
+      {/* Filled once there is something it would record. */}
+      <button type="submit" className={`btn ${amount.trim() && !offline ? 'btn-primary' : 'btn-secondary'} home-save`} data-offline-allowed="true" disabled={create.isPending || offline}>
         Anotar
       </button>
-      {/* What the entry will use, in sight and one touch from another choice. */}
-      <div className="home-uses">
-        <label htmlFor={`${id}-account`}>de</label>
-        <select id={`${id}-account`} className="select" value={chosen} onChange={(e) => setAccountId(e.target.value)}>
-          {open.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-          <option value="">Sem conta</option>
-        </select>
-        <label htmlFor={`${id}-category`}>em</label>
-        <select id={`${id}-category`} className="select" aria-label="Categoria" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-          <option value="">Escolher categoria</option>
-          {(categories.data ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-        </select>
-      </div>
       <p className="home-write-said" role="status">{saved}</p>
       {(wrong || create.error != null) && (
         <p className="home-error home-write-wide" role="alert">{wrong || errorMessage(create.error)}</p>

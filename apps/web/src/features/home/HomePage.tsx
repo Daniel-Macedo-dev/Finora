@@ -348,6 +348,7 @@ export default function HomePage() {
             <div ref={setWriteLine}>
               <WriteLine baseCurrency={base} offline={offline} />
             </div>
+            {todays.length > 0 && <h3 className="home-logged">Anotado hoje</h3>}
             <Entries entries={todays} />
           </section>
         </div>

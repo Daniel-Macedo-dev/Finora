@@ -468,6 +468,18 @@ describe('answers and their undo', () => {
     })
   })
 
+  it('fills "Anotar" once a value is typed and labels what was written today', async () => {
+    server.entries = [TODAY]
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    expect(await screen.findByRole('heading', { name: 'Anotado hoje' })).toBeInTheDocument()
+    const save = screen.getByRole('button', { name: 'Anotar' })
+    expect(save).toHaveClass('btn-secondary')
+    await user.type(screen.getByRole('textbox', { name: 'Gastei' }), '12')
+    expect(save).toHaveClass('btn-primary')
+  })
+
   it('goes back from "Ainda não" to the question without recording anything', async () => {
     const user = userEvent.setup()
     renderHome()
