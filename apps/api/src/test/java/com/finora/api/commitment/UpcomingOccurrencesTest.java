@@ -68,7 +68,7 @@ class UpcomingOccurrencesTest extends AbstractIntegrationTest {
         JsonNode dashboard = read(user, "/api/dashboard");
         assertThat(items(dashboard.get("upcomingCommitments")))
                 .containsExactly(item("Pendente", today, today));
-        assertThat(dashboard.get("upcomingCommitmentsTotal").get("baseTotal").decimalValue())
+        assertThat(dashboard.get("upcomingExpenseTotals").get("baseTotal").decimalValue())
                 .isEqualByComparingTo("10.00");
     }
 
@@ -107,7 +107,7 @@ class UpcomingOccurrencesTest extends AbstractIntegrationTest {
                 item("Antecipada", today.plusDays(4), today.plusDays(200)),
                 item("Trazida", today.plusDays(6), today.minusDays(100)),
                 item("Adiada", today.plusDays(9), today.plusDays(5)));
-        assertThat(response.get("totals").get("baseTotal").decimalValue())
+        assertThat(response.get("expenseTotals").get("baseTotal").decimalValue())
                 .isEqualByComparingTo("30.00");
     }
 

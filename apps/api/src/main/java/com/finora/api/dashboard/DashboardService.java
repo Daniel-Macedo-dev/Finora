@@ -195,8 +195,10 @@ public class DashboardService {
 
         // Snapshots (commitments, card debt and limits) convert at today's rate.
         RateBook snapshotBook = converter.bookAsOf(userId, base,
-                snapshotCurrencies(upcoming.totals(), cardsOverview), today);
-        CurrencyTotals upcomingTotals = converted(snapshotBook, upcoming.totals(), today);
+                snapshotCurrencies(upcoming.expenseTotals(), upcoming.incomeTotals(),
+                        cardsOverview), today);
+        CurrencyTotals upcomingExpense = converted(snapshotBook, upcoming.expenseTotals(), today);
+        CurrencyTotals upcomingIncome = converted(snapshotBook, upcoming.incomeTotals(), today);
         if (cardsOverview != null) {
             cardsOverview = new CardsOverview(
                     cardsOverview.cardCount(),
@@ -231,7 +233,8 @@ public class DashboardService {
                 trend(flows, month, base),
 
                 upcoming.items(),
-                upcomingTotals,
+                upcomingExpense,
+                upcomingIncome,
                 goals.listForUser(userId).stream()
                         .filter(goal -> goal.status() != com.finora.api.goal.GoalDtos.GoalStatus.ARCHIVED)
                         .toList(),
@@ -253,11 +256,12 @@ public class DashboardService {
     }
 
     /** The currencies of every snapshot total the dashboard converts itself. */
-    private static Set<CurrencyCode> snapshotCurrencies(CurrencyTotals upcoming,
-            CardsOverview cards) {
+    private static Set<CurrencyCode> snapshotCurrencies(CurrencyTotals upcomingExpense,
+            CurrencyTotals upcomingIncome, CardsOverview cards) {
         Set<CurrencyCode> currencies = EnumSet.noneOf(CurrencyCode.class);
         List<CurrencyTotals> totals = new ArrayList<>();
-        totals.add(upcoming);
+        totals.add(upcomingExpense);
+        totals.add(upcomingIncome);
         if (cards != null) {
             totals.add(cards.outstanding());
             totals.add(cards.availableLimit());
