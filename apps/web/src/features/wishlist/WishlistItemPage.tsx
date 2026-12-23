@@ -273,15 +273,16 @@ export default function WishlistItemPage() {
   // The option form is told the currency whenever something names it: once the
   // queue is sent, the queued entry it would look it up in is gone. A sent item
   // was given the currency its entry was stamped with. The base is only taken
-  // from settings that were read, never from the reais the page draws meanwhile.
+  // from settings that were read, never from the reais the page draws meanwhile,
+  // and the queued item's own stamp then wins over it.
   const chosenCurrency = (localEntry?.payload as { currency?: unknown } | undefined)?.currency
+  const readBase = observedBaseCurrency(queryClient.getQueryData(['settings']))
   const optionCurrency = !localEntry
     ? data.currency
     : isCurrencyCode(chosenCurrency)
       ? chosenCurrency
-      : (localEntry.baseCurrency ??
-        kept?.entry.baseCurrency ??
-        observedBaseCurrency(queryClient.getQueryData(['settings'])))
+      : (kept?.entry.baseCurrency ??
+        (readBase ? (localEntry.baseCurrency ?? readBase) : undefined))
 
   /** Negative option id → the identity the server will resolve it by. */
   const optionClientResourceIds: Record<number, string> = {}
