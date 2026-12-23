@@ -579,17 +579,32 @@ describe('destination account', () => {
     )
 
     const select = await screen.findByLabelText('Conta de destino')
-    expect(
-      await within(select).findByRole('option', {
-        name: 'Conta internacional • Conta corrente • USD — Dólar americano',
-      }),
-    ).toBeInTheDocument()
-    expect(
-      within(select).getByRole('option', {
-        name: 'Conta corrente • Conta corrente • BRL — Real brasileiro',
-      }),
-    ).toBeInTheDocument()
+    const usd = await within(select).findByRole('group', {
+      name: 'Conta corrente • USD — Dólar americano',
+    })
+    expect(within(usd).getByRole('option', { name: 'Conta internacional' })).toBeInTheDocument()
+    const brl = within(select).getByRole('group', {
+      name: 'Conta corrente • BRL — Real brasileiro',
+    })
+    expect(within(brl).getByRole('option', { name: 'Conta corrente' })).toBeInTheDocument()
     expect(screen.getByText(/Nenhuma conversão é realizada/)).toBeInTheDocument()
+  })
+
+  it('writes the whole chosen account under a select that shows its name alone', async () => {
+    renderDetail(
+      batch(currencyContext('USD', 'ACCOUNT_ASSUMED', null, true), {
+        format: 'CSV',
+        items: [item({ currency: 'USD' })],
+      }),
+    )
+
+    const select = await screen.findByRole('combobox', { name: 'Conta de destino' })
+    await within(select).findByRole('option', { name: 'Conta internacional' })
+    const chosen = (select as HTMLSelectElement).selectedOptions[0].textContent
+    const whole = `${chosen} • Conta corrente • USD — Dólar americano`
+
+    expect(screen.getByText(whole)).toBeInTheDocument()
+    expect(select).toHaveAccessibleDescription(expect.stringContaining(whole))
   })
 
   it('surfaces a refused currency change naming both currencies', async () => {
@@ -602,7 +617,7 @@ describe('destination account', () => {
       await screen.findByText(/só contas em USD podem receber este extrato/),
     ).toBeInTheDocument()
 
-    await screen.findByRole('option', { name: /^Conta corrente •/ })
+    await screen.findByRole('option', { name: 'Conta corrente' })
     await userEvent.selectOptions(screen.getByLabelText('Conta de destino'), '4')
 
     const error = await screen.findByRole('alert')

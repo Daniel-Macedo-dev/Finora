@@ -1,8 +1,9 @@
 import { useId, useMemo } from 'react'
 import { errorMessage } from '../../components/states'
 import { currencyLabel } from '../../lib/money'
-import { ACCOUNT_TYPE_LABELS } from '../shared/types'
 import { useAccounts } from '../shared/api'
+import AccountOptions from './AccountOptions'
+import { accountKind } from './account-kind'
 import { useChangeAccount, useIsImporting } from './api'
 import type { BatchDetail } from './types'
 
@@ -31,6 +32,7 @@ export default function DestinationAccountField({ batch }: DestinationAccountFie
   // and the currency refusal are associated by hand — without this, a reader
   // reaching the control hears its label and nothing about the constraint.
   const fieldId = useId()
+  const chosenId = `${fieldId}-chosen`
   const hintId = `${fieldId}-hint`
   const errorId = `${fieldId}-error`
 
@@ -48,12 +50,13 @@ export default function DestinationAccountField({ batch }: DestinationAccountFie
     [accounts.data],
   )
 
-  // The select shows the option text on one line and may ellipsise it, so the
-  // whole text is also on the control (the account name never goes missing).
+  // The closed select shows one line and may ellipsise a long name, so the whole
+  // account is also written under it and set as the control's title.
   const current = eligible.find((account) => account.id === batch.accountId)
-  const selectedLabel = current
-    ? `${current.name} • ${ACCOUNT_TYPE_LABELS[current.type]} • ${currencyLabel(current.currency)}`
-    : undefined
+  const selectedLabel = current ? `${current.name} • ${accountKind(current)}` : undefined
+  const describedBy = [current && chosenId, hintId, changeAccount.isError && errorId]
+    .filter(Boolean)
+    .join(' ')
 
   if (!editable) {
     return (
@@ -74,23 +77,23 @@ export default function DestinationAccountField({ batch }: DestinationAccountFie
       <dd>
         <select
           id="si-destination-account"
-          className="select si-select"
+          className="select si-select si-account-select"
           value={String(batch.accountId)}
           title={selectedLabel}
-          aria-describedby={changeAccount.isError ? `${hintId} ${errorId}` : hintId}
+          aria-describedby={describedBy}
           aria-invalid={changeAccount.isError ? true : undefined}
           disabled={changeAccount.isPending || importing || eligible.length === 0}
           onChange={(event) =>
             changeAccount.mutate({ batchId: batch.id, accountId: Number(event.target.value) })
           }
         >
-          {eligible.map((account) => (
-            <option key={account.id} value={account.id}>
-              {account.name} • {ACCOUNT_TYPE_LABELS[account.type]} •{' '}
-              {currencyLabel(account.currency)}
-            </option>
-          ))}
+          <AccountOptions accounts={eligible} />
         </select>
+        {selectedLabel && (
+          <span id={chosenId} className="si-destination-chosen">
+            {selectedLabel}
+          </span>
+        )}
         <span id={hintId} className="si-destination-hint">
           {declared !== null
             ? `O arquivo declara ${declared}: só contas em ${declared} podem receber este extrato.`

@@ -60,7 +60,7 @@ async function createAccount(
   return (await response.json()).id as number
 }
 
-/** Picks a destination account by name; options also name type and currency. */
+/** Picks a destination account by name; type and currency head its option group. */
 async function selectAccount(page: Page, label: string, accountName: string) {
   const select = page.getByLabel(label)
   const value = await select
