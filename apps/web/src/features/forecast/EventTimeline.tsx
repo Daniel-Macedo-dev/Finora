@@ -4,8 +4,14 @@ import { ChevronRight } from 'lucide-react'
 import Money from '../../components/Money'
 import { formatDate, formatMonth } from '../../lib/format'
 import EventAmount from './EventAmount'
-import { groupEventsByMonth, type MonthGroup, type SeriesRow } from './eventGroups'
-import { FORECAST_SOURCE_LABELS, type ForecastEvent } from './types'
+import { groupEventsByMonth, type SeriesRow, type TimelineRow } from './eventGroups'
+import { isProvisionalOn, monthHeadingId } from './ledger'
+import {
+  FORECAST_SOURCE_LABELS,
+  type ForecastCurrencySummary,
+  type ForecastEvent,
+  type ForecastMonth,
+} from './types'
 
 const dayMonth = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
@@ -46,15 +52,23 @@ function sourceText(event: ForecastEvent): string {
     .join(' · ')
 }
 
-function monthLabel(group: MonthGroup): string {
-  if (!group.month) return 'Sem data'
-  const label = formatMonth(group.month)
+function monthLabel(month: string): string {
+  if (!month) return 'Sem data'
+  const label = formatMonth(month)
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
-function EventRow({ event }: { event: ForecastEvent }) {
+/** An equal entry may already record the bill: the reason a balance is provisional. */
+function AlreadyRecorded() {
+  return <span className="forecast-event-ask forecast-provisional">já lançado?</span>
+}
+
+function EventRow({ event, provisionalFrom }: { event: ForecastEvent; provisionalFrom?: string | null }) {
   const route = eventRoute(event)
   const source = sourceText(event)
+  const balance = event.balanceAfter
+  const negative = balance !== null && balance < 0
+  const provisional = balance !== null && isProvisionalOn(provisionalFrom, event.date)
   return (
     <li className="forecast-event">
       <span className="forecast-event-title">
@@ -65,21 +79,39 @@ function EventRow({ event }: { event: ForecastEvent }) {
         ) : (
           <span className="forecast-event-text">{event.description}</span>
         )}
+        {event.likelyRecorded && <AlreadyRecorded />}
       </span>
       <span className="forecast-event-meta">
-        <time className="forecast-event-date" dateTime={event.date}>
-          {formatDayMonth(event.date)}
-        </time>
-        <span className="forecast-event-source" title={source}>
-          {source}
-        </span>
+        {/* A late bill counts today, but the date on its row is the one it was due. */}
+        {event.dueStatus === 'LATE' && event.dueDate ? (
+          <time className="forecast-event-date forecast-event-late" dateTime={event.dueDate}>
+            {/* The separator is shown only where the two parts share a line. */}
+            <span>
+              atrasada<span className="forecast-event-sep"> · </span>
+            </span>
+            <span>venceu {formatDayMonth(event.dueDate)}</span>
+          </time>
+        ) : (
+          <time className="forecast-event-date" dateTime={event.date}>
+            {formatDayMonth(event.date)}
+          </time>
+        )}
+        <span className="forecast-event-source">{source}</span>
       </span>
       <span className="forecast-event-amount">
         <EventAmount amount={event.amount} currency={event.currency} />
       </span>
-      {event.balanceAfter !== null && (
-        <span className="forecast-event-balance">
-          saldo <Money value={event.balanceAfter} currency={event.currency} />
+      {balance !== null && (
+        <span className={`forecast-event-balance${negative ? ' forecast-negative' : ''}`}>
+          <span>
+            saldo <Money value={balance} currency={event.currency} />
+          </span>
+          {(negative || provisional) && (
+            <span className="forecast-balance-words">
+              {negative && <span className="forecast-negative">negativo</span>}{' '}
+              {provisional && <span className="forecast-provisional">provisório</span>}
+            </span>
+          )}
         </span>
       )}
     </li>
@@ -90,15 +122,16 @@ function SeriesItem({
   series,
   open,
   onToggle,
+  provisionalFrom,
 }: {
   series: SeriesRow
   open: boolean
   onToggle: () => void
+  provisionalFrom?: string | null
 }) {
   const listId = useId()
   const { first, last, events } = series
   const count = events.length
-  const source = sourceText(first)
   const range =
     first.date === last.date
       ? formatDayMonth(first.date)
@@ -120,12 +153,11 @@ function SeriesItem({
             {/* The count and the dates are part of the name ("Faxina semanal ×4, 4 ocorrências, 04/12 – 25/12"). */}{' '}
             <span className="forecast-series-count">×{count}</span>
           </button>
+          {events.some((event) => event.likelyRecorded) && <AlreadyRecorded />}
         </span>
         <span className="forecast-event-meta">
           <span className="forecast-event-date">{range}</span>
-          <span className="forecast-event-source" title={source}>
-            {source}
-          </span>
+          <span className="forecast-event-source">{sourceText(first)}</span>
         </span>
         <span className="forecast-event-amount">
           <EventAmount amount={first.amount} currency={first.currency} />
@@ -135,7 +167,7 @@ function SeriesItem({
       {open && (
         <ul id={listId} className="forecast-series-events" aria-label={`${first.description}: ocorrências, ${range}`}>
           {events.map((event, index) => (
-            <EventRow key={`${event.date}-${index}`} event={event} />
+            <EventRow key={`${event.date}-${index}`} event={event} provisionalFrom={provisionalFrom} />
           ))}
         </ul>
       )}
@@ -143,15 +175,99 @@ function SeriesItem({
   )
 }
 
+/** The month's own figures, as the API sent them, in the columns of the rows below. */
+function MonthFigures({ figures, summary }: { figures: ForecastMonth; summary: ForecastCurrencySummary }) {
+  const { currency, provisionalFrom } = summary
+  const negative = figures.endBalance < 0
+  // The month closes on or after the first provisional date.
+  const provisional = provisionalFrom != null && figures.month >= provisionalFrom.slice(0, 7)
+  return (
+    <>
+      <span className="forecast-month-figure" data-col="in">
+        <span>
+          entradas <Money value={figures.inflows} currency={currency} />
+        </span>
+      </span>
+      <span className="forecast-month-figure" data-col="out">
+        <span>
+          saídas <Money value={figures.outflows} currency={currency} />
+        </span>
+      </span>
+      <span className={`forecast-month-figure${negative ? ' forecast-negative' : ''}`} data-col="end">
+        <span>
+          saldo ao fim <Money value={figures.endBalance} currency={currency} />
+        </span>
+        {(negative || provisional) && (
+          <span className="forecast-balance-words">
+            {negative && <span className="forecast-negative">negativo</span>}{' '}
+            {provisional && <span className="forecast-provisional">provisório</span>}
+          </span>
+        )}
+      </span>
+    </>
+  )
+}
+
 /**
- * The projected events, month by month. A month heading stays at the top while its
- * rows scroll. A recurring event that repeats inside a month is one row with a
- * count that opens into its occurrences. Nothing here adds amounts together: a
- * count is a number of rows, and every amount is one the API sent for one event.
+ * The late events, first and apart. The count and the total are the API's, and
+ * they cover only money going out: without them the heading claims no bill.
  */
-export default function EventTimeline({ events }: { events: ForecastEvent[] }) {
+function LateGroup({ events, summary }: { events: ForecastEvent[]; summary?: ForecastCurrencySummary }) {
+  const count = summary?.lateCount
+  const total = summary?.lateTotal
+  return (
+    <div className="forecast-month forecast-late">
+      <div className="forecast-month-heading forecast-late-heading">
+        <h3 id="forecast-late-heading">
+          {summary && count && total !== undefined ? (
+            <>
+              Atrasadas listadas: {count} · <Money value={Math.abs(total)} currency={summary.currency} />
+            </>
+          ) : (
+            'Em atraso'
+          )}
+        </h3>
+      </div>
+      <ul className="forecast-month-rows" aria-labelledby="forecast-late-heading">
+        {events.map((event, index) => (
+          <EventRow
+            key={`${event.dueDate}|${index}|${event.description}`}
+            event={event}
+            provisionalFrom={summary?.provisionalFrom}
+          />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * The ledger of one currency: what is late, then month by month. A month heading
+ * carries the month's figures and stays at the top while its rows scroll. A
+ * recurring event that repeats inside a month is one row with a count that opens
+ * into its occurrences. Nothing here adds amounts together: a count is a number
+ * of rows, and every amount is one the API sent.
+ */
+export default function EventTimeline({
+  events,
+  summary,
+}: {
+  /** The events of one currency, in the order the API sent them. */
+  events: ForecastEvent[]
+  summary?: ForecastCurrencySummary
+}) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
-  const groups = groupEventsByMonth(events)
+  const late = events.filter((event) => event.dueStatus === 'LATE')
+  // A late bill counts on `date`, so that month's figures include what is listed above.
+  const lateMonths = new Set(late.map((event) => event.date.slice(0, 7)))
+  const groups = new Map(
+    groupEventsByMonth(events.filter((event) => event.dueStatus !== 'LATE')).map((group) => [group.month, group]),
+  )
+  const figures = new Map((summary?.months ?? []).map((month) => [month.month, month]))
+  // `yyyy-MM` sorts as text; events without a readable month go last.
+  const months = [...new Set([...figures.keys(), ...groups.keys()])].sort((a, b) =>
+    a === '' ? 1 : b === '' ? -1 : a.localeCompare(b),
+  )
 
   function toggle(key: string) {
     setOpen((current) => {
@@ -161,32 +277,51 @@ export default function EventTimeline({ events }: { events: ForecastEvent[] }) {
     })
   }
 
+  function row(item: TimelineRow) {
+    return item.kind === 'series' ? (
+      <SeriesItem
+        key={item.key}
+        series={item}
+        open={open.has(item.key)}
+        onToggle={() => toggle(item.key)}
+        provisionalFrom={summary?.provisionalFrom}
+      />
+    ) : (
+      <EventRow key={item.key} event={item.event} provisionalFrom={summary?.provisionalFrom} />
+    )
+  }
+
   return (
     <div className="forecast-timeline">
-      {groups.map((group) => {
-        const headingId = `forecast-month-${group.month || 'sem-data'}`
+      {late.length > 0 && <LateGroup events={late} summary={summary} />}
+      {months.map((month) => {
+        const group = groups.get(month)
+        const sums = figures.get(month)
+        const headingId = monthHeadingId(month)
         return (
-          <div key={group.month || 'sem-data'} className="forecast-month">
-            <h3 id={headingId} className="forecast-month-heading">
-              <span>{monthLabel(group)}</span>
-              <span className="forecast-month-count">
-                {group.eventCount} {group.eventCount === 1 ? 'evento' : 'eventos'}
-              </span>
-            </h3>
-            <ul className="forecast-month-rows" aria-labelledby={headingId}>
-              {group.rows.map((row) =>
-                row.kind === 'series' ? (
-                  <SeriesItem
-                    key={row.key}
-                    series={row}
-                    open={open.has(row.key)}
-                    onToggle={() => toggle(row.key)}
-                  />
-                ) : (
-                  <EventRow key={row.key} event={row.event} />
-                ),
+          <div key={month || 'sem-data'} className="forecast-month">
+            {/* A heading with no rows under it is not pinned. */}
+            <div className="forecast-month-heading" data-bare={group ? undefined : ''}>
+              <h3 id={headingId} className="forecast-month-name" tabIndex={-1}>
+                {monthLabel(month)}{' '}
+                {group && (
+                  <span className="forecast-month-count">
+                    {group.eventCount} {group.eventCount === 1 ? 'evento' : 'eventos'}
+                  </span>
+                )}
+              </h3>
+              {sums && summary && (
+                <>
+                  {lateMonths.has(month) && <span className="forecast-month-late">inclui as atrasadas</span>}
+                  <MonthFigures figures={sums} summary={summary} />
+                </>
               )}
-            </ul>
+            </div>
+            {group && (
+              <ul className="forecast-month-rows" aria-labelledby={headingId}>
+                {group.rows.map(row)}
+              </ul>
+            )}
           </div>
         )
       })}
