@@ -3,6 +3,7 @@ import type { VaultPayload } from '../vaultCrypto'
 import {
   archive,
   collectDependents,
+  mayAlreadyExist,
   mayBeOnServer,
   orderForReplay,
   recordApplied,
@@ -10,6 +11,7 @@ import {
   sameRecord,
   sameResource,
   untieFrom,
+  untieLostOptions,
 } from './queue'
 import {
   newId,
@@ -379,12 +381,8 @@ function supersede(
 ): VaultPayload {
   const behind = waitingBehind(vault, refused)
   if (behind.length === 0) return vault
-  // "Already created", naming no record: it may be this very one, sent under
-  // another mutation id by an older version. Then the later change still applies.
-  const mayExist =
-    refused.operation === 'CREATE'
-    && refused.conflict?.conflictType === 'RESOURCE_ALREADY_EXISTS'
-    && refused.conflict.serverSnapshot == null
+  // A creation that may be on the server after all: the later change still applies.
+  const mayExist = refused.operation === 'CREATE' && mayAlreadyExist(refused)
   const creation = refused.operation === 'CREATE' && !mayExist
   const cancels = creation && behind.some((entry) => entry.operation === 'DELETE')
   const next = archive(vault, refused, 'DISCARDED', undefined, now)
@@ -539,14 +537,38 @@ export function mergeReplay(
   }
 
   // A creation cancelled during its send and then refused has just left the
-  // queue: a saved price sent with it, and so still tied, is untied.
+  // queue: a price sent with it or before it, and so still tied, is untied.
   for (const before of sent.outbox) {
     const id = before.clientMutationId
     if (before.operation !== 'CREATE' || !answered.has(id) || accepted.has(id)) continue
     if (!next.outbox.some((entry) => sameResource(entry, before))) {
-      next = untieFrom(next, before)
+      // With the answer on it: what was sent says nothing of what was refused.
+      next = untieFrom(next, results.get(id) ?? before)
     }
   }
+
+  // A price answered without being applied, in this batch or an earlier one,
+  // stops naming an option whose deletion has now been applied, or one that
+  // nothing is left to create.
+  const unmet = new Set(
+    sent.outbox
+      .filter(
+        (before) =>
+          answered.has(before.clientMutationId)
+          && results.get(before.clientMutationId)?.status === 'BLOCKED',
+      )
+      .map((before) => before.clientResourceId),
+  )
+  const deletedOptions = sent.outbox
+    .filter(
+      (before) =>
+        before.resourceType === 'PURCHASE_OPTION'
+        && before.operation === 'DELETE'
+        // Also one answered "no longer there", which leaves no mapping.
+        && accepted.has(before.clientMutationId),
+    )
+    .map((before) => before.clientResourceId)
+  next = untieLostOptions(next, deletedOptions, unmet, now)
 
   // Children are deleted before their parents. A parent has every dependent of
   // its child, and the child too, so the fewer dependents go first. They are
