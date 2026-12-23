@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyPayload, type VaultPayload } from '../vaultCrypto'
+import { fakeServer, type FakeServer } from './fakeServer'
 import { discardEntry, queueMutation, removeUnanswered, type QueueRequest } from './queue'
 import {
   claimBatch,
@@ -221,96 +222,6 @@ describe('a new price on a queued option discarded from the sync page', () => {
     expect(cancel(queued([OPTION, NEW_PRICE])).outbox).toEqual([])
   })
 })
-
-/**
- * The server as replay sees it: a mutation id it has applied answers the same
- * again, a reference to what it does not have is a missing dependency, and
- * deleting an option leaves its prices without one.
- */
-function fakeServer() {
-  type Stored = { id: number; type: string; own: string; option: number | null; basePrice: unknown }
-  const receipts = new Map<string, WireResult>()
-  const records: Stored[] = []
-  let nextId = 100
-  const server = {
-    refusesOptions: false,
-    /** Refuses a new price of 70, for a reason of the price's own. */
-    refusesPrices: null as 'REJECTED' | ConflictType | null,
-    /** Answers a new option with this conflict, naming no record. */
-    optionConflict: null as ConflictType | null,
-    records,
-    of: (type: string) => records.filter((record) => record.type === type),
-    send: (async (envelopes) => envelopes.map(apply)) as SendBatch,
-  }
-  type Envelope = Parameters<SendBatch>[0][number]
-  type Ref = { serverId?: number; clientResourceId?: string } | undefined
-
-  const find = (type: string, ref: Ref) =>
-    records.find((record) =>
-      record.type === type && (record.id === ref?.serverId || record.own === ref?.clientResourceId))
-
-  function apply(envelope: Envelope): WireResult {
-    const { clientMutationId, resourceType, operation, target, payload } = envelope
-    const answered = (status: WireResult['status'], resourceId: number | null = null) => ({
-      clientMutationId,
-      resourceType,
-      operation,
-      status,
-      clientResourceId: target.clientResourceId ?? null,
-      resourceId,
-      version: status === 'APPLIED' && resourceType !== 'PRICE_SNAPSHOT' ? 0 : null,
-      result: null,
-      conflict: null,
-      error: null,
-    })
-    const receipt = receipts.get(clientMutationId)
-    if (receipt) return { ...receipt, status: 'ALREADY_APPLIED' as const }
-    const conflicted = (conflictType: ConflictType) => ({
-      ...answered('CONFLICT'),
-      conflict: {
-        conflictType,
-        localBaseVersion: null,
-        serverVersion: null,
-        serverSnapshot: null,
-        resolutionOptions: ['DISCARD_LOCAL' as const],
-        detail: 'Conflito.',
-      },
-    })
-    if (resourceType === 'PURCHASE_OPTION' && operation === 'CREATE') {
-      if (server.refusesOptions) return answered('REJECTED')
-      if (server.optionConflict) return conflicted(server.optionConflict)
-    }
-    if (resourceType === 'PRICE_SNAPSHOT' && operation === 'CREATE' && payload.basePrice === 70) {
-      if (server.refusesPrices === 'REJECTED') return answered('REJECTED')
-      if (server.refusesPrices) return conflicted(server.refusesPrices)
-    }
-    const item = payload.item as Ref
-    const option = payload.purchaseOption as Ref
-    if (item?.clientResourceId && !find('WISHLIST_ITEM', item)) return answered('DEPENDENCY_MISSING')
-    if (option && !find('PURCHASE_OPTION', option)) return answered('DEPENDENCY_MISSING')
-    const linked = option ? find('PURCHASE_OPTION', option)!.id : null
-
-    let record = operation === 'CREATE' ? undefined : find(resourceType, target)
-    if (operation === 'CREATE') {
-      nextId += 1
-      record = { id: nextId, type: resourceType, own: target.clientResourceId!, option: linked, basePrice: payload.basePrice }
-      records.push(record)
-    } else if (!record) {
-      return conflicted('REMOTE_DELETED')
-    } else if (operation === 'UPDATE') {
-      Object.assign(record, { option: linked, basePrice: payload.basePrice })
-    } else {
-      records.splice(records.indexOf(record), 1)
-      for (const other of records) if (other.option === record.id) other.option = null
-    }
-    const result = answered('APPLIED', record.id)
-    receipts.set(clientMutationId, result)
-    return result
-  }
-  return server
-}
-
-type FakeServer = ReturnType<typeof fakeServer>
 
 /** One send whose answer is lost: the server got only the types named. */
 function lost(current: VaultPayload, server: FakeServer, reached: string[] = []) {
@@ -555,7 +466,8 @@ describe('an unanswered new price whose option is refused when resent', () => {
   it('takes its edit along when both were left blocked before the discard', async () => {
     const server = fakeServer()
     const blocked = await settle(queued([edited(60)], await apart(server)), server)
-    expect(pricesIn(blocked).map((entry) => entry.status)).toEqual(['BLOCKED', 'BLOCKED'])
+    // The edit waits behind the creation; it is not judged on its own.
+    expect(pricesIn(blocked).map((entry) => entry.status)).toEqual(['BLOCKED', 'PENDING'])
 
     const done = await settle(discardOption(blocked), server)
 

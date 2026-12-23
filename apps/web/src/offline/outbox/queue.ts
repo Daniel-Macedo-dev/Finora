@@ -143,11 +143,22 @@ export function sameRecord(
       && left.target.serverId === right.target.serverId)
 }
 
-/** Whether an earlier change of the same record is still unanswered. */
+/**
+ * Whether a change has to wait for another one of the same record:
+ * - its creation, while still queued in any state: one that is blocked, refused
+ *   or in conflict has not made the record the change is about;
+ * - an earlier one that is unanswered;
+ * - an earlier one that is blocked: it is still to be sent, and sent after the
+ *   later one it would put the older value back.
+ */
 function waitsForAnswer(entries: OutboxEntry[], index: number): boolean {
-  return entries
-    .slice(0, index)
-    .some((earlier) => mayBeOnServer(earlier) && sameRecord(earlier, entries[index]))
+  const entry = entries[index]
+  return entries.some(
+    (other, position) =>
+      ((position < index && (mayBeOnServer(other) || other.status === 'BLOCKED'))
+        || (other.operation === 'CREATE' && entry.operation !== 'CREATE'))
+      && sameRecord(other, entry),
+  )
 }
 
 function changes(later: OutboxEntry, created: OutboxEntry): boolean {
@@ -260,6 +271,20 @@ function asStored(vault: VaultPayload, request: QueueRequest): QueueRequest {
 }
 
 /**
+ * The client id of an option a price names that nothing here has or will create:
+ * its creation was discarded, or the option was deleted.
+ */
+function lostOption(vault: VaultPayload, request: QueueRequest): string | undefined {
+  if (request.resourceType !== 'PRICE_SNAPSHOT' || request.operation === 'DELETE') return
+  const id = (request.payload.purchaseOption as ResourceRef | undefined)?.clientResourceId
+  if (id === undefined) return
+  const option: ResourceIdentity = { resourceType: 'PURCHASE_OPTION', clientResourceId: id }
+  const mapping = vault.resourceMappings.find((candidate) => sameResource(candidate, option))
+  if (mapping) return mapping.serverVersion === DELETED_VERSION ? id : undefined
+  return vault.outbox.some((entry) => sameResource(entry, option)) ? undefined : id
+}
+
+/**
  * Folds a new change into the queue.
  *
  * Compaction is not an optimization here — it is what keeps the queue honest.
@@ -314,6 +339,9 @@ export function queueMutation(
   } else {
     removed = own.map((candidate) => candidate.clientMutationId)
     entry = foldInto(own, request, now)
+    // A form left open may still name an option that is gone by now.
+    const lost = lostOption(vault, request)
+    if (lost !== undefined) entry = untie(vault, entry, lost, now)
     rest = [...vault.outbox.filter((candidate) => !own.includes(candidate)), entry]
   }
 
@@ -507,8 +535,9 @@ function certainlyNotApplied(entry: OutboxEntry): boolean {
 /**
  * Turns the sent new prices of an option the server never had into unsent ones,
  * blocked ones included: it cannot hold a price that names such an option, so
- * asking again under a new key records nothing twice. What waited behind one
- * becomes part of it, and one the person had deleted goes with its deletion.
+ * asking again under a new key records nothing twice. What waited behind one,
+ * sent or not, becomes part of it, and one the person had deleted goes with its
+ * deletion.
  */
 function releaseSentPrices(
   vault: VaultPayload,
@@ -516,7 +545,13 @@ function releaseSentPrices(
   now: string,
 ): VaultPayload {
   return newPrices(vault.outbox, creation)
-    .filter((price) => mayBeOnServer(price) || price.status === 'BLOCKED')
+    .filter(
+      (price) =>
+        mayBeOnServer(price)
+        || price.status === 'BLOCKED'
+        || (isCompactable(price)
+          && vault.outbox.some((entry) => entry !== price && sameResource(entry, price))),
+    )
     .reduce((current, price) => {
       const behind = current.outbox.filter(
         (entry) => entry !== price && sameResource(entry, price),

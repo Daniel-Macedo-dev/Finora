@@ -417,12 +417,25 @@ function supersede(
 }
 
 /** Addresses what waited behind an applied change to what the server now holds. */
-function rebase(entry: OutboxEntry, serverId: number, version: number | null): OutboxEntry {
+function rebase(
+  vault: VaultPayload,
+  entry: OutboxEntry,
+  serverId: number,
+  version: number | null,
+): OutboxEntry {
+  // Deleting a price the server has needs no option. Left naming one, the
+  // deletion would be dropped with that option if the person discards it.
+  const needsNoOption = entry.resourceType === 'PRICE_SNAPSHOT' && entry.operation === 'DELETE'
+  const isItem = (id: string) =>
+    [...vault.outbox, ...vault.resourceMappings].some(
+      (known) => known.resourceType === 'WISHLIST_ITEM' && known.clientResourceId === id,
+    )
   return {
     ...entry,
     operation: entry.operation === 'CREATE' ? 'UPDATE' : entry.operation,
     target: { serverId },
     baseVersion: version ?? entry.baseVersion ?? 0,
+    dependencies: needsNoOption ? entry.dependencies.filter(isItem) : entry.dependencies,
   }
 }
 
@@ -490,7 +503,7 @@ export function mergeReplay(
           if (!behind.includes(entry)) return [entry]
           // What was asked a second time is already done.
           if (before.operation === 'DELETE' && entry.operation === 'DELETE') return []
-          return serverId != null ? [rebase(entry, serverId, version)] : [entry]
+          return serverId != null ? [rebase(next, entry, serverId, version)] : [entry]
         }),
       }
       continue
@@ -510,7 +523,7 @@ export function mergeReplay(
         next = {
           ...next,
           outbox: next.outbox.map((entry) =>
-            isFold(entry) ? rebase(entry, serverId, version) : entry,
+            isFold(entry) ? rebase(next, entry, serverId, version) : entry,
           ),
         }
       } else if (before.operation === 'CREATE') {
