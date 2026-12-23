@@ -104,14 +104,10 @@
 
 /* One row reads title, then amount, then next date; the rest hangs under the
    title and the actions close the row. On a phone the details and the actions
-   take the full width. */
+   take the full width, and the amount drops under a title it would squeeze. */
 .commitment-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'title side'
-    'details details'
-    'actions actions';
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-sm) var(--space-md);
   align-items: start;
   padding-block: var(--space-md);
@@ -124,11 +120,12 @@
 
 .commitment-description {
   grid-area: title;
-  min-width: 0;
+  flex: 1 1 8rem;
+  max-width: 100%;
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
-  /* A long name wraps; it never widens the row or the page. */
-  overflow-wrap: anywhere;
+  /* Names wrap between words; only a word longer than the line breaks. */
+  overflow-wrap: break-word;
 }
 
 /* Paused or ended: said in the badge and in the ink (one tier down, still above
@@ -144,6 +141,7 @@
   align-items: flex-end;
   gap: var(--space-xs);
   min-width: 0;
+  margin-inline-start: auto;
   text-align: right;
 }
 
@@ -164,6 +162,7 @@
 
 .commitment-details {
   grid-area: details;
+  flex: 0 0 100%;
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
@@ -201,6 +200,7 @@
 
 .commitment-actions {
   grid-area: actions;
+  flex: 0 0 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -243,6 +243,8 @@
    actions; the left column is the title with its details right under it. */
 @media (min-width: 640px) {
   .commitment-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       'title side'
       'details side'
@@ -377,27 +379,32 @@ details[open] > summary > .upcoming-chevron {
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+/* Name and amount share a line, the date under them; the amount drops below a
+   name it would squeeze. */
 .upcoming-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'name money'
-    'date money';
+  display: flex;
+  flex-wrap: wrap;
   column-gap: var(--space-md);
   align-items: start;
   padding-block: var(--space-sm);
 }
 
 .upcoming-line .upcoming-name {
-  grid-area: name;
+  flex: 1 1 8rem;
+  min-width: auto;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 .upcoming-line .upcoming-date {
-  grid-area: date;
+  order: 1;
+  flex: 0 0 100%;
 }
 
 .upcoming-line .money {
-  grid-area: money;
+  margin-inline-start: auto;
+  /* Its smaller symbol and cents must not make the first line taller. */
+  height: 1lh;
   font-size: var(--fs-body-md);
   font-weight: 500;
 }
