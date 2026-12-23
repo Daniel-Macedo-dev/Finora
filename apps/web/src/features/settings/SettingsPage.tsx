@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
-import { api } from '../../lib/api'
+import { api, NetworkError } from '../../lib/api'
 import { parsePercentInput } from '../../lib/format'
 import { isBlankAmount, moneyInputText, readMoneyInput, type MoneyReading } from '../../lib/money'
 import { applyThemePreference, getThemePreference, type ThemePreference } from '../../lib/theme'
@@ -44,6 +44,11 @@ const SECTION_IDS = {
   offline: 'settings-offline',
   danger: 'settings-risco',
 } as const
+
+/** With no answer, the error's sentence and the button already say to try again. */
+function readFailureHint(sentence: string, error: unknown): string {
+  return error instanceof NetworkError ? sentence : `${sentence} Tente novamente.`
+}
 
 function formatBuffer(settings: Settings): string {
   return moneyInputText(settings.minimumCashBuffer, settings.baseCurrency)
@@ -234,7 +239,7 @@ export default function SettingsPage() {
                   <ErrorState
                     error={settings.error}
                     onRetry={() => settings.refetch()}
-                    hint="A moeda base não pôde ser lida agora. Tente novamente."
+                    hint={readFailureHint('A moeda base não pôde ser lida agora.', settings.error)}
                   />
                 ) : (
                   <LoadingCards count={1} height={56} />
@@ -266,7 +271,7 @@ export default function SettingsPage() {
                   <ErrorState
                     error={settings.error}
                     onRetry={() => settings.refetch()}
-                    hint="As premissas não puderam ser lidas agora. Tente novamente."
+                    hint={readFailureHint('As premissas não puderam ser lidas agora.', settings.error)}
                   />
                 ) : (
                   <LoadingCards count={2} height={56} />
