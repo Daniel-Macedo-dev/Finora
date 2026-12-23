@@ -869,6 +869,20 @@ não importa nenhum formatador só de BRL. O cenário entre dois contextos reais
 (aparelho offline contra aparelho que troca a base) não é coberto aqui: é do
 E2E.
 
+`transactions-offline-currency.test.tsx` cobre ainda, pela fila e pelo replay: a
+entrada antiga sem `baseCurrency` presa ao BRL, os centavos de um valor antigo sob
+base sem centavos e a mudança recusada que não cobre uma posterior aceita (e
+continua visível sem nenhuma aceita). Essa última regra também é testada em
+`goals-offline-edit.test.tsx`, `wishlist-list-currency.test.tsx` e
+`offlineDetail.test.ts`.
+
+`replay.test.ts` cobre também a opção cancelada com uma edição de preço ligada a
+ela (ou descartada, ou recusada depois de cancelada), a exclusão do que o servidor
+já não tem, a fila danificada em `claimBatch` e a criação editada durante o envio.
+Cobre ainda a edição mais nova de um preço salvo, que fica na fila sem a opção.
+`queued-edits-local-id.test.tsx` cobre os formulários depois de uma edição recusada
+seguida de outra aceita.
+
 Frontend: `queue.test.ts` (compactação, cancelamento em cascata, limites,
 ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de conexão,
 backoff, recusa permanente, conflito, dependência e lote limitado),

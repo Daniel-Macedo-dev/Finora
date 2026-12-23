@@ -362,7 +362,16 @@ servidor já pode ter visto. Uma entrada compactada recebe **nova**
 `clientMutationId`, porque é uma requisição diferente das que substituiu.
 
 Excluir um pai criado offline cancela os filhos enfileirados sob ele que nunca
-foram enviados. Um pai recusado de forma permanente deixa os filhos bloqueados e
+foram enviados. A exceção é a edição de uma observação de preço que não existe
+por causa da opção cancelada (já está no servidor, ou foi criada sem ela) e só
+estava ligada a ela: a edição continua na fila sem o vínculo,
+com um aviso na entrada. Uma edição mais nova dessa observação, já sem essa opção,
+também continua na fila.
+
+Uma exclusão respondida com `REMOTE_DELETED` sai da fila como aplicada: o que se
+pedia já está feito. Com `VERSION_MISMATCH` (o registro mudou no servidor) ela
+segue em conflito. Numa fila danificada, em que a marca de envio nunca se
+estabiliza, `claimBatch` marca tudo o que chegou a marcar e retorna. Um pai recusado de forma permanente deixa os filhos bloqueados e
 visíveis, não órfãos invisíveis.
 
 ### Enviada e sem resposta
@@ -386,6 +395,17 @@ resposta:
   retrato do servidor pode ser a própria criação, então a mudança seguinte é
   enviada ao registro pelo `clientResourceId`, na versão 0.
 
+Uma entrada recusada ou em conflito fica na fila até a pessoa decidir, mas deixa
+de cobrir a linha quando uma mudança posterior do mesmo registro é aceita (o
+mapeamento é mais novo que a recusa, ou a linha do servidor já tem uma versão
+maior). Ela continua explicada em "Sincronização offline" e pode ser removida.
+Sem mudança aceita depois, a linha segue mostrando o que foi recusado, para ser
+corrigido.
+
+Uma criação enfileirada sem `baseCurrency`, sem moeda e sem conta conta como
+digitada em BRL, como no servidor, e não pode ser movida para uma conta de outra
+moeda.
+
 Enquanto não há resposta, a linha e o formulário de um registro criado na fila
 mostram a edição que espera atrás da criação (`asEdited` em `projection.ts`); a
 entrada de criação continua com o que foi enviado.
@@ -408,7 +428,10 @@ ela. Vale para "Descartar", "Descartar minha alteração" e "Manter o do servido
 e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 
 - **nunca enviada, ou já respondida sem ser aplicada**: sai da fila e fica no
-  histórico como descartada;
+  histórico como descartada. Se for a criação de uma opção de compra, a edição de
+  uma observação já salva, ou criada sem ela, continua na fila sem o vínculo,
+  com o aviso na entrada (também quando o servidor recusa uma criação já
+  cancelada). O resto do que estava enfileirado sob a criação continua na fila;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
   atrás dela e a linha explica isso;
 - **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; o
@@ -418,7 +441,9 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
 - **que pode estar no servidor e esgotou as tentativas** (`FAILED_RETRYABLE` com
   `maxAttempts` ou mais): sai deste aparelho junto com o que espera por ela, ou
   seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende
-  dela. Nenhum `DELETE` é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
+  dela. A exceção, na criação de uma opção de compra, é a edição de preço nunca
+  enviada de uma observação que existe sem ela: fica na fila sem o vínculo, com o
+  aviso. Nenhum `DELETE` é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
   (removida sem confirmação) no que pode ter sido enviado e descartada no que
   nunca saiu. O diálogo avisa que a mudança pode já estar salva no servidor e
   pede para conferir a lista depois de sincronizar.

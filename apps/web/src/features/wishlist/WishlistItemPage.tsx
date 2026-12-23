@@ -214,7 +214,7 @@ export default function WishlistItemPage() {
   const categories = queryClient.getQueryData<Category[]>(['categories', 'EXPENSE'])
   // A server item is drawn with its queued edit laid over it, named by its state.
   const edited =
-    !localEntry && item.data ? projectItem(item.data, entries, categories) : null
+    !localEntry && item.data ? projectItem(item.data, entries, categories, vault?.mappings) : null
   const data = localEntry
     ? localItemDetail(
         localEntries,

@@ -9,6 +9,9 @@
 
 import type { CurrencyCode } from '../../lib/money'
 
+/** The base an entry with no `baseCurrency` was typed in: the server reads it the same way. */
+export const LEGACY_BASE_CURRENCY: CurrencyCode = 'BRL'
+
 export type SyncResourceType =
   | 'TRANSACTION'
   | 'BUDGET'

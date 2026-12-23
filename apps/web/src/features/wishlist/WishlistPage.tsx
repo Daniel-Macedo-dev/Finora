@@ -153,6 +153,7 @@ export default function WishlistPage() {
         version: 0,
       }
     },
+    vault?.mappings,
   )
 
   // Counts only: how many items sit in each status, and how many the API says

@@ -187,6 +187,7 @@ export function projectItem(
   item: WishlistItemDetail,
   entries: readonly OutboxEntry[],
   categories: readonly Category[] = [],
+  mappings: readonly ResourceMapping[] = [],
 ): Projected<WishlistItemDetail> {
   const edits = entries.filter((entry) => entry.operation === 'UPDATE')
   const [projected] = projectList([item], edits, 'WISHLIST_ITEM', (saved, entry) => {
@@ -212,7 +213,7 @@ export function projectItem(
       desiredDate: payload.desiredDate ?? null,
       status: payload.status ?? saved!.status,
     }
-  })
+  }, mappings)
   return projected
 }
 
@@ -249,5 +250,5 @@ export function projectOptions(
   const shown = relevant.map((entry) =>
     entry.operation === 'CREATE' ? asEdited(entry, entries) : entry,
   )
-  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom)
+  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom, mappings)
 }

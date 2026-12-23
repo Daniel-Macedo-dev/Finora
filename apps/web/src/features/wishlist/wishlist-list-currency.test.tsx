@@ -156,6 +156,42 @@ describe('wishlist list — amounts in the item currency', () => {
   })
 })
 
+describe('wishlist list — a refused change and a later accepted one', () => {
+  it('does not lay the refused change over the server item', async () => {
+    const refused: OutboxEntry = {
+      clientMutationId: 'mutation-1',
+      resourceType: 'WISHLIST_ITEM',
+      operation: 'UPDATE',
+      target: { serverId: 1 },
+      clientResourceId: '1',
+      baseVersion: 0,
+      payload: { name: 'Nome recusado', priority: 'HIGH' },
+      dependencies: [],
+      status: 'FAILED_PERMANENT',
+      createdAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: '2026-07-01T00:00:00.000Z',
+      attemptCount: 1,
+      nextAttemptAt: null,
+      lastError: null,
+      conflict: null,
+      label: 'Nome recusado',
+    }
+    // What the queue records when the server accepts the change after it.
+    const accepted = {
+      resourceType: 'WISHLIST_ITEM',
+      clientResourceId: '1',
+      serverId: 1,
+      serverVersion: 0,
+      mappedAt: '2026-07-02T00:00:00.000Z',
+    }
+    vault.current = { entries: [refused], mappings: [accepted], state: 'UNLOCKED_OFFLINE' }
+    renderList([BRL_ITEM])
+
+    expect(await screen.findByRole('link', { name: 'Notebook em reais' })).toBeInTheDocument()
+    expect(screen.queryByText('Nome recusado')).not.toBeInTheDocument()
+  })
+})
+
 describe('wishlist list — an item that exists only in the offline queue', () => {
   const queued: OutboxEntry = {
     clientMutationId: 'mutation-1',
