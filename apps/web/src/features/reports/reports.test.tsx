@@ -854,7 +854,7 @@ describe('relatório anual: baixar CSV', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Baixar CSV' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('exige conexão')
+    expect(await screen.findByRole('alert')).toHaveTextContent('só funciona quando o Finora está respondendo')
     expect(clickedLinks).toHaveLength(0)
   })
 

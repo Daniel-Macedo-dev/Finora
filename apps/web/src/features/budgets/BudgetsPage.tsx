@@ -602,7 +602,7 @@ export default function BudgetsPage() {
                         </div>
                         <p className="budget-pending-note">
                           Limite de <Money value={budget.limitAmount} currency={budget.currency} />. O
-                          consumo e o status serão calculados pelo servidor depois da sincronização.
+                          consumo e o status serão calculados pelo Finora depois da sincronização.
                         </p>
                       </>
                     ) : (

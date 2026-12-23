@@ -108,6 +108,19 @@ describe('meta criada offline', () => {
     expect(container.querySelectorAll('.goal-track-unknown')).toHaveLength(1)
   })
 
+  it('o botão desligado de uma meta na fila diz que ela espera envio na central', async () => {
+    queued = [entry({})]
+    renderPage()
+
+    const contribute = await screen.findByRole('button', { name: 'Registrar aporte em Carro' })
+    expect(contribute).toBeDisabled()
+    expect(contribute).toHaveAttribute(
+      'title',
+      'Este registro está esperando envio na central de sincronização.',
+    )
+    expect(screen.getByRole('button', { name: 'Registrar aporte em Viagem' })).not.toHaveAttribute('title')
+  })
+
   it('a edição pendente de uma meta do servidor também suspende o percentual', async () => {
     queued = [
       entry({

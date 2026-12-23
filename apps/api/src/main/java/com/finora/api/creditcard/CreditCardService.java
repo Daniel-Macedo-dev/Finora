@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Credit-card CRUD and archival. Cards that ever charged anything are never
  * hard-deleted — they are archived, keeping invoices, payments and history
- * intact. A card with outstanding balance cannot be archived.
+ * intact. A card with any invoice still owed cannot be archived.
  */
 @Service
 @Transactional
@@ -118,7 +118,10 @@ public class CreditCardService {
     public CreditCardResponse archive(Long id, LocalDate today) {
         // Locked: no purchase can be posted between the balance check and the commit.
         CreditCard card = lock(id);
-        if (limits.limitOf(card).usedLimit().signum() > 0) {
+        // Invoice by invoice: in the card's sum, one below zero would hide another's debt.
+        boolean owes = invoiceService.listForCard(card.getId(), today).stream()
+                .anyMatch(invoice -> invoice.outstandingAmount().signum() > 0);
+        if (owes) {
             throw new BusinessRuleException("CARD_HAS_OUTSTANDING_BALANCE",
                     "Este cartão possui saldo em aberto e não pode ser arquivado. "
                             + "Quite as faturas pendentes antes de arquivar.");

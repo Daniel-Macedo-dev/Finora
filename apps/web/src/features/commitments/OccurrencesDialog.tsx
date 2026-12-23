@@ -135,7 +135,7 @@ function LinkEntryDialog({
         )}
         {!online && (
           <p role="status" className="field-error">
-            Sem conexão. Vincular um lançamento só funciona online.
+            O Finora não está respondendo. Vincular um lançamento só funciona quando ele responde.
           </p>
         )}
         {linkError ? (
@@ -473,7 +473,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
             )}
             {!online && (
               <p role="status" className="field-error">
-                Sem conexão. Vincular ou desfazer o vínculo só funciona online.
+                O Finora não está respondendo. Vincular ou desfazer o vínculo só funciona quando ele responde.
               </p>
             )}
             {link.isError && linking === null && (

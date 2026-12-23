@@ -1,9 +1,11 @@
 package com.finora.api.legacyconversion;
 
+import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.CreditCardRepository;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
+import com.finora.api.creditcard.purchase.CardPurchaseService;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.legacyconversion.LegacyConversionDtos.ConversionResponse;
 import com.finora.api.legacyconversion.LegacyConversionPreviewService.PreviewInput;
@@ -24,6 +26,7 @@ public class LegacyConversionService {
     private final TransactionRepository transactions;
     private final CreditCardRepository cards;
     private final InvoicePaymentRepository payments;
+    private final CardPurchaseService cardPurchases;
     private final CurrentUserProvider currentUser;
 
     public LegacyConversionService(LegacyConversionEngine engine,
@@ -31,12 +34,14 @@ public class LegacyConversionService {
                                    TransactionRepository transactions,
                                    CreditCardRepository cards,
                                    InvoicePaymentRepository payments,
+                                   CardPurchaseService cardPurchases,
                                    CurrentUserProvider currentUser) {
         this.engine = engine;
         this.conversions = conversions;
         this.transactions = transactions;
         this.cards = cards;
         this.payments = payments;
+        this.cardPurchases = cardPurchases;
         this.currentUser = currentUser;
     }
 
@@ -74,7 +79,11 @@ public class LegacyConversionService {
                 blockedMessage = "Uma fatura da compra gerada já recebeu pagamento; "
                         + "estorne o pagamento antes de estornar a conversão.";
             } else {
-                reversible = true;
+                var refusal = cardPurchases.cancelRefusalByCredit(conversion.getUserId(),
+                        conversion.getCardId(), conversion.getCardPurchaseId());
+                blockedCode = refusal.map(BusinessRuleException::getCode).orElse(null);
+                blockedMessage = refusal.map(Throwable::getMessage).orElse(null);
+                reversible = refusal.isEmpty();
             }
         } else {
             blockedCode = "CONVERSION_NOT_ACTIVE";

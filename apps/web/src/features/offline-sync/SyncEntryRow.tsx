@@ -54,7 +54,7 @@ const STATUS_TONES: Record<OutboxStatus, string> = {
 }
 
 const RESOLUTION_LABELS: Record<ResolutionOption, string> = {
-  KEEP_SERVER: 'Manter o do servidor',
+  KEEP_SERVER: 'Manter o do Finora',
   APPLY_LOCAL: 'Aplicar minha alteração',
   EDIT_AND_RETRY: 'Editar e tentar de novo',
   DISCARD_LOCAL: 'Descartar minha alteração',

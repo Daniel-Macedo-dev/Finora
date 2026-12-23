@@ -269,16 +269,23 @@ export function VaultProvider({
   }, [])
 
   useEffect(() => {
+    // The answer may come after this provider is gone, when nothing may be set.
+    let ended = false
     void loadVault()
       .then((vault) => {
+        if (ended) return
         setState(vault ? 'LOCKED' : 'ABSENT')
         setUpdatedAt(vault?.updatedAt ?? null)
         setSize(vault ? encryptedSize(vault) : null)
       })
       .catch(() => {
+        if (ended) return
         setState('ABSENT')
-        setError('O armazenamento offline não está disponível neste navegador.')
+        setError('O armazenamento offline não está disponível neste computador.')
       })
+    return () => {
+      ended = true
+    }
   }, [])
 
   const close = useCallback(
@@ -1127,7 +1134,7 @@ export function VaultProvider({
       })
       if (alreadySent) {
         throw new Error(
-          'Esta alteração já foi enviada e pode estar no servidor. Sincronize antes de editá-la.',
+          'Esta alteração já foi enviada e pode estar no Finora. Sincronize antes de editá-la.',
         )
       }
       // Returning normally would tell the form that what was typed is queued.
@@ -1147,27 +1154,39 @@ export function VaultProvider({
     [refuseOtherAccount, save],
   )
 
+  // The lock timers follow whether a copy is open, not its contents: a save is
+  // not activity, and must not restart a countdown already running.
+  const open = payload !== null
+
   useEffect(() => {
-    if (!payload) return
-    const timeoutMs = 15 * 60_000
-    let timer = window.setTimeout(lock, timeoutMs)
+    if (!open) return
+    const inactivityMs = 15 * 60_000
+    const backgroundMs = 5 * 60_000
+    let inactivity = window.setTimeout(lock, inactivityMs)
+    let background: number | undefined
     const reset = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(lock, timeoutMs)
+      window.clearTimeout(inactivity)
+      inactivity = window.setTimeout(lock, inactivityMs)
     }
-    const hidden = () => {
-      if (document.hidden) timer = window.setTimeout(lock, 5 * 60_000)
+    const visibilityChanged = () => {
+      if (document.hidden) {
+        background ??= window.setTimeout(lock, backgroundMs)
+      } else {
+        window.clearTimeout(background)
+        background = undefined
+      }
     }
     window.addEventListener('pointerdown', reset)
     window.addEventListener('keydown', reset)
-    document.addEventListener('visibilitychange', hidden)
+    document.addEventListener('visibilitychange', visibilityChanged)
     return () => {
-      window.clearTimeout(timer)
+      window.clearTimeout(inactivity)
+      window.clearTimeout(background)
       window.removeEventListener('pointerdown', reset)
       window.removeEventListener('keydown', reset)
-      document.removeEventListener('visibilitychange', hidden)
+      document.removeEventListener('visibilitychange', visibilityChanged)
     }
-  }, [lock, payload])
+  }, [lock, open])
 
   const counts = useMemo(() => (payload ? countByStatus(payload) : EMPTY_COUNTS), [payload])
   const entries = useMemo(

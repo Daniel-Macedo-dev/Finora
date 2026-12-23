@@ -66,7 +66,7 @@ export default function LocalPriceHistory({
         <div>
           <h2 id="price-history-title">Histórico de preços</h2>
           <p className="price-lede">
-            Este item ainda não foi enviado ao servidor, então só aparecem aqui as observações
+            Este item ainda não foi enviado ao Finora, então só aparecem aqui as observações
             registradas offline.
           </p>
         </div>
