@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { registerViaUi, uniqueIdentity } from './helpers.ts'
+import { passRecoveryCodeStep, registerViaUi, submitLogin, uniqueIdentity } from './helpers.ts'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
@@ -8,10 +8,11 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
     const identity = uniqueIdentity('mobile')
     await page.goto('/register')
     await page.getByLabel('Nome').fill(identity.displayName)
-    await page.getByLabel('E-mail').fill(identity.email)
+    await page.getByLabel('Usuário').fill(identity.username)
     await page.getByLabel('Senha', { exact: true }).fill(identity.password)
     await page.getByLabel('Confirmar senha').fill(identity.password)
     await page.getByRole('button', { name: 'Criar conta' }).click()
+    await passRecoveryCodeStep(page)
     await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
 
     await page.getByRole('button', { name: 'Mais' }).click()
@@ -47,9 +48,7 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
     await page.getByRole('button', { name: 'Sair da conta' }).click()
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
 
-    await page.getByLabel('E-mail').fill(identity.email)
-    await page.getByLabel('Senha', { exact: true }).fill(identity.password)
-    await page.getByRole('button', { name: 'Entrar' }).click()
+    await submitLogin(page, identity.username, identity.password)
     await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
   })
 })

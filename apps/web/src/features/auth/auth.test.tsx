@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import LoginPage from './LoginPage'
 import RegisterPage from './RegisterPage'
+import ForgotPasswordPage from './ForgotPasswordPage'
 import RequireAuth from './RequireAuth'
 
 /** The field is flagged invalid and describedby points at its own message. */
@@ -29,9 +30,16 @@ function jsonResponse(status: number, body: unknown): Response {
 const AUTHENTICATED_USER = {
   id: 1,
   displayName: 'Usuária Teste',
-  email: 'user@test.dev',
+  username: 'usuaria.teste',
+  hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00Z',
 }
+
+const CODE = '7K3QM-9TZ4A-BC2DE-F8GHJ'
+
+const USERNAME_HINT = 'De 3 a 32 caracteres: letras sem acento, números, ponto, hífen ou sublinhado.'
+const USERNAME_ERROR =
+  'O usuário deve ter de 3 a 32 caracteres: letras sem acento, números, ponto, hífen ou sublinhado.'
 
 function mockApi(routes: Record<string, () => Response | Promise<Response>>) {
   vi.stubGlobal(
@@ -48,21 +56,69 @@ function mockApi(routes: Record<string, () => Response | Promise<Response>>) {
   )
 }
 
+function requestsTo(path: string) {
+  return vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes(path))
+}
+
+function bodySentTo(path: string): unknown {
+  return JSON.parse(String(requestsTo(path)[0][1]?.body))
+}
+
 /** No request reached the API path (the form was stopped on the client). */
 function expectNoRequestTo(path: string) {
-  const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input))
-  expect(urls.filter((url) => url.includes(path))).toEqual([])
+  expect(requestsTo(path)).toEqual([])
+}
+
+function newClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
 }
 
 function renderWithProviders(ui: React.ReactElement, initialPath = '/') {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
+  const queryClient = newClient()
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialPath]}>{ui}</MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+/** The public pages on their real paths, with a stand-in for the signed-in area. */
+function renderAuthRoutes(initialPath: string) {
+  const client = newClient()
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/dashboard" element={<p>Área da conta</p>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return { client, ...view }
+}
+
+/** Everything the query and mutation caches hold, as text. */
+function cachedState(client: QueryClient): string {
+  return JSON.stringify([
+    client.getQueryCache().getAll().map((query) => query.state),
+    client.getMutationCache().getAll().map((mutation) => mutation.state),
+  ])
+}
+
+/** Browser storage that only records writes. */
+function watchStorage() {
+  const writes = vi.fn()
+  const storage = { getItem: () => null, setItem: writes, removeItem: vi.fn(), clear: vi.fn() }
+  const open = vi.fn()
+  vi.stubGlobal('localStorage', storage)
+  vi.stubGlobal('sessionStorage', storage)
+  vi.stubGlobal('indexedDB', { open })
+  return { writes, open }
 }
 
 beforeEach(() => {
@@ -71,6 +127,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  onlineManager.setOnline(true)
 })
 
 describe('LoginPage', () => {
@@ -81,9 +139,9 @@ describe('LoginPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
 
-    const email = screen.getByLabelText('E-mail')
+    const usuario = screen.getByLabelText('Usuário')
     const senha = screen.getByLabelText('Senha')
-    expectErrorUnderField(email, 'Informe seu e-mail.')
+    expectErrorUnderField(usuario, 'Informe seu usuário.')
     expectErrorUnderField(senha, 'Informe sua senha.')
     expectNoRequestTo('/auth/login')
   })
@@ -93,10 +151,10 @@ describe('LoginPage', () => {
     mockApi({ '/auth/me': () => jsonResponse(401, {}) })
     renderWithProviders(<LoginPage />)
 
-    await user.type(screen.getByLabelText('E-mail'), 'user@test.dev')
+    await user.type(screen.getByLabelText('Usuário'), 'usuaria.teste')
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
 
-    expect(screen.getByLabelText('E-mail')).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByLabelText('Usuário')).not.toHaveAttribute('aria-invalid')
     expectErrorUnderField(screen.getByLabelText('Senha'), 'Informe sua senha.')
   })
 
@@ -105,28 +163,28 @@ describe('LoginPage', () => {
     mockApi({
       '/auth/me': () => jsonResponse(401, {}),
       '/auth/login': () =>
-        jsonResponse(401, { code: 'AUTH_INVALID_CREDENTIALS', detail: 'E-mail ou senha inválidos.' }),
+        jsonResponse(401, { code: 'AUTH_INVALID_CREDENTIALS', detail: 'Usuário ou senha inválidos.' }),
     })
     renderWithProviders(<LoginPage />)
 
-    await user.type(screen.getByLabelText('E-mail'), 'user@test.dev')
+    await user.type(screen.getByLabelText('Usuário'), 'usuaria.teste')
     await user.type(screen.getByLabelText('Senha'), 'senha-errada')
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('E-mail ou senha inválidos.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Usuário ou senha inválidos.')
   })
 
   async function failLogin(user: ReturnType<typeof userEvent.setup>) {
     mockApi({
       '/auth/me': () => jsonResponse(401, {}),
       '/auth/login': () =>
-        jsonResponse(401, { code: 'AUTH_INVALID_CREDENTIALS', detail: 'E-mail ou senha inválidos.' }),
+        jsonResponse(401, { code: 'AUTH_INVALID_CREDENTIALS', detail: 'Usuário ou senha inválidos.' }),
     })
     renderWithProviders(<LoginPage />)
-    await user.type(screen.getByLabelText('E-mail'), 'user@test.dev')
+    await user.type(screen.getByLabelText('Usuário'), 'usuaria.teste')
     await user.type(screen.getByLabelText('Senha'), 'senha-errada')
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('E-mail ou senha inválidos.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Usuário ou senha inválidos.')
   }
 
   it('o alerta do servidor some quando o usuário volta a digitar', async () => {
@@ -135,7 +193,7 @@ describe('LoginPage', () => {
 
     await user.type(screen.getByLabelText('Senha'), 'x')
 
-    expect(screen.queryByText('E-mail ou senha inválidos.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Usuário ou senha inválidos.')).not.toBeInTheDocument()
   })
 
   it('o alerta do servidor não fica ao lado de um erro de campo novo', async () => {
@@ -148,7 +206,7 @@ describe('LoginPage', () => {
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
 
     expectErrorUnderField(screen.getByLabelText('Senha'), 'Informe sua senha.')
-    expect(screen.queryByText('E-mail ou senha inválidos.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Usuário ou senha inválidos.')).not.toBeInTheDocument()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
@@ -186,9 +244,85 @@ describe('LoginPage', () => {
     expect(toggle).toHaveAccessibleName('Mostrar senha')
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
   })
+
+  it('pede o usuário num campo de texto, sem maiúscula automática e sem falar em e-mail', () => {
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderWithProviders(<LoginPage />)
+
+    const usuario = screen.getByLabelText('Usuário')
+    expect(usuario).toHaveAttribute('type', 'text')
+    expect(usuario).toHaveAttribute('autocomplete', 'username')
+    expect(usuario).toHaveAttribute('autocapitalize', 'none')
+    expect(document.body).not.toHaveTextContent(/e-mail/i)
+  })
+
+  it('leva um usuário de 255 caracteres, com espaços nas pontas, inteiro até o login', async () => {
+    const user = userEvent.setup()
+    const longName = `${'u'.repeat(242)}@example.test`
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/login': () => jsonResponse(401, { code: 'AUTH_INVALID_CREDENTIALS' }),
+    })
+    renderWithProviders(<LoginPage />)
+
+    await user.click(screen.getByLabelText('Usuário'))
+    await user.paste(`  ${longName}  `)
+    await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
+    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+
+    await screen.findByRole('alert')
+    expect(longName).toHaveLength(255)
+    expect(bodySentTo('/auth/login')).toEqual({ username: longName, password: 'senha-longa-1' })
+  })
+
+  it('mostra sob o campo o erro de usuário que o servidor devolveu', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/login': () =>
+        jsonResponse(400, {
+          title: 'Dados inválidos',
+          errors: [{ field: 'username', message: 'O usuário pode ter no máximo 255 caracteres.' }],
+        }),
+    })
+    renderWithProviders(<LoginPage />)
+
+    await user.type(screen.getByLabelText('Usuário'), 'usuaria')
+    await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
+    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+
+    await waitFor(() =>
+      expectErrorUnderField(
+        screen.getByLabelText('Usuário'),
+        'O usuário pode ter no máximo 255 caracteres.',
+      ),
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('tem o link para quem esqueceu a senha', () => {
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderWithProviders(<LoginPage />)
+
+    expect(screen.getByRole('link', { name: 'Esqueci minha senha' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    )
+  })
 })
 
 describe('RegisterPage', () => {
+  async function fillRegister(
+    user: ReturnType<typeof userEvent.setup>,
+    username = 'ana.exemplo',
+  ) {
+    await user.type(screen.getByLabelText('Nome'), 'Ana Exemplo')
+    await user.type(screen.getByLabelText('Usuário'), username)
+    await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
+    await user.type(screen.getByLabelText('Confirmar senha'), 'senha-longa-1')
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+  }
+
   it('oferece o botão de mostrar senha nos dois campos de senha, cada um independente', async () => {
     const user = userEvent.setup()
     mockApi({ '/auth/me': () => jsonResponse(401, {}) })
@@ -218,7 +352,7 @@ describe('RegisterPage', () => {
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
 
     expectErrorUnderField(screen.getByLabelText('Nome'), 'Informe seu nome.')
-    expectErrorUnderField(screen.getByLabelText('E-mail'), 'Informe um e-mail válido.')
+    expectErrorUnderField(screen.getByLabelText('Usuário'), USERNAME_ERROR)
     expectErrorUnderField(
       screen.getByLabelText('Senha'),
       'A senha deve ter entre 8 e 72 caracteres.',
@@ -234,15 +368,11 @@ describe('RegisterPage', () => {
     })
     renderWithProviders(<RegisterPage />)
 
-    await user.type(screen.getByLabelText('Nome'), 'Ana Exemplo')
-    await user.type(screen.getByLabelText('E-mail'), 'ana@example.com')
-    await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
-    await user.type(screen.getByLabelText('Confirmar senha'), 'senha-longa-1')
-    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+    await fillRegister(user)
     return screen.findByRole('alert')
   }
 
-  it.each(['Nome', 'E-mail', 'Senha', 'Confirmar senha'])(
+  it.each(['Nome', 'Usuário', 'Senha', 'Confirmar senha'])(
     'o alerta do servidor some quando o campo "%s" é editado',
     async (label) => {
       const user = userEvent.setup()
@@ -281,27 +411,610 @@ describe('RegisterPage', () => {
     expect(screen.queryByText('Entre 8 e 72 caracteres.')).not.toBeInTheDocument()
   })
 
-  it('e-mail repetido: o erro fica sob o e-mail e "entrar" é um link para /login', async () => {
+  it('usuário repetido: o erro fica sob o usuário e "entrar" é um link para /login', async () => {
     const user = userEvent.setup()
     mockApi({
       '/auth/me': () => jsonResponse(401, {}),
       '/auth/register': () =>
-        jsonResponse(409, { code: 'EMAIL_ALREADY_REGISTERED', detail: 'E-mail já cadastrado.' }),
+        jsonResponse(422, { code: 'USERNAME_ALREADY_TAKEN', detail: 'Este usuário já existe.' }),
     })
     renderWithProviders(<RegisterPage />)
 
-    await user.type(screen.getByLabelText('Nome'), 'Ana Exemplo')
-    await user.type(screen.getByLabelText('E-mail'), 'ana@example.com')
-    await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
-    await user.type(screen.getByLabelText('Confirmar senha'), 'senha-longa-1')
-    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+    await fillRegister(user)
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Este e-mail já possui uma conta. Tente entrar.')
+    expect(alert).toHaveTextContent('Este usuário já existe. Tente entrar.')
     expect(within(alert).getByRole('link', { name: 'entrar' })).toHaveAttribute('href', '/login')
-    const email = screen.getByLabelText('E-mail')
-    expect(email).toHaveAttribute('aria-invalid', 'true')
-    expect(email.getAttribute('aria-describedby')).toContain(alert.id)
+    const usuario = screen.getByLabelText('Usuário')
+    expect(usuario).toHaveAttribute('aria-invalid', 'true')
+    expect(usuario.getAttribute('aria-describedby')).toContain(alert.id)
+  })
+
+  it('o campo de usuário explica a regra, é de texto e nunca corta o que é digitado', async () => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderWithProviders(<RegisterPage />)
+
+    const usuario = screen.getByLabelText('Usuário')
+    expect(usuario).toHaveAttribute('type', 'text')
+    expect(usuario).toHaveAttribute('autocomplete', 'username')
+    expect(usuario).toHaveAttribute('autocapitalize', 'none')
+    expect(usuario).not.toHaveAttribute('maxlength')
+    expect(usuario).toHaveAccessibleDescription(USERNAME_HINT)
+
+    await user.click(usuario)
+    await user.paste('a'.repeat(40))
+    expect(usuario).toHaveValue('a'.repeat(40))
+    expect(document.body).not.toHaveTextContent(/e-mail/i)
+  })
+
+  it.each(['ab', 'a'.repeat(33), 'joão', 'ana silva', 'ana@example.test', '   '])(
+    'o usuário "%s" fica fora da regra de cadastro e nada é enviado',
+    async (username) => {
+      const user = userEvent.setup()
+      mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+      renderWithProviders(<RegisterPage />)
+
+      await fillRegister(user, username)
+
+      expectErrorUnderField(screen.getByLabelText('Usuário'), USERNAME_ERROR)
+      expectNoRequestTo('/auth/register')
+    },
+  )
+
+  it('aceita maiúsculas e espaços nas pontas, enviando o usuário sem os espaços', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/register': () => jsonResponse(500, { detail: 'Falha no servidor.' }),
+    })
+    renderWithProviders(<RegisterPage />)
+
+    await fillRegister(user, '  Ana.Silva_1-x  ')
+
+    await screen.findByRole('alert')
+    expect(bodySentTo('/auth/register')).toEqual({
+      displayName: 'Ana Exemplo',
+      username: 'Ana.Silva_1-x',
+      password: 'senha-longa-1',
+    })
+  })
+
+  function registerSucceeds() {
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/register': () => jsonResponse(201, { ...AUTHENTICATED_USER, recoveryCode: CODE }),
+    })
+  }
+
+  it('mostra o código uma vez e exige confirmação', async () => {
+    const user = userEvent.setup()
+    const storage = watchStorage()
+    registerSucceeds()
+    const { client } = renderAuthRoutes('/register')
+
+    await fillRegister(user)
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Guarde seu código de recuperação' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Seu código' }).textContent).toBe(CODE)
+    expect(
+      screen.getByText(
+        'Este código é a única forma de criar uma nova senha se você esquecer a atual. Ele aparece só agora.',
+      ),
+    ).toBeInTheDocument()
+    // No way around the confirmation: no skip and no footer link.
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Copiar código',
+      'Continuar para a visão geral',
+    ])
+
+    await user.click(screen.getByRole('button', { name: 'Copiar código' }))
+    expect(await screen.findByText('Código copiado.')).toBeInTheDocument()
+    await expect(navigator.clipboard.readText()).resolves.toBe(CODE)
+
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    await user.click(screen.getByRole('button', { name: 'Copiar código' }))
+    expect(
+      await screen.findByText(
+        'Não foi possível copiar. Selecione e copie o código manualmente.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Código copiado.')).not.toBeInTheDocument()
+
+    // The shared current-user cache gets the account, never the code.
+    expect(client.getQueryData(['auth', 'me'])).toEqual(AUTHENTICATED_USER)
+    expect(cachedState(client)).not.toContain(CODE)
+
+    const proceed = screen.getByRole('button', { name: 'Continuar para a visão geral' })
+    expect(proceed).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: 'Guardei meu código em um lugar seguro' }))
+    expect(proceed).toBeEnabled()
+    await user.click(proceed)
+
+    expect(await screen.findByText('Área da conta')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(CODE)
+    expect(cachedState(client)).not.toContain(CODE)
+    expect(storage.writes).not.toHaveBeenCalled()
+    expect(storage.open).not.toHaveBeenCalled()
+  })
+
+  it('recarregar o cadastro com a sessão aberta leva à visão geral', async () => {
+    mockApi({ '/auth/me': () => jsonResponse(200, AUTHENTICATED_USER) })
+    renderAuthRoutes('/register')
+
+    expect(await screen.findByText('Área da conta')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Seu código' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ForgotPasswordPage', () => {
+  const NOTICE =
+    'Sem o código de recuperação não é possível criar uma nova senha. O Finora funciona só neste computador e ninguém consegue recuperar a conta por você.'
+
+  async function fillRecovery(
+    user: ReturnType<typeof userEvent.setup>,
+    username = 'usuaria.teste',
+  ) {
+    await user.click(screen.getByLabelText('Usuário'))
+    await user.paste(username)
+    await user.type(screen.getByLabelText('Código de recuperação'), CODE)
+    await user.type(screen.getByLabelText('Nova senha'), 'nova-senha-123')
+    await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-123')
+    await user.click(screen.getByRole('button', { name: 'Redefinir senha' }))
+  }
+
+  it('Esqueci minha senha: campos, aviso, mensagens e redirecionamento de quem já entrou', async () => {
+    const user = userEvent.setup()
+    let answer: () => Response | Promise<Response> = () => jsonResponse(404, {})
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/recover': () => answer(),
+    })
+    const view = renderAuthRoutes('/forgot-password')
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Esqueci minha senha' })).toBeInTheDocument()
+    const usuario = screen.getByLabelText('Usuário')
+    expect(usuario).toHaveAttribute('type', 'text')
+    expect(usuario).toHaveAttribute('autocomplete', 'username')
+    expect(usuario).toHaveAttribute('autocapitalize', 'none')
+    const codigo = screen.getByLabelText('Código de recuperação')
+    expect(codigo).toHaveAttribute('autocomplete', 'off')
+    await user.click(codigo)
+    await user.paste('A'.repeat(64))
+    expect(codigo).toHaveValue('A'.repeat(64))
+    await user.clear(codigo)
+    expect(screen.getByLabelText('Nova senha')).toHaveAccessibleDescription(
+      'Entre 8 e 72 caracteres.',
+    )
+    expect(screen.getByText(NOTICE)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Voltar para entrar' })).toHaveAttribute('href', '/login')
+    expect(document.body).not.toHaveTextContent(/e-mail/i)
+
+    const submit = screen.getByRole('button', { name: 'Redefinir senha' })
+    await user.click(submit)
+    expectErrorUnderField(screen.getByLabelText('Usuário'), 'Informe seu usuário.')
+    expectErrorUnderField(codigo, 'Informe o código de recuperação.')
+    expectErrorUnderField(
+      screen.getByLabelText('Nova senha'),
+      'A nova senha deve ter entre 8 e 72 caracteres.',
+    )
+    await user.type(screen.getByLabelText('Nova senha'), 'nova-senha-123')
+    await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-999')
+    await user.click(submit)
+    expectErrorUnderField(
+      screen.getByLabelText('Confirmar nova senha'),
+      'A confirmação não coincide com a nova senha.',
+    )
+    expectNoRequestTo('/auth/recover')
+
+    answer = () => jsonResponse(401, { code: 'AUTH_RECOVERY_INVALID', detail: 'Outro texto.' })
+    await user.type(screen.getByLabelText('Usuário'), 'usuaria.teste')
+    await user.type(codigo, CODE)
+    await user.clear(screen.getByLabelText('Confirmar nova senha'))
+    await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-123')
+    await user.click(submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Usuário ou código de recuperação inválidos.',
+    )
+    expect(bodySentTo('/auth/recover')).toEqual({
+      username: 'usuaria.teste',
+      recoveryCode: CODE,
+      newPassword: 'nova-senha-123',
+    })
+
+    answer = () =>
+      jsonResponse(429, {
+        code: 'AUTH_TOO_MANY_ATTEMPTS',
+        detail: 'Muitas tentativas de acesso. Tente novamente mais tarde.',
+      })
+    await user.click(submit)
+    expect(
+      await screen.findByText('Muitas tentativas de acesso. Tente novamente mais tarde.'),
+    ).toBeInTheDocument()
+
+    let release: (response: Response) => void = () => {}
+    answer = () => new Promise<Response>((resolve) => (release = resolve))
+    await user.click(submit)
+    expect(await screen.findByRole('button', { name: 'Redefinindo…' })).toBeDisabled()
+    release(jsonResponse(500, { detail: 'Falha no servidor.' }))
+    expect(await screen.findByText('Falha no servidor.')).toBeInTheDocument()
+
+    view.unmount()
+    mockApi({ '/auth/me': () => jsonResponse(200, AUTHENTICATED_USER) })
+    renderAuthRoutes('/forgot-password')
+    expect(await screen.findByText('Área da conta')).toBeInTheDocument()
+  })
+
+  it('leva um usuário de 255 caracteres, com espaços nas pontas, inteiro até a recuperação', async () => {
+    const user = userEvent.setup()
+    const longName = `${'u'.repeat(242)}@example.test`
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/recover': () => jsonResponse(401, { code: 'AUTH_RECOVERY_INVALID' }),
+    })
+    renderAuthRoutes('/forgot-password')
+
+    await fillRecovery(user, `  ${longName}  `)
+
+    await screen.findByRole('alert')
+    expect(longName).toHaveLength(255)
+    expect(bodySentTo('/auth/recover')).toMatchObject({ username: longName })
+  })
+
+  it('recuperação: novo código e botão Entrar', async () => {
+    const user = userEvent.setup()
+    const storage = watchStorage()
+    const newCode = 'M4N5P-6Q7R8-S9TVW-X0Y1Z'
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/recover': () => jsonResponse(200, { recoveryCode: newCode }),
+    })
+    const { client } = renderAuthRoutes('/forgot-password')
+
+    await fillRecovery(user)
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Guarde seu código de recuperação' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Seu código' }).textContent).toBe(newCode)
+    expect(screen.queryByRole('link', { name: 'Voltar para entrar' })).not.toBeInTheDocument()
+    const enter = screen.getByRole('button', { name: 'Entrar' })
+    expect(enter).toBeDisabled()
+    expect(cachedState(client)).not.toContain(newCode)
+
+    await user.click(screen.getByRole('checkbox', { name: 'Guardei meu código em um lugar seguro' }))
+    await user.click(enter)
+
+    // The login screen: the recovery does not sign anybody in.
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Entrar no Finora' }),
+    ).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(newCode)
+    expect(cachedState(client)).not.toContain(newCode)
+    expect(storage.writes).not.toHaveBeenCalled()
+    expect(storage.open).not.toHaveBeenCalled()
+  })
+
+  it('recuperação: erro de rede', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/recover': () => {
+        throw new TypeError('fetch failed')
+      },
+    })
+    renderAuthRoutes('/forgot-password')
+
+    await fillRecovery(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível confirmar a redefinição. Tente entrar com a nova senha.',
+    )
+    // The form stays as typed, and nothing is sent again by itself.
+    expect(screen.getByLabelText('Usuário')).toHaveValue('usuaria.teste')
+    expect(screen.getByLabelText('Código de recuperação')).toHaveValue(CODE)
+    expect(screen.getByLabelText('Nova senha')).toHaveValue('nova-senha-123')
+    expect(requestsTo('/auth/recover')).toHaveLength(1)
+  })
+
+  it('recuperação: sem rede o pedido não fica na espera para ser enviado depois', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/recover': () => {
+        throw new TypeError('fetch failed')
+      },
+    })
+    renderAuthRoutes('/forgot-password')
+    onlineManager.setOnline(false)
+
+    await fillRecovery(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível confirmar a redefinição. Tente entrar com a nova senha.',
+    )
+    onlineManager.setOnline(true)
+    expect(requestsTo('/auth/recover')).toHaveLength(1)
+  })
+})
+
+const RETURNED_CODE = 'M4N5P-6Q7R8-S9TVW-X0Y1Z'
+
+/** The three public forms that send a secret, and how each is filled and answered. */
+const SECRET_FORMS = [
+  {
+    name: 'login',
+    page: '/login',
+    endpoint: '/auth/login',
+    fields: [
+      ['Usuário', 'usuaria.teste'],
+      ['Senha', 'senha-longa-1'],
+    ],
+    busy: 'Entrando…',
+    leave: 'Criar conta',
+    secrets: ['senha-longa-1'],
+    refusal: { status: 401, body: { code: 'AUTH_INVALID_CREDENTIALS' } },
+    message: 'Usuário ou senha inválidos.',
+    success: { status: 200, body: AUTHENTICATED_USER },
+  },
+  {
+    name: 'cadastro',
+    page: '/register',
+    endpoint: '/auth/register',
+    fields: [
+      ['Nome', 'Ana Exemplo'],
+      ['Usuário', 'ana.exemplo'],
+      ['Senha', 'senha-longa-1'],
+      ['Confirmar senha', 'senha-longa-1'],
+    ],
+    busy: 'Criando conta…',
+    leave: 'Entrar',
+    secrets: ['senha-longa-1'],
+    refusal: { status: 422, body: { code: 'USERNAME_ALREADY_TAKEN' } },
+    message: 'Este usuário já existe. Tente entrar.',
+    success: { status: 201, body: { ...AUTHENTICATED_USER, recoveryCode: RETURNED_CODE } },
+  },
+  {
+    name: 'recuperação',
+    page: '/forgot-password',
+    endpoint: '/auth/recover',
+    fields: [
+      ['Usuário', 'usuaria.teste'],
+      ['Código de recuperação', CODE],
+      ['Nova senha', 'nova-senha-123'],
+      ['Confirmar nova senha', 'nova-senha-123'],
+    ],
+    busy: 'Redefinindo…',
+    leave: 'Voltar para entrar',
+    secrets: [CODE, 'nova-senha-123'],
+    refusal: { status: 401, body: { code: 'AUTH_RECOVERY_INVALID' } },
+    message: 'Usuário ou código de recuperação inválidos.',
+    success: { status: 200, body: { recoveryCode: RETURNED_CODE } },
+  },
+]
+
+describe.each(SECRET_FORMS)('formulário de $name com o pedido a caminho', (form) => {
+  /** Fills the form and sends it with Enter from its last field. */
+  async function send(user: ReturnType<typeof userEvent.setup>) {
+    for (const [label, value] of form.fields) {
+      await user.click(screen.getByLabelText(label))
+      await user.paste(value)
+    }
+    await user.keyboard('{Enter}')
+  }
+
+  /** The request stays on the way until the test releases it. */
+  function holdAnswer() {
+    let release: (response: Response) => void = () => {}
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => new Promise<Response>((resolve) => (release = resolve)),
+    })
+    return (status: number, body: unknown) => release(jsonResponse(status, body))
+  }
+
+  function expectNoSecretCached(client: QueryClient) {
+    for (const secret of [...form.secrets, RETURNED_CODE]) {
+      expect(cachedState(client)).not.toContain(secret)
+    }
+  }
+
+  it('não deixa editar, mantém o foco, e o erro cai no que foi enviado', async () => {
+    const user = userEvent.setup()
+    const release = holdAnswer()
+    renderAuthRoutes(form.page)
+    await send(user)
+    await screen.findByRole('button', { name: form.busy })
+
+    const [lastLabel] = form.fields[form.fields.length - 1]
+    expect(screen.getByLabelText(lastLabel)).toHaveFocus()
+    for (const [label, value] of form.fields) {
+      const field = screen.getByLabelText(label)
+      // Read-only, never disabled: a disabled field would drop the focus.
+      expect(field).toHaveAttribute('readonly')
+      expect(field).toBeEnabled()
+      await user.type(field, 'x')
+      await user.paste('colado')
+      expect(field).toHaveValue(value)
+    }
+
+    release(form.refusal.status, form.refusal.body)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(form.message)
+    for (const [label, value] of form.fields) {
+      expect(screen.getByLabelText(label)).toHaveValue(value)
+      expect(screen.getByLabelText(label)).not.toHaveAttribute('readonly')
+    }
+    await user.type(screen.getByLabelText(lastLabel), 'x')
+    expect(screen.getByLabelText(lastLabel)).not.toHaveValue(form.fields[form.fields.length - 1][1])
+  })
+
+  it('não guarda segredo em cache: a caminho e depois da recusa', async () => {
+    const user = userEvent.setup()
+    const release = holdAnswer()
+    const { client } = renderAuthRoutes(form.page)
+    await send(user)
+    await screen.findByRole('button', { name: form.busy })
+    expectNoSecretCached(client)
+
+    release(form.refusal.status, form.refusal.body)
+
+    await screen.findByRole('alert')
+    expectNoSecretCached(client)
+    // The request itself still carried them.
+    for (const secret of form.secrets) {
+      expect(JSON.stringify(bodySentTo(form.endpoint))).toContain(secret)
+    }
+  })
+
+  it.each([
+    ['recusa', form.refusal],
+    ['sucesso', form.success],
+  ])('não guarda segredo em cache ao sair da tela antes da resposta (%s)', async (_case, answer) => {
+    const user = userEvent.setup()
+    const release = holdAnswer()
+    const { client } = renderAuthRoutes(form.page)
+    await send(user)
+    await screen.findByRole('button', { name: form.busy })
+
+    await user.click(screen.getByRole('link', { name: form.leave }))
+    expect(screen.queryByRole('button', { name: form.busy })).not.toBeInTheDocument()
+    expectNoSecretCached(client)
+
+    release(answer.status, answer.body)
+
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expectNoSecretCached(client)
+  })
+
+  it('sem rede não fica na espera para ser enviado depois', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => {
+        throw new TypeError('fetch failed')
+      },
+    })
+    const { client } = renderAuthRoutes(form.page)
+    onlineManager.setOnline(false)
+
+    await send(user)
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expectNoSecretCached(client)
+    onlineManager.setOnline(true)
+    expect(requestsTo(form.endpoint)).toHaveLength(1)
+  })
+})
+
+describe('código de recuperação digitado', () => {
+  async function sendRecovery(user: ReturnType<typeof userEvent.setup>, typed: string) {
+    await user.type(screen.getByLabelText('Usuário'), 'usuaria.teste')
+    if (typed) {
+      await user.click(screen.getByLabelText('Código de recuperação'))
+      await user.paste(typed)
+    }
+    await user.type(screen.getByLabelText('Nova senha'), 'nova-senha-123')
+    await user.type(screen.getByLabelText('Confirmar nova senha'), 'nova-senha-123')
+    await user.click(screen.getByRole('button', { name: 'Redefinir senha' }))
+  }
+
+  // The API normalizes and limits the length of what was typed: the form must
+  // not change it first.
+  it.each([
+    ['com espaços nas pontas', `  ${CODE}  `],
+    ['com tabulações nas pontas', `\t${CODE}\t`],
+    ['com espaços não separáveis nas pontas', `\u00a0${CODE}\u00a0`],
+    ['passando de 64 caracteres só por causa dos espaços', `${CODE}${' '.repeat(50)}`],
+    ['em minúsculas e sem hífens', CODE.toLowerCase().replaceAll('-', ' ')],
+  ])('vai como foi digitado: %s', async (_case, typed) => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      '/auth/recover': () => jsonResponse(401, { code: 'AUTH_RECOVERY_INVALID' }),
+    })
+    renderAuthRoutes('/forgot-password')
+
+    await sendRecovery(user, typed)
+
+    await screen.findByRole('alert')
+    expect(bodySentTo('/auth/recover')).toMatchObject({ recoveryCode: typed })
+  })
+
+  it.each([
+    ['vazio', ''],
+    ['só com espaços', '    '],
+    ['só com espaços não separáveis', '\u00a0\u00a0'],
+  ])('campo %s continua pedindo o código, sem enviar', async (_case, typed) => {
+    const user = userEvent.setup()
+    mockApi({ '/auth/me': () => jsonResponse(401, {}) })
+    renderAuthRoutes('/forgot-password')
+
+    await sendRecovery(user, typed)
+
+    expectErrorUnderField(
+      screen.getByLabelText('Código de recuperação'),
+      'Informe o código de recuperação.',
+    )
+    expectNoRequestTo('/auth/recover')
+  })
+})
+
+describe('código na tela de uma página pública quando a leitura da sessão falha', () => {
+  const failures: [string, () => Response][] = [
+    ['500', () => jsonResponse(500, {})],
+    [
+      'falha de rede',
+      () => {
+        throw new TypeError('fetch failed')
+      },
+    ],
+  ]
+  const pages = SECRET_FORMS.filter((form) => form.name !== 'login')
+
+  describe.each(pages)('$name', (form) => {
+    it.each(failures)(
+      'o código fica: leitura atrasada e leitura nova em %s',
+      async (_case, failure) => {
+        const user = userEvent.setup()
+        let settle: () => void = () => {}
+        let reading: () => Response | Promise<Response> = () =>
+          new Promise<Response>((resolve, reject) => {
+            settle = () => {
+              try {
+                resolve(failure())
+              } catch (error) {
+                reject(error)
+              }
+            }
+          })
+        mockApi({
+          '/auth/me': () => reading(),
+          [form.endpoint]: () => jsonResponse(form.success.status, form.success.body),
+        })
+        const { client } = renderAuthRoutes(form.page)
+        for (const [label, value] of form.fields) {
+          await user.click(screen.getByLabelText(label))
+          await user.paste(value)
+        }
+        await user.keyboard('{Enter}')
+        await screen.findByRole('group', { name: 'Seu código' })
+
+        await act(async () => {
+          settle()
+          reading = failure
+          await client.refetchQueries({ queryKey: ['auth', 'me'] })
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        })
+
+        expect(client.getQueryState(['auth', 'me'])?.status).toBe('error')
+        expect(screen.getByRole('group', { name: 'Seu código' }).textContent).toBe(RETURNED_CODE)
+        expect(cachedState(client)).not.toContain(RETURNED_CODE)
+      },
+    )
   })
 })
 

@@ -24,10 +24,20 @@ public class User extends AuditableEntity {
 
     /** Always stored normalized (trimmed, lower-case). */
     @Column(nullable = false, length = 255)
-    private String email;
+    private String username;
 
-    @Column(name = "password_hash", nullable = false, length = 100)
+    // The credential columns are never written by an entity flush: a stale
+    // copy in another transaction would otherwise put an old secret back. They
+    // change only through the compare-and-set updates of UserRepository.
+    @Column(name = "password_hash", nullable = false, length = 100, updatable = false)
     private String passwordHash;
+
+    @Column(name = "recovery_code_hash", length = 100, updatable = false)
+    private String recoveryCodeHash;
+
+    /** Bumped by every credential write; what those writes compare against. */
+    @Column(name = "credentials_version", nullable = false, updatable = false)
+    private long credentialsVersion;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
@@ -36,16 +46,27 @@ public class User extends AuditableEntity {
     protected User() {
     }
 
-    public User(String displayName, String email, String passwordHash, UserStatus status) {
+    public User(String displayName, String username, String passwordHash, UserStatus status) {
+        this(displayName, username, passwordHash, null, status);
+    }
+
+    public User(String displayName, String username, String passwordHash,
+                String recoveryCodeHash, UserStatus status) {
         this.displayName = displayName;
-        this.email = normalizeEmail(email);
+        this.username = normalizeUsername(username);
         this.passwordHash = passwordHash;
+        this.recoveryCodeHash = recoveryCodeHash;
         this.status = status;
     }
 
-    /** Canonical email form used everywhere: trimmed and lower-cased. */
-    public static String normalizeEmail(String email) {
-        return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+    /** Canonical username form used everywhere: trimmed and lower-cased. */
+    public static String normalizeUsername(String username) {
+        return username == null ? null : username.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /** A text with a NUL names no account, and PostgreSQL refuses it in a query. */
+    static boolean canNameAnAccount(String username) {
+        return username.indexOf('\0') < 0;
     }
 
     public Long getId() {
@@ -60,20 +81,20 @@ public class User extends AuditableEntity {
         this.displayName = displayName;
     }
 
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = normalizeEmail(email);
+    public String getUsername() {
+        return username;
     }
 
     public String getPasswordHash() {
         return passwordHash;
     }
 
-    public void setPasswordHash(String passwordHash) {
-        this.passwordHash = passwordHash;
+    public String getRecoveryCodeHash() {
+        return recoveryCodeHash;
+    }
+
+    public long getCredentialsVersion() {
+        return credentialsVersion;
     }
 
     public UserStatus getStatus() {

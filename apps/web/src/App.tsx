@@ -6,6 +6,7 @@ import RequireAuth from './features/auth/RequireAuth'
 
 const LoginPage = lazy(() => import('./features/auth/LoginPage'))
 const RegisterPage = lazy(() => import('./features/auth/RegisterPage'))
+const ForgotPasswordPage = lazy(() => import('./features/auth/ForgotPasswordPage'))
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'))
 const TransactionsPage = lazy(() => import('./features/transactions/TransactionsPage'))
 const StatementImportsPage = lazy(
@@ -37,6 +38,7 @@ export default function App() {
       {/* Public authentication pages render outside the financial shell. */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
       <Route
         element={

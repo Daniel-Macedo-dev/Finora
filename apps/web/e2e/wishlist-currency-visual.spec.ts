@@ -73,7 +73,7 @@ async function created(response: { ok(): boolean; text(): Promise<string>; json(
 }
 
 interface Seeded {
-  email: string
+  username: string
   usd: number
   jpy: number
 }
@@ -202,7 +202,7 @@ async function seed(page: Page, prefix: string): Promise<Seeded> {
     cardId: await card('Cartão em ienes', 'JPY', 2000000),
     cashPrices: [[20, 130000], [10, 125000], [2, 128000]],
   })
-  return { email: identity.email, usd, jpy }
+  return { username: identity.username, usd, jpy }
 }
 
 /** Waits for fonts and animations, and parks the pointer so no hover is photographed. */
@@ -260,9 +260,9 @@ async function shoot(page: Page, name: string, viewport: string, theme: Theme, f
   await page.screenshot({ path: `${OUT}/${name}-${viewport}-${theme}.png`, fullPage })
 }
 
-async function authenticatedAs(page: Page, email: string) {
+async function authenticatedAs(page: Page, username: string) {
   const me = await (await page.request.get(`${API}/auth/me`)).json()
-  expect(me.email, 'usuário autenticado do cenário').toBe(email)
+  expect(me.username, 'usuário autenticado do cenário').toBe(username)
 }
 
 async function visit(page: Page, path: string, viewport: (typeof VIEWPORTS)[number]) {
@@ -277,7 +277,7 @@ async function visit(page: Page, path: string, viewport: (typeof VIEWPORTS)[numb
 const BOXES = '.wishlist-card, .option-row, .wishlist-detail-facts, .price-kpis .card'
 
 async function captureList(page: Page, seeded: Seeded, theme: Theme) {
-  await authenticatedAs(page, seeded.email)
+  await authenticatedAs(page, seeded.username)
   for (const viewport of VIEWPORTS) {
     const where = `lista @ ${viewport.name} / ${theme}`
     await visit(page, '/wishlist', viewport)
@@ -366,7 +366,7 @@ async function captureItem(
   scenario: ItemScenario,
   theme: Theme,
 ) {
-  await authenticatedAs(page, seeded.email)
+  await authenticatedAs(page, seeded.username)
   for (const viewport of VIEWPORTS) {
     const where = `${scenario.state} @ ${viewport.name} / ${theme}`
     await visit(page, `/wishlist/${itemId}`, viewport)

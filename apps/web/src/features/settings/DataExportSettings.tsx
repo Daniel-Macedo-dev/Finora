@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Download, Info, TriangleAlert } from 'lucide-react'
 import { ApiError, OfflineMutationError, api } from '../../lib/api'
+import { sendAsMutation } from '../../offline/connection'
 import { useVault } from '../../offline/VaultProvider'
 import './settings.css'
 
@@ -127,6 +129,7 @@ export default function DataExportSettings() {
   const jsonTitleId = `${id}-json-title`
 
   const [state, setState] = useState<ExportState>({ kind: 'idle' })
+  const queryClient = useQueryClient()
   // A ref as well as the state: two clicks in the same tick both see the state
   // from before the first one, and a second request would be a second file.
   const inFlight = useRef(false)
@@ -158,7 +161,7 @@ export default function DataExportSettings() {
     returnFocusTo.current = job.key
     setState({ kind: 'pending', key: job.key })
     try {
-      const file = await api.postBlob(job.path)
+      const file = await sendAsMutation(queryClient, () => api.postBlob(job.path))
       const name = file.filename ?? job.fallbackName
       saveFile(file.blob, name)
       setState({ kind: 'success', name })

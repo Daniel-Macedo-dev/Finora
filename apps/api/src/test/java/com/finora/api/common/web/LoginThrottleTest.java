@@ -32,7 +32,7 @@ class LoginThrottleTest {
     }
 
     @Test
-    void anEmailIsBlockedOnlyAfterTheTenthFailure() {
+    void aUsernameIsBlockedOnlyAfterTheTenthFailure() {
         failLogins("a@x.com", "10.0.0.1", 9);
         assertThat(throttle.loginBlockedFor("a@x.com", "10.0.0.1")).isEmpty();
 
@@ -42,7 +42,7 @@ class LoginThrottleTest {
     }
 
     @Test
-    void theEmailLimitDoesNotBlockAnotherEmailFromAnotherAddress() {
+    void theUsernameLimitDoesNotBlockAnotherUsernameFromAnotherAddress() {
         failLogins("a@x.com", "10.0.0.1", 10);
 
         assertThat(throttle.loginBlockedFor("a@x.com", "10.0.0.1")).isPresent();
@@ -50,14 +50,14 @@ class LoginThrottleTest {
     }
 
     @Test
-    void theEmailKeyBlocksTheSameEmailFromAnyAddress() {
+    void theUsernameKeyBlocksTheSameUsernameFromAnyAddress() {
         failLogins("a@x.com", "10.0.0.1", 10);
 
         assertThat(throttle.loginBlockedFor("a@x.com", "10.0.0.99")).isPresent();
     }
 
     @Test
-    void failuresSpreadOverManyEmailsHitTheAddressLimit() {
+    void failuresSpreadOverManyUsernamesHitTheAddressLimit() {
         for (int i = 0; i < 49; i++) {
             throttle.recordLoginFailure("user" + i + "@x.com", "10.0.0.1");
         }
@@ -123,13 +123,13 @@ class LoginThrottleTest {
     }
 
     @Test
-    void aSuccessfulLoginResetsTheEmailCounterButNotTheAddressCounter() {
+    void aSuccessfulLoginResetsTheUsernameCounterButNotTheAddressCounter() {
         failLogins("a@x.com", "10.0.0.1", 9);
 
         throttle.recordLoginSuccess("a@x.com");
         failLogins("a@x.com", "10.0.0.1", 9);
 
-        // 18 failures in total, but the email counter restarted after the success.
+        // 18 failures in total, but the username counter restarted after the success.
         assertThat(throttle.loginBlockedFor("a@x.com", "10.0.0.1")).isEmpty();
         // The address counter kept all 18: 32 more failures reach its 50.
         for (int i = 0; i < 31; i++) {
@@ -216,7 +216,7 @@ class LoginThrottleTest {
     }
 
     @Test
-    void aSuccessThatRacedPastTheCheckDoesNotReleaseABlockedEmail() {
+    void aSuccessThatRacedPastTheCheckDoesNotReleaseABlockedUsername() {
         failLogins("a@x.com", "10.0.0.1", 10);
 
         throttle.recordLoginSuccess("a@x.com");
@@ -337,33 +337,64 @@ class LoginThrottleTest {
     }
 
     @Test
-    void everyStoredKeyIsFixedSizeWhateverTheEmailLength() {
-        String shortEmail = "a".repeat(10);
-        String longEmail = "b".repeat(100_000);
+    void everyStoredKeyIsFixedSizeWhateverTheUsernameLength() {
+        String shortName = "a".repeat(10);
+        String longName = "b".repeat(100_000);
 
-        throttle.recordLoginFailure(shortEmail, "10.0.0.1");
-        throttle.recordLoginFailure(longEmail, "10.0.0.1");
-        throttle.recordLoginFailure(longEmail + "c", "10.0.0.1");
+        throttle.recordLoginFailure(shortName, "10.0.0.1");
+        throttle.recordLoginFailure(longName, "10.0.0.1");
+        throttle.recordLoginFailure(longName + "c", "10.0.0.1");
 
-        java.util.Set<String> emailKeys = throttle.keys().stream()
-                .filter(key -> key.startsWith("login:email:"))
+        java.util.Set<String> usernameKeys = throttle.keys().stream()
+                .filter(key -> key.startsWith("login:username:"))
                 .collect(java.util.stream.Collectors.toSet());
-        assertThat(emailKeys).hasSize(3);
-        // "login:email:" + SHA-256 in hex; lengths and flags only, so a
+        assertThat(usernameKeys).hasSize(3);
+        // "login:username:" + SHA-256 in hex; lengths and flags only, so a
         // failure never prints a 100 KB key.
-        assertThat(emailKeys.stream().map(String::length).distinct().toList())
-                .containsExactly("login:email:".length() + 64);
-        assertThat(emailKeys.stream().anyMatch(key -> key.contains(shortEmail))).isFalse();
-        assertThat(emailKeys.stream().anyMatch(key -> key.contains("bbbbbbbb"))).isFalse();
+        assertThat(usernameKeys.stream().map(String::length).distinct().toList())
+                .containsExactly("login:username:".length() + 64);
+        assertThat(usernameKeys.stream().anyMatch(key -> key.contains(shortName))).isFalse();
+        assertThat(usernameKeys.stream().anyMatch(key -> key.contains("bbbbbbbb"))).isFalse();
     }
 
     @Test
-    void blockingAndResetStillWorkWithDigestKeysForLongEmails() {
-        String longEmail = "c".repeat(100_000);
-        failLogins(longEmail, "10.0.0.1", 10);
+    void releasingTheLoginBlockClearsThatUsernameOnlyAndNeverAnAddress() {
+        failLogins("a@x.com", "10.0.0.1", 10);
+        failLogins("b@x.com", "10.0.0.2", 10);
+        for (int i = 0; i < 40; i++) {
+            throttle.recordLoginFailure("u" + i + "@x.com", "10.0.0.1");
+        }
 
-        assertThat(throttle.loginBlockedFor(longEmail, "10.0.0.2")).isPresent();
-        assertThat(throttle.loginBlockedFor(longEmail + "d", "10.0.0.2")).isEmpty();
+        throttle.releaseLogin("a@x.com");
+
+        assertThat(throttle.loginBlockedFor("a@x.com", "10.0.0.9")).isEmpty();
+        assertThat(throttle.loginBlockedFor("a@x.com", "10.0.0.1")).isPresent();
+        assertThat(throttle.loginBlockedFor("b@x.com", "10.0.0.9")).isPresent();
+    }
+
+    @Test
+    void recoveryKeysAreDigestsAndItsOwnAddresses() {
+        RecoveryThrottle recovery = new RecoveryThrottle(clock, 10, 50, WINDOW, 1000);
+        String name = "segredo".repeat(1_000);
+
+        recovery.recordFailure(name, "10.0.0.1");
+
+        assertThat(recovery.keys()).hasSize(2).contains("recover:address:10.0.0.1");
+        assertThat(recovery.keys()).filteredOn(key -> key.startsWith("recover:username:"))
+                .singleElement()
+                .satisfies(key -> assertThat(key)
+                        .hasSize("recover:username:".length() + 64)
+                        .doesNotContain("segredo"));
+        assertThat(throttle.keys()).isEmpty();
+    }
+
+    @Test
+    void blockingAndResetStillWorkWithDigestKeysForLongUsernames() {
+        String longName = "c".repeat(100_000);
+        failLogins(longName, "10.0.0.1", 10);
+
+        assertThat(throttle.loginBlockedFor(longName, "10.0.0.2")).isPresent();
+        assertThat(throttle.loginBlockedFor(longName + "d", "10.0.0.2")).isEmpty();
 
         String other = "d".repeat(5_000);
         failLogins(other, "10.0.0.3", 9);

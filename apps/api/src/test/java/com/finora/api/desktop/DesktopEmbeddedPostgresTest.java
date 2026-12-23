@@ -62,10 +62,10 @@ class DesktopEmbeddedPostgresTest {
 
     @Test
     void stopsCleanlyAndKeepsDataAcrossRestart() throws Exception {
-        String email;
+        String username;
         long postmasterPid;
         try (DesktopTestApp app = DesktopTestApp.start(dataDir)) {
-            email = app.register();
+            username = app.register();
             app.createAccount("Conta Desktop");
             assertThat(app.accountNames()).contains("Conta Desktop");
             postmasterPid = DesktopTestApp.postmasterPid(dataDir);
@@ -78,16 +78,16 @@ class DesktopEmbeddedPostgresTest {
         assertThat(DesktopTestApp.postmasterPidFile(dataDir)).doesNotExist();
 
         try (DesktopTestApp app = DesktopTestApp.start(dataDir)) {
-            app.login(email);
+            app.login(username);
             assertThat(app.accountNames()).contains("Conta Desktop");
         }
     }
 
     @Test
     void recoversAfterPostgresIsHardKilled() throws Exception {
-        String email;
+        String username;
         try (DesktopTestApp first = DesktopTestApp.start(dataDir)) {
-            email = first.register();
+            username = first.register();
             first.createAccount("Conta Sobrevivente");
             long postmasterPid = DesktopTestApp.postmasterPid(dataDir);
             ProcessHandle postmaster = ProcessHandle.of(postmasterPid).orElseThrow();
@@ -100,16 +100,16 @@ class DesktopEmbeddedPostgresTest {
         assertThat(DesktopTestApp.postmasterPidFile(dataDir)).exists();
 
         try (DesktopTestApp second = DesktopTestApp.start(dataDir)) {
-            second.login(email);
+            second.login(username);
             assertThat(second.accountNames()).contains("Conta Sobrevivente");
         }
     }
 
     @Test
     void recoversFromStalePostmasterPidOfADeadProcess() throws Exception {
-        String email;
+        String username;
         try (DesktopTestApp first = DesktopTestApp.start(dataDir)) {
-            email = first.register();
+            username = first.register();
             first.createAccount("Conta Pid Morto");
         }
         Process finished = new ProcessBuilder("cmd", "/c", "exit", "0").start();
@@ -117,16 +117,16 @@ class DesktopEmbeddedPostgresTest {
         writeStalePidFile(finished.pid());
 
         try (DesktopTestApp second = DesktopTestApp.start(dataDir)) {
-            second.login(email);
+            second.login(username);
             assertThat(second.accountNames()).contains("Conta Pid Morto");
         }
     }
 
     @Test
     void recoversWhenTheStalePidWasReusedByAnUnrelatedLiveProcess() throws Exception {
-        String email;
+        String username;
         try (DesktopTestApp first = DesktopTestApp.start(dataDir)) {
-            email = first.register();
+            username = first.register();
             first.createAccount("Conta Pid Reusado");
         }
         Process unrelated = new ProcessBuilder("ping", "-n", "120", "127.0.0.1")
@@ -136,7 +136,7 @@ class DesktopEmbeddedPostgresTest {
             writeStalePidFile(unrelated.pid());
 
             try (DesktopTestApp second = DesktopTestApp.start(dataDir)) {
-                second.login(email);
+                second.login(username);
                 assertThat(second.accountNames()).contains("Conta Pid Reusado");
             }
             // The unrelated process was never touched.

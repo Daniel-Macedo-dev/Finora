@@ -48,7 +48,7 @@ import tools.jackson.databind.ObjectMapper;
 @Transactional
 public abstract class AbstractIntegrationTest {
 
-    private static final AtomicLong EMAIL_SEQUENCE = new AtomicLong();
+    private static final AtomicLong USERNAME_SEQUENCE = new AtomicLong();
 
     @Autowired
     protected MockMvc mockMvc;
@@ -67,7 +67,7 @@ public abstract class AbstractIntegrationTest {
      * the FINORA_SESSION cookie, exactly as a browser would hold it) and their
      * own default categories.
      */
-    public record TestUser(Long id, String email, String password, Cookie session) {
+    public record TestUser(Long id, String username, String password, Cookie session) {
     }
 
     private Cookie xsrf;
@@ -118,20 +118,20 @@ public abstract class AbstractIntegrationTest {
     }
 
     protected TestUser registerUser(String displayName) throws Exception {
-        String email = "user%d@finora.test".formatted(EMAIL_SEQUENCE.incrementAndGet());
+        String username = "user%d.finora.test".formatted(USERNAME_SEQUENCE.incrementAndGet());
         String password = "senha-secreta-123";
         MvcResult result = mockMvc.perform(post("/api/auth/register")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"displayName": "%s", "email": "%s", "password": "%s"}
-                                """.formatted(displayName, email, password)))
+                                {"displayName": "%s", "username": "%s", "password": "%s"}
+                                """.formatted(displayName, username, password)))
                 .andExpect(status().isCreated())
                 .andReturn();
         long id = objectMapper
                 .readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .get("id").asLong();
-        return new TestUser(id, email, password, sessionCookieFrom(result));
+        return new TestUser(id, username, password, sessionCookieFrom(result));
     }
 
     /**

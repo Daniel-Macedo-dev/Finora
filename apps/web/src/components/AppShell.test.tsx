@@ -3,12 +3,23 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const ONLINE_USER = {
+  id: 1,
+  displayName: 'Dona Ana',
+  username: 'dona.ana',
+  hasRecoveryCode: true,
+  createdAt: '2025-03-14T12:00:00Z',
+}
+
 let vaultState = 'ABSENT'
+let vaultOwner: { id: number; displayName: string; username?: string; email?: string }
+/** Undefined is the offline shell: no session answer, only the local copy. */
+let sessionUser: typeof ONLINE_USER | undefined
 
 vi.mock('../offline/VaultProvider', () => ({
   useVault: () => ({
     state: vaultState,
-    owner: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test' },
+    owner: vaultOwner,
     counts: { total: 0 },
     updatedAt: null,
     lock: vi.fn(),
@@ -18,12 +29,11 @@ vi.mock('../offline/VaultProvider', () => ({
 vi.mock('../features/auth/api', () => {
   const idle = () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null })
   return {
-    useCurrentUser: () => ({
-      data: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test', createdAt: '2025-03-14T12:00:00Z' },
-    }),
+    useCurrentUser: () => ({ data: sessionUser }),
     useLogout: idle,
     useUpdateProfile: idle,
     useChangePassword: idle,
+    useGenerateRecoveryCode: idle,
   }
 })
 vi.mock('../offline/connection', () => ({
@@ -81,6 +91,8 @@ function focusingShowModal(this: HTMLDialogElement) {
 
 beforeEach(() => {
   vaultState = 'ABSENT'
+  vaultOwner = { id: 1, displayName: 'Dona Ana', username: 'dona.ana' }
+  sessionUser = ONLINE_USER
   HTMLDialogElement.prototype.showModal = focusingShowModal
 })
 afterEach(() => {
@@ -214,6 +226,59 @@ describe('AppShell on the profile page', () => {
     matchMedia(true)
     renderShell('/profile')
     expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Mais' })).not.toBeInTheDocument()
+  })
+})
+
+describe('AppShell account identity', () => {
+  /** The identity block of the sidebar. */
+  function identity(): HTMLElement {
+    const sidebar = screen.getByRole('navigation', { name: 'Navegação principal' })
+    return within(sidebar).getByRole('link', { name: /^Perfil de / })
+  }
+
+  it('shows the username under the name, described to assistive technology, and no e-mail wording', () => {
+    matchMedia(true)
+    renderShell()
+
+    expect(within(identity()).getByText('dona.ana')).toBeVisible()
+    expect(identity()).toHaveAccessibleDescription('dona.ana')
+    expect(document.body).not.toHaveTextContent(/e-mail/i)
+  })
+
+  it('shows a migrated e-mail-looking username verbatim, whole in the tooltip', () => {
+    matchMedia(true)
+    sessionUser = { ...ONLINE_USER, username: 'ana+antiga@example.test' }
+    renderShell()
+
+    expect(within(identity()).getByText('ana+antiga@example.test')).toBeVisible()
+    expect(identity()).toHaveAttribute('title', 'Dona Ana (ana+antiga@example.test): abrir perfil')
+  })
+
+  it.each([
+    ['o e-mail gravado num dono antigo', { email: 'antiga@example.test' }, 'antiga@example.test'],
+    ['o username de um dono novo', { username: 'dona.nova' }, 'dona.nova'],
+    ['o username quando há os dois', { username: 'dona.nova', email: 'x@example.test' }, 'dona.nova'],
+  ])('offline, shows %s as the username', (_case, names, expected) => {
+    matchMedia(true)
+    vaultState = 'UNLOCKED_OFFLINE'
+    sessionUser = undefined
+    vaultOwner = { id: 1, displayName: 'Dona Antiga', ...names }
+    renderShell()
+
+    expect(within(identity()).getByText('Dona')).toBeInTheDocument()
+    expect(within(identity()).getByText(expected)).toBeInTheDocument()
+  })
+
+  it('closes the sheet when the profile link is chosen on the profile page', async () => {
+    matchMedia(false)
+    const user = userEvent.setup()
+    renderShell('/profile')
+    await user.click(screen.getByRole('button', { name: 'Mais', expanded: false }))
+    const sheet = screen.getByRole('dialog', { name: 'Navegação' })
+
+    await user.click(within(sheet).getByRole('link', { name: 'Perfil de Dona Ana' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })
 

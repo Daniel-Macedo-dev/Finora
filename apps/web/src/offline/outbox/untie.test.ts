@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../lib/api'
 import { emptyPayload, type VaultPayload } from '../vaultCrypto'
 import { discardEntry, queueMutation, removeUnanswered, type QueueRequest } from './queue'
 import {
   claimBatch,
   mergeReplay,
+  releaseClaim,
   REPLAY_BATCH_SIZE,
   replayOnce,
   RETRY_POLICY,
@@ -315,7 +317,7 @@ type FakeServer = ReturnType<typeof fakeServer>
 /** One send whose answer is lost: the server got only the types named. */
 function lost(current: VaultPayload, server: FakeServer, reached: string[] = []) {
   return round(current, async (envelopes) => {
-    await server.send(envelopes.filter((envelope) => reached.includes(envelope.resourceType)))
+    await server.send(envelopes.filter((envelope) => reached.includes(envelope.resourceType)), owner.id)
     throw new Error('offline')
   })
 }
@@ -628,7 +630,7 @@ describe('a kept price refused for its own reason once the option was created', 
   async function optionOnlyAnswered(server: FakeServer) {
     const discarded = discardOption(await inTheSameBatch(server))
     return round(discarded, async (envelopes) =>
-      server.send(envelopes.filter((envelope) => envelope.resourceType === 'PURCHASE_OPTION')))
+      server.send(envelopes.filter((envelope) => envelope.resourceType === 'PURCHASE_OPTION'), owner.id))
   }
 
   it('is not untied while unanswered, even with the deletion applied', async () => {
@@ -637,7 +639,7 @@ describe('a kept price refused for its own reason once the option was created', 
     const [before] = pricesIn(current)
 
     const answeredDeletion = await round(current, async (envelopes) =>
-      (await server.send(envelopes)).filter((result) => result.resourceType === 'PURCHASE_OPTION'))
+      (await server.send(envelopes, owner.id)).filter((result) => result.resourceType === 'PURCHASE_OPTION'))
 
     expect(server.of('PURCHASE_OPTION')).toEqual([])
     expect(pricesIn(answeredDeletion)).toMatchObject([{
@@ -801,7 +803,7 @@ describe('any order of sending, losing answers and discarding the option', () =>
           // The server got the first so many of the batch.
           const got = next(3)
           current = await round(current, async (envelopes) => {
-            await server.send(envelopes.slice(0, got))
+            await server.send(envelopes.slice(0, got), owner.id)
             throw new Error('offline')
           })
         } else if (act === 1) {
@@ -832,6 +834,46 @@ describe('any order of sending, losing answers and discarding the option', () =>
         .toEqual([...typed].sort())
       expect(current.outbox, `seed ${seed}`).toEqual([])
     }
+  })
+})
+
+describe('an option discarded while its batch is out, then refused whole', () => {
+  const refusals = [
+    ['the session ended', new ApiError(401, 'Unauthorized', 'Sessão encerrada.')],
+    [
+      'another account is signed in',
+      new ApiError(409, 'Conflict', 'Outra conta.', 'SYNC_ACCOUNT_MISMATCH'),
+    ],
+  ] as const
+
+  /** What the app does: the discard lands during the send, the marks are then taken back. */
+  async function refusedWhole(refusal: ApiError, during: (claimed: VaultPayload) => VaultPayload) {
+    const before = queued([OPTION, NEW_PRICE])
+    const claimed = claimBatch(before)!
+    await expect(replayOnce(claimed, async () => Promise.reject(refusal))).rejects.toBe(refusal)
+    return releaseClaim(during(claimed), before)!
+  }
+
+  async function expectPriceSent(next: VaultPayload) {
+    expect(pricesIn(next)).toMatchObject([UNTIED_NEW])
+    expect((await sent(claimBatch(next) ?? next)).map((envelope) => envelope.resourceType))
+      .toEqual(['PRICE_SNAPSHOT'])
+  }
+
+  it.each(refusals)('sends the price without it when %s', async (_why, refusal) => {
+    await expectPriceSent(await refusedWhole(refusal, discardOption))
+  })
+
+  it.each(refusals)('control: the same when discarded after the release, %s', async (_why, refusal) => {
+    const released = await refusedWhole(refusal, (claimed) => claimed)
+
+    await expectPriceSent(discardOption(released))
+  })
+
+  it('leaves the price tied to an option that stays queued', async () => {
+    const released = await refusedWhole(refusals[0][1], (claimed) => claimed)
+
+    expect(pricesIn(released)).toMatchObject([{ dependencies: ['option-b'] }])
   })
 })
 

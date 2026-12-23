@@ -9,7 +9,7 @@
  */
 
 import { reportApiReachability } from '../offline/connection'
-import { isOfflineUnlocked } from '../offline/session'
+import { isOfflineUnlocked, sessionStamp } from '../offline/session'
 
 const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
@@ -70,6 +70,42 @@ export class OfflineMutationError extends Error {
     super('Esta ação ainda exige conexão e não pode ser adicionada à fila offline.')
     this.name = 'OfflineMutationError'
   }
+}
+
+/**
+ * The answer, or the failure, of a request whose session is gone. It is not an
+ * `ApiError`, so nothing that acts on a status (a 401 above all) acts on it.
+ */
+export class StaleSessionError extends Error {
+  constructor() {
+    super('A sessão mudou enquanto a resposta não chegava.')
+    this.name = 'StaleSessionError'
+  }
+}
+
+/**
+ * Requests whose answer counts whatever happened to the session meanwhile: what
+ * the server accepted from the queue must still be recorded, and login,
+ * registration and recovery are not sent by a session.
+ */
+const OUTLIVES_SESSION = new Set([
+  '/offline-sync/mutations',
+  '/auth/login',
+  '/auth/register',
+  '/auth/recover',
+])
+
+/** Runs a request and reads its answer, which only counts in the session that asked. */
+async function inItsSession<T>(path: string, run: () => Promise<T>): Promise<T> {
+  if (OUTLIVES_SESSION.has(path)) return run()
+  const stillSame = sessionStamp()
+  try {
+    const answer = await run()
+    if (stillSame()) return answer
+  } catch (error) {
+    if (stillSame()) throw error
+  }
+  throw new StaleSessionError()
 }
 
 function readCookie(name: string): string | null {
@@ -171,12 +207,14 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   return response
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await send(path, init)
-  if (response.status === 204) {
-    return undefined as T
-  }
-  return (await response.json()) as T
+function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return inItsSession(path, async () => {
+    const response = await send(path, init)
+    if (response.status === 204) {
+      return undefined as T
+    }
+    return (await response.json()) as T
+  })
 }
 
 /** A downloaded file: its bytes and the name the server gave it, when it gave one. */
@@ -219,16 +257,18 @@ export function filenameFromDisposition(header: string | null): string | null {
   return name === '' ? null : name
 }
 
-async function requestBlob(path: string, init?: RequestInit): Promise<DownloadedFile> {
-  const response = await send(path, {
-    ...init,
-    // The default Accept is application/json; an export is text/csv or a JSON file.
-    headers: { Accept: '*/*', ...(init?.headers as Record<string, string>) },
+function requestBlob(path: string, init?: RequestInit): Promise<DownloadedFile> {
+  return inItsSession(path, async () => {
+    const response = await send(path, {
+      ...init,
+      // The default Accept is application/json; an export is text/csv or a JSON file.
+      headers: { Accept: '*/*', ...(init?.headers as Record<string, string>) },
+    })
+    return {
+      blob: await response.blob(),
+      filename: filenameFromDisposition(response.headers.get('Content-Disposition')),
+    }
   })
-  return {
-    blob: await response.blob(),
-    filename: filenameFromDisposition(response.headers.get('Content-Disposition')),
-  }
 }
 
 function jsonInit(method: string, body: unknown): RequestInit {

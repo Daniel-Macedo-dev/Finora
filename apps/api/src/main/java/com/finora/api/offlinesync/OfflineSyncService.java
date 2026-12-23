@@ -74,11 +74,18 @@ public class OfflineSyncService {
      *
      * @param request the queued mutations, in the order the client wants them applied
      * @return one result per input mutation, in the same order
+     * @throws SyncAccountMismatchException when the batch names another account
+     *                                      than the session's as its owner, in
+     *                                      which case nothing in it is processed
      * @throws SyncBatchRejectedException when the batch itself exceeds a size limit,
      *                                    in which case nothing in it is processed
      */
     public MutationBatchResponse replay(MutationBatchRequest request) {
         Long userId = currentUser.currentUserId();
+        // Only ever a refusal: everything below is scoped to the session's user.
+        if (request.ownerUserId() != null && !request.ownerUserId().equals(userId)) {
+            throw new SyncAccountMismatchException();
+        }
         requireBoundedBatch(request.mutations());
         List<MutationResult> results = new ArrayList<>(request.mutations().size());
         for (MutationEnvelope envelope : request.mutations()) {

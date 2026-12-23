@@ -51,7 +51,7 @@ test.describe('Cenário — Isolamento entre usuários', () => {
     )
     await aliceCtx.post(`${API}/auth/login`, {
       headers: { 'X-XSRF-TOKEN': token },
-      data: { email: alice.email, password: alice.password },
+      data: { username: alice.username, password: alice.password },
     })
     const itemResponse = await aliceCtx.post(`${API}/wishlist`, {
       headers: { 'X-XSRF-TOKEN': token },
@@ -68,7 +68,7 @@ test.describe('Cenário — Isolamento entre usuários', () => {
     )
     await brunoCtx.post(`${API}/auth/login`, {
       headers: { 'X-XSRF-TOKEN': brunoToken },
-      data: { email: bruno.identity.email, password: bruno.identity.password },
+      data: { username: bruno.identity.username, password: bruno.identity.password },
     })
 
     const read = await brunoCtx.get(`${API}/wishlist/${aliceItemId}`)

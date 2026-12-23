@@ -44,6 +44,7 @@ que as criou.
 
 ```jsonc
 {
+  "ownerUserId": 7,                   // opcional: a conta dona da fila
   "mutations": [
     {
       "clientMutationId": "uuid",     // chave de idempotência estável
@@ -67,9 +68,17 @@ antes de qualquer transação. Entra no resumo canônico da requisição **apena
 quando presente**, como `currency`: um cliente que não a envia continua gerando
 o mesmo hash dos recibos já gravados.
 
-O cliente nunca envia método HTTP, rota, nome de classe, repositório, SQL ou
-`userId`. O dono vem sempre da sessão autenticada. O despacho é um registro
-explícito indexado pelo enum — não há reflexão em lugar nenhum.
+O cliente nunca envia método HTTP, rota, nome de classe, repositório ou SQL. O
+dono vem sempre da sessão autenticada. O despacho é um registro explícito
+indexado pelo enum — não há reflexão em lugar nenhum.
+
+`ownerUserId` vale para o lote inteiro e **só serve para recusar**. O cookie do
+navegador pode ser de outra conta quando a fila é enviada; se o id não é o da
+sessão, a API responde `409` com o código `SYNC_ACCOUNT_MISMATCH` antes de
+aplicar qualquer coisa e sem gravar recibo. A resposta é a mesma quer a conta
+informada exista ou não. O campo fica fora da impressão digital de cada mutação.
+Um cliente que não envia o campo tem o comportamento de antes: o lote vale para a
+conta da sessão.
 
 `CREATE` exige `clientResourceId` e não aceita `baseVersion`. `UPDATE` e `DELETE`
 exigem `baseVersion` e exatamente uma identidade. As duas identidades ao mesmo
@@ -394,6 +403,18 @@ no servidor (retira `notOnServer`). A marca já está lá se o aplicativo fechar
 antes da resposta ou se outra aba ler a fila. Uma entrada sem o campo, como todas
 as gravadas pela v0.0.1, é tratada como possivelmente enviada.
 
+Um lote que com certeza não passou não fica marcado por causa da conta. O replay
+pergunta quem está conectado antes de marcar cada lote. Se a sessão mudar
+durante a gravação da marca, ou se a API recusar o lote com
+`SYNC_ACCOUNT_MISMATCH` ou `401` (nos dois casos nada foi aplicado), ele retira
+só as marcas que aquela gravação pôs: o que
+um envio anterior sem resposta já tinha marcado continua marcado. O que foi
+enfileirado atrás nesse intervalo é compactado como se a marca nunca tivesse
+existido. Na recusa, a cópia é bloqueada primeiro e as marcas são retiradas
+depois, mesmo que a gravação precise esperar a vez. Se a pessoa ou o
+temporizador bloqueou a cópia, ou se ela já foi reaberta, nada é gravado e a
+marca fica, o que só faz o aplicativo perguntar ao servidor depois.
+
 Uma entrada assim, `PENDING`, `SYNCING` ou `FAILED_RETRYABLE`, nunca é
 compactada, removida nem reescrita: é repetida com a mesma `clientMutationId` e
 exatamente o mesmo conteúdo, e o servidor responde pelo recibo. A mudança
@@ -445,8 +466,9 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
   digitados ligados a ela continuam na fila sem o vínculo, com o aviso na
   entrada: a edição de uma observação e também a observação nova ainda não
   enviada, que sai sem `updateLinkedOption` (também quando o servidor recusa uma
-  criação já cancelada). O diálogo diz que o preço fica. O resto do que estava
-  enfileirado sob a criação continua na fila;
+  criação já cancelada, seja na resposta da entrada ou recusando o lote inteiro
+  com `401` ou `SYNC_ACCOUNT_MISMATCH`). O diálogo diz que o preço fica. O resto
+  do que estava enfileirado sob a criação continua na fila;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
   atrás dela e a linha explica isso. Numa opção de compra, a observação nova
   nunca enviada continua na fila, sem o vínculo. A enviada e sem resposta também
@@ -569,13 +591,49 @@ conhecida pelo aplicativo é de outra conta, o cofre continua bloqueado: nada va
 para o cache, é gravado ou enviado, a chave não fica em memória e o cache da conta
 conectada não é tocado.
 
+Uma cópia já aberta é bloqueada no momento em que o aplicativo fica sabendo que a
+sessão terminou ou passou a ser de outra conta, sem esperar a próxima gravação. O
+registro cifrado e a fila ficam inteiros, e a resposta sobre quem está conectado
+permanece no cache, sem novo login. Uma leitura da sessão que falha (rede, erro
+do servidor) não muda nada.
+
+Um login feito em outra aba não altera o que esta aba tem em memória. Por isso o
+aplicativo pergunta ao servidor quem está conectado antes de cada lote da fila e
+depois de baixar os dados de uma cópia nova ou recriada. Se a resposta é outra
+conta, ou nenhuma, a cópia é bloqueada e nada é enviado nem gravado.
+
+Se não há resposta (falha de rede, erro do servidor), o envio e a preparação
+seguem regras diferentes. O envio segue e quem decide é a API: o lote leva
+`ownerUserId`, e com a recusa `SYNC_ACCOUNT_MISMATCH` as entradas continuam
+pendentes, sem tentativa registrada, o cofre é bloqueado e a tela diz por quê. O
+envio manual e o automático passam pelo mesmo caminho. Já a preparação ou
+atualização da cópia **não grava nada**, porque o servidor não confere depois de
+quem são os dados lidos: o registro anterior e a cópia aberta ficam como estavam,
+sem bloqueio (não é troca de conta), e a tela pede para tentar novamente.
+
+Além da conta, a aba conta **sessões**: cada vez que a conta conhecida muda
+(sai, entra ou troca) começa outra, ainda que a mesma conta volte. A primeira
+resposta, uma leitura que falhou e um cache esvaziado não contam. O que começou
+numa sessão anterior não publica nada:
+
+- o cliente da API troca a resposta ou o erro de um pedido por
+  `StaleSessionError`, que não é um erro de API: um 401 atrasado não encerra a
+  sessão nova, e um logout atrasado não desfaz o login feito depois;
+- preparar, atualizar ou desbloquear a cópia não instala a chave;
+- quando a conta muda para outra, o cache da anterior é descartado.
+
+Ficam de fora o envio da fila, porque o que o servidor aceitou precisa ser
+registrado, e login, cadastro e recuperação de senha. Uma troca de conta feita em
+outra aba só conta depois que esta aba fica sabendo dela.
+
 Um replay pertence à cópia como estava aberta quando ele foi pedido. Depois de
 cada espera (a vez entre replays, o envio, a gravação) ele confere se ela ainda é
-a mesma e se não há outra conta conectada. Se a cópia foi bloqueada ou reaberta,
-ele para sem gravar; o que o servidor aceitou e não foi registrado continua na
-fila, e o servidor reconhece os mesmos identificadores. Se a sessão mudou de
-dono, o que já foi enviado fica registrado, o cofre é bloqueado, mesmo que a
-gravação falhe, e o resto da fila permanece.
+a mesma e se não há outra conta conectada. Se a pessoa ou o temporizador
+bloqueou a cópia, ou se ela foi reaberta, ele para sem gravar; o que o servidor
+aceitou e não foi registrado continua na fila, e o servidor reconhece os mesmos
+identificadores. Se foi a sessão que terminou ou mudou de dono, o que já foi
+enviado fica registrado, o cofre continua bloqueado, mesmo que a gravação falhe,
+e o resto da fila permanece.
 
 A fila pode mudar enquanto um lote está em trânsito. Por isso o replay grava
 antes de cada lote a marca de envio e depois dele, sobre a cópia armazenada
@@ -589,14 +647,14 @@ entrada que ainda está com falha temporária ou bloqueada quando a gravação
 acontece: um conflito ou uma recusa registrados nesse meio-tempo permanecem.
 
 As outras operações também não devolvem à tela uma cópia bloqueada durante a
-espera. Preparar ou recriar a cópia compara a conta depois de baixar os dados.
-Com outra conta conectada, nada novo entra na fila e a releitura pedida por outra
-aba bloqueia o cofre.
+espera. Com outra conta conectada, nada novo entra na fila e a releitura pedida
+por outra aba bloqueia o cofre.
 
-Outra conta é a que a última resposta de `/auth/me` em memória nomeou; o
-servidor não é consultado de novo. Sem usuário conectado ou sem resposta ainda,
-não há outra conta. Se a última leitura falhou, a resposta anterior continua
-valendo com conexão e deixa de valer sem ela.
+Fora do envio e da preparação, outra conta é a que a última resposta de
+`/auth/me` em memória nomeou; o servidor não é consultado. No desbloqueio, sem
+usuário conectado ou sem resposta ainda, não há outra conta. Se a última leitura
+falhou, a resposta anterior continua valendo com conexão e deixa de valer sem
+ela.
 
 Gatilhos: "Sincronizar agora", retorno de conectividade, revalidação de sessão do
 mesmo dono e retomada de foco. **Não há polling** e nada dispara por render.
@@ -621,8 +679,13 @@ de exigir ação do usuário.
 suportada, conflito de chave de idempotência, conflito de versão ou exclusão
 remota. Repetir qualquer uma delas falharia de forma idêntica para sempre.
 
-Um 401 ou sessão expirada pausa o replay e leva ao fluxo de segurança existente —
-a fila **não** é descartada.
+Um 401 ou sessão expirada, inclusive na resposta ao próprio envio do lote,
+bloqueia a cópia e leva ao fluxo de segurança existente. A fila **não** é
+descartada e nenhuma tentativa é registrada. Vale para consultas, para
+gravações e para a exportação de dados, o CSV anual e a prévia de conversão de
+crédito antigo; o 401 de login, cadastro e recuperação de senha fala das
+credenciais digitadas e não encerra nada. A resposta que chega atrasada não
+encerra a sessão de quem entrou nesta aba depois do pedido.
 
 Quando a rede falha depois do envio, as entradas voltam para "retentável", não
 para "falhou": assumir falha seria um palpite, e assumir sucesso esconderia
@@ -654,6 +717,16 @@ categorias do dono nas três chaves que os formulários usam (`all`, `EXPENSE` e
 `INCOME`). `useCategories(type)` guarda em cache por tipo, e os formulários que
 enfileiram pedem por tipo — cachear só a lista sem tipo deixava os selects vazios
 offline e, como categoria é obrigatória, nada podia ser enfileirado.
+
+O cache das telas nunca é gravado direto, porque pode guardar respostas dadas ao
+cookie de outra conta. A cópia grava o que foi lido durante a própria
+preparação, antes de a conta ser confirmada. As visões que a lista não pede
+(detalhe e histórico dos últimos itens vistos, outros meses) são lidas de novo
+por quem as leu antes. Ao atualizar uma cópia do mesmo dono, a visão que não foi
+lida agora (nenhuma tela a abriu desde o desbloqueio, ou a nova leitura falhou)
+continua como está no registro anterior. Sem registro anterior, ela fica fora. O
+limite de 10 itens da lista de desejos vale para o conjunto, com prioridade para
+o que é mais recente.
 
 Continuam fora: conteúdo de arquivos de extrato, coleções de itens de importação,
 páginas ilimitadas de transações, histórico ilimitado de faturas e notificações,

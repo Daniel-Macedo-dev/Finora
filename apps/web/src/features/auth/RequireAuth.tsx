@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { ErrorState, LoadingCards } from '../../components/states'
 import { useCurrentUser } from './api'
+import { CodeStepHoldContext } from './codeStepHold'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import OfflineUnlock from '../../offline/OfflineUnlock'
 
@@ -9,7 +10,8 @@ import OfflineUnlock from '../../offline/OfflineUnlock'
  * Gate for the authenticated application. Distinguishes the three states
  * deliberately: hydrating (skeleton, no content flash), unauthenticated
  * (redirect to login with safe return path) and network failure (retry UI —
- * never treated as "logged out").
+ * never treated as "logged out"). The retry UI waits while a recovery-code step
+ * is open over a signed-in account.
  */
 export default function RequireAuth({ children }: { children: ReactNode }) {
   const currentUser = useCurrentUser()
@@ -29,9 +31,19 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
     }
   }, [currentUser.data, currentUser.isSuccess, vault])
 
+  const [openCodeSteps, setOpenCodeSteps] = useState(0)
+  const holdCodeStep = useCallback(() => {
+    setOpenCodeSteps((count) => count + 1)
+    return () => setOpenCodeSteps((count) => count - 1)
+  }, [])
+  // The same element on every path that shows the app: it is never remounted.
+  const app = (
+    <CodeStepHoldContext.Provider value={holdCodeStep}>{children}</CodeStepHoldContext.Provider>
+  )
+
   // A successfully decrypted vault is an explicit local session mode. It must
   // not be hidden by a new pending /auth/me attempt while the browser is offline.
-  if (vault?.state === 'UNLOCKED_OFFLINE') return children
+  if (vault?.state === 'UNLOCKED_OFFLINE') return app
 
   if (currentUser.isPending) {
     return (
@@ -41,7 +53,9 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
     )
   }
 
-  if (currentUser.isError) {
+  // A failed read does not say the session ended.
+  const keepsCodeStep = openCodeSteps > 0 && Boolean(currentUser.data)
+  if (currentUser.isError && !keepsCodeStep) {
     if (vault && (vault.state === 'LOCKED' || vault.state === 'CORRUPTED' || vault.state === 'UNLOCKING')) {
       return <OfflineUnlock />
     }
@@ -64,5 +78,5 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
     )
   }
 
-  return children
+  return app
 }

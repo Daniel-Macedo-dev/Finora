@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 })
 class RegistrationTransactionalityTest {
 
-    private static final String EMAIL = "rollback@email.com";
+    private static final String USERNAME = "rollback.user";
 
     @Autowired
     private MockMvc mockMvc;
@@ -54,7 +54,7 @@ class RegistrationTransactionalityTest {
 
     @AfterEach
     void cleanup() {
-        users.findByEmail(EMAIL).ifPresent(user -> {
+        users.findByUsername(USERNAME).ifPresent(user -> {
             categories.deleteAll(categories.findAllByUserIdOrderByTypeAscNameAsc(user.getId()));
             users.delete(user);
         });
@@ -73,11 +73,11 @@ class RegistrationTransactionalityTest {
                         .SecurityMockMvcRequestPostProcessors.csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"displayName": "Vai Falhar", "email": "%s", "password": "senha-segura-1"}
-                        """.formatted(EMAIL))))
+                        {"displayName": "Vai Falhar", "username": "%s", "password": "senha-segura-1"}
+                        """.formatted(USERNAME))))
                 .hasRootCauseMessage("falha simulada ao criar settings");
 
         // The whole registration transaction rolled back: no user, no categories.
-        assertThat(users.existsByEmail(EMAIL)).isFalse();
+        assertThat(users.existsByUsername(USERNAME)).isFalse();
     }
 }
