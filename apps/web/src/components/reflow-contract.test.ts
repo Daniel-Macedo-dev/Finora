@@ -228,11 +228,53 @@ describe('large text on the forecast page', () => {
     expect(forecast.indexOf(rows)).toBeGreaterThan(forecast.lastIndexOf('grid-column: 5'))
   })
 
+  it('event rows also wrap at 150% text, between the phone and the wide conditions', () => {
+    // 481px to 30rem: empty at 16px text (30rem is 480px), up to 720px at 24px.
+    expect(forecast).toMatch(
+      /@container forecast-events [^{]*or \(\(min-width: 481px\) and \(max-width: 30rem\)\)/,
+    )
+  })
+
   it('cuts the "sem conta" notice to one line only in a column wide for the text', () => {
     const wide = '@container forecast-side (min-width: 30rem)'
     expect(declares(forecast, '.forecast-hero-side', 'container', /^forecast-side \/ inline-size$/)).toBe(true)
     expect(declaresIn(forecast, wide, '.forecast-unassigned-text', 'white-space', /^nowrap$/)).toBe(true)
     expect(declares(withoutBlocks(forecast, wide), '.forecast-unassigned-text', 'white-space', /^nowrap$/)).toBe(false)
+  })
+})
+
+describe('large text in the import preview summary', () => {
+  const imports = readRules('features/statement-imports/statement-imports.css')
+  const narrow = '@container si-summary (max-width: 16rem)'
+
+  it('puts each figure under its label in a row too narrow for the text', () => {
+    expect(declaresIn(imports, '@media (max-width: 639.98px)', '.si-summary', 'container', /^si-summary \/ inline-size$/)).toBe(true)
+    expect(declaresIn(imports, narrow, '.si-summary .stat-card', 'grid-template-columns', /^minmax\(0, 1fr\)$/)).toBe(true)
+    expect(declaresIn(imports, narrow, '.si-summary .stat-value', 'grid-column', /^1$/)).toBe(true)
+    expect(declaresIn(imports, narrow, '.si-summary .stat-value', 'grid-row', /^auto$/)).toBe(true)
+    // It has to come after the side-by-side rule of the same weight.
+    expect(imports.indexOf(narrow)).toBeGreaterThan(imports.indexOf('grid-row: 1 / span 2'))
+  })
+
+  it('breaks a long amount after its symbol instead of shrinking it', () => {
+    expect(declaresIn(imports, narrow, '.si-summary .stat-value .money', 'white-space', /^normal$/)).toBe(true)
+    expect(declaresIn(imports, narrow, '.si-summary .stat-value .money-prefix', 'display', /^inline-block$/)).toBe(true)
+    expect(declaresIn(imports, narrow, '.si-summary .stat-value', 'font-size', /./)).toBe(false)
+  })
+
+  it('gives the mapping preview one column, so an amount does not squeeze or leave the card', () => {
+    const mapping = '@container si-mapping (max-width: 16rem)'
+    const row = '.si-mapping-preview table.data.reflow tbody tr'
+    expect(declaresIn(imports, '@media (max-width: 639.98px)', '.si-mapping-preview', 'container', /^si-mapping \/ inline-size$/)).toBe(true)
+    expect(declaresIn(imports, mapping, row, 'grid-template-columns', /^minmax\(0, 1fr\)$/)).toBe(true)
+    expect(declaresIn(imports, mapping, `${row} td[data-numeric]`, 'grid-column', /^1$/)).toBe(true)
+    expect(declaresIn(imports, mapping, '.si-mapping-preview table.data.reflow .money', 'white-space', /^normal$/)).toBe(true)
+  })
+
+  it('breaks a long amount of the item list in a narrow card', () => {
+    const card = '@container si-card (max-width: 16rem)'
+    const amount = '.si-items table.data.reflow tbody tr td[data-numeric] .money'
+    expect(declaresIn(imports, card, amount, 'white-space', /^normal$/)).toBe(true)
   })
 })
 
