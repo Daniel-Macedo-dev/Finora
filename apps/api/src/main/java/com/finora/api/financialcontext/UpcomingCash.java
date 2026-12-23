@@ -6,8 +6,9 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * What the owner already recorded on accounts for the coming days, read in the
- * base currency. Bills and card invoices still only expected are not here.
+ * What the owner already recorded on accounts for the coming days, card invoice
+ * payments included, read in the base currency. Bills and card invoices still
+ * only expected are not here.
  *
  * @param days the days with something recorded, oldest first; meaningful only
  *     when {@code missingCurrencies} is empty

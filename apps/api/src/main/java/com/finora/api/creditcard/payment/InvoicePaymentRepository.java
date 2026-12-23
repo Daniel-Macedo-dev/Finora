@@ -1,6 +1,7 @@
 package com.finora.api.creditcard.payment;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -84,15 +85,21 @@ public interface InvoicePaymentRepository extends JpaRepository<InvoicePayment, 
             """)
     List<Object[]> sumCompletedGroupedByCurrency(@Param("userId") Long userId);
 
-    /** Cash settled out of one account by invoice payments (reduces its balance). */
+    /**
+     * Cash that invoice payments have taken out of one account by the end of
+     * {@code through} (reduces its balance). A payment dated later has not
+     * moved money yet.
+     */
     @Query("""
             select coalesce(sum(p.amount), 0)
             from InvoicePayment p
             where p.account.id = :accountId
               and p.userId = :userId
               and p.status = com.finora.api.creditcard.payment.PaymentStatus.COMPLETED
+              and p.paidOn <= :through
             """)
-    BigDecimal sumCompletedByAccount(@Param("accountId") Long accountId, @Param("userId") Long userId);
+    BigDecimal sumCompletedByAccount(@Param("accountId") Long accountId, @Param("userId") Long userId,
+                                     @Param("through") LocalDate through);
 
     /**
      * Settled invoice cash per account in a single query: {@code [accountId, total]}.
@@ -104,9 +111,29 @@ public interface InvoicePaymentRepository extends JpaRepository<InvoicePayment, 
             from InvoicePayment p
             where p.userId = :userId
               and p.status = com.finora.api.creditcard.payment.PaymentStatus.COMPLETED
+              and p.paidOn <= :through
             group by p.account.id
             """)
-    java.util.List<Object[]> sumCompletedGroupedByAccount(@Param("userId") Long userId);
+    java.util.List<Object[]> sumCompletedGroupedByAccount(@Param("userId") Long userId,
+                                                          @Param("through") LocalDate through);
+
+    /**
+     * Payments still to leave a non-archived account: dated after {@code after}
+     * and up to {@code through}.
+     */
+    @EntityGraph(attributePaths = {"account", "invoice", "invoice.card"})
+    @Query("""
+            select p from InvoicePayment p
+            where p.userId = :userId
+              and p.status = com.finora.api.creditcard.payment.PaymentStatus.COMPLETED
+              and p.account.archived = false
+              and p.paidOn > :after
+              and p.paidOn <= :through
+            order by p.paidOn asc, p.id asc
+            """)
+    List<InvoicePayment> findCompletedInWindow(@Param("userId") Long userId,
+                                               @Param("after") LocalDate after,
+                                               @Param("through") LocalDate through);
 
     boolean existsByInvoiceIdAndStatus(Long invoiceId, PaymentStatus status);
 

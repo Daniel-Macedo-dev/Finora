@@ -11,6 +11,7 @@ import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.adjustment.InvoiceAdjustmentRepository;
 import com.finora.api.creditcard.installment.CardInstallmentRepository;
+import com.finora.api.creditcard.payment.InvoicePayment;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
 import com.finora.api.dashboard.MonthlyFlowsReader;
 import com.finora.api.dashboard.MonthlyFlowsReader.MonthlyFlows;
@@ -64,8 +65,8 @@ import org.springframework.transaction.annotation.Transactional;
  * window (transactions, installments, adjustments), one commitment load, and one
  * grouped query each for card charges, adjustments, payments and next month's
  * installments. A foreign history reads its three window queries once more to
- * convert them. What is recorded for the coming days is one more grouped query,
- * run only by {@link #upcomingCash}.
+ * convert them. What is recorded for the coming days is one grouped query of
+ * transactions and one of invoice payments, run only by {@link #upcomingCash}.
  */
 @Service
 public class FinancialContextService {
@@ -221,28 +222,34 @@ public class FinancialContextService {
     // ── What is already recorded for the coming days ─────────────────────────
 
     /**
-     * The owner's transactions on non-archived accounts dated after
-     * {@code referenceDate} and up to {@value #UPCOMING_DAYS} days ahead, per
-     * day, in the base currency. Each {@code (day, type, currency)} sum converts
-     * on {@code referenceDate}, with the quotation the cash uses. A transfer
-     * between own accounts is left out: it moves no money in or out.
+     * The owner's transactions and card invoice payments on non-archived
+     * accounts dated after {@code referenceDate} and up to
+     * {@value #UPCOMING_DAYS} days ahead, per day, in the base currency. Each
+     * {@code (day, type, currency)} sum converts on {@code referenceDate}, with
+     * the quotation the cash uses. A transfer between own accounts is left out:
+     * it moves no money in or out.
      */
     @Transactional(readOnly = true)
     public UpcomingCash upcomingCash(Long userId, CurrencyCode base, LocalDate referenceDate) {
+        LocalDate through = referenceDate.plusDays(UPCOMING_DAYS);
         List<RecordedRow> rows = transactions.countAccountRowsGroupedByDay(
-                        userId, referenceDate, referenceDate.plusDays(UPCOMING_DAYS))
+                        userId, referenceDate, through)
                 .stream()
                 .map(RecordedRow::of)
                 .toList();
+        // Added after the pairing: a payment is never a leg of a transfer.
+        List<RecordedRow> moving = new ArrayList<>(withoutOwnTransfers(rows));
+        payments.findCompletedInWindow(userId, referenceDate, through)
+                .forEach(payment -> moving.add(RecordedRow.of(payment)));
         Set<CurrencyCode> currencies = EnumSet.noneOf(CurrencyCode.class);
-        rows.forEach(row -> currencies.add(row.currency()));
+        moving.forEach(row -> currencies.add(row.currency()));
         RateBook book = currencies.stream().allMatch(base::equals)
                 ? RateBook.empty(base)
                 : rateBooks.loadAsOf(userId, base, currencies, referenceDate);
 
         Map<LocalDate, Map<TransactionType, Map<CurrencyCode, BigDecimal>>> byDay =
                 new TreeMap<>();
-        for (RecordedRow row : withoutOwnTransfers(rows)) {
+        for (RecordedRow row : moving) {
             byDay.computeIfAbsent(row.date(), day -> new EnumMap<>(TransactionType.class))
                     .computeIfAbsent(row.type(), type -> new EnumMap<>(CurrencyCode.class))
                     .merge(row.currency(), row.total(), BigDecimal::add);
@@ -279,6 +286,12 @@ public class FinancialContextService {
             return new RecordedRow((LocalDate) row[0], (CurrencyCode) row[1],
                     (TransactionType) row[2], (Long) row[3], (PaymentMethod) row[4],
                     (BigDecimal) row[5], (Long) row[6]);
+        }
+
+        static RecordedRow of(InvoicePayment payment) {
+            return new RecordedRow(payment.getPaidOn(), payment.getAccount().getCurrency(),
+                    TransactionType.EXPENSE, payment.getAccount().getId(), null,
+                    payment.getAmount(), 1);
         }
 
         BigDecimal total() {
