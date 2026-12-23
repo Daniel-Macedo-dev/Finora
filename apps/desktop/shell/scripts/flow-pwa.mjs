@@ -15,6 +15,11 @@ await runMain('flow-pwa', async () => {
   if (origin !== ORIGIN) throw new Error(`origin is ${origin}, expected ${ORIGIN}`)
   log(`PWA OK origin ${origin}`)
 
+  // The frontend tells the app from a browser by this, and turns offline writing off.
+  const userAgent = await page.evaluate(() => navigator.userAgent)
+  if (!/\bElectron\//.test(userAgent)) throw new Error(`user agent has no Electron/: ${userAgent}`)
+  log('PWA OK user agent names Electron')
+
   // register through the UI
   const identity = uniqueIdentity()
   await registerViaUi(page, identity)
