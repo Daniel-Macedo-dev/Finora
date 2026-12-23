@@ -298,6 +298,33 @@ export async function pwaFacts(page) {
   })
 }
 
+// Two test builds carry the same web app, so a page left over from the old one is told apart by a
+// mark put in the cached copy of index.html.
+const STALE_MARK = 'finora-stale'
+
+/** Marks the precached index.html; returns how many cached copies were marked. */
+export async function markPrecachedPage(page) {
+  return page.evaluate(async (name) => {
+    let marked = 0
+    for (const key of await caches.keys()) {
+      const cache = await caches.open(key)
+      for (const request of await cache.keys()) {
+        if (new URL(request.url).pathname !== '/index.html') continue
+        const response = await cache.match(request)
+        const html = (await response.text()).replace('<head>', `<head><meta name="${name}">`)
+        await cache.put(request, new Response(html, { status: response.status, headers: response.headers }))
+        marked += 1
+      }
+    }
+    return marked
+  }, STALE_MARK)
+}
+
+/** True when the page on screen is the marked copy. */
+export async function hasStaleMark(page) {
+  return page.evaluate((name) => document.querySelector(`meta[name="${name}"]`) !== null, STALE_MARK)
+}
+
 /* ---------- main wrapper ---------- */
 
 export async function runMain(name, fn) {
