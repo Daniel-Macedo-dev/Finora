@@ -153,6 +153,7 @@ function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
     awaitingBase,
     awaitingAccount,
     awaitingRecord,
+    unreadableRecord,
     checkingBase,
     droppedAccount,
   } = useEntryCurrencyState(entry)
@@ -173,9 +174,11 @@ function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
         ? 'A moeda base ainda não é conhecida. Conecte-se para salvar.'
         : awaitingAccount
           ? 'A moeda da conta ainda não é conhecida. Conecte-se para salvar.'
-          : awaitingRecord
-            ? 'A moeda deste registro ainda não é conhecida. Conecte-se para salvar.'
-            : null
+          : unreadableRecord
+            ? 'Não foi possível ler o lançamento. Feche e abra de novo para tentar outra vez.'
+            : awaitingRecord
+              ? 'A moeda deste registro ainda não é conhecida. Conecte-se para salvar.'
+              : null
   const fields = editableFieldsOf(entry)
   // The state alone is not a guard: two submits in the same tick both read the
   // value from before the first one re-rendered.
