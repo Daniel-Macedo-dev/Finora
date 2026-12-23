@@ -370,9 +370,8 @@ Enquanto a criação de um registro está na fila, **em qualquer estado**
 (bloqueada, recusada, em conflito ou sem resposta), nenhuma mudança posterior
 dele é enviada nem sai da fila sozinha: ela espera, ou é incorporada à criação
 quando o servidor com certeza não a tem. O mesmo vale atrás de uma mudança
-anterior bloqueada ou ainda por enviar (inclusive reenfileirada por "Tentar
-novamente", "Aplicar minha alteração" ou "Editar e tentar de novo"), para o
-valor antigo não sobrescrever o novo. A resposta de uma mudança só atualiza a
+anterior bloqueada ou ainda por enviar (inclusive reenfileirada, ver
+[Lugar na fila](#lugar-na-fila)), para o valor antigo não sobrescrever o novo. A resposta de uma mudança só atualiza a
 versão das que vêm **depois** dela na fila. Uma observação
 de preço que ainda nomeie uma opção descartada ou excluída (um formulário que
 ficou aberto) entra na fila sem o vínculo, com o aviso na entrada.
@@ -397,6 +396,32 @@ pedia já está feito. Com `VERSION_MISMATCH` (o registro mudou no servidor) ela
 segue em conflito. Numa fila danificada, em que a marca de envio nunca se
 estabiliza, `claimBatch` marca tudo o que chegou a marcar e retorna. Um pai recusado de forma permanente deixa os filhos bloqueados e
 visíveis, não órfãos invisíveis.
+
+### Lugar na fila
+
+A ordem da fila é a ordem em que os valores foram digitados. Vale para todos os
+tipos de registro:
+
+| Ação que devolve a entrada à fila | Conteúdo | Lugar |
+| --- | --- | --- |
+| "Tentar novamente" | não muda | o mesmo |
+| "Aplicar minha alteração" | não muda | o mesmo |
+| "Editar e tentar de novo" numa edição | não muda | o mesmo |
+| "Editar e tentar de novo" numa edição | muda | depois das mudanças posteriores do mesmo registro |
+| "Editar e tentar de novo" numa criação | muda ou não | o mesmo, antes das edições dela |
+| "Descartar" uma edição ou exclusão que pode estar no servidor | não muda | o mesmo |
+| "Descartar" uma criação que pode estar no servidor | não muda | o mesmo; o `DELETE` entra no fim |
+| Descartar a opção ligada a um preço | o preço perde o vínculo | o mesmo |
+
+Uma exclusão não tem o que editar. "Não muda" é pelo sentido: ordem das chaves,
+campo ausente ou nulo, número escrito como texto, o pai de uma fila antiga
+renomeado pelo id de cliente, a troca de conta que o formulário retira e a moeda
+base sozinha não contam. A regra está em `reviseQueued` (`queue.ts`).
+
+A edição revisada que passa para trás espera as outras. Se uma delas for
+recusada, ela ocupa o lugar. Se ficar em conflito, a revisada segue com a versão
+base dela e também aparece em conflito. Se for uma exclusão aplicada, a revisada
+fica na fila como `REMOTE_DELETED`: o valor não some sem aviso.
 
 ### Enviada e sem resposta
 
