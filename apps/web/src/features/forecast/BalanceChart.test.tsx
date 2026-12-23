@@ -1,12 +1,12 @@
 import { cloneElement, type ReactElement } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import BalanceChart from './BalanceChart'
 import { END_LABEL_PAD_PX, estimateLabelWidth, labelRect, labelRectsOverlap } from './chartScale'
 import type { ForecastCurrencySummary, ForecastEvent } from './types'
 
 // jsdom has no layout, so the container never measures a size: give the chart one.
-const size = vi.hoisted(() => ({ width: 390, scales: true }))
+const size = vi.hoisted(() => ({ width: 390, height: 256, scales: true }))
 
 vi.mock('recharts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('recharts')>()
@@ -24,7 +24,7 @@ vi.mock('recharts', async (importOriginal) => {
     ResponsiveContainer: ({ children }: { children: ReactElement }) =>
       cloneElement(children as ReactElement<{ width: number; height: number }>, {
         width: size.width,
-        height: 256,
+        height: size.height,
       }),
   }
 })
@@ -209,6 +209,100 @@ describe('BalanceChart marker labels', () => {
     )
 
     expect(lowLabel(container).textContent).toMatch(/^Menor .*400\.000,00 · 2 out$/)
+  })
+})
+
+/* ---------- large text ---------- */
+
+describe('BalanceChart with large text', () => {
+  beforeEach(() => {
+    size.scales = true
+    // The plot is 16rem high: 512px with a 32px root.
+    size.height = 512
+    document.documentElement.style.fontSize = '32px'
+  })
+  afterEach(() => {
+    size.height = 256
+    document.documentElement.style.fontSize = ''
+  })
+
+  const chart = (width: number) => {
+    size.width = width
+    return render(
+      <BalanceChart
+        summary={summary({ openingBalance: 1000, lowestBalance: -400000, lowestBalanceDate: '2026-10-02' })}
+        events={DROP_THEN_DRIFT}
+        from={FROM}
+        to={TO}
+      />,
+    ).container
+  }
+
+  /** The room each date takes, from the attributes it was drawn with. */
+  const dates = (container: HTMLElement) =>
+    [...container.querySelectorAll<SVGTextElement>('.balance-tick')].map((text) => {
+      const x = Number(text.getAttribute('x'))
+      const width = estimateLabelWidth(text.textContent ?? '', 2)
+      const anchor = text.getAttribute('text-anchor')
+      const left = anchor === 'start' ? x : anchor === 'end' ? x - width : x - width / 2
+      return { text: text.textContent, left, right: left + width }
+    })
+
+  it('thins date ticks when the text is large, keeping the first and the last day', () => {
+    const narrow = dates(chart(256))
+    expect(narrow.map((date) => date.text)).toEqual(['14 jul', '12 out'])
+    expect(narrow[0].left).toBeGreaterThanOrEqual(0)
+    expect(narrow[1].left).toBeGreaterThanOrEqual(narrow[0].right + 8)
+    expect(narrow[1].right).toBeLessThanOrEqual(256)
+  })
+
+  it('writes every date again where large text has the room, and at the default size', () => {
+    expect(dates(chart(1400))).toHaveLength(5)
+    document.documentElement.style.fontSize = ''
+    expect(dates(chart(390))).toHaveLength(5)
+  })
+
+  it.each([256, 326, 544, 1400])('keeps every label inside the chart and off the others at %ipx', (width) => {
+    const container = chart(width)
+    const labels = [
+      ...markerLabels(container),
+      ...eventLabels(container),
+      ...container.querySelectorAll<SVGTextElement>('.balance-zero-label'),
+    ]
+    const rects = labels.map((text) => {
+      const x = Number(text.getAttribute('x')) + Number(text.getAttribute('dx') ?? 0)
+      const textWidth = estimateLabelWidth(text.textContent ?? '', 2)
+      const anchor = text.getAttribute('text-anchor')
+      const left = anchor === 'start' ? x : anchor === 'end' ? x - textWidth : x - textWidth / 2
+      const y = Number(text.getAttribute('y')) + Number(text.getAttribute('dy') ?? 0)
+      // 26px type: 20px above the baseline, 6px below.
+      return { left, right: left + textWidth, top: y - 20, bottom: y + 6 }
+    })
+    expect(labels.length).toBeGreaterThan(0)
+    rects.forEach((rect, i) => {
+      expect(rect.left, labels[i].textContent ?? '').toBeGreaterThanOrEqual(0)
+      expect(rect.right, labels[i].textContent ?? '').toBeLessThanOrEqual(width)
+      rects.slice(i + 1).forEach((other, j) => {
+        expect(labelRectsOverlap(rect, other, 0), `${labels[i].textContent} / ${labels[i + 1 + j].textContent}`).toBe(
+          false,
+        )
+      })
+    })
+  })
+
+  it('leaves out a label wider than the chart, keeps its dot and the end value', () => {
+    // "Menor …" is estimated at 392px here.
+    const container = chart(326)
+    expect(markerLabels(container).map((label) => label.textContent)).toEqual([endLabel(container).textContent])
+    expect(container.querySelector('.balance-dot-low')).not.toBeNull()
+    expect(container.querySelector('.balance-dot-balance')).not.toBeNull()
+  })
+
+  it('writes every label where large text has the room', () => {
+    const container = chart(1400)
+    expect(markerLabels(container)).toHaveLength(2)
+    expect(container.querySelector('.balance-zero-label')).toHaveTextContent('Saldo zero')
+    expect(lowLabel(container).getAttribute('dy')).toBe('38')
   })
 })
 

@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import {
   Area,
   AreaChart,
@@ -25,7 +25,10 @@ import {
   dotRect,
   endLabelSide,
   estimateLabelWidth,
+  fitDateTicks,
+  labelBaseline,
   labelRect,
+  labelRectsOverlap,
   lowestMergesWithEnd,
   pickLargestEvents,
   placeEndLabel,
@@ -62,13 +65,53 @@ interface TickProps {
   visibleTicksCount?: number
   payload?: { value?: unknown }
   longSpan: boolean
+  /** Root text size over the default; above 1 the labels that do not fit are left out. */
+  textScale: number
+  /** Every tick of the axis, and the horizon they lie in. */
+  ticks: number[]
+  t0: number
+  t1: number
+}
+
+/** How much larger than the 16px default the page's text is; 1 for the default or smaller. */
+function readTextScale(): number {
+  const size = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  return size > 16 ? size / 16 : 1
+}
+
+/** The text scale, read again when `node` resizes: its height is in rem, so it follows the text. */
+function useTextScale(node: Element | null): number {
+  const [scale, setScale] = useState(readTextScale)
+  useEffect(() => {
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setScale(readTextScale()))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [node])
+  return scale
 }
 
 /** The first label sits inside the plot, the last one too: neither is cut off. */
-function DateTick({ x = 0, y = 0, index = 0, visibleTicksCount = 1, payload, longSpan }: TickProps) {
-  const anchor = index === 0 ? 'start' : index === visibleTicksCount - 1 ? 'end' : 'middle'
+function DateTick(props: TickProps) {
+  const { x = 0, y = 0, index = 0, visibleTicksCount = 1, payload, longSpan, textScale } = props
+  const plot = usePlotArea()
+  let textX = x
+  let anchor: LabelAnchor =
+    index === 0 ? 'start' : index === visibleTicksCount - 1 ? 'end' : 'middle'
+  if (textScale > 1 && plot) {
+    const { ticks, t0, t1 } = props
+    const fitted = fitDateTicks(
+      ticks.map((t) => plot.x + ((t - t0) / (t1 - t0 || 1)) * plot.width),
+      ticks.map((t) => estimateLabelWidth(dateTickLabel(t, longSpan), textScale)),
+      0,
+    ).find((tick) => tick.index === index)
+    if (!fitted) return <g />
+    textX = fitted.x
+    anchor = fitted.anchor
+  }
   return (
-    <text x={x} y={y} dy={16} textAnchor={anchor} className="balance-tick">
+    // Large text also sits lower, clear of the lowest value of the other axis.
+    <text x={textX} y={y} dy={20 * textScale - 4} textAnchor={anchor} className="balance-tick">
       {payload ? dateTickLabel(Number(payload.value), longSpan) : ''}
     </text>
   )
@@ -86,23 +129,26 @@ interface MarkerProps {
   /** Above or below the dot. */
   side: 'above' | 'below'
   tone: 'balance' | 'low'
+  textScale?: number
 }
 
 /** A dot with its value written next to it: the chart names what matters. */
-function Marker({ cx = 0, cy = 0, label, anchor, dx = 0, labelX, side, tone }: MarkerProps) {
+function Marker({ cx = 0, cy = 0, label, anchor, dx = 0, labelX, side, tone, textScale }: MarkerProps) {
   return (
     <g>
       <circle cx={cx} cy={cy} r={5} className={`balance-dot balance-dot-${tone}`} />
-      <text
-        x={labelX ?? cx}
-        y={cy}
-        dx={dx}
-        dy={side === 'above' ? -14 : 24}
-        textAnchor={anchor}
-        className="balance-marker-label"
-      >
-        {label}
-      </text>
+      {label && (
+        <text
+          x={labelX ?? cx}
+          y={cy}
+          dx={dx}
+          dy={labelBaseline(side, textScale)}
+          textAnchor={anchor}
+          className="balance-marker-label"
+        >
+          {label}
+        </text>
+      )}
     </g>
   )
 }
@@ -332,12 +378,14 @@ function EventMarker({
   title,
   side,
   anchor,
+  textScale,
 }: {
   dot: PixelPoint
   label: string
   title: string
   side: 'above' | 'below'
   anchor: LabelAnchor
+  textScale?: number
 }) {
   return (
     <g className="balance-event">
@@ -346,7 +394,7 @@ function EventMarker({
       <text
         x={dot.x}
         y={dot.y}
-        dy={side === 'above' ? -14 : 24}
+        dy={labelBaseline(side, textScale)}
         textAnchor={anchor}
         className="balance-event-label"
       >
@@ -436,6 +484,152 @@ function EventMarkers({ marks, points, closing, low, zero, t0 }: EventMarkersPro
 }
 
 /**
+ * Every label of the chart when the text is large. The room is then too short for
+ * labels that are always written: the end value, "Menor", "Saldo zero" and the
+ * events take their places in that order, and one that finds no place inside the
+ * chart, clear of the others and of the value axis, is left out. The figures stay
+ * in the facts, the table and the list. Layout only.
+ */
+function LargeTextMarkers({
+  marks,
+  points,
+  closing,
+  low,
+  zero,
+  t0,
+  textScale,
+  yTicks,
+}: EventMarkersProps & { textScale: number; yTicks: number[] }) {
+  const geometry = useStepGeometry(points)
+  if (!geometry) return null
+
+  const { plotLeft, plotWidth, plotTop, plotHeight, segments } = geometry
+  const bounds: LabelRect = {
+    left: 0,
+    right: plotLeft + plotWidth + CHART_MARGIN_RIGHT,
+    top: 0,
+    bottom: plotTop + plotHeight,
+  }
+  const endDot = geometry.pixel(closing.t, closing.balance)
+  const lowDot = low ? geometry.pixel(low.t, low.balance) : undefined
+
+  // The value axis and the two dots come first: no label may cover them.
+  const obstacles: LabelRect[] = yTicks.flatMap((tick) => {
+    const at = geometry.pixel(t0, tick)
+    return at
+      ? [{ left: 0, right: plotLeft - 8, top: at.y - 10 * textScale, bottom: at.y + 10 * textScale }]
+      : []
+  })
+  for (const dot of [endDot, lowDot]) if (dot) obstacles.push(dotRect(dot))
+
+  /** A place off the line if there is one; on it (the text has an outline) rather than none. */
+  const take = (dot: PixelPoint, label: string, preferred: LabelAnchor, first: 'above' | 'below') => {
+    const input = {
+      dot,
+      labelWidth: estimateLabelWidth(label, textScale),
+      preferred,
+      sides: [first, first === 'above' ? ('below' as const) : ('above' as const)],
+      bounds,
+      obstacles,
+      textScale,
+    }
+    const placement = placeEventLabel({ ...input, segments }) ?? placeEventLabel({ ...input, segments: [] })
+    if (placement) {
+      obstacles.push(labelRect(dot, placement.side, placement.anchor, 0, input.labelWidth, textScale))
+    }
+    return placement
+  }
+
+  const endText = endDot && { x: endDot.x - END_LABEL_PAD_PX, y: endDot.y }
+  const endPlacement = endText && take(endText, closing.label, 'end', closing.side)
+  const lowPlacement = low && lowDot ? take(lowDot, low.label, anchorFor(low.fraction), 'below') : null
+
+  const zeroY = zero ? geometry.pixel(t0, 0)?.y : undefined
+  let zeroLabel: ReactElement | null = null
+  if (zero && zeroY !== undefined) {
+    const width = estimateLabelWidth('Saldo zero', textScale)
+    const rect = zeroLabelRect(zero, zeroY, plotLeft, plotWidth, width, textScale)
+    const inside = rect.left >= plotLeft && rect.right <= plotLeft + plotWidth
+    if (inside && !obstacles.some((obstacle) => labelRectsOverlap(rect, obstacle))) {
+      obstacles.push(rect)
+      const atRight = zero.endsWith('Right')
+      zeroLabel = (
+        <text
+          x={atRight ? rect.right : rect.left}
+          y={zero.startsWith('insideBottom') ? rect.bottom - 5 * textScale : rect.top + 15 * textScale}
+          textAnchor={atRight ? 'end' : 'start'}
+          className="balance-zero-label"
+        >
+          Saldo zero
+        </text>
+      )
+    }
+  }
+
+  const placed = marks.flatMap((mark) => {
+    const dot = geometry.pixel(mark.t, mark.balance)
+    return dot ? [{ mark, dot }] : []
+  })
+  for (const { dot } of placed) obstacles.push(dotRect(dot, 3.5))
+
+  const events = placed.flatMap(({ mark, dot }) => {
+    const labelWidth = estimateLabelWidth(mark.label, textScale)
+    const placement = placeEventLabel({
+      dot,
+      labelWidth,
+      preferred: anchorFor((dot.x - plotLeft) / (plotWidth || 1)),
+      bounds,
+      segments,
+      obstacles,
+      textScale,
+    })
+    if (!placement) return []
+    obstacles.push(labelRect(dot, placement.side, placement.anchor, 0, labelWidth, textScale))
+    return [
+      <EventMarker
+        key={mark.key}
+        dot={dot}
+        label={mark.label}
+        title={mark.title}
+        side={placement.side}
+        anchor={placement.anchor}
+        textScale={textScale}
+      />,
+    ]
+  })
+
+  return (
+    <g>
+      {zeroLabel}
+      {endDot && (
+        <Marker
+          cx={endDot.x}
+          cy={endDot.y}
+          label={endPlacement ? closing.label : ''}
+          anchor={endPlacement?.anchor ?? 'end'}
+          labelX={endDot.x - END_LABEL_PAD_PX}
+          side={endPlacement?.side ?? closing.side}
+          tone="balance"
+          textScale={textScale}
+        />
+      )}
+      {low && lowDot && (
+        <Marker
+          cx={lowDot.x}
+          cy={lowDot.y}
+          label={lowPlacement ? low.label : ''}
+          anchor={lowPlacement?.anchor ?? 'start'}
+          side={lowPlacement?.side ?? 'below'}
+          tone="low"
+          textScale={textScale}
+        />
+      )}
+      <g className="balance-events">{events}</g>
+    </g>
+  )
+}
+
+/**
  * Projected balance line over the horizon, for one currency.
  *
  * <p>Points come straight from the backend's per-event running balance — the
@@ -449,6 +643,9 @@ function EventMarkers({ marks, points, closing, low, zero, t0 }: EventMarkersPro
  */
 export default function BalanceChart({ summary, events, from, to }: BalanceChartProps) {
   const currency = summary.currency
+  const [plotNode, setPlotNode] = useState<HTMLDivElement | null>(null)
+  const textScale = useTextScale(plotNode)
+  const largeText = textScale > 1
 
   const model = useMemo(() => {
     const mine = events.filter((event) => event.currency === currency)
@@ -598,6 +795,26 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
     )
   }
 
+  const closing: EndInfo = { t: t1, balance: summary.closingBalance, label: endLabel, side: endSide }
+  const labels: EventMarkersProps = {
+    marks: eventMarks,
+    points,
+    closing,
+    low: lowestIsEnd
+      ? null
+      : {
+          t: lowestT,
+          balance: summary.lowestBalance,
+          label: lowLabel,
+          fraction: (lowestT - t0) / range,
+        },
+    zero:
+      hasNegative && crossesZero
+        ? zeroLabelPosition(summary.openingBalance, summary.closingBalance)
+        : null,
+    t0,
+  }
+
   return (
     <div
       className="balance-chart"
@@ -614,9 +831,12 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
       )}. Os valores estão detalhados no resumo mensal e na lista de eventos.`}
     >
       {/* The key restarts the draw-in when the horizon changes. */}
-      <div className="balance-plot" key={`${from}|${to}`}>
+      <div className="balance-plot" key={`${from}|${to}`} ref={setPlotNode}>
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={points} margin={{ top: 28, right: 8, bottom: 4, left: 0 }}>
+          <AreaChart
+            data={points}
+            margin={{ top: Math.round(28 * textScale), right: CHART_MARGIN_RIGHT, bottom: 4, left: 0 }}
+          >
             <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
             <XAxis
               dataKey="t"
@@ -628,8 +848,16 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
               interval={0}
               axisLine={{ stroke: 'var(--border-strong)' }}
               tickLine={false}
-              tick={(props: Omit<TickProps, 'longSpan'>) => (
-                <DateTick {...props} longSpan={longSpan} />
+              height={Math.round(30 * textScale)}
+              tick={(props: Omit<TickProps, 'longSpan' | 'textScale' | 'ticks' | 't0' | 't1'>) => (
+                <DateTick
+                  {...props}
+                  longSpan={longSpan}
+                  textScale={textScale}
+                  ticks={xTicks}
+                  t0={t0}
+                  t1={t1}
+                />
               )}
             />
             <YAxis
@@ -658,11 +886,15 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
                 y={0}
                 stroke="var(--negative)"
                 strokeDasharray="4 4"
-                label={{
-                  value: 'Saldo zero',
-                  position: zeroLabelPosition(summary.openingBalance, summary.closingBalance),
-                  className: 'balance-zero-label',
-                }}
+                label={
+                  largeText
+                    ? undefined
+                    : {
+                        value: 'Saldo zero',
+                        position: zeroLabelPosition(summary.openingBalance, summary.closingBalance),
+                        className: 'balance-zero-label',
+                      }
+                }
               />
             )}
             <Area
@@ -677,33 +909,12 @@ export default function BalanceChart({ summary, events, from, to }: BalanceChart
               activeDot={{ r: 5, fill: 'var(--chart-income)', stroke: 'var(--bg-page)', strokeWidth: 2 }}
               isAnimationActive={false}
             />
-            {markers}
-            <EventMarkers
-              marks={eventMarks}
-              points={points}
-              closing={{
-                t: t1,
-                balance: summary.closingBalance,
-                label: endLabel,
-                side: endSide,
-              }}
-              low={
-                lowestIsEnd
-                  ? null
-                  : {
-                      t: lowestT,
-                      balance: summary.lowestBalance,
-                      label: lowLabel,
-                      fraction: (lowestT - t0) / range,
-                    }
-              }
-              zero={
-                hasNegative && crossesZero
-                  ? zeroLabelPosition(summary.openingBalance, summary.closingBalance)
-                  : null
-              }
-              t0={t0}
-            />
+            {largeText ? (
+              <LargeTextMarkers {...labels} textScale={textScale} yTicks={yTicks} />
+            ) : (
+              markers
+            )}
+            {!largeText && <EventMarkers {...labels} />}
           </AreaChart>
         </ResponsiveContainer>
       </div>
