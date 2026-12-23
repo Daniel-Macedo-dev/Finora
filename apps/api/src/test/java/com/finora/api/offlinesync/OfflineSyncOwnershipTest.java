@@ -120,6 +120,6 @@ class OfflineSyncOwnershipTest extends OfflineSyncTestSupport {
                 .isEqualTo("SYNC_REFERENCE_NOT_FOUND");
         // The message names the category the caller supplied, never its owner.
         assertThat(attempt.get(0).get("error").get("detail").stringValue())
-                .doesNotContain(owner.email());
+                .doesNotContain(owner.username());
     }
 }

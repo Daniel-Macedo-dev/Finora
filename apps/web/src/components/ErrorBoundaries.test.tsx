@@ -23,7 +23,7 @@ vi.mock('./reloadApp', () => ({ reloadApp: () => reloadApp() }))
 vi.mock('../offline/VaultProvider', () => {
   const vault = () => ({
     state: vaultState,
-    owner: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test' },
+    owner: { id: 1, displayName: 'Dona Ana', username: 'ana' },
     counts: { total: 0 },
     updatedAt: null,
     lock,
@@ -32,7 +32,7 @@ vi.mock('../offline/VaultProvider', () => {
 })
 vi.mock('../features/auth/api', () => ({
   AUTH_ME_KEY: ['auth', 'me'],
-  useCurrentUser: () => ({ data: { id: 1, displayName: 'Dona Ana', email: 'ana@finora.test' } }),
+  useCurrentUser: () => ({ data: { id: 1, displayName: 'Dona Ana', username: 'ana', hasRecoveryCode: true } }),
   useLogout: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('../offline/connection', () => ({

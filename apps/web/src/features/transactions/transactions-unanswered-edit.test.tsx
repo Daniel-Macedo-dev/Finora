@@ -26,7 +26,8 @@ const password = 'senha-local-segura'
 const user = {
   id: 7,
   displayName: 'Dona',
-  email: 'owner@example.test',
+  username: 'dona.sintetica',
+  hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 const CATEGORY = { id: 1, name: 'Alimentação', type: 'EXPENSE', active: true, isDefault: false }
@@ -60,6 +61,7 @@ beforeEach(async () => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.endsWith('/auth/me')) return new Response(JSON.stringify(user))
       const body = url.includes('/settings')
         ? { baseCurrency: 'BRL' }
         : url.includes('/categories')

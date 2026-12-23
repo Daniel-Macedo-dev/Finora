@@ -27,9 +27,9 @@ class DesktopMigrationUpgradeTest {
 
     @Test
     void newMigrationIsAppliedOnTheSecondStartAndDataRemains() throws Exception {
-        String email;
+        String username;
         try (DesktopTestApp v1 = DesktopTestApp.start(dataDir)) {
-            email = v1.register();
+            username = v1.register();
             v1.createAccount("Conta v1");
             assertThat(appliedVersions(v1)).doesNotContain("999");
         }
@@ -43,7 +43,7 @@ class DesktopMigrationUpgradeTest {
                 assertThat(rs.next()).isTrue();
                 assertThat(rs.getBoolean(1)).isTrue();
             }
-            v2.login(email);
+            v2.login(username);
             assertThat(v2.accountNames()).contains("Conta v1");
         }
     }

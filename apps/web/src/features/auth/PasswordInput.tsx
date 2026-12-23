@@ -12,6 +12,8 @@ interface PasswordInputProps {
    * stays constant (APG toggle button); only aria-pressed reports the state.
    */
   subject?: string
+  /** While the form is being sent: the value stays, and so does the focus. */
+  readOnly?: boolean
   /** Injected by FormField: id, aria-invalid and aria-describedby. */
   id?: string
   'aria-invalid'?: boolean
@@ -28,6 +30,7 @@ export default function PasswordInput({
   onChange,
   autoComplete,
   subject = 'senha',
+  readOnly,
   id,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
@@ -42,6 +45,7 @@ export default function PasswordInput({
         type={visible ? 'text' : 'password'}
         autoComplete={autoComplete}
         value={value}
+        readOnly={readOnly}
         aria-invalid={ariaInvalid}
         aria-describedby={ariaDescribedBy}
         onChange={(event) => onChange(event.target.value)}

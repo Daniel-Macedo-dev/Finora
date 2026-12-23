@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AUTH_ME_KEY } from '../features/auth/api'
-import { resetCoordination } from './outbox/coordination'
+import { ApiError } from '../lib/api'
+import { resetCoordination, withWriteLock } from './outbox/coordination'
 import type { WireEnvelope, WireResult } from './outbox/replay'
 import { VaultProvider, useVault } from './VaultProvider'
 import { createVault, resealVault, unlockVault } from './vaultCrypto'
@@ -33,13 +34,13 @@ const message =
 const accountA = {
   id: 7,
   displayName: 'Ana',
-  email: 'ana@example.test',
+  username: 'ana', hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 const accountB = {
   id: 8,
   displayName: 'Bia',
-  email: 'bia@example.test',
+  username: 'bia', hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 
@@ -127,10 +128,11 @@ function cacheSnapshot(client: QueryClient) {
 beforeEach(async () => {
   await deleteVault()
   resetCoordination()
+  // The browser's cookie is A's; preparing a copy asks the server to confirm it.
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      new Response(JSON.stringify([]), {
+    vi.fn(async (input: unknown) =>
+      new Response(JSON.stringify(String(input).endsWith('/auth/me') ? accountA : []), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -520,6 +522,114 @@ describe('replaying after the session became another account', () => {
 
     expect(api.current!.state).toBe('LOCKED')
     expect(await loadVault()).toStrictEqual(stored)
+  })
+})
+
+/**
+ * Whether anything the provider keeps between renders reaches a CryptoKey. A
+ * key has no visible effect of its own, so this looks at what the hooks hold.
+ */
+function holdsKey(): boolean {
+  const seen = new Set<unknown>()
+  const reaches = (value: unknown, depth: number): boolean => {
+    if (Object.prototype.toString.call(value) === '[object CryptoKey]') return true
+    if (depth === 0 || typeof value !== 'object' || value === null || seen.has(value)) return false
+    seen.add(value)
+    return Object.values(value).some((child) => reaches(child, depth - 1))
+  }
+  type Fiber = {
+    type: unknown
+    memoizedState: { memoizedState: unknown; next: unknown } | null
+    child: Fiber | null
+    sibling: Fiber | null
+  }
+  const inTree = (fiber: Fiber | null): boolean => {
+    if (!fiber) return false
+    if (fiber.type === VaultProvider) {
+      for (let hook = fiber.memoizedState; hook; hook = hook.next as Fiber['memoizedState']) {
+        seen.clear()
+        if (reaches(hook.memoizedState, 4)) return true
+      }
+      return false
+    }
+    return inTree(fiber.child) || inTree(fiber.sibling)
+  }
+  return Array.from(document.body.children).some((container) => {
+    const root = Object.entries(container).find(([name]) => name.startsWith('__reactContainer$'))?.[1]
+    // The container keeps the first host root; the current one is on its state node.
+    return root ? inTree((root as { stateNode: { current: Fiber } }).stateNode.current) : false
+  })
+}
+
+describe('the key once the copy is locked', () => {
+  it.each([
+    ['the session ends', null],
+    ['another account signs in', accountB],
+  ])('is not kept when %s with no replay running', async (_name, account) => {
+    const { api, client } = await openCopyOfA()
+    expect(holdsKey()).toBe(true)
+
+    act(() => void client.setQueryData(AUTH_ME_KEY, account))
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(holdsKey()).toBe(false)
+  })
+
+  it('is not kept after a replay the session closed during the send', async () => {
+    const context = await openCopyOfA()
+    const { api, client } = context
+    const finish = await replayInFlight(context)
+    act(() => void client.setQueryData(AUTH_ME_KEY, null))
+
+    await finish()
+
+    expect(api.current!.state).toBe('LOCKED')
+    // What was sent is still recorded with the run's own key.
+    expect(await storedQueue()).toHaveLength(0)
+    expect(holdsKey()).toBe(false)
+  })
+})
+
+describe('a send refused while the stored copy is busy', () => {
+  it.each([
+    ['401', () => new ApiError(401, 'Não autenticado', 'Sessão encerrada.'), null],
+    [
+      'SYNC_ACCOUNT_MISMATCH',
+      () => new ApiError(409, 'Conflito', 'Outra conta.', 'SYNC_ACCOUNT_MISMATCH'),
+      message,
+    ],
+  ])('locks before the write ends, then takes the marks back (%s)', async (_name, refusal, error) => {
+    const { api, send } = await openCopyOfA()
+    let finishWrite = () => {}
+    const writing = new Promise<void>((resolve) => {
+      finishWrite = resolve
+    })
+    send.mockImplementationOnce(async () => {
+      void withWriteLock(() => writing)
+      throw refusal()
+    })
+
+    let run!: Promise<unknown>
+    act(() => {
+      run = api.current!.replay()
+    })
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(api.current!.state).toBe('LOCKED')
+    expect(api.current!.entries).toHaveLength(0)
+    expect(api.current!.error).toBe(error)
+
+    await act(async () => {
+      finishWrite()
+      await run
+    })
+    expect(await storedQueue()).toMatchObject([
+      { status: 'PENDING', attemptCount: 0, notOnServer: true },
+    ])
+    expect(api.current!.error).toBe(error)
   })
 })
 

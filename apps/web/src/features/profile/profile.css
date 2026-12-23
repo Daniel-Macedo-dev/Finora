@@ -33,7 +33,7 @@
 .profile-holder {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-md);
   padding: var(--space-lg) var(--profile-inset) 0;
 }
@@ -79,10 +79,16 @@
   line-height: 1;
 }
 
-/* Goes under the seal only when large text leaves it no room beside it. */
+/* Goes under the seal only when large text leaves it no room beside it. As tall
+   as the seal at least: a short name sits centred on it, a taller block starts
+   level with it. */
 .profile-identity {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   flex: 1 1 10rem;
   min-width: 0;
+  min-height: 4rem;
 }
 
 .profile-name {
@@ -94,7 +100,13 @@
   overflow-wrap: anywhere;
 }
 
-.profile-email {
+/* Two lines at most; the whole value is in the title and in the text. */
+.profile-username {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   margin-top: var(--space-xs);
   color: var(--ink-secondary);
   font-size: var(--fs-label);
@@ -187,6 +199,62 @@
   height: 1.125rem;
 }
 
+/* ---------- leaf: recovery code ---------- */
+
+/* Where the record stands, as a label and its value. */
+.profile-recovery-status {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+}
+
+.profile-recovery-status dt {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+/* Icon and words together: the state is never colour alone. */
+.profile-recovery-status dd {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-primary);
+  font-weight: var(--fw-label);
+  text-wrap: pretty;
+}
+
+.profile-recovery-status svg {
+  flex: none;
+  margin-top: 0.0625rem;
+  color: var(--warning);
+}
+
+.profile-recovery-status dd[data-active='true'] svg {
+  color: var(--positive);
+}
+
+/* Backing out is the quiet answer beside "Confirmar": no edge until reached for. */
+.profile-cancel {
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+
+.profile-recovery-step {
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.profile-recovery-step h3 {
+  margin: 0;
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+}
+
 /* Phone: the action spans the leaf, its status line under it. */
 .profile-actions {
   display: flex;
@@ -262,6 +330,10 @@
     height: 6rem;
   }
 
+  .profile-identity {
+    min-height: 6rem;
+  }
+
   .profile-seal-initials {
     font-size: var(--fs-headline);
   }
@@ -272,7 +344,7 @@
     letter-spacing: var(--ls-hero);
   }
 
-  .profile-email {
+  .profile-username {
     font-size: var(--fs-body-md);
   }
 
@@ -313,8 +385,15 @@
 
   /* The action reads from the control column's left edge. */
   .profile-actions,
-  .profile-form > .profile-error {
+  .profile-form > .profile-error,
+  .profile-recovery-step {
     margin-left: calc(var(--profile-label) + var(--space-lg));
+  }
+
+  .profile-recovery-status {
+    grid-template-columns: var(--profile-label) minmax(0, 1fr);
+    column-gap: var(--space-lg);
+    align-items: start;
   }
 
   .profile-actions {
@@ -352,6 +431,7 @@
   .profile-identity {
     flex: none;
     width: 100%;
+    min-height: 0;
   }
 
   /* The facts close the left page, on the same foot line as the last action. */
@@ -376,17 +456,4 @@
   .profile-leaves > .profile-section:last-child {
     padding-bottom: var(--space-xl);
   }
-}
-
-/* ---------- where am I ---------- */
-
-/* The sidebar chip (and its twin in the "Mais" sheet) wears the same soft brass
-   fill and edge as the active navigation item. */
-.user-panel .user-identity[aria-current='page'] {
-  background: var(--brand-soft);
-  box-shadow: inset 0 0 0 1px var(--brand-soft-edge);
-}
-
-.user-panel .user-identity[aria-current='page'] .user-name {
-  font-weight: var(--fw-strong);
 }

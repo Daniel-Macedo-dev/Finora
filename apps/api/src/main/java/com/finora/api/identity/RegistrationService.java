@@ -24,33 +24,41 @@ public class RegistrationService {
     private final SettingsRepository settings;
     private final NotificationPreferencesRepository notificationPreferences;
     private final PasswordEncoder passwordEncoder;
+    private final RecoveryCodes recoveryCodes;
 
     public RegistrationService(UserRepository users,
                                CategoryRepository categories,
                                SettingsRepository settings,
                                NotificationPreferencesRepository notificationPreferences,
-                               PasswordEncoder passwordEncoder) {
+                               PasswordEncoder passwordEncoder,
+                               RecoveryCodes recoveryCodes) {
         this.users = users;
         this.categories = categories;
         this.settings = settings;
         this.notificationPreferences = notificationPreferences;
         this.passwordEncoder = passwordEncoder;
+        this.recoveryCodes = recoveryCodes;
     }
 
     @Transactional
-    public User register(String displayName, String email, String rawPassword) {
-        String normalizedEmail = User.normalizeEmail(email);
-        if (users.existsByEmail(normalizedEmail)) {
-            throw new BusinessRuleException("EMAIL_ALREADY_REGISTERED",
-                    "Este e-mail já possui uma conta.");
+    AccountWithRecoveryCode register(String displayName, String username, String rawPassword) {
+        String normalized = User.normalizeUsername(username);
+        if (users.existsByUsername(normalized)) {
+            throw usernameTaken();
         }
+        String code = recoveryCodes.generate();
         User user = users.save(new User(
                 displayName.trim(),
-                normalizedEmail,
+                normalized,
                 passwordEncoder.encode(rawPassword),
+                passwordEncoder.encode(code),
                 UserStatus.ACTIVE));
         initializeUserData(user.getId());
-        return user;
+        return new AccountWithRecoveryCode(user, RecoveryCodes.grouped(code));
+    }
+
+    static BusinessRuleException usernameTaken() {
+        return new BusinessRuleException("USERNAME_ALREADY_TAKEN", "Este usuário já existe.");
     }
 
     /** Also used by the legacy claim flow when the pending owner lacks defaults. */

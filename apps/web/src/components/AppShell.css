@@ -149,8 +149,15 @@
   background: var(--surface-subtle);
 }
 
+/* Where am I: the sidebar chip (and its twin in the "Mais" sheet) wears the same
+   soft brass fill and edge as the active navigation item. */
 .user-identity[aria-current='page'] {
   background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px var(--brand-soft-edge);
+}
+
+.user-identity[aria-current='page'] .user-name {
+  font-weight: var(--fw-strong);
 }
 
 /* A warm stone disc with graphite initials; never a coloured circle. */
@@ -182,6 +189,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* One line, however long: the whole username is in the tooltip and the profile. */
+.user-username {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 
 /* The sign-out button is borderless at rest: a glyph, not a box. */

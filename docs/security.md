@@ -19,8 +19,15 @@ derivada do recurso, nunca aceita do cliente.
 - Senhas são armazenadas com **BCrypt** (`PasswordEncoder`), custo configurável
   (`finora.security.bcrypt-strength`, padrão 10; testes usam 4 por velocidade).
   Nunca em texto puro, nunca logadas, nunca serializadas em DTOs.
-- Entrada de identidade é normalizada: e-mail é aparado e comparado em minúsculas;
-  unicidade garantida na aplicação e no banco (`unique index lower(email)`).
+- A conta entra com **nome de usuário** e senha. O nome é aparado e comparado em
+  minúsculas; a unicidade é garantida na aplicação e no banco (índice único
+  `uq_users_username` sobre `lower(username)`). O cadastro aceita de 3 a 32
+  caracteres (`a-z`, `0-9`, `.`, `_`, `-`); contas anteriores ao login por nome
+  de usuário mantêm como nome o texto que já digitavam. Regras completas em
+  [identity.md](identity.md).
+- A recuperação usa um **código de recuperação** local de 100 bits, mostrado uma
+  única vez; só o hash BCrypt dele é guardado. O Finora não envia e-mail.
+  **Sem o código de recuperação ninguém consegue recuperar a conta.**
 
 ## Sessão
 
@@ -32,6 +39,10 @@ derivada do recurso, nunca aceita do cliente.
   `SameSite=Lax`, `Secure` configurável (`FINORA_COOKIE_SECURE`, ligar em HTTPS),
   `Path=/`.
 - Login programático rotaciona o id da sessão (proteção contra fixation).
+- No cliente web, a resposta de um pedido feito numa sessão anterior da aba é
+  descartada: não grava no cache, não encerra a sessão atual e não abre a cópia
+  offline. Regra e exceções em [offline-sync.md](offline-sync.md#replay). É
+  proteção do que a aba mostra e guarda; quem autoriza continua sendo a API.
 
 ## CSRF
 
@@ -45,7 +56,8 @@ derivada do recurso, nunca aceita do cliente.
 ## Superfície pública vs protegida
 
 Público (mínimo): `POST /api/auth/register`, `POST /api/auth/login`,
-`POST /api/auth/claim-legacy`, `GET /api/auth/csrf`, `/error`.
+`POST /api/auth/claim-legacy`, `POST /api/auth/recover`, `GET /api/auth/csrf`,
+`/error`. Os `POST` públicos também exigem o token CSRF.
 
 Todo o restante de `/api/**` exige autenticação e responde **401 Problem Details**
 (`AUTH_UNAUTHENTICATED`) em vez de redirecionar. O backend é a fronteira de
@@ -53,10 +65,43 @@ segurança — os guardas de rota do frontend são apenas UX.
 
 ## Resistência à enumeração de usuários
 
-Login inválido — senha errada **ou** e-mail inexistente — retorna sempre o mesmo
-corpo genérico 401 (`AUTH_INVALID_CREDENTIALS`). Contas desabilitadas ou legadas
-pendentes também não autenticam e produzem o mesmo corpo. Recursos de outro dono
-resolvem para **404 Not Found** (nunca 403), evitando confirmar sua existência.
+Login inválido (senha errada **ou** nome de usuário inexistente) retorna sempre o
+mesmo corpo genérico 401 (`AUTH_INVALID_CREDENTIALS`). Contas desabilitadas ou
+legadas pendentes também não autenticam e produzem o mesmo corpo. A recuperação
+segue a mesma regra: toda falha responde o mesmo 401 `AUTH_RECOVERY_INVALID`.
+Toda falha de login custa exatamente uma comparação BCrypt, e a da recuperação
+também quando o código tem forma válida (um código de forma inválida é recusado
+sem consulta). O cadastro, por sua vez, informa que um nome de usuário já existe.
+Recursos de outro dono resolvem para **404 Not Found** (nunca 403), evitando
+confirmar sua existência.
+
+## Recuperação de conta e escrita de credenciais
+
+- `POST /api/auth/recover` troca a senha, gasta o código usado, devolve um código
+  novo, encerra todas as sessões do usuário e não abre sessão. É tudo ou nada:
+  se qualquer parte falhar, senha, código e sessões ficam como estavam.
+- Trocar a senha no perfil **mantém o código** de recuperação.
+- Uma recuperação bem-sucedida libera o bloqueio de login **só daquele nome de
+  usuário**. É a única exceção à regra de que nada libera um bloqueio antes do
+  fim da janela, e o bloqueio por endereço nunca é liberado.
+- **Uma versão de credenciais por conta, com compare-and-set.** Toda escrita do
+  hash da senha ou do código só vale se a versão lida pela requisição ainda for a
+  atual. Quem perde a corrida não grava nada e não recebe código:
+
+  | Operação que perdeu | Resposta |
+  |---|---|
+  | recuperação | 401 `AUTH_RECOVERY_INVALID` (conta como falha no limite de recuperação) |
+  | geração de código | 422 `RECOVERY_CODE_CHANGED` |
+  | troca de senha | 409 `CREDENTIALS_CHANGED` |
+  | claim legado | 422 `LEGACY_CLAIM_UNAVAILABLE` |
+
+- **Respostas perdidas não têm reenvio no servidor.** Se a resposta de uma
+  recuperação não chega, a senha nova já está valendo: a pessoa entra com ela e
+  gera outro código no perfil. Se a resposta de uma geração não chega, o código
+  antigo já não vale e é preciso gerar de novo.
+- **Risco residual aceito:** um login que já tinha passado pela verificação da
+  senha no momento em que uma recuperação encerrou as sessões ainda pode criar
+  uma sessão.
 
 ## Modelo de posse
 
@@ -144,10 +189,19 @@ A fila de mutações offline vive dentro do mesmo texto cifrado autenticado do c
 nunca em localStorage, Cache Storage ou no Service Worker. A chave derivada passa a
 sobreviver ao desbloqueio (enfileirar reescreve o cofre), mas é não extraível, vive
 apenas em memória e é apagada ao bloquear, sair e no timer de inatividade; a senha
-continua descartada logo após a derivação e cada reescrita usa um IV novo.
+continua descartada logo após a derivação e cada reescrita usa um IV novo. A
+exceção é um envio já iniciado, que mantém a chave só até terminar: se foi o fim
+ou a troca da sessão que bloqueou a cópia, ele ainda registra o resultado; num
+bloqueio pelo botão ou pelo timer de inatividade, não grava nada.
 
-No servidor, o dono vem sempre da sessão: o envelope não tem onde declarar um
-`userId`, e o despacho é um registro explícito por enum, sem reflexão. Recibos de
+No servidor, o dono vem sempre da sessão, e o despacho é um registro explícito
+por enum, sem reflexão. O envelope de cada mutação não tem onde declarar um
+`userId`. O lote pode declarar em `ownerUserId` a conta dona da fila, e esse valor
+só recusa: se não for o da sessão, nada é aplicado, nenhum recibo é gravado e a
+resposta é a mesma para uma conta que existe e para uma que não existe. Assim a
+fila de uma conta não é gravada em outra quando o cookie do navegador muda. No
+cliente, a cópia aberta é bloqueada quando a sessão termina ou muda de conta.
+Recibos de
 idempotência são únicos por `(user_id, client_mutation_id)`, imutáveis e consultados
 apenas com escopo de dono — dois usuários podem usar o mesmo UUID com segurança. Um
 id de servidor ou de cliente pertencente a outro dono se comporta como ausente, de
@@ -181,14 +235,16 @@ exclusão que não aconteceu.
 
 ## Limite de tentativas de acesso
 
-`POST /api/auth/login` e `POST /api/auth/claim-legacy` limitam **tentativas que
-falharam**, em memória e por instância (`LoginThrottle`, em `common/web`). O tempo
-vem do `Clock` injetado.
+`POST /api/auth/login`, `POST /api/auth/claim-legacy` e `POST /api/auth/recover`
+limitam **tentativas que falharam**, em memória e por instância (`LoginThrottle`
+e `RecoveryThrottle`, em `common/web`). O tempo vem do `Clock` injetado.
 
 | Rota | Chave | Limite padrão | Conta como falha |
 |---|---|---|---|
-| login | e-mail normalizado (`User.normalizeEmail`) | 10 por janela | qualquer `AuthenticationException` (menos falha interna do servidor) |
-| login | endereço remoto (`request.getRemoteAddr()`) | 50 por janela | idem; contado à parte do e-mail |
+| login | nome de usuário normalizado (`User.normalizeUsername`) | 10 por janela | qualquer `AuthenticationException` (menos falha interna do servidor) |
+| login | endereço remoto (`request.getRemoteAddr()`) | 50 por janela | idem; contado à parte do nome de usuário |
+| recover | nome de usuário normalizado | 10 por janela | recusa `AUTH_RECOVERY_INVALID`, inclusive código de forma inválida e corrida perdida |
+| recover | endereço remoto | 50 por janela | idem |
 | claim-legacy | chave global única (a rota é pública e só há uma conta legada pendente, então não existe id de usuário) | 10 por janela | recusa `LEGACY_CLAIM_INVALID` (token errado) |
 | claim-legacy | endereço remoto | 10 por janela | idem |
 
@@ -197,12 +253,21 @@ vem do `Clock` injetado.
   com `Retry-After` em segundos inteiros até a janela fechar. A checagem acontece
   **antes** de verificar a senha ou rodar o serviço de claim: a 11ª tentativa recebe
   429 mesmo com a senha certa. Tentativa barrada não conta e não estende a janela.
-- Login bem-sucedido zera a chave do e-mail; a do endereço não é zerada.
-- Um e-mail desconhecido é limitado do mesmo jeito que um conhecido, então o 429
-  não revela se a conta existe.
+  Na recuperação vale o mesmo, mesmo com o código certo.
+- Login ou recuperação bem-sucedidos zeram a chave do nome de usuário daquela
+  rota, se ela não estiver bloqueada; a do endereço não é zerada.
+- Um nome de usuário desconhecido é limitado do mesmo jeito que um conhecido,
+  então o 429 não revela se a conta existe.
 - Os limites são constantes nomeadas, ajustáveis por
-  `finora.security.login-throttle.max-failures-per-email`, `max-failures-per-address`,
-  `claim-max-failures`, `window` (`PT15M`) e `max-entries` (10000).
+  `finora.security.login-throttle.max-failures-per-username`,
+  `max-failures-per-address`, `claim-max-failures`, `window` (`PT15M`) e
+  `max-entries` (10000). Os valores por nome de usuário, por endereço, a janela e
+  o teto de chaves valem também para a recuperação. A propriedade antiga,
+  `max-failures-per-email`, não é mais lida: um ajuste feito com ela é ignorado.
+- **A recuperação tem um mapa próprio**, separado do de login: tráfego numa rota
+  não bloqueia nem despeja contadores da outra. A política de mapa cheio é a
+  mesma, e o limite conhecido também: tráfego de recuperação pode encher o mapa
+  de recuperação, como o de login enche o de login.
 - **Uma chave bloqueada fica bloqueada durante toda a sua janela, seja qual for o
   tráfego nas outras chaves.** A memória é limitada, e quando o mapa enche uma chave
   nova abre espaço assim: saem primeiro as janelas vencidas e depois as não
@@ -210,36 +275,44 @@ vem do `Clock` injetado.
   **Chave bloqueada nunca é removida**; se só restarem bloqueadas, a chave nova é
   recusada e a falha dela não é registrada (o mapa nunca passa de `max-entries`).
   A chave global do claim fica fora desse mapa e só sai quando a janela vence. Um
-  login bem-sucedido não libera um e-mail que já está bloqueado.
-- **Memória limitada em bytes, não só em chaves.** O e-mail do login aceita no
-  máximo 255 caracteres (`LoginRequest`; acima disso a rota responde 400 antes de
-  tocar o limite) e a chave do e-mail guarda o **digest SHA-256** (hex, tamanho
-  fixo) do e-mail normalizado, nunca o texto recebido. As demais chaves também têm
-  tamanho fixo: o endereço remoto vem do servlet (literal de IP) e a chave global do
-  claim é constante. Nenhuma string controlada pela requisição fica retida depois
-  dela.
+  login bem-sucedido não libera um nome de usuário que já está bloqueado; só a
+  recuperação bem-sucedida libera, e apenas o dela.
+- **Memória limitada em bytes, não só em chaves.** O nome de usuário do login e
+  da recuperação aceita no máximo 255 caracteres (`LoginRequest` e
+  `RecoverRequest`; acima disso a rota responde 400 antes de tocar o limite) e a
+  chave guarda o **digest SHA-256** (hex, tamanho fixo) do nome normalizado,
+  nunca o texto recebido. As demais chaves também têm tamanho fixo: o endereço
+  remoto vem do servlet (literal de IP) e a chave global do claim é constante.
+  Nenhuma string controlada pela requisição fica retida depois dela.
 - **Checar e registrar não é atômico.** Com requisições concorrentes o limite pode
   ser ultrapassado por uma pequena folga (no máximo as requisições já em andamento
   quando o limite é atingido). Aceito.
 - **Cadastro (`/api/auth/register`) não é limitado**: não adivinha credencial
   nenhuma, e o e2e cadastra muitos usuários a partir de um só endereço.
-- O custo é que, enquanto a janela de um e-mail está cheia, o dono da conta também
-  fica sem conseguir entrar por até 15 minutos. É o preço de não ter CAPTCHA nem
-  bloqueio por dispositivo.
+- O custo é que, enquanto a janela de um nome de usuário está cheia, o dono da
+  conta também fica sem conseguir entrar por até 15 minutos (a não ser que
+  recupere a senha com o código). É o preço de não ter CAPTCHA nem bloqueio por
+  dispositivo.
 
 ## Logs de violação de integridade
 
 `DataIntegrityViolationException` responde 409 sem detalhe e registra apenas o nome
-da constraint e o SQLState (`constraint=uq_users_email, sqlState=23505`). A mensagem
-do driver carrega os valores da linha (e-mails, valores), por isso nem ela nem a
+da constraint e o SQLState (`constraint=uq_users_username, sqlState=23505`). A mensagem
+do driver carrega os valores da linha (nomes de usuário, valores), por isso nem ela nem a
 exceção vão para o log do handler. O logger `org.hibernate.orm.jdbc.error` do
 Hibernate imprimia a mensagem do driver num WARN próprio; o `application.yml` o
 deixa em `ERROR` (`logging.level`), e o registro do handler é o que fica.
 
 ## Limitações conhecidas
 
-- Sem verificação de e-mail.
-- Sem fluxo de recuperação/redefinição de senha por e-mail.
+- O Finora não envia e-mail. Sem o código de recuperação não é possível criar uma
+  nova senha, e ninguém consegue recuperar a conta: nem o aplicativo, nem quem o
+  desenvolve.
+- A conferência da senha atual em `POST /api/profile/password` e em
+  `POST /api/profile/recovery-code` não tem limite de tentativas: quem sequestrar
+  uma sessão pode testar senhas sem limite.
+- A regra de 8 a 72 da senha conta caracteres, e o BCrypt trabalha com 72 bytes:
+  uma senha com acentos ou emoji pode passar de 72 bytes estando dentro da regra.
 - Sem MFA/TOTP/passkeys.
 - Sem OAuth/login social.
 - O limite de tentativas de acesso não é distribuído: cada instância conta

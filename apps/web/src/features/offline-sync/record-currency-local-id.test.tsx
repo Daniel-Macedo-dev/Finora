@@ -23,7 +23,8 @@ const password = 'senha-local-segura'
 const user = {
   id: 7,
   displayName: 'Dona',
-  email: 'owner@example.test',
+  username: 'dona.sintetica',
+  hasRecoveryCode: true,
   createdAt: '2026-07-01T00:00:00.000Z',
 }
 
@@ -38,6 +39,7 @@ beforeEach(async () => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input).replace(/^.*\/api/, '')
+      if (path === '/auth/me') return new Response(JSON.stringify(user))
       const body = path.startsWith('/settings') ? { baseCurrency: 'BRL' } : (answers[path] ?? [])
       return new Response(JSON.stringify(body), {
         status: 200,

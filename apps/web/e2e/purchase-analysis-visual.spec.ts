@@ -60,7 +60,7 @@ interface Scenario {
   state: 'available' | 'exchange-rate-required'
   itemId: number
   itemName: string
-  email: string
+  username: string
   /** On-screen proof that this exact state rendered. */
   marker: (page: Page) => Locator
 }
@@ -128,7 +128,7 @@ async function seedAvailable(page: Page): Promise<Scenario> {
     state: 'available',
     itemId: item.id,
     itemName: 'Notebook para trabalho',
-    email: identity.email,
+    username: identity.username,
     marker: (target) => target.getByRole('region', { name: 'Recomendação' }),
   }
 }
@@ -166,7 +166,7 @@ async function seedUnavailable(page: Page): Promise<Scenario> {
     state: 'exchange-rate-required',
     itemId: item.id,
     itemName: 'Câmera importada',
-    email: identity.email,
+    username: identity.username,
     marker: (target) => target.getByRole('region', { name: 'Análise indisponível' }),
   }
 }
@@ -180,7 +180,7 @@ async function seedUnavailable(page: Page): Promise<Scenario> {
  */
 async function captureScenario(page: Page, scenario: Scenario, theme: Theme): Promise<void> {
   const me = await (await page.request.get(`${API}/auth/me`)).json()
-  expect(me.email, 'usuário autenticado do cenário').toBe(scenario.email)
+  expect(me.username, 'usuário autenticado do cenário').toBe(scenario.username)
 
   for (const viewport of VIEWPORTS) {
     const where = `${scenario.state} @ ${viewport.name} / ${theme}`

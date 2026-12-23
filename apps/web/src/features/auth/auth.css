@@ -351,6 +351,27 @@
   text-underline-offset: 3px;
 }
 
+/* The two ways out of the login form, as one block on the reading edge. */
+.auth-links {
+  display: grid;
+}
+
+/* A link that opens its line sits flush with the fields above it. */
+.auth-switch > a:first-child {
+  margin-left: calc(-1 * var(--space-xs));
+}
+
+/* A limit worth knowing, said plainly: a footnote under a notebook rule. */
+.auth-note {
+  margin: 0;
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  text-wrap: pretty;
+}
+
 /* ---------- 900px and up: two columns ---------- */
 
 @media (min-width: 900px) {

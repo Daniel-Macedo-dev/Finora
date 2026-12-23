@@ -18,12 +18,12 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>Authentication and CSRF apply exactly as they do to every other unsafe
  * request — the queue changes when a mutation runs, not whether it is allowed
- * to. The owner is taken from the session; the request body has no place to
- * name a user.
+ * to. The owner is taken from the session. The body may name the account that
+ * owns the queue, and that can only refuse the batch, never choose an owner.
  *
  * <p>A 200 means the batch was processed, not that every mutation succeeded:
- * each one carries its own status. Only a malformed or oversized batch fails
- * the request as a whole.
+ * each one carries its own status. Only a malformed or oversized batch, or one
+ * that belongs to another account, fails the request as a whole.
  */
 @RestController
 @RequestMapping("/api/offline-sync")
@@ -63,6 +63,8 @@ public class OfflineSyncController {
      * @throws SyncBatchRejectedException when the batch as a whole is
      *         unacceptable — too many operations, or a payload beyond the
      *         limits — answered as 422 with a {@code code}
+     * @throws SyncAccountMismatchException when the batch names another account
+     *         than the session's, answered as 409 with a {@code code}
      */
     @PostMapping("/mutations")
     public MutationBatchResponse replay(HttpServletRequest http,
@@ -72,6 +74,16 @@ public class OfflineSyncController {
                     "O lote de operações excede o tamanho máximo permitido.");
         }
         return service.replay(request);
+    }
+
+    @ExceptionHandler(SyncAccountMismatchException.class)
+    ProblemDetail handleAccountMismatch(SyncAccountMismatchException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Fila de outra conta");
+        problem.setType(URI.create("https://finora.app/errors/offline-sync-account"));
+        problem.setProperty("code", SyncAccountMismatchException.CODE);
+        return problem;
     }
 
     @ExceptionHandler(SyncBatchRejectedException.class)

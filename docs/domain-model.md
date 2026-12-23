@@ -39,7 +39,7 @@ criado offline antes de ele ter id no servidor. Observações de preço reutiliz
 Uniqueness é por usuário e, onde a aplicação compara sem distinção de caixa, o
 banco usa índices case-insensitive: nome de conta por usuário; (nome, tipo) de
 categoria por usuário; (mês, categoria) de orçamento por usuário; uma linha de
-settings por usuário; e-mail global case-insensitive. Chaves compostas
+settings por usuário; nome de usuário global case-insensitive. Chaves compostas
 `UNIQUE (id, user_id)` + FKs compostas impedem referências cross-owner no próprio
 banco. Ver [security.md](security.md).
 
@@ -147,8 +147,14 @@ livres — o usuário manda). Prioridade: `LOW/MEDIUM/HIGH/ESSENTIAL`. Cada opç
 `nominalCost = preço + frete + taxas`. Excluir o item remove as opções (cascade).
 
 ### Usuário (`users`)
-`displayName`, `email` (normalizado, único case-insensitive), `passwordHash`
-(BCrypt) e `status` (`ACTIVE`, `DISABLED`, `PENDING_LEGACY_CLAIM`). O status
+`displayName`, `username` (nome de usuário, guardado normalizado e único sem
+diferenciar maiúsculas), `passwordHash` (BCrypt), `recoveryCodeHash` (BCrypt do
+código de recuperação, nulo enquanto a conta não tem código),
+`credentialsVersion` (avança a cada escrita de senha ou código; é o que o
+compare-and-set confere) e `status` (`ACTIVE`, `DISABLED`,
+`PENDING_LEGACY_CLAIM`). A coluna histórica `email` continua na tabela, agora
+opcional: a aplicação não a escreve, não a lê e não a devolve. Sem o código de
+recuperação ninguém consegue recuperar a conta. O status
 pendente é o dono placeholder dos dados v1 e não autentica até o claim. Categorias
 padrão e settings são criadas por usuário no registro (fonte única:
 `DefaultCategoryCatalog`).

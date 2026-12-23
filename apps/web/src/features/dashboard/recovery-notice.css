@@ -1,0 +1,34 @@
+/* The one note above "Visão geral": the alert item's surface and rule, with the
+   two ways to answer it beside the words, or under them when there is no room. */
+
+.recovery-notice {
+  margin-bottom: var(--space-lg);
+}
+
+.recovery-notice-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-md);
+}
+
+/* The words take the free width, which puts the actions on the right edge. */
+.recovery-notice-text {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
+  text-wrap: pretty;
+}
+
+.recovery-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* Dismissing is the quiet answer: no edge until it is reached for. */
+.recovery-notice-dismiss {
+  border-color: transparent;
+  color: var(--ink-secondary);
+}

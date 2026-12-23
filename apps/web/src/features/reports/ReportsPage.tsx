@@ -1,10 +1,12 @@
 import { useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { ApiError, NetworkError, api } from '../../lib/api'
 import { todayIso } from '../../lib/month'
+import { sendAsMutation } from '../../offline/connection'
 import { annualCsvPath, useAnnualReport } from './api'
 import { saveFile } from './download'
 import ReportBody from './ReportBody'
@@ -52,6 +54,7 @@ export default function ReportsPage() {
   const [params, setParams] = useSearchParams()
   const year = parseYear(params.get('year'), thisYear)
   const report = useAnnualReport(year)
+  const queryClient = useQueryClient()
 
   const yearId = useId()
   const [download, setDownload] = useState<DownloadState>({ kind: 'idle' })
@@ -76,7 +79,7 @@ export default function ReportsPage() {
     inFlight.current = true
     setDownload({ kind: 'pending' })
     try {
-      const file = await api.getBlob(annualCsvPath(year))
+      const file = await sendAsMutation(queryClient, () => api.getBlob(annualCsvPath(year)))
       const name = file.filename ?? `finora-relatorio-anual-${year}.csv`
       saveFile(file.blob, name)
       setDownload({ kind: 'success', name })
