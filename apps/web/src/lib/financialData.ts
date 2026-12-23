@@ -1,11 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 /**
- * Every query root whose answer the server computes from transactions. A write
- * can start from the frame over any page, so each one that may be on screen has
- * to be asked for again. `settings` is here for `baseCurrencyChangeable`.
+ * Every query root whose answer can change when money does: a transaction, a
+ * card purchase, payment or adjustment, a balance. A write can start from the
+ * frame over any page, so each one that may be on screen has to be asked for
+ * again. `settings` is here for `baseCurrencyChangeable`.
  */
-const DERIVED_FROM_TRANSACTIONS = [
+const DERIVED_FROM_MONEY = [
   'transactions',
   'dashboard',
   'insights',
@@ -18,10 +19,45 @@ const DERIVED_FROM_TRANSACTIONS = [
   'settings',
   'legacy-conversions',
   'statement-imports',
+  'credit-cards',
+  'commitments',
 ]
 
-export function invalidateFinancialData(queryClient: QueryClient) {
-  for (const root of DERIVED_FROM_TRANSACTIONS) {
-    queryClient.invalidateQueries({ queryKey: [root] })
-  }
+/**
+ * What a write that was refused, or got no answer, still reads again: part of it
+ * may have been saved. Each caller names what else it touches.
+ */
+const REREAD_AFTER_REFUSAL = [
+  'transactions',
+  'accounts',
+  'budgets',
+  'dashboard',
+  'insights',
+  'forecast',
+]
+
+function invalidateRoots(queryClient: QueryClient, roots: string[]) {
+  return Promise.all(roots.map((root) => queryClient.invalidateQueries({ queryKey: [root] })))
+}
+
+/**
+ * Settles once what is on screen has been read again.
+ *
+ * `except` is for the caller that has to treat that root its own way, such as a
+ * list whose deleted record still has a mounted page under the same root.
+ */
+export function refetchFinancialData(queryClient: QueryClient, except?: string) {
+  return invalidateRoots(
+    queryClient,
+    DERIVED_FROM_MONEY.filter((root) => root !== except),
+  )
+}
+
+/** The same, for a caller that does not wait. */
+export function invalidateFinancialData(queryClient: QueryClient, except?: string): void {
+  void refetchFinancialData(queryClient, except)
+}
+
+export function invalidateAfterRefusal(queryClient: QueryClient, ...also: string[]) {
+  return invalidateRoots(queryClient, [...REREAD_AFTER_REFUSAL, ...also])
 }

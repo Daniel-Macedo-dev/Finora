@@ -22,6 +22,8 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ['goals'] })
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   queryClient.invalidateQueries({ queryKey: ['insights'] })
+  // A goal stops the base currency from changing.
+  queryClient.invalidateQueries({ queryKey: ['settings'] })
 }
 
 function toPayload(request: GoalRequest): Record<string, unknown> {

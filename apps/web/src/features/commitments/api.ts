@@ -1,5 +1,10 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
+import {
+  invalidateAfterRefusal,
+  invalidateFinancialData,
+  refetchFinancialData,
+} from '../../lib/financialData'
 import { sendAsMutation } from '../../offline/connection'
 import type { SettingsData } from '../settings/BaseCurrencySetting'
 import type {
@@ -48,24 +53,17 @@ export function useOccurrencePreview(commitmentId: number | null, from: string, 
   })
 }
 
-/** Definition-level changes reshape projections only. */
+/**
+ * Definition-level changes reshape projections only: the purchase analysis of a
+ * wish counts them, and the first one stops the base currency from changing.
+ */
 function invalidateDefinitions(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ['commitments'] })
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   queryClient.invalidateQueries({ queryKey: ['insights'] })
   queryClient.invalidateQueries({ queryKey: ['forecast'] })
-}
-
-/**
- * Occurrence actions create or undo real financial records, so everything
- * derived from transactions, accounts and card invoices refreshes too.
- */
-function invalidateFinancialRecords(queryClient: ReturnType<typeof useQueryClient>) {
-  invalidateDefinitions(queryClient)
-  queryClient.invalidateQueries({ queryKey: ['transactions'] })
-  queryClient.invalidateQueries({ queryKey: ['accounts'] })
-  queryClient.invalidateQueries({ queryKey: ['credit-cards'] })
-  queryClient.invalidateQueries({ queryKey: ['budgets'] })
+  queryClient.invalidateQueries({ queryKey: ['wishlist'] })
+  queryClient.invalidateQueries({ queryKey: ['settings'] })
 }
 
 export function useCreateCommitment() {
@@ -112,14 +110,14 @@ export interface MapLegacyCreditRequest {
  * Maps a "Crédito legado" definition to a real card target. Only future,
  * still-unmaterialized occurrences use the card — the backend records an
  * automation horizon so historical occurrences are never backfilled. Card
- * projections and the forecast change, hence the financial-records set.
+ * projections and the forecast change, hence the whole money set.
  */
 export function useMapLegacyCredit() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ id, request }: { id: number; request: MapLegacyCreditRequest }) =>
       api.post<Commitment>(`/commitments/${id}/legacy-card-mapping`, request),
-    onSuccess: () => invalidateFinancialRecords(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -132,7 +130,10 @@ export function useOccurrenceAction(commitmentId: number | null) {
       api.post<Occurrence>(`/commitments/${commitmentId}/occurrences/${date}/${action}`, {}),
     // A failed materialization still persists a FAILED occurrence, so the
     // refresh must happen on settle, not only on success.
-    onSettled: () => invalidateFinancialRecords(queryClient),
+    onSettled: (_data, error) => {
+      if (error) void invalidateAfterRefusal(queryClient, 'commitments', 'credit-cards')
+      else invalidateFinancialData(queryClient)
+    },
   })
 }
 
@@ -175,12 +176,12 @@ export function useOccurrenceLink(commitmentId: number | null) {
           .catch(() => undefined)
       }
       // A refusal also means something changed elsewhere, so refresh either way.
-      await Promise.all(
-        [
-          'commitments', 'notifications', 'forecast', 'dashboard', 'insights', 'transactions',
-          'accounts', 'credit-cards', 'budgets', 'reports',
-        ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
-      )
+      await (error
+        ? invalidateAfterRefusal(queryClient, 'commitments', 'credit-cards', 'notifications', 'reports')
+        : Promise.all([
+            refetchFinancialData(queryClient),
+            queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+          ]))
     },
   })
 }
@@ -192,7 +193,7 @@ export function useRescheduleOccurrence(commitmentId: number | null) {
       api.post<Occurrence>(`/commitments/${commitmentId}/occurrences/${date}/reschedule`, {
         newDate,
       }),
-    onSuccess: () => invalidateFinancialRecords(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -200,6 +201,6 @@ export function useProcessDue() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => api.post<ProcessDueResult>('/commitments/process-due', {}),
-    onSuccess: () => invalidateFinancialRecords(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
