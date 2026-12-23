@@ -655,7 +655,10 @@ negativo, conta ativa nenhuma ou ainda não lida, "provisório" na segunda moeda
 lançamentos carregando, não carregados ou desatualizados (inclusive o terceiro
 mês da janela e o mês com mais de uma página), e a releitura que falha sem que
 nada tenha mudado (os números ficam, com aviso) ou depois de uma mudança (não
-aparecem). `e2e/home.spec.ts` mede a
+aparecem). Cobre também que nenhuma linha afirma um fato com `/accounts`,
+`/dashboard` ou `/forecast` sem resposta, e para onde vai o foco quando a própria
+resposta substitui o botão apertado ("Conferir de novo", "Tentar novamente"), sem
+tirá-lo de quem já seguiu adiante. `e2e/home.spec.ts` mede a
 primeira tela de 390×844 (saldo, menor saldo, contas fechadas e a linha de
 anotar inteira), paga uma fatura atrasada e lança uma conta atrasada e desfaz as
 duas, confere que um saldo de nove dígitos, em reais ou em outra moeda, cabe em

@@ -20,6 +20,7 @@ import { followChanges } from './changes'
 import Entries from './Entries'
 import WaitingRow, { type RowState } from './WaitingRow'
 import WriteLine from './WriteLine'
+import { useFocusAfter } from './useFocusAfter'
 import {
   addDays, balanceOn, billKey, CURRENCY_OF, dayMonth, IN_CURRENCY, isProvisionalOn, monthShort, SPAN_DAYS,
   waitingBills, weekday,
@@ -61,6 +62,17 @@ function useMonthEntries(month: string, since: string, offline: boolean, enabled
       }
     },
   })
+}
+
+/**
+ * Where a "Tentar novamente" hands the focus once its read has answered: the
+ * first of these on screen. The button itself leads, for a read that failed again.
+ */
+const AFTER_RETRY = {
+  page: ['[data-retry="page"]', '[data-retry="ahead"]', '.home-head h1'],
+  ahead: ['[data-retry="ahead"]', '#home-ahead', '.home-head h1'],
+  today: ['[data-retry="today"]', '.home-today-section .home-entries', '#home-today'],
+  older: ['[data-retry="older"]', '.home-older .home-entries', '.home-older p'],
 }
 
 const signed = (value: number, currency: CurrencyCode) => `${value > 0 ? '+ ' : ''}${formatMoney(Math.abs(value), currency)}`
@@ -162,6 +174,10 @@ function Statement() {
     : accounts.isError ? balances[0] : undefined)
   // Unread accounts may hold the main currency at zero: then nothing is "covered".
   const knowsMain = !!inBase || !!active
+  // An older list says nothing about which accounts there are now.
+  const accountsUnread = accounts.isError || outdated(accounts)
+  /** The headline has its answer: without it, no line says nothing waits. */
+  const answered = !!main || (!!active && !accountsUnread)
   const currency = main?.currency ?? base
   const others = balances.filter((entry) => entry.currency !== currency)
   const converted = dashboard.data?.accountBalances.converted ?? null
@@ -218,9 +234,9 @@ function Statement() {
   } else if (empty) {
     headline = <>Seu extrato começa com uma conta.</>
   } else if (!main) {
-    headline = active
-      ? <>Você não tem nenhuma conta ativa.</>
-      : accounts.isError ? <>O seu saldo não carregou.</> : <>Carregando o seu saldo…</>
+    headline = accountsUnread
+      ? <>O seu saldo não carregou.</>
+      : active ? <>Você não tem nenhuma conta ativa.</> : <>Carregando o seu saldo…</>
   } else {
     const negative = main.amount < 0
     const figure = `${formatMoney(Math.abs(main.amount), currency)}${others.length > 0 || negative ? '' : '.'}`
@@ -295,20 +311,25 @@ function Statement() {
   const lowest = !empty && summary && summary.lowestBalanceDate <= until ? summary : null
   const provisionalAhead = ahead.some(provisionalFor)
 
-  const retry = () => {
-    void dashboard.refetch()
-    void forecast.refetch()
-    void accounts.refetch()
-    void commitments.refetch()
-    for (const month of months) void month.refetch()
-  }
+  const focusAfter = useFocusAfter()
+  const retry = () => Promise.all([dashboard, forecast, accounts, commitments, ...months].map((query) => query.refetch()))
   // A card purchase waits on its definition: without it, posting stays held.
   const definitionsFailed = !fromCopy && commitments.errorUpdatedAt > commitments.dataUpdatedAt
     && [...waiting.values()].some((event) => event.source === 'PROJECTED_RECURRING_CARD_PURCHASE')
   // What is ahead could not be read: its own panel says so and reads again.
   const forecastFailed = !newForecast && (oldForecast || (forecast.isError && !forecast.data))
-  const retryButton = (
-    <button type="button" className="home-link" data-offline-allowed="true" onClick={retry}>Tentar novamente</button>
+  const retryButton = (place: keyof typeof AFTER_RETRY) => (
+    <button
+      type="button"
+      className="home-link"
+      data-retry={place}
+      data-offline-allowed="true"
+      onClick={() => focusAfter(retry(), () => AFTER_RETRY[place]
+        .map((selector) => document.querySelector<HTMLElement>(selector))
+        .find((found) => !!found))}
+    >
+      Tentar novamente
+    </button>
   )
 
   // A list that was not all read never says there is nothing in it.
@@ -316,15 +337,19 @@ function Statement() {
   const entriesShort = fromCopy
     && (entriesMissing || months.some((month) => (month.data?.totalPages ?? 1) > 1))
   const entriesFailed = months.some((month) => month.data === undefined && month.isError)
-  let entriesNote: ReactNode = null
-  if (fromCopy) {
-    if (entriesShort) entriesNote = <p className="home-note">A cópia offline não tem todos os lançamentos.</p>
-  } else if (entriesFailed) {
-    entriesNote = <p className="home-error" role="alert">Os lançamentos não carregaram. {retryButton}</p>
-  } else if (entriesMissing) {
-    entriesNote = <p className="home-note">Carregando os lançamentos…</p>
-  } else if (months.some(outdated)) {
-    entriesNote = <p className="home-note">A lista pode estar desatualizada. {retryButton}</p>
+  // The same note stands under today and under the older entries.
+  const entriesNote = (place: 'today' | 'older'): ReactNode => {
+    if (fromCopy) {
+      return entriesShort ? <p className="home-note">A cópia offline não tem todos os lançamentos.</p> : null
+    }
+    if (entriesFailed) {
+      return <p className="home-error" role="alert">Os lançamentos não carregaram. {retryButton(place)}</p>
+    }
+    if (entriesMissing) return <p className="home-note">Carregando os lançamentos…</p>
+    if (months.some(outdated)) {
+      return <p className="home-note">A lista pode estar desatualizada. {retryButton(place)}</p>
+    }
+    return null
   }
 
   const see = (key: string) => {
@@ -373,7 +398,7 @@ function Statement() {
       {/* On first use above the title, which stays with its button. */}
       {empty && <RecoveryCodeNotice />}
       <header className="home-head">
-        <h1 data-empty={empty || undefined}>{headline}</h1>
+        <h1 data-empty={empty || undefined} tabIndex={-1}>{headline}</h1>
         <div data-testid="lead">
           {after && <p className="home-lead">{after}</p>}
           {lowest && (
@@ -403,10 +428,10 @@ function Statement() {
             </div>
           )}
           {forecast.data && !newForecast && !oldForecast && !empty && waiting.size === 0 && !!dashboard.data
-            && !newBalance && !oldBalance && !accountUnknown && <p className="home-lead">Nenhuma conta esperando.</p>}
+            && !newBalance && !oldBalance && answered && <p className="home-lead">Nenhuma conta esperando.</p>}
           {(keptForecast || keptBalance) && !empty && (
             <p className="home-needs" role="status">
-              Não deu para atualizar agora. Os números são da última leitura. {retryButton}
+              Não deu para atualizar agora. Os números são da última leitura. {retryButton('page')}
             </p>
           )}
           {/* Once for the page: the rows and the entry line do not repeat it. */}
@@ -443,7 +468,7 @@ function Statement() {
           : !forecastFailed && ((dashboard.isError && !keptBalance) || oldBalance || definitionsFailed)) && (
           <p className="home-error" role="alert">
             Parte do extrato não carregou.{' '}
-            {retryButton}
+            {retryButton('page')}
           </p>
         )}
       </header>
@@ -492,7 +517,7 @@ function Statement() {
           )}
 
           <section className="home-today-section" aria-labelledby="home-today">
-            <h2 id="home-today">
+            <h2 id="home-today" tabIndex={-1}>
               Hoje, {weekday(today)} {dayMonth(today)}
             </h2>
             <div ref={setWriteLine}>
@@ -500,7 +525,7 @@ function Statement() {
             </div>
             {todays.length > 0 && <h3 className="home-logged">Anotado hoje</h3>}
             <Entries entries={todays} />
-            {entriesNote}
+            {entriesNote('today')}
           </section>
         </div>
 
@@ -508,18 +533,18 @@ function Statement() {
           {forecastFailed && (
             <section aria-labelledby="home-ahead">
               <div className="home-ahead-head">
-                <h2 id="home-ahead">O que vem pela frente</h2>
+                <h2 id="home-ahead" tabIndex={-1}>O que vem pela frente</h2>
               </div>
               <p className="home-error" role="alert">
                 Os saldos previstos não carregaram.{' '}
-                {retryButton}
+                {retryButton('ahead')}
               </p>
             </section>
           )}
           {ahead.length > 0 && !forecastFailed && (
             <section aria-labelledby="home-ahead">
               <div className="home-ahead-head">
-                <h2 id="home-ahead">O que vem pela frente</h2>
+                <h2 id="home-ahead" tabIndex={-1}>O que vem pela frente</h2>
                 {/* The name of the column of balances. */}
                 {newForecast
                   ? <span role="status">atualizando…</span>
@@ -586,7 +611,7 @@ function Statement() {
             {older && (
               <>
                 <Entries entries={before} dated />
-                {entriesNote ?? (before.length === 0 && <p>Nada nos últimos {SPAN_DAYS} dias.</p>)}
+                {entriesNote('older') ?? (before.length === 0 && <p tabIndex={-1}>Nada nos últimos {SPAN_DAYS} dias.</p>)}
                 <Link to="/transactions">Ver todos em Transações</Link>
               </>
             )}

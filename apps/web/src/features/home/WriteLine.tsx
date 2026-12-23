@@ -9,6 +9,7 @@ import { todayIso } from '../../lib/month'
 import { useAccounts, useCategories } from '../shared/api'
 import { useCreateTransaction } from '../transactions/api'
 import { refused } from './model'
+import { useFocusAfter } from './useFocusAfter'
 
 const UNCONFIRMED = 'Não deu para confirmar se o gasto foi salvo. Confira em "Anotado hoje" antes de anotar de novo.'
 
@@ -39,11 +40,15 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   const unread = !offline && open.length === 0
     && (accounts.isError || accounts.errorUpdatedAt > accounts.dataUpdatedAt)
 
+  const focusAfter = useFocusAfter()
+  // What "Tentar novamente" gives way to: the amount, or the link to the accounts.
+  const afterRetry = () => document.getElementById(`${id}-amount`) ?? document.getElementById(`${id}-first`)
+
   if (unread) {
     return (
       <p className="home-error">
         As contas não carregaram.{' '}
-        <button type="button" className="home-link" data-offline-allowed="true" onClick={() => void accounts.refetch()}>
+        <button type="button" className="home-link" data-offline-allowed="true" onClick={() => focusAfter(accounts.refetch(), afterRetry)}>
           Tentar novamente
         </button>
       </p>
@@ -53,7 +58,7 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   if (noAccount) {
     return (
       <p className="home-note">
-        Para anotar um gasto, <Link to="/accounts">cadastre uma conta</Link>.
+        Para anotar um gasto, <Link id={`${id}-first`} to="/accounts">cadastre uma conta</Link>.
       </p>
     )
   }
