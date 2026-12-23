@@ -194,8 +194,8 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
       onState({ event, ...next })
       refreshBell()
       invalidateFinancialData(queryClient)
+      // The shared list leaves the link candidates out; an answer here reads them too.
       void queryClient.invalidateQueries({ queryKey: ['commitments'] })
-      void queryClient.invalidateQueries({ queryKey: ['credit-cards'] })
     } catch (failure) {
       // A refusal saved nothing: recovering from it could offer to undo a record
       // somebody else made. A refused retry of a lost undo keeps that recovery.
