@@ -904,7 +904,6 @@
    1px edge), so it reads as one decision beside the stand-alone rules button. */
 .si-bulk {
   display: inline-flex;
-  flex-wrap: wrap;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
 }
@@ -1213,6 +1212,16 @@ td > .si-refusal:last-child {
   white-space: normal;
 }
 
+/* So are these button labels, and .btn never wraps on its own. */
+.si-duplicate-compare ~ .form-footer .btn,
+.si-mapping-grid ~ .form-footer .btn,
+.si-confirm .form-footer .btn,
+.si-items ~ dialog .form-footer .btn,
+.si-results > .btn {
+  white-space: normal;
+  padding-block: var(--space-xs);
+}
+
 .si-duplicate-facts {
   display: flex;
   flex-direction: column;
@@ -1353,11 +1362,37 @@ td > .si-refusal:last-child {
   .si-tools > .btn {
     flex: 1 1 100%;
     max-width: none;
+  }
+
+  .si-tools > .btn {
     white-space: normal;
   }
 
+  /* Side by side while each has 8rem; stacked at large text on a small screen,
+     where the rule between them and the inner corners turn with them. */
+  .si-tools {
+    container-type: inline-size;
+  }
+
+  .si-bulk {
+    flex-wrap: wrap;
+  }
+
   .si-bulk .btn {
-    flex: 1 1 0;
+    flex: 1 1 8rem;
+    white-space: normal;
+  }
+
+  @container (max-width: 16rem) {
+    .si-bulk .btn:first-child {
+      border-radius: calc(var(--radius-sm) - 1px) calc(var(--radius-sm) - 1px) 0 0;
+    }
+
+    .si-bulk .btn + .btn {
+      border-left: 0;
+      border-top: 1px solid var(--border);
+      border-radius: 0 0 calc(var(--radius-sm) - 1px) calc(var(--radius-sm) - 1px);
+    }
   }
 
   /* Raw file rows: each cell says which column it is. */
