@@ -366,8 +366,9 @@ foram enviados. A exceção é a edição de uma observação de preço que não
 por causa da opção cancelada (já está no servidor, ou foi criada sem ela) e só
 estava ligada a ela: a edição continua na fila sem o vínculo,
 com um aviso na entrada. Uma edição mais nova dessa observação, já sem essa opção,
-também continua na fila. Uma observação **nova** ainda não enviada é cancelada
-junto (o diálogo de "Excluir opção" avisa).
+também continua na fila. Uma observação **nova** é cancelada junto, a já enviada
+e sem resposta por um `DELETE` atrás dela (o diálogo de "Excluir opção" avisa nos
+dois casos).
 
 Numa observação já salva, editar sem vínculo o apaga no servidor. Por isso, se a
 cópia em cache do histórico, na mesma versão que foi editada, mostra que o
@@ -443,7 +444,16 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
   enfileirado sob a criação continua na fila;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
   atrás dela e a linha explica isso. Numa opção de compra, a observação nova
-  nunca enviada continua na fila, sem o vínculo;
+  nunca enviada continua na fila, sem o vínculo. A enviada e sem resposta também
+  fica, sem `DELETE` e sem mudança (mesma `clientMutationId`, mesmo conteúdo): o
+  `DELETE` da opção espera a resposta dela, e a exclusão no servidor a deixa sem
+  opção. A edição que esperava atrás dela perde o vínculo. Se o reenvio da opção
+  for recusado, o servidor não pode ter a observação, que segue como nunca
+  enviada, sem o vínculo e já com a edição (exceto em `IDEMPOTENCY_KEY_REUSED` ou
+  `RESOURCE_ALREADY_EXISTS` sem retrato, que não provam a recusa). Aplicado o
+  `DELETE` da opção, a observação respondida sem ser aplicada (recusa própria,
+  conflito ou bloqueio) também perde o vínculo, com o aviso, para poder ser
+  corrigida e reenviada;
 - **edição ou exclusão que pode estar no servidor**: não pode ser desfeita; o
   diálogo só informa ("Alteração já enviada", com um único botão, "Entendi"), ela
   fica na fila até a resposta. O botão só fecha o diálogo, sem tocar na fila,
@@ -453,7 +463,8 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
   seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende
   dela. A exceção, na criação de uma opção de compra, é o preço nunca enviado
   (observação nova, ou edição de uma que existe sem a opção): fica na fila sem o
-  vínculo, com o aviso. O que pode estar no servidor é removido. Nenhum `DELETE`
+  vínculo, com o aviso. O que pode estar no servidor é removido, inclusive a
+  observação nova enviada e sem resposta, que o diálogo nomeia. Nenhum `DELETE`
   é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
   (removida sem confirmação) no que pode ter sido enviado e descartada no que
   nunca saiu. O diálogo avisa que a mudança pode já estar salva no servidor e
@@ -480,6 +491,13 @@ item da lista de desejos (offline)
 
 Um ciclo não se resolve esperando, então vira uma falha permanente explicada em
 vez de um lote que se reenvia para sempre.
+
+Não é ciclo o pai que o servidor pode ter sem mapeamento. Se "já existe" sem
+retrato tomou o lugar da criação (restam só a alteração ou a exclusão), os filhos
+seguem antes dela. Uma observação já enviada também é repetida quando a opção que
+ela cita está em `IDEMPOTENCY_KEY_REUSED` ou nesse "já existe", ou saiu da fila
+sem resposta sobre ela: só o servidor sabe se a tem. Se ele responder que falta
+a dependência e nada mais na fila criar a opção, a observação perde o vínculo.
 
 ## Mapeamentos de recurso
 
