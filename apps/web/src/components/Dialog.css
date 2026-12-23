@@ -94,8 +94,11 @@ body:has(dialog.dialog[open]) {
 @media (max-width: 639.98px) {
   .dialog,
   .dialog-wide {
-    width: 100%;
-    max-width: 100%;
+    /* Never wider than the screen. A percentage alone follows the layout
+       viewport, which a phone stretches to fit whatever overflows the page
+       behind (large text does that), and the sheet's buttons would be cut. */
+    width: min(100%, 100vw);
+    max-width: min(100%, 100vw);
     max-height: calc(100dvh - 2rem);
     margin: auto 0 0;
     border-width: 1px 0 0;
