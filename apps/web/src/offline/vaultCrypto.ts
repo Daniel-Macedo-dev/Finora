@@ -66,6 +66,11 @@ export interface VaultPayload {
   resourceMappings: ResourceMapping[]
   syncHistory: SyncHistoryEntry[]
   syncPreferences: SyncPreferences
+  /**
+   * Every view in `queries` was read by a preparation, as the owner. A copy
+   * without it may hold another account's answer.
+   */
+  ownViews?: true
 }
 
 export interface EncryptedVault {

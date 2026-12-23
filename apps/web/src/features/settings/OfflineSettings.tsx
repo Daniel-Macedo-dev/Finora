@@ -52,7 +52,13 @@ function OfflineStatus() {
   async function refresh() {
     if (!currentUser.data || password.length === 0) { setFeedback('Digite a senha offline para atualizar a cópia.'); return }
     setBusy(true); setFeedback(null)
-    try { await vault.refresh(currentUser.data, password); setFeedback('Dados offline atualizados.'); setPassword('') }
+    try {
+      const removed = await vault.refresh(currentUser.data, password)
+      setFeedback(removed
+        ? 'Dados offline atualizados; o que não pôde ser lido de novo foi removido da cópia.'
+        : 'Dados offline atualizados.')
+      setPassword('')
+    }
     catch (error) { setFeedback(error instanceof Error ? error.message : 'Não foi possível atualizar os dados offline.') }
     finally { setBusy(false) }
   }
