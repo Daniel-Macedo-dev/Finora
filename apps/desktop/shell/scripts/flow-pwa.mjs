@@ -69,7 +69,8 @@ await runMain('flow-pwa', async () => {
   log(`PWA OK cache storage ${facts.cacheEntries} entries, none under /api`)
 
   await page.goto(`${ORIGIN}/dashboard`)
-  await homeHeading(page).waitFor()
+  // The heading is there while it still loads: the picture waits for the figure in it.
+  await homeHeading(page).filter({ hasText: /Você tem\s+R\$/ }).waitFor()
   await shot(page, 'pwa-dashboard')
 
   await closeApp(app, browser)
