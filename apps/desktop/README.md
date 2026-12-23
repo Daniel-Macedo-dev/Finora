@@ -23,6 +23,10 @@ atualização local, com assinatura própria da atualização (Ed25519). Spike: 
 10. Atualização: `electron-updater` (`latest.yml` + blockmap), `autoDownload=false`,
     `autoInstallOnAppQuit=false`, `allowDowngrade=false`; nada instala sem a assinatura Ed25519
     do instalador (ver "Update integrity").
+11. Na primeira abertura depois de uma atualização (ou sem registro de versão, mas com `pgdata`), o shell apaga o
+    service worker e o Cache Storage antes de subir a API, para a tela antiga não falar com a API nova; IndexedDB,
+    `localStorage` e cookies ficam. Se a limpeza falhar, a API não sobe e a próxima abertura tenta de novo.
+    Conferência com Electron e dois builds da web: `test/manual/web-cache-check.js`.
 
 Versões fixas (conferidas no npm em 2026-12-18): electron 45.8.2, electron-builder 26.18.0,
 electron-updater 6.8.11, playwright-core 1.66.1 (só dev, anexa por CDP; sem download de navegador).
@@ -95,7 +99,8 @@ Passos: servidor de feed em 57801 (serve também os `.sig`), instalação silenc
 atualizações ruins que precisam ser **recusadas** com a 0.0.1 e os dados intactos (sem `.sig`; instalador adulterado
 com o sha512 do `latest.yml` recalculado; assinada por outra chave K2; instalador 0.0.1 antigo, assinado, oferecido como
 0.0.3; assinada por K1 sem injetar a chave, isto é, contra a lista de chaves do app instalado), `flow-relaunch`,
-atualização automática para 0.0.2 assinada com a chave de teste K1 (cópia fria, migração 999), `flow-relaunch`,
+atualização automática para 0.0.2 assinada com a chave de teste K1 (cópia fria, migração 999; a página marcada no
+cache da 0.0.1 não pode voltar), `flow-relaunch`,
 recusa de downgrade e reinstalação, desinstalação silenciosa com dados mantidos. K1 e K2 nascem na memória do
 teste e K1 chega ao app só por `FINORA_DEV_UPDATE_PUBLIC_KEYS`. Cada passo imprime `STEP <n> OK ...`; o fim é
 `UPDATE TEST OK`. O app que o instalador reabre
