@@ -148,7 +148,7 @@ public class OccurrenceService {
     @Transactional
     public OccurrenceResponse skip(Long commitmentId, LocalDate scheduledDate) {
         Long userId = currentUser.currentUserId();
-        Commitment commitment = find(userId, commitmentId);
+        Commitment commitment = findForUpdate(userId, commitmentId);
         CommitmentOccurrence occurrence = materializer.claim(userId, commitment, scheduledDate);
         if (occurrence.getStatus() != OccurrenceStatus.SCHEDULED
                 && occurrence.getStatus() != OccurrenceStatus.FAILED) {
@@ -163,7 +163,7 @@ public class OccurrenceService {
     @Transactional
     public OccurrenceResponse unskip(Long commitmentId, LocalDate scheduledDate) {
         Long userId = currentUser.currentUserId();
-        Commitment commitment = find(userId, commitmentId);
+        Commitment commitment = findForUpdate(userId, commitmentId);
         CommitmentOccurrence occurrence = materializer.claim(userId, commitment, scheduledDate);
         if (occurrence.getStatus() != OccurrenceStatus.SKIPPED) {
             throw new BusinessRuleException("OCCURRENCE_NOT_SKIPPED",
@@ -178,7 +178,7 @@ public class OccurrenceService {
     public OccurrenceResponse reschedule(Long commitmentId, LocalDate scheduledDate,
                                          LocalDate newDate) {
         Long userId = currentUser.currentUserId();
-        Commitment commitment = find(userId, commitmentId);
+        Commitment commitment = findForUpdate(userId, commitmentId);
         CommitmentOccurrence occurrence = materializer.claim(userId, commitment, scheduledDate);
         if (occurrence.getStatus() != OccurrenceStatus.SCHEDULED
                 && occurrence.getStatus() != OccurrenceStatus.FAILED) {
@@ -198,7 +198,7 @@ public class OccurrenceService {
     @Transactional
     public OccurrenceResponse reverse(Long commitmentId, LocalDate scheduledDate) {
         Long userId = currentUser.currentUserId();
-        Commitment commitment = find(userId, commitmentId);
+        Commitment commitment = findForUpdate(userId, commitmentId);
         CommitmentOccurrence occurrence = occurrences
                 .findByIdentityForUpdate(commitmentId, scheduledDate, userId)
                 .orElseThrow(() -> new NotFoundException("Ocorrência", commitmentId));
@@ -379,6 +379,12 @@ public class OccurrenceService {
 
     private Commitment find(Long userId, Long commitmentId) {
         return commitments.findByIdAndUserId(commitmentId, userId)
+                .orElseThrow(() -> new NotFoundException("Compromisso", commitmentId));
+    }
+
+    /** For writes: must be the first load of the bill in the transaction. */
+    private Commitment findForUpdate(Long userId, Long commitmentId) {
+        return commitments.findByIdAndUserIdForUpdate(commitmentId, userId)
                 .orElseThrow(() -> new NotFoundException("Compromisso", commitmentId));
     }
 }
