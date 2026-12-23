@@ -272,8 +272,11 @@ requisição:
   de desfazer uma ligação; se ela falhar, diz isso e oferece conferir de novo.
 - **Resumo do mês** (`/month-summary`): não mostra previsão. A tela olha para
   trás: uma frase sobre o mês e uma grade dos seis meses até ele (entrou, saiu,
-  sobrou e categorias), lida do relatório anual. O que vem pela frente fica na
-  tela inicial e em `/forecast`.
+  sobrou e categorias), lida do relatório anual. O relatório só responde até o
+  ano corrente: um mês de um ano seguinte aparece como "Ainda sem comparação"
+  (diferente de "—", que é mês sem lançamento), esse ano nunca é pedido à API e,
+  se nenhum dos seis meses puder ser comparado, uma linha substitui a grade. O
+  que vem pela frente fica na tela inicial e em `/forecast`.
 
 ## Limitações conhecidas
 
