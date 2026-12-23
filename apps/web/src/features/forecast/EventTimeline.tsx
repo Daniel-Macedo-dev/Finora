@@ -11,7 +11,9 @@ import {
   type ForecastCurrencySummary,
   type ForecastEvent,
   type ForecastMonth,
+  type ForecastSource,
 } from './types'
+import type { Account } from '../shared/types'
 
 const dayMonth = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
@@ -41,19 +43,43 @@ function eventRoute(event: ForecastEvent): string | null {
   return null
 }
 
-/**
- * What a row has to say about where the money comes from. A projected recurring
- * entry is what this page is made of, so that source goes without saying, as does
- * the account named once above the ledger (or picked in the filter).
- */
-function sourceText(event: ForecastEvent, silentAccountId: number | null): string {
+/** A projected recurring entry is what this page is made of: its rows write no source. */
+const SILENT_SOURCE: ForecastSource = 'RECURRING_ACCOUNT_OCCURRENCE'
+
+/** What a row has to say about where the money comes from. */
+function sourceText(event: ForecastEvent, namesAccount: boolean): string {
   return [
-    event.source === 'RECURRING_ACCOUNT_OCCURRENCE' ? null : FORECAST_SOURCE_LABELS[event.source],
-    silentAccountId !== null && event.accountId === silentAccountId ? null : event.accountName,
+    event.source === SILENT_SOURCE ? null : FORECAST_SOURCE_LABELS[event.source],
+    namesAccount ? event.accountName : null,
     event.unassigned ? 'sem conta definida' : null,
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+/**
+ * How the list says whose money it is. With two accounts or more in it, each row
+ * names its own. With one, no row does: the line at the top names it, unless the
+ * person has no other open account to mistake it for. A filtered account is
+ * named by the filter. That line also says what a row without a source is.
+ */
+function listNaming(events: ForecastEvent[], filteredAccountId: number | null, openAccounts?: Account[]) {
+  const accounts = new Map<number, string | null>()
+  for (const event of events) {
+    if (event.accountId !== null) accounts.set(event.accountId, event.accountName)
+  }
+  const unfiltered = filteredAccountId === null
+  const [only] = accounts.size === 1 ? accounts : []
+  // Without the accounts list there is no telling, so the name is said.
+  const named = unfiltered && only && (openAccounts?.some((account) => account.id !== only[0]) ?? true)
+  const note = [
+    named && `Tudo em ${only[1]}${events.some((event) => event.unassigned) ? ', salvo o que está sem conta definida' : ''}.`,
+    events.some((event) => event.source === SILENT_SOURCE) &&
+      'Linha sem origem escrita é um recorrente projetado, ainda não lançado.',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  return { namesAccount: unfiltered && accounts.size > 1, note }
 }
 
 function monthLabel(month: string): string {
@@ -126,14 +152,14 @@ function AlreadyRecordedInside({ id }: { id: string }) {
 function EventRow({
   event,
   provisionalFrom,
-  silentAccountId,
+  namesAccount,
 }: {
   event: ForecastEvent
   provisionalFrom?: string | null
-  silentAccountId: number | null
+  namesAccount: boolean
 }) {
   const route = eventRoute(event)
-  const source = sourceText(event, silentAccountId)
+  const source = sourceText(event, namesAccount)
   const balance = event.balanceAfter
   const negative = balance !== null && balance < 0
   const provisional = balance !== null && isProvisionalOn(provisionalFrom, event.date)
@@ -195,17 +221,17 @@ function SeriesItem({
   open,
   onToggle,
   provisionalFrom,
-  silentAccountId,
+  namesAccount,
 }: {
   series: SeriesRow
   open: boolean
   onToggle: () => void
   provisionalFrom?: string | null
-  silentAccountId: number | null
+  namesAccount: boolean
 }) {
   const listId = useId()
   const { first, last, events } = series
-  const source = sourceText(first, silentAccountId)
+  const source = sourceText(first, namesAccount)
   const count = events.length
   const askId = useId()
   const asks = events.some((event) => event.likelyRecorded)
@@ -252,7 +278,7 @@ function SeriesItem({
               key={`${event.date}-${index}`}
               event={event}
               provisionalFrom={provisionalFrom}
-              silentAccountId={silentAccountId}
+              namesAccount={namesAccount}
             />
           ))}
         </ul>
@@ -310,12 +336,12 @@ function withLine(rows: ReactNode[], at: number | undefined, from: string | null
 function LateGroup({
   events,
   summary,
-  silentAccountId,
+  namesAccount,
   lineAt,
 }: {
   events: ForecastEvent[]
   summary?: ForecastCurrencySummary
-  silentAccountId: number | null
+  namesAccount: boolean
   /** The row the provisional line goes before, when it falls in this group. */
   lineAt?: number
 }) {
@@ -327,7 +353,7 @@ function LateGroup({
       key={`${event.dueDate}|${index}|${event.description}`}
       event={event}
       provisionalFrom={from}
-      silentAccountId={silentAccountId}
+      namesAccount={namesAccount}
     />
   ))
   return (
@@ -361,18 +387,18 @@ function LateGroup({
 export default function EventTimeline({
   events,
   summary,
-  silentAccountId = null,
-  usualAccountName,
+  filteredAccountId,
+  openAccounts,
 }: {
   /** The events of one currency, in the order the API sent them. */
   events: ForecastEvent[]
   summary?: ForecastCurrencySummary
-  /** The account whose rows do not name it. */
-  silentAccountId?: number | null
-  /** Set when the ledger itself has to name that account, once, at its top. */
-  usualAccountName?: string
+  filteredAccountId: number | null
+  /** `undefined` while the accounts list is loading or could not be loaded. */
+  openAccounts?: Account[]
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
+  const { namesAccount, note } = listNaming(events, filteredAccountId, openAccounts)
   const late = events.filter((event) => event.dueStatus === 'LATE')
   // A late bill counts on `date`, so that month's figures include what is listed above.
   const lateByMonth = new Map<string, LateRows>()
@@ -424,25 +450,23 @@ export default function EventTimeline({
         open={open.has(item.key)}
         onToggle={() => toggle(item.key)}
         provisionalFrom={summary?.provisionalFrom}
-        silentAccountId={silentAccountId}
+        namesAccount={namesAccount}
       />
     ) : (
       <EventRow
         key={item.key}
         event={item.event}
         provisionalFrom={summary?.provisionalFrom}
-        silentAccountId={silentAccountId}
+        namesAccount={namesAccount}
       />
     )
   }
 
   return (
     <div className="forecast-timeline">
-      {usualAccountName && (
-        <p className="forecast-usual-account">{usualAccountName}, salvo quando a linha diz outra conta.</p>
-      )}
+      {note && <p className="forecast-list-note">{note}</p>}
       {late.length > 0 && (
-        <LateGroup events={late} summary={summary} silentAccountId={silentAccountId} lineAt={lineAtIn('late')} />
+        <LateGroup events={late} summary={summary} namesAccount={namesAccount} lineAt={lineAtIn('late')} />
       )}
       {months.map((month) => {
         const group = groups.get(month)

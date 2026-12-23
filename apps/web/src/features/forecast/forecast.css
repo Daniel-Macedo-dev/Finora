@@ -506,8 +506,8 @@
   margin: 0;
 }
 
-/* The account most rows come from, said once. */
-.forecast-usual-account {
+/* What the rows leave unsaid (the one account, the projected source), said once. */
+.forecast-list-note {
   padding-inline: var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
