@@ -9,8 +9,9 @@ import { emptyTotals } from '../../lib/money'
 import { ConnectionProvider } from '../../offline/connection'
 
 /**
- * Row actions and the "Próximos 2 meses" panel. The row has one visible action
- * (Ocorrências) and one labelled menu with the rest; the panel groups repeats.
+ * The bill's actions and the "Próximos 2 meses" panel. A row only chooses the
+ * bill; the panel beside the list has Editar and one labelled menu with the
+ * rest, and with nothing chosen it groups the next months' repeats.
  */
 
 const LONG_ACCOUNT = 'Conta Corrente Nubank Ultravioleta Premium Internacional'
@@ -113,21 +114,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('ações da linha', () => {
-  it('mostra uma ação com texto e um menu rotulado, sem quatro ícones soltos', async () => {
+/** Chooses the bill's row and returns its panel. */
+async function choose(description: string) {
+  await userEvent.click(
+    await screen.findByRole('button', { name: `Ocorrências de ${description}` }),
+  )
+  return screen.getByRole('region', { name: `Ocorrências de ${description}` })
+}
+
+/** Chooses the bill and returns the button of its menu. */
+async function menuTrigger(description: string) {
+  const panel = await choose(description)
+  return within(panel).getByRole('button', { name: `Mais ações de ${description}` })
+}
+
+describe('ações do recorrente escolhido', () => {
+  it('a linha só escolhe; o painel tem Editar e um menu rotulado, sem quatro ícones soltos', async () => {
     mockApi()
     renderPage()
-    const trigger = await screen.findByRole('button', { name: 'Mais ações de Academia' })
+    const choice = await screen.findByRole('button', { name: 'Ocorrências de Academia' })
+    expect(within(choice.closest('li') as HTMLElement).getAllByRole('button')).toEqual([choice])
 
+    const trigger = await menuTrigger('Academia')
     expect(trigger).toHaveTextContent('Mais ações')
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    const row = trigger.closest('li') as HTMLElement
-    expect(within(row).getByRole('button', { name: 'Ocorrências de Academia' })).toHaveTextContent(
-      'Ocorrências',
-    )
+    const panel = screen.getByRole('region', { name: 'Ocorrências de Academia' })
+    expect(within(panel).getByRole('button', { name: 'Editar' })).toBeInTheDocument()
     for (const name of ['Pausar Academia', 'Editar Academia', 'Excluir Academia']) {
-      expect(within(row).queryByRole('button', { name })).not.toBeInTheDocument()
+      expect(within(panel).queryByRole('button', { name })).not.toBeInTheDocument()
     }
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
@@ -135,20 +150,20 @@ describe('ações da linha', () => {
   it('abre o menu com itens de texto e foco no primeiro', async () => {
     mockApi()
     renderPage()
-    const trigger = await screen.findByRole('button', { name: 'Mais ações de Academia' })
+    const trigger = await menuTrigger('Academia')
     await userEvent.click(trigger)
 
     const menu = screen.getByRole('menu', { name: 'Ações de Academia' })
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
     const items = within(menu).getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Pausar', 'Editar', 'Excluir'])
+    expect(items.map((item) => item.textContent)).toEqual(['Pausar', 'Excluir'])
     expect(items[0]).toHaveFocus()
   })
 
   it('oferece Retomar quando o recorrente está pausado', async () => {
     mockApi([{ ...ACADEMIA, active: false }])
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Mais ações de Academia' }))
+    await userEvent.click(await menuTrigger('Academia'))
 
     expect(screen.getByRole('menuitem', { name: 'Retomar' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Pausar' })).not.toBeInTheDocument()
@@ -157,11 +172,9 @@ describe('ações da linha', () => {
   it('anda entre os itens com as setas, Home e End, sem sair do menu', async () => {
     mockApi()
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Mais ações de Academia' }))
-    const [pause, edit, remove] = screen.getAllByRole('menuitem')
+    await userEvent.click(await menuTrigger('Academia'))
+    const [pause, remove] = screen.getAllByRole('menuitem')
 
-    await userEvent.keyboard('{ArrowDown}')
-    expect(edit).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     expect(remove).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
@@ -177,7 +190,7 @@ describe('ações da linha', () => {
   it('fecha com Escape e devolve o foco ao botão', async () => {
     mockApi()
     renderPage()
-    const trigger = await screen.findByRole('button', { name: 'Mais ações de Academia' })
+    const trigger = await menuTrigger('Academia')
     await userEvent.click(trigger)
     await userEvent.keyboard('{Escape}')
 
@@ -189,7 +202,7 @@ describe('ações da linha', () => {
   it('fecha ao clicar fora, sem tirar o foco de onde a pessoa clicou', async () => {
     mockApi()
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Mais ações de Academia' }))
+    await userEvent.click(await menuTrigger('Academia'))
     expect(screen.getByRole('menu')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('heading', { name: 'Recorrentes' }))
@@ -199,30 +212,73 @@ describe('ações da linha', () => {
   it('só deixa um menu aberto por vez', async () => {
     mockApi()
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Mais ações de Academia' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Mais ações de Streaming' }))
+    await userEvent.click(await menuTrigger('Academia'))
+    await userEvent.click(await menuTrigger('Streaming'))
 
     expect(screen.getAllByRole('menu')).toHaveLength(1)
     expect(screen.getByRole('menu', { name: 'Ações de Streaming' })).toBeInTheDocument()
   })
 
-  it('funciona só com o teclado: Enter abre, seta desce, Enter escolhe Editar', async () => {
+  it('escolhe pelo teclado sem mover o foco, e o painel vem depois da lista', async () => {
     mockApi()
     renderPage()
-    const trigger = await screen.findByRole('button', { name: 'Mais ações de Academia' })
+    const choice = await screen.findByRole('button', { name: 'Ocorrências de Academia' })
+    choice.focus()
+    await userEvent.keyboard('{Enter}')
+
+    const panel = screen.getByRole('region', { name: 'Ocorrências de Academia' })
+    expect(choice).toHaveFocus()
+    expect(choice).toHaveAttribute('aria-current', 'true')
+    const list = screen.getByRole('region', { name: 'Recorrentes cadastrados' })
+    expect(list.compareDocumentPosition(panel)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    // The other row is next, then the panel's first control.
+    await userEvent.tab()
+    await userEvent.tab()
+    expect(
+      within(panel).getByRole('button', { name: 'Voltar aos próximos 2 meses' }),
+    ).toHaveFocus()
+  })
+
+  it('volta aos próximos 2 meses e devolve o foco à linha', async () => {
+    mockApi()
+    renderPage()
+    const panel = await choose('Academia')
+    expect(screen.queryByRole('complementary', { name: 'Próximos vencimentos' })).toBeNull()
+    await userEvent.click(
+      within(panel).getByRole('button', { name: 'Voltar aos próximos 2 meses' }),
+    )
+
+    expect(screen.getByRole('complementary', { name: 'Próximos vencimentos' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ocorrências de Academia' })).toHaveFocus()
+  })
+
+  it('funciona só com o teclado: Enter em Editar abre o formulário', async () => {
+    mockApi()
+    renderPage()
+    const panel = await choose('Academia')
+    within(panel).getByRole('button', { name: 'Editar' }).focus()
+    await userEvent.keyboard('{Enter}')
+
+    expect(await screen.findByRole('dialog', { name: 'Editar recorrente' })).toBeInTheDocument()
+  })
+
+  it('funciona só com o teclado: Enter abre o menu, seta desce, Enter escolhe Excluir', async () => {
+    mockApi()
+    renderPage()
+    const trigger = await menuTrigger('Academia')
     trigger.focus()
     await userEvent.keyboard('{Enter}')
     await userEvent.keyboard('{ArrowDown}')
     await userEvent.keyboard('{Enter}')
 
-    expect(await screen.findByRole('dialog', { name: 'Editar recorrente' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Excluir recorrente' })).toBeInTheDocument()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
   it('abre o menu com a seta para baixo estando no botão', async () => {
     mockApi()
     renderPage()
-    const trigger = await screen.findByRole('button', { name: 'Mais ações de Academia' })
+    const trigger = await menuTrigger('Academia')
     trigger.focus()
     await userEvent.keyboard('{ArrowDown}')
 
@@ -233,7 +289,7 @@ describe('ações da linha', () => {
   it('Pausar chama a API, fecha o menu e devolve o foco ao botão', async () => {
     const fetchMock = mockApi()
     renderPage()
-    const trigger = await screen.findByRole('button', { name: 'Mais ações de Academia' })
+    const trigger = await menuTrigger('Academia')
     await userEvent.click(trigger)
     await userEvent.click(screen.getByRole('menuitem', { name: 'Pausar' }))
 
@@ -251,7 +307,7 @@ describe('ações da linha', () => {
   it('Excluir é o último item, separado e com a ação destrutiva marcada', async () => {
     mockApi()
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Mais ações de Academia' }))
+    await userEvent.click(await menuTrigger('Academia'))
     const remove = screen.getByRole('menuitem', { name: 'Excluir' })
 
     expect(remove).toHaveClass('action-menu-item-danger')
@@ -259,14 +315,15 @@ describe('ações da linha', () => {
     expect(await screen.findByRole('dialog', { name: 'Excluir recorrente' })).toBeInTheDocument()
   })
 
-  it('Ocorrências abre o diálogo de ocorrências', async () => {
+  it('escolher a linha mostra as ocorrências no painel, sem abrir diálogo', async () => {
     mockApi()
     renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: 'Ocorrências de Academia' }))
+    const panel = await choose('Academia')
 
     expect(
-      await screen.findByRole('dialog', { name: 'Ocorrências — Academia' }),
+      await within(panel).findByText('Nenhuma ocorrência nesta janela de seis meses.'),
     ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
 
@@ -274,24 +331,22 @@ describe('linha do recorrente', () => {
   it('diz o destino em texto discreto, sem selo colorido', async () => {
     mockApi()
     renderPage()
-    const row = (await screen.findByRole('button', { name: 'Mais ações de Academia' })).closest(
-      'li',
-    ) as HTMLElement
-    const destination = within(row).getByText(`Lançamento em conta · ${LONG_ACCOUNT}`)
+    const panel = await choose('Academia')
+    const destination = within(panel).getByText(`Lançamento em conta · ${LONG_ACCOUNT}`)
 
     expect(destination.className).not.toMatch(/badge/)
-    expect(row.querySelector('.badge-info')).toBeNull()
+    expect(panel.querySelector('.badge-info')).toBeNull()
     // The category stays neutral; nothing here carries the info hue.
-    expect(within(row).getByText('Saúde')).toHaveClass('badge-neutral')
+    expect(within(panel).getByText('Saúde')).toHaveClass('badge-neutral')
   })
 
   it('mantém o selo Automático só quando o recorrente é automático', async () => {
     mockApi([ACADEMIA, { ...STREAMING, executionMode: 'AUTOMATIC' }])
     renderPage()
-    const first = (await screen.findByRole('button', { name: 'Mais ações de Academia' })).closest(
+    const first = (await screen.findByRole('button', { name: 'Ocorrências de Academia' })).closest(
       'li',
     ) as HTMLElement
-    const second = screen.getByRole('button', { name: 'Mais ações de Streaming' }).closest(
+    const second = screen.getByRole('button', { name: 'Ocorrências de Streaming' }).closest(
       'li',
     ) as HTMLElement
 

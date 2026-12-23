@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertOctagon } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import FormActions from '../../components/FormActions'
@@ -10,6 +9,7 @@ import { ErrorState, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import { useConnection } from '../../offline/connection'
+import type { LateBill } from './billState'
 import {
   useLinkCandidates,
   useOccurrenceAction,
@@ -17,6 +17,7 @@ import {
   useOccurrencePreview,
   useRescheduleOccurrence,
 } from './api'
+import Unavailable from './Unavailable'
 import {
   OCCURRENCE_STATUS_LABELS,
   type Commitment,
@@ -33,9 +34,10 @@ const STATUS_BADGE: Record<OccurrenceStatus, string> = {
   REVERSED: 'badge-neutral',
 }
 
-interface OccurrencesDialogProps {
-  commitment: Commitment | null
-  onClose: () => void
+interface OccurrencesProps {
+  commitment: Commitment
+  /** Null when the bill is not late, or the forecast could not say. */
+  late?: LateBill | null
 }
 
 function isoDaysFromToday(days: number): string {
@@ -156,17 +158,21 @@ function LinkEntryDialog({
   )
 }
 
+/** An error that shows up below the fold of the panel scrolls itself into view. */
+const reveal = (element: HTMLElement | null) => element?.scrollIntoView?.({ block: 'nearest' })
+
 /**
- * Occurrence timeline of one recurring definition: recent history plus the
- * next three months, with the lifecycle actions. Amounts and dates come from
- * the backend — this dialog never computes recurrence math.
+ * Occurrence timeline of one recurring definition, shown in the page's panel:
+ * recent history plus the next three months, with the lifecycle actions.
+ * Amounts and dates come from the backend — nothing here computes recurrence
+ * math, and which occurrence is late is what the forecast said.
  */
-export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDialogProps) {
+export default function Occurrences({ commitment, late = null }: OccurrencesProps) {
   const from = useMemo(() => isoDaysFromToday(-92), [])
   const to = useMemo(() => isoDaysFromToday(92), [])
-  const preview = useOccurrencePreview(commitment?.id ?? null, from, to)
-  const action = useOccurrenceAction(commitment?.id ?? null)
-  const reschedule = useRescheduleOccurrence(commitment?.id ?? null)
+  const preview = useOccurrencePreview(commitment.id, from, to)
+  const action = useOccurrenceAction(commitment.id)
+  const reschedule = useRescheduleOccurrence(commitment.id)
 
   const [confirming, setConfirming] = useState<{
     occurrence: Occurrence
@@ -177,16 +183,18 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
 
   // Whether the API answers, which the computer's network does not tell.
   const online = useConnection().state === 'ONLINE'
-  const link = useOccurrenceLink(commitment?.id ?? null)
+  const link = useOccurrenceLink(commitment.id)
   const [linking, setLinking] = useState<Occurrence | null>(null)
   // The row awaiting focus after a link or unlink answer.
   const [focusRow, setFocusRow] = useState<string | null>(null)
   // Ahead of this an entry cannot be within reach, so the row offers nothing.
   const linkHorizon = isoDaysFromToday(31)
-  const [lookup] = useLinkCandidates(
-    commitment?.id ?? null,
-    linking ? [linking.scheduledDate] : [],
-  )
+  const [lookup] = useLinkCandidates(commitment.id, linking ? [linking.scheduledDate] : [])
+
+  const root = useRef<HTMLDivElement>(null)
+  const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector)
+  // The row an action was sent for: the answer may take its button away.
+  const acted = useRef<{ date: string; since: number } | null>(null)
 
   // The one place that picks the focus: any answer may add or remove row controls.
   useEffect(() => {
@@ -196,9 +204,9 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
     for (const selector of [
       `[data-focus="link-${focusRow}"]`,
       `[data-focus="unlink-${focusRow}"]:enabled`,
-      '.dialog-wide .dialog-close',
+      `[data-focus="row-${focusRow}"]`,
     ]) {
-      const target = document.querySelector<HTMLElement>(selector)
+      const target = find(selector)
       if (target) {
         target.focus()
         setFocusRow(null)
@@ -207,11 +215,24 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
     }
   }, [focusRow, linking, preview.data])
 
-  if (!commitment) {
-    return null
+  // After the other actions focus moves only if it was lost, and only to the row.
+  useEffect(() => {
+    const waiting = acted.current
+    if (!waiting || confirming || rescheduling || preview.dataUpdatedAt === waiting.since) {
+      return
+    }
+    acted.current = null
+    if (document.activeElement === document.body) {
+      find(`[data-focus="row-${waiting.date}"]`)?.focus()
+    }
+  })
+
+  function watch(occurrence: Occurrence) {
+    acted.current = { date: occurrence.scheduledDate, since: preview.dataUpdatedAt }
   }
 
   function run(occurrence: Occurrence, kind: 'materialize' | 'retry' | 'skip' | 'unskip' | 'reverse') {
+    watch(occurrence)
     action.mutate(
       { date: occurrence.scheduledDate, action: kind },
       // Close the confirmation either way: on failure the occurrence becomes
@@ -251,14 +272,14 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
     : null
 
   return (
-    <>
-      <Dialog
-        open
-        title={`Ocorrências — ${commitment.description}`}
-        onClose={onClose}
-        wide
-      >
-        {preview.isPending ? (
+    <div className="occurrences" ref={root}>
+      <h3 className="occurrences-title">Ocorrências</h3>
+        {!preview.data && !online ? (
+          <Unavailable
+            message="As datas deste recorrente não estão disponíveis: o Finora não está respondendo."
+            onRetry={() => void preview.refetch()}
+          />
+        ) : preview.isPending ? (
           <p className="panel-empty">Carregando ocorrências…</p>
         ) : preview.isError ? (
           <ErrorState error={preview.error} onRetry={() => preview.refetch()} />
@@ -266,23 +287,36 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
           <p className="panel-empty">Nenhuma ocorrência nesta janela de seis meses.</p>
         ) : preview.data ? (
           <>
-            <p className="commitment-form-note">
+            <p className="occurrences-window">
               Janela: {formatDate(preview.data.from)} a {formatDate(preview.data.to)}. Pagamentos
               executados criam registros reais; estornos os desfazem exatamente uma vez.
             </p>
-            <div className="table-wrap">
-              <table className="data reflow occurrence-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Data</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Registro</th>
-                    <th scope="col">
-                      <span className="visually-hidden">Ações</span>
-                    </th>
+            {action.isError && (
+              <div role="alert" className="field-error" ref={reveal}>
+                {errorMessage(action.error)}
+              </div>
+            )}
+            {!online && (
+              <p role="status" className="field-error">
+                O Finora não está respondendo. Vincular ou desfazer o vínculo só funciona quando ele responde.
+              </p>
+            )}
+            {link.isError && linking === null && (
+              <div role="alert" className="field-error" ref={reveal}>
+                {errorMessage(link.error)}
+              </div>
+            )}
+              {/* Explicit roles: the rows are laid out as a grid. */}
+              <table className="occurrence-table" role="table">
+                <thead className="visually-hidden" role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">Data</th>
+                    <th scope="col" role="columnheader">Status</th>
+                    <th scope="col" role="columnheader">Registro</th>
+                    <th scope="col" role="columnheader">Ações</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {preview.data.occurrences.map((occurrence) => {
                     const offersLink = occurrence.effectiveDate <= linkHorizon
                     const asks = occurrence.confirmationDue
@@ -297,9 +331,22 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                     const endedText = moved
                       ? 'Data original depois do fim do recorrente'
                       : 'Depois do fim do recorrente'
+                    // The same mark as the bill's row, on the date the forecast names.
+                    const overdue =
+                      pending &&
+                      !ended &&
+                      !asks &&
+                      !failed &&
+                      (late?.scheduledDates.has(occurrence.scheduledDate) ?? false)
                     return (
-                    <tr key={occurrence.scheduledDate}>
-                      <td>
+                    <tr
+                      key={occurrence.scheduledDate}
+                      className={`occurrence-row${pending && !ended ? ' occurrence-row-pending' : ''}`}
+                      role="row"
+                      tabIndex={-1}
+                      data-focus={`row-${occurrence.scheduledDate}`}
+                    >
+                      <td className="occurrence-date" role="cell">
                         {formatDate(occurrence.effectiveDate)}
                         {moved && (
                           <span className="occurrence-moved">
@@ -308,17 +355,18 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td className="occurrence-status" role="cell">
                         <span
                           className={`badge ${
                             ended
                               ? 'badge-neutral occurrence-ended'
                               : asks
                                 ? 'badge-info'
-                                : STATUS_BADGE[occurrence.status]
+                                : overdue
+                                  ? 'badge-negative'
+                                  : STATUS_BADGE[occurrence.status]
                           }`}
                         >
-                          {failed && <AlertOctagon size={13} aria-hidden="true" />}
                           {ended
                             ? // A list older than this answer may not know the end date yet.
                               commitment.endDate
@@ -328,7 +376,9 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                               ? 'Já lançada'
                               : asks
                                 ? 'Já está lançado?'
-                                : OCCURRENCE_STATUS_LABELS[occurrence.status]}
+                                : overdue
+                                  ? 'Atrasada'
+                                  : OCCURRENCE_STATUS_LABELS[occurrence.status]}
                         </span>
                         {failed && occurrence.failureMessage && (
                           <span className="occurrence-failure"> {occurrence.failureMessage}</span>
@@ -339,7 +389,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                           </span>
                         )}
                       </td>
-                      <td data-secondary>
+                      <td className="occurrence-record" role="cell">
                         {occurrence.linked ? (
                           <Link
                             to={
@@ -367,13 +417,10 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                             'Compra no cartão'
                           )
                         ) : (
-                          '—'
+                          <span className="visually-hidden">Sem registro</span>
                         )}
                       </td>
-                      <td data-actions>
-                        {/* The flex box lives inside the cell: a cell turned into a
-                            flex box stops being a table cell and its row borders
-                            no longer line up with the other cells. */}
+                      <td className="occurrence-act" role="cell">
                         <div className="occurrence-actions">
                           {pending && !ended && (
                             <>
@@ -462,28 +509,8 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                   })}
                 </tbody>
               </table>
-            </div>
-            <p className="stat-footnote">
-              Valor por ocorrência: <Money value={commitment.amount} currency={commitment.currency} />
-            </p>
-            {action.isError && (
-              <div role="alert" className="field-error">
-                {errorMessage(action.error)}
-              </div>
-            )}
-            {!online && (
-              <p role="status" className="field-error">
-                O Finora não está respondendo. Vincular ou desfazer o vínculo só funciona quando ele responde.
-              </p>
-            )}
-            {link.isError && linking === null && (
-              <div role="alert" className="field-error">
-                {errorMessage(link.error)}
-              </div>
-            )}
           </>
         ) : null}
-      </Dialog>
 
       {linking && (
         <LinkEntryDialog
@@ -535,6 +562,7 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
           onSubmit={(event) => {
             event.preventDefault()
             if (rescheduling && newDate) {
+              watch(rescheduling)
               reschedule.mutate(
                 { date: rescheduling.scheduledDate, newDate },
                 { onSuccess: () => setRescheduling(null) },
@@ -568,6 +596,6 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
           </div>
         </form>
       </Dialog>
-    </>
+    </div>
   )
 }

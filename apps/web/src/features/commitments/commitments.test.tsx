@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import CommitmentForm from './CommitmentForm'
 import CommitmentsPage from './CommitmentsPage'
-import OccurrencesDialog from './OccurrencesDialog'
+import Occurrences from './OccurrencesDialog'
 import { OCCURRENCE_STATUS_LABELS, type Commitment } from './types'
 import { ConnectionProvider } from '../../offline/connection'
 
@@ -273,7 +273,7 @@ describe('local "today" at 22:30 in UTC-3', () => {
     )
     renderWithRouter(<CommitmentsPage />)
     const row = (await screen.findByText('Academia')).closest('li') as HTMLElement
-    expect(within(row).queryByText('Encerrado')).not.toBeInTheDocument()
+    expect(within(row).queryByText('Encerrada')).not.toBeInTheDocument()
   })
 
   it('marks a commitment that ended yesterday (local day) as ended', async () => {
@@ -291,7 +291,7 @@ describe('local "today" at 22:30 in UTC-3', () => {
     )
     renderWithRouter(<CommitmentsPage />)
     const row = (await screen.findByText('Academia')).closest('li') as HTMLElement
-    expect(within(row).getByText('Encerrado')).toBeInTheDocument()
+    expect(within(row).getByText('Encerrada')).toBeInTheDocument()
   })
 
   it('asks for the occurrence window around the local day', async () => {
@@ -304,7 +304,7 @@ describe('local "today" at 22:30 in UTC-3', () => {
         return jsonResponse({ from: '', to: '', occurrences: [] })
       }),
     )
-    renderWithRouter(<OccurrencesDialog commitment={COMMITMENT} onClose={() => undefined} />)
+    renderWithRouter(<Occurrences commitment={COMMITMENT} />)
     await waitFor(() => expect(urls.some((url) => url.includes('/occurrences?'))).toBe(true))
     const url = urls.find((candidate) => candidate.includes('/occurrences?')) as string
     // 92 days either side of 2026-03-14 (not of the UTC day 2026-03-15).
@@ -317,8 +317,8 @@ describe('local "today" at 22:30 in UTC-3', () => {
       'fetch',
       vi.fn(async () => jsonResponse({ from: '', to: '', occurrences: [] })),
     )
-    renderWithRouter(<OccurrencesDialog commitment={COMMITMENT} onClose={() => undefined} />)
-    await screen.findByRole('dialog')
+    renderWithRouter(<Occurrences commitment={COMMITMENT} />)
+    await screen.findByText(/Nenhuma ocorrência nesta janela/)
     expect(document.body.textContent).not.toMatch(/Passo \d+ de \d+/)
   })
 })

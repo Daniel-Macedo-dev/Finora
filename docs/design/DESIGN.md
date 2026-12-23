@@ -410,6 +410,10 @@ Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previs
 - **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
 - **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
 
+### Recorrentes
+
+Uma lista de cerca de 340 px à esquerda e, ao lado, a conta escolhida, sem diálogo para as datas. A assinatura da página é a palavra da exceção numa coluna própria ("Atrasada", "Falhou", "Pausada", "Encerrada"). Uma conta ativa sem exceção não leva palavra nenhuma, e o nome ocupa a coluna: o título do grupo basta, e a tela não afirma um "sem atraso" que não pode provar. Os grupos são "Precisa de você" (falhas e atrasos, inclusive de conta já encerrada), "Ativos" (pela próxima data; sem data, no fim) e, recolhidos, os pausados e encerrados. O painel tem o nome, o valor, Editar, "Mais ações", destino, categoria e cadência, e as ocorrências com as suas ações; sem escolha, mostra os próximos 2 meses, com "A pagar" e "A receber" separados. Atraso é o que a previsão marca; a tela não o calcula.
+
 ### Contas
 
 Um balanço numa coluna: títulos "Conta", "Tipo", "Inicial" e "Saldo atual" presos sob o cabeçalho do app e uma linha de cerca de 48 px por conta, com as ações ("Editar" e "Mais ações", só ícones) no fim dela. As contas vêm agrupadas por moeda; o título de cada grupo é uma régua que termina no subtotal da API, alinhado à coluna do saldo. A assinatura da página é essa coluna: algarismos tabulares, à direita e mais pesados que o resto da linha; saldo negativo leva o menos e o vermelho. Com saldo em moeda estrangeira, seja uma ou várias, o total estimado na moeda base (ou o aviso de cotação que falta) é dito uma vez, no fim; só quando a moeda é a base não há estimativa, e o total aparece só no grupo. As arquivadas ficam recolhidas abaixo, agrupadas do mesmo modo. Não há número grande, blocos de resumo nem gráfico.

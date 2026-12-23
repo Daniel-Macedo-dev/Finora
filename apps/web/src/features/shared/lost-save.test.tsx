@@ -277,7 +277,7 @@ describe('S1: a sent save whose answer is lost', () => {
     await user.click(await screen.findByRole('button', { name: 'Executar' }))
     await user.click(dialogNamed(/Executar ocorrência/).getByRole('button', { name: 'Executar' }))
 
-    await expectAlert(dialogNamed('Ocorrências — Academia'), LOST)
+    await expectAlert(within(screen.getByRole('region', { name: 'Ocorrências de Academia' })), LOST)
     expect(server.sent).toEqual([`POST /commitments/5/occurrences/${TODAY}/materialize`])
   })
 })
@@ -483,7 +483,8 @@ describe('S7: a lost answer to an edit or a delete', () => {
 
   it('does the same for a recurring bill', async () => {
     const user = open(<CommitmentsPage />)
-    await user.click(await screen.findByRole('button', { name: 'Mais ações de Academia' }))
+    await user.click(await screen.findByRole('button', { name: 'Ocorrências de Academia' }))
+    await user.click(screen.getByRole('button', { name: 'Mais ações de Academia' }))
     await user.click(screen.getByRole('menuitem', { name: 'Excluir' }))
     await loseAfterClosing(user, () =>
       user.click(dialogNamed('Excluir recorrente').getByRole('button', { name: 'Excluir' })))
