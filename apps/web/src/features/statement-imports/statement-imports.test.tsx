@@ -594,6 +594,23 @@ describe('ImportDetail preview', () => {
     })
   })
 
+  it('prompts an empty category with the short word and keeps the accessible name', async () => {
+    const uncategorized = { ...BASE_ITEM, selectedCategoryId: null, selectedCategoryName: null }
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse({ ...BATCH, items: [uncategorized] }),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    const select = await screen.findByRole<HTMLSelectElement>('combobox', {
+      name: 'Categoria de Padaria São João',
+    })
+    expect(select.selectedOptions[0].textContent).toBe('Categoria')
+  })
+
   it('holds a second change to a row until the first item save is answered', async () => {
     const uncategorized = { ...BASE_ITEM, selectedCategoryId: null, selectedCategoryName: null }
     let releaseFirst: (response: Response) => void = () => undefined
