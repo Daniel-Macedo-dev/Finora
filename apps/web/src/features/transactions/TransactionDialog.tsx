@@ -1,6 +1,9 @@
 import { useEffect, type ComponentProps } from 'react'
 import Dialog from '../../components/Dialog'
 import { useConnectionNotice } from '../../components/connectionNotice'
+import { OfflineMutationError } from '../../lib/api'
+import { isDesktopApp } from '../../lib/desktop'
+import { useConnection } from '../../offline/connection'
 import TransactionForm from './TransactionForm'
 import { useCreateTransaction, useUpdateTransaction } from './api'
 import type { Transaction, TransactionRequest } from './types'
@@ -22,6 +25,15 @@ interface TransactionDialogProps {
  */
 function ConnectedForm(props: Omit<ComponentProps<typeof TransactionForm>, 'offlineRefusal'>) {
   const notice = useConnectionNotice()
+  const { retry } = useConnection()
+  const { submitError } = props
+
+  // Windows app, copy unlocked offline: the client refused without asking the
+  // API. Ask now, so the copy goes back online and the next save is sent.
+  useEffect(() => {
+    if (isDesktopApp() && submitError instanceof OfflineMutationError) retry()
+  }, [submitError, retry])
+
   return <TransactionForm {...props} offlineRefusal={notice?.refusal} />
 }
 
