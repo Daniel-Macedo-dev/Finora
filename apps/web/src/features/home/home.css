@@ -43,6 +43,13 @@
 
 .home h2 { font-size: var(--fs-title); font-weight: var(--fw-strong); }
 
+/* Empty account: the outline of what will appear, nothing to press. */
+.home .home-ghosts { display: grid; gap: var(--space-sm); max-width: 37.5rem; margin-top: var(--space-xl); }
+.home-ghosts li { display: flex; align-items: center; min-height: 3.5rem; padding-inline: var(--space-md); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); font-size: var(--fs-label); color: var(--ink-muted); }
+
+/* What cannot be pressed is not a filled block. */
+.home .btn:disabled { opacity: 1; background: transparent; box-shadow: none; border: 1px dashed var(--border-strong); color: var(--ink-muted); }
+
 /* ---------- bills: one line each ---------- */
 
 .home-bills { border-top: 1px solid var(--border); }

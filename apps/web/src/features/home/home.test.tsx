@@ -370,8 +370,10 @@ describe('the statement', () => {
     server.empty = true
     renderHome()
     expect(await screen.findByRole('link', { name: 'Cadastrar a primeira conta' })).toHaveAttribute('href', '/accounts')
-    await screen.findByRole('link', { name: 'cadastre uma conta' })
+    // No dead form: only the shape of what will be here.
     expect(screen.queryByRole('textbox', { name: 'Gastei' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Anotar' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'O que vai aparecer aqui' })).getAllByRole('listitem')).toHaveLength(3)
     expect(document.body).not.toHaveTextContent(/R\$\s0,00/)
   })
 })
@@ -553,9 +555,30 @@ describe('state changes', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     act(() => { reportApiReachability(false) })
     expect(button('Plano de saúde', /Paguei: lançar/)).toBeDisabled()
-    expect(row('Plano de saúde')).toHaveTextContent('Responder precisa de conexão.')
     expect(button('Fatura Nubank', /Registrar pagamento de/)).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Anotar' })).toBeDisabled()
+    // Said once for the whole page, not on every row.
+    expect(screen.getAllByText(/precisam? de conexão/)).toHaveLength(1)
+    // "Ainda não" records nothing, so it needs no server.
+    fireEvent.click(button('Plano de saúde', 'Ainda não'))
+    expect(row('Plano de saúde')).toHaveTextContent('Nada foi registrado.')
+  })
+
+  it('checks a lost payment again from a reconnecting app', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    server.appliedThenLost = true
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    const again = await within(row('Fatura Nubank')).findByRole('button', { name: 'Conferir de novo' })
+    // The server is back, and nothing has told the app yet.
+    server.appliedThenLost = false
+    server.down = false
+    await user.click(again)
+    await waitFor(() => expect(row('Fatura Nubank')).toHaveTextContent(/Pagamento registrado/))
+    expect(writes()).toHaveLength(1)
   })
 })
 

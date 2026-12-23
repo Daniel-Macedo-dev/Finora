@@ -89,13 +89,8 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
           {(categories.data ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
         </select>
       </div>
-      {offline && (
-        <p className="home-note home-write-wide">
-          {refusal
-            ? 'Anotar precisa de conexão.'
-            : 'Anotar aqui precisa de conexão; “Anotar gasto”, no alto, entra na fila.'}
-        </p>
-      )}
+      {/* The page says what needs the connection; this is the way around it. */}
+      {offline && !refusal && <p className="home-note home-write-wide">“Anotar gasto”, no alto, entra na fila.</p>}
       <p className="home-write-said" role="status">{saved}</p>
       {(wrong || create.error != null) && (
         <p className="home-error home-write-wide" role="alert">{wrong || errorMessage(create.error)}</p>

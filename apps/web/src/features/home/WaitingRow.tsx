@@ -336,7 +336,16 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
         {checking && !busy && (
           <p className="home-note">
             Conferindo se o pagamento chegou.{' '}
-            <button type="button" className="home-link" data-offline-allowed="true" disabled={offline} onClick={() => setRecheck((value) => value + 1)}>
+            <button
+              type="button"
+              className="home-link"
+              data-offline-allowed="true"
+              onClick={() => {
+                // Reconnecting, only the connection can say the server is back.
+                connection.retry()
+                setRecheck((value) => value + 1)
+              }}
+            >
               Conferir de novo
             </button>
           </p>
@@ -469,7 +478,6 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
         )}
 
         {busy && <p className="home-note" role="status">Salvando…</p>}
-        {offline && <p className="home-note">Responder precisa de conexão.</p>}
         {error != null && (
           <p className="home-error" role="alert">
             {errorMessage(error)} <Link to={invoice ? '/credit-cards' : '/commitments'}>Conferir</Link>

@@ -256,6 +256,8 @@ export default function HomePage() {
             </div>
           )}
           {forecast.data && !empty && waiting.size === 0 && <p className="home-lead">Nenhuma conta esperando.</p>}
+          {/* Once for the page: the rows and the entry line do not repeat it. */}
+          {offline && !empty && <p className="home-lowest">Responder e anotar aqui precisam de conexão.</p>}
         </div>
         {others.length > 0 && !oldBalance && (
           <p className="home-others">
@@ -280,13 +282,20 @@ export default function HomePage() {
       </header>
 
       {empty && (
-        <p className="home-first">
-          <Link className="btn btn-primary" to="/accounts">Cadastrar a primeira conta</Link>
-          <span>Depois dela, o saldo, as contas a pagar e o que vem pela frente aparecem aqui.</span>
-        </p>
+        <>
+          <p className="home-first">
+            <Link className="btn btn-primary" to="/accounts">Cadastrar a primeira conta</Link>
+          </p>
+          {/* The shape of what will be here; nothing to fill in yet. */}
+          <ul className="home-ghosts" aria-label="O que vai aparecer aqui">
+            <li>Contas que esperam resposta</li>
+            <li>Gastos de hoje</li>
+            <li>O que vem pela frente</li>
+          </ul>
+        </>
       )}
 
-      <div className="home-cols">
+      {!empty && <div className="home-cols">
         <div>
           {ordered.length > 0 && (
             <section aria-label="Esperando a sua resposta" className="home-bills">
@@ -368,27 +377,25 @@ export default function HomePage() {
               </ol>
             </section>
           )}
-          {!empty && (
-            <div className="home-older">
-              <button
-                type="button"
-                className="home-link"
-                data-offline-allowed="true"
-                aria-expanded={older}
-                onClick={() => setOlder(!older)}
-              >
-                Lançamentos antigos
-              </button>
-              {older && (
-                <>
-                  {before.length > 0 ? <Entries entries={before} dated /> : <p>Nada nos últimos {SPAN_DAYS} dias.</p>}
-                  <Link to="/transactions">Ver todos em Transações</Link>
-                </>
-              )}
-            </div>
-          )}
+          <div className="home-older">
+            <button
+              type="button"
+              className="home-link"
+              data-offline-allowed="true"
+              aria-expanded={older}
+              onClick={() => setOlder(!older)}
+            >
+              Lançamentos antigos
+            </button>
+            {older && (
+              <>
+                {before.length > 0 ? <Entries entries={before} dated /> : <p>Nada nos últimos {SPAN_DAYS} dias.</p>}
+                <Link to="/transactions">Ver todos em Transações</Link>
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }
