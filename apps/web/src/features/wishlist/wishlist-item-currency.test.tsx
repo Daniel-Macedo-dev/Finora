@@ -302,20 +302,20 @@ describe('wishlist item page — an item that exists only in the offline queue',
     return renderItemPage(null, `/wishlist/${localId('item-1')}`, settings)
   }
 
-  it('is shown in the cached base currency', async () => {
+  it('is shown in reais without a stamp, whatever the cached base', async () => {
     renderQueued({ baseCurrency: 'USD' })
-    expect(await screen.findByText(printed('US$ 2.500,00'))).toBeInTheDocument()
-    expect(screen.getByText(printed('US$ 2.000,00'))).toBeInTheDocument()
-    expect(screen.getByText(/À vista · US\$ 100,00/)).toBeInTheDocument()
-    expect(screen.getByText(printed('US$ 125,00'))).toBeInTheDocument()
-    expect(document.body.textContent).not.toContain('R$')
+    expect(await screen.findByText(printed('R$ 2.500,00'))).toBeInTheDocument()
+    expect(screen.getByText(printed('R$ 2.000,00'))).toBeInTheDocument()
+    expect(screen.getByText(/À vista · R\$ 100,00/)).toBeInTheDocument()
+    expect(screen.getByText(printed('R$ 125,00'))).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('US$')
   })
 
-  it('hands the cached base currency to the local price history', async () => {
+  it('hands those reais to the local price history under a JPY base', async () => {
     renderQueued({ baseCurrency: 'JPY' })
-    await screen.findByText(printed('JP¥ 2.500'), { selector: '.wishlist-detail-facts .money' })
-    expect(lastOf(childProps.localPriceHistory)?.currency).toBe('JPY')
-    expect(lastOf(childProps.capture)?.currency).toBe('JPY')
+    await screen.findByText(printed('R$ 2.500,00'), { selector: '.wishlist-detail-facts .money' })
+    expect(lastOf(childProps.localPriceHistory)?.currency).toBe('BRL')
+    expect(lastOf(childProps.capture)?.currency).toBe('BRL')
   })
 
   it('falls back to reais when the settings were never cached', async () => {

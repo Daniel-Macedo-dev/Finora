@@ -413,7 +413,7 @@ describe('the currency of an option form open when the queue is sent', () => {
     expect(formText(dialog)).not.toContain('(JPY)')
   })
 
-  it('is none, and nothing is saved, when neither the item nor the base names one', async () => {
+  it('is the stamp of the queued item when the settings cannot be read', async () => {
     settingsFail = true
     queueItem()
     const person = renderPage(ITEM_ID, { cachedSettings: false })
@@ -422,10 +422,10 @@ describe('the currency of an option form open when the queue is sent', () => {
     await person.type(dialog.getByLabelText('Loja / vendedor'), 'Loja B')
     await person.type(dialog.getByLabelText(/Preço à vista/), '80')
 
-    expect(formText(dialog)).not.toContain('(BRL)')
+    expect(formText(dialog)).toContain('(BRL)')
     await person.click(dialog.getByRole('button', { name: 'Adicionar opção' }))
-    expect(await dialog.findByRole('alert')).toHaveTextContent('Moeda do item indisponível.')
-    expect(vaultPayload().outbox).toHaveLength(1)
+    await waitFor(() => expect(vaultPayload().outbox).toHaveLength(2))
+    expect(vaultPayload().outbox[1]).toMatchObject({ baseCurrency: 'BRL' })
   })
 })
 
