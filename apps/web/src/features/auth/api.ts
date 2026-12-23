@@ -6,7 +6,7 @@ import {
   type MutateOptions,
   type UseMutationOptions,
 } from '@tanstack/react-query'
-import { api, ApiError } from '../../lib/api'
+import { api, ApiError, StaleSessionError } from '../../lib/api'
 import type {
   AuthUser,
   LoginRequest,
@@ -16,7 +16,7 @@ import type {
   RegisterRequest,
   RegisterResponse,
 } from './types'
-import { setOfflineUnlocked } from '../../offline/session'
+import { sessionStamp, setOfflineUnlocked } from '../../offline/session'
 
 export const AUTH_ME_KEY = ['auth', 'me'] as const
 
@@ -47,6 +47,12 @@ export function useCurrentUser() {
       } catch (error) {
         if (error instanceof ApiError && error.isUnauthenticated) {
           return null
+        }
+        // The session changed while this was on its way: what is known since
+        // stands, and there is no failure to show.
+        if (error instanceof StaleSessionError) {
+          const known = queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY)
+          if (known !== undefined) return known
         }
         throw error
       }
@@ -184,7 +190,13 @@ export function useLogout() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => api.post<void>('/auth/logout'),
-    onSettled: () => {
+    onMutate: () => ({ stillSameSession: sessionStamp() }),
+    onSettled: (_answer, _error, _variables, context) => {
+      // Somebody signed in since the request left: that login is not this one's
+      // to end. A session that only ended is still cleared.
+      const signedInSince = !context?.stillSameSession()
+        && queryClient.getQueryData<AuthUser | null>(AUTH_ME_KEY) != null
+      if (signedInSince) return
       // Even if the request failed the local state must not keep stale data.
       setOfflineUnlocked(false)
       resetForNewIdentity(queryClient, null)

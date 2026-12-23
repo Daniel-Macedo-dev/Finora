@@ -39,6 +39,10 @@ derivada do recurso, nunca aceita do cliente.
   `SameSite=Lax`, `Secure` configurável (`FINORA_COOKIE_SECURE`, ligar em HTTPS),
   `Path=/`.
 - Login programático rotaciona o id da sessão (proteção contra fixation).
+- No cliente web, a resposta de um pedido feito numa sessão anterior da aba é
+  descartada: não grava no cache, não encerra a sessão atual e não abre a cópia
+  offline. Regra e exceções em [offline-sync.md](offline-sync.md#replay). É
+  proteção do que a aba mostra e guarda; quem autoriza continua sendo a API.
 
 ## CSRF
 

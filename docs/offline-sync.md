@@ -466,8 +466,9 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
   digitados ligados a ela continuam na fila sem o vínculo, com o aviso na
   entrada: a edição de uma observação e também a observação nova ainda não
   enviada, que sai sem `updateLinkedOption` (também quando o servidor recusa uma
-  criação já cancelada). O diálogo diz que o preço fica. O resto do que estava
-  enfileirado sob a criação continua na fila;
+  criação já cancelada, seja na resposta da entrada ou recusando o lote inteiro
+  com `401` ou `SYNC_ACCOUNT_MISMATCH`). O diálogo diz que o preço fica. O resto
+  do que estava enfileirado sob a criação continua na fila;
 - **criação que pode estar no servidor**: não sai da fila; um `DELETE` entra
   atrás dela e a linha explica isso. Numa opção de compra, a observação nova
   nunca enviada continua na fila, sem o vínculo. A enviada e sem resposta também
@@ -609,6 +610,21 @@ envio manual e o automático passam pelo mesmo caminho. Já a preparação ou
 atualização da cópia **não grava nada**, porque o servidor não confere depois de
 quem são os dados lidos: o registro anterior e a cópia aberta ficam como estavam,
 sem bloqueio (não é troca de conta), e a tela pede para tentar novamente.
+
+Além da conta, a aba conta **sessões**: cada vez que a conta conhecida muda
+(sai, entra ou troca) começa outra, ainda que a mesma conta volte. A primeira
+resposta, uma leitura que falhou e um cache esvaziado não contam. O que começou
+numa sessão anterior não publica nada:
+
+- o cliente da API troca a resposta ou o erro de um pedido por
+  `StaleSessionError`, que não é um erro de API: um 401 atrasado não encerra a
+  sessão nova, e um logout atrasado não desfaz o login feito depois;
+- preparar, atualizar ou desbloquear a cópia não instala a chave;
+- quando a conta muda para outra, o cache da anterior é descartado.
+
+Ficam de fora o envio da fila, porque o que o servidor aceitou precisa ser
+registrado, e login, cadastro e recuperação de senha. Uma troca de conta feita em
+outra aba só conta depois que esta aba fica sabendo dela.
 
 Um replay pertence à cópia como estava aberta quando ele foi pedido. Depois de
 cada espera (a vez entre replays, o envio, a gravação) ele confere se ela ainda é

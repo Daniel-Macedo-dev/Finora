@@ -10,7 +10,7 @@ import {
 import { AUTH_ME_KEY } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { ApiError, NetworkError, probeApi } from '../lib/api'
-import { isOfflineUnlocked } from './session'
+import { advanceSession, isOfflineUnlocked } from './session'
 
 export type ConnectionState = 'ONLINE' | 'OFFLINE' | 'RECONNECTING'
 
@@ -96,6 +96,34 @@ export async function sendAsMutation<T>(client: QueryClient, request: () => Prom
   }
 }
 
+/**
+ * The one place a change of session is noticed: the account known to this tab
+ * becoming nobody or another one, or somebody signing in where nobody was. The
+ * first answer, a failed read and a cleared cache are not changes.
+ *
+ * What another account had cached is dropped here too, whoever learned of it.
+ */
+function followSession(client: QueryClient): void {
+  let known: number | null | undefined
+  let lastSignedIn: number | undefined
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'success') return
+    if (event.query.queryKey[0] !== AUTH_ME_KEY[0]) return
+    const answer = event.query.state.data as AuthUser | null | undefined
+    if (answer === undefined) return
+    const account = answer?.id ?? null
+    if (account === known) return
+    if (known !== undefined) advanceSession()
+    known = account
+    if (account === null) return
+    if (lastSignedIn !== undefined && lastSignedIn !== account) {
+      client.removeQueries({ predicate: (query) => query.queryKey[0] !== AUTH_ME_KEY[0] })
+      client.getMutationCache().clear()
+    }
+    lastSignedIn = account
+  })
+}
+
 /** The application's query client, with the network policy that goes with the provider below. */
 export function createQueryClient(options: {
   queries?: DefaultOptions['queries']
@@ -124,6 +152,8 @@ export function createQueryClient(options: {
       mutations: { networkMode: 'always' },
     },
   })
+  // Subscribed first, so every other reader of the session sees it counted.
+  followSession(client)
   return client
 }
 

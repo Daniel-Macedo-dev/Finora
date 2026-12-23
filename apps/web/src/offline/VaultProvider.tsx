@@ -33,7 +33,7 @@ import {
   refreshSettingsInBackground,
   serializeAllowedQueries,
 } from './queryPersistence'
-import { setOfflineUnlocked } from './session'
+import { sessionStamp, setOfflineUnlocked } from './session'
 import {
   countByStatus,
   discardEntry,
@@ -438,6 +438,7 @@ export function VaultProvider({
       user: AuthUser,
       password: string,
       sameCopy: () => boolean,
+      sameSession: () => boolean,
       /** Throws when what is stored by now must not be replaced. */
       ensureReplaceable: () => Promise<void>,
       /** The record being replaced, read and found to be this account's. */
@@ -451,6 +452,8 @@ export function VaultProvider({
           throw new Error(OTHER_ACCOUNT_MESSAGE)
         }
         if (!sameCopy()) throw new Error(lockedMessage)
+        // With no key open yet, the session ending leaves the copy as it was.
+        if (!sameSession()) throw new Error(sessionEndedMessage)
       }
       // Only what is read from here on is stored: the app's cache may hold what
       // another account's cookie was answered. It is read into a cache of its
@@ -534,7 +537,7 @@ export function VaultProvider({
         refuse(user)
         throw new Error(OTHER_ACCOUNT_MESSAGE)
       }
-      if (!sameCopy()) {
+      if (!sameCopy() || !sameSession()) {
         if (!session.current) setState('LOCKED')
         return
       }
@@ -559,13 +562,14 @@ export function VaultProvider({
   const enable = useCallback(
     async (user: AuthUser, password: string) => {
       const sameCopy = holdCopy()
+      const sameSession = sessionStamp()
       const ensureNone = async () => {
         if (await loadVault()) {
           throw new Error('Já existe uma cópia offline neste perfil. Exclua-a antes de criar outra.')
         }
       }
       await ensureNone()
-      await write(user, password, sameCopy, ensureNone)
+      await write(user, password, sameCopy, sameSession, ensureNone)
     },
     [holdCopy, write],
   )
@@ -574,7 +578,9 @@ export function VaultProvider({
     async (password: string, online: boolean) => {
       setState('UNLOCKING')
       setError(null)
+      const sameSession = sessionStamp()
       let refused = false
+      let sessionChanged = false
       try {
         const encrypted = await loadVault()
         if (!encrypted) {
@@ -585,7 +591,8 @@ export function VaultProvider({
         // Checked before anything keeps the key or reaches the cache. The
         // cache belongs to the signed-in account, so it is left as it is.
         refused = signedInAsOther(decrypted.owner, online)
-        if (!refused) {
+        sessionChanged = !sameSession()
+        if (!refused && !sessionChanged) {
           session.current = opened
           if (running.current) running.current.closedBySession = false
           closedBecause.current = lockedMessage
@@ -621,6 +628,10 @@ export function VaultProvider({
         // Rejects like a wrong password, so the forms drop what was typed.
         throw new Error(OTHER_ACCOUNT_MESSAGE)
       }
+      if (sessionChanged) {
+        setState('LOCKED')
+        throw new Error(sessionEndedMessage)
+      }
     },
     [queryClient, save, setDecrypted, signedInAsOther],
   )
@@ -628,6 +639,7 @@ export function VaultProvider({
   const refresh = useCallback(
     async (user: AuthUser, password: string) => {
       const sameCopy = holdCopy()
+      const sameSession = sessionStamp()
       // Asked again before replacing: a change may be queued during the download.
       const ensureNothingToLose = async () => {
         const existing = await loadVault()
@@ -648,6 +660,7 @@ export function VaultProvider({
         user,
         password,
         sameCopy,
+        sameSession,
         async () => {
           await ensureNothingToLose()
         },
