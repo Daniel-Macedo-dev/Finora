@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Finora mark, master (48 px and up). Fills: DESIGN.md brand and brand-on, in sRGB. -->
+  <rect width="512" height="512" rx="118" fill="#dda528"/>
+  <polygon points="176,384 176,128 352,128 352,179.2 233.6,179.2 233.6,233.6 332.8,233.6 332.8,284.8 233.6,284.8 233.6,384" fill="#191713"/>
+</svg>
