@@ -402,6 +402,17 @@ describe('the currency of an option form open when the queue is sent', () => {
     },
   )
 
+  it('stays the one a queued item was stamped with, when the base moved before the form opens', async () => {
+    queueItem()
+    const person = renderPage(ITEM_ID)
+    client.setQueryData(['settings'], { baseCurrency: 'JPY' })
+    await person.click(screen.getByRole('button', { name: 'Nova opção' }))
+    const dialog = await dialogNamed('Nova opção de compra')
+
+    expect(formText(dialog)).toContain('(BRL)')
+    expect(formText(dialog)).not.toContain('(JPY)')
+  })
+
   it('is none, and nothing is saved, when neither the item nor the base names one', async () => {
     settingsFail = true
     queueItem()
