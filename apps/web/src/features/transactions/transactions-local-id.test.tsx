@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { todayIso } from '../../lib/month'
+import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import type { WireEnvelope, WireResult } from '../../offline/outbox/replay'
 import { deleteVault } from '../../offline/vaultStorage'
@@ -120,9 +121,11 @@ async function offlinePage() {
   render(
     <QueryClientProvider client={client}>
       <VaultProvider send={send}>
-        <MemoryRouter>
-          <Gate />
-        </MemoryRouter>
+        <ConnectionProvider>
+          <MemoryRouter>
+            <Gate />
+          </MemoryRouter>
+        </ConnectionProvider>
       </VaultProvider>
     </QueryClientProvider>,
   )
