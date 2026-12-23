@@ -149,6 +149,15 @@
   text-overflow: ellipsis;
 }
 
+/* On the smallest phones an ordinary account name needs the room more than the
+   field needs air: the end padding holds the 16px chevron and little else. */
+@media (max-width: 359.98px) {
+  .select.si-account-select {
+    padding-inline: var(--space-sm) calc(16px + 2 * var(--space-xs));
+    background-position: right var(--space-xs) center;
+  }
+}
+
 /* ── Upload dialog ──────────────────────────────────────────────────────── */
 
 .si-upload-form {
@@ -163,6 +172,11 @@
 
 .si-upload-form .si-note {
   margin: 0;
+}
+
+/* The hint repeats the chosen account's name, which may have no space to break at. */
+.si-upload-form .field-hint {
+  overflow-wrap: anywhere;
 }
 
 /* The drop zone paints the surface; the real <input type="file"> lies over it
@@ -730,6 +744,14 @@
   font-weight: 400;
 }
 
+/* The whole account the closed select may cut. */
+.si-destination-chosen {
+  color: var(--ink-secondary);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .si-destination-hint {
   color: var(--ink-muted);
   font-size: var(--fs-caption);
@@ -825,6 +847,36 @@
   .si-summary .stat-card:first-child {
     padding-left: 0;
     border-left: 0;
+  }
+}
+
+/* A row too narrow for the text (small phone, large text): each figure goes
+   under its label. The rem follows the text size. */
+@media (max-width: 639.98px) {
+  .si-summary {
+    container: si-summary / inline-size;
+  }
+}
+
+@container si-summary (max-width: 16rem) {
+  .si-summary .stat-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .si-summary .stat-value {
+    grid-column: 1;
+    grid-row: auto;
+    text-align: left;
+  }
+
+  /* An amount wider than the row breaks after its sign and symbol, never inside
+     the digits, so it keeps the size of the text. */
+  .si-summary .stat-value .money {
+    white-space: normal;
+  }
+
+  .si-summary .stat-value .money-prefix {
+    display: inline-block;
   }
 }
 
@@ -1601,6 +1653,14 @@ td > .si-refusal:last-child {
     text-align: left;
   }
 
+  .si-items table.data.reflow tbody tr td[data-numeric] .money {
+    white-space: normal;
+  }
+
+  .si-items td[data-numeric] .money-prefix {
+    display: inline-block;
+  }
+
   .si-items table.data.reflow tbody tr td.si-c-date {
     order: 3;
     align-self: stretch;
@@ -1719,5 +1779,34 @@ td > .si-refusal:last-child {
 
   .si-confirm-summary dd {
     margin-inline-start: auto;
+  }
+}
+
+/* The mapping preview on the same measure: beside a nine-digit amount the other
+   column is left one letter wide, so everything takes one column. */
+@media (max-width: 639.98px) {
+  .si-mapping-preview {
+    container: si-mapping / inline-size;
+  }
+}
+
+@container si-mapping (max-width: 16rem) {
+  .si-mapping-preview table.data.reflow tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--space-sm);
+  }
+
+  .si-mapping-preview table.data.reflow tbody tr td[data-numeric] {
+    grid-column: 1;
+    grid-row: auto;
+    text-align: left;
+  }
+
+  .si-mapping-preview table.data.reflow .money {
+    white-space: normal;
+  }
+
+  .si-mapping-preview .money-prefix {
+    display: inline-block;
   }
 }
