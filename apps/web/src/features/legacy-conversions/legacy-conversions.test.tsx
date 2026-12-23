@@ -205,8 +205,7 @@ describe('LegacyConversionsPage', () => {
     const calls = mockApi()
     renderWithProviders(<LegacyConversionsPage />)
 
-    expect(await screen.findByText('Elegíveis para conversão')).toBeInTheDocument()
-    expect(screen.getByText('Valor histórico pendente')).toBeInTheDocument()
+    expect(await screen.findByText(/2 compras antigas para converter/)).toBeInTheDocument()
     expect(screen.getByText(amount(/420,00/))).toBeInTheDocument()
 
     // Rows show friendly labels, never raw enum names.
@@ -229,6 +228,7 @@ describe('LegacyConversionsPage', () => {
     renderWithProviders(<LegacyConversionsPage />)
     await screen.findByText('Compra antiga no crédito')
 
+    await userEvent.click(screen.getByRole('button', { name: 'Filtrar' }))
     await userEvent.selectOptions(
       screen.getByLabelText('Filtrar por estado da conversão'),
       'CONVERTED',

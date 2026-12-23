@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LegacyConversionsPage from './LegacyConversionsPage'
@@ -116,6 +116,7 @@ describe('LegacyConversionsPage table containment', () => {
     stubApi()
     renderPage()
     await screen.findByRole('table')
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar' }))
     // Each control sits in its own labelled field, inside the filter grid.
     const filters = screen.getByLabelText('Filtrar por categoria').closest('.lc-filters')
     expect(filters).not.toBeNull()
