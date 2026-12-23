@@ -87,7 +87,7 @@ public class GoalMutationHandler implements MutationHandler {
     private AppliedMutation update(MutationCommand command) {
         Goal existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(), goals.get(existing.getId()),
-                "Esta meta foi alterada em outro dispositivo depois da sua edição offline.");
+                "Esta meta foi alterada depois desta mudança.");
         goals.update(existing.getId(), (GoalRequest) command.payload());
         // The optimistic version is assigned at flush; read it only afterwards.
         command.flush().run();
@@ -99,7 +99,7 @@ public class GoalMutationHandler implements MutationHandler {
     private AppliedMutation delete(MutationCommand command) {
         Goal existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(), goals.get(existing.getId()),
-                "Esta meta foi alterada em outro dispositivo depois da sua exclusão offline.");
+                "Esta meta foi alterada depois desta mudança.");
         Long id = existing.getId();
         goals.delete(id);
         return new AppliedMutation(existing.getClientResourceId(), id, null, null);
@@ -108,6 +108,6 @@ public class GoalMutationHandler implements MutationHandler {
     private Goal require(MutationCommand command) {
         return command.resolver().findGoal(command.userId(), command.target())
                 .orElseThrow(() -> ResourceResolver.remoteDeleted(
-                        "Esta meta não existe mais no servidor."));
+                        "Esta meta não existe mais no Finora."));
     }
 }

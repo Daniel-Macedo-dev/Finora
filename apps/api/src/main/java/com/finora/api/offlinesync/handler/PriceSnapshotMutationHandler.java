@@ -127,7 +127,7 @@ public class PriceSnapshotMutationHandler implements MutationHandler {
         PriceSnapshot existing = require(command);
         SnapshotPayload payload = (SnapshotPayload) command.payload();
         VersionGuard.require(existing.getVersion(), command.baseVersion(), snapshotOf(existing),
-                "Esta observação foi alterada em outro dispositivo depois da sua edição offline.");
+                "Esta observação foi alterada depois desta mudança.");
         Long optionId = null;
         if (payload.purchaseOption() != null) {
             optionId = command.resolver()
@@ -147,7 +147,7 @@ public class PriceSnapshotMutationHandler implements MutationHandler {
     private AppliedMutation delete(MutationCommand command) {
         PriceSnapshot existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(), snapshotOf(existing),
-                "Esta observação foi alterada em outro dispositivo depois da sua exclusão offline.");
+                "Esta observação foi alterada depois desta mudança.");
         Long id = existing.getId();
         history.delete(existing.getItem().getId(), id);
         return new AppliedMutation(existing.getClientRequestId(), id, null, null);
@@ -156,7 +156,7 @@ public class PriceSnapshotMutationHandler implements MutationHandler {
     private PriceSnapshot require(MutationCommand command) {
         return command.resolver().findPriceSnapshot(command.userId(), command.target())
                 .orElseThrow(() -> ResourceResolver.remoteDeleted(
-                        "Esta observação de preço não existe mais no servidor."));
+                        "Esta observação de preço não existe mais no Finora."));
     }
 
     /** The public representation, read back through the owner-scoped service. */

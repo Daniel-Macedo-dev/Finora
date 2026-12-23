@@ -119,6 +119,8 @@ class OfflineSyncContractTest extends OfflineSyncTestSupport {
                 transactionPayload(foodCategory, "11.00", "Criação com id")));
         assertThat(createWithServerId.get(0).get("error").get("code").stringValue())
                 .isEqualTo("SYNC_CREATE_REQUIRES_CLIENT_ID");
+        assertThat(createWithServerId.get(0).get("error").get("detail").stringValue())
+                .isEqualTo("Uma criação offline precisa do identificador gerado neste computador.");
 
         JsonNode createWithVersion = syncResults(user, """
                 {"clientMutationId":"%s","resourceType":"TRANSACTION","operation":"CREATE",

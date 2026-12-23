@@ -604,7 +604,7 @@ class OfflineSyncDeletedReferenceTest extends OfflineSyncTestSupport {
     private static void assertStillInUse(JsonNode result) {
         assertError(result, "REJECTED", "SYNC_CONFLICTING_WRITE");
         assertThat(result.get("error").get("detail").stringValue())
-                .isEqualTo("A operação conflita com outros dados no servidor e não foi aplicada.");
+                .isEqualTo("A operação conflita com outros dados no Finora e não foi aplicada.");
     }
 
     private static void assertAlreadyExists(JsonNode result) {
