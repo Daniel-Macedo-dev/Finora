@@ -1,6 +1,7 @@
 import { isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { OutboxEntry, ResourceMapping } from '../../offline/outbox/types'
 import { asEdited, localId, projectList, type Projected } from '../../offline/outbox/projection'
+import type { ParentRef } from '../../offline/outbox/useOutbox'
 import type { Category } from '../shared/types'
 import type {
   PurchaseOption,
@@ -174,14 +175,20 @@ export function localItemDetail(
 }
 
 /**
- * A server item as its queued edit left it, for the form whose save replaces
- * that edit. The payload is the whole record, except for the status, which an
- * edit that does not name it leaves alone.
+ * A server item as its queued edit left it, for its page and for the form whose
+ * save replaces that edit. The payload is the whole record, except for the
+ * status, which an edit that does not name it leaves alone.
+ *
+ * `pending` names the state of that edit, so a refused one is shown as refused
+ * rather than as saved. `categories` is the cached list: the queue holds only
+ * the category's id.
  */
 export function projectItem(
   item: WishlistItemDetail,
   entries: readonly OutboxEntry[],
-): WishlistItemDetail {
+  categories: readonly Category[] = [],
+  mappings: readonly ResourceMapping[] = [],
+): Projected<WishlistItemDetail> {
   const edits = entries.filter((entry) => entry.operation === 'UPDATE')
   const [projected] = projectList([item], edits, 'WISHLIST_ITEM', (saved, entry) => {
     const payload = entry.payload as Partial<WishlistItemRequest>
@@ -195,33 +202,46 @@ export function projectItem(
           ? null
           : saved!.category?.id === categoryId
             ? saved!.category
-            : { id: categoryId, name: '', type: 'EXPENSE' as const },
+            : {
+                id: categoryId,
+                name: categories.find((candidate) => candidate.id === categoryId)?.name ?? '',
+                type: 'EXPENSE' as const,
+              },
       referencePrice: payload.referencePrice ?? null,
       targetPrice: payload.targetPrice ?? null,
       priority: payload.priority ?? saved!.priority,
       desiredDate: payload.desiredDate ?? null,
       status: payload.status ?? saved!.status,
     }
-  })
-  return projected.item
+  }, mappings)
+  return projected
 }
 
 /**
  * The options of a server-backed item with the queue laid over them.
  *
  * Only creations that name *this* item are folded in, so a pending option for a
- * different item never leaks onto the wrong page.
+ * different item never leaks onto the wrong page. One queued while the item was
+ * still local names it by client id: `mappings` says which server item that is.
  */
 export function projectOptions(
   serverOptions: readonly PurchaseOption[],
   entries: readonly OutboxEntry[],
   itemId: number,
+  mappings: readonly ResourceMapping[] = [],
 ): Projected<PurchaseOption>[] {
   const serverIds = new Set(serverOptions.map((option) => option.id))
   const relevant = entries.filter((entry) => {
     if (entry.resourceType !== 'PURCHASE_OPTION') return false
     if (entry.operation === 'CREATE') {
-      return (entry.payload as { item?: { serverId?: number } }).item?.serverId === itemId
+      const parent = (entry.payload as { item?: ParentRef }).item
+      if (parent?.clientResourceId === undefined) return parent?.serverId === itemId
+      return mappings.some(
+        (mapping) =>
+          mapping.resourceType === 'WISHLIST_ITEM'
+          && mapping.clientResourceId === parent.clientResourceId
+          && mapping.serverId === itemId,
+      )
     }
     return entry.target.serverId != null && serverIds.has(entry.target.serverId)
   })
@@ -230,5 +250,5 @@ export function projectOptions(
   const shown = relevant.map((entry) =>
     entry.operation === 'CREATE' ? asEdited(entry, entries) : entry,
   )
-  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom)
+  return projectList(serverOptions, shown, 'PURCHASE_OPTION', optionFrom, mappings)
 }

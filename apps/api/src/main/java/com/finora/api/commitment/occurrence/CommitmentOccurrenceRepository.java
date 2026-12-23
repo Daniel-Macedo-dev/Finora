@@ -39,9 +39,22 @@ public interface CommitmentOccurrenceRepository extends JpaRepository<Commitment
 
     Optional<CommitmentOccurrence> findByCardPurchaseIdAndUserId(Long cardPurchaseId, Long userId);
 
-    long countByUserIdAndStatus(Long userId, OccurrenceStatus status);
+    /** Rows in one status, each with its definition loaded by the same query. */
+    @Query("""
+            select o from CommitmentOccurrence o
+            join fetch o.commitment
+            where o.userId = :userId
+              and o.status = :status
+            """)
+    List<CommitmentOccurrence> findAllByUserIdAndStatus(@Param("userId") Long userId,
+                                                        @Param("status") OccurrenceStatus status);
 
-    List<CommitmentOccurrence> findAllByUserIdAndStatus(Long userId, OccurrenceStatus status);
+    /** Failures still open: a row scheduled after its bill ended cannot be retried. */
+    default List<CommitmentOccurrence> findAllOpenFailures(Long userId) {
+        return findAllByUserIdAndStatus(userId, OccurrenceStatus.FAILED).stream()
+                .filter(o -> !o.getCommitment().endsBefore(o.getScheduledDate()))
+                .toList();
+    }
 
     /**
      * Every row that can influence a window overlay, across all of one user's

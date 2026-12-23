@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queueMutation, type QueueRequest } from '../../offline/outbox/queue'
+import { replayOnce, type WireEnvelope } from '../../offline/outbox/replay'
 import { emptyPayload, type VaultPayload } from '../../offline/vaultCrypto'
 import { useCreateGoal } from './api'
 import GoalsPage from './GoalsPage'
@@ -155,6 +156,45 @@ describe('editing a goal without a connection', () => {
     expect(vaultPayload().outbox).toHaveLength(1)
     expect(vaultPayload().outbox[0].payload).toMatchObject({ name: 'Viagem longa' })
     expect(vaultPayload().outbox[0].payload).not.toHaveProperty('targetDate')
+  })
+
+  it('does not lay a refused change over a later accepted one', async () => {
+    goals = [SERVER_GOAL]
+    renderPage()
+    const send = (status: 'APPLIED' | 'REJECTED') => async (envelopes: WireEnvelope[]) =>
+      envelopes.map((envelope) => ({
+        clientMutationId: envelope.clientMutationId,
+        resourceType: envelope.resourceType,
+        operation: envelope.operation,
+        status,
+        clientResourceId: null,
+        resourceId: SERVER_GOAL.id,
+        version: SERVER_GOAL.version,
+        result: null,
+        conflict: null,
+        error: null,
+      }))
+    const sync = async (status: 'APPLIED' | 'REJECTED') => {
+      const outcome = await replayOnce(vaultPayload(), send(status))
+      act(() => setPayload(outcome.payload))
+    }
+
+    const refused = await openEdit('Viagem')
+    await retype(refused, /Nome da meta/, 'Nome recusado')
+    await save(refused)
+    await sync('REJECTED')
+    expect(await rowOf('Nome recusado')).toHaveTextContent('Falha')
+
+    // Back to what the server has: it is accepted and no version moves.
+    const corrected = await openEdit('Nome recusado')
+    await retype(corrected, /Nome da meta/, 'Viagem')
+    await save(corrected)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await sync('APPLIED')
+
+    expect(await rowOf('Viagem')).not.toHaveTextContent('Falha')
+    expect(screen.queryByRole('heading', { name: 'Nome recusado' })).not.toBeInTheDocument()
+    expect(vaultPayload().outbox).toMatchObject([{ status: 'FAILED_PERMANENT' }])
   })
 
   it('keeps the chosen currency of a goal created offline when it is edited', async () => {

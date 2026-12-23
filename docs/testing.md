@@ -233,7 +233,11 @@ relaxar nenhuma asserção.
   retomar, não a traz de volta; agendada até o fim e movida para depois lança no
   dia novo; antecipada lança uma vez; tirar ou adiar o fim a devolve; horizonte
   da automação; listas de próximos, previsão e `nextDueDate` acompanham movidas,
-  puladas e lançadas.
+  puladas e lançadas. Uma linha `FAILED` depois do fim sai de
+  `failedOccurrences` (recorrente e painel) e volta sem o fim; na data do fim,
+  continua contada. A resposta de cada ocorrência diz se ela é posterior ao
+  fim (`afterEnd`); no web, `features/commitments/occurrences-ended.test.tsx`
+  cobre o texto, as ações retiradas e as que continuam.
 - **Forecast** (`ForecastApiIntegrationTest`): saldo de abertura; transações
   futuras reais; recorrentes projetados; fatura corrente e futura no
   vencimento; compra recorrente projetada no ciclo real; pagamento parcial
@@ -328,6 +332,16 @@ linha mais alta nunca pareça uma soma maior só porque a moeda é outra. Os tes
 fixam o nome acessível, que descreve o intervalo de valores e diz o que é a
 linha tracejada, a legenda explícita das duas linhas, a tabela equivalente para
 quem não vê o gráfico e a proporção entre os valores.
+
+A edição offline de um item já salvo no servidor
+(`wishlist-item-queued-edit.test.tsx`, fila e replay reais) cobre a página e o
+formulário partindo da edição pendente, o campo limpo que continua limpo, a
+recusa nomeada como `Conflito` ou `Falha`, o descarte que volta aos valores do
+servidor e a opção ainda na fila depois que o item foi enviado. Em
+`open-form-sync-local-id.test.tsx`, a edição de observação aberta durante o envio
+salva o vínculo com o id do servidor. Em `OfflineSyncPage.test.tsx`, o diálogo de
+uma edição ou exclusão já enviada só informa, com um botão, e não descarta nada,
+mesmo quando a recusa chega com ele aberto.
 
 O contrato visual (`foundation-css.test.ts`) lê o front matter de
 `docs/design/DESIGN.md` e exige que cada token de cor da folha de estilo esteja
@@ -855,6 +869,20 @@ não importa nenhum formatador só de BRL. O cenário entre dois contextos reais
 (aparelho offline contra aparelho que troca a base) não é coberto aqui: é do
 E2E.
 
+`transactions-offline-currency.test.tsx` cobre ainda, pela fila e pelo replay: a
+entrada antiga sem `baseCurrency` presa ao BRL, os centavos de um valor antigo sob
+base sem centavos e a mudança recusada que não cobre uma posterior aceita (e
+continua visível sem nenhuma aceita). Essa última regra também é testada em
+`goals-offline-edit.test.tsx`, `wishlist-list-currency.test.tsx` e
+`offlineDetail.test.ts`.
+
+`replay.test.ts` cobre também a opção cancelada com uma edição de preço ligada a
+ela (ou descartada, ou recusada depois de cancelada), a exclusão do que o servidor
+já não tem, a fila danificada em `claimBatch` e a criação editada durante o envio.
+Cobre ainda a edição mais nova de um preço salvo, que fica na fila sem a opção.
+`queued-edits-local-id.test.tsx` cobre os formulários depois de uma edição recusada
+seguida de outra aceita.
+
 Frontend: `queue.test.ts` (compactação, cancelamento em cascata, limites,
 ordenação e ciclos), `replay.test.ts` (aplicação, já aplicado, perda de conexão,
 backoff, recusa permanente, conflito, dependência e lote limitado),
@@ -904,7 +932,9 @@ O histórico de preços acrescenta migração populada V12→V13, lifecycle e po
 via MockMvc, regressão da análise e corridas com threads/Testcontainers. Vitest
 cobre tendências, alvo e UUID; Playwright cobre o fluxo real e responsividade.
 `price-history-queued.test.tsx` cobre a fila sobre o histórico de um item do
-servidor: criação, edição, exclusão, recusa, descarte, filtros e paginação.
+servidor: criação, edição, exclusão, recusa, descarte, filtros e paginação, além
+da edição recusada seguida de outra aceita, em que a linha volta ao preço do
+servidor (com a fila e o replay reais).
 
 `.github/workflows/ci.yml`: job de backend (`mvnw verify` com Testcontainers),
 job de frontend (lint, typecheck, testes, build) e job E2E (serviço PostgreSQL,

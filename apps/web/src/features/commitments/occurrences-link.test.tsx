@@ -53,6 +53,7 @@ const pending: Occurrence = {
   reversedAt: null,
   linked: false,
   confirmationDue: false,
+  afterEnd: false,
 }
 
 const failed: Partial<Occurrence> = {

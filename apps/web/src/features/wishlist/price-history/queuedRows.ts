@@ -75,7 +75,8 @@ export function projectHistory(
   const relevant = entries.filter(
     (entry) => entry.operation !== 'CREATE' || createdUnder(entry, itemId, mappings),
   )
-  return projectList(saved, relevant, 'PRICE_SNAPSHOT', (row, entry) => queuedSnapshot(row, entry, mappings))
+  // The mappings drop a refused change that a later accepted one has overtaken.
+  return projectList(saved, relevant, 'PRICE_SNAPSHOT', (row, entry) => queuedSnapshot(row, entry, mappings), mappings)
 }
 
 /** The server's comparison of store names: no accents, case or repeated spaces. */

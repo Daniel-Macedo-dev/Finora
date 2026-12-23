@@ -7,7 +7,10 @@ import { formatDate } from '../../../lib/format'
 import type { CurrencyCode } from '../../../lib/money'
 import { todayIso } from '../../../lib/month'
 import { localId } from '../../../offline/outbox/projection'
+import { queueMutation } from '../../../offline/outbox/queue'
+import { replayOnce } from '../../../offline/outbox/replay'
 import type { OutboxEntry, ResourceMapping } from '../../../offline/outbox/types'
+import { emptyPayload } from '../../../offline/vaultCrypto'
 import type { PriceSnapshot, PurchaseOption } from '../types'
 import PriceHistorySection from './PriceHistorySection'
 
@@ -299,6 +302,33 @@ describe('a queued change of a saved observation', () => {
         expect(rowOf(merchant)).toHaveTextContent(label)
       }
     })
+
+  it('shows the server price after a refused edit and a later accepted one', async () => {
+    let queue = emptyPayload({ id: 1, displayName: 'Dona', email: 'owner@example.test' }, new Date().toISOString(), [])
+    const editAndSend = async (basePrice: number, status: 'APPLIED' | 'REJECTED', at: string) => {
+      queue = queueMutation(queue, {
+        resourceType: 'PRICE_SNAPSHOT', operation: 'UPDATE', clientResourceId: '1', serverId: 1,
+        baseVersion: 1, baseCurrency: 'BRL', label: 'Loja 1', payload: payload('Loja 1', { basePrice }),
+      }).payload
+      queue = (await replayOnce(queue, async (envelopes) => envelopes.map((envelope) => ({
+        clientMutationId: envelope.clientMutationId, resourceType: envelope.resourceType,
+        operation: envelope.operation, status, clientResourceId: null, resourceId: 1,
+        // Saving the values it already holds does not move the version.
+        version: 1, result: null, conflict: null, error: null,
+      })), () => at)).payload
+    }
+    await editAndSend(999, 'REJECTED', '2026-07-01T00:00:00.000Z')
+    await editAndSend(100, 'APPLIED', '2026-07-02T00:00:00.000Z')
+    expect(queue.outbox).toMatchObject([{ status: 'FAILED_PERMANENT' }])
+    vault.entries = queue.outbox
+    vault.mappings = queue.resourceMappings
+    renderSection()
+    await loaded()
+
+    expect(totalOf('Loja 1')).toBe('R$ 100,00')
+    expect(rowOf('Loja 1')).not.toHaveTextContent('Falha')
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument()
+  })
 
   it('returns to the server values when discarded', async () => {
     server.rows = [snapshot(1), snapshot(2)]

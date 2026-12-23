@@ -211,14 +211,19 @@ export default function WishlistItemPage() {
   // A queued item has no currency of its own yet; the server will give it the
   // base currency, which is what the cached settings say. Once sent under an open
   // form, it has the one its entry was stamped with, wherever the base is now.
+  const categories = queryClient.getQueryData<Category[]>(['categories', 'EXPENSE'])
+  // A server item is drawn with its queued edit laid over it, named by its state.
+  const edited =
+    !localEntry && item.data ? projectItem(item.data, entries, categories, vault?.mappings) : null
   const data = localEntry
     ? localItemDetail(
         localEntries,
         localEntry,
         kept?.entry.baseCurrency ?? settingsBaseCurrency(queryClient.getQueryData(['settings'])),
-        queryClient.getQueryData<Category[]>(['categories', 'EXPENSE']),
+        categories,
       )
-    : item.data
+    : edited?.item
+  const syncState = localEntry ? 'CREATED' : (edited?.pending ?? null)
   if (!data) {
     return (
       <EmptyState
@@ -236,7 +241,7 @@ export default function WishlistItemPage() {
   // options come straight out of the queue and are all pending by definition.
   const optionRows = localEntry
     ? data.options.map((option) => ({ item: option, pending: 'CREATED' as const }))
-    : projectOptions(data.options, entries, itemId)
+    : projectOptions(data.options, entries, itemId, vault?.mappings)
 
   const optionRefusals = placeRefusals(
     optionDeletion.lateRefusals,
@@ -388,11 +393,11 @@ export default function WishlistItemPage() {
             Resumo
           </h2>
           <dl>
-            {isLocalItem && (
+            {syncState && (
               <div>
                 <dt>Sincronização</dt>
                 <dd>
-                  <PendingBadge state="CREATED" />
+                  <PendingBadge state={syncState} />
                 </dd>
               </div>
             )}
@@ -623,7 +628,7 @@ export default function WishlistItemPage() {
       <Dialog open={editOpen} title="Editar item" onClose={() => setEditOpen(false)} wide>
         <WishlistItemForm
           key={data.id}
-          initial={localEntry ? data : projectItem(data, entries)}
+          initial={data}
           busy={updateItem.isPending}
           submitError={updateItem.error}
           onSubmit={handleUpdate}
