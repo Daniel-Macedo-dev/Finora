@@ -2,11 +2,19 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { spawn, spawnSync } = require('node:child_process')
+const { once } = require('node:events')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const { killPostgresFromPidFile, requirePostgresStopped } = require('../src/processes')
+const {
+  dataLockState,
+  killPostgresFromPidFile,
+  pidAlive,
+  requirePostgresStopped,
+  stopPostgresFromPidFile,
+} = require('../src/processes')
 
 function pgdataWith(pidFileText) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finora-proc-test-'))
@@ -32,6 +40,8 @@ function fakes({ image = 'postgres.exe', killOk = true, aliveAfterKill = false, 
         return killOk
       },
       sleepSync: () => {},
+      listPostgres: () => [],
+      pgCtlStop: () => assert.fail('no executable path, so no pg_ctl'),
     },
   }
 }
@@ -103,4 +113,344 @@ test('killPostgresFromPidFile (exit handlers, test cleanup) never throws, whatev
   const { deps } = fakes({ killOk: false, aliveAfterKill: true })
   assert.equal(killPostgresFromPidFile(pgdata, () => {}, deps), false)
   fs.rmSync(pgdata, { recursive: true, force: true })
+})
+
+/** A data folder with the lock file the API's embedded PostgreSQL library leaves behind. */
+function lockedFolder(t, pidFileText = '4242\n') {
+  const pgdata = pgdataWith(pidFileText)
+  t.after(() => fs.rmSync(pgdata, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(pgdata, 'epg-lock'), '')
+  return pgdata
+}
+
+const failing = (code) => () => {
+  throw Object.assign(new Error(code), { code })
+}
+
+test('the data lock is free without a lock file, or when its first byte can be read', (t) => {
+  const pgdata = pgdataWith(null)
+  t.after(() => fs.rmSync(pgdata, { recursive: true, force: true }))
+  assert.equal(dataLockState(pgdata), 'free')
+  assert.equal(fs.existsSync(path.join(pgdata, 'epg-lock')), false, 'never creates it')
+
+  fs.writeFileSync(path.join(pgdata, 'epg-lock'), 'kept')
+  const open = t.mock.method(fs, 'openSync')
+  assert.equal(dataLockState(pgdata), 'free')
+  assert.deepEqual(
+    open.mock.calls.map((call) => call.arguments[1]),
+    ['r'],
+    'read only',
+  )
+  assert.equal(fs.readFileSync(path.join(pgdata, 'epg-lock'), 'utf8'), 'kept')
+})
+
+test('a busy lock file is held; any other error on open or read is unknown', async (t) => {
+  for (const [method, code, state] of [
+    ['readSync', 'EBUSY', 'held'],
+    ['openSync', 'EBUSY', 'held'],
+    ['openSync', 'EACCES', 'unknown'],
+    ['readSync', 'EIO', 'unknown'],
+    ['readSync', 'ENOENT', 'unknown'],
+  ]) {
+    await t.test(`${method} ${code}`, (t) => {
+      const pgdata = lockedFolder(t)
+      t.mock.method(fs, method, failing(code))
+      assert.equal(dataLockState(pgdata), state)
+    })
+  }
+})
+
+test('nothing is stopped while the data lock is not free, whoever asks', async (t) => {
+  for (const [name, code] of [['held', 'EBUSY'], ['unknown', 'EIO']]) {
+    await t.test(name, (t) => {
+      const pgdata = lockedFolder(t)
+      t.mock.method(fs, 'readSync', failing(code))
+      const { deps, calls } = fakes()
+      const lines = []
+
+      assert.deepEqual(stopPostgresFromPidFile(pgdata, (line) => lines.push(line), deps), {
+        pid: 4242,
+        state: 'in-use',
+      })
+      assert.equal(lines.length, 1)
+      assert.match(lines[0], new RegExp(`data lock ${name}`))
+      assert.equal(killPostgresFromPidFile(pgdata, () => {}, deps), false)
+      assert.throws(() => requirePostgresStopped(pgdata, () => {}, deps), { code: 'DATA_IN_USE' })
+      assert.deepEqual(calls.killed, [])
+    })
+  }
+
+  await t.test('held before there is any postmaster.pid', (t) => {
+    const pgdata = lockedFolder(t, null)
+    t.mock.method(fs, 'readSync', failing('EBUSY'))
+    assert.deepEqual(stopPostgresFromPidFile(pgdata, () => {}, fakes().deps), { pid: null, state: 'in-use' })
+  })
+})
+
+const POSTMASTER = 4242
+const BIN = 'C:\\Users\\x\\AppData\\Local\\Temp\\embedded-pg\\PG-0123\\bin'
+
+/**
+ * A pretend postmaster 4242 with its children, behind every Windows call, so no
+ * real process is listed, stopped or killed. `pgCtl` is 'works', 'fails' (also
+ * what a missing pg_ctl.exe gives) or 'lies' (success, nothing stopped).
+ */
+function cluster({
+  pgCtl = 'fails',
+  alive = true,
+  image = 'postgres.exe',
+  bin = BIN,
+  children = [4243, 4244],
+  outlivesStop = [],
+  unkillable = [],
+  spawnsDuringStop = [],
+  readable = () => true,
+} = {}) {
+  const exe = `${bin}\\postgres.exe`
+  const processes = new Map(children.map((pid) => [pid, { parentPid: POSTMASTER, image: 'postgres.exe', exe }]))
+  if (alive) processes.set(POSTMASTER, { parentPid: 1, image, exe })
+  // Another cluster on the same machine: never to be touched.
+  processes.set(9001, { parentPid: 9000, image: 'postgres.exe', exe })
+  const actions = []
+  const pgCtlCalls = []
+  const stop = () => {
+    for (const pid of spawnsDuringStop) processes.set(pid, { parentPid: POSTMASTER, image: 'postgres.exe', exe })
+    for (const pid of [POSTMASTER, ...children]) {
+      if (!outlivesStop.includes(pid) && !unkillable.includes(pid)) processes.delete(pid)
+    }
+  }
+  const deps = {
+    pidAlive: (pid) => processes.has(pid),
+    imageNameOf: (pid) => processes.get(pid)?.image ?? null,
+    listPostgres: () =>
+      readable(processes)
+        ? [...processes]
+            .filter(([, p]) => p.image === 'postgres.exe' || p.listedAsPostgres)
+            .map(([pid, p]) => ({ pid, parentPid: p.parentPid, exe: p.exe }))
+        : null,
+    pgCtlStop: (file, pgdata) => {
+      actions.push('pg_ctl')
+      pgCtlCalls.push([file, pgdata])
+      if (pgCtl === 'works') stop()
+      return pgCtl !== 'fails'
+    },
+    killTreeSync: (pid) => {
+      actions.push(`kill ${pid}`)
+      if (unkillable.includes(pid)) return false
+      if (pid === POSTMASTER) stop()
+      else processes.delete(pid)
+      return true
+    },
+    sleepSync: () => {},
+  }
+  return { actions, deps, pgCtlCalls, processes }
+}
+
+/** Stops the cluster of a fresh data folder whose postmaster.pid names 4242. */
+function stopCluster(t, fake) {
+  const pgdata = pgdataWith(`${POSTMASTER}\n`)
+  t.after(() => fs.rmSync(pgdata, { recursive: true, force: true }))
+  return { pgdata, ...stopPostgresFromPidFile(pgdata, () => {}, fake.deps) }
+}
+
+test('PostgreSQL is stopped by its own pg_ctl, from the folder of the running postmaster', (t) => {
+  const fake = cluster({ pgCtl: 'works' })
+  const { state, pgdata } = stopCluster(t, fake)
+
+  assert.equal(state, 'killed')
+  assert.deepEqual(fake.actions, ['pg_ctl'])
+  assert.deepEqual(fake.pgCtlCalls, [[`${BIN}\\pg_ctl.exe`, pgdata]])
+})
+
+test('a pg_ctl that is missing, fails or stops nothing falls back to the tree kill', async (t) => {
+  for (const pgCtl of ['fails', 'lies']) {
+    await t.test(pgCtl, (t) => {
+      const fake = cluster({ pgCtl })
+
+      assert.equal(stopCluster(t, fake).state, 'killed')
+      assert.deepEqual(fake.actions, ['pg_ctl', `kill ${POSTMASTER}`])
+    })
+  }
+
+  await t.test('the executable of the postmaster cannot be read', (t) => {
+    const fake = cluster({ pgCtl: 'works' })
+    const list = fake.deps.listPostgres
+    let reads = 0
+    fake.deps.listPostgres = () => (reads++ === 0 ? null : list())
+
+    assert.equal(stopCluster(t, fake).state, 'killed')
+    assert.deepEqual(fake.actions, [`kill ${POSTMASTER}`])
+  })
+})
+
+test('a child that outlives the stop is ended before the database counts as stopped', async (t) => {
+  for (const [name, options, actions] of [
+    ['the tree kill', { outlivesStop: [4244] }, ['pg_ctl', 'kill 4242', 'kill 4244']],
+    ['pg_ctl', { pgCtl: 'works', outlivesStop: [4244] }, ['pg_ctl', 'kill 4244']],
+    ['one spawned during the kill', { spawnsDuringStop: [4250] }, ['pg_ctl', 'kill 4242', 'kill 4250']],
+  ]) {
+    await t.test(name, (t) => {
+      const fake = cluster(options)
+
+      assert.equal(stopCluster(t, fake).state, 'killed')
+      assert.deepEqual(fake.actions, actions)
+      assert.deepEqual([...fake.processes.keys()], [9001])
+    })
+  }
+})
+
+test('a child that cannot be ended fails the stop, after a bounded number of tries', (t) => {
+  const fake = cluster({ unkillable: [4244] })
+  const { state, pgdata } = stopCluster(t, fake)
+
+  assert.equal(state, 'failed')
+  const tries = fake.actions.filter((action) => action === 'kill 4244').length
+  assert.ok(tries > 0 && tries <= 10, `tries=${tries}`)
+  assert.throws(() => requirePostgresStopped(pgdata, () => {}, cluster({ unkillable: [4244] }).deps), /still running/)
+})
+
+test('a listed child whose pid now belongs to another program is not killed', (t) => {
+  const fake = cluster({ pgCtl: 'works', children: [4243], outlivesStop: [4243] })
+  Object.assign(fake.processes.get(4243), { image: 'notepad.exe', listedAsPostgres: true })
+
+  assert.equal(stopCluster(t, fake).state, 'failed')
+  assert.deepEqual(fake.actions, ['pg_ctl'])
+})
+
+test('a process list that cannot be read after stopping a live postmaster fails the stop', (t) => {
+  const fake = cluster({ readable: (processes) => processes.has(POSTMASTER) })
+
+  assert.equal(stopCluster(t, fake).state, 'failed')
+})
+
+test('the leftovers of a dead postmaster are ended if they run from an embedded-pg folder', (t) => {
+  const fake = cluster({ alive: false })
+
+  assert.equal(stopCluster(t, fake).state, 'killed')
+  assert.deepEqual(fake.actions, ['kill 4243', 'kill 4244'])
+  assert.deepEqual([...fake.processes.keys()], [9001])
+})
+
+test('leftovers of a dead postmaster that cannot be ended fail the stop', (t) => {
+  const fake = cluster({ alive: false, unkillable: [4243] })
+
+  assert.equal(stopCluster(t, fake).state, 'failed')
+})
+
+test('with a dead postmaster nothing else is killed', async (t) => {
+  for (const [name, options] of [
+    ['a PostgreSQL installed elsewhere', { bin: 'C:\\Program Files\\PostgreSQL\\16\\bin' }],
+    ['a folder that only looks alike', { bin: 'C:\\not-embedded-pg\\bin' }],
+    ['no leftovers', { children: [] }],
+    ['a list that cannot be read', { readable: () => false }],
+  ]) {
+    await t.test(name, (t) => {
+      const fake = cluster({ alive: false, ...options })
+
+      assert.equal(stopCluster(t, fake).state, 'none')
+      assert.deepEqual(fake.actions, [])
+    })
+  }
+
+  await t.test('a live pid that is not postgres.exe', (t) => {
+    const fake = cluster({ image: 'notepad.exe' })
+
+    assert.equal(stopCluster(t, fake).state, 'none')
+    assert.deepEqual(fake.actions, [])
+  })
+})
+
+test('while the data lock is held, neither pg_ctl nor any kill is called', async (t) => {
+  for (const alive of [true, false]) {
+    await t.test(alive ? 'live postmaster' : 'leftovers only', (t) => {
+      t.mock.method(fs, 'readSync', failing('EBUSY'))
+      const fake = cluster({ pgCtl: 'works', alive })
+      const pgdata = lockedFolder(t)
+
+      assert.equal(stopPostgresFromPidFile(pgdata, () => {}, fake.deps).state, 'in-use')
+      assert.deepEqual(fake.actions, [])
+    })
+  }
+})
+
+test('a real leftover of a dead postmaster is found and ended', {
+  skip: process.platform !== 'win32',
+  timeout: 60_000,
+}, async (t) => {
+  // A copy of node.exe stands in for postgres.exe; it ends by itself if the test cannot end it.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'finora-proc-test-'))
+  let leftover = null
+  t.after(async () => {
+    if (leftover !== null && pidAlive(leftover)) process.kill(leftover)
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+  const bin = path.join(root, 'embedded-pg', 'PG-test', 'bin')
+  fs.mkdirSync(bin, { recursive: true })
+  const exe = path.join(bin, 'postgres.exe')
+  fs.copyFileSync(process.execPath, exe)
+
+  // The parent starts it and ends at once, leaving a leftover with a dead parent pid.
+  const parent = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      "const child = require('node:child_process').spawn(process.argv[1], ['-e', 'setTimeout(() => {}, 40000)']," +
+        " { detached: true, stdio: 'ignore' }); child.unref(); process.stdout.write(String(child.pid))",
+      exe,
+    ],
+    { encoding: 'utf8', windowsHide: true },
+  )
+  leftover = Number(parent.stdout)
+  assert.ok(pidAlive(leftover), 'the leftover is running')
+  const pgdata = path.join(root, 'pgdata')
+  fs.mkdirSync(pgdata)
+  fs.writeFileSync(path.join(pgdata, 'postmaster.pid'), `${parent.pid}\n`)
+
+  assert.equal(stopPostgresFromPidFile(pgdata, () => {}).state, 'killed')
+  assert.equal(pidAlive(leftover), false)
+})
+
+// Holds the lock as the API does: the whole byte range, until the process ends.
+const HOLD_LOCK = [
+  "$file = [System.IO.File]::Open($env:FINORA_TEST_LOCK, 'Open', 'ReadWrite', 'ReadWrite')",
+  '$file.Lock(0, [long]::MaxValue)',
+  "[Console]::Out.WriteLine('ready')",
+  '[Console]::In.ReadLine() | Out-Null',
+].join('; ')
+
+test('a real Windows lock is held while its owner lives, and free after it ends', {
+  skip: process.platform !== 'win32',
+}, async (t) => {
+  for (const ending of ['closes by itself', 'is force-killed']) {
+    // A holder that never says "ready" fails the test; t.after then ends it.
+    await t.test(ending, { timeout: 30_000 }, async (t) => {
+      const pgdata = pgdataWith('4242\n')
+      fs.writeFileSync(path.join(pgdata, 'epg-lock'), '')
+      const holder = spawn('powershell.exe', ['-NoProfile', '-Command', HOLD_LOCK], {
+        env: { ...process.env, FINORA_TEST_LOCK: path.join(pgdata, 'epg-lock') },
+        stdio: ['pipe', 'pipe', 'inherit'],
+        windowsHide: true,
+      })
+      const ended = once(holder, 'exit')
+      // One hook, in this order: the folder cannot be removed while the holder lives.
+      t.after(async () => {
+        holder.kill()
+        await ended
+        fs.rmSync(pgdata, { recursive: true, force: true })
+      })
+      const first = await Promise.race([once(holder.stdout, 'data'), ended.then(() => null)])
+      assert.match(String(first), /ready/)
+
+      assert.equal(dataLockState(pgdata), 'held')
+      const { deps, calls } = fakes()
+      assert.equal(stopPostgresFromPidFile(pgdata, () => {}, deps).state, 'in-use')
+      assert.deepEqual(calls.killed, [])
+
+      if (ending === 'is force-killed') holder.kill()
+      else holder.stdin.end('\n')
+      await ended
+      assert.equal(dataLockState(pgdata), 'free')
+      assert.ok(fs.existsSync(path.join(pgdata, 'epg-lock')), 'the file stays on disk')
+    })
+  }
 })
