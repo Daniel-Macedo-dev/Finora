@@ -45,7 +45,7 @@ function OfflineStatus() {
     if (password.length < 12) { setFeedback('Use pelo menos 12 caracteres na senha offline.'); return }
     if (password !== confirmation) { setFeedback('As senhas offline não coincidem.'); return }
     setBusy(true); setFeedback(null)
-    try { await vault.enable(currentUser.data, password); setFeedback('Acesso offline ativado neste dispositivo.'); setPassword(''); setConfirmation('') }
+    try { await vault.enable(currentUser.data, password); setFeedback('Acesso offline ativado neste computador.'); setPassword(''); setConfirmation('') }
     catch (error) { setFeedback(error instanceof Error ? error.message : 'Não foi possível criar a cópia offline.') }
     finally { setBusy(false) }
   }
@@ -66,30 +66,37 @@ function OfflineStatus() {
 
   const hasVault = hasLocalCopy(vault.state)
   const unlocked = vault.state === 'UNLOCKED_ONLINE' || vault.state === 'UNLOCKED_OFFLINE'
+  // The Windows app is already installed, and its offline service is only worth
+  // a word when it failed.
+  const windowsApp = isDesktopApp()
 
   return (
     <div className="offline-settings">
       <dl className="offline-facts">
-        <Row label="Instalação">
-          {pwa.installState === 'installed' ? (
-            <Status tone="positive">Instalado</Status>
-          ) : pwa.installState === 'accepted' ? (
-            'Solicitação aceita; aguardando confirmação'
-          ) : pwa.installState === 'available' ? (
-            <Status tone="info">Disponível</Status>
-          ) : (
-            'Use o menu do navegador quando compatível'
-          )}
-        </Row>
-        <Row label="Serviço offline">
-          {pwa.registrationError ? (
-            <Status tone="negative">Falha no registro</Status>
-          ) : pwa.serviceWorkerReady ? (
-            <Status tone="positive">Ativo</Status>
-          ) : (
-            <Status tone="neutral">Aguardando</Status>
-          )}
-        </Row>
+        {!windowsApp && (
+          <>
+            <Row label="Instalação">
+              {pwa.installState === 'installed' ? (
+                <Status tone="positive">Instalado</Status>
+              ) : pwa.installState === 'accepted' ? (
+                'Solicitação aceita; aguardando confirmação'
+              ) : pwa.installState === 'available' ? (
+                <Status tone="info">Disponível</Status>
+              ) : (
+                'Use o menu do navegador quando compatível'
+              )}
+            </Row>
+            <Row label="Serviço offline">
+              {pwa.registrationError ? (
+                <Status tone="negative">Falha no registro</Status>
+              ) : pwa.serviceWorkerReady ? (
+                <Status tone="positive">Ativo</Status>
+              ) : (
+                <Status tone="neutral">Aguardando</Status>
+              )}
+            </Row>
+          </>
+        )}
         <Row label="Cópia offline">
           {vault.state === 'ABSENT' ? (
             <Status tone="neutral">Desativada</Status>
@@ -129,19 +136,26 @@ function OfflineStatus() {
         </p>
       )}
 
-      {pwa.installState === 'available' && (
+      {windowsApp && pwa.registrationError && (
+        <p className="settings-notice settings-notice-warning">
+          <TriangleAlert className="settings-notice-icon" size={16} aria-hidden="true" />
+          <span>O acesso offline não pôde ser preparado.</span>
+        </p>
+      )}
+
+      {!windowsApp && pwa.installState === 'available' && (
         <div className="offline-install">
           <button type="button" className="btn btn-primary" onClick={() => void pwa.install()}>Instalar Finora</button>
         </div>
       )}
-      {pwa.installState === 'unsupported' && (
+      {!windowsApp && pwa.installState === 'unsupported' && (
         <p className="settings-note offline-install-note">No iPhone/iPad, use Compartilhar → Adicionar à Tela de Início. Alguns navegadores não oferecem instalação.</p>
       )}
 
       {/* The controls have a block of their own: the facts above are read, these are used. */}
       <div role="group" aria-labelledby={activationTitleId} className="offline-activation">
         <h3 id={activationTitleId} className="offline-activation-title">
-          {hasVault ? 'Cópia offline neste dispositivo' : 'Ativar acesso offline'}
+          {hasVault ? 'Cópia offline neste computador' : 'Ativar acesso offline'}
         </h3>
 
         <p className="settings-notice settings-notice-warning">
@@ -163,7 +177,7 @@ function OfflineStatus() {
             </div>
             <div className="offline-actions">
               <button type="button" className="btn btn-secondary" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Ocultar senhas' : 'Mostrar senhas'}</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>Ativar acesso offline neste dispositivo</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>Ativar acesso offline neste computador</button>
             </div>
           </form>
         ) : (
@@ -182,7 +196,7 @@ function OfflineStatus() {
                 onChange={(event) => void vault.setAutoSync(event.target.checked)}
                 disabled={!unlocked}
               />
-              Sincronizar automaticamente ao reconectar
+              Sincronizar automaticamente quando o Finora voltar a responder
             </label>
             <div className="offline-actions">
               <Link to="/offline-sync" className="btn btn-secondary">Abrir central de sincronização</Link>
@@ -199,10 +213,10 @@ function OfflineStatus() {
       </div>
 
       <SettingsDisclosure summary="Como o acesso offline funciona">
-        <p className="settings-note">O acesso offline é opcional. Dados financeiros selecionados ficam criptografados neste navegador, podem ficar desatualizados e podem ser removidos pelo navegador, sistema operacional ou por você. {isDesktopApp()
+        <p className="settings-note">O acesso offline é opcional. Dados financeiros selecionados ficam criptografados neste computador, podem ficar desatualizados e podem ser apagados por você ou pelo Windows. {isDesktopApp()
           ? 'A cópia offline serve só para consultar. Alterações sem enviar de uma versão anterior continuam na central de sincronização.'
-          : 'Transações comuns, orçamentos, metas, itens da lista de desejos, opções de compra e observações de preço podem ser registrados offline e enviados depois; extratos, cartões, faturas, recorrentes e aportes continuam exigindo conexão.'}</p>
-        <p className="settings-note">A sincronização acontece <strong>somente com o aplicativo aberto, com conexão e com a cópia offline desbloqueada</strong>. O Finora não sincroniza em segundo plano.</p>
+          : 'Transações comuns, orçamentos, metas, itens da lista de desejos, opções de compra e observações de preço podem ser registrados offline e enviados depois; extratos, cartões, faturas, recorrentes e aportes continuam só funcionando quando o Finora está respondendo.'}</p>
+        <p className="settings-note">A sincronização acontece <strong>somente com o aplicativo aberto, com o Finora respondendo e com a cópia offline desbloqueada</strong>. O Finora não sincroniza em segundo plano.</p>
       </SettingsDisclosure>
     </div>
   )
@@ -220,7 +234,7 @@ function OfflineDanger() {
   // The status list says "Desativada" and the enable form comes back — both
   // survive the remount, which a toast does not.
   const removal = useVaultRemoval(
-    'A cópia offline não pôde ser excluída deste dispositivo. Ela continua bloqueada aqui. '
+    'A cópia offline não pôde ser excluída deste computador. Ela continua bloqueada aqui. '
     + 'Tente novamente.',
   )
 
@@ -229,7 +243,7 @@ function OfflineDanger() {
       {hasLocalCopy(vault.state) && (
         <div className="settings-danger">
           <p className="settings-danger-text">
-            Exclui deste dispositivo a cópia offline criptografada, com as alterações que ainda não foram enviadas.
+            Exclui deste computador a cópia offline criptografada, com as alterações que ainda não foram enviadas.
           </p>
           {/* Same guard as signing out, for the same reason: this button deletes
               the same record, and a locked copy is no more inspectable here. */}
@@ -244,7 +258,7 @@ function OfflineDanger() {
           </button>
           {removal.settling && (
             <span id="disable-offline-settling" role="status" className="settings-note settings-danger-wait">
-              Verificando a cópia offline deste dispositivo…
+              Verificando a cópia offline deste computador…
             </span>
           )}
         </div>

@@ -595,8 +595,8 @@ async function seedOfflineAccount(page: Page): Promise<void> {
   await page.goto('/settings')
   await page.getByLabel('Senha offline (mínimo de 12 caracteres)').fill(OFFLINE_PASSWORD)
   await page.getByLabel('Confirmar senha offline').fill(OFFLINE_PASSWORD)
-  await page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' }).click()
-  await expect(page.getByText('Acesso offline ativado neste dispositivo.')).toBeVisible({
+  await page.getByRole('button', { name: 'Ativar acesso offline neste computador' }).click()
+  await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({
     timeout: 20_000,
   })
 }
@@ -620,7 +620,7 @@ async function queueTransaction(page: Page, description: string, amount: string)
  */
 async function setAutoReplay(page: Page, enabled: boolean): Promise<void> {
   await visitUnlocked(page, '/settings')
-  const toggle = page.getByLabel('Sincronizar automaticamente ao reconectar')
+  const toggle = page.getByLabel('Sincronizar automaticamente quando o Finora voltar a responder')
   if ((await toggle.isChecked()) !== enabled) await toggle.click()
   await expect(toggle).toBeChecked({ checked: enabled, timeout: 20_000 })
 }
@@ -851,7 +851,7 @@ for (const theme of THEMES) {
       page,
       'conflict-comparison',
       theme,
-      page.getByRole('columnheader', { name: 'Valor salvo no servidor' }),
+      page.getByRole('columnheader', { name: 'Valor salvo no Finora' }),
     )
     await context.unroute('**/api/offline-sync/mutations')
 

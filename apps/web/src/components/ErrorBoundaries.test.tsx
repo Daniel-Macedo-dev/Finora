@@ -117,7 +117,7 @@ describe('a page that throws while rendering', () => {
     renderShell('/dashboard')
 
     const alert = screen.getByRole('alert')
-    expect(within(alert).getByRole('heading', { level: 1, name: 'Não foi possível abrir esta página' })).toBeVisible()
+    expect(within(alert).getByRole('heading', { level: 1, name: 'Não foi possível abrir esta tela' })).toBeVisible()
     expect(screen.getByRole('main')).toContainElement(alert)
     expect(screen.getByRole('navigation', { name: 'Navegação principal' })).toBeInTheDocument()
     expect(screen.getByText('Indicador de sincronização')).toBeInTheDocument()
@@ -129,7 +129,7 @@ describe('a page that throws while rendering', () => {
     renderShell('/dashboard')
 
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Não foi possível abrir esta página' })).toHaveFocus(),
+      expect(screen.getByRole('heading', { name: 'Não foi possível abrir esta tela' })).toHaveFocus(),
     )
   })
 
@@ -182,8 +182,9 @@ describe('a page whose file cannot be loaded', () => {
     const user = userEvent.setup()
     await openUnreachable()
 
-    expect(screen.getByRole('heading', { name: 'Não foi possível abrir esta página' })).toHaveFocus()
-    expect(screen.getByRole('alert')).toHaveTextContent('nova versão')
+    expect(screen.getByRole('heading', { name: 'Não foi possível abrir esta tela' })).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('O arquivo desta tela não foi carregado.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Recarregue o aplicativo.')
     expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument()
     expect(reloadApp).not.toHaveBeenCalled()
 
@@ -219,7 +220,8 @@ describe('a page whose file cannot be loaded', () => {
     await openUnreachable()
 
     const alert = screen.getByRole('alert')
-    expect(alert).toHaveTextContent('Sem conexão')
+    expect(alert).toHaveTextContent('O Finora não respondeu.')
+    expect(alert).toHaveTextContent('Abra outra tela pelo menu ou espere o Finora responder.')
     expect(within(alert).queryByRole('button')).not.toBeInTheDocument()
   })
 
@@ -382,7 +384,7 @@ describe('what a caught error leaves in the console', () => {
       )
     })
 
-    expect(container).toHaveTextContent('Não foi possível abrir esta página')
+    expect(container).toHaveTextContent('Não foi possível abrir esta tela')
     const text = printed.flat().map((value) => (value instanceof Error ? value.message : String(value))).join('\n')
     expect(text).not.toContain('9.876')
     expect(text).not.toContain('ana@finora.test')

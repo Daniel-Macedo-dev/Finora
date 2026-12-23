@@ -182,7 +182,7 @@ export default function CreditPurchaseForm({
         {exceedsLimit && (
           <div role="alert" className="field-error">
             O valor excede o limite disponível de{' '}
-            {formatMoney(card.limit.availableLimit, card.currency)}. O servidor rejeitará a
+            {formatMoney(card.limit.availableLimit, card.currency)}. O Finora rejeitará a
             compra.
           </div>
         )}

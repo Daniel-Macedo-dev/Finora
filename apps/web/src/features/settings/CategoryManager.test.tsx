@@ -150,7 +150,7 @@ describe('CategoryManager: listing', () => {
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível conectar/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/o finora não respondeu\. tente de novo/i)
     await userEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
 
     expect(await screen.findByText('Mercado')).toBeInTheDocument()
@@ -318,7 +318,7 @@ describe('CategoryManager: creating', () => {
     await userEvent.type(screen.getByLabelText('Nome da nova categoria'), 'Lazer')
     await userEvent.click(screen.getByRole('button', { name: 'Adicionar categoria' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível conectar/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/o finora não respondeu\. tente de novo/i)
   })
 })
 

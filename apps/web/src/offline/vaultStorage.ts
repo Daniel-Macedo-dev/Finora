@@ -5,7 +5,7 @@ const STORE_NAME = 'vault'
 const RECORD_KEY = 'single-vault'
 
 export class VaultStorageError extends Error {
-  constructor(message = 'Não foi possível acessar o armazenamento seguro deste navegador.') {
+  constructor(message = 'Não foi possível acessar o armazenamento seguro deste computador.') {
     super(message)
     this.name = 'VaultStorageError'
   }

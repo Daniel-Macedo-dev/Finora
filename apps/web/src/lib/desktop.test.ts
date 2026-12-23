@@ -21,7 +21,7 @@ describe('isDesktopApp', () => {
 
   it('words the offline refusal for the app, and leaves the web one as it was', () => {
     expect(new OfflineMutationError().message).toBe(
-      'Esta ação ainda exige conexão e não pode ser adicionada à fila offline.',
+      'Esta ação só funciona quando o Finora está respondendo e não pode ser adicionada à fila offline.',
     )
     userAgent('Finora Electron/38.0.0')
     expect(new OfflineMutationError().message).toBe('O Finora não respondeu: nada foi salvo.')

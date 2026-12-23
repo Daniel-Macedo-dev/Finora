@@ -12,7 +12,7 @@ atualização local, com assinatura própria da atualização (Ed25519). Spike: 
 4. A **web** (`apps/web/dist`) está *dentro do jar da API* (perfil Maven `desktop-web`);
    não é empacotada uma segunda vez no instalador.
 5. A janela abre `http://127.0.0.1:57431`: API e web na **mesma origem**, então `/api`
-   relativo, cookies e CSRF funcionam como no navegador, sem mudar a web.
+   relativo, cookies e CSRF funcionam sem nenhum ajuste na web.
 6. A **origem é fixa** (`http://127.0.0.1:57431`): é a chave do cofre offline (IndexedDB) e
    do service worker. A API, porém, **escuta na porta fixa 27431**: o Windows pode reservar a
    57431 (está na faixa dinâmica), e a 27431 fica abaixo dela. Antes do `ready`, o shell passa

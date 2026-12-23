@@ -197,7 +197,7 @@ describe('the offline queue in the Windows app', () => {
       answering = false
       await user.click(dialog.getByRole('button', { name: 'Criar meta' }))
 
-      expect(await dialog.findByText(/Não foi possível conectar ao servidor/)).toBeInTheDocument()
+      expect(await dialog.findByText(/O Finora não respondeu\. Tente de novo/)).toBeInTheDocument()
       expect(dialog.getByLabelText('Nome da meta')).toHaveValue('Reserva')
       expect(dialog.getByLabelText(/^Valor alvo/)).toHaveValue('150')
       expect(screen.getByRole('dialog', { name: 'Nova meta' })).toBeInTheDocument()

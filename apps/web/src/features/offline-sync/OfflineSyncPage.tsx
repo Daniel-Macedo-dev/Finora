@@ -30,12 +30,12 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
   if (retriesExhausted(entry)) {
     return {
       message:
-        `${asked}O servidor não respondeu depois de várias tentativas, e esta alteração pode já `
-        + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela.'
+        `${asked}O Finora não respondeu depois de várias tentativas, e esta alteração pode já `
+        + 'estar salva nele. Ela sai deste computador, junto com o que está esperando por ela.'
         + when(unsentStays, 'Um preço que ainda não foi enviado continua na fila, sem o vínculo com a opção.')
-        + when(sentPrice, 'Um preço ligado a ela que foi enviado sem resposta também sai deste aparelho.')
+        + when(sentPrice, 'Um preço ligado a ela que foi enviado sem resposta também sai deste computador.')
         + ' Depois de sincronizar, confira a lista.',
-      confirmLabel: 'Remover deste aparelho',
+      confirmLabel: 'Remover deste computador',
       danger: true,
       removeUnconfirmed: true,
     }
@@ -43,7 +43,7 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
   if (!mayBeOnServer(entry)) {
     return {
       message:
-        `${asked}Esta alteração ainda não chegou ao servidor e será perdida definitivamente.`
+        `${asked}Esta alteração ainda não chegou ao Finora e será perdida definitivamente.`
         + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.'),
       confirmLabel: 'Descartar definitivamente',
       danger: true,
@@ -52,8 +52,8 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
   if (entry.operation === 'CREATE') {
     return {
       message:
-        `${asked}Esta alteração já foi enviada e pode estar salva no servidor. Ela continua `
-        + 'nesta lista até o servidor responder, e depois o registro é excluído.'
+        `${asked}Esta alteração já foi enviada e pode estar salva no Finora. Ela continua `
+        + 'nesta lista até o Finora responder, e depois o registro é excluído.'
         + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.'),
       confirmLabel: 'Excluir o registro',
       danger: true,
@@ -62,8 +62,8 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
   // A sent edit or deletion cannot be taken back: there is nothing to cancel.
   return {
     message:
-      `Esta alteração de "${entry.label}" já foi enviada e pode estar salva no servidor, por isso `
-      + 'não dá para descartá-la agora. Ela continua nesta lista até o servidor responder.',
+      `Esta alteração de "${entry.label}" já foi enviada e pode estar salva no Finora, por isso `
+      + 'não dá para descartá-la agora. Ela continua nesta lista até o Finora responder.',
     confirmLabel: 'Entendi',
     danger: false,
     informsOnly: true,
@@ -122,7 +122,7 @@ export default function OfflineSyncPage() {
       return
     }
     if (!outcome) {
-      setFeedback('Outra aba já está sincronizando. Aguarde alguns instantes.')
+      setFeedback('O Finora já está sincronizando. Aguarde alguns instantes.')
       return
     }
     if (outcome.transportError) {
@@ -140,7 +140,7 @@ export default function OfflineSyncPage() {
       <>
         <PageHeader
           title="Sincronização offline"
-          description="Alterações feitas sem conexão e o estado de envio de cada uma."
+          description="Alterações feitas sem o Finora responder e o estado de envio de cada uma."
         />
         <EmptyState
           title={
@@ -148,11 +148,11 @@ export default function OfflineSyncPage() {
           }
           description={
             vault.state === 'CORRUPTED'
-              ? 'A cópia deste dispositivo não pôde ser lida com a senha informada. Tente de '
+              ? 'A cópia deste computador não pôde ser lida com a senha informada. Tente de '
                 + 'novo: o Finora não consegue saber se ela guarda alterações ainda não enviadas '
                 + 'enquanto ela não abrir.'
               : 'Quaisquer alterações pendentes continuam guardadas e criptografadas neste '
-                + 'dispositivo. Desbloqueie a cópia offline para vê-las e sincronizá-las.'
+                + 'computador. Desbloqueie a cópia offline para vê-las e sincronizá-las.'
           }
         />
         {/* The unlock screen only appears when the browser is offline, so
@@ -216,7 +216,7 @@ export default function OfflineSyncPage() {
     <>
       <PageHeader
         title="Sincronização offline"
-        description="Alterações feitas sem conexão e o estado de envio de cada uma."
+        description="Alterações feitas sem o Finora responder e o estado de envio de cada uma."
         actions={
           <button
             type="button"
@@ -251,8 +251,8 @@ export default function OfflineSyncPage() {
         <div className="sync-status">
           <dl className="sync-states">
             <div className="sync-state" data-online={online ? 'true' : 'false'}>
-              <dt>Conexão</dt>
-              <dd>{online ? 'Conectado' : 'Sem conexão'}</dd>
+              <dt>Finora</dt>
+              <dd>{online ? 'Respondendo' : 'Sem resposta'}</dd>
             </div>
             <div className="sync-state">
               <dt>Cópia offline</dt>
@@ -276,8 +276,8 @@ export default function OfflineSyncPage() {
           )}
           {!online && (
             <p className="sync-note">
-              A sincronização acontece apenas com o aplicativo aberto, com conexão e com a cópia
-              offline desbloqueada. Não há sincronização em segundo plano.
+              A sincronização acontece apenas com o aplicativo aberto, com o Finora respondendo e com
+              a cópia offline desbloqueada. Não há sincronização em segundo plano.
             </p>
           )}
         </div>
@@ -340,8 +340,8 @@ export default function OfflineSyncPage() {
         open={applying !== null}
         title="Aplicar sua alteração"
         message={
-          'Sua alteração vai substituir o que está salvo no servidor. '
-          + 'Confirme apenas se quiser sobrescrever o valor mostrado na coluna do servidor.'
+          'Sua alteração vai substituir o que está salvo no Finora. '
+          + 'Confirme apenas se quiser sobrescrever o valor mostrado na coluna do Finora.'
         }
         confirmLabel="Aplicar minha alteração"
         danger

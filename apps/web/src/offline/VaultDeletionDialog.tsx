@@ -66,7 +66,7 @@ export default function VaultDeletionDialog({
   /** The two sentences every variant ends on, and the one it may have to add. */
   const closing = (
     <>
-      <p className="vault-risk-text">Os dados já enviados ao servidor não são apagados.</p>
+      <p className="vault-risk-text">O que já foi gravado não é apagado.</p>
       {failure && (
         <p role="alert" className="field-error">
           {failure}
@@ -79,7 +79,7 @@ export default function VaultDeletionDialog({
     return (
       <Dialog
         open
-        title={logout ? 'Excluir a cópia offline e sair' : 'Excluir a cópia offline deste dispositivo'}
+        title={logout ? 'Excluir a cópia offline e sair' : 'Excluir a cópia offline deste computador'}
         onClose={() => (singleStep ? onCancel() : setFinal(false))}
       >
         <p className="vault-risk-text">{finalConsequence(risk, counts)}</p>
@@ -164,16 +164,16 @@ function warningTitle(risk: DestructiveRisk, intent: DeletionIntent): string {
 function warningBody(risk: DestructiveRisk, counts: VaultCounts): string[] {
   if (risk === 'UNKNOWN_LOCKED') {
     return [
-      'A cópia criptografada deste dispositivo pode conter alterações que ainda não foram '
-      + 'enviadas ao servidor. Como ela está bloqueada, o Finora não pode verificar isso agora.',
+      'A cópia guardada neste computador pode ter alterações que ainda não foram '
+      + 'gravadas no Finora. Como ela está bloqueada, o Finora não pode verificar isso agora.',
       'Excluir a cópia pode apagar permanentemente essas alterações.',
     ]
   }
   if (risk === 'UNKNOWN_CORRUPTED') {
     return [
-      'A cópia criptografada deste dispositivo não pôde ser lida nem validada, então o Finora '
-      + 'não consegue verificar se ela contém alterações que ainda não foram enviadas ao servidor.',
-      'Excluir a cópia pode apagar permanentemente alterações que nunca chegaram ao servidor.',
+      'A cópia criptografada deste computador não pôde ser lida nem validada, então o Finora '
+      + 'não consegue verificar se ela contém alterações que ainda não foram gravadas no Finora.',
+      'Excluir a cópia pode apagar permanentemente alterações que nunca foram gravadas no Finora.',
     ]
   }
   const detail = [
@@ -181,22 +181,22 @@ function warningBody(risk: DestructiveRisk, counts: VaultCounts): string[] {
     counts.permanent > 0 ? `${counts.permanent} com falha` : null,
   ].filter(Boolean)
   return [
-    `Há ${counts.total} alteração(ões) offline que ainda não chegaram ao servidor`
+    `Há ${counts.total} alteração(ões) offline que ainda não foram gravadas no Finora`
     + (detail.length > 0 ? `, sendo ${detail.join(' e ')}` : '')
-    + '. Excluir a cópia local criptografada deste dispositivo apaga essas alterações, e elas '
+    + '. Excluir a cópia local criptografada deste computador apaga essas alterações, e elas '
     + 'não existem em nenhum outro lugar.',
   ]
 }
 
 function finalConsequence(risk: DestructiveRisk, counts: VaultCounts): string {
   if (risk === 'KNOWN_PENDING') {
-    return `As ${counts.total} alteração(ões) que ainda não chegaram ao servidor serão apagadas `
-      + 'deste dispositivo.'
+    return `As ${counts.total} alteração(ões) que ainda não foram gravadas no Finora serão apagadas `
+      + 'deste computador.'
   }
   if (risk === 'KNOWN_SAFE') {
-    return 'A cópia local criptografada deste dispositivo será excluída. Não há alterações '
+    return 'A cópia local criptografada deste computador será excluída. Não há alterações '
       + 'pendentes registradas nela.'
   }
-  return 'Se a cópia contiver alterações que nunca chegaram ao servidor, elas serão apagadas '
-    + 'deste dispositivo.'
+  return 'Se a cópia contiver alterações que nunca foram gravadas no Finora, elas serão apagadas '
+    + 'deste computador.'
 }

@@ -125,6 +125,7 @@ convertidos, relatório anual e exportação dos dados) e a linguagem visual
 | Banco | PostgreSQL 16 (Docker Compose) · sessões persistidas via Spring Session JDBC |
 | Frontend | React 19 · TypeScript · Vite · TanStack Query · React Router · Recharts |
 | PWA offline | Workbox · Web Crypto · IndexedDB (leitura + fila de mutações criptografada) |
+| Aplicativo para Windows | Electron · electron-builder (instalador NSIS) · electron-updater · API em app-image do `jpackage` · PostgreSQL 16 embutido (zonky) |
 | Testes | JUnit 5 + MockMvc + Testcontainers · Vitest + Testing Library · Playwright |
 | CI | GitHub Actions (backend, frontend e E2E) |
 
@@ -135,7 +136,9 @@ Finora/
 ├── apps/
 │   ├── api/    # Spring Boot — pacotes por domínio (account, transaction, creditcard,
 │   │           # budget, commitment, goal, wishlist, purchaseanalysis, dashboard…)
-│   └── web/    # React — features por domínio + lib (api, format) + components
+│   ├── web/    # React — features por domínio + lib (api, format) + components
+│   └── desktop/ # aplicativo para Windows — shell/ (Electron: janela, supervisor e
+│               # atualizador) e sidecar/ (empacota a API com o jpackage)
 ├── docs/       # arquitetura, domínio, análise de compra, testes, roadmap
 ├── scripts/    # verify.ps1 (validação completa)
 ├── .github/workflows/ci.yml

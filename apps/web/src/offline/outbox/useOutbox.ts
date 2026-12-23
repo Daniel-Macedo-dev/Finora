@@ -193,4 +193,7 @@ export function useOfflineOutbox() {
 /** The message every unsupported control shows while offline. */
 export const UNSUPPORTED_OFFLINE_MESSAGE = isDesktopApp()
   ? 'O Finora não respondeu: nada foi salvo.'
-  : 'Esta ação ainda exige conexão e não pode ser adicionada à fila offline.'
+  : 'Esta ação só funciona quando o Finora está respondendo e não pode ser adicionada à fila offline.'
+
+/** Why a record that is still waiting to be sent cannot be acted on. */
+export const AWAITING_SYNC_MESSAGE = 'Este registro está esperando envio na central de sincronização.'

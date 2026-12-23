@@ -29,8 +29,8 @@ async function registerAndEnableVault(page: Page, identity: TestIdentity): Promi
   await page.goto('/settings')
   await page.getByLabel('Senha offline (mínimo de 12 caracteres)').fill(OFFLINE_PASSWORD)
   await page.getByLabel('Confirmar senha offline').fill(OFFLINE_PASSWORD)
-  await page.getByRole('button', { name: 'Ativar acesso offline neste dispositivo' }).click()
-  await expect(page.getByText('Acesso offline ativado neste dispositivo.')).toBeVisible({
+  await page.getByRole('button', { name: 'Ativar acesso offline neste computador' }).click()
+  await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({
     timeout: 20_000,
   })
 }
@@ -118,7 +118,7 @@ async function createTransactionOffline(page: Page, description: string, amount:
  */
 async function setAutoReplay(page: Page, enabled: boolean): Promise<void> {
   await visit(page, '/settings')
-  const toggle = page.getByLabel('Sincronizar automaticamente ao reconectar')
+  const toggle = page.getByLabel('Sincronizar automaticamente quando o Finora voltar a responder')
   // The box is controlled by the vault, and the vault only changes once the
   // preference has been re-encrypted and written. So the click is followed by a
   // wait on the settled value rather than by setChecked, which reads back the
@@ -233,7 +233,7 @@ test.describe.serial('Fila de mutações offline', () => {
     await visit(page, '/settings')
     // Scoped: the offline context strip offers the same action by the same name.
     await page
-      .getByLabel('Aplicativo e acesso offline')
+      .getByLabel('Acesso offline', { exact: true })
       .getByRole('button', { name: 'Bloquear dados offline' })
       .click()
     // Deliberately not `visit`: this navigation must stay locked. Offline and
@@ -574,7 +574,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
 
   test('conflito mostra o valor do servidor ao lado da alteração offline', async () => {
     await page.getByRole('button', { name: 'Resolver conflito' }).click()
-    await expect(page.getByRole('columnheader', { name: 'Valor salvo no servidor' })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: 'Valor salvo no Finora' })).toBeVisible()
     await expect(page.getByRole('columnheader', { name: 'Alteração feita offline' })).toBeVisible()
     // Readable money, not raw payload.
     await expect(page.getByRole('cell', { name: /80,00/ })).toBeVisible()
@@ -630,7 +630,7 @@ test.describe.serial('Conflitos e dependências offline', () => {
       if (request.url().includes('/api/offline-sync/mutations')) sent.push(request.method())
     })
     await page.getByRole('button', { name: /Resolver conflito/ }).click()
-    await page.getByRole('button', { name: 'Manter o do servidor' }).click()
+    await page.getByRole('button', { name: 'Manter o do Finora' }).click()
     await expect(page.getByRole('heading', { name: 'Nenhuma alteração pendente' })).toBeVisible()
     // Keeping the server's value is a local decision; nothing was sent for it.
     expect(sent).toEqual([])
@@ -876,7 +876,7 @@ test.describe('Aplicativo para Windows com fila de uma versão anterior', () => 
     })
 
     await visit(page, '/settings')
-    await expect(page.getByText(/neste dispositivo para consultar sem conexão\./)).toBeVisible()
+    await expect(page.getByText(/neste computador para consultá-los se o Finora não responder\./)).toBeVisible()
 
     await visit(page, '/offline-sync')
     const typed = page.getByRole('group', { name: 'O que foi digitado' })
@@ -932,11 +932,11 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     await expect(
       page.getByRole('heading', { name: 'A cópia offline está bloqueada' }),
     ).toBeVisible()
-    await expect(page.getByText(/pode conter alterações que ainda não foram enviadas/)).toBeVisible()
+    await expect(page.getByText(/pode ter alterações que ainda não foram gravadas no Finora/)).toBeVisible()
 
     // No fabricated count: the application cannot read the queue, and says so
     // instead of reporting a number it does not have.
-    await expect(page.getByText(/alteração\(ões\) offline que ainda não chegaram/)).toHaveCount(0)
+    await expect(page.getByText(/alteração\(ões\) offline que ainda não foram gravadas/)).toHaveCount(0)
     await expect(page.getByText(/Há 0 alteração/)).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Cancelar' }).click()
@@ -1049,7 +1049,7 @@ test.describe('Ações destrutivas com o cofre bloqueado', () => {
     await expect(
       page.getByRole('heading', { name: 'A cópia offline está bloqueada' }),
     ).toBeVisible()
-    await expect(page.getByText('Os dados já enviados ao servidor não são apagados.')).toBeVisible()
+    await expect(page.getByText('O que já foi gravado não é apagado.')).toBeVisible()
 
     await page.getByRole('button', { name: 'Desbloquear e verificar' }).click()
     await expect(page).toHaveURL(/\/offline-sync/)

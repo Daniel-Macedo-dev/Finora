@@ -350,7 +350,7 @@ export function SnapshotDialog({ itemId, options, offline, currency, open, initi
     {/* Updating the linked option copies values into a resource whose server
         state nobody can see from here, so it stays online-only. */}
     {!initial && optionId && !outbox.enabled && <label className="price-update-option"><input type="checkbox" checked={updateOption} onChange={(e) => setUpdateOption(e.target.checked)} /> Salvar no histórico e atualizar a opção atual</label>}
-    {outbox.enabled && <p className="price-lede">A observação ficará na fila e será enviada ao servidor quando a conexão voltar. A opção atual não será alterada.</p>}
+    {outbox.enabled && <p className="price-lede">A observação ficará na fila e será enviada quando o Finora responder. A opção atual não será alterada.</p>}
     {/* The actions stay in view while the fields scroll (wishlist.css), so a refusal
         from the server is shown here, beside them. */}
     <div className="wishlist-form-foot">

@@ -281,7 +281,7 @@ export function VaultProvider({
       .catch(() => {
         if (ended) return
         setState('ABSENT')
-        setError('O armazenamento offline não está disponível neste navegador.')
+        setError('O armazenamento offline não está disponível neste computador.')
       })
     return () => {
       ended = true
@@ -1134,7 +1134,7 @@ export function VaultProvider({
       })
       if (alreadySent) {
         throw new Error(
-          'Esta alteração já foi enviada e pode estar no servidor. Sincronize antes de editá-la.',
+          'Esta alteração já foi enviada e pode estar no Finora. Sincronize antes de editá-la.',
         )
       }
       // Returning normally would tell the form that what was typed is queued.

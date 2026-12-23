@@ -160,7 +160,7 @@ describe('the retry dialog of a saved transaction moved to another account', () 
     expect(
       dialog.getByRole('button', { name: 'Salvar e tentar de novo' }),
     ).toHaveAccessibleDescription(
-      'A moeda deste registro ainda não é conhecida. Conecte-se para salvar.',
+      'A moeda deste registro ainda não é conhecida. Salve quando o Finora responder.',
     )
   })
 
