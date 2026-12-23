@@ -41,11 +41,15 @@ function eventRoute(event: ForecastEvent): string | null {
   return null
 }
 
-/** Where the money comes from: source, account and whether it is outside every balance. */
-function sourceText(event: ForecastEvent): string {
+/**
+ * What a row has to say about where the money comes from. A projected recurring
+ * entry is what this page is made of, so that source goes without saying, as does
+ * the account named once above the ledger (or picked in the filter).
+ */
+function sourceText(event: ForecastEvent, silentAccountId: number | null): string {
   return [
-    FORECAST_SOURCE_LABELS[event.source],
-    event.accountName,
+    event.source === 'RECURRING_ACCOUNT_OCCURRENCE' ? null : FORECAST_SOURCE_LABELS[event.source],
+    silentAccountId !== null && event.accountId === silentAccountId ? null : event.accountName,
     event.unassigned ? 'sem conta definida' : null,
   ]
     .filter(Boolean)
@@ -99,15 +103,23 @@ function AlreadyRecordedInside({ id }: { id: string }) {
   )
 }
 
-function EventRow({ event, provisionalFrom }: { event: ForecastEvent; provisionalFrom?: string | null }) {
+function EventRow({
+  event,
+  provisionalFrom,
+  silentAccountId,
+}: {
+  event: ForecastEvent
+  provisionalFrom?: string | null
+  silentAccountId: number | null
+}) {
   const route = eventRoute(event)
-  const source = sourceText(event)
+  const source = sourceText(event, silentAccountId)
   const balance = event.balanceAfter
   const negative = balance !== null && balance < 0
   const provisional = balance !== null && isProvisionalOn(provisionalFrom, event.date)
   const askId = useId()
   return (
-    <li className="forecast-event">
+    <li className="forecast-event" data-single={!source && balance === null ? '' : undefined}>
       <span className="forecast-event-title" data-fill={route ? '' : undefined}>
         {route ? (
           <Link
@@ -129,18 +141,14 @@ function EventRow({ event, provisionalFrom }: { event: ForecastEvent; provisiona
         {/* A late bill counts today, but the date on its row is the one it was due. */}
         {event.dueStatus === 'LATE' && event.dueDate ? (
           <time className="forecast-event-date forecast-event-late" dateTime={event.dueDate}>
-            {/* The separator is shown only where the two parts share a line. */}
-            <span>
-              atrasada<span className="forecast-event-sep"> · </span>
-            </span>
-            <span>venceu {formatDayMonth(event.dueDate)}</span>
+            venceu {formatDayMonth(event.dueDate)}
           </time>
         ) : (
           <time className="forecast-event-date" dateTime={event.date}>
             {formatDayMonth(event.date)}
           </time>
         )}
-        <span className="forecast-event-source">{source}</span>
+        {source && <span className="forecast-event-source">{source}</span>}
       </span>
       <span className="forecast-event-amount">
         <EventAmount amount={event.amount} currency={event.currency} />
@@ -167,14 +175,17 @@ function SeriesItem({
   open,
   onToggle,
   provisionalFrom,
+  silentAccountId,
 }: {
   series: SeriesRow
   open: boolean
   onToggle: () => void
   provisionalFrom?: string | null
+  silentAccountId: number | null
 }) {
   const listId = useId()
   const { first, last, events } = series
+  const source = sourceText(first, silentAccountId)
   const count = events.length
   const askId = useId()
   const asks = events.some((event) => event.likelyRecorded)
@@ -184,7 +195,8 @@ function SeriesItem({
       : `${formatDayMonth(first.date)} – ${formatDayMonth(last.date)}`
   return (
     <li className="forecast-series">
-      <div className="forecast-event forecast-event-series">
+      {/* It has no balance: without a source there is nothing for a second line. */}
+      <div className="forecast-event forecast-event-series" data-single={source ? undefined : ''}>
         <span className="forecast-event-title" data-fill="">
           <button
             type="button"
@@ -206,7 +218,7 @@ function SeriesItem({
         </span>
         <span className="forecast-event-meta">
           <span className="forecast-event-date">{range}</span>
-          <span className="forecast-event-source">{sourceText(first)}</span>
+          {source && <span className="forecast-event-source">{source}</span>}
         </span>
         <span className="forecast-event-amount">
           <EventAmount amount={first.amount} currency={first.currency} />
@@ -216,7 +228,12 @@ function SeriesItem({
       {open && (
         <ul id={listId} className="forecast-series-events" aria-label={`${first.description}: ocorrências, ${range}`}>
           {events.map((event, index) => (
-            <EventRow key={`${event.date}-${index}`} event={event} provisionalFrom={provisionalFrom} />
+            <EventRow
+              key={`${event.date}-${index}`}
+              event={event}
+              provisionalFrom={provisionalFrom}
+              silentAccountId={silentAccountId}
+            />
           ))}
         </ul>
       )}
@@ -261,7 +278,15 @@ function MonthFigures({ figures, summary }: { figures: ForecastMonth; summary: F
  * The late events, first and apart. The count and the total are the API's, and
  * they cover only money going out: without them the heading claims no bill.
  */
-function LateGroup({ events, summary }: { events: ForecastEvent[]; summary?: ForecastCurrencySummary }) {
+function LateGroup({
+  events,
+  summary,
+  silentAccountId,
+}: {
+  events: ForecastEvent[]
+  summary?: ForecastCurrencySummary
+  silentAccountId: number | null
+}) {
   const count = summary?.lateCount
   const total = summary?.lateTotal
   return (
@@ -283,6 +308,7 @@ function LateGroup({ events, summary }: { events: ForecastEvent[]; summary?: For
             key={`${event.dueDate}|${index}|${event.description}`}
             event={event}
             provisionalFrom={summary?.provisionalFrom}
+            silentAccountId={silentAccountId}
           />
         ))}
       </ul>
@@ -300,10 +326,16 @@ function LateGroup({ events, summary }: { events: ForecastEvent[]; summary?: For
 export default function EventTimeline({
   events,
   summary,
+  silentAccountId = null,
+  usualAccountName,
 }: {
   /** The events of one currency, in the order the API sent them. */
   events: ForecastEvent[]
   summary?: ForecastCurrencySummary
+  /** The account whose rows do not name it. */
+  silentAccountId?: number | null
+  /** Set when the ledger itself has to name that account, once, at its top. */
+  usualAccountName?: string
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const late = events.filter((event) => event.dueStatus === 'LATE')
@@ -342,15 +374,24 @@ export default function EventTimeline({
         open={open.has(item.key)}
         onToggle={() => toggle(item.key)}
         provisionalFrom={summary?.provisionalFrom}
+        silentAccountId={silentAccountId}
       />
     ) : (
-      <EventRow key={item.key} event={item.event} provisionalFrom={summary?.provisionalFrom} />
+      <EventRow
+        key={item.key}
+        event={item.event}
+        provisionalFrom={summary?.provisionalFrom}
+        silentAccountId={silentAccountId}
+      />
     )
   }
 
   return (
     <div className="forecast-timeline">
-      {late.length > 0 && <LateGroup events={late} summary={summary} />}
+      {usualAccountName && (
+        <p className="forecast-usual-account">{usualAccountName}, salvo quando a linha diz outra conta.</p>
+      )}
+      {late.length > 0 && <LateGroup events={late} summary={summary} silentAccountId={silentAccountId} />}
       {months.map((month) => {
         const group = groups.get(month)
         const sums = figures.get(month)

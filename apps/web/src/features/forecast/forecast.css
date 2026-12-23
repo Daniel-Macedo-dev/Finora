@@ -209,6 +209,14 @@
   color: var(--ink-primary);
 }
 
+/* The one large figure: the size of the page title. The tight line height keeps
+   the answer line, and so the ledger under it, where it was. */
+.forecast-answer-lowest .money {
+  font-size: var(--fs-headline);
+  font-weight: 600;
+  line-height: 1;
+}
+
 /* The period totals: one quiet line under the answer. */
 .forecast-facts {
   display: flex;
@@ -469,6 +477,15 @@
   margin: 0;
 }
 
+/* The account most rows come from, said once. */
+.forecast-usual-account {
+  padding-inline: var(--space-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
 .forecast-month {
   scroll-margin-top: var(--topbar-height);
 }
@@ -668,9 +685,13 @@
 }
 
 /* The two spans are adjacent in the markup, so the separator brings its own
-   spaces: "14/12 · Recorrente projetado". */
+   spaces: "14/12 · Fatura de cartão". A date with nothing after it has none. */
 .forecast-event-date::after {
   content: ' · ';
+}
+
+.forecast-event-date:last-child::after {
+  content: none;
 }
 
 .forecast-event-amount {
@@ -838,15 +859,6 @@
     white-space: nowrap;
   }
 
-  /* "atrasada" over "venceu 05/12": the two do not fit the date column. */
-  .forecast-event-late > span {
-    display: block;
-  }
-
-  .forecast-event-sep {
-    display: none;
-  }
-
   .forecast-event-date::after {
     content: none;
   }
@@ -940,6 +952,20 @@
     grid-row: 2;
     margin-top: calc(-1 * var(--forecast-sub-line));
   }
+
+  /* No source and no balance: the one line sits in the middle of its 44px, with
+     no room held for a second. `:where` keeps the weight of the rules above, so
+     the large-text rules below still win. */
+  :where(.forecast-event[data-single]) .forecast-series-toggle,
+  :where(.forecast-event[data-single]) .forecast-event-link,
+  :where(.forecast-event[data-single]) .forecast-event-text {
+    padding-block: calc(var(--space-md) - var(--space-xs));
+  }
+
+  :where(.forecast-event[data-single]) .forecast-event-date,
+  :where(.forecast-event[data-single]) .forecast-event-amount {
+    padding-top: calc(var(--space-md) - var(--space-xs));
+  }
 }
 
 /* ---------- large text: an entry no longer fits its line ---------- */
@@ -1008,10 +1034,6 @@
     padding-top: 0;
   }
 
-  .forecast-event-sep {
-    display: inline;
-  }
-
   .forecast-event-meta {
     display: contents;
     overflow: visible;
@@ -1028,10 +1050,6 @@
 
   .forecast-event-date {
     order: 1;
-  }
-
-  .forecast-event-late > span {
-    display: inline;
   }
 
   .forecast-event-date::after {
@@ -1052,8 +1070,10 @@
     overflow-wrap: anywhere;
   }
 
+  /* A line of its own, with or without a source above it. */
   .forecast-event-balance {
     order: 4;
+    flex: 0 0 100%;
     margin-inline-start: auto;
     text-align: right;
     white-space: normal;

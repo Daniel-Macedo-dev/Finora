@@ -7,12 +7,13 @@ import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { useAccounts } from '../shared/api'
+import type { Account } from '../shared/types'
 import BalanceChart from './BalanceChart'
 import CurrencyTabs from './CurrencyTabs'
 import { panelId, tabId } from './currencyTabIds'
 import EventTimeline from './EventTimeline'
 import { useForecast } from './api'
-import { isProvisionalOn, monthHeadingId } from './ledger'
+import { isProvisionalOn, monthHeadingId, usualAccount } from './ledger'
 import type { Forecast, ForecastCurrencySummary, ForecastEvent } from './types'
 import './forecast.css'
 
@@ -73,14 +74,24 @@ function CurrencySection({
   summary,
   forecast,
   tabPanel,
+  filteredAccountId,
+  openAccounts,
 }: {
   summary: ForecastCurrencySummary
   forecast: Forecast
   /** Set when the section is the panel of a tab; it then replaces the region role. */
   tabPanel?: TabPanelProps
+  filteredAccountId: number | null
+  /** `undefined` while the accounts list is loading or could not be loaded. */
+  openAccounts?: Account[]
 }) {
   const currency = summary.currency
   const events: ForecastEvent[] = forecast.events.filter((event) => event.currency === currency)
+  // Rows stop naming an account only when something else on screen names it: the
+  // filter, the line above the ledger, or there being no other open account.
+  const usual = filteredAccountId === null && openAccounts ? usualAccount(events) : null
+  const several = (openAccounts?.length ?? 0) > 1
+  const unsaid = usual && (several || openAccounts?.[0]?.id === usual.id) ? usual : null
   // Only the sides the API reports as non-zero: "entradas R$ 0,00" says nothing.
   const unassignedParts = [
     { label: 'entradas', value: summary.unassignedInflows },
@@ -192,7 +203,16 @@ function CurrencySection({
         </div>
       </div>
 
-      {events.length === 0 ? <NoEvents /> : <EventTimeline events={events} summary={summary} />}
+      {events.length === 0 ? (
+        <NoEvents />
+      ) : (
+        <EventTimeline
+          events={events}
+          summary={summary}
+          silentAccountId={filteredAccountId ?? unsaid?.id ?? null}
+          usualAccountName={several ? unsaid?.name : undefined}
+        />
+      )}
     </section>
   )
 }
@@ -205,7 +225,7 @@ export default function ForecastPage() {
   const accounts = useAccounts()
   const forecast = useForecast(days, accountId)
 
-  const openAccounts = (accounts.data ?? []).filter((account) => !account.archived)
+  const openAccounts = accounts.data?.filter((account) => !account.archived)
 
   const byCurrency = forecast.data?.byCurrency ?? []
   // The user's own currency opens first; a choice that no longer exists (another
@@ -246,7 +266,7 @@ export default function ForecastPage() {
           onChange={(event) => setAccountId(event.target.value ? Number(event.target.value) : null)}
         >
           <option value="">Todas as contas</option>
-          {openAccounts.map((account) => (
+          {openAccounts?.map((account) => (
             <option key={account.id} value={account.id}>
               {account.name} · {account.currency}
             </option>
@@ -273,6 +293,8 @@ export default function ForecastPage() {
         <CurrencySection
           summary={activeSummary}
           forecast={forecast.data}
+          filteredAccountId={accountId}
+          openAccounts={openAccounts}
           tabPanel={
             hasTabs
               ? { id: panelId(tabsPrefix), labelledBy: tabId(tabsPrefix, activeSummary.currency) }
@@ -282,7 +304,7 @@ export default function ForecastPage() {
       ) : forecast.data.events.length === 0 ? (
         <NoEvents />
       ) : (
-        <EventTimeline events={forecast.data.events} />
+        <EventTimeline events={forecast.data.events} silentAccountId={accountId} />
       )}
     </div>
   )
