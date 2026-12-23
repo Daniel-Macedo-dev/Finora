@@ -497,6 +497,21 @@
     display: none;
   }
 
+  /* Without progress the chip and the long button share a line only while both
+     fit; otherwise the button goes under the chip instead of over it. */
+  .si-ledger table.data.reflow.si-history tbody tr:has(> .si-h-progress.is-waiting) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    column-gap: var(--space-xs);
+  }
+
+  .si-ledger table.data.reflow.si-history tbody tr:has(> .si-h-progress.is-waiting) td.si-h-file,
+  .si-ledger table.data.reflow.si-history tbody tr:has(> .si-h-progress.is-waiting) td.si-h-account {
+    flex: 0 0 100%;
+  }
+
   /* The currency stays on the account line; how it was learnt is in the open
      import. */
   .si-h-account .si-history-sub {
