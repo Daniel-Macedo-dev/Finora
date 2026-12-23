@@ -303,6 +303,11 @@
   justify-self: end;
 }
 
+/* A queued row has no menu; it keeps the menu's width so the totals stay in line. */
+.price-table td.price-col-actions:empty {
+  width: var(--target-min);
+}
+
 .price-table td small {
   display: block;
   margin-top: var(--space-xs);
