@@ -1,6 +1,6 @@
 import { cloneElement, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import BalanceChart from './BalanceChart'
 import { END_LABEL_PAD_PX, estimateLabelWidth, labelRect, labelRectsOverlap } from './chartScale'
 import type { ForecastCurrencySummary, ForecastEvent } from './types'
@@ -444,6 +444,48 @@ describe('BalanceChart event markers', () => {
 
     expect(eventLabels(container)).toHaveLength(0)
     expect(markerLabels(container).length).toBeGreaterThan(0)
+  })
+
+  it('writes no value on a short plot: the two dots stay and no event is marked', () => {
+    size.width = 1400
+    size.height = 120
+    const { container } = render(
+      <BalanceChart
+        summary={summary({ ...BASE, lowestBalance: 500, lowestBalanceDate: '2026-08-20' })}
+        events={EVENTS}
+        from={FROM}
+        to={TO}
+      />,
+    )
+    size.height = 256
+
+    expect(eventLabels(container)).toHaveLength(0)
+    expect(markerLabels(container)).toHaveLength(0)
+    expect(container.querySelector('.balance-dot-low')).not.toBeNull()
+    expect(container.querySelector('.balance-dot-balance')).not.toBeNull()
+  })
+
+  it('gives the date of the point chosen with the arrow keys when Enter is pressed', async () => {
+    size.width = 1400
+    const picked = vi.fn()
+    const { container } = render(
+      <BalanceChart
+        summary={summary({ ...BASE, lowestBalanceDate: '2026-09-10' })}
+        events={EVENTS}
+        from={FROM}
+        to={TO}
+        onPickDate={picked}
+      />,
+    )
+    const surface = container.querySelector<SVGElement>('.recharts-surface[tabindex="0"]')!
+    act(() => surface.focus())
+    fireEvent.keyDown(surface, { key: 'ArrowRight' })
+    await waitFor(() => expect(container.querySelector('.balance-tooltip')).not.toBeNull())
+    const date = container.querySelector<HTMLElement>('.balance-tooltip')!.dataset.date
+    fireEvent.keyDown(surface, { key: 'Enter' })
+
+    expect(date).toMatch(/^2026-\d{2}-\d{2}$/)
+    expect(picked).toHaveBeenCalledExactlyOnceWith(date)
   })
 
   it('uses only events of its own currency', () => {
