@@ -611,7 +611,10 @@ button {
   min-width: var(--target-min);
 }
 
-.btn:disabled {
+/* A submit button whose request is on the way keeps the focus, so it says it is
+   busy with aria-disabled instead, and looks as a disabled one does. */
+.btn:disabled,
+.btn[type='submit'][aria-disabled='true'] {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -633,9 +636,21 @@ button {
   color: var(--cta-icon);
 }
 
-.btn-primary:hover:not(:disabled) {
+/* The :where() keeps the busy exception from raising the weight of the rule,
+   which would put it above the hover rules of the pages. */
+.btn-primary:hover:not(:disabled):where(:not([type='submit'][aria-disabled='true'])) {
   background: var(--cta-bg-hover);
   border-color: var(--cta-bg-hover);
+}
+
+/* Dark theme: the light fill of the primary button would outshine its panel even
+   when dimmed, so unavailable it takes a quiet one. */
+:root[data-theme='dark'] .btn-primary:disabled,
+:root[data-theme='dark'] .btn-primary[type='submit'][aria-disabled='true'] {
+  background: var(--bg-inset);
+  border-color: var(--bg-inset);
+  color: var(--ink-primary);
+  box-shadow: none;
 }
 
 .btn-secondary {
@@ -644,7 +659,7 @@ button {
   border-color: var(--control-border);
 }
 
-.btn-secondary:hover:not(:disabled) {
+.btn-secondary:hover:not(:disabled):where(:not([type='submit'][aria-disabled='true'])) {
   background: var(--bg-subtle);
 }
 
@@ -654,7 +669,7 @@ button {
   border-color: var(--negative);
 }
 
-.btn-danger:hover:not(:disabled) {
+.btn-danger:hover:not(:disabled):where(:not([type='submit'][aria-disabled='true'])) {
   filter: brightness(0.92);
 }
 
@@ -665,7 +680,7 @@ button {
   color: var(--ink-primary);
 }
 
-.btn-ghost:hover:not(:disabled) {
+.btn-ghost:hover:not(:disabled):where(:not([type='submit'][aria-disabled='true'])) {
   background: var(--bg-subtle);
 }
 
@@ -683,7 +698,7 @@ button {
       transform var(--dur-press) var(--ease);
   }
 
-  .btn:active:not(:disabled) {
+  .btn:active:not(:disabled):where(:not([type='submit'][aria-disabled='true'])) {
     transform: scale(var(--press-scale));
   }
 }
