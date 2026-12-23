@@ -349,7 +349,13 @@ não fica presa nem some e a dependência da criação que substitui uma recusad
 Com um servidor falso idempotente, cobre também a observação enviada e sem
 resposta, inclusive com a opção recusada no reenvio, e sequências aleatórias com
 semente fixa: cada preço digitado fica no servidor uma única vez.
-`discard-tied-option.test.tsx` cobre o texto do descarte e o aviso na linha;
+`pendingCreation.test.ts` cobre, por tipo de registro, que nada é enviado antes
+da criação que está na fila, e sorteia recusas, respostas perdidas ou parciais,
+edições e exclusões sobre duas opções. A variável `QUEUE_SEEDS` aumenta o número
+de sementes fora da suíte (por exemplo, 20000); o teste informa quantas falharam.
+O servidor falso dos dois arquivos está em `fakeServer.ts`.
+`discard-tied-option.test.tsx` cobre o texto do descarte, inclusive o de um item
+com preços, e o aviso na linha;
 `option-delete-dialog.test.tsx`, o aviso ao excluir uma opção na fila, com
 observação enviada ou não.
 `open-forms-local-id.test.tsx` salva, exclui e aporta, pelo id do servidor, o que
