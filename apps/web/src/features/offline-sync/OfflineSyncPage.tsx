@@ -6,7 +6,12 @@ import Dialog from '../../components/Dialog'
 import { EmptyState } from '../../components/states'
 import { useVault } from '../../offline/VaultProvider'
 import { useConnection } from '../../offline/connection'
-import { mayBeOnServer, tiedPrices, unansweredPrices } from '../../offline/outbox/queue'
+import {
+  collectDependents,
+  mayBeOnServer,
+  tiedPrices,
+  unansweredPrices,
+} from '../../offline/outbox/queue'
 import { retriesExhausted } from '../../offline/outbox/replay'
 import type { OutboxEntry } from '../../offline/outbox/types'
 import EditAndRetryDialog from './EditAndRetryDialog'
@@ -15,6 +20,26 @@ import './offline-sync.css'
 
 function timestamp(value: string): string {
   return new Date(value).toLocaleString('pt-BR')
+}
+
+/**
+ * The new prices that leave with a queued item, in the words the option's
+ * deletion uses. An item the server never saw leaves alone: they stay queued.
+ */
+function itemPricesGoing(entry: OutboxEntry, entries: readonly OutboxEntry[]): string {
+  if (entry.resourceType !== 'WISHLIST_ITEM' || entry.operation !== 'CREATE') return ''
+  if (!mayBeOnServer(entry)) return ''
+  const under = collectDependents([...entries], entry.clientResourceId)
+  const prices = entries.filter(
+    (price) =>
+      under.has(price.clientMutationId)
+      && price.resourceType === 'PRICE_SNAPSHOT'
+      && price.operation === 'CREATE',
+  )
+  if (prices.length === 0) return ''
+  return prices.some(mayBeOnServer)
+    ? ' As observações de preço novas ligadas a ela também serão removidas, inclusive as já enviadas sem resposta.'
+    : ' As observações de preço ligadas a ela que ainda não foram enviadas também serão removidas.'
 }
 
 /** What "Descartar" will really do to this entry, said before it is done. */
@@ -34,6 +59,7 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
         + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela.'
         + when(unsentStays, 'Um preço que ainda não foi enviado continua na fila, sem o vínculo com a opção.')
         + when(sentPrice, 'Um preço ligado a ela que foi enviado sem resposta também sai deste aparelho.')
+        + itemPricesGoing(entry, entries)
         + ' Depois de sincronizar, confira a lista.',
       confirmLabel: 'Remover deste aparelho',
       danger: true,
@@ -54,7 +80,8 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
       message:
         `${asked}Esta alteração já foi enviada e pode estar salva no servidor. Ela continua `
         + 'nesta lista até o servidor responder, e depois o registro é excluído.'
-        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.'),
+        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.')
+        + itemPricesGoing(entry, entries),
       confirmLabel: 'Excluir o registro',
       danger: true,
     }

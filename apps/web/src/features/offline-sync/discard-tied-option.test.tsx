@@ -185,3 +185,55 @@ describe('discarding a queued option with a price tied to it', () => {
     expect(dialog.queryByText(/continua na fila/)).not.toBeInTheDocument()
   })
 })
+
+describe('discarding a whole queued item with prices under it', () => {
+  const item: QueueRequest = {
+    resourceType: 'WISHLIST_ITEM',
+    operation: 'CREATE',
+    clientResourceId: 'item-1',
+    baseVersion: null,
+    payload: { name: 'Câmera' },
+    label: 'Câmera',
+  }
+  const under = { clientResourceId: 'item-1' }
+  const itemOption: QueueRequest = {
+    ...option,
+    payload: { item: under, merchant: 'Loja A' },
+    dependencies: ['item-1'],
+  }
+  const itemPrice: QueueRequest = {
+    ...price,
+    payload: { item: under, purchaseOption: { clientResourceId: 'option-1' } },
+    dependencies: ['item-1', 'option-1'],
+  }
+  const UNSENT =
+    'As observações de preço ligadas a ela que ainda não foram enviadas também serão removidas.'
+  const SENT =
+    'As observações de preço novas ligadas a ela também serão removidas, inclusive as já enviadas sem resposta.'
+
+  async function openItemDiscard(person: ReturnType<typeof userEvent.setup>) {
+    await person.click(await screen.findByRole('button', { name: 'Descartar: Câmera' }))
+    return within(await screen.findByRole('dialog', { name: 'Descartar alteração offline' }))
+  }
+
+  it.each([
+    ['never sent, under a sent item', UNSENT, [itemOption, itemPrice], [item], 1],
+    ['sent with no answer', SENT, [], [item, itemOption, itemPrice], 1],
+    ['sent, with the item exhausted', SENT, [], [item, itemOption, itemPrice], RETRY_POLICY.maxAttempts],
+  ])('names the prices that go: %s', async (_what, sentence, requests, sent, attempts) => {
+    const person = await pageWithQueued(requests, { sent, attempts })
+
+    const dialog = await openItemDiscard(person)
+
+    expect(dialog.getByText(sentence, { exact: false })).toBeInTheDocument()
+  })
+
+  it('says nothing of prices when the discard takes none', async () => {
+    // Never sent: only the item's own creation leaves the queue.
+    const person = await pageWithQueued([item, itemOption, itemPrice])
+
+    const dialog = await openItemDiscard(person)
+
+    expect(dialog.queryByText(/observações de preço/)).not.toBeInTheDocument()
+  })
+})
