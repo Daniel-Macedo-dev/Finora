@@ -6,9 +6,6 @@ import { Marco } from '../../components/signature'
 import { currencyName } from '../../lib/money'
 import type { AggregateCoverage, Insight, InsightSeverity, InsightsData } from './types'
 
-/** The alerts shown on the overview; the rest are one link away. */
-const VISIBLE_INSIGHTS = 3
-
 /** One calm word per severity: it says how much it needs you, not how loud it is. */
 const SEVERITY_LABELS: Record<InsightSeverity, string> = {
   POSITIVE: 'Oportunidade',
@@ -181,18 +178,11 @@ export default function InsightsPanel({ data }: { data: InsightsData }) {
           Nada digno de nota por enquanto. As observações aparecem conforme os dados evoluem.
         </p>
       ) : (
-        <>
-          <ul className="insight-list">
-            {ordered.slice(0, VISIBLE_INSIGHTS).map(({ insight, index }) => (
-              <InsightCard key={`${insight.type}-${index}`} insight={insight} />
-            ))}
-          </ul>
-          {ordered.length > VISIBLE_INSIGHTS && (
-            <Link className="dash-link insight-more" to="/notifications">
-              Ver todos os alertas ({ordered.length})
-            </Link>
-          )}
-        </>
+        <ul className="insight-list">
+          {ordered.map(({ insight, index }) => (
+            <InsightCard key={`${insight.type}-${index}`} insight={insight} />
+          ))}
+        </ul>
       )}
       {!data.aggregateCoverage.complete && <CoverageNotice coverage={data.aggregateCoverage} />}
     </>

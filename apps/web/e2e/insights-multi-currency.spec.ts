@@ -153,6 +153,7 @@ async function goal(page: Page, name: string, target: number, currency?: string)
 /** Opens the dashboard and waits for the insights panel to have resolved. */
 async function openDashboard(page: Page) {
   await page.goto('/month-summary')
+  await page.getByRole('button', { name: /^Observações/ }).click()
   await expect(page.getByRole('heading', { name: 'Observações' })).toBeVisible()
   await expect(panel(page).getByText('Analisando dados…')).toHaveCount(0)
   await expect(panel(page).locator('.skeleton')).toHaveCount(0)

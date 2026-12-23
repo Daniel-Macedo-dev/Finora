@@ -31,7 +31,7 @@ test.describe('Cenário — Isolamento entre usuários', () => {
     // B's dashboard is empty and never mentions A's data.
     await page.goto('/month-summary')
     await expect(
-      page.getByText('Registre sua primeira transação para ver a linha do mês'),
+      page.getByText('Registre sua primeira transação para ver o resumo do mês'),
     ).toBeVisible()
     await expect(page.getByText('Salário da Alice')).toHaveCount(0)
 

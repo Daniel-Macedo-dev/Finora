@@ -78,12 +78,13 @@ function json(body: unknown): Response {
   })
 }
 
-async function renderPanel(upcoming: unknown): Promise<HTMLElement> {
+async function renderPanel(upcoming: unknown, events: unknown[] = []): Promise<HTMLElement> {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) =>
-      json(String(input).includes('/commitments/upcoming') ? upcoming : [DEFINITION]),
-    ),
+    vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/forecast')) return json({ events })
+      return json(String(input).includes('/commitments/upcoming') ? upcoming : [DEFINITION])
+    }),
   )
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -120,9 +121,20 @@ describe('totais dos próximos 2 meses', () => {
       items: [RENT, SALARY],
     })
 
-    expect(totalLines(panel)).toEqual(['A pagar: R$ 2.100,00', 'A receber: R$ 8.200,00'])
+    expect(totalLines(panel)).toEqual(['A vencer: R$ 2.100,00', 'A receber: R$ 8.200,00'])
     expect(moneyTexts(panel).join(' ')).not.toContain('10.300,00')
     expect(panel).not.toHaveTextContent('Total projetado')
+  })
+
+  it('com conta atrasada ao lado, o total fala só do que ainda vai vencer', async () => {
+    const panel = await renderPanel(
+      { ...WINDOW, expenseTotals: brl(2100), incomeTotals: emptyTotals('BRL'), items: [RENT] },
+      [{ commitmentId: DEFINITION.id, dueStatus: 'LATE', dueDate: '2026-11-05' }],
+    )
+
+    expect(await screen.findByText(/Venceu em 05\/11\/2026/)).toBeInTheDocument()
+    expect(totalLines(panel)).toEqual(['A vencer: R$ 2.100,00'])
+    expect(panel).not.toHaveTextContent('A pagar')
   })
 
   it('não mostra "A receber" sem receitas', async () => {
@@ -133,7 +145,7 @@ describe('totais dos próximos 2 meses', () => {
       items: [RENT],
     })
 
-    expect(totalLines(panel)).toEqual(['A pagar: R$ 2.100,00'])
+    expect(totalLines(panel)).toEqual(['A vencer: R$ 2.100,00'])
   })
 
   it('não mostra "A pagar" sem despesas', async () => {

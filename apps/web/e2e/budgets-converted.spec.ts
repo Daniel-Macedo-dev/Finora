@@ -77,10 +77,6 @@ function budgetRow(page: Page, category: string) {
   return page.getByRole('listitem').filter({ hasText: category })
 }
 
-function dashboardBudgets(page: Page) {
-  return page.getByRole('region', { name: 'Orçamentos' })
-}
-
 test.describe('Cenário — Orçamentos convertidos', () => {
   test('gasto em dólar com cotação do dia: consumo convertido, restante e a taxa usada', async ({
     page,
@@ -126,15 +122,12 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     for (const verdict of ['Saudável', 'Perto do limite', 'Estourado']) {
       await expect(row.getByText(verdict)).toHaveCount(0)
     }
-
-    // One RATE_STALE budget is neither healthy nor complete on the dashboard.
-    await page.goto('/month-summary')
-    const budgets = dashboardBudgets(page)
-    await expect(budgets.getByText('Cotação antiga')).toBeVisible()
-    await expect(budgets.getByText('Tudo sob controle')).toHaveCount(0)
+    // One stale budget keeps the whole month from being declared in order.
+    await expect(page.getByText('1 com cotação antiga')).toBeVisible()
+    await expect(page.getByText('Todos dentro do planejado')).toHaveCount(0)
   })
 
-  test('um dia sem cotação volta a "Consumo incompleto", e o painel também não declara controle', async ({
+  test('um dia sem cotação volta a "Consumo incompleto", sem veredito de saudável', async ({
     page,
   }) => {
     await registerViaUi(page)
@@ -149,9 +142,9 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     await expect(row.getByText('Consumo incompleto')).toBeVisible()
     await expect(row.getByText('Restante indisponível')).toBeVisible()
     await expect(row.getByText(/Convertido a/)).toHaveCount(0)
-
-    await page.goto('/month-summary')
-    await expect(dashboardBudgets(page).getByText('Tudo sob controle')).toHaveCount(0)
+    await expect(row.getByText('Saudável')).toHaveCount(0)
+    await expect(page.getByText('1 com consumo incompleto')).toBeVisible()
+    await expect(page.getByText('Todos dentro do planejado')).toHaveCount(0)
   })
 
   test('a cotação de outra pessoa não converte o meu gasto', async ({ page, browser }) => {
@@ -170,17 +163,16 @@ test.describe('Cenário — Orçamentos convertidos', () => {
     await expect(budgetRow(page, 'Alimentação').getByText('Consumo incompleto')).toBeVisible()
   })
 
-  test('todos os orçamentos saudáveis, em reais: o painel mantém o selo "Tudo sob controle"', async ({
-    page,
-  }) => {
+  test('orçamento saudável, em reais: sem aviso de cotação', async ({ page }) => {
     await registerViaUi(page)
     await budget(page, 'Alimentação', 1000)
     await expense(page, 'Alimentação', 100, 'BRL')
 
-    await page.goto('/month-summary')
+    await page.goto('/budgets')
 
-    const budgets = dashboardBudgets(page)
-    await expect(budgets.getByText('Tudo sob controle')).toBeVisible()
-    await expect(budgets.getByText('Cotação antiga')).toHaveCount(0)
+    const row = budgetRow(page, 'Alimentação')
+    await expect(row.getByText('Saudável')).toBeVisible()
+    await expect(row.getByText('Cotação antiga')).toHaveCount(0)
+    await expect(page.getByText('Todos dentro do planejado')).toBeVisible()
   })
 })

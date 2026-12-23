@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import TransactionsPage from './TransactionsPage'
-import DashboardPage from '../dashboard/DashboardPage'
 import type { Transaction } from './types'
 import type { DashboardData, InsightsData } from '../dashboard/types'
 import { emptyTotals, formatMoney, type CurrencyCode } from '../../lib/money'
@@ -151,7 +150,6 @@ afterEach(() => {
 
 const LISTS: ReadonlyArray<{ name: string; page: () => React.ReactElement }> = [
   { name: 'lista de transações', page: () => <TransactionsPage /> },
-  { name: 'transações recentes do painel', page: () => <DashboardPage /> },
 ]
 
 describe.each(LISTS)('$name — denominação do valor', ({ page }) => {

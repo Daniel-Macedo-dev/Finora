@@ -280,7 +280,8 @@ relaxar nenhuma asserção.
   pendentes (inclusive com falha) ficam; reagendada na data efetiva, na lista e
   no dashboard; isolamento entre usuários. A pagar e a receber saem separados,
   nunca somados (`CommitmentApiIntegrationTest`; `upcoming-totals.test.tsx` em
-  Recorrentes e no Resumo do mês).
+  Recorrentes, onde o total a pagar aparece como "A vencer"; o do Resumo do mês
+  só confere que a tela não mostra próximos compromissos).
 - **Eventos de reagendadas** (`DueEventMovedOccurrenceTest`): o período segue a
   data efetiva (entra, sai e respeita os limites), e a antecipada para antes
   dele continua se a data agendada estiver dentro; um evento só, com ID na data
