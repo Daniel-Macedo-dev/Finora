@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryString } from '../../lib/api'
 import { invalidateAfterRefusal, invalidateFinancialData } from '../../lib/financialData'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import { useKeepPreviousData } from '../../offline/accountCache'
 import type {
   BatchConversionResponse,
@@ -66,7 +67,7 @@ export function useConversionPreview() {
 
 export function useConvertLegacy() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: (request: ConvertRequest) =>
       api.post<Conversion>('/legacy-conversions', request),
     onSuccess: () => invalidateFinancialData(queryClient),
@@ -75,7 +76,7 @@ export function useConvertLegacy() {
 
 export function useReverseConversion() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: ({ id, reason }: { id: number; reason?: string }) =>
       api.post<Conversion>(`/legacy-conversions/${id}/reverse`, reason ? { reason } : {}),
     onSuccess: () => invalidateFinancialData(queryClient),
@@ -84,7 +85,7 @@ export function useReverseConversion() {
 
 export function useBatchConvert() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: (request: BatchConvertRequest) =>
       api.post<BatchConversionResponse>('/legacy-conversions/batch', request),
     // A batch commits per item, so even a response with failures may have

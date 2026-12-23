@@ -322,14 +322,14 @@ describe('grid contract', () => {
       expect(problems.some((p) => p.includes('at 768px') && p.includes('overflow'))).toBe(true)
     })
 
-    it('rejects the real ledger when its breakpoint regresses to 640px', () => {
+    // Three columns: the date and the amounts are fixed, so a phone is what starves the name.
+    it('rejects the real ledger when its columns reach a phone', () => {
       const css = read('forecast.css')
-      const at = css.lastIndexOf('@media (min-width: 1280px)')
+      const at = css.lastIndexOf('@media (min-width: 900px)')
       expect(at).toBeGreaterThan(-1)
-      const regressed = css.slice(0, at) + '@media (min-width: 640px)' + css.slice(at + '@media (min-width: 1280px)'.length)
+      const regressed = css.slice(0, at) + '@media (min-width: 390px)' + css.slice(at + '@media (min-width: 900px)'.length)
       const { problems } = checkGrids(regressed)
-      expect(problems.some((p) => p.includes('.forecast-event') && p.includes('at 640px'))).toBe(true)
-      expect(problems.some((p) => p.includes('.forecast-event') && p.includes('at 768px'))).toBe(true)
+      expect(problems.some((p) => p.includes('.forecast-event') && p.includes('at 390px'))).toBe(true)
     })
 
     it('accepts the same five columns from 1280px, with a two-line row below it', () => {
@@ -389,6 +389,28 @@ describe('grid contract', () => {
 
   it('keeps a readable title column in every multi-column grid of /forecast', () => {
     expect(checkGrids(read('forecast.css')).problems).toEqual([])
+  })
+
+  // At a large root font the month's name and figures must go to more lines,
+  // never be cut or drawn over each other: no columns, no single line, no clip.
+  it('lets a month heading reflow as the text grows, at every width', () => {
+    const rules = parseRules(read('forecast.css'))
+    const heading = rules.filter((r) => /\.forecast-month-(heading|name|figure|count)\b/.test(r.selector))
+    for (const { selector, decls } of heading) {
+      for (const property of ['grid-template-columns', 'grid-column', 'width', 'height', 'max-height']) {
+        expect(decls.has(property), `${selector} ${property}`).toBe(false)
+      }
+      expect(decls.get('white-space') ?? '', selector).not.toBe('nowrap')
+      expect(decls.get('flex-wrap') ?? '', selector).not.toBe('nowrap')
+      expect(decls.get('overflow') ?? '', selector).not.toBe('hidden')
+    }
+    for (const selector of ['.forecast-month-heading', '.forecast-month-figure']) {
+      for (const viewport of VIEWPORTS) {
+        expect(cascade(rules, selector, viewport).display, `${selector} at ${viewport}px`).toBe('flex')
+      }
+      const base = heading.find((r) => r.selector === selector)
+      expect(base?.decls.get('flex-wrap'), selector).toBe('wrap')
+    }
   })
 
   it('keeps a readable title column in every multi-column grid of /accounts', () => {

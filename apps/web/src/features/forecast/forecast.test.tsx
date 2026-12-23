@@ -6,6 +6,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cssRules, declaredValue } from '../../components/cascadeForTests'
 import ForecastPage from './ForecastPage'
 import type { Forecast, ForecastCurrencySummary, ForecastEvent } from './types'
 
@@ -127,11 +128,12 @@ afterEach(() => {
 })
 
 describe('ForecastPage', () => {
-  it('shows today, the lowest projected balance and the flows behind it, each as the API sent it', async () => {
+  it('answers in one sentence with the lowest balance and its date, then the flows behind it', async () => {
     renderForecast(BASE_FORECAST)
-    expect(await screen.findByText(/Saldo hoje/)).toBeInTheDocument()
-    expect(screen.getByText(/Menor saldo projetado/)).toBeInTheDocument()
-    expect(screen.getByText('Menor saldo projetado').closest('div')).toHaveTextContent(/R\$\s*700,00/)
+    const answer = (await screen.findByText(/Menor saldo/)).closest('p')!
+    expect(answer).toHaveTextContent(
+      /^Menor saldo R\$\s*700,00 em 05\/08\/2026 hoje R\$\s*1\.500,00 em 12\/10\/2026 R\$\s*2\.500,00$/,
+    )
     expect(screen.getByText('Entradas projetadas').closest('div')).toHaveTextContent(/R\$\s*3\.000,00/)
     // Account expenses (1200) and invoice outflows (800) stay apart: the page
     // adds nothing up, it shows what the API calculated.
@@ -167,12 +169,14 @@ describe('ForecastPage', () => {
     expect(
       await screen.findByRole('heading', { name: 'Saldo projetado (BRL)', level: 2 }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Resumo mensal (BRL)', level: 2 })).toBeInTheDocument()
+    // The months are the ledger's headings, with no separate monthly table.
+    expect(screen.getByRole('heading', { name: /^Agosto de 2026/, level: 3 })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 
   it('lets the person choose the horizon and says which one is on', async () => {
     renderForecast(BASE_FORECAST)
-    await screen.findByText(/Saldo hoje/)
+    await screen.findByText(/Menor saldo/)
     expect(screen.getByRole('button', { name: '90 dias' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(screen.getByRole('button', { name: '30 dias' }))
     expect(screen.getByRole('button', { name: '30 dias' })).toHaveAttribute('aria-pressed', 'true')
@@ -190,7 +194,7 @@ describe('ForecastPage', () => {
 
   it('does not warn when the balance never goes negative', async () => {
     renderForecast(BASE_FORECAST)
-    await screen.findByText(/Saldo hoje/)
+    await screen.findByText(/Menor saldo/)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -213,7 +217,7 @@ describe('ForecastPage', () => {
       unassignedOutflows: 120,
       byCurrency: [{ ...BRL_SUMMARY, unassignedInflows: 500, unassignedOutflows: 120 }],
     })
-    await screen.findByText(/Saldo hoje/)
+    await screen.findByText(/Menor saldo/)
     const status = screen.getByText(/sem conta, fora do saldo/i).closest('[role="status"]')
     expect(status).not.toBeNull()
     expect(status).toHaveTextContent(/entradas\s*R\$\s*500,00/)
@@ -225,7 +229,7 @@ describe('ForecastPage', () => {
       ...BASE_FORECAST,
       byCurrency: [{ ...BRL_SUMMARY, unassignedInflows: 0, unassignedOutflows: 359.7 }],
     })
-    await screen.findByText(/Saldo hoje/)
+    await screen.findByText(/Menor saldo/)
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent(/^Sem conta, fora do saldo: saídas\s*R\$\s*359,70$/)
     expect(status).not.toHaveTextContent('entradas')
@@ -236,7 +240,7 @@ describe('ForecastPage', () => {
 
   it('shows no unassigned line when both sides are zero', async () => {
     renderForecast(BASE_FORECAST)
-    await screen.findByText(/Saldo hoje/)
+    await screen.findByText(/Menor saldo/)
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
@@ -255,8 +259,9 @@ describe('ForecastPage', () => {
   describe('amounts written inside a sentence use the shared Money element', () => {
     it('the projected balance at the end of the horizon', async () => {
       renderForecast(BASE_FORECAST)
-      const story = (await screen.findByText(/o saldo projetado é/)).closest('p')!
-      expect(story.querySelector('.money')).toHaveTextContent(/^R\$\s*2\.500,00$/)
+      await screen.findByText(/Menor saldo/)
+      const end = document.querySelector('.forecast-answer-end')!
+      expect(end.querySelector('.money')).toHaveTextContent(/^R\$\s*2\.500,00$/)
     })
 
     it('the unassigned flows, one element per amount, in the currency of the section', async () => {
@@ -264,7 +269,7 @@ describe('ForecastPage', () => {
         ...BASE_FORECAST,
         byCurrency: [{ ...BRL_SUMMARY, unassignedInflows: 500, unassignedOutflows: 120 }],
       })
-      await screen.findByText(/Saldo hoje/)
+      await screen.findByText(/Menor saldo/)
       const status = screen.getByRole('status')
       const amounts = [...status.querySelectorAll('.money')].map((el) => el.textContent)
       expect(amounts).toHaveLength(2)
@@ -301,27 +306,244 @@ describe('ForecastPage', () => {
       renderForecast({ ...BASE_FORECAST, byCurrency: [BRL_SUMMARY, usd] })
       await userEvent.click(await screen.findByRole('tab', { name: 'USD' }))
       const dollars = screen.getByRole('tabpanel')
-      const story = within(dollars).getByText(/o saldo projetado é/).closest('p')!
-      expect(story.querySelector('.money')).toHaveTextContent(/^US\$\s*950,25$/)
-      expect(within(dollars).getByRole('status').querySelector('.money')).toHaveTextContent(/^US\$/)
+      const end = dollars.querySelector('.forecast-answer-end')!
+      expect(end.querySelector('.money')).toHaveTextContent(/^US\$\s*950,25$/)
+      // The currency has no entry of its own, so its empty state is a second status.
+      const unassigned = within(dollars).getByText(/Sem conta, fora do saldo/).closest('[role="status"]')!
+      expect(unassigned.querySelector('.money')).toHaveTextContent(/^US\$/)
     })
   })
 
-  it('month blocks name every figure once: a row per month, its cells labelled like the columns', async () => {
+  it('writes the month figures the API sent in its heading, each named once', async () => {
     renderForecast(BASE_FORECAST)
-    const table = await screen.findByRole('table', { name: 'Resumo mensal em BRL' })
-    const [head, month] = within(table).getAllByRole('row')
-    const columns = within(head).getAllByRole('columnheader')
-    expect(columns.map((column) => column.textContent)).toEqual(['Mês', 'Entradas', 'Saídas', 'Saldo ao fim'])
-    expect(within(month).getByRole('rowheader')).toHaveTextContent('agosto de 2026')
-    const cells = within(month).getAllByRole('cell')
-    expect(cells.map((cell) => cell.getAttribute('data-label'))).toEqual(['Entradas', 'Saídas', 'Saldo ao fim'])
-    // The name beside each amount is generated by CSS, never a second copy in the text.
-    expect(cells.map((cell) => cell.textContent?.replace(/\s/g, ' '))).toEqual([
-      'R$ 3.000,00',
-      'R$ 2.000,00',
-      'R$ 2.500,00',
+    const month = (await screen.findByRole('heading', { name: /^Agosto de 2026/ })).parentElement!
+    const figures = [...month.querySelectorAll('.forecast-month-figure')]
+    expect(figures.map((figure) => figure.textContent?.replace(/\s/g, ' '))).toEqual([
+      'entradas R$ 3.000,00',
+      'saídas R$ 2.000,00',
+      'saldo ao fim R$ 2.500,00',
     ])
+  })
+
+  it('keeps the heading of a month with figures and no entry, without pinning it', async () => {
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [
+        {
+          ...BRL_SUMMARY,
+          months: [...BRL_SUMMARY.months, { month: '2026-09', inflows: 0, outflows: 0, net: 0, endBalance: 2500 }],
+        },
+      ],
+    })
+    const september = (await screen.findByRole('heading', { name: 'Setembro de 2026' })).parentElement!
+    expect(september).toHaveTextContent(/saldo ao fim\s*R\$\s*2\.500,00/)
+    expect(september).toHaveAttribute('data-bare')
+    expect(september.nextElementSibling).toBeNull()
+  })
+
+  it('goes to the month of the point picked on the chart and leaves the focus on its heading', async () => {
+    renderForecast(BASE_FORECAST)
+    const chart = await screen.findByRole('img', { name: /Saldo projetado em BRL/ })
+    // jsdom draws no plot: the tooltip the chart would show is put in by hand.
+    const tooltip = document.createElement('div')
+    tooltip.className = 'balance-tooltip'
+    tooltip.dataset.date = '2026-08-10'
+    chart.append(tooltip)
+    await userEvent.click(chart)
+    expect(screen.getByRole('heading', { name: /^Agosto de 2026/ })).toHaveFocus()
+  })
+
+  it('says a negative balance in words and in the negative colour, in the answer, the month and the row', async () => {
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [
+        {
+          ...BRL_SUMMARY,
+          lowestBalance: -350,
+          months: [{ ...BRL_SUMMARY.months[0], endBalance: -350 }],
+        },
+      ],
+      events: [{ ...BASE_FORECAST.events[1], balanceAfter: -350 }],
+    })
+    const answer = (await screen.findByText(/Menor saldo/)).closest('p')!
+    expect(answer).toHaveTextContent(/Menor saldo negativo -R\$\s*350,00/)
+    expect(answer.querySelector('.forecast-negative')).toHaveTextContent(/negativo/)
+    const row = screen.getByRole('link', { name: 'Fatura Cartão Roxo' }).closest('li')!
+    expect(row.querySelector('.forecast-event-balance')).toHaveClass('forecast-negative')
+    expect(row.querySelector('.forecast-event-balance')).toHaveTextContent(/saldo -R\$\s*350,00\s*negativo/)
+    const month = screen.getByRole('heading', { name: /^Agosto de 2026/ }).parentElement!
+    expect(month.querySelector('[data-col="end"]')).toHaveTextContent(/-R\$\s*350,00\s*negativo/)
+  })
+
+  it('counts the rows of a month and, apart, the late ones listed above that its sums include', async () => {
+    const [salary, invoice] = BASE_FORECAST.events
+    const late = (date: string): ForecastEvent => ({ ...invoice, date, dueDate: '2026-07-05', dueStatus: 'LATE' })
+    const month = (name: string) => ({ month: name, inflows: 0, outflows: 0, net: 0, endBalance: 2500 })
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [
+        {
+          ...BRL_SUMMARY,
+          months: ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'].map(month),
+        },
+      ],
+      events: [
+        late('2026-08-01'),
+        late('2026-09-01'),
+        late('2026-09-02'),
+        late('2026-10-01'),
+        late('2026-11-01'),
+        late('2026-11-02'),
+        { ...salary, date: '2026-08-05' },
+        { ...salary, date: '2026-09-05' },
+      ],
+    })
+    const heading = (name: string) => screen.getByRole('heading', { level: 3, name })
+    await screen.findByRole('heading', { name: /^Agosto de 2026/ })
+    expect(heading('Agosto de 2026 1 evento, mais 1 atrasada acima')).toBeInTheDocument()
+    expect(heading('Setembro de 2026 1 evento, mais 2 atrasadas acima')).toBeInTheDocument()
+    // A month whose only entries are late has no rows of its own to count.
+    expect(heading('Outubro de 2026 1 atrasada acima')).toBeInTheDocument()
+    expect(heading('Novembro de 2026 2 atrasadas acima')).toBeInTheDocument()
+    expect(heading('Dezembro de 2026')).toBeInTheDocument()
+  })
+
+  it('words the late rows of a month as entries when one of them is money coming in', async () => {
+    const [salary, invoice] = BASE_FORECAST.events
+    const late = (event: ForecastEvent, date: string): ForecastEvent => ({
+      ...event,
+      date,
+      dueDate: '2026-07-05',
+      dueStatus: 'LATE',
+    })
+    const month = (name: string) => ({ month: name, inflows: 0, outflows: 0, net: 0, endBalance: 2500 })
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, months: ['2026-08', '2026-09', '2026-10'].map(month) }],
+      events: [
+        late(invoice, '2026-08-01'),
+        late(invoice, '2026-08-02'),
+        late(salary, '2026-08-03'),
+        late(salary, '2026-09-01'),
+        late(invoice, '2026-10-01'),
+        { ...salary, date: '2026-08-05' },
+      ],
+    })
+    const heading = (name: string) => screen.getByRole('heading', { level: 3, name })
+    await screen.findByRole('heading', { name: /^Agosto de 2026/ })
+    expect(heading('Agosto de 2026 1 evento, mais 3 lançamentos atrasados acima')).toBeInTheDocument()
+    expect(heading('Setembro de 2026 1 lançamento atrasado acima')).toBeInTheDocument()
+    // A month with expenses only keeps the word for bills.
+    expect(heading('Outubro de 2026 1 atrasada acima')).toBeInTheDocument()
+  })
+
+  it('says nothing about late entries in a month from which none was moved up', async () => {
+    renderForecast(BASE_FORECAST)
+    await screen.findByRole('heading', { name: /^Agosto de 2026/ })
+    expect(screen.queryByText(/atrasadas? acima/)).not.toBeInTheDocument()
+  })
+
+  it('colours the whole of a negative amount: the symbol and the cents too', async () => {
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, lowestBalance: -350, months: [{ ...BRL_SUMMARY.months[0], endBalance: -350 }] }],
+      events: [{ ...BASE_FORECAST.events[1], balanceAfter: -350 }],
+    })
+    await screen.findByRole('heading', { name: /^Agosto de 2026/ })
+    const rules = [...cssRules('index.css'), ...cssRules('features/forecast/forecast.css')]
+    for (const where of ['.forecast-month-figure[data-col="end"]', '.forecast-event-balance', '.forecast-answer-lowest']) {
+      const parts = document.querySelectorAll(`${where} :is(.money-sym, .money-dec)`)
+      expect(parts.length, where).toBeGreaterThan(0)
+      for (const part of parts) expect(declaredValue(part, 'color', rules), where).toBe('inherit')
+    }
+  })
+
+  describe('late bills', () => {
+    const [salary, invoice] = BASE_FORECAST.events
+    const late = (over: Partial<ForecastEvent>): ForecastEvent => ({
+      ...invoice,
+      date: '2026-07-14',
+      dueDate: '2026-07-05',
+      dueStatus: 'LATE',
+      invoiceId: null,
+      creditCardId: null,
+      commitmentId: 9,
+      source: 'RECURRING_ACCOUNT_OCCURRENCE',
+      ...over,
+    })
+    const WITH_LATE: Forecast = {
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, lateCount: 2, lateTotal: -864.37, provisionalFrom: '2026-07-14' }],
+      events: [
+        late({ description: 'Condomínio', amount: -650, balanceAfter: 850, likelyRecorded: true }),
+        late({ description: 'Luz', amount: -214.37, balanceAfter: 635.63 }),
+        { ...salary, dueDate: salary.date, dueStatus: 'AHEAD' },
+      ],
+    }
+
+    it('puts them first, with the count and total of the API and the date each was due', async () => {
+      renderForecast(WITH_LATE)
+      const heading = await screen.findByRole('heading', { name: /^Atrasadas listadas/ })
+      expect(heading).toHaveTextContent(/^Atrasadas listadas: 2 · R\$\s*864,37$/)
+      expect(screen.getAllByRole('heading', { level: 3 })[0]).toBe(heading)
+      const rows = within(screen.getByRole('list', { name: /^Atrasadas listadas/ })).getAllByRole('listitem')
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toHaveTextContent('atrasada · venceu 05/07')
+      expect(rows[0].querySelector('time')).toHaveAttribute('datetime', '2026-07-05')
+      expect(rows[0]).toHaveTextContent('já lançado?')
+      expect(rows[1]).not.toHaveTextContent('já lançado?')
+      // Listed once: not again under its month.
+      expect(screen.getAllByText('Condomínio')).toHaveLength(1)
+    })
+
+    it('says in words which balances are provisional, from provisionalFrom on', async () => {
+      renderForecast({
+        ...WITH_LATE,
+        byCurrency: [{ ...WITH_LATE.byCurrency[0], provisionalFrom: '2026-08-01' }],
+      })
+      const before = (await screen.findByText('Condomínio')).closest('li')!
+      expect(before).not.toHaveTextContent('provisório')
+      expect(screen.getByText('Salário').closest('li')).toHaveTextContent('provisório')
+      const month = screen.getByRole('heading', { name: /^Agosto de 2026/ }).parentElement!
+      expect(month.querySelector('[data-col="end"]')).toHaveTextContent('provisório')
+      expect(document.querySelector('.forecast-answer-end')).toHaveTextContent('provisório')
+      expect(document.querySelector('.forecast-answer-today')).not.toHaveTextContent('provisório')
+    })
+
+    it('claims no bill in the heading when the only late money is coming in', async () => {
+      renderForecast({
+        ...BASE_FORECAST,
+        byCurrency: [{ ...BRL_SUMMARY, lateCount: 0, lateTotal: 0 }],
+        events: [late({ description: 'Reembolso', amount: 90, balanceAfter: 1590 })],
+      })
+      const heading = await screen.findByRole('heading', { name: 'Em atraso' })
+      expect(heading).not.toHaveTextContent('R$')
+      expect(screen.queryByText(/Atrasadas listadas/)).not.toBeInTheDocument()
+      expect(screen.getByText('Reembolso').closest('li')).toHaveTextContent('atrasada · venceu 05/07')
+    })
+
+    it('shows nothing of them on an older offline copy without the late fields', async () => {
+      renderForecast(BASE_FORECAST)
+      await screen.findByText('Salário')
+      expect(screen.queryByText(/atrasad|em atraso|provisório|já lançado|venceu/i)).not.toBeInTheDocument()
+      expect(screen.getByText('Salário').closest('li')).toHaveTextContent('01/08')
+    })
+  })
+
+  it('lists only the entries of the currency on the tab', async () => {
+    renderForecast({
+      ...BASE_FORECAST,
+      byCurrency: [BRL_SUMMARY, USD_SUMMARY],
+      events: [
+        ...BASE_FORECAST.events,
+        { ...BASE_FORECAST.events[0], description: 'Cliente lá fora', currency: 'USD', balanceAfter: 1370 },
+      ],
+    })
+    expect(await screen.findByText('Salário')).toBeInTheDocument()
+    expect(screen.queryByText('Cliente lá fora')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'USD' }))
+    expect(screen.getByText('Cliente lá fora')).toBeInTheDocument()
+    expect(screen.queryByText('Salário')).not.toBeInTheDocument()
   })
 
   it('labels each event with its deterministic source', async () => {
@@ -363,7 +585,7 @@ describe('ForecastPage', () => {
 
   it('shows no tabs and no note for a single currency', async () => {
     renderForecast(BASE_FORECAST)
-    await screen.findByText(/Saldo hoje/)
+    await screen.findByText(/Menor saldo/)
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Previsão em BRL' })).toBeInTheDocument()
@@ -424,16 +646,14 @@ describe('ForecastPage', () => {
 
     it('collapses a repeated recurring event into one row that opens', async () => {
       renderForecast({ ...BASE_FORECAST, events: EVENTS })
-      const toggle = await screen.findByRole('button', {
-        name: /^Faxina semanal ×4, 4 ocorrências, 03\/08 – 24\/08$/,
-      })
+      const toggle = await screen.findByRole('button', { name: 'Faxina semanal 4 vezes, até 24/08' })
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
-      expect(toggle).toHaveTextContent('×4')
       // The four August occurrences are one row; September's lone one stays a row.
       expect(screen.queryByRole('list', { name: /^Faxina semanal: ocorrências/ })).not.toBeInTheDocument()
       expect(screen.getAllByText('Faxina semanal')).toHaveLength(2)
-      // The row shows the amount of one occurrence, never a sum.
+      // The row shows the amount of one occurrence, never a sum, and no balance while closed.
       const row = toggle.closest('.forecast-event')!
+      expect(row.querySelector('.forecast-event-balance')).toBeNull()
       expect(row).toHaveTextContent(/-R\$\s*100,00\s*cada/)
       expect(row).not.toHaveTextContent(/400,00/)
 
@@ -455,6 +675,14 @@ describe('ForecastPage', () => {
       await userEvent.click(toggle)
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByRole('list', { name: /^Faxina semanal: ocorrências/ })).not.toBeInTheDocument()
+    })
+
+    it('says on the closed row until when it repeats, and names the button with those words', async () => {
+      renderForecast({ ...BASE_FORECAST, events: EVENTS })
+      const toggle = await screen.findByRole('button', { name: /^Faxina semanal/ })
+      // The last date may fall below later rows: the closed row must say it.
+      expect(toggle).toHaveTextContent('4 vezes, até 24/08')
+      expect(toggle).toHaveAccessibleName(toggle.textContent!.replace(/\s+/g, ' ').trim())
     })
 
     it('opens a series with the keyboard', async () => {
@@ -675,18 +903,26 @@ describe('forecast.css', () => {
     )
   })
 
-  it('scales the balance down and tightens the header on a phone so the chart is on the first screen', async () => {
+  it('sets no display-size figure and keeps the curve short, so the ledger is on the first screen', async () => {
     const css = await loadCss()
-    const phone = css.match(/@media \(max-width: 639\.98px\) \{\s*\.forecast-balance \{[^}]*\}/)?.[0] ?? ''
-    expect(phone).toContain('font-size: calc(var(--fs-display) * 0.72)')
-    expect(css).toMatch(/@media \(max-width: 639\.98px\) \{\s*\.forecast-page \.page-header \{\s*margin-bottom: var\(--space-md\)/)
+    expect(css).not.toMatch(/--fs-(display|hero)/)
+    expect(css.match(/\.balance-plot\s*\{[^}]*\}/)?.[0] ?? '').toContain('height: 6.5rem')
   })
 
-  it('keeps every event row to one meta line: no wrapping, an ellipsis instead', async () => {
+  it('never cuts a name: description, account and source wrap', async () => {
     const css = await loadCss()
-    const meta = css.match(/\.forecast-event-meta\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(meta).toContain('white-space: nowrap')
-    expect(meta).toContain('text-overflow: ellipsis')
+    for (const selector of ['link', 'text', 'meta', 'source', 'title']) {
+      for (const [rule] of css.matchAll(new RegExp(`\\.forecast-event-${selector}\\s*\\{[^}]*\\}`, 'g'))) {
+        expect(rule, selector).not.toMatch(/ellipsis|nowrap/)
+      }
+    }
+    for (const [rule] of css.matchAll(/\.forecast-series-name\s*\{[^}]*\}/g)) {
+      expect(rule).not.toMatch(/ellipsis|nowrap/)
+    }
+    // The first rule of each selector at the start of a line is its base rule.
+    for (const selector of ['\\.forecast-event-link', '\\.forecast-event-meta', '\\.forecast-series-name']) {
+      expect(css.match(new RegExp(`^${selector}\\s*\\{[^}]*\\}`, 'm'))?.[0] ?? '').toContain('overflow-wrap: anywhere')
+    }
   })
 
   it('sets the amounts and balances of the events in tabular numerals', async () => {

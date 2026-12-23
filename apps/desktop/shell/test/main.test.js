@@ -199,6 +199,7 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
     },
     shell: {},
     dialog: {},
+    nativeTheme: { shouldUseDarkColors: false },
   }
 
   const load = Module._load

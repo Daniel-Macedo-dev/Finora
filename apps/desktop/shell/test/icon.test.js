@@ -93,7 +93,7 @@ function openWindows(t, { isPackaged }) {
       return Promise.resolve()
     }
   }
-  const electron = { app: { isPackaged }, BrowserWindow, shell: {} }
+  const electron = { app: { isPackaged }, BrowserWindow, shell: {}, nativeTheme: { shouldUseDarkColors: false } }
   const load = Module._load
   t.mock.method(Module, '_load', function (request, ...rest) {
     return request === 'electron' ? electron : load.call(this, request, ...rest)

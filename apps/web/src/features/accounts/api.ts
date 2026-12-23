@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../components/states'
 import { api, ApiError } from '../../lib/api'
 import { refetchFinancialData } from '../../lib/financialData'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import type { Account, AccountRequest, AccountsOverview } from './types'
 
 /**
@@ -42,7 +43,7 @@ export function useAccountsOverview() {
 
 export function useCreateAccount() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: (request: AccountRequest) => api.post<Account>('/accounts', request),
     onSuccess: () => refetchFinancialData(queryClient),
   })
@@ -50,7 +51,7 @@ export function useCreateAccount() {
 
 export function useUpdateAccount() {
   const queryClient = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: ({ account, request }: { account: Account; request: AccountRequest }) =>
       api.put<Account>(`/accounts/${account.id}`, request),
     onSuccess: () => refetchFinancialData(queryClient),
