@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -363,6 +364,20 @@ describe('the statement', () => {
     const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
     await waitFor(() => expect(ahead).toHaveTextContent(money('fica R$ 1.324,27')))
     expect(ahead).toHaveTextContent('menor saldo')
+  })
+
+  it('marks the lowest balance and the income with words and the app colours, with no dotted underline', async () => {
+    server.entries = []
+    renderHome()
+    await loaded()
+    const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    const low = await within(ahead).findByText('menor saldo')
+    expect(low.closest('li')).toHaveAttribute('data-lowest')
+    expect(within(low.closest('li')!).getByText('fica')).not.toHaveClass('visually-hidden')
+    const css = readFileSync('src/features/home/home.css', 'utf8')
+    expect(css).toMatch(/li\[data-lowest\][^{]*\{[^}]*var\(--accent\)/)
+    expect(css).toMatch(/li\[data-income\][^{]*\{[^}]*var\(--positive\)/)
+    expect(css).not.toMatch(/\.home-ends[^{]*\{[^}]*dotted/)
   })
 
   it('names the missing quotation and the way to give it', async () => {

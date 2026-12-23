@@ -157,12 +157,15 @@
 .home-what { display: flex; justify-content: space-between; gap: var(--space-3); }
 .home-what > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .home-what-amount { white-space: nowrap; }
-/* Money coming in: a heavier figure on a patch, beyond its plus sign. */
-.home-day li[data-income] .home-what-amount { padding: 0 var(--space-sm); background: var(--bg-inset); border-radius: var(--radius-xs); font-weight: var(--fw-strong); }
+/* Money coming in: its plus sign, weight and a patch, in the colour of income. */
+.home-day li[data-income] .home-what-amount { padding: 0 var(--space-sm); background: var(--positive-soft); border-radius: var(--radius-xs); color: var(--positive); font-weight: var(--fw-strong); }
+/* The balance after each event is quiet; only the lowest one speaks up. */
 .home-ends { display: flex; justify-content: flex-end; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-xs) !important; font-size: var(--fs-label); color: var(--ink-secondary); }
-.home-ends b { font-size: var(--fs-title); font-weight: var(--fw-strong); color: var(--ink-primary); }
-.home-ends b[data-provisional] { text-decoration: underline dotted var(--border-strong); text-decoration-thickness: 2px; text-underline-offset: 5px; }
-.home-low { margin-right: auto; font-weight: var(--fw-strong); color: var(--ink-primary); }
+.home-ends b { font-size: var(--fs-body-md); font-weight: var(--fw-label); }
+.home-day li:not([data-lowest]) .home-ends b::before { content: '→ ' / ''; font-weight: var(--fw-body); }
+.home-day li[data-lowest] :is(.home-low, .home-ends b) { color: var(--accent); }
+.home-day li[data-lowest] .home-ends b { font-size: var(--fs-headline); font-weight: var(--fw-strong); }
+.home-low { margin-right: auto; font-weight: var(--fw-strong); }
 
 .home-older { margin-top: var(--space-sm); }
 .home-older > a { display: inline-flex; align-items: center; min-height: var(--target-min); color: var(--ink-primary); }

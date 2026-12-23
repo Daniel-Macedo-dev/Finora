@@ -357,7 +357,10 @@ export default function HomePage() {
             <section aria-labelledby="home-ahead">
               <div className="home-ahead-head">
                 <h2 id="home-ahead">O que vem pela frente</h2>
-                {newForecast ? <span role="status">atualizando…</span> : provisionalAhead && <span>saldos provisórios</span>}
+                {/* The name of the column of balances. */}
+                {newForecast
+                  ? <span role="status">atualizando…</span>
+                  : <span>{provisionalAhead ? 'saldos provisórios' : 'saldos'}</span>}
               </div>
               <ol className="home-days">
                 {days.map((day) => (
@@ -371,8 +374,14 @@ export default function HomePage() {
                         const provisional = !!summary && event.currency === currency && isProvisionalOn(summary, event.date)
                         const isLowest = !!summary && event.currency === currency
                           && event.date === summary.lowestBalanceDate && event.balanceAfter === summary.lowestBalance
+                        // Said on the lowest row; the others are quieter and keep it for a screen reader.
+                        const fica = <span className={isLowest ? undefined : 'visually-hidden'}>fica </span>
                         return (
-                          <li key={`${billKey(event)}-${event.transactionId ?? ''}-${index}`} data-income={income || undefined}>
+                          <li
+                            key={`${billKey(event)}-${event.transactionId ?? ''}-${index}`}
+                            data-income={income || undefined}
+                            data-lowest={isLowest || undefined}
+                          >
                             <p className="home-what">
                               <span>
                                 <span className="visually-hidden">{dayMonth(event.date)}: {income ? 'entrada, ' : ''}</span>
@@ -385,10 +394,10 @@ export default function HomePage() {
                             <p className="home-ends">
                               {isLowest && <span className="home-low">menor saldo</span>}
                               {event.balanceAfter == null ? 'sem conta definida' : newForecast ? (
-                                <span>fica <b aria-label="atualizando">…</b></span>
+                                <span>{fica}<b aria-label="atualizando">…</b></span>
                               ) : (
                                 <span>
-                                  fica <b data-provisional={provisional || undefined}>{formatMoney(event.balanceAfter, event.currency)}</b>
+                                  {fica}<b>{formatMoney(event.balanceAfter, event.currency)}</b>
                                   {provisional && <span className="visually-hidden">, provisório</span>}
                                 </span>
                               )}
