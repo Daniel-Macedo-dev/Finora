@@ -9,6 +9,7 @@ import { useConnection } from '../../offline/connection'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useCommitments } from '../commitments/api'
 import { useDashboard } from '../dashboard/api'
+import RecoveryCodeNotice from '../dashboard/RecoveryCodeNotice'
 import { useForecast } from '../forecast/api'
 import type { ForecastEvent } from '../forecast/types'
 import { useAccounts } from '../shared/api'
@@ -356,6 +357,9 @@ export default function HomePage() {
           </p>
         )}
       </header>
+
+      {/* Under the head, so the balance stays the first thing on the page. */}
+      <RecoveryCodeNotice />
 
       {empty && (
         <>

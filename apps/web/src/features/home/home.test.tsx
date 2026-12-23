@@ -76,6 +76,8 @@ const server = {
   late: {} as { lateCount?: number; lateTotal?: number },
   /** The only thing that waits is money that should already have come in. */
   lateIncome: false,
+  /** The signed-in account has no recovery code. */
+  noRecoveryCode: false,
 }
 
 /** Recording a bill changes every figure; the values are the stand-in's own. */
@@ -96,7 +98,7 @@ function reset() {
     down: false, gate: null, provisional: true, missingRate: false, usdRate: false, empty: false, zeroAccount: false,
     firstBalance: 0, accountsFail: false, accountsGate: null,
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
-    held: null, unreadFails: false, late: {}, lateIncome: false,
+    held: null, unreadFails: false, late: {}, lateIncome: false, noRecoveryCode: false,
   })
 }
 
@@ -305,6 +307,9 @@ beforeEach(() => {
       return respond(server.empty && !server.zeroAccount
         ? []
         : [{ id: 1, name: 'Conta Corrente', currency: 'BRL', currentBalance: balance, archived: false }])
+    }
+    if (path === '/auth/me' && server.noRecoveryCode) {
+      return respond({ id: 1, displayName: 'Ana', username: 'ana', hasRecoveryCode: false })
     }
     if (path === '/categories') return respond([{ id: 4, name: 'Alimentação', type: 'EXPENSE', active: true }])
     return respond({})
@@ -535,6 +540,14 @@ describe('the statement', () => {
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(screen.getByRole('button', { name: 'Anotar' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
+  })
+
+  it('tells an account with no recovery code, after the balance', async () => {
+    server.noRecoveryCode = true
+    renderHome()
+    const link = await screen.findByRole('link', { name: 'Gerar código no perfil' })
+    expect(link).toHaveAttribute('href', '/profile')
+    expect(sentence().compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('keeps the first balance when the cached account list is still empty', async () => {
