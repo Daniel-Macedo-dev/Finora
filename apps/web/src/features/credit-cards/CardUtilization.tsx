@@ -93,7 +93,7 @@ export default function CardUtilization({
         </div>
         {/* The bar shows the used share, so say it where no "Usado" line does. */}
         {!withUsed && (
-          <span className="cc-utilization-legend">
+          <span className="cc-utilization-legend cc-utilization-share">
             {formatPercent(limit.utilizationPercent)} usado
           </span>
         )}
