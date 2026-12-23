@@ -26,7 +26,8 @@ atualização local, com assinatura própria da atualização (Ed25519). Spike: 
 7. Parada: `POST /desktop/shutdown` com token aleatório por execução (variável
    `FINORA_DESKTOP_SHUTDOWN_TOKEN`); 20 s depois, `taskkill /T /F`. O PostgreSQL
    sobrado de uma parada forçada é encerrado pelo pid de `postmaster.pid`.
-8. Uma instância só (`requestSingleInstanceLock`); a segunda foca a primeira e sai.
+8. Uma instância só (`requestSingleInstanceLock`); a segunda foca a primeira e sai. Se um processo anterior do Finora
+   ainda segura o `pgdata`, a API sai na partida e a janela de erro diz que outro processo usa os dados e pede para reiniciar o computador.
 9. Antes de atualizar, cópia fria do `pgdata`; versão mais antiga que a dos dados é recusada.
 10. Atualização: `electron-updater` (`latest.yml` + blockmap), `autoDownload=false`,
     `autoInstallOnAppQuit=false`, `allowDowngrade=false`; nada instala sem a assinatura Ed25519

@@ -18,6 +18,10 @@ module.exports = {
 
   startFailed: (logsDir) => `O Finora não conseguiu iniciar. Veja os registros em ${logsDir}.`,
 
+  dataInUse:
+    'Outro processo do Finora ainda está usando os seus dados. Reinicie o computador e abra o Finora de novo. ' +
+    'Seus dados não foram alterados.',
+
   crashed: (logsDir) =>
     'O Finora parou inesperadamente. Feche esta janela e abra o Finora de novo. ' +
     `Se acontecer outra vez, veja os registros em ${logsDir}.`,
