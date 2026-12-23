@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { api, type PageResponse } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import type {
   AdjustmentRequest,
   AdjustmentResponse,
@@ -130,73 +131,94 @@ export function useDeleteCreditCard() {
 
 export function useCreatePurchase(cardId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (request: PurchaseRequest) =>
-      api.post<CardPurchase>(`/credit-cards/${cardId}/purchases`, request),
-    onSuccess: () => invalidateFinancialData(queryClient),
-  })
+  return useGuardedMutation(
+    {
+      mutationFn: (request: PurchaseRequest) =>
+        api.post<CardPurchase>(`/credit-cards/${cardId}/purchases`, request),
+      onSuccess: () => invalidateFinancialData(queryClient),
+    },
+    cardId,
+  )
 }
 
 export function useUpdatePurchase(cardId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ purchaseId, request }: { purchaseId: number; request: PurchaseRequest }) =>
-      api.put<CardPurchase>(`/credit-cards/${cardId}/purchases/${purchaseId}`, request),
-    onSuccess: () => invalidateFinancialData(queryClient),
-  })
+  return useGuardedMutation(
+    {
+      mutationFn: ({ purchaseId, request }: { purchaseId: number; request: PurchaseRequest }) =>
+        api.put<CardPurchase>(`/credit-cards/${cardId}/purchases/${purchaseId}`, request),
+      onSuccess: () => invalidateFinancialData(queryClient),
+    },
+    cardId,
+  )
 }
 
 export function useCancelPurchase(cardId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (purchaseId: number) =>
-      api.post<CardPurchase>(`/credit-cards/${cardId}/purchases/${purchaseId}/cancel`),
-    onSuccess: () => invalidateFinancialData(queryClient),
-  })
+  return useGuardedMutation(
+    {
+      mutationFn: (purchaseId: number) =>
+        api.post<CardPurchase>(`/credit-cards/${cardId}/purchases/${purchaseId}/cancel`),
+      onSuccess: () => invalidateFinancialData(queryClient),
+    },
+    cardId,
+  )
 }
 
 export function usePayInvoice(cardId: number, invoiceId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (request: PaymentRequest) =>
-      api.post<PaymentResponse>(
-        `/credit-cards/${cardId}/invoices/${invoiceId}/payments`,
-        request,
-      ),
-    onSuccess: () => invalidateFinancialData(queryClient),
-  })
+  return useGuardedMutation(
+    {
+      mutationFn: (request: PaymentRequest) =>
+        api.post<PaymentResponse>(
+          `/credit-cards/${cardId}/invoices/${invoiceId}/payments`,
+          request,
+        ),
+      onSuccess: () => invalidateFinancialData(queryClient),
+    },
+    [cardId, invoiceId],
+  )
 }
 
 export function useCreateAdjustment(cardId: number, invoiceId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (request: AdjustmentRequest) =>
-      api.post<AdjustmentResponse>(
-        `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments`,
-        request,
-      ),
-    onSuccess: () => invalidateFinancialData(queryClient),
-  })
+  return useGuardedMutation(
+    {
+      mutationFn: (request: AdjustmentRequest) =>
+        api.post<AdjustmentResponse>(
+          `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments`,
+          request,
+        ),
+      onSuccess: () => invalidateFinancialData(queryClient),
+    },
+    [cardId, invoiceId],
+  )
 }
 
 export function useReverseAdjustment(cardId: number, invoiceId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (adjustmentId: number) =>
-      api.post<AdjustmentResponse>(
-        `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments/${adjustmentId}/reverse`,
-      ),
-    onSuccess: () => invalidateFinancialData(queryClient),
-  })
+  return useGuardedMutation(
+    {
+      mutationFn: (adjustmentId: number) =>
+        api.post<AdjustmentResponse>(
+          `/credit-cards/${cardId}/invoices/${invoiceId}/adjustments/${adjustmentId}/reverse`,
+        ),
+      onSuccess: () => invalidateFinancialData(queryClient),
+    },
+    [cardId, invoiceId],
+  )
 }
 
 export function useReversePayment(cardId: number, invoiceId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (paymentId: number) =>
-      api.post<PaymentResponse>(
-        `/credit-cards/${cardId}/invoices/${invoiceId}/payments/${paymentId}/reverse`,
-      ),
-    onSuccess: () => invalidateFinancialData(queryClient),
-  })
+  return useGuardedMutation(
+    {
+      mutationFn: (paymentId: number) =>
+        api.post<PaymentResponse>(
+          `/credit-cards/${cardId}/invoices/${invoiceId}/payments/${paymentId}/reverse`,
+        ),
+      onSuccess: () => invalidateFinancialData(queryClient),
+    },
+    [cardId, invoiceId],
+  )
 }
