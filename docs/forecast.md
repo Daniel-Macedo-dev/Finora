@@ -263,11 +263,10 @@ requisição:
   que não existia antes do envio. Numa conta que talvez já esteja lançada, a linha
   não lança nada antes de a busca por lançamentos iguais responder, também depois
   de desfazer uma ligação; se ela falhar, diz isso e oferece conferir de novo.
-- **Resumo do mês** (`/month-summary`): seção compacta "Caixa futuro (30 dias)" — **um saldo projetado
-  por moeda**, próximo recorrente, próxima obrigação de fatura, um alerta de
-  primeira data negativa por moeda afetada e contagem de recorrências com falha.
-  Usa o serviço de forecast como fonte única — o frontend não calcula projeção
-  financeira própria, e não existe saldo consolidado.
+- **Resumo do mês** (`/month-summary`): não mostra previsão. A tela olha para
+  trás: uma frase sobre o mês e uma grade dos seis meses até ele (entrou, saiu,
+  sobrou e categorias), lida do relatório anual. O que vem pela frente fica na
+  tela inicial e em `/forecast`.
 
 ## Limitações conhecidas
 
