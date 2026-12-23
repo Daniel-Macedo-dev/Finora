@@ -350,7 +350,9 @@ cada evento à frente.
 A visão geral anterior segue em "Resumo do mês" (`/month-summary`). Numa rodada
 de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
 dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
-a carregar a fonte do app sem internet. Ver
+a carregar a fonte do app sem internet. Em seguida, a tela deixou de oferecer
+desfazer depois de uma recusa do servidor, de lançar ou pagar com a previsão
+desatualizada e de repetir um gasto sem avisar quando a resposta se perde. Ver
 [forecast.md](forecast.md) e [design/DESIGN.md](design/DESIGN.md).
 
 ## Aplicativo para Windows

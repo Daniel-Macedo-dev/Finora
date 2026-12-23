@@ -343,8 +343,8 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                         {occurrence.linked ? (
                           <Link
                             to={
-                              occurrence.cardPurchaseId !== null && commitment.creditCardId !== null
-                                ? `/credit-cards/${commitment.creditCardId}`
+                              occurrence.purchaseCardId !== null
+                                ? `/credit-cards/${occurrence.purchaseCardId}`
                                 : '/transactions'
                             }
                             className="cc-invoice-link"
@@ -356,9 +356,9 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
                             Transação gerada
                           </Link>
                         ) : occurrence.cardPurchaseId !== null ? (
-                          commitment.creditCardId !== null ? (
+                          occurrence.purchaseCardId !== null ? (
                             <Link
-                              to={`/credit-cards/${commitment.creditCardId}`}
+                              to={`/credit-cards/${occurrence.purchaseCardId}`}
                               className="cc-invoice-link"
                             >
                               Compra no cartão
