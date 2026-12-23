@@ -6,7 +6,7 @@ import Dialog from '../../components/Dialog'
 import { EmptyState } from '../../components/states'
 import { useVault } from '../../offline/VaultProvider'
 import { useConnection } from '../../offline/connection'
-import { mayBeOnServer, tiedPrices } from '../../offline/outbox/queue'
+import { mayBeOnServer, tiedPrices, unansweredPrices } from '../../offline/outbox/queue'
 import { retriesExhausted } from '../../offline/outbox/replay'
 import type { OutboxEntry } from '../../offline/outbox/types'
 import EditAndRetryDialog from './EditAndRetryDialog'
@@ -21,15 +21,19 @@ function timestamp(value: string): string {
 function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
   const asked = `Descartar "${entry.label}"? `
   // Typed prices tied to a queued option stay: the texts must not say they go.
-  const priceStays =
+  // A sent one stays too, except when the option is taken off the device.
+  const unsentStays =
     entry.operation === 'CREATE' && tiedPrices(entries, entry, true).length > 0
-  const stays = (text: string) => (priceStays ? ` ${text}` : '')
+  const sentPrice = entry.operation === 'CREATE' && unansweredPrices(entries, entry).length > 0
+  const when = (shown: boolean, text: string) => (shown ? ` ${text}` : '')
+  const stays = (text: string) => when(unsentStays || sentPrice, text)
   if (retriesExhausted(entry)) {
     return {
       message:
         `${asked}O servidor não respondeu depois de várias tentativas, e esta alteração pode já `
         + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela.'
-        + stays('Um preço que ainda não foi enviado continua na fila, sem o vínculo com a opção.')
+        + when(unsentStays, 'Um preço que ainda não foi enviado continua na fila, sem o vínculo com a opção.')
+        + when(sentPrice, 'Um preço ligado a ela que foi enviado sem resposta também sai deste aparelho.')
         + ' Depois de sincronizar, confira a lista.',
       confirmLabel: 'Remover deste aparelho',
       danger: true,
