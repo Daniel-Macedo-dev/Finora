@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import type { QueueRequest } from '../../offline/outbox/queue'
-import { RETRY_POLICY } from '../../offline/outbox/replay'
+import { RETRY_POLICY, type SendBatch } from '../../offline/outbox/replay'
 import { deleteVault } from '../../offline/vaultStorage'
 import { useVault, VaultProvider } from '../../offline/VaultProvider'
 import OfflineSyncPage from './OfflineSyncPage'
@@ -41,12 +41,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** The page's vault, and its transport: answers nothing unless a test says otherwise. */
+let current = { vault: null as unknown as ReturnType<typeof useVault> }
+let transport: SendBatch = async () => []
+beforeEach(() => {
+  transport = async () => []
+})
+
 /** `sent` are queued first and sent `attempts` times, never answered. */
 async function pageWithQueued(
   requests: QueueRequest[],
   { sent = [] as QueueRequest[], attempts = 1 } = {},
 ) {
   const api = { vault: null as unknown as ReturnType<typeof useVault> }
+  current = api
   let showPage = () => {}
   function Gate() {
     api.vault = useVault()
@@ -56,7 +64,7 @@ async function pageWithQueued(
   }
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <VaultProvider send={async () => []}>
+      <VaultProvider send={(envelopes) => transport(envelopes)}>
         <ConnectionProvider>
           <MemoryRouter>
             <Gate />
@@ -183,5 +191,118 @@ describe('discarding a queued option with a price tied to it', () => {
 
     expect(dialog.getByText(/será perdida definitivamente\.$/)).toBeInTheDocument()
     expect(dialog.queryByText(/continua na fila/)).not.toBeInTheDocument()
+  })
+})
+
+describe('discarding a whole queued item with prices under it', () => {
+  const item: QueueRequest = {
+    resourceType: 'WISHLIST_ITEM',
+    operation: 'CREATE',
+    clientResourceId: 'item-1',
+    baseVersion: null,
+    payload: { name: 'Câmera' },
+    label: 'Câmera',
+  }
+  const under = { clientResourceId: 'item-1' }
+  const itemOption: QueueRequest = {
+    ...option,
+    payload: { item: under, merchant: 'Loja A' },
+    dependencies: ['item-1'],
+  }
+  const itemPrice: QueueRequest = {
+    ...price,
+    payload: { item: under, purchaseOption: { clientResourceId: 'option-1' } },
+    dependencies: ['item-1', 'option-1'],
+  }
+  const UNSENT =
+    'As observações de preço ligadas a ela que ainda não foram enviadas também serão removidas.'
+  const SENT =
+    'As observações de preço novas ligadas a ela também serão removidas, inclusive as já enviadas sem resposta.'
+
+  async function openItemDiscard(person: ReturnType<typeof userEvent.setup>) {
+    await person.click(await screen.findByRole('button', { name: 'Descartar: Câmera' }))
+    return within(await screen.findByRole('dialog', { name: 'Descartar alteração offline' }))
+  }
+
+  it.each([
+    ['never sent, under a sent item', UNSENT, [itemOption, itemPrice], [item], 1],
+    ['sent with no answer', SENT, [], [item, itemOption, itemPrice], 1],
+    ['sent, with the item exhausted', SENT, [], [item, itemOption, itemPrice], RETRY_POLICY.maxAttempts],
+  ])('names the prices that go: %s', async (_what, sentence, requests, sent, attempts) => {
+    const person = await pageWithQueued(requests, { sent, attempts })
+
+    const dialog = await openItemDiscard(person)
+
+    expect(dialog.getByText(sentence, { exact: false })).toBeInTheDocument()
+  })
+
+  it('asks again, with the new text, when the item was sent while the dialog was open', async () => {
+    const person = await pageWithQueued([item, itemPrice])
+    const dialog = await openItemDiscard(person)
+    expect(dialog.queryByText(/observações de preço/)).not.toBeInTheDocument()
+
+    // Sent and unanswered while the dialog stays open.
+    await act(async () => {
+      await current.vault.unlock(password, true)
+    })
+    await act(async () => {
+      await current.vault.replay()
+    })
+    await person.click(dialog.getByRole('button', { name: /^(Descartar definitivamente|Excluir o registro)$/ }))
+
+    const again = within(await screen.findByRole('dialog', { name: 'Descartar alteração offline' }))
+    expect(again.getByText(SENT, { exact: false })).toBeInTheDocument()
+    expect(current.vault.entries.filter((entry) => entry.operation === 'DELETE')).toEqual([])
+    await person.click(again.getByRole('button', { name: 'Excluir o registro' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('says a change waiting behind a blocked creation goes with it', async () => {
+    const person = await pageWithQueued(
+      [{ ...itemPrice, operation: 'UPDATE', label: 'Preço novo' }],
+      { sent: [option, price] },
+    )
+    // The option is refused and the price gets no answer: its creation is blocked.
+    transport = async (envelopes) =>
+      envelopes
+        .filter((envelope) => envelope.resourceType === 'PURCHASE_OPTION')
+        .map((envelope) => ({
+          clientMutationId: envelope.clientMutationId,
+          resourceType: envelope.resourceType,
+          operation: envelope.operation,
+          status: 'REJECTED' as const,
+          clientResourceId: null,
+          resourceId: null,
+          version: null,
+          result: null,
+          conflict: null,
+          error: null,
+        }))
+    await act(async () => {
+      await current.vault.unlock(password, true)
+    })
+    for (let count = 0; count < 2; count += 1) {
+      await act(async () => {
+        await current.vault.replay()
+      })
+    }
+
+    await person.click(await screen.findByRole('button', { name: 'Descartar: Preço anotado' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Descartar alteração offline' }))
+
+    expect(
+      dialog.getByText(/As alterações feitas depois neste registro também serão descartadas\./),
+    ).toBeInTheDocument()
+    await person.click(dialog.getByRole('button', { name: 'Descartar definitivamente' }))
+    await waitFor(() => expect(screen.queryByText('Preço novo')).not.toBeInTheDocument())
+  })
+
+  it('says nothing of prices when the discard takes none', async () => {
+    // Never sent: only the item's own creation leaves the queue.
+    const person = await pageWithQueued([item, itemOption, itemPrice])
+
+    const dialog = await openItemDiscard(person)
+
+    expect(dialog.queryByText(/observações de preço/)).not.toBeInTheDocument()
   })
 })

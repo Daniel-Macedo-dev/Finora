@@ -356,11 +356,17 @@ export async function replayOnce(
   }
 }
 
-/** The changes of the same record still waiting behind a sent entry. */
+/**
+ * The changes of the same record still waiting behind a sent entry: those after
+ * it in the queue. An earlier one, re-queued, holds an older value.
+ */
 function waitingBehind(vault: VaultPayload, sent: OutboxEntry): OutboxEntry[] {
+  const place = vault.outbox.findIndex(
+    (entry) => entry.clientMutationId === sent.clientMutationId,
+  )
   return vault.outbox.filter(
-    (entry) =>
-      entry.clientMutationId !== sent.clientMutationId
+    (entry, position) =>
+      position > place
       // A change with no base version cannot have been applied by anyone.
       && (entry.notOnServer || entry.baseVersion == null)
       && (entry.status === 'PENDING'
@@ -417,12 +423,25 @@ function supersede(
 }
 
 /** Addresses what waited behind an applied change to what the server now holds. */
-function rebase(entry: OutboxEntry, serverId: number, version: number | null): OutboxEntry {
+function rebase(
+  vault: VaultPayload,
+  entry: OutboxEntry,
+  serverId: number,
+  version: number | null,
+): OutboxEntry {
+  // Deleting a price the server has needs no option. Left naming one, the
+  // deletion would be dropped with that option if the person discards it.
+  const needsNoOption = entry.resourceType === 'PRICE_SNAPSHOT' && entry.operation === 'DELETE'
+  const isItem = (id: string) =>
+    [...vault.outbox, ...vault.resourceMappings].some(
+      (known) => known.resourceType === 'WISHLIST_ITEM' && known.clientResourceId === id,
+    )
   return {
     ...entry,
     operation: entry.operation === 'CREATE' ? 'UPDATE' : entry.operation,
     target: { serverId },
     baseVersion: version ?? entry.baseVersion ?? 0,
+    dependencies: needsNoOption ? entry.dependencies.filter(isItem) : entry.dependencies,
   }
 }
 
@@ -471,6 +490,13 @@ export function mergeReplay(
 
     const { serverId, version } = applied
     if (serverId != null) next = recordApplied(next, before, serverId, version, now)
+    // Taken while the entry is still in the queue: its place tells what is after it.
+    const behind = present
+      ? waitingBehind(next, {
+          ...before,
+          target: serverId != null ? { serverId } : before.target,
+        })
+      : []
     // Any earlier record says the change was dropped here; the server has it.
     const recorded = next.syncHistory.some((record) => record.clientMutationId === id)
     next = archive(
@@ -482,15 +508,13 @@ export function mergeReplay(
     )
 
     if (present) {
-      const applied = { ...before, target: serverId != null ? { serverId } : before.target }
-      const behind = waitingBehind(next, applied)
       next = {
         ...next,
         outbox: next.outbox.flatMap((entry) => {
           if (!behind.includes(entry)) return [entry]
           // What was asked a second time is already done.
           if (before.operation === 'DELETE' && entry.operation === 'DELETE') return []
-          return serverId != null ? [rebase(entry, serverId, version)] : [entry]
+          return serverId != null ? [rebase(next, entry, serverId, version)] : [entry]
         }),
       }
       continue
@@ -510,7 +534,7 @@ export function mergeReplay(
         next = {
           ...next,
           outbox: next.outbox.map((entry) =>
-            isFold(entry) ? rebase(entry, serverId, version) : entry,
+            isFold(entry) ? rebase(next, entry, serverId, version) : entry,
           ),
         }
       } else if (before.operation === 'CREATE') {

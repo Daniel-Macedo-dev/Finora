@@ -143,11 +143,27 @@ export function sameRecord(
       && left.target.serverId === right.target.serverId)
 }
 
-/** Whether an earlier change of the same record is still unanswered. */
+/**
+ * Whether a change has to wait for another one of the same record:
+ * - its creation, while still queued in any state: one that is blocked, refused
+ *   or in conflict has not made the record the change is about;
+ * - an earlier one that is unanswered;
+ * - an earlier one that is still to be sent, blocked or re-queued: sent after
+ *   the later one it would put the older value back.
+ */
 function waitsForAnswer(entries: OutboxEntry[], index: number): boolean {
-  return entries
-    .slice(0, index)
-    .some((earlier) => mayBeOnServer(earlier) && sameRecord(earlier, entries[index]))
+  const entry = entries[index]
+  return entries.some(
+    (other, position) =>
+      ((position < index
+        && (mayBeOnServer(other)
+          || other.status === 'BLOCKED'
+          // One that depends on its own record is damage which only a later
+          // one can free: holding that one would hold both for ever.
+          || (isSendable(other) && !other.dependencies.includes(other.clientResourceId))))
+        || (other.operation === 'CREATE' && entry.operation !== 'CREATE'))
+      && sameRecord(other, entry),
+  )
 }
 
 function changes(later: OutboxEntry, created: OutboxEntry): boolean {
@@ -260,6 +276,20 @@ function asStored(vault: VaultPayload, request: QueueRequest): QueueRequest {
 }
 
 /**
+ * The client id of an option a price names that nothing here has or will create:
+ * its creation was discarded, or the option was deleted.
+ */
+function lostOption(vault: VaultPayload, request: QueueRequest): string | undefined {
+  if (request.resourceType !== 'PRICE_SNAPSHOT' || request.operation === 'DELETE') return
+  const id = (request.payload.purchaseOption as ResourceRef | undefined)?.clientResourceId
+  if (id === undefined) return
+  const option: ResourceIdentity = { resourceType: 'PURCHASE_OPTION', clientResourceId: id }
+  const mapping = vault.resourceMappings.find((candidate) => sameResource(candidate, option))
+  if (mapping) return mapping.serverVersion === DELETED_VERSION ? id : undefined
+  return vault.outbox.some((entry) => sameResource(entry, option)) ? undefined : id
+}
+
+/**
  * Folds a new change into the queue.
  *
  * Compaction is not an optimization here — it is what keeps the queue honest.
@@ -314,6 +344,9 @@ export function queueMutation(
   } else {
     removed = own.map((candidate) => candidate.clientMutationId)
     entry = foldInto(own, request, now)
+    // A form left open may still name an option that is gone by now.
+    const lost = lostOption(vault, request)
+    if (lost !== undefined) entry = untie(vault, entry, lost, now)
     rest = [...vault.outbox.filter((candidate) => !own.includes(candidate)), entry]
   }
 
@@ -505,10 +538,23 @@ function certainlyNotApplied(entry: OutboxEntry): boolean {
 }
 
 /**
+ * The edits and deletions waiting on a creation the server cannot have: they
+ * leave with it when it is discarded.
+ */
+export function changesOfUnmade(
+  outbox: readonly OutboxEntry[],
+  creation: OutboxEntry,
+): OutboxEntry[] {
+  if (creation.operation !== 'CREATE' || !certainlyNotApplied(creation)) return []
+  return outbox.filter((entry) => entry.operation !== 'CREATE' && sameRecord(entry, creation))
+}
+
+/**
  * Turns the sent new prices of an option the server never had into unsent ones,
  * blocked ones included: it cannot hold a price that names such an option, so
- * asking again under a new key records nothing twice. What waited behind one
- * becomes part of it, and one the person had deleted goes with its deletion.
+ * asking again under a new key records nothing twice. What waited behind one,
+ * sent or not, becomes part of it, and one the person had deleted goes with its
+ * deletion.
  */
 function releaseSentPrices(
   vault: VaultPayload,
@@ -516,7 +562,13 @@ function releaseSentPrices(
   now: string,
 ): VaultPayload {
   return newPrices(vault.outbox, creation)
-    .filter((price) => mayBeOnServer(price) || price.status === 'BLOCKED')
+    .filter(
+      (price) =>
+        mayBeOnServer(price)
+        || price.status === 'BLOCKED'
+        || (isCompactable(price)
+          && vault.outbox.some((entry) => entry !== price && sameResource(entry, price))),
+    )
     .reduce((current, price) => {
       const behind = current.outbox.filter(
         (entry) => entry !== price && sameResource(entry, price),
@@ -689,6 +741,85 @@ function untie(
 }
 
 /**
+ * Whether two payload values ask for the same thing. Key order, a field absent
+ * or null and a number written as text say nothing new, and neither does naming
+ * by its client id a parent that an older queue named by its list number.
+ */
+function sameValue(before: unknown, after: unknown): boolean {
+  if (before === after) return true
+  if (before == null || after == null) return before == null && after == null
+  if (typeof before === 'object' && typeof after === 'object') {
+    const left = before as Record<string, unknown>
+    const right = after as Record<string, unknown>
+    const named = right.clientResourceId
+    if (typeof named === 'string' && left.serverId === localId(named)) return true
+    return [...new Set([...Object.keys(left), ...Object.keys(right)])]
+      .every((key) => sameValue(left[key], right[key]))
+  }
+  const numeric = typeof before === 'number' ? after : typeof after === 'number' ? before : null
+  return typeof numeric === 'string' && numeric.trim() !== '' && Number(before) === Number(after)
+}
+
+/** Whether a revision asks for something else than the entry already did. */
+function asksSomethingElse(entry: OutboxEntry, payload: Record<string, unknown>): boolean {
+  // The edit form never offers the account: it only takes back a move to one of
+  // another currency, which nobody typed.
+  const compared = entry.resourceType === 'TRANSACTION'
+    ? { ...payload, accountId: entry.payload.accountId }
+    : payload
+  return !sameValue(entry.payload, compared)
+}
+
+/**
+ * The queue after "Editar e tentar de novo" on one of its entries.
+ *
+ * The revision is a different request: a new key, the version the server
+ * reported and the currency its amounts were typed in.
+ *
+ * New values in an edit are also the last thing the person typed, so it goes
+ * after the later changes of its record: from its old place it would be sent
+ * first, and they would overwrite it. A creation stays ahead of its edits, and
+ * a revision with nothing new keeps its place.
+ */
+export function reviseQueued(
+  outbox: readonly OutboxEntry[],
+  entry: OutboxEntry,
+  payload: Record<string, unknown>,
+  currency: CurrencyCode | null,
+  now = new Date().toISOString(),
+): OutboxEntry[] {
+  const { baseCurrency: _stale, ...rest } = entry
+  void _stale
+  const revised: OutboxEntry = {
+    ...rest,
+    ...(currency ? { baseCurrency: currency } : {}),
+    clientMutationId: newId(),
+    payload,
+    baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,
+    status: 'PENDING',
+    attemptCount: 0,
+    nextAttemptAt: null,
+    lastError: null,
+    conflict: null,
+    notOnServer: true,
+    updatedAt: now,
+  }
+  const later = entry.operation === 'UPDATE' && asksSomethingElse(entry, payload)
+    ? outbox.slice(outbox.indexOf(entry) + 1).filter((other) => sameRecord(other, entry))
+    : []
+  const last = later.at(-1)
+  if (!last) return outbox.map((other) => (other === entry ? revised : other))
+  // The replay also orders by creation time, so the entry is as new as its place.
+  const createdAt = new Date(
+    Math.max(Date.parse(now), ...later.map((other) => Date.parse(other.createdAt) + 1)),
+  ).toISOString()
+  return outbox.flatMap((other) => {
+    if (other === entry) return []
+    return other === last ? [other, { ...revised, createdAt }] : [other]
+  })
+}
+
+/**
  * Drops a queued change at the person's request, recording it.
  *
  * A change the server may hold is never claimed to be dropped. A creation gets
@@ -701,7 +832,11 @@ export function discardEntry(
   outcome: 'DISCARDED' | 'KEPT_SERVER',
 ): VaultPayload {
   if (!mayBeOnServer(entry)) {
-    const dropped = archive(vault, entry, outcome)
+    // With no record there, the server would refuse whatever waits to change it.
+    const dropped = changesOfUnmade(vault.outbox, entry).reduce(
+      (current, later) => archive(current, later, 'DISCARDED'),
+      archive(vault, entry, outcome),
+    )
     return pruneMappings(entry.operation === 'CREATE' ? untieFrom(dropped, entry) : dropped)
   }
   const creation = entry.operation === 'CREATE'

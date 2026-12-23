@@ -6,7 +6,13 @@ import Dialog from '../../components/Dialog'
 import { EmptyState } from '../../components/states'
 import { useVault } from '../../offline/VaultProvider'
 import { useConnection } from '../../offline/connection'
-import { mayBeOnServer, tiedPrices, unansweredPrices } from '../../offline/outbox/queue'
+import {
+  changesOfUnmade,
+  collectDependents,
+  mayBeOnServer,
+  tiedPrices,
+  unansweredPrices,
+} from '../../offline/outbox/queue'
 import { retriesExhausted } from '../../offline/outbox/replay'
 import type { OutboxEntry } from '../../offline/outbox/types'
 import EditAndRetryDialog from './EditAndRetryDialog'
@@ -15,6 +21,26 @@ import './offline-sync.css'
 
 function timestamp(value: string): string {
   return new Date(value).toLocaleString('pt-BR')
+}
+
+/**
+ * The new prices that leave with a queued item, in the words the option's
+ * deletion uses. An item the server never saw leaves alone: they stay queued.
+ */
+function itemPricesGoing(entry: OutboxEntry, entries: readonly OutboxEntry[]): string {
+  if (entry.resourceType !== 'WISHLIST_ITEM' || entry.operation !== 'CREATE') return ''
+  if (!mayBeOnServer(entry)) return ''
+  const under = collectDependents([...entries], entry.clientResourceId)
+  const prices = entries.filter(
+    (price) =>
+      under.has(price.clientMutationId)
+      && price.resourceType === 'PRICE_SNAPSHOT'
+      && price.operation === 'CREATE',
+  )
+  if (prices.length === 0) return ''
+  return prices.some(mayBeOnServer)
+    ? ' As observações de preço novas ligadas a ela também serão removidas, inclusive as já enviadas sem resposta.'
+    : ' As observações de preço ligadas a ela que ainda não foram enviadas também serão removidas.'
 }
 
 /** What "Descartar" will really do to this entry, said before it is done. */
@@ -27,6 +53,7 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
   const sentPrice = entry.operation === 'CREATE' && unansweredPrices(entries, entry).length > 0
   const when = (shown: boolean, text: string) => (shown ? ` ${text}` : '')
   const stays = (text: string) => when(unsentStays || sentPrice, text)
+  const laterGo = changesOfUnmade(entries, entry).length > 0
   if (retriesExhausted(entry)) {
     return {
       message:
@@ -34,6 +61,7 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
         + 'estar salva nele. Ela sai deste aparelho, junto com o que está esperando por ela.'
         + when(unsentStays, 'Um preço que ainda não foi enviado continua na fila, sem o vínculo com a opção.')
         + when(sentPrice, 'Um preço ligado a ela que foi enviado sem resposta também sai deste aparelho.')
+        + itemPricesGoing(entry, entries)
         + ' Depois de sincronizar, confira a lista.',
       confirmLabel: 'Remover deste aparelho',
       danger: true,
@@ -44,7 +72,8 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
     return {
       message:
         `${asked}Esta alteração ainda não chegou ao servidor e será perdida definitivamente.`
-        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.'),
+        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.')
+        + when(laterGo, 'As alterações feitas depois neste registro também serão descartadas.'),
       confirmLabel: 'Descartar definitivamente',
       danger: true,
     }
@@ -54,7 +83,8 @@ function discardWording(entry: OutboxEntry, entries: readonly OutboxEntry[]) {
       message:
         `${asked}Esta alteração já foi enviada e pode estar salva no servidor. Ela continua `
         + 'nesta lista até o servidor responder, e depois o registro é excluído.'
-        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.'),
+        + stays('O preço ligado a ela continua na fila, sem o vínculo com a opção.')
+        + itemPricesGoing(entry, entries),
       confirmLabel: 'Excluir o registro',
       danger: true,
     }
@@ -74,14 +104,21 @@ export default function OfflineSyncPage() {
   const vault = useVault()
   const connection = useConnection()
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState<OutboxEntry | null>(null)
+  /** The entry being discarded, and the text the person was last asked about. */
+  const [confirming, setConfirming] =
+    useState<{ id: string; asked: ReturnType<typeof discardWording> } | null>(null)
   const [applying, setApplying] = useState<OutboxEntry | null>(null)
   const [editing, setEditing] = useState<OutboxEntry | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [password, setPassword] = useState('')
 
-  const discarding = confirming ? discardWording(confirming, vault.entries) : null
+  // Worded from the entry as it is now: it may have been sent since it was opened.
+  const target = vault.entries.find((entry) => entry.clientMutationId === confirming?.id)
+  // One that only informs does nothing, and stays as it was read.
+  const discarding = confirming?.asked.informsOnly
+    ? confirming.asked
+    : target ? discardWording(target, vault.entries) : null
   const online = connection.state === 'ONLINE'
   const unlocked = vault.state === 'UNLOCKED_ONLINE' || vault.state === 'UNLOCKED_OFFLINE'
   const canSync = online && vault.state === 'UNLOCKED_ONLINE' && !vault.replaying
@@ -99,7 +136,11 @@ export default function OfflineSyncPage() {
   }
 
   function confirmDiscard() {
-    const target = confirming
+    // A changed effect is shown and asked about again before anything is done.
+    if (target && discarding && discarding.message !== confirming?.asked.message) {
+      setConfirming({ id: target.clientMutationId, asked: discarding })
+      return
+    }
     setConfirming(null)
     if (!target) return
     void run(
@@ -297,7 +338,11 @@ export default function OfflineSyncPage() {
                   current === entry.clientMutationId ? null : entry.clientMutationId,
                 )
               }
-              onConfirmDiscard={setConfirming}
+              onConfirmDiscard={(chosen) =>
+                setConfirming({
+                  id: chosen.clientMutationId,
+                  asked: discardWording(chosen, vault.entries),
+                })}
               onConfirmApplyLocal={setApplying}
               onEditAndRetry={(target) => {
                 setActionError(null)
@@ -310,7 +355,7 @@ export default function OfflineSyncPage() {
       )}
 
       <ConfirmDialog
-        open={confirming !== null && !discarding?.informsOnly}
+        open={discarding !== null && !discarding.informsOnly}
         title="Descartar alteração offline"
         message={discarding?.message ?? ''}
         confirmLabel={discarding?.confirmLabel}

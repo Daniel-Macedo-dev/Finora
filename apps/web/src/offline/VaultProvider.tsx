@@ -43,6 +43,7 @@ import {
   pruneMappings,
   queueMutation,
   removeUnanswered,
+  reviseQueued,
   screenEntries,
   type QueueRequest,
 } from './outbox/queue'
@@ -680,24 +681,31 @@ export function VaultProvider({
 
   /**
    * Resolves to false, writing nothing, when the entry is no longer queued or
-   * `change` returns null: `change` sees the entry as it is stored by then.
+   * `change` returns null: `change` sees the entry and the queue as they are
+   * stored by then. It returns the entry that takes this one's place, or the
+   * whole queue when the place changes too.
    */
   const mutateEntry = useCallback(
-    async (clientMutationId: string, change: (entry: OutboxEntry) => OutboxEntry | null) => {
+    async (
+      clientMutationId: string,
+      change: (entry: OutboxEntry, outbox: OutboxEntry[]) => OutboxEntry | OutboxEntry[] | null,
+    ) => {
       let found = false
       await save((current) => {
         refuseOtherAccount(current.owner)
         const entry = current.outbox.find(
           (candidate) => candidate.clientMutationId === clientMutationId,
         )
-        const replacement = entry ? change(entry) : null
+        const replacement = entry ? change(entry, current.outbox) : null
         if (!replacement) return null
         found = true
         return {
           ...current,
-          outbox: current.outbox.map((candidate) =>
-            candidate.clientMutationId === clientMutationId ? replacement : candidate,
-          ),
+          outbox: Array.isArray(replacement)
+            ? replacement
+            : current.outbox.map((candidate) =>
+                candidate.clientMutationId === clientMutationId ? replacement : candidate,
+              ),
         }
       })
       if (found) broadcast({ type: 'QUEUE_CHANGED' })
@@ -835,25 +843,9 @@ export function VaultProvider({
       const open = payloadRef.current
       if (open) refuseOtherAccount(open.owner)
       let alreadySent = false
-      const saved = await mutateEntry(clientMutationId, (entry) => {
+      const saved = await mutateEntry(clientMutationId, (entry, outbox) => {
         alreadySent = mayBeOnServer(entry)
-        if (alreadySent) return null
-        const { baseCurrency: _stale, ...rest } = entry
-        void _stale
-        return {
-          ...rest,
-          ...(expectedCurrency ? { baseCurrency: expectedCurrency } : {}),
-          clientMutationId: newId(),
-          payload: revised,
-          baseVersion: entry.conflict?.serverVersion ?? entry.baseVersion,
-          status: 'PENDING',
-          attemptCount: 0,
-          nextAttemptAt: null,
-          lastError: null,
-          conflict: null,
-          notOnServer: true,
-          updatedAt: new Date().toISOString(),
-        }
+        return alreadySent ? null : reviseQueued(outbox, entry, revised, expectedCurrency)
       })
       if (alreadySent) {
         throw new Error(

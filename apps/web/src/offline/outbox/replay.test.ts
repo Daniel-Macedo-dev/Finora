@@ -358,8 +358,9 @@ describe('a queued creation that is dropped with changes tied to it', () => {
 
 describe('claiming a batch from a damaged queue', () => {
   it('returns when the marks never settle', () => {
+    // Neither is a creation: an edit behind a queued one waits, whatever the marks.
     const damaged = vault([
-      entry({ dependencies: ['resource-1'], notOnServer: true }),
+      entry({ operation: 'UPDATE', dependencies: ['resource-1'], notOnServer: true }),
       entry({ clientMutationId: 'mutation-2', operation: 'UPDATE', notOnServer: true }),
     ])
     // Read once per round: a loop with no end fails here instead of hanging.

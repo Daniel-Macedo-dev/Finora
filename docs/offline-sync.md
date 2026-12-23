@@ -366,6 +366,16 @@ Compactação nunca cruza recursos diferentes e nunca toca uma entrada que o
 servidor já pode ter visto. Uma entrada compactada recebe **nova**
 `clientMutationId`, porque é uma requisição diferente das que substituiu.
 
+Enquanto a criação de um registro está na fila, **em qualquer estado**
+(bloqueada, recusada, em conflito ou sem resposta), nenhuma mudança posterior
+dele é enviada nem sai da fila sozinha: ela espera, ou é incorporada à criação
+quando o servidor com certeza não a tem. O mesmo vale atrás de uma mudança
+anterior bloqueada ou ainda por enviar (inclusive reenfileirada, ver
+[Lugar na fila](#lugar-na-fila)), para o valor antigo não sobrescrever o novo. A resposta de uma mudança só atualiza a
+versão das que vêm **depois** dela na fila. Uma observação
+de preço que ainda nomeie uma opção descartada ou excluída (um formulário que
+ficou aberto) entra na fila sem o vínculo, com o aviso na entrada.
+
 Excluir um pai criado offline cancela os filhos enfileirados sob ele que nunca
 foram enviados. A exceção é a edição de uma observação de preço que não existe
 por causa da opção cancelada (já está no servidor, ou foi criada sem ela) e só
@@ -386,6 +396,32 @@ pedia já está feito. Com `VERSION_MISMATCH` (o registro mudou no servidor) ela
 segue em conflito. Numa fila danificada, em que a marca de envio nunca se
 estabiliza, `claimBatch` marca tudo o que chegou a marcar e retorna. Um pai recusado de forma permanente deixa os filhos bloqueados e
 visíveis, não órfãos invisíveis.
+
+### Lugar na fila
+
+A ordem da fila é a ordem em que os valores foram digitados. Vale para todos os
+tipos de registro:
+
+| Ação que devolve a entrada à fila | Conteúdo | Lugar |
+| --- | --- | --- |
+| "Tentar novamente" | não muda | o mesmo |
+| "Aplicar minha alteração" | não muda | o mesmo |
+| "Editar e tentar de novo" numa edição | não muda | o mesmo |
+| "Editar e tentar de novo" numa edição | muda | depois das mudanças posteriores do mesmo registro |
+| "Editar e tentar de novo" numa criação | muda ou não | o mesmo, antes das edições dela |
+| "Descartar" uma edição ou exclusão que pode estar no servidor | não muda | o mesmo |
+| "Descartar" uma criação que pode estar no servidor | não muda | o mesmo; o `DELETE` entra no fim |
+| Descartar a opção ligada a um preço | o preço perde o vínculo | o mesmo |
+
+Uma exclusão não tem o que editar. "Não muda" é pelo sentido: ordem das chaves,
+campo ausente ou nulo, número escrito como texto, o pai de uma fila antiga
+renomeado pelo id de cliente, a troca de conta que o formulário retira e a moeda
+base sozinha não contam. A regra está em `reviseQueued` (`queue.ts`).
+
+A edição revisada que passa para trás espera as outras. Se uma delas for
+recusada, ela ocupa o lugar. Se ficar em conflito, a revisada segue com a versão
+base dela e também aparece em conflito. Se for uma exclusão aplicada, a revisada
+fica na fila como `REMOTE_DELETED`: o valor não some sem aviso.
 
 ### Enviada e sem resposta
 
@@ -438,7 +474,10 @@ aparelho (ver [Descartar](#descartar)).
 
 A tela nunca diz que uma mudança foi descartada se o servidor puder ficar com
 ela. Vale para "Descartar", "Descartar minha alteração" e "Manter o do servidor",
-e o diálogo do "Descartar" diz antes qual dos casos se aplica:
+e o diálogo do "Descartar" diz antes qual dos casos se aplica, lendo a entrada
+como está agora: se o efeito mudar com o diálogo aberto, mostra o novo texto e
+pergunta de novo. Descartar uma criação que o servidor com certeza não tem leva
+junto as edições e exclusões que esperavam por ela:
 
 - **nunca enviada, ou já respondida sem ser aplicada**: sai da fila e fica no
   histórico como descartada. Se for a criação de uma opção de compra, os preços
@@ -468,7 +507,9 @@ e o diálogo do "Descartar" diz antes qual dos casos se aplica:
   seja, as mudanças posteriores do mesmo registro e, numa criação, o que depende
   dela. A exceção, na criação de uma opção de compra, é o preço nunca enviado
   (observação nova, ou edição de uma que existe sem a opção): fica na fila sem o
-  vínculo, com o aviso. O que pode estar no servidor é removido, inclusive a
+  vínculo, com o aviso. Ao descartar um item cuja criação pode estar no
+  servidor, o diálogo diz que as observações de preço novas sob ele também serão
+  removidas. O que pode estar no servidor é removido, inclusive a
   observação nova enviada e sem resposta, que o diálogo nomeia. Nenhum `DELETE`
   é enfileirado. O histórico marca `REMOVED_UNCONFIRMED`
   (removida sem confirmação) no que pode ter sido enviado e descartada no que
@@ -503,6 +544,8 @@ seguem antes dela. Uma observação já enviada também é repetida quando a op�
 ela cita está em `IDEMPOTENCY_KEY_REUSED` ou nesse "já existe", ou saiu da fila
 sem resposta sobre ela: só o servidor sabe se a tem. Se ele responder que falta
 a dependência e nada mais na fila criar a opção, a observação perde o vínculo.
+A exclusão de uma observação que o servidor já tem não depende mais da opção:
+descartar a opção não descarta a exclusão.
 
 ## Mapeamentos de recurso
 

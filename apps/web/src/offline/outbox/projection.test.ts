@@ -83,6 +83,24 @@ describe('pending projection', () => {
     expect(deleted?.item.description).toBe('Do servidor')
   })
 
+  // An edit revised after the deletion was queued is sent after it.
+  it.each([
+    ['PENDING', 'DELETED'],
+    ['CONFLICT', 'UPDATED'],
+  ] as const)('shows a %s deletion with an edit behind it as %s', (status, shown) => {
+    const removal = entry({ operation: 'DELETE', target: { serverId: 1 }, payload: {}, status })
+    const edit = entry({
+      clientMutationId: 'mutation-2',
+      operation: 'UPDATE',
+      target: { serverId: 1 },
+      payload: { amount: 4 },
+    })
+
+    const projected = projectList(serverRows, [removal, edit], 'TRANSACTION', build)
+
+    expect(projected.find((row) => row.item.id === 1)?.pending).toBe(shown)
+  })
+
   it('surfaces conflict and failure over the operation kind', () => {
     const conflicted = entry({
       operation: 'UPDATE',
