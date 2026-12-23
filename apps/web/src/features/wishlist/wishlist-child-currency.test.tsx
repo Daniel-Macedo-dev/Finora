@@ -473,12 +473,12 @@ describe('child writes on an item that is neither cached nor queued', () => {
     expect(lastQueued().baseCurrency).toBe('USD')
   })
 
-  it('falls back to the cached base when the queued parent carries no currency', async () => {
+  it('stamps the legacy reais when the queued parent carries no currency', async () => {
     setVault([parentEntry()])
     const { result } = renderHook(() => useAddOption(-1, 'c1'), {
       wrapper: wrapperFor(makeClient()),
     })
     await act(() => result.current.mutateAsync(OPTION))
-    expect(lastQueued().baseCurrency).toBe('USD')
+    expect(lastQueued().baseCurrency).toBe('BRL')
   })
 })
