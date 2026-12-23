@@ -84,7 +84,7 @@
 .home-line-mark { grid-area: mark; display: flex; flex-direction: column; font-size: var(--fs-caption); line-height: 1.3; font-weight: var(--fw-strong); white-space: nowrap; }
 .home-line-name { grid-area: name; font-weight: var(--fw-label); overflow-wrap: anywhere; }
 .home-line-amount { grid-area: amount; min-width: 6.5rem; font-weight: var(--fw-strong); text-align: right; white-space: nowrap; }
-.home-chev { grid-area: chev; width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: translateY(-2px) rotate(45deg); }
+.home-chev { grid-area: chev; width: 0.5rem; height: 0.5rem; margin-top: 0.4375rem; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: translateY(-2px) rotate(45deg); }
 .home-line[aria-expanded='true'] .home-chev { transform: translateY(2px) rotate(-135deg); }
 .home-late, .home-row[data-late] .home-line-date { color: var(--negative); }
 /* Room under the name for the question, which is a control of its own. */
@@ -108,8 +108,8 @@
   cursor: pointer;
 }
 
-/* One grid for every answer. */
-.home-answers { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); max-width: 27.75rem; padding: var(--space-xs) 0 var(--space-md) 5rem; }
+/* One grid for every answer: 12px between buttons, 16px between groups. */
+.home-answers { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); max-width: 32rem; padding: var(--space-xs) 0 var(--space-md) 5rem; }
 .home-answers[hidden] { display: none; }
 .home-answers > * { grid-column: 1 / -1; min-width: 0; }
 .home-answers > .home-half { grid-column: auto; }
@@ -142,11 +142,13 @@
 .home-link:disabled { cursor: default; color: var(--ink-muted); }
 .home-answers > .home-link { justify-self: start; }
 
-.home-move, .home-pay { display: grid; gap: var(--space-xs) var(--space-sm); }
-.home-move { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
-.home-move > .btn { grid-column: 1 / -1; }
+/* A label sits 6px from its field; the next group, 16px further down. */
+.home-move, .home-pay { display: grid; gap: calc(var(--space-xs) * 1.5) var(--space-3); margin-block: var(--space-xs) !important; }
+.home-move { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: calc(var(--space-xs) * 1.5); }
+.home-move > .btn { margin-left: calc(var(--space-xs) * 1.5); }
 .home-pay { grid-template-columns: 1fr 1fr; font-size: var(--fs-label); }
 .home-pay > * { min-width: 0; margin: 0; }
+.home-pay > :is(label:not(:first-child), .btn) { margin-top: calc(var(--space-sm) + var(--space-xs) / 2); }
 .home-pay-wide { grid-column: 1 / -1; }
 .home-pay .home-link { justify-self: start; }
 
@@ -218,6 +220,8 @@
   .home .home-lowest { font-size: var(--fs-title); }
   .home-line-amount { min-width: 0; }
   .home-answers { padding-left: 0; max-width: none; }
+  .home-move { grid-template-columns: auto minmax(0, 1fr); }
+  .home-move > .btn { grid-column: 1 / -1; margin: calc(var(--space-xs) * 1.5) 0 0; }
   .home-write { grid-template-columns: auto 5.25rem minmax(0, 1fr); }
   .home-write .input + .input, .home-write-category { grid-column: 3; }
   .home-write .btn { grid-column: 1 / -1; }

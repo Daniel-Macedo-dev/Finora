@@ -146,6 +146,17 @@ test('the statement in its states', async ({ page }) => {
   await shoot(page, 'opening')
   await scrollFrames(page, 'new')
 
+  // The header once the entry line has left the screen. A shorter window, so
+  // that the end of the page is far enough down to leave it above.
+  for (const size of VIEWS) {
+    await page.setViewportSize({ width: size.width, height: 500 })
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await expect(page.getByRole('button', { name: 'Anotar gasto' })).toBeInViewport()
+    await page.screenshot({ path: `${OUT}/anotar-gasto_${size.width}_light.png` })
+    await page.evaluate(() => window.scrollTo(0, 0))
+  }
+  await page.setViewportSize(VIEWS[0])
+
   await openRow(page, 'Plano de saúde familiar')
   await shoot(page, 'bill-open')
   await openRow(page, 'Aluguel do apartamento')

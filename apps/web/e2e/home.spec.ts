@@ -153,9 +153,20 @@ test('opens a bill and walks its answers by keyboard', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(plan(page)).toContainText('continua na previsão como dinheiro que sai hoje')
   await expect(plan(page).getByRole('button', { name: 'Voltar à pergunta' })).toBeFocused()
+  // On a wide screen the date and its button share a line, clear of each other.
+  const date = (await plan(page).getByLabel('Vou pagar em').boundingBox())!
+  const move = (await plan(page).getByRole('button', { name: 'Mudar a data' }).boundingBox())!
+  expect(Math.abs(date.y + date.height / 2 - (move.y + move.height / 2))).toBeLessThan(2)
+  expect(move.x - (date.x + date.width)).toBeGreaterThanOrEqual(6)
 
   await line(plan(page)).focus()
   await page.keyboard.press('Space')
   await expect(line(plan(page))).toHaveAttribute('aria-expanded', 'false')
   await expect(line(plan(page))).toBeFocused()
+
+  await line(invoice(page)).click()
+  await invoice(page).getByRole('button', { name: /Registrar pagamento de/ }).click()
+  const label = (await invoice(page).getByText('Saiu da conta').boundingBox())!
+  const field = (await invoice(page).getByLabel('Saiu da conta').boundingBox())!
+  expect(field.y - (label.y + label.height)).toBeCloseTo(6, 0)
 })
