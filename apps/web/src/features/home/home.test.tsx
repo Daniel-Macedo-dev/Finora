@@ -46,6 +46,8 @@ const server = {
   empty: false,
   /** The plan is a recurring card purchase of R$ 300 in 3 installments. */
   cardPlan: false,
+  /** The invoice due day of that purchase, when it is not the purchase's own day. */
+  cardDue: null as string | null,
   /** Payments on the invoice; a partial one leaves it waiting. */
   payments: [] as { id: number; amount: number; paidOn: string; status: string }[],
   /** The plan is due ahead (a likely entry), or has no account. */
@@ -81,7 +83,7 @@ function reset() {
     posts: [], plan: 'SCHEDULED', planLinked: false, planDate: LATE_DAY, rent: 'SCHEDULED', rentLinked: false,
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
     down: false, gate: null, provisional: true, missingRate: false, empty: false,
-    cardPlan: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
+    cardPlan: false, cardDue: null, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false,
   })
 }
@@ -112,7 +114,7 @@ function events() {
       ...(server.cardPlan
         ? {
             source: 'PROJECTED_RECURRING_CARD_PURCHASE', description: 'Plano de saúde', amount: -100,
-            creditCardId: 2,
+            creditCardId: 2, dueDate: server.cardDue ?? server.planDate,
           }
         : {}),
       ...(server.unassigned ? { accountId: null, accountName: null, unassigned: true, balanceAfter: null } : {}),
@@ -825,6 +827,31 @@ describe('what is recorded is what the button says', () => {
     await user.click(button('Plano de saúde', 'Ainda não'))
     expect(within(row('Plano de saúde')).queryByLabelText('Vou pagar em')).not.toBeInTheDocument()
     expect(button('Plano de saúde', 'Voltar à pergunta')).toHaveFocus()
+  })
+
+  it('does not read a lost card purchase as moved to its purchase date', async () => {
+    server.cardPlan = true
+    // The invoice falls due after the day of the purchase.
+    server.cardDue = addDays(LATE_DAY, 15)
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    const yes = await within(row('Plano de saúde')).findByRole('button', { name: /Lançar a compra/ })
+    server.down = true
+    await user.click(yes)
+    expect(await within(row('Plano de saúde')).findByRole('alert')).toBeInTheDocument()
+    await user.click(button('Plano de saúde', 'Ainda não'))
+    server.down = false
+    act(() => { reportApiReachability(true) })
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/occurrences?from='))).toBe(true))
+    await act(() => new Promise<void>((done) => setTimeout(done, 50)))
+
+    // Whatever undo the row offers is pressed: it must not move the purchase.
+    const undo = within(row('Plano de saúde')).queryByRole('button', { name: 'Desfazer' })
+    if (undo) await user.click(undo)
+    expect(writes().filter((path) => path.endsWith('/reschedule'))).toEqual([])
+    expect(row('Plano de saúde')).not.toHaveTextContent('Adiada para')
+    expect(row('Plano de saúde')).toHaveTextContent('Nada foi registrado.')
   })
 
   async function payPart(user: ReturnType<typeof userEvent.setup>) {

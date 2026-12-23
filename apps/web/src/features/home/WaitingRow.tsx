@@ -182,7 +182,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
           `/commitments/${event.commitmentId}/occurrences?from=${date}&to=${date}`,
         )
         const found = preview.occurrences.find((entry) => entry.scheduledDate === date)
-        if (found) next = settledAs(found, known, due)
+        if (found) next = settledAs(found, known, due, purchase)
       }
       if (cancelled) return
       setChecking(false)
@@ -541,6 +541,7 @@ function settledAs(
   found: Occurrence,
   known: RowState | undefined,
   due: string,
+  purchase: boolean,
 ): Omit<RowState, 'event'> | null {
   const on = found.effectiveDate
   if (found.status === 'MATERIALIZED') return { outcome: found.linked ? 'linked' : 'recorded', on }
@@ -549,7 +550,8 @@ function settledAs(
   // Still pending: an undo that arrived, a date that moved, or nothing at all.
   if (known?.outcome && known.outcome !== 'later' && known.outcome !== 'moved') return {}
   const from = known?.movedFrom ?? due
-  if (on && on !== from && known?.outcome === 'later') {
+  // A card purchase is never moved from here, and its own day is not the invoice's.
+  if (!purchase && on && on !== from && known?.outcome === 'later') {
     return { outcome: 'moved', movedTo: on, movedFrom: from }
   }
   if (known?.outcome === 'moved' && on === from) return {}
