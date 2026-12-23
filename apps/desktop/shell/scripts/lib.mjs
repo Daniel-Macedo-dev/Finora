@@ -12,7 +12,7 @@ const processes = require('../src/processes.js')
 
 export const ROOT = path.resolve(import.meta.dirname, '..')
 export const ORIGIN = config.ORIGIN
-export const PORT = config.PORT
+export const LISTEN_PORT = config.LISTEN_PORT // where the API listens; ORIGIN is only what the window shows
 export const VAULT_DB = 'finora-offline-vault' // apps/web/src/offline/vaultStorage.ts
 export const CDP_PORT = Number(process.env.FINORA_CDP_PORT || 9333)
 export const STATE_FILE = path.join(ROOT, 'build', 'state.json')

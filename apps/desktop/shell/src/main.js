@@ -2,7 +2,6 @@
 
 const crypto = require('node:crypto')
 const fs = require('node:fs')
-const net = require('node:net')
 const path = require('node:path')
 const { app, Menu, session, shell } = require('electron')
 
@@ -11,6 +10,7 @@ const config = require('./config')
 const { decideStartup } = require('./guard')
 const { createLogger } = require('./logger')
 const messages = require('./messages')
+const { checkListenPort } = require('./port')
 const { readState, writeState } = require('./state')
 const { ApiSupervisor } = require('./supervisor')
 const { createUpdater } = require('./updater')
@@ -21,6 +21,8 @@ const windows = require('./windows')
 // a dev run and the installed app share the same profile.
 app.setName('Finora')
 app.setPath('userData', path.join(app.getPath('appData'), 'Finora'))
+// The window keeps the fixed origin, but connects to the port the API listens on. Must be set before ready.
+app.commandLine.appendSwitch('host-resolver-rules', config.HOST_RESOLVER_RULES)
 
 const paths = config.paths()
 const log = createLogger(paths.shellLog, config.LOG_MAX_BYTES)
@@ -57,14 +59,6 @@ async function stopApiForInstall() {
   windows.hideAll()
   await stopApi()
   shutdownDone = true
-}
-
-function isPortFree(port) {
-  return new Promise((resolve) => {
-    const server = net.createServer()
-    server.once('error', () => resolve(false))
-    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
-  })
 }
 
 function apiImageDir() {
@@ -132,9 +126,10 @@ async function start() {
     )
   }
 
-  // 2. The fixed port: busy means an error, never another port.
-  if (!(await isPortFree(config.PORT))) {
-    return refuse(`PORT BUSY ${config.PORT}`, messages.portBusy(config.PORT))
+  // 2. The fixed listen port: not bindable means an error, never another port.
+  const portFailure = await checkListenPort(config.LISTEN_PORT)
+  if (portFailure) {
+    return refuse(`PORT UNAVAILABLE ${config.LISTEN_PORT} code=${portFailure.code}`, portFailure.message)
   }
 
   // 3. An update over existing data: cold copy first (the API is not running yet).
