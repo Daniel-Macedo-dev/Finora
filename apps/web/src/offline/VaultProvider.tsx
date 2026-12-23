@@ -269,16 +269,23 @@ export function VaultProvider({
   }, [])
 
   useEffect(() => {
+    // The answer may come after this provider is gone, when nothing may be set.
+    let ended = false
     void loadVault()
       .then((vault) => {
+        if (ended) return
         setState(vault ? 'LOCKED' : 'ABSENT')
         setUpdatedAt(vault?.updatedAt ?? null)
         setSize(vault ? encryptedSize(vault) : null)
       })
       .catch(() => {
+        if (ended) return
         setState('ABSENT')
         setError('O armazenamento offline não está disponível neste navegador.')
       })
+    return () => {
+      ended = true
+    }
   }, [])
 
   const close = useCallback(
