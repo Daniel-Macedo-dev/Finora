@@ -202,6 +202,20 @@ describe('lock timers of an open offline copy', () => {
     expect(api.vault.state).toBe('LOCKED')
   })
 
+  it('S5: returning to the window is not activity and keeps the inactivity limit', async () => {
+    const { api } = await openCopy()
+
+    await pass(10 * MINUTE)
+    setHidden(true)
+    await pass(MINUTE)
+    setHidden(false)
+    await pass(4 * MINUTE - SECOND)
+    expect(api.vault.state).toBe('UNLOCKED_ONLINE')
+
+    await pass(SECOND)
+    expect(api.vault.state).toBe('LOCKED')
+  })
+
   it('S6: no old timer locks anything once a hidden page is unmounted', async () => {
     const { unmount } = await openCopy()
 

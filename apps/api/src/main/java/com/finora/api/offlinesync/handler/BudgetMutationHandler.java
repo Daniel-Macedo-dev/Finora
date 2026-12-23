@@ -91,8 +91,7 @@ public class BudgetMutationHandler implements MutationHandler {
                         command.userId(), request.month().atDay(1), request.categoryId())
                 .ifPresent(existing -> {
                     throw new SyncConflictException(ConflictType.RESOURCE_ALREADY_EXISTS,
-                            "Já existe um orçamento para essa categoria nesse mês, criado em "
-                                    + "outro dispositivo.",
+                            "Já existe um orçamento para essa categoria nesse mês no Finora.",
                             existing.getVersion(), budgets.get(existing.getId()),
                             List.of(ResolutionOption.KEEP_SERVER, ResolutionOption.EDIT_AND_RETRY,
                                     ResolutionOption.DISCARD_LOCAL));
@@ -106,7 +105,7 @@ public class BudgetMutationHandler implements MutationHandler {
         Budget existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(),
                 budgets.get(existing.getId()),
-                "Este orçamento foi alterado em outro dispositivo depois da sua edição offline.");
+                "Este orçamento foi alterado depois desta mudança.");
         budgets.update(existing.getId(), (BudgetRequest) command.payload());
         // The optimistic version is assigned at flush; read it only afterwards.
         command.flush().run();
@@ -119,7 +118,7 @@ public class BudgetMutationHandler implements MutationHandler {
         Budget existing = require(command);
         VersionGuard.require(existing.getVersion(), command.baseVersion(),
                 budgets.get(existing.getId()),
-                "Este orçamento foi alterado em outro dispositivo depois da sua exclusão offline.");
+                "Este orçamento foi alterado depois desta mudança.");
         Long id = existing.getId();
         budgets.delete(id);
         return new AppliedMutation(existing.getClientResourceId(), id, null, null);
@@ -128,6 +127,6 @@ public class BudgetMutationHandler implements MutationHandler {
     private Budget require(MutationCommand command) {
         return command.resolver().findBudget(command.userId(), command.target())
                 .orElseThrow(() -> ResourceResolver.remoteDeleted(
-                        "Este orçamento não existe mais no servidor."));
+                        "Este orçamento não existe mais no Finora."));
     }
 }
