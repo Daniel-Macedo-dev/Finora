@@ -135,6 +135,11 @@ export default function HomePage() {
   const empty =
     !!dashboard.data && !!forecast.data && accounts.data?.length === 0 && balances.length === 0 && events.length === 0
     && entries.length === 0 && ordered.length === 0
+  // Nothing on screen says an account exists and the list has never answered: it
+  // is not known yet whether there is anything to write into.
+  const accountUnknown =
+    accounts.data === undefined && balances.length === 0 && events.length === 0 && entries.length === 0
+    && ordered.length === 0
 
   let headline: ReactNode
   if (dashboard.isPending) {
@@ -147,8 +152,10 @@ export default function HomePage() {
         <strong><span className="home-updating">atualizando…</span></strong>
       </>
     )
-  } else if (!dashboard.data || oldBalance) {
+  } else if (!dashboard.data || oldBalance || (accountUnknown && accounts.isError)) {
     headline = <>O seu saldo não carregou.</>
+  } else if (accountUnknown) {
+    headline = <>Carregando o seu saldo…</>
   } else if (empty) {
     headline = <>Seu extrato começa com uma conta.</>
   } else if (!main) {
@@ -229,6 +236,7 @@ export default function HomePage() {
   const retry = () => {
     void dashboard.refetch()
     void forecast.refetch()
+    void accounts.refetch()
   }
   // What is ahead could not be read: its own panel says so and reads again.
   const forecastFailed = !newForecast && (oldForecast || (forecast.isError && !forecast.data))
@@ -338,7 +346,10 @@ export default function HomePage() {
             {converted?.status === 'COMPLETE' && <ConvertedRateNote converted={converted} />}
           </>
         )}
-        {!forecastFailed && (dashboard.isError || oldBalance) && (
+        {/* With the account unknown the forecast's own panel is not there to offer the retry. */}
+        {(accountUnknown
+          ? accounts.isError || dashboard.isError || forecastFailed
+          : !forecastFailed && (dashboard.isError || oldBalance)) && (
           <p className="home-error" role="alert">
             Parte do extrato não carregou.{' '}
             {retryButton}
@@ -360,7 +371,7 @@ export default function HomePage() {
         </>
       )}
 
-      {!empty && <div className="home-cols">
+      {!empty && !accountUnknown && <div className="home-cols">
         <div>
           {ordered.length > 0 && (
             <section aria-label="Esperando a sua resposta" className="home-bills">

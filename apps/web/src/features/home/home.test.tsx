@@ -547,6 +547,30 @@ describe('the statement', () => {
     expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
   })
 
+  it('offers no entry form while the account list is still being read', async () => {
+    server.empty = true
+    let release = () => {}
+    server.accountsGate = new Promise<void>((resolve) => { release = resolve })
+    renderHome()
+    await waitFor(() => expect(client.isFetching()).toBe(1))
+    expect(sentence()).toHaveTextContent('Carregando o seu saldo…')
+    expect(screen.queryByRole('button', { name: 'Anotar' })).not.toBeInTheDocument()
+    await act(async () => release())
+    expect(await screen.findByRole('link', { name: 'Cadastrar a primeira conta' })).toBeInTheDocument()
+  })
+
+  it('says the account list failed, offers no form and reads it again on retry', async () => {
+    server.empty = true
+    server.accountsFail = true
+    renderHome()
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(sentence()).toHaveTextContent('O seu saldo não carregou.')
+    expect(screen.queryByRole('button', { name: 'Anotar' })).not.toBeInTheDocument()
+    server.accountsFail = false
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByRole('link', { name: 'Cadastrar a primeira conta' })).toBeInTheDocument()
+  })
+
   it('gives an empty account a first step and no zeros', async () => {
     server.empty = true
     renderHome()
