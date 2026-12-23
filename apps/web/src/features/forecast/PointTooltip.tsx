@@ -32,7 +32,7 @@ export default function PointTooltip({
         ? 'Fim do horizonte'
         : point.description
   return (
-    <div className="balance-tooltip">
+    <div className="balance-tooltip" data-date={point.date}>
       <p className="balance-tooltip-date">{formatDate(point.date)}</p>
       <p className="balance-tooltip-title">{title}</p>
       {point.amount !== undefined && (

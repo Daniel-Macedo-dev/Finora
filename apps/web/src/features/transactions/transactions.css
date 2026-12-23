@@ -802,6 +802,13 @@
   overscroll-behavior: contain;
 }
 
+/* The window: wide enough for the optional fields to stand beside the others. */
+@media (min-width: 900px) {
+  .dialog[open]:has(.tx-form) {
+    width: min(760px, calc(100vw - 2rem));
+  }
+}
+
 /* The required fields come first, in the order a person thinks of them: the kind
    of entry, the amount, what it was, its category, its date. A 20-column grid
    gives the 60/40 and 65/35 splits of the wide sheet; on a phone every field
@@ -1111,6 +1118,72 @@
   color: var(--brand-ink);
   font-weight: var(--fw-label);
   text-decoration-color: var(--brand-soft-edge);
+}
+
+/* ---------- the form in the window: two columns ---------- */
+
+/* The essential fields in one column, in two tracks so that Data stands over
+   Moeda, and the optional ones beside them. A rem query on the sheet, so large
+   text goes back to one column. The DOM order is the reading and Tab order. */
+@container tx-form (min-width: 42rem) {
+  .tx-form-grid {
+    grid-template-columns: minmax(0, 14fr) minmax(0, 8fr) minmax(0, 23fr);
+    /* The last row takes what the optional column has over the other one. */
+    grid-template-rows: repeat(3, auto) 1fr;
+    row-gap: var(--space-20);
+  }
+
+  .tx-form-grid > .tx-col-mode,
+  .tx-form-grid > .tx-col-amount {
+    grid-column: 1;
+  }
+
+  .tx-form-grid > .tx-col-date,
+  .tx-form-grid > .tx-col-currency {
+    grid-column: 2;
+  }
+
+  .tx-form-grid > .tx-span,
+  .tx-form-grid > .tx-col-amount.tx-col-wide {
+    grid-column: 1 / 3;
+  }
+
+  .tx-form-grid > .tx-optional {
+    grid-column: 3;
+    grid-row: 1 / -1;
+    gap: var(--space-xs);
+    margin-top: 0;
+    margin-left: var(--space-sm);
+  }
+
+  /* As tall as the mode switch beside it. */
+  .tx-col-date .input {
+    min-height: calc(var(--target-min) + 2 * var(--space-xs));
+  }
+
+  /* One field a line, down to the foot of the other column: the notes take
+     whatever height is left. */
+  .tx-optional-tray {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .tx-optional-tray > :last-child,
+  .tx-optional-tray > :last-child > .field {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .tx-form .tx-optional-tray .textarea {
+    /* An auto basis, so the height below counts and not the two rows' own. */
+    flex: 1 0 auto;
+    height: 4rem;
+    min-height: 4rem;
+  }
 }
 
 /* ---------- the window: entries beside the month ---------- */

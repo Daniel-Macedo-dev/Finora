@@ -221,15 +221,30 @@ requisição:
 
 ## Frontend
 
-- **Página Previsão** (`/forecast`): seletor de horizonte (30/90/180/365 dias),
-  filtro por conta (que mostra a moeda de cada conta), e então **um bloco por
-  moeda** — KPIs, alerta de saldo negativo, aviso de fluxos sem conta, gráfico
-  de saldo (Recharts, um eixo por denominação, com contexto textual acessível e
-  leitura em modo escuro) e resumo mensal. Com uma única moeda o layout é o de
-  sempre, sem título extra. Com mais de uma, cada bloco recebe um título com o
-  nome da moeda e uma nota explicando que os valores não são somados entre
-  moedas. A linha do tempo de eventos é única e ordenada, cada linha com sua
-  própria moeda e o saldo daquela moeda.
+- **Página Previsão** (`/forecast`): horizonte (30/90/180/365 dias), filtro por
+  conta (que mostra a moeda de cada conta) e, com mais de uma moeda, uma aba por
+  moeda; a nota de que os valores não são convertidos acompanha as abas. Tudo o
+  que vem abaixo é **de uma moeda só**:
+  - o alerta de saldo negativo, a frase com o menor saldo e a data, o saldo de
+    hoje e o do fim, e os totais do período;
+  - uma curva de saldo baixa (Recharts, um eixo por denominação, com nome
+    acessível). Clicar num ponto, ou chegar a ele pelas setas e apertar Enter,
+    leva ao mês. Nela não há valores escritos nem marcas de eventos;
+  - o aviso de fluxos sem conta;
+  - o livro: primeiro as atrasadas (`dueStatus` `LATE`), cada uma com o
+    vencimento (`dueDate`), sob "Atrasadas listadas" com `lateCount` e
+    `lateTotal`; só com receita atrasada o título é "Em atraso", sem número.
+    Depois os meses, com `inflows`, `outflows` e `endBalance` de `months` no
+    próprio cabeçalho, e cada evento com o saldo depois dele. O mês em que as
+    atrasadas listadas acima contam (o `date` delas) as conta à parte no
+    cabeçalho ("6 eventos, mais 3 atrasadas acima"; sem outras linhas, "3
+    atrasadas acima"). Um evento repetido no mês é uma linha que abre, diz até
+    quando vai ("4 vezes, até 28/01") e não tem saldo enquanto fechada;
+  - "já lançado?" marca `likelyRecorded`, e os saldos de `provisionalFrom` em
+    diante dizem "provisório". Sem esses campos (cópia offline antiga), nada
+    disso aparece.
+
+  A web não soma nem procura mínimos: todo valor é o que a API mandou.
 - **Extrato** (`/dashboard`, `features/home`): a primeira tela. Diz em frase
   quanto há e se cobre os próximos 30 dias, mostra as contas que esperam
   resposta (uma linha cada, que abre com a resposta e o desfazer), o dia de hoje
