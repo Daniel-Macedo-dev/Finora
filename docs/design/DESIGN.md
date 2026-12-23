@@ -410,6 +410,10 @@ Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previs
 - **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
 - **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
 
+### Orçamentos
+
+Uma tabela só, sem herói: o total do mês é a primeira linha e cada categoria ocupa uma linha de cerca de 44 px (estourados, depois perto do limite, depois os demais), com nome, régua, "gasto de limite", o que resta, a situação em palavras e os botões de editar e excluir. A assinatura é a **linha do limite**: um traço vertical em `ink-primary` nos 100%, sem interrupção por todas as linhas, inclusive a do total e as segundas linhas. Todas as réguas usam o mesmo eixo de 0% a 150%, com uma marca fina por linha cujo comprimento é o `percentUsed` da API; acima de 150% a marca termina em "»" e as palavras dizem quanto; sem percentual não há marca, e sim "Percentual indisponível". A marca é de tinta, `warning` perto do limite e `negative` acima, sempre com a palavra ao lado. Os nomes quebram em vez de cortar e, na falta de largura, os valores têm precedência sobre a régua. Uma linha só ganha segunda linha quando há o que dizer (cotação usada, antiga ou em falta, exclusão recusada); essa segunda linha começa depois da régua.
+
 ### Tabelas e listas
 
 Tabelas (`table.data`): cabeçalho fixo, linha de 44 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.
@@ -452,7 +456,7 @@ Regra de ouro: **um dado de latão por tela, nunca dois competindo**. O marco e 
 - **Saldo das contas**: uma linha por moeda (nome e código à esquerda, valor à direita) e, quando há cotação de todas, a linha "Total convertido para reais". Moeda sem cotação gera um aviso em palavras e um link para informar a cotação. As notas de conversão ficam recolhidas.
 - **Observações**: alertas com uma régua de 2 px no tom do estado, o marco (sólido quando "Precisa de ação"), a palavra de estado, o título, a mensagem e o valor emoldurado em palavras ("Passou R$ 605,66 do limite"). Aparecem três; o resto fica a um link ("Ver todos os alertas"). Isto descreve a tela como está hoje; a regra para o item é a de **Item de alerta** (sem véu e sem marco), e a lista passa a segui-la quando adotar o `AlertItem`.
 - **Categorias**: lista com ponto de categoria, nome, valor com moeda, participação e uma barra fina; sem gráfico de pizza.
-- **Orçamento e metas**: barra fina com marco no ponto atual, texto de situação sempre presente; âmbar perto do limite e vermelho acima.
+- **Orçamento e metas**: barra fina com marco no ponto atual, texto de situação sempre presente; âmbar perto do limite e vermelho acima. A página Orçamentos tem desenho próprio (ver "Orçamentos" em Structure).
 - **Equação da fatura**: Compras + Ajustes = Total da fatura − Pago = Em aberto, em uma linha de termos separados por operadores. "Em aberto" é o clímax, em `money-hero` sobre uma bandeja de pergaminho com crista de latão; quitada, o arco fechado substitui o destaque. Abaixo, vencimento, a situação da fatura e a linha do tempo do fechamento ao vencimento, com a régua tracejada até hoje (em `negative` se venceu) e o marco em "Hoje".
 - **Identidade do cartão**: mini cartão, nome e "final NNNN" sob o título da fatura; o nome quebra em vez de cortar.
 - **Formulário de transação**: folha inferior no celular. Segmento Despesa/Receita com ponto de tom; o valor é a peça principal, num campo de 56 px com sinal e símbolo à esquerda na tipografia do valor; moeda por código; categoria com o ponto da escolhida; e, abaixo de uma régua, os "Detalhes opcionais" numa bandeja rebaixada.
