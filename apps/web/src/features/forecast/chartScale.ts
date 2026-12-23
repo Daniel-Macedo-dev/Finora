@@ -124,9 +124,13 @@ const LABEL_CHAR_PX = 7
 /** Air between a label and a step line. */
 const LABEL_STEP_GAP_PX = 4
 
-/** Estimated width of a marker label, in pixels (see `.balance-marker-label`). */
-export function estimateLabelWidth(text: string): number {
-  return [...text].length * LABEL_CHAR_PX
+/**
+ * Estimated width of a marker label, in pixels (see `.balance-marker-label`).
+ * `textScale` is the root text size over the 16px default: the label fonts are in
+ * rem, so they grow with it.
+ */
+export function estimateLabelWidth(text: string, textScale = 1): number {
+  return [...text].length * LABEL_CHAR_PX * textScale
 }
 
 /** A point of the plotted line, in pixels. */
@@ -165,12 +169,17 @@ export type LabelAnchor = 'start' | 'middle' | 'end'
 
 /**
  * Vertical band the text of a marker label covers, relative to its dot (SVG y
- * grows downwards). It matches the offsets `Marker` draws with: baseline 14px
- * above or 24px below the dot, 13px type.
+ * grows downwards): it starts 10px off the dot, clear of it at any text size, and
+ * is as tall as the type (18px for 13px type).
  */
-const LABEL_BAND: Record<LabelSide, [number, number]> = {
-  above: [-28, -10],
-  below: [10, 28],
+function labelBand(side: LabelSide, textScale: number): [number, number] {
+  const height = 18 * textScale
+  return side === 'above' ? [-10 - height, -10] : [10, 10 + height]
+}
+
+/** The `dy` a label is drawn with: its baseline inside the band, 14px above or 24px below at 13px. */
+export function labelBaseline(side: LabelSide, textScale = 1): number {
+  return side === 'above' ? -(10 + 4 * textScale) : 10 + 14 * textScale
 }
 
 /** A rectangle in pixels: where the text of a label is drawn. */
@@ -188,10 +197,11 @@ export function labelRect(
   anchor: LabelAnchor,
   dx: number,
   width: number,
+  textScale = 1,
 ): LabelRect {
   const x = dot.x + dx
   const left = anchor === 'start' ? x : anchor === 'middle' ? x - width / 2 : x - width
-  const [top, bottom] = LABEL_BAND[side]
+  const [top, bottom] = labelBand(side, textScale)
   return { left, right: left + width, top: dot.y + top, bottom: dot.y + bottom }
 }
 
@@ -222,7 +232,7 @@ export function labelRectHitsSegments(rect: LabelRect, segments: Segment[]): boo
  * of the end level (the last small rise under a label above) is left out.
  */
 function stepsReachingBand(segments: Segment[], endX: number, endY: number, side: LabelSide) {
-  const [bandTop, bandBottom] = LABEL_BAND[side]
+  const [bandTop, bandBottom] = labelBand(side, 1)
   const top = endY + bandTop - LABEL_STEP_GAP_PX
   const bottom = endY + bandBottom + LABEL_STEP_GAP_PX
   const xs = new Set<number>()
@@ -347,23 +357,26 @@ export function zeroLabelRect(
   plotLeft: number,
   plotWidth: number,
   width: number,
+  textScale = 1,
 ): LabelRect {
   const atRight = position.endsWith('Right')
   const above = position.startsWith('insideBottom')
   const left = atRight ? plotLeft + plotWidth - 5 - width : plotLeft + 5
+  const height = 20 * textScale
   return {
     left,
     right: left + width,
-    top: above ? zeroY - 22 : zeroY + 2,
-    bottom: above ? zeroY - 2 : zeroY + 22,
+    top: above ? zeroY - 2 - height : zeroY + 2,
+    bottom: above ? zeroY - 2 : zeroY + 2 + height,
   }
 }
 
 /**
- * Where the label of a small event marker goes: the first of (above, below) x
- * (anchors, the preferred one first) whose rectangle lies inside `bounds`, touches
+ * Where a label that may be left out goes (the small event markers, and every
+ * label when the text is large): the first of the `sides` (above, then below) x
+ * anchors, the preferred one first, whose rectangle lies inside `bounds`, touches
  * no piece of the line and stays clear of every obstacle (other labels, other
- * dots). `null` when nothing fits: the marker is then left out rather than
+ * dots). `null` when nothing fits: the label is then left out rather than
  * overlapping. Layout only.
  */
 export function placeEventLabel(input: {
@@ -373,12 +386,15 @@ export function placeEventLabel(input: {
   bounds: LabelRect
   segments: Segment[]
   obstacles: LabelRect[]
+  sides?: LabelSide[]
+  textScale?: number
 }): { side: LabelSide; anchor: LabelAnchor } | null {
   const { dot, labelWidth, preferred, bounds, segments, obstacles } = input
+  const { sides = ['above', 'below'], textScale = 1 } = input
   const anchors = [preferred, ...(['middle', 'start', 'end'] as const).filter((a) => a !== preferred)]
-  for (const side of ['above', 'below'] as const) {
+  for (const side of sides) {
     for (const anchor of anchors) {
-      const rect = labelRect(dot, side, anchor, 0, labelWidth)
+      const rect = labelRect(dot, side, anchor, 0, labelWidth, textScale)
       if (
         rect.left < bounds.left ||
         rect.right > bounds.right ||
@@ -417,6 +433,47 @@ export function pickLargestEvents<T extends { description: string; amount: numbe
     chosen.push(entry)
   }
   return chosen.sort((a, b) => a.index - b.index).map(({ event }) => event)
+}
+
+/** Least air between two date labels, in pixels. */
+const TICK_GAP_PX = 8
+
+/** A date label that is written: which tick, and where its text starts, centres or ends. */
+export interface PlacedTick {
+  index: number
+  x: number
+  anchor: LabelAnchor
+}
+
+/**
+ * Which date labels fit side by side: all of them, else every second one and so
+ * on, always keeping the first and the last day. When even those two collide, the
+ * first one moves left of its tick, under the value axis (no further than `minX`);
+ * with no room there either, only the last day is written. Layout only.
+ */
+export function fitDateTicks(xs: number[], widths: number[], minX: number): PlacedTick[] {
+  const last = xs.length - 1
+  const place = (index: number): PlacedTick => ({
+    index,
+    x: xs[index],
+    anchor: index === 0 ? 'start' : index === last ? 'end' : 'middle',
+  })
+  const leftOf = ({ index, x, anchor }: PlacedTick) =>
+    anchor === 'start' ? x : anchor === 'end' ? x - widths[index] : x - widths[index] / 2
+  if (last < 1) return xs.map((_, index) => place(index))
+
+  for (let step = 1; step <= last; step++) {
+    if (last % step !== 0) continue
+    const ticks = Array.from({ length: last / step + 1 }, (_, i) => place(i * step))
+    const clear = ticks.every(
+      (tick, i) =>
+        i === 0 || leftOf(tick) >= leftOf(ticks[i - 1]) + widths[ticks[i - 1].index] + TICK_GAP_PX,
+    )
+    if (clear) return ticks
+  }
+  const end = place(last)
+  const start = leftOf(end) - TICK_GAP_PX - widths[0]
+  return start >= minX ? [{ index: 0, x: start, anchor: 'start' }, end] : [end]
 }
 
 /** At most `max` characters, with an ellipsis when the text had to be cut. */

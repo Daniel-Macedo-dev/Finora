@@ -177,33 +177,38 @@ function CurrencySection({
         <section className="forecast-section">
           <h2 className="t-title">Resumo mensal ({currency})</h2>
           <div className="table-wrap">
-            <table className="data forecast-months">
+            {/* Explicit roles: the stacked layout turns rows and cells into blocks. */}
+            <table className="data forecast-months" role="table">
               <caption className="visually-hidden">Resumo mensal em {currency}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Mês</th>
-                  <th scope="col" className="num">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">
+                    Mês
+                  </th>
+                  <th scope="col" role="columnheader" className="num">
                     Entradas
                   </th>
-                  <th scope="col" className="num">
+                  <th scope="col" role="columnheader" className="num">
                     Saídas
                   </th>
-                  <th scope="col" className="num">
+                  <th scope="col" role="columnheader" className="num">
                     Saldo ao fim
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {summary.months.map((month) => (
-                  <tr key={month.month}>
-                    <td data-col="month">{formatMonth(month.month)}</td>
-                    <td className="num" data-col="in" data-label="Entradas">
+                  <tr key={month.month} role="row">
+                    <td role="rowheader" data-col="month">
+                      {formatMonth(month.month)}
+                    </td>
+                    <td role="cell" className="num" data-col="in" data-label="Entradas">
                       <Money value={month.inflows} currency={currency} />
                     </td>
-                    <td className="num" data-col="out" data-label="Saídas">
+                    <td role="cell" className="num" data-col="out" data-label="Saídas">
                       <Money value={month.outflows} currency={currency} />
                     </td>
-                    <td className="num" data-col="end" data-label="Saldo ao fim">
+                    <td role="cell" className="num" data-col="end" data-label="Saldo ao fim">
                       <Money
                         value={month.endBalance}
                         currency={currency}
