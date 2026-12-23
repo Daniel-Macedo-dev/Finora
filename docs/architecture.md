@@ -244,7 +244,7 @@ supervisor da API e atualizador), a API como app-image do `jpackage`
 (perfil Spring `desktop`, pacote `com.finora.api.desktop`), com os dados em
 `%LOCALAPPDATA%\Finora\pgdata`. O build da web vai dentro do jar da API (perfil Maven
 `desktop-web`), então a janela abre `http://127.0.0.1:57431` e API e interface ficam
-na mesma origem, como no navegador. A porta é fixa porque a origem é a chave do cofre
+na mesma origem local. A porta é fixa porque a origem é a chave do cofre
 offline e do service worker. Uso, dados e atualizações: [desktop.md](desktop.md).
 
 ## CORS e configuração

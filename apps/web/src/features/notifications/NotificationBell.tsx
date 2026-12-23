@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Bell } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -11,16 +12,18 @@ export default function NotificationBell() {
   const unread = useUnreadCount()
   const { mutate: syncNotifications } = useSyncNotifications()
   const navigate = useNavigate()
+  const client = useQueryClient()
   const bell = useRef<HTMLButtonElement>(null)
   const synchronizing = useRef(false)
   const synchronize = useCallback(() => {
     if (document.hidden || synchronizing.current) return
     synchronizing.current = true
     syncNotifications(undefined, {
-      onSuccess: () => void deliverBrowserClaims(navigate),
+      // With no claim there is no alert; the inbox keeps the notification.
+      onSuccess: () => void deliverBrowserClaims(navigate, client).catch(() => undefined),
       onSettled: () => { synchronizing.current = false },
     })
-  }, [navigate, syncNotifications])
+  }, [client, navigate, syncNotifications])
   const closePanel = useCallback(() => {
     setOpen(false)
     window.requestAnimationFrame(() => bell.current?.focus())

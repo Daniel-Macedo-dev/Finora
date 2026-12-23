@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertOctagon } from 'lucide-react'
 import Dialog from '../../components/Dialog'
@@ -9,6 +9,7 @@ import Money from '../../components/Money'
 import { ErrorState, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
+import { useConnection } from '../../offline/connection'
 import {
   useLinkCandidates,
   useOccurrenceAction,
@@ -41,15 +42,6 @@ function isoDaysFromToday(days: number): string {
   const date = new Date()
   date.setDate(date.getDate() + days)
   return todayIso(date)
-}
-
-function subscribeOnline(notify: () => void): () => void {
-  window.addEventListener('online', notify)
-  window.addEventListener('offline', notify)
-  return () => {
-    window.removeEventListener('online', notify)
-    window.removeEventListener('offline', notify)
-  }
 }
 
 interface LinkEntryDialogProps {
@@ -183,7 +175,8 @@ export default function OccurrencesDialog({ commitment, onClose }: OccurrencesDi
   const [rescheduling, setRescheduling] = useState<Occurrence | null>(null)
   const [newDate, setNewDate] = useState('')
 
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
+  // Whether the API answers, which the computer's network does not tell.
+  const online = useConnection().state === 'ONLINE'
   const link = useOccurrenceLink(commitment?.id ?? null)
   const [linking, setLinking] = useState<Occurrence | null>(null)
   // The row awaiting focus after a link or unlink answer.

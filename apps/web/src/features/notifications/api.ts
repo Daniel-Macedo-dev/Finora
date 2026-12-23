@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, type PageResponse, queryString } from '../../lib/api'
+import { sendAsMutation } from '../../offline/connection'
 import type { BrowserClaim, FinoraNotification, NotificationFilter, NotificationPreferences } from './types'
 
 export const NOTIFICATIONS_KEY = ['notifications'] as const
@@ -78,5 +79,6 @@ export function useUpdateNotificationPreferences() {
   })
 }
 
-export const claimBrowserNotifications = () =>
-  api.post<BrowserClaim[]>('/notifications/browser-claims')
+/** No screen reads this answer, so it is sent where a 401 still ends the session. */
+export const claimBrowserNotifications = (client: QueryClient) =>
+  sendAsMutation(client, () => api.post<BrowserClaim[]>('/notifications/browser-claims'))

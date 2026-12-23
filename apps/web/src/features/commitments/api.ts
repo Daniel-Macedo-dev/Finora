@@ -1,5 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
+import { sendAsMutation } from '../../offline/connection'
 import type { SettingsData } from '../settings/BaseCurrencySetting'
 import type {
   Commitment,
@@ -169,7 +170,9 @@ export function useOccurrenceLink(commitmentId: number | null) {
       if (!error) {
         // The inbox is persisted: reconcile it before reading it again. The
         // link is already saved, so a failure here is not the person's error.
-        await api.post('/notifications/sync').catch(() => undefined)
+        // A 401 still ends the session.
+        await sendAsMutation(queryClient, () => api.post('/notifications/sync'))
+          .catch(() => undefined)
       }
       // A refusal also means something changed elsewhere, so refresh either way.
       await Promise.all(
