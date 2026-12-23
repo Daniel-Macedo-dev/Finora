@@ -77,8 +77,11 @@ export default function WaitingRow({ billId, event, state, stillWaiting, commitm
   const candidate = asksLink ? candidates[0]?.data?.find((entry) => entry.likely) : undefined
   const [notThatOne, setNotThatOne] = useState(false)
   // Until the matching entries have answered, recording could count the bill twice.
-  const unchecked = asksLink && candidates[0]?.data === undefined
-  const checkFailed = unchecked && !!candidates[0]?.isError
+  // A list read before a link or its undo is not an answer: the read in flight,
+  // or the failed one, holds the button too.
+  const read = candidates[0]
+  const unchecked = asksLink && (read?.data === undefined || read.isFetching || read.isError)
+  const checkFailed = unchecked && !!read?.isError && !read.isFetching
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)

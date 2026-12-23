@@ -209,6 +209,8 @@ beforeEach(() => {
     if (path.endsWith('/link-candidates')) {
       if (server.candidatesGate) await server.candidatesGate
       if (server.candidatesFail) return respond({ detail: 'x' }, 500)
+      // As the API does: an answered occurrence has no entry left to offer.
+      if (server.rent !== 'SCHEDULED') return respond([])
       return respond([{ source: 'TRANSACTION', id: 31, description: 'Aluguel pago', date: RENT_DAY, amount: 2100, currency: 'BRL', likely: true }])
     }
     if (path.endsWith('/occurrences')) {
@@ -650,6 +652,35 @@ describe('a bill that may already be recorded', () => {
     expect(button('Aluguel', /Paguei: lançar/)).toBeDisabled()
     await act(async () => release())
     expect(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ })).toBeEnabled()
+  })
+
+  async function linkAndUndo(user: ReturnType<typeof userEvent.setup>, beforeUndo: () => void) {
+    renderHome()
+    await loaded()
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ }))
+    await within(row('Aluguel')).findByRole('button', { name: 'Desfazer' })
+    beforeUndo()
+    await user.click(button('Aluguel', 'Desfazer'))
+    await waitFor(() => expect(writes().at(-1)).toMatch(/unlink$/))
+    await within(row('Aluguel')).findByRole('button', { name: /lançar/ })
+  }
+
+  it('after undoing a link, cannot record while the entries are read again', async () => {
+    let release!: () => void
+    const user = userEvent.setup()
+    await linkAndUndo(user, () => {
+      server.candidatesGate = new Promise((resolve) => { release = resolve })
+    })
+    expect(button('Aluguel', /Paguei: lançar/)).toBeDisabled()
+    await act(async () => release())
+    expect(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ })).toBeEnabled()
+  })
+
+  it('after undoing a link, cannot record when that second read fails', async () => {
+    const user = userEvent.setup()
+    await linkAndUndo(user, () => { server.candidatesFail = true })
+    await within(row('Aluguel')).findByText(/Não deu para conferir/)
+    expect(button('Aluguel', /Paguei: lançar/)).toBeDisabled()
   })
 
   it('says when that read fails, records nothing and reads again', async () => {
