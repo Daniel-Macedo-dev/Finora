@@ -352,7 +352,9 @@ de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
 dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
 a carregar a fonte do app sem internet. Em seguida, a tela deixou de oferecer
 desfazer depois de uma recusa do servidor, de lançar ou pagar com a previsão
-desatualizada e de repetir um gasto sem avisar quando a resposta se perde. Ver
+desatualizada e de repetir um gasto sem avisar quando a resposta se perde. A
+tela também passou a dizer só o que sabe: saldo zero e negativo como tais, e
+nenhuma lista não lida apresentada como vazia ou completa. Ver
 [forecast.md](forecast.md) e [design/DESIGN.md](design/DESIGN.md).
 
 ## Aplicativo para Windows

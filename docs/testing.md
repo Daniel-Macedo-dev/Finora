@@ -637,7 +637,12 @@ o salvo depois da primeira leitura (a lista é relida a cada previsão nova);
 nada é lançado nem pago com a previsão sendo relida ou com a releitura falhada;
 a linha de anotar avisa quando não dá para confirmar se salvou, não envia moeda
 em "Sem conta" e não apaga o que foi digitado durante o envio; e a fatura paga em
-parte só oferece o que falta. `e2e/home.spec.ts` mede a
+parte só oferece o que falta. E cobre o que a tela pode afirmar: saldo zero ou
+negativo, conta ativa nenhuma ou ainda não lida, "provisório" na segunda moeda,
+lançamentos carregando, não carregados ou desatualizados (inclusive o terceiro
+mês da janela e o mês com mais de uma página), e a releitura que falha sem que
+nada tenha mudado (os números ficam, com aviso) ou depois de uma mudança (não
+aparecem). `e2e/home.spec.ts` mede a
 primeira tela de 390×844 (saldo, menor saldo, contas fechadas e a linha de
 anotar inteira), paga uma fatura atrasada e lança uma conta atrasada e desfaz as
 duas, confere que um saldo de nove dígitos, em reais ou em outra moeda, cabe em
