@@ -303,20 +303,32 @@ class OfflineSyncDomainTest extends OfflineSyncTestSupport {
         // refusals are exercised deterministically without depending on the
         // shape of another domain's endpoints.
         assertProtected("statement_import_item_id = " + seedImportItem(),
-                "SYNC_TRANSACTION_IMPORTED");
+                "SYNC_TRANSACTION_IMPORTED",
+                "Esta transação veio de um extrato importado e só pode ser alterada "
+                        + "na área Importar extrato, com o Finora respondendo.");
         assertProtected("commitment_id = " + seedCommitment(),
-                "SYNC_TRANSACTION_FROM_RECURRING");
+                "SYNC_TRANSACTION_FROM_RECURRING",
+                "Esta transação foi gerada por um recorrente e só pode ser alterada "
+                        + "na área de Recorrentes, com o Finora respondendo.");
         assertProtected("wishlist_item_id = " + createWishlistItemOnline(user, "Comprado"),
-                "SYNC_TRANSACTION_FROM_WISHLIST");
-        assertProtected("legacy_credit = TRUE", "SYNC_TRANSACTION_LEGACY_CREDIT");
+                "SYNC_TRANSACTION_FROM_WISHLIST",
+                "Esta transação foi gerada pela compra de um item da lista de desejos "
+                        + "e só pode ser alterada com o Finora respondendo.");
+        assertProtected("legacy_credit = TRUE", "SYNC_TRANSACTION_LEGACY_CREDIT",
+                "Esta transação é um registro histórico de crédito e só pode ser "
+                        + "alterada com o Finora respondendo.");
         // V10 only allows an inactive row to exist if it is also legacy credit,
         // so the converted case is necessarily both — and must report the more
         // specific reason.
         assertProtected("legacy_credit = TRUE, financially_active = FALSE",
-                "SYNC_TRANSACTION_CONVERTED");
+                "SYNC_TRANSACTION_CONVERTED",
+                "Esta transação foi convertida em compra de cartão e é um registro "
+                        + "de auditoria. Estorne a conversão com o Finora respondendo "
+                        + "para editá-la.");
     }
 
-    private void assertProtected(String flag, String expectedCode) throws Exception {
+    private void assertProtected(String flag, String expectedCode, String expectedDetail)
+            throws Exception {
         long id = createTransactionOnline(user, foodCategory, "30.00", "Protegida");
         jdbc.update("UPDATE transactions SET " + flag + " WHERE id = ? AND user_id = ?",
                 id, user.id());
@@ -326,6 +338,8 @@ class OfflineSyncDomainTest extends OfflineSyncTestSupport {
         assertThat(edit.get(0).get("status").stringValue()).as(flag).isEqualTo("REJECTED");
         assertThat(edit.get(0).get("error").get("code").stringValue())
                 .as(flag).isEqualTo(expectedCode);
+        assertThat(edit.get(0).get("error").get("detail").stringValue())
+                .as(flag).isEqualTo(expectedDetail);
 
         JsonNode removal = syncResults(user,
                 deleteMutation(UUID.randomUUID(), "TRANSACTION", id, 0));
