@@ -108,6 +108,12 @@ relaxar nenhuma asserção.
 - **Concorrência** (`PurchaseLimitConcurrencyTest`): duas compras simultâneas não
   estouram o limite (lock pessimista no cartão).
 - **Mudanças simultâneas no cartão** (`CardConcurrentChangeIntegrationTest`, `CardBalanceConcurrencyIntegrationTest`): duas transações reais disputam o lock do cartão.
+- **Guardas da dívida do cartão** (`CardDebtGuardIntegrationTest`):
+  - cartão arquivado recusa edição financeira da compra;
+  - cancelamento ou edição nunca deixa uma fatura abaixo de zero;
+  - arquivar verifica cada fatura;
+  - o detalhe da conversão anuncia o bloqueio por crédito
+    (`PURCHASE_COVERED_BY_CREDIT`) antes do estorno.
 - **Pagamentos** (`InvoicePaymentApiIntegrationTest`): compra sozinha não toca a
   conta; pagamento total/parcial reduz o saldo exatamente uma vez e restaura
   limite; overpayment rejeitado; estorno devolve tudo uma vez e não repete;

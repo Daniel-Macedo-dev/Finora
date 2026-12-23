@@ -342,6 +342,15 @@ saldo atual da conta, enquanto a previsão o listava como ainda por vir. O saldo
 passou a contar só as transações até a data de hoje, igual à abertura da
 previsão. Sem migração nem mudança de API. Ver [domain-model.md](domain-model.md).
 
+**Dívida do cartão não se esconde: corrigido.** Sem migração. Ver
+[credit-cards.md](credit-cards.md).
+
+- Cartão arquivado recusa edição financeira da compra.
+- Cancelamento ou edição nunca deixa uma fatura abaixo de zero.
+- Arquivar verifica cada fatura.
+- A conversão de crédito legado agora anuncia o bloqueio por crédito antes do
+  estorno.
+
 ### Primeira tela: Extrato
 
 Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
