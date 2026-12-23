@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useId, useRef, useState, type CSSProperties, type FormEvent, type Ref } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import FormActions from '../../components/FormActions'
@@ -32,6 +32,10 @@ interface TransactionFormProps {
   submitError: unknown
   /** Why a save cannot be sent or queued right now; nothing is submitted while set. */
   offlineRefusal?: string | null
+  /** The amount field, where whoever shows the form puts the cursor. */
+  amountRef?: Ref<HTMLInputElement>
+  /** A save of this record got no answer: it may have been recorded. */
+  lostSave?: boolean
   onSubmit: (request: TransactionRequest) => void
   onCancel: () => void
 }
@@ -49,11 +53,15 @@ const FALLBACK_CURRENCY: CurrencyCode = currencyOptions[0].code
 /** What the Windows app says of a save that was never sent. */
 const NOT_ANSWERED = 'O Finora não respondeu: nada foi salvo.'
 
+const NO_LIST = 'As categorias não carregaram porque o Finora não respondeu.'
+
 export default function TransactionForm({
   initial,
   busy,
   submitError,
   offlineRefusal,
+  amountRef,
+  lostSave,
   onSubmit,
   onCancel,
 }: TransactionFormProps) {
@@ -124,7 +132,8 @@ export default function TransactionForm({
   // With no answer there is no category to choose, so that is what stops the save.
   const noList = windowsApp && !categories.data && categories.error instanceof NetworkError
   // Only what was never sent may be told that nothing was saved.
-  const unsent = noList || (windowsApp && submitError instanceof OfflineMutationError)
+  const unsent =
+    (noList && !lostSave) || (windowsApp && submitError instanceof OfflineMutationError)
   // A save that may have been recorded says so, whatever the connection is now.
   const refusal =
     submitError instanceof UnconfirmedSaveError
@@ -256,6 +265,7 @@ export default function TransactionForm({
                   <span className="tx-amount-symbol">{currencySymbol}</span>
                 </span>
                 <input
+                  ref={amountRef}
                   id={amountId}
                   className="tx-amount-input"
                   inputMode={wholeUnits ? 'numeric' : 'decimal'}
@@ -319,10 +329,16 @@ export default function TransactionForm({
                 <span className="tx-type-label" id={categoryLabelId}>
                   Categoria
                 </span>
-                <p className="field-hint">As categorias não carregaram porque o Finora não respondeu.</p>
+                <p className="field-hint">{NO_LIST}</p>
               </div>
             ) : (
-              <FormField label="Categoria" error={errors.categoryId}>
+              <FormField
+                label="Categoria"
+                error={errors.categoryId}
+                // An edit keeps its select, for the record's own category. After a
+                // lost save nothing by the buttons gives the reason, so it is here.
+                hint={noList && lostSave ? NO_LIST : undefined}
+              >
                 <select
                   className="select"
                   value={categoryId}
