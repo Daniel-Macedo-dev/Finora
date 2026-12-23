@@ -7,6 +7,7 @@ import CommitmentForm from './CommitmentForm'
 import CommitmentsPage from './CommitmentsPage'
 import OccurrencesDialog from './OccurrencesDialog'
 import { OCCURRENCE_STATUS_LABELS, type Commitment } from './types'
+import { ConnectionProvider } from '../../offline/connection'
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -226,7 +227,9 @@ describe('local "today" at 22:30 in UTC-3', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     return render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>{ui}</MemoryRouter>
+        <ConnectionProvider>
+          <MemoryRouter>{ui}</MemoryRouter>
+        </ConnectionProvider>
       </QueryClientProvider>,
     )
   }

@@ -124,6 +124,8 @@ export default function RegisterPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    // The button stays focusable while sending, so the refusal is made here.
+    if (register.isPending) return
     const next: FieldErrors = {}
     if (!displayName.trim()) {
       next.displayName = 'Informe seu nome.'
@@ -228,7 +230,7 @@ export default function RegisterPage() {
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary" disabled={register.isPending}>
+          <button type="submit" className="btn btn-primary" aria-disabled={register.isPending || undefined}>
             {register.isPending ? 'Criando conta…' : 'Criar conta'}
           </button>
         </form>

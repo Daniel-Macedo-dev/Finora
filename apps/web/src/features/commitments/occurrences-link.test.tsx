@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import OccurrencesDialog from './OccurrencesDialog'
 import type { Commitment, LinkCandidate, Occurrence } from './types'
+import { ConnectionProvider } from '../../offline/connection'
 
 const commitment: Commitment = {
   id: 2,
@@ -142,9 +143,11 @@ function renderDialog(candidates: LinkCandidate[], options: Options = {}) {
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   const tree = (open: boolean) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <OccurrencesDialog commitment={open ? commitment : null} onClose={() => undefined} />
-      </MemoryRouter>
+      <ConnectionProvider>
+        <MemoryRouter>
+          <OccurrencesDialog commitment={open ? commitment : null} onClose={() => undefined} />
+        </MemoryRouter>
+      </ConnectionProvider>
     </QueryClientProvider>
   )
   const view = render(tree(true))

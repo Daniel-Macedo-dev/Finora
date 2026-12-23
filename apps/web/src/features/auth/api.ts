@@ -83,6 +83,25 @@ function resetForNewIdentity(queryClient: ReturnType<typeof useQueryClient>, use
 }
 
 /**
+ * Holds from the moment a form's request is asked for until it is answered.
+ * `isPending` only turns true on a later render, so two submits in the same
+ * instant would both get past it.
+ */
+function useSingleFlight() {
+  const inFlight = useRef(false)
+  return {
+    take() {
+      if (inFlight.current) return false
+      inFlight.current = true
+      return true
+    },
+    release() {
+      inFlight.current = false
+    },
+  }
+}
+
+/**
  * A mutation whose request carries a secret. React Query keeps a mutation's
  * variables in its cache, so the request never goes in there: it waits here and
  * is taken as it is sent. It also never waits for the network: a secret goes out
@@ -96,17 +115,20 @@ function useSecretMutation<Request, Answer, Context = unknown>(
   >,
 ) {
   const waiting = useRef<Request[]>([])
+  const flight = useSingleFlight()
   const mutation = useMutation<Answer, Error, void, Context>({
     ...options,
     mutationFn: () => send(waiting.current.shift() as Request),
     networkMode: 'always',
     retry: false,
+    onSettled: flight.release,
   })
   return {
     error: mutation.error,
     isPending: mutation.isPending,
     reset: mutation.reset,
     mutate: (request: Request, callbacks?: MutateOptions<Answer, Error, void, Context>) => {
+      if (!flight.take()) return
       waiting.current.push(request)
       mutation.mutate(undefined, callbacks)
     },
@@ -219,9 +241,11 @@ function namesAnother(shown: AuthUser, askedBy: number | undefined, answer: Auth
 
 export function useUpdateProfile() {
   const queryClient = useQueryClient()
-  return useMutation({
+  const flight = useSingleFlight()
+  const mutation = useMutation({
     mutationFn: (request: { displayName: string }) => api.put<AuthUser>('/profile', request),
     onMutate: () => askingAccount(queryClient),
+    onSettled: flight.release,
     // The answer is about the account that saved: never put it over another one
     // that signed in here since, nor bring back a session that has ended
     // (undefined writes nothing). When it names another account than the one
@@ -233,6 +257,10 @@ export function useUpdateProfile() {
         return namesAnother(user, context.accountId, answer) ? answer : undefined
       }),
   })
+  const mutate: typeof mutation.mutate = (request, callbacks) => {
+    if (flight.take()) mutation.mutate(request, callbacks)
+  }
+  return { ...mutation, mutate }
 }
 
 export function useChangePassword() {

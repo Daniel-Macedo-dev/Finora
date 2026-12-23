@@ -8,13 +8,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
 /** Wishlist execution: one selected option becomes one real financial event. */
 class WishlistPurchaseExecutionTest extends AbstractIntegrationTest {
+
+    @Autowired
+    private Clock clock;
 
     private TestUser user;
     private Long categoryId;
@@ -90,8 +96,8 @@ class WishlistPurchaseExecutionTest extends AbstractIntegrationTest {
                         .cookie(user.session()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"optionId": %d, "accountId": %d, "purchasedOn": "2031-03-05"}
-                                """.formatted(optionId, accountId)))
+                                {"optionId": %d, "accountId": %d, "purchasedOn": "%s"}
+                                """.formatted(optionId, accountId, LocalDate.now(clock))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PURCHASED"))
                 .andExpect(jsonPath("$.transactionId").isNumber())

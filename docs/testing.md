@@ -240,6 +240,12 @@ relaxar nenhuma asserção.
   interrompe; ocorrência pulada não regenera; **concorrência real** — dois
   processadores com `CountDownLatch` sobre o mesmo banco não criam dois
   artefatos (constraint de identidade + lock).
+- **Trava do recorrente** (`OccurrenceBillLockTest`): com duas transações reais,
+  execução e edição (fim, pausa) esperam uma pela outra, `process-due` lança os
+  demais enquanto um é editado, a execução automática obedece à pausa, à troca
+  para manual, à nova data e ao novo início da automação gravados enquanto
+  esperava, não refaz o que falhou nesse intervalo, e pedidos de outro usuário
+  respondem 404 sem esperar pela trava.
 - **Ocorrência movida e fim** (`OccurrenceEndedBillTest`, relógio controlado):
   recorrente encerrado não lança ocorrência movida (conta e cartão, pelo serviço
   e por `process-due`), nem por execução manual; pular e reativar, ou pausar e
@@ -282,6 +288,12 @@ relaxar nenhuma asserção.
 - **Migração** (`MigrationFromPopulatedV8Test`): banco V8 populado → V9
   preservando todos os dados; legados migram `MANUAL`/`PROJECTION_ONLY` (nunca
   auto-executam); constraints e FKs de posse do V9 válidas.
+
+- **Saldo até hoje** (`AccountBalanceDateTest`, relógio controlado): lançamento de
+  amanhã fora do saldo (conta, visão geral, painel, "Posso comprar isso?" e
+  abertura da previsão) e uma vez na previsão; o de hoje dentro; transferência
+  (despesa e receita) só a partir da data; cada moeda com o seu saldo; ao virar o
+  dia, o lançamento entra sem nenhuma escrita.
 
 - `PurchaseAnalysisEngineTest` fixa a data de referência (2026-07-15) e cobre os
   cenários críticos: à vista mais barato e seguro; à vista violando a reserva;

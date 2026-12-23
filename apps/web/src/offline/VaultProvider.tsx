@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { QueryCache, QueryClient, useQueryClient } from '@tanstack/react-query'
+import { hashKey, QueryCache, QueryClient, useQueryClient } from '@tanstack/react-query'
 import { AUTH_ME_KEY, readSessionAccount } from '../features/auth/api'
 import type { AuthUser } from '../features/auth/types'
 import { BaseCurrencyChangedError } from '../features/offline-sync/BaseCurrencyChangedError'
@@ -170,7 +170,8 @@ interface VaultContextValue {
   destructiveRisk: DestructiveRisk
   enable(user: AuthUser, password: string): Promise<void>
   unlock(password: string, online: boolean): Promise<void>
-  refresh(user: AuthUser, password: string): Promise<void>
+  /** Resolves to true when stored views an older copy held are no longer in it. */
+  refresh(user: AuthUser, password: string): Promise<boolean>
   lock(): void
   remove(): Promise<void>
   reconcileOnline(user: AuthUser | null): boolean
@@ -445,10 +446,13 @@ export function VaultProvider({
       password: string,
       sameCopy: () => boolean,
       sameSession: () => boolean,
-      /** Throws when what is stored by now must not be replaced. */
-      ensureReplaceable: () => Promise<void>,
+      /**
+       * Throws when what is stored by now must not be replaced. Returns the
+       * stored record when its queue has to go into the new one.
+       */
+      ensureReplaceable: () => Promise<{ payload: VaultPayload; session: VaultSession } | void>,
       /** The record being replaced, read and found to be this account's. */
-      previous?: { createdAt: string; queries: VaultPayload['queries'] },
+      previous?: { createdAt: string; queries: VaultPayload['queries']; ownViews?: true },
     ) => {
       // The dataset is fetched with whatever session the browser holds by then,
       // so the account is compared again after the waits.
@@ -492,8 +496,9 @@ export function VaultProvider({
           }),
         )
         // What was not read now stays as the record being replaced has it, never
-        // as the app's cache does.
-        for (const { queryKey, data, dataUpdatedAt } of previous?.queries ?? []) {
+        // as the app's cache does. Not from an older copy, which may hold what
+        // another account was answered.
+        for (const { queryKey, data, dataUpdatedAt } of previous?.ownViews ? previous.queries : []) {
           if (reading.getQueryData(queryKey) === undefined) {
             reading.setQueryData(queryKey, data, { updatedAt: dataUpdatedAt })
           }
@@ -519,22 +524,36 @@ export function VaultProvider({
       // one does for a batch. Not an account change: nothing is locked.
       if (account === undefined) throw new Error(unconfirmedMessage)
       const preparedAt = new Date().toISOString()
-      const next = emptyPayload(
-        { id: user.id, displayName: user.displayName, username: user.username },
-        preparedAt,
-        queries,
-      )
-      const { encrypted, session: created } = await createVault(next, password, previous?.createdAt)
+      let next: VaultPayload = {
+        ...emptyPayload(
+          { id: user.id, displayName: user.displayName, username: user.username },
+          preparedAt,
+          queries,
+        ),
+        ownViews: true,
+      }
+      let { encrypted, session: created } = await createVault(next, password, previous?.createdAt)
       // Round-trips the record before trusting it: a vault that cannot be read
       // back is worse than no vault at all.
       const verified = await unlockVault(encrypted, password)
       if (verified.payload.owner.id !== user.id) throw new Error(genericError)
       ensureStillMine()
       await withWriteLock(async () => {
-        await ensureReplaceable()
+        const kept = await ensureReplaceable()
+        if (kept) {
+          // The queue as stored now, under the key it was stored with.
+          const { outbox, resourceMappings, syncHistory, syncPreferences } = kept.payload
+          next = { ...next, outbox, resourceMappings, syncHistory, syncPreferences }
+          created = kept.session
+          encrypted = await resealVault(next, created)
+        }
         ensureStillMine()
         await saveVault(encrypted)
       })
+      const stored = new Set(queries.map(({ queryKey }) => hashKey(queryKey)))
+      const removed = previous && !previous.ownViews
+        ? previous.queries.filter(({ queryKey }) => !stored.has(hashKey(queryKey)))
+        : []
       setUpdatedAt(preparedAt)
       setSize(encryptedSize(encrypted))
       // The record is stored; it only opens if nothing changed during the write.
@@ -545,7 +564,7 @@ export function VaultProvider({
       }
       if (!sameCopy() || !sameSession()) {
         if (!session.current) setState('LOCKED')
-        return
+        return removed.length > 0
       }
       session.current = created
       if (running.current) running.current.closedBySession = false
@@ -558,9 +577,16 @@ export function VaultProvider({
             (queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) <= dataUpdatedAt,
         ),
       )
+      // Nor do they go on showing what left the copy, unless read since.
+      for (const { queryKey, dataUpdatedAt } of removed) {
+        if ((queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) <= dataUpdatedAt) {
+          void queryClient.resetQueries({ queryKey, exact: true })
+        }
+      }
       setDecrypted(next)
       setState('UNLOCKED_ONLINE')
       setError(null)
+      return removed.length > 0
     },
     [queryClient, refuse, setDecrypted, signedInAsOther],
   )
@@ -650,26 +676,31 @@ export function VaultProvider({
       const ensureNothingToLose = async () => {
         const existing = await loadVault()
         if (!existing) throw new Error(missingMessage)
-        const { payload: decrypted } = await unlockVault(existing, password)
+        const { payload: decrypted, session: opened } = await unlockVault(existing, password)
         if (decrypted.owner.id !== user.id) {
           throw new Error('Esta cópia offline pertence a outra conta e não será mesclada.')
         }
-        if (hasUnsyncedWork(decrypted)) {
+        // An older copy is rebuilt even with unsent changes, which go with it:
+        // it may hold another account's answers.
+        if (decrypted.ownViews && hasUnsyncedWork(decrypted)) {
           throw new Error(
             'Há alterações offline pendentes. Sincronize-as antes de recriar a cópia local.',
           )
         }
-        return { createdAt: existing.createdAt, queries: decrypted.queries }
+        return {
+          createdAt: existing.createdAt,
+          queries: decrypted.queries,
+          ownViews: decrypted.ownViews,
+          kept: decrypted.ownViews ? undefined : { payload: decrypted, session: opened },
+        }
       }
       const previous = await ensureNothingToLose()
-      await write(
+      return write(
         user,
         password,
         sameCopy,
         sameSession,
-        async () => {
-          await ensureNothingToLose()
-        },
+        async () => (await ensureNothingToLose()).kept,
         previous,
       )
     },

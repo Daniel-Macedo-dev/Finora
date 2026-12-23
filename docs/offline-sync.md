@@ -747,7 +747,11 @@ preparação, antes de a conta ser confirmada. As visões que a lista não pede
 (detalhe e histórico dos últimos itens vistos, outros meses) são lidas de novo
 por quem as leu antes. Ao atualizar uma cópia do mesmo dono, a visão que não foi
 lida agora (nenhuma tela a abriu desde o desbloqueio, ou a nova leitura falhou)
-continua como está no registro anterior. Sem registro anterior, ela fica fora. O
+continua como está no registro anterior. Sem registro anterior, ela fica fora.
+Uma cópia sem a marca `ownViews` (gravada antes dessa regra de leitura) pode
+guardar respostas de outra conta: a atualização dela, com conexão, descarta toda
+visão que não ler de novo, avisa a pessoa e, mesmo com alterações pendentes,
+leva a fila inteira para o registro novo, sob a mesma chave. O
 limite de 10 itens da lista de desejos vale para o conjunto, com prioridade para
 o que é mais recente.
 
