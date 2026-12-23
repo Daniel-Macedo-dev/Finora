@@ -16,7 +16,7 @@ interface MonthPickerProps {
 export default function MonthPicker({ month, onChange }: MonthPickerProps) {
   const isCurrent = month === currentMonth()
   return (
-    <div className="month-picker" role="group" aria-label="Selecionar mês">
+    <div className="month-picker" role="group" aria-label="Selecionar mês" data-reads-only>
       <button
         type="button"
         className="btn btn-ghost btn-icon"

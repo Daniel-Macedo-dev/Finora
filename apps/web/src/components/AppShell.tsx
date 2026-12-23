@@ -288,17 +288,23 @@ export default function AppShell() {
     // offline dataset for that reason; an exact-match list quietly excluded it.
     || /^\/wishlist\/[^/]+$/.test(location.pathname)
   const windowsApp = isDesktopApp()
+  /** Routes whose domains can be queued while offline. */
+  const queueableRoute =
+    location.pathname === '/transactions'
+    || location.pathname === '/budgets'
+    || location.pathname === '/goals'
+    || location.pathname.startsWith('/wishlist')
   /**
-   * Routes whose domains can be queued while offline: none in the Windows app.
-   * The sync centre stays usable there, to send or remove what was queued.
+   * Nothing is queued in the Windows app. The sync centre stays usable there, to
+   * send or remove what was queued.
    */
   const offlineWritableRoute =
-    location.pathname === '/offline-sync'
-    || (!windowsApp
-      && (location.pathname === '/transactions'
-        || location.pathname === '/budgets'
-        || location.pathname === '/goals'
-        || location.pathname.startsWith('/wishlist')))
+    location.pathname === '/offline-sync' || (!windowsApp && queueableRoute)
+  /**
+   * Read-only only because this is the Windows app: what these pages mark with
+   * `data-reads-only` changes what is shown and nothing else, so it stays on.
+   */
+  const keepsReading = windowsApp && queueableRoute
 
   // "Mais" opens the shared Dialog (a bottom sheet below 640px): focus, Escape,
   // the inert background and the return of focus to the button come from it.
@@ -330,6 +336,7 @@ export default function AppShell() {
       : "#main-content button:not([data-offline-allowed='true'])"
     const disableMutations = () => {
       document.querySelectorAll<HTMLButtonElement>(selector).forEach((button) => {
+        if (keepsReading && button.closest('[data-reads-only]')) return
         if (!button.disabled) {
           button.dataset.offlineDisabled = 'true'
           button.disabled = true
@@ -364,7 +371,7 @@ export default function AppShell() {
         button.removeAttribute('title')
       })
     }
-  }, [location.pathname, offlineUnlocked, offlineWritableRoute])
+  }, [location.pathname, offlineUnlocked, offlineWritableRoute, keepsReading])
 
   /** "Mais" is the current place when the route is in the sheet but has no tab. */
   const moreIsCurrent = [...NAV_ITEMS.map((item) => item.to), '/profile'].some(

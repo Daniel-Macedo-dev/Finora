@@ -209,6 +209,35 @@ describe('the offline queue in the Windows app', () => {
     },
   )
 
+  it('still refreshes an older copy with waiting changes, carrying the queue whole', async () => {
+    renderApp()
+    await enableCopy()
+    await leaveQueued()
+    // An older copy, the one that is rebuilt even with changes waiting in it.
+    const { payload, session } = await unlockVault((await loadVault())!, password)
+    await saveVault(await resealVault({ ...payload, ownViews: undefined }, session))
+    act(() => api.vault.lock())
+    await act(async () => {
+      await api.vault.unlock(password, true)
+    })
+    const before = await queued()
+
+    await act(async () => {
+      await api.vault.refresh(owner, password)
+    })
+
+    // Rebuilt, with the same change in it. Its attempts are not compared: the
+    // shell may try to send it once the copy is open online.
+    const rebuilt = (await unlockVault((await loadVault())!, password)).payload
+    expect(rebuilt.ownViews).toBe(true)
+    expect(rebuilt.outbox).toHaveLength(1)
+    expect(rebuilt.outbox[0]).toMatchObject({
+      clientMutationId: before[0].clientMutationId,
+      operation: 'CREATE',
+      payload: before[0].payload,
+    })
+  })
+
   it('refuses a save on the copy unlocked offline, and saves once the API answers', async () => {
     renderApp()
     await enableCopy()
