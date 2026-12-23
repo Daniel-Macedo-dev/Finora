@@ -67,34 +67,6 @@ export function balanceOn(
   return balance
 }
 
-export interface BalanceStretch {
-  from: string
-  to: string
-  balance: number
-}
-
-/**
- * The days from `from` to `to` cut where the closing balance changes. Every
- * value is one the API gave; only the days are walked here.
- */
-export function balanceStretches(
-  summary: ForecastCurrencySummary,
-  events: ForecastEvent[],
-  from: string,
-  to: string,
-): BalanceStretch[] {
-  const stretches: BalanceStretch[] = [{ from, to, balance: balanceOn(summary, events, from) }]
-  const days = events.filter((event) => event.date > from && event.date <= to).map((event) => event.date)
-  for (const day of new Set(days)) {
-    const balance = balanceOn(summary, events, day)
-    const last = stretches[stretches.length - 1]
-    if (balance === last.balance) continue
-    last.to = addDays(day, -1)
-    stretches.push({ from: day, to, balance })
-  }
-  return stretches
-}
-
 export function isProvisionalOn(summary: ForecastCurrencySummary, day: string): boolean {
   return summary.provisionalFrom != null && day >= summary.provisionalFrom
 }

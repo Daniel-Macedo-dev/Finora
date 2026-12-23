@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { errorMessage } from '../../components/states'
@@ -30,16 +30,30 @@ export interface RowState {
 }
 
 interface Props {
+  billId: string
   event: ForecastEvent
   state: RowState | undefined
   /** False once the API no longer lists the bill among those that wait. */
   stillWaiting: boolean
   commitment: Commitment | undefined
   offline: boolean
+  /** Closed, the row is one line; what was typed inside stays. */
+  open: boolean
+  onToggle: () => void
   onState: (state: RowState) => void
 }
 
-export default function WaitingRow({ event, state, stillWaiting, commitment, offline, onState }: Props) {
+/** The word a settled bill carries on its closed line. */
+const SETTLED_WORD: Record<Exclude<Outcome, 'later'>, string> = {
+  recorded: 'lançada',
+  linked: 'lançada',
+  skipped: 'fora da previsão',
+  moved: 'adiada',
+  paid: 'paga',
+  reversed: 'estornada',
+}
+
+export default function WaitingRow({ billId, event, state, stillWaiting, commitment, offline, open, onToggle, onState }: Props) {
   const id = useId()
   const queryClient = useQueryClient()
   const connection = useConnection()
@@ -85,8 +99,9 @@ export default function WaitingRow({ event, state, stillWaiting, commitment, off
   useEffect(() => {
     if (!focusNext.current || busy) return
     focusNext.current = false
-    ;(primary.current ?? said.current)?.focus()
-  }, [busy, outcome])
+    // A row closed meanwhile keeps the focus where the person put it.
+    if (open) (primary.current ?? said.current)?.focus()
+  }, [busy, outcome]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `fresh` drops what was said before: "Desfazer" only ever undoes the last press. */
   async function send(work: () => Promise<Omit<RowState, 'event'>>, fresh = false) {
@@ -214,7 +229,6 @@ export default function WaitingRow({ event, state, stillWaiting, commitment, off
   const late = event.dueStatus === 'LATE'
   // A part paid invoice still owes: it keeps its lateness.
   const settled = !!outcome && outcome !== 'later' && !(outcome === 'paid' && stillWaiting)
-  const mark = settled ? 'done' : late ? 'late' : 'waiting'
   const shownDate = (settled && state?.on) || due
   const plannedOnly = commitment?.targetKind === 'PROJECTION_ONLY'
   const where = invoice || purchase ? null : (event.accountName ?? commitment?.accountName)
@@ -230,48 +244,49 @@ export default function WaitingRow({ event, state, stillWaiting, commitment, off
   const describedBy = (what: string) => `${id}-title ${id}-${what}`
   // A moved bill is on its new day further down, with its amount there.
   const showAmount = outcome !== 'moved'
-  const recordedOn = state?.on ? ` em ${dayMonth(state.on)}` : ''
+  const recordedOn = state?.on ? ` com data de ${dayMonth(state.on)}` : ''
+  const match = candidate && !notThatOne ? candidate : undefined
+  const paid = income ? 'Recebi' : 'Paguei'
 
   return (
-    <article className="home-row" data-mark={mark} data-outcome={outcome} data-row aria-labelledby={`${id}-title`}>
-      <p className="home-date" aria-hidden="true">
-        <b>{shownDate.slice(8, 10)}</b> {monthShort(shownDate)}
-      </p>
-      <span className="home-mark" data-mark={mark} aria-hidden="true" />
-      <h3 id={`${id}-title`} className="home-title">{event.description}</h3>
-      {showAmount && <p className="home-amount">{amount}</p>}
-      {!settled && (
-        <p className="home-status">
-          {late ? 'Atrasada' : event.dueStatus === 'DUE_TODAY' ? 'Vence hoje' : 'Vence'}
-          {event.dueStatus !== 'DUE_TODAY' && (
-            <span className="home-status-due">{late ? `, venceu em ${dayMonth(due)}` : ` em ${dayMonth(due)}`}</span>
-          )}
-        </p>
-      )}
-      {!outcome && !invoice && (
-        <div className="home-words">
-          <p className="home-question">
-            {candidate && !notThatOne ? 'Já está lançado?' : income ? 'Você recebeu?' : 'Você pagou?'}
-          </p>
-          {candidate && !notThatOne && (
-            <p className="home-note">
-              Há um lançamento igual em {dayMonth(candidate.date)}: {candidate.description}.
-            </p>
-          )}
-        </div>
-      )}
+    <article className="home-row" data-outcome={outcome} data-late={(late && !settled) || undefined} aria-labelledby={`${id}-title`}>
+      <h3>
+        <button
+          type="button"
+          className="home-line"
+          data-bill={billId}
+          data-offline-allowed="true"
+          aria-expanded={open}
+          aria-controls={`${id}-panel`}
+          onClick={onToggle}
+        >
+          <span className="home-line-date">{shownDate.slice(8, 10)} {monthShort(shownDate)}</span>
+          <span className="home-line-mark">
+            {settled ? <span>{SETTLED_WORD[outcome as keyof typeof SETTLED_WORD]}</span> : (
+              <>
+                {late && <span className="home-late">atrasada</span>}
+                {event.dueStatus === 'DUE_TODAY' && <span>vence hoje</span>}
+                {event.likelyRecorded && <span className="home-ask">já lançado?</span>}
+              </>
+            )}
+          </span>
+          <span className="home-line-name" id={`${id}-title`}>{event.description}</span>
+          <span className="home-line-amount">{showAmount ? amount : ''}</span>
+          <span className="home-chev" aria-hidden="true" />
+        </button>
+      </h3>
 
-      <div className="home-answers">
+      <div className="home-answers" id={`${id}-panel`} hidden={!open}>
         {outcome && outcome !== 'later' && (
-          <div className="home-done">
+          <>
             <p ref={said} className="home-outcome" role="status" tabIndex={-1}>
               {outcome === 'recorded' && (bought
                 ? `Lançada${recordedOn}: compra de ${bought.total} em ${bought.parts} no cartão ${bought.card}.`
                 : `Lançada${recordedOn}${where ? `, em ${where}` : ''}.`)}
               {outcome === 'linked' && `Lançada${recordedOn}. Ligada ao lançamento que você já tinha.`}
-              {outcome === 'skipped' && `Fora da previsão: você não vai ${income ? 'receber' : 'pagar'} esta data.`}
+              {outcome === 'skipped' && 'Saiu da previsão. Nada foi registrado.'}
               {outcome === 'moved' && `Adiada para ${dayMonth(state!.movedTo!)}.`}
-              {outcome === 'paid' && `Pagamento registrado${recordedOn}.`}
+              {outcome === 'paid' && `Pagamento registrado em ${dayMonth(state!.on!)}.`}
               {outcome === 'reversed'
                 && `Lançamento estornado. Esta data não volta à previsão; se ainda for ${income ? 'receber, anote a entrada' : 'pagar, anote o gasto'}.`}
             </p>
@@ -279,23 +294,18 @@ export default function WaitingRow({ event, state, stillWaiting, commitment, off
               <button
                 ref={primary}
                 type="button"
-                className="home-link"
+                className="btn btn-secondary"
                 data-offline-allowed="true"
                 disabled={disabled}
-                aria-describedby={describedBy('effect')}
+                aria-describedby={outcome === 'recorded' ? describedBy('effect') : `${id}-title`}
                 onClick={() => void undo()}
               >
                 Desfazer
               </button>
             )}
-            <p id={`${id}-effect`} className="home-effect">
-              {outcome === 'recorded' && 'Desfazer estorna; não volta a perguntar.'}
-              {outcome === 'linked' && 'Desfazer só solta a ligação.'}
-              {outcome === 'paid' && 'Desfazer estorna o pagamento.'}
-              {outcome === 'skipped' && 'Desfazer devolve à previsão.'}
-              {outcome === 'moved' && `Desfazer volta para ${dayMonth(state!.movedFrom!)}.`}
-            </p>
-          </div>
+            {/* The one undo that does not give the question back says so. */}
+            {outcome === 'recorded' && <p id={`${id}-effect`} className="home-effect">Desfazer estorna; não volta a perguntar.</p>}
+          </>
         )}
 
         {invoice && (!outcome || (outcome === 'paid' && stillWaiting)) && (
@@ -305,7 +315,8 @@ export default function WaitingRow({ event, state, stillWaiting, commitment, off
             disabled={disabled || checking}
             offline={offline}
             describedBy={describedBy}
-            effectId={`${id}-pay`}
+            titleId={`${id}-title`}
+            noteId={`${id}-pay`}
             primary={outcome ? undefined : primary}
             onPay={payInvoice}
           />
@@ -319,85 +330,80 @@ export default function WaitingRow({ event, state, stillWaiting, commitment, off
           </p>
         )}
 
-        {!invoice && !outcome && candidate && !notThatOne && (
+        {!invoice && !outcome && match && (
           <>
-            <Choice id={`${id}-yes`} says="liga, sem criar outro">
-              <button
-                ref={primary}
-                type="button"
-                className="btn btn-primary home-primary"
-                data-offline-allowed="true"
-                disabled={disabled}
-                aria-describedby={describedBy('yes')}
-                onClick={() =>
-                  void send(async () => {
-                    await link.mutateAsync({ date, entry: candidate })
-                    return { outcome: 'linked', on: candidate.date }
-                  })
-                }
-              >
-                Sim, é o de {formatMoney(candidate.amount, candidate.currency)}
-              </button>
-            </Choice>
-            <Choice id={`${id}-other`} says="mostra as respostas">
-              <button type="button" className="home-link" data-offline-allowed="true" aria-describedby={describedBy('other')} onClick={() => setNotThatOne(true)}>
-                Não, é outra
-              </button>
-            </Choice>
+            <p className="home-found" id={`${id}-match`}>
+              Lançamento igual em {dayMonth(match.date)}: <b>{match.description}</b>
+            </p>
+            <button
+              ref={primary}
+              type="button"
+              className="btn btn-primary"
+              data-offline-allowed="true"
+              disabled={disabled}
+              aria-describedby={describedBy('match')}
+              onClick={() =>
+                void send(async () => {
+                  await link.mutateAsync({ date, entry: match })
+                  return { outcome: 'linked', on: match.date }
+                })
+              }
+            >
+              É esse: ligar {formatMoney(match.amount, match.currency)}
+            </button>
+            <button type="button" className="btn btn-secondary" data-offline-allowed="true" aria-describedby={`${id}-title`} onClick={() => setNotThatOne(true)}>
+              É outro
+            </button>
           </>
         )}
 
-        {!invoice && !outcome && (!candidate || notThatOne) && (
+        {!invoice && !outcome && !match && (
           <>
             {!plannedOnly && (
-              <Choice
-                id={`${id}-yes`}
-                says={unchecked
-                  ? (checkFailed ? 'só depois de conferir' : 'conferindo o que já está lançado…')
-                  : purchase
-                    ? (bought ? `registra ${bought.parts} no cartão ${bought.card}` : 'carregando a compra…')
-                    : `registra ${where ? `em ${where}` : income ? 'a receita' : 'a despesa'}`}
-              >
+              <>
                 <button
                   ref={primary}
                   type="button"
-                  className="btn btn-primary home-primary"
+                  className="btn btn-primary"
                   data-offline-allowed="true"
                   disabled={disabled || unchecked || (purchase && !bought)}
                   aria-describedby={describedBy('yes')}
                   onClick={() => void act('materialize', 'recorded')}
                 >
-                  {purchase ? `Sim, lançar a compra${bought ? ` de ${bought.total}` : ''}` : `Sim, lançar ${amount}`}
+                  {purchase ? `Lançar a compra${bought ? ` de ${bought.total}` : ''}` : `${paid}: lançar ${amount}`}
                 </button>
-              </Choice>
+                <p id={`${id}-yes`} className="home-effect">
+                  {unchecked
+                    ? (checkFailed ? 'só depois de conferir' : 'conferindo o que já está lançado…')
+                    : purchase
+                      ? (bought ? `registra ${bought.parts} no cartão ${bought.card}` : 'carregando a compra…')
+                      : `registra ${where ? `em ${where}` : income ? 'a receita' : 'a despesa'}`}
+                </p>
+              </>
             )}
-            <Choice id={`${id}-notyet`} says="nada muda">
-              <button
-                type="button"
-                className="home-link"
-                data-offline-allowed="true"
-                aria-describedby={describedBy('notyet')}
-                onClick={() => {
-                  focusNext.current = true
-                  onState({ event, outcome: 'later' })
-                }}
-              >
-                Ainda não
-              </button>
-            </Choice>
-            <Choice id={`${id}-never`} says="sai da previsão">
-              <button
-                ref={plannedOnly ? primary : undefined}
-                type="button"
-                className="home-link"
-                data-offline-allowed="true"
-                disabled={disabled}
-                aria-describedby={describedBy('never')}
-                onClick={() => void act('skip', 'skipped')}
-              >
-                Não vou {income ? 'receber' : 'pagar'}
-              </button>
-            </Choice>
+            <button
+              type="button"
+              className="btn btn-secondary home-half"
+              data-offline-allowed="true"
+              aria-describedby={`${id}-title`}
+              onClick={() => {
+                focusNext.current = true
+                onState({ event, outcome: 'later' })
+              }}
+            >
+              Ainda não
+            </button>
+            <button
+              ref={plannedOnly ? primary : undefined}
+              type="button"
+              className="btn btn-secondary home-half"
+              data-offline-allowed="true"
+              disabled={disabled}
+              aria-describedby={`${id}-title`}
+              onClick={() => void act('skip', 'skipped')}
+            >
+              Não vou {income ? 'receber' : 'pagar'}
+            </button>
             {plannedOnly && <p className="home-effect">Conta só de planejamento.</p>}
             {checkFailed && !offline && !plannedOnly && (
               <p className="home-error" role="alert">
@@ -447,16 +453,6 @@ export default function WaitingRow({ event, state, stillWaiting, commitment, off
   )
 }
 
-/** One answer with the line that says what it does. */
-function Choice({ id, says, children }: { id: string; says: string; children: ReactNode }) {
-  return (
-    <div className="home-choice">
-      {children}
-      <p id={id} className="home-effect">{says}</p>
-    </div>
-  )
-}
-
 /** What the server's occurrence says an unanswered request ended up doing. */
 function settledAs(
   found: Occurrence,
@@ -494,7 +490,7 @@ function Later({ income, unassigned, when, movable, disabled, describedBy, noteI
   return (
     <>
       <p id={noteId} className="home-outcome">
-        <span className="home-outcome-first">Nada foi registrado. </span>
+        Nada foi registrado.{' '}
         {unassigned
           ? 'Sem conta definida, ela não muda nenhum saldo.'
           : `Ela continua na previsão como dinheiro que ${income ? 'entra' : 'sai'} ${when}.`}
@@ -527,19 +523,20 @@ function Later({ income, unassigned, when, movable, disabled, describedBy, noteI
           </button>
         </form>
       )}
-      <button ref={primary} type="button" className="home-link" data-offline-allowed="true" onClick={onBack}>
+      <button ref={primary} type="button" className="btn btn-secondary" data-offline-allowed="true" onClick={onBack}>
         Voltar à pergunta
       </button>
     </>
   )
 }
 
-function PayInvoice({ event, disabled, offline, describedBy, effectId, primary, onPay }: {
+function PayInvoice({ event, disabled, offline, describedBy, titleId, noteId, primary, onPay }: {
   event: ForecastEvent
   disabled: boolean
   offline: boolean
   describedBy: (what: string) => string
-  effectId: string
+  titleId: string
+  noteId: string
   primary: RefObject<HTMLButtonElement | null> | undefined
   onPay: (request: PaymentRequest) => void
 }) {
@@ -553,23 +550,23 @@ function PayInvoice({ event, disabled, offline, describedBy, effectId, primary, 
   const [refused, setRefused] = useState('')
   const owed = Math.abs(event.amount)
   const accountId = chosen || String(payers.find((account) => account.id === event.accountId)?.id ?? payers[0]?.id ?? '')
+  // What the submit button will record, as typed.
+  const sending = typed === null ? owed : parseMoneyInput(typed, event.currency)
 
   if (!open) {
     return (
-      <Choice id={effectId} says="abre o formulário, sem registrar">
-        <button
-          ref={primary}
-          type="button"
-          className="btn btn-secondary home-primary"
-          data-offline-allowed="true"
-          disabled={offline}
-          aria-describedby={describedBy('pay')}
-          aria-expanded="false"
-          onClick={() => setOpen(true)}
-        >
-          Registrar pagamento de {formatMoney(owed, event.currency)}
-        </button>
-      </Choice>
+      <button
+        ref={primary}
+        type="button"
+        className="btn btn-secondary"
+        data-offline-allowed="true"
+        disabled={offline}
+        aria-describedby={titleId}
+        aria-expanded="false"
+        onClick={() => setOpen(true)}
+      >
+        Registrar pagamento de {formatMoney(owed, event.currency)}
+      </button>
     )
   }
   return (
@@ -579,7 +576,7 @@ function PayInvoice({ event, disabled, offline, describedBy, effectId, primary, 
       onSubmit={(submit) => {
         submit.preventDefault()
         if (disabled) return
-        const amount = typed === null ? owed : parseMoneyInput(typed, event.currency)
+        const amount = sending
         if (!accountId) return setRefused('Escolha a conta de onde saiu.')
         if (amount === null || amount <= 0 || amount > owed) {
           return setRefused('Informe um valor maior que zero e até o que falta pagar.')
@@ -609,11 +606,11 @@ function PayInvoice({ event, disabled, offline, describedBy, effectId, primary, 
         className="btn btn-primary home-pay-wide"
         data-offline-allowed="true"
         disabled={disabled}
-        aria-describedby={describedBy('pay')}
+        aria-describedby={`${describedBy('pay')}`}
       >
-        Registrar pagamento
+        {sending !== null && sending > 0 ? `Registrar ${formatMoney(sending, event.currency)}` : 'Registrar pagamento'}
       </button>
-      <p id={effectId} className="home-note home-pay-wide">O Finora só anota. O pagamento você faz no seu banco.</p>
+      <p id={noteId} className="home-note home-pay-wide">O Finora só anota. O pagamento você faz no seu banco.</p>
       {refused && <p className="home-error home-pay-wide" role="alert">{refused}</p>}
       <button type="button" className="home-link" data-offline-allowed="true" onClick={() => setOpen(false)}>Fechar</button>
     </form>

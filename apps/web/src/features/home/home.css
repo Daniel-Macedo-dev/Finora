@@ -1,98 +1,96 @@
-/* The first screen: one dated statement in ink on the page, a ruler at its foot.
-   Brass is only the day marker. Late is a filled red diamond, waiting a hollow
-   ink ring, ahead a dashed square: shape first, colour second. */
+/* The first screen: one sentence, one line for each bill that waits, then the
+   days. Ink on the page; brass only marks the line of today. */
 .home {
   --home-brass: #d9a021;
-  --home-on-brass: #1a1712;
-  --home-ruler-height: 4.75rem;
   max-width: 68rem;
   margin-inline: auto;
-  padding-bottom: calc(var(--home-ruler-height) + var(--space-md));
   font-variant-numeric: tabular-nums;
 }
 
-html:has(.home) { scroll-padding-bottom: 6rem; }
+.home :is(h1, h2, h3, p, ul, ol) { margin: 0; padding: 0; }
+.home :is(ul, ol) { list-style: none; }
 
-.home-head h1 {
-  margin: 0;
-  max-width: 26em;
-  font-size: var(--fs-hero);
-  font-weight: var(--fw-body);
-  line-height: 1.2;
-  text-wrap: balance;
+/* ---------- the sentence ---------- */
+
+.home-head { padding: var(--space-sm) 0 var(--space-xl); }
+.home-head h1 { font-size: var(--fs-headline); font-weight: var(--fw-body); line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
+.home-head h1 strong { font-size: 3.5rem; font-weight: var(--fw-strong); letter-spacing: -0.035em; line-height: 1.1; white-space: nowrap; }
+.home-cover { color: var(--ink-secondary); }
+.home .home-lead { margin-top: var(--space-sm); font-size: var(--fs-title); color: var(--ink-secondary); }
+.home-lead b { font-weight: var(--fw-strong); color: var(--ink-primary); }
+.home-figure { white-space: nowrap; }
+.home-prov {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  margin-block: -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  font-weight: var(--fw-label);
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  cursor: pointer;
 }
-.home-head h1 strong { font-weight: var(--fw-strong); white-space: nowrap; }
-.home-lead { margin: var(--space-sm) 0 0; max-width: 72ch; color: var(--ink-secondary); text-wrap: pretty; }
-.home-others { margin: var(--space-xs) 0 0; max-width: 80ch; font-size: var(--fs-label); color: var(--ink-muted); }
-.home-others a, .home-older a, .home-title a { color: inherit; }
-.home-title a { display: inline-block; min-width: var(--target-min); padding-block: var(--space-3); margin-block: calc(var(--space-3) * -1); }
-.home-others a { display: inline-block; padding-block: var(--space-3); margin-block: calc(var(--space-3) * -1); color: var(--ink-primary); }
-.home-first { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); margin-top: var(--space-lg); }
+.home .home-lowest { margin-top: var(--space-xs); font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-why { max-width: 26rem; margin-top: var(--space-md); padding: var(--space-3) var(--space-md) 0; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.home-why .home-link { margin-right: var(--space-md); }
+.home .home-others { margin-top: var(--space-xs); font-size: var(--fs-label); color: var(--ink-muted); }
+.home :is(.home-others, .home-title, .home-what) a { display: inline-block; min-width: var(--target-min); padding-block: var(--space-3); margin-block: calc(var(--space-3) * -1); color: var(--ink-primary); }
+.home-first { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
 
-.home-thread { margin-top: var(--space-md); }
-.home-older { margin: 0; font-size: var(--fs-label); color: var(--ink-muted); }
-.home-older a { display: inline-flex; align-items: center; min-height: var(--target-min); }
+.home h2 { font-size: var(--fs-title); font-weight: var(--fw-strong); }
 
-.home h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-strong); }
-.home section > h2:not(.visually-hidden) { padding: var(--space-lg) 0 var(--space-sm); }
+/* ---------- bills: one line each ---------- */
 
-/* The rows are measured right after their margin changes. Under reduced motion
-   the global reset gives every property a tiny transition, which would hand the
-   old value back and leave the measurement chasing itself. */
-.home [data-row] { transition: none !important; }
-
-/* ---------- marks ---------- */
-
-.home-mark { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; box-sizing: border-box; }
-.home-mark[data-mark='late'] { background: var(--negative); rotate: 45deg; width: 0.6875rem; height: 0.6875rem; }
-.home-mark[data-mark='waiting'] { border: 3px solid var(--ink-primary); border-radius: 50%; }
-.home-mark[data-mark='ahead'] { border: 1.5px dashed var(--ink-secondary); }
-.home-mark:is([data-mark='entry'], [data-mark='done']) { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--ink-muted); }
-
-/* ---------- rows: date, mark, name, amount, answers ---------- */
-
-.home-row,
-.home-ahead li,
-.home-today-section .home-entries li {
+.home-bills { border-top: 1px solid var(--border); }
+.home-row { border-bottom: 1px solid var(--border); }
+.home-row h3 { font: inherit; }
+.home-line {
   display: grid;
-  grid-template-columns: 4.5rem 1.25rem minmax(0, 1fr) 9rem minmax(0, 24rem);
+  grid-template-columns: 4.25rem minmax(0, 1fr) 6rem auto 0.75rem;
+  grid-template-areas: 'date name mark amount chev';
+  align-content: center;
+  align-items: center;
   column-gap: var(--space-3);
-  align-items: baseline;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: var(--space-sm) 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: var(--fs-body-md);
+  text-align: left;
+  cursor: pointer;
 }
-/* The divider is above each row, so what was recorded before it sits above it. */
-.home-row { grid-template-rows: auto auto 1fr; padding: var(--space-3) 0; border-top: 1px solid var(--border); }
-.home-thread section > div:first-child > .home-row:first-child { border-top: 0; }
-.home-date { margin: 0; grid-column: 1; grid-row: 1 / span 2; font-size: var(--fs-label); color: var(--ink-secondary); }
-.home-date b { font-size: var(--fs-headline); font-weight: var(--fw-label); color: var(--ink-primary); }
-/* Red is the status word and the diamond; the dates stay in ink. */
-.home-row[data-mark='late'] .home-status { color: var(--negative); }
-.home-row[data-mark='late'] :is(.home-date, .home-status-due) { color: var(--ink-primary); }
-.home-row > .home-mark, .home-ahead .home-mark { grid-column: 2; grid-row: 1; align-self: center; justify-self: center; }
-.home .home-title { grid-column: 3; grid-row: 1; margin: 0; font-size: var(--fs-body-lg); font-weight: var(--fw-strong); overflow-wrap: anywhere; }
-.home-amount { grid-column: 4; grid-row: 1; margin: 0; text-align: right; white-space: nowrap; font-size: var(--fs-figure); }
-.home-status { grid-column: 3 / span 2; grid-row: 2; margin: 0; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-secondary); }
-.home-words { grid-column: 3 / span 2; grid-row: 3; }
-.home-words p { margin: 0; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-secondary); }
-.home-words .home-question { font-size: var(--fs-body-lg); font-weight: var(--fw-strong); color: var(--ink-primary); }
+.home-line-date { grid-area: date; font-weight: var(--fw-label); }
+.home-line-mark { grid-area: mark; display: flex; flex-direction: column; font-size: var(--fs-caption); line-height: 1.3; font-weight: var(--fw-strong); white-space: nowrap; }
+.home-line-name { grid-area: name; font-weight: var(--fw-label); overflow-wrap: anywhere; }
+.home-line-amount { grid-area: amount; min-width: 6.5rem; font-weight: var(--fw-strong); text-align: right; white-space: nowrap; }
+.home-chev { grid-area: chev; width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: translateY(-2px) rotate(45deg); }
+.home-line[aria-expanded='true'] .home-chev { transform: translateY(2px) rotate(-135deg); }
+.home-late, .home-row[data-late] .home-line-date { color: var(--negative); }
 
-.home-answers { grid-column: 5; grid-row: 1 / span 3; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: var(--space-xs) var(--space-md); align-self: start; }
-.home-answers > p { flex-basis: 100%; margin: 0; text-align: right; }
-/* One answer, one short line under it saying what it does. */
-.home-choice { display: flex; flex-direction: column; align-items: center; max-width: 100%; text-align: center; }
-.home-choice .home-effect { margin: 2px 0 0; max-width: 14rem; text-wrap: balance; }
-/* The same height in every row. */
-.home .home-answers .btn, .home .home-write .btn { height: var(--target-min); min-height: var(--target-min); }
-.home-effect, .home-note { font-size: var(--fs-caption); line-height: var(--lh-label); color: var(--ink-muted); }
-.home-done { display: flex; flex-wrap: wrap; flex-basis: 100%; align-items: center; justify-content: flex-end; column-gap: var(--space-md); }
-.home-done p { margin: 0; }
-.home-done .home-effect { flex-basis: 100%; text-align: right; }
-.home-outcome { font-size: var(--fs-label); color: var(--ink-primary); }
-.home-error { margin: var(--space-xs) 0 0; font-size: var(--fs-label); color: var(--negative); }
+/* One grid for every answer. */
+.home-answers { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); max-width: 27.75rem; padding: var(--space-xs) 0 var(--space-md) 5rem; }
+.home-answers[hidden] { display: none; }
+.home-answers > * { grid-column: 1 / -1; min-width: 0; }
+.home-answers > .home-half { grid-column: auto; }
+.home .home-answers .btn, .home .home-write .btn { min-height: var(--target-min); }
+.home-effect, .home-note { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-secondary); }
+.home .home-answers > .home-effect { margin-top: calc(var(--space-xs) * -1); }
+.home-found { color: var(--ink-secondary); font-size: var(--fs-body-md); }
+.home-found b, .home-outcome { color: var(--ink-primary); }
+.home-outcome { font-size: var(--fs-body-md); }
+.home-error { font-size: var(--fs-label); color: var(--negative); }
 
 .home-link {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   min-height: var(--target-min);
   min-width: var(--target-min);
   padding: 0;
@@ -101,231 +99,89 @@ html:has(.home) { scroll-padding-bottom: 6rem; }
   color: var(--ink-primary);
   font: inherit;
   font-size: var(--fs-body-md);
+  font-weight: var(--fw-label);
+  text-align: left;
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
   cursor: pointer;
 }
 .home-link:disabled { cursor: default; color: var(--ink-muted); }
+.home-answers > .home-link { justify-self: start; }
 
-.home-move, .home-pay { display: grid; gap: var(--space-xs) var(--space-sm); width: 100%; text-align: left; }
-.home-move { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.home-move, .home-pay { display: grid; gap: var(--space-xs) var(--space-sm); }
+.home-move { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.home-move > .btn { grid-column: 1 / -1; }
 .home-pay { grid-template-columns: 1fr 1fr; font-size: var(--fs-label); }
 .home-pay > * { min-width: 0; margin: 0; }
 .home-pay-wide { grid-column: 1 / -1; }
-.home-pay .home-link, .home-move .home-link { justify-self: start; }
+.home-pay .home-link { justify-self: start; }
 
-.home-stretch { padding-left: calc(4.5rem + 1.25rem + var(--space-3) * 2); }
-/* With no row above it, it starts where the dates do. */
-.home-stretch[data-first] { padding-left: 0; }
-.home-stretch > .home-link { font-size: var(--fs-label); color: var(--ink-secondary); }
+/* ---------- entries ---------- */
 
-.home-entries { margin: 0; padding: 0; list-style: none; }
-.home-entries li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto minmax(0, 14rem); gap: var(--space-3); align-items: baseline; padding: var(--space-xs) 0; font-size: var(--fs-body-md); }
-.home-entry-date, .home-entry-meta { color: var(--ink-muted); font-size: var(--fs-label); }
-.home-entry-amount { text-align: right; white-space: nowrap; }
-.home-entries li[data-chosen] { box-shadow: inset 3px 0 0 var(--home-brass); padding-left: var(--space-sm); }
+.home-entries li { display: flex; align-items: center; gap: var(--space-3); min-height: var(--target-min); border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-body-md); }
+.home-entry-date { color: var(--ink-muted); font-size: var(--fs-label); }
+.home-entry-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.home-entry-amount { font-weight: var(--fw-strong); white-space: nowrap; }
 
-/* ---------- today ---------- */
+/* ---------- today: the line of now ---------- */
 
-.home-today-section { border-top: 3px solid var(--home-brass); margin-top: var(--space-md); }
-.home .home-today-section h2 { padding: var(--space-3) 0 var(--space-sm); }
-.home-today-section .home-entry-date { display: none; }
-/* Today's entries sit on the columns of the bills: name, amount, end of line. */
-.home-today-section .home-entries li { grid-template-columns: 4.5rem 1.25rem minmax(0, 1fr) 9rem minmax(0, 24rem); gap: 0 var(--space-3); }
-.home-today-section .home-entry-name { grid-column: 3; position: relative; }
-.home-today-section .home-entry-name .home-mark { position: absolute; left: calc(var(--space-3) * -1 - 0.8125rem); top: 0.5em; margin: 0; }
-.home-today-section .home-entry-amount { grid-column: 4; }
-.home-today-section .home-entry-meta { grid-column: 5; text-align: right; }
-
-.home-write { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin-bottom: var(--space-sm); }
-.home-write .input, .home-write .select { width: auto; min-width: 0; min-height: var(--target-min); }
-.home-write input[inputmode='decimal'] { width: 7rem; }
-.home-write input:not([inputmode]) { flex: 1 1 10rem; }
-.home-write-said { margin: 0; font-size: var(--fs-label); }
+.home-today-section { margin-top: var(--space-xl); padding-top: var(--space-3); border-top: 2px solid var(--home-brass); }
+.home-write { display: grid; grid-template-columns: auto 5.25rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); margin: var(--space-sm) 0 var(--space-xs); }
+.home-write > label { font-weight: var(--fw-strong); }
+.home-write .input { width: 100%; min-width: 0; min-height: 3rem; }
+.home .home-write .btn { min-height: 3rem; padding-inline: var(--space-3); }
+/* Strong only while the line is in use. */
+.home .home-write:focus-within .home-save { background: var(--cta-bg); border-color: var(--cta-bg); color: var(--cta-ink); }
+.home-uses { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-xs); min-width: 0; font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-uses .select { flex: 0 1 auto; width: auto; min-width: var(--target-min); max-width: 45%; min-height: var(--target-min); font-size: var(--fs-label); text-overflow: ellipsis; }
+.home-write > p { grid-column: 1 / -1; }
+.home-write .home-write-said { font-size: var(--fs-label); }
 .home-write-said:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
-.home-write-wide { flex-basis: 100%; margin: 0; }
 
-/* ---------- ahead ---------- */
+/* ---------- what is ahead ---------- */
 
-.home-ahead { margin: 0; padding: 0; list-style: none; }
-.home-ahead li { padding: var(--space-sm) 0; border-bottom: 1px solid var(--border-subtle); }
-.home-ahead .home-date { grid-row: 1; }
-.home-after { grid-column: 5; grid-row: 1; margin: 0; text-align: right; font-size: var(--fs-label); color: var(--ink-secondary); }
-.home-ahead li[data-after] :is(.home-title, .home-amount, .home-date b, .home-title a) { color: var(--ink-muted); font-weight: var(--fw-body); }
-.home-ahead li[data-chosen-mark] { border-bottom: 3px solid var(--home-brass); }
+.home-ahead-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-xs) var(--space-3); padding-bottom: var(--space-sm); border-bottom: 1px solid var(--border); }
+.home-ahead-head span { font-size: var(--fs-label); font-weight: var(--fw-label); color: var(--ink-secondary); }
+.home-day { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); gap: 0 var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.home-day-date { align-self: start; line-height: 1; }
+.home-day-date b { font-size: var(--fs-headline); font-weight: var(--fw-strong); letter-spacing: -0.03em; }
+.home-day-date span { display: block; margin-top: 3px; font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-day li + li { margin-top: var(--space-3); }
+.home-what { display: flex; justify-content: space-between; gap: var(--space-3); }
+.home-what > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.home-what-amount { white-space: nowrap; }
+/* Money coming in: a framed, heavier figure, beyond its plus sign. */
+.home-day li[data-income] .home-what-amount { padding: 0 var(--space-xs); border: 2px solid var(--ink-primary); border-radius: var(--radius-xs); font-weight: var(--fw-strong); }
+.home-ends { display: flex; justify-content: flex-end; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-xs) !important; font-size: var(--fs-label); color: var(--ink-secondary); }
+.home-ends b { font-size: var(--fs-title); font-weight: var(--fw-strong); color: var(--ink-primary); }
+.home-ends b[data-provisional] { text-decoration: underline dotted var(--border-strong); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.home-low { margin-right: auto; font-weight: var(--fw-strong); color: var(--ink-primary); }
 
-/* ---------- the ruler ---------- */
-
-.home-ruler {
-  position: fixed;
-  inset: auto 0 0;
-  z-index: 40;
-  /* The axis sits on the content column: 1080px at 1440. */
-  padding: var(--space-xs) max(var(--page-gutter), (100% - 67.5rem) / 2) calc(var(--space-xs) + env(safe-area-inset-bottom));
-  background: var(--bg-surface);
-  border-top: 1px solid var(--border-strong);
-}
-.home-ruler-line { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); }
-.home-step, .home-today, .home-day-line {
-  min-height: var(--target-min);
-  min-width: var(--target-min);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-primary);
-  font: inherit;
-  cursor: pointer;
-}
-.home-step { font-size: var(--fs-headline); }
-.home-step:disabled { color: var(--ink-muted); cursor: default; }
-.home-today { text-decoration: underline; font-size: var(--fs-label); }
-.home-day-line { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--space-3); }
-.home-day-line > .home-day-name { padding: 0 var(--space-sm); border-radius: var(--radius-xs); background: var(--home-brass); color: var(--home-on-brass); font-weight: var(--fw-strong); }
-.home-day-balance { font-size: var(--fs-body-md); }
-.home-handle { display: none; }
-
-/* Closed, it still reads as a row of days: one notch each, today in brass. */
-.home-axis { display: grid; grid-template-columns: repeat(61, minmax(0, 1fr)); align-items: end; height: 0.875rem; border-bottom: 1px solid var(--border-strong); cursor: pointer; }
-.home-axis span { justify-self: center; width: 1px; height: 0.3125rem; background: var(--border-strong); }
-.home-axis span[data-week] { height: 0.625rem; }
-.home-axis span[data-today] { width: 3px; height: 0.875rem; background: var(--home-brass); }
-.home-axis span[data-chosen]:not([data-today]) { width: 3px; height: 0.875rem; background: var(--ink-primary); }
-
-.home-legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-xs) var(--space-md); margin: 0; padding: var(--space-xs) 0; list-style: none; font-size: var(--fs-caption); color: var(--ink-secondary); }
-.home-legend li { display: flex; align-items: center; gap: var(--space-xs); }
-.home-track { display: grid; grid-template-columns: repeat(61, minmax(0, 1fr)); }
-.home-tick { display: flex; flex-direction: column; align-items: center; cursor: pointer; font-size: var(--fs-tick); color: var(--ink-secondary); }
-.home-tick-month { height: 1.1em; align-self: flex-start; white-space: nowrap; font-weight: var(--fw-label); }
-.home-tick-marks { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; width: 100%; height: 3rem; border-bottom: 1px solid var(--border-strong); padding-bottom: 2px; }
-.home-tick-marks .home-mark { max-width: 100%; }
-.home-tick-day { height: 1.4em; }
-.home-tick[data-today] .home-tick-day { padding: 0 2px; background: var(--home-brass); color: var(--home-on-brass); font-weight: var(--fw-strong); }
-.home-tick[data-chosen] { background: var(--bg-inset); }
-.home-range { display: block; width: 100%; height: var(--target-min); margin: 0; accent-color: var(--home-brass); cursor: pointer; }
-/* At rest the control stays reachable by keyboard and takes no room. */
-.home-ruler:not([data-open]) .home-range { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-
-@media (prefers-reduced-motion: no-preference) {
-  /* The one motion: the range thumb and the chosen column going to the day. */
-  .home-tick { transition: background-color 180ms ease-out; }
-}
-
-/* ---------- balance stretches of the open ruler ---------- */
-
-.home-stretches { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-xs) var(--space-md); margin: 0; padding: var(--space-xs) 0 0; list-style: none; font-size: var(--fs-caption); color: var(--ink-secondary); }
-.home-stretches li { white-space: nowrap; border-bottom: 2px solid var(--border-strong); }
-.home-stretches li[data-chosen] { border-bottom-color: var(--home-brass); }
-.home-stretches b { color: var(--ink-primary); font-weight: var(--fw-label); }
-
-.home-entry-name .home-mark { margin-right: var(--space-xs); vertical-align: middle; }
-
-/* The thumb alone takes the focus ring, clear of the stretches' underlines. */
-.home-range { appearance: none; background: transparent; }
-.home-range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: var(--border-strong); }
-.home-range::-moz-range-track { height: 4px; border-radius: 999px; background: var(--border-strong); }
-.home-range::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -8px; border: 0; border-radius: 50%; background: var(--home-brass); }
-.home-range::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--home-brass); }
-.home-range:focus-visible { outline: none; }
-.home-range:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.home-range:focus-visible::-moz-range-thumb { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-
-.home-outcome-first { display: block; }
-
-/* A screen with nothing in it yet: room before today's rule. */
-.home-first + .home-thread > .home-today-section { margin-top: var(--space-lg); }
+.home-older { margin-top: var(--space-sm); }
+.home-older > a { display: inline-flex; align-items: center; min-height: var(--target-min); color: var(--ink-primary); }
 
 @media (min-width: 900px) {
-  .home-amount { font-weight: var(--fw-strong); }
-  /* 32px between the amount and the payment form. */
-  .home-row > .home-answers:has(.home-pay) { padding-left: calc(2rem - var(--space-3)); }
-  .home-pay > .btn { margin-top: var(--space-sm); }
+  .home-head { padding-block: var(--space-md) var(--space-xl); }
+  /* The list below already says which day is the lowest. */
+  .home .home-lowest[data-in-list] { display: none; }
+  .home-cols { display: grid; grid-template-columns: minmax(0, 37.5rem) minmax(0, 1fr); gap: var(--space-xl) 4rem; align-items: start; }
+  .home-ahead-side { padding-left: 2.5rem; border-left: 1px solid var(--border); }
 }
 
-/* ---------- narrow ---------- */
-
 @media (max-width: 899.98px) {
-  .home { --home-ruler-height: 4rem; }
-
-  /* One left edge: the marks hang inside the page margin, outside the text. */
-  .home-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: none; column-gap: var(--space-sm); position: relative; padding: 2px 0; }
-  /* Out of the grid areas, so that `left` counts from the row's own edge. */
-  .home-row > .home-mark, .home-ahead .home-mark { position: absolute; grid-column: auto; grid-row: auto; left: calc(var(--page-gutter) * -1 + 4px); }
-  .home-row > .home-mark { top: 1.625rem; }
-  /* The same date line as the coming ones, with the state beside it. */
-  .home-row > .home-date { grid-column: 1; grid-row: 1; line-height: var(--lh-label); }
-  .home-row > .home-status { grid-column: 2 / -1; grid-row: 1; }
-  .home-status-due { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .home-row[data-outcome]:not([data-outcome='later'])[data-mark='done'] > .home-date { display: none; }
-  .home-row[data-mark='done'] > .home-mark { top: 0.875rem; }
-  .home .home-row > .home-title { grid-column: 1 / span 2; grid-row: 2; font-size: var(--fs-body-md); }
-  .home-row > .home-amount { grid-column: 3; grid-row: 2; }
-  .home-row > .home-words { grid-column: 1 / -1; grid-row: 3; }
-  .home-row > .home-answers { grid-column: 1 / -1; grid-row: 4; justify-content: flex-start; gap: var(--space-xs) var(--space-sm); }
-  .home-answers .home-primary { padding-inline: var(--space-3); white-space: nowrap; font-size: var(--fs-body-md); }
-  .home-answers > p, .home-done .home-effect { text-align: left; }
-  .home-done { justify-content: flex-start; }
-  .home-choice { align-items: flex-start; text-align: left; }
-  .home-choice .home-effect { max-width: 12rem; }
-  /* Helper text one size up on the phone. */
-  .home-effect, .home-note { font-size: var(--fs-label); }
-  .home-date b { font-size: var(--fs-body-md); }
-  .home-count[data-some] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-  .home-ahead li { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-sm); position: relative; }
-  .home-ahead .home-date { grid-column: 1 / -1; grid-row: 1; }
-  .home .home-ahead .home-mark { top: 2.25rem; }
-  .home-ahead .home-title { grid-column: 1; grid-row: 2; }
-  .home-ahead .home-amount { grid-column: 2; grid-row: 2; }
-  .home-ahead .home-after { grid-column: 1 / -1; grid-row: 3; text-align: left; }
-
-  /* The question on its own line, so the date is never cut. */
-  .home-move { grid-template-columns: minmax(0, 1fr) auto; }
-  .home-move label { grid-column: 1 / -1; }
-  /* The fold-out link keeps its 44px and gives back the air around it. */
-  .home-stretch { padding-left: 0; margin-block: calc(var(--space-3) * -1) calc(var(--space-3) * -1); }
-  .home .home-today-section h2 { padding: 0 0 2px; }
-  /* The last one gives back less, to stay clear of today's line. */
-  .home-thread > .home-stretch { margin-bottom: calc(var(--space-sm) * -1); }
-  .home-entries li { grid-template-columns: 3rem minmax(0, 1fr) auto; column-gap: var(--space-sm); }
-  .home-entry-meta { grid-column: 2 / -1; }
-  .home-today-section .home-entries li { grid-template-columns: minmax(0, 1fr) auto; }
-  .home-today-section .home-entry-name { grid-column: 1; }
-  .home-today-section .home-entry-name .home-mark { left: calc(var(--page-gutter) * -1 + 6px); }
-  .home-today-section .home-entry-amount { grid-column: 2; }
-  .home-today-section .home-entry-meta { grid-column: 1 / -1; text-align: left; }
-  /* One field a line, each after its word; nothing is left dangling or cut. */
-  .home-write { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-  .home-write .input, .home-write .select, .home-write input[inputmode='decimal'] { width: 100%; }
-  .home-write > .btn { grid-column: 2; }
-  .home-write > p { grid-column: 1 / -1; }
-
-  .home-head h1 { max-width: none; font-size: var(--fs-body-lg); line-height: 1.25; text-wrap: pretty; }
-  .home-head h1 strong { display: block; font-size: var(--fs-hero); line-height: 1.1; }
-  .home-lead { margin-top: var(--space-xs); font-size: var(--fs-label); line-height: var(--lh-label); }
-  .home-thread { margin-top: var(--space-xs); }
-  .home-amount { font-size: var(--fs-body-lg); }
-  .home-today-section { margin-top: 0; }
-  .home-words .home-question { font-size: var(--fs-body-md); }
-
-  /* Closed, a handle that says what it opens. */
-  .home-ruler { padding: 0 var(--space-sm) calc(2px + env(safe-area-inset-bottom)); }
-  .home-ruler:not([data-open]) .home-axis { display: none; }
-  /* A grip with its word, like the pull of a drawer. */
-  .home-handle { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); height: 0.875rem; font-size: var(--fs-tick); line-height: 1; color: var(--ink-secondary); cursor: pointer; }
-  .home-handle::before, .home-handle::after { content: ''; width: 1.5rem; height: 0.1875rem; border-radius: 999px; background: var(--border-strong); }
-  .home-ruler-line { gap: var(--space-xs); }
-  .home-day-line { flex-wrap: wrap; column-gap: var(--space-xs); min-width: 0; padding-inline: 2px; white-space: nowrap; font-size: var(--fs-label); border: 1px solid var(--border-strong); }
-  .home-day-line > .home-day-name { padding-inline: 6px; }
-  .home-day-balance { font-size: var(--fs-label); }
-
-  /* A day is about 6px wide here: the marks keep their shape and overhang. */
-  .home-tick-marks .home-mark[data-mark] { max-width: none; width: 0.3125rem; height: 0.3125rem; border-width: 1.5px; }
-  /* A number this close to today would be cut by today's chip. */
-  .home-tick[data-near] .home-tick-day { visibility: hidden; }
-  .home-head h1[data-empty] { font-size: var(--fs-hero); line-height: 1.15; }
-  .home-row > .home-mark[data-mark], .home-ahead .home-mark[data-mark] { width: 0.5rem; height: 0.5rem; }
-  .home-row > .home-mark[data-mark='waiting'] { border-width: 2px; }
-
-  .home-track .home-tick-month { font-size: 0.625rem; }
-  .home-tick-day { font-size: 0.625rem; }
+  .home-head { padding-bottom: var(--space-lg); }
+  .home-have, .home-head h1 strong, .home-cover { display: block; }
+  .home-head h1 strong { font-size: var(--fs-hero); }
+  .home-cover { font-size: var(--fs-title); line-height: 1.3; letter-spacing: 0; }
+  .home .home-lead { margin-top: var(--space-3); font-size: var(--fs-body-md); }
+  .home-line {
+    grid-template-columns: 4.5rem minmax(0, 1fr) auto 0.75rem;
+    grid-template-areas: 'date name amount chev' 'mark name amount chev';
+    column-gap: var(--space-sm);
+  }
+  .home-line-amount { min-width: 0; }
+  .home-line-mark:empty { display: none; }
+  .home-answers { padding-left: 0; max-width: none; }
+  .home-today-section { margin-top: var(--space-lg); }
+  .home-ahead-side { margin-top: var(--space-xl); }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api, queryString, type PageResponse } from '../../lib/api'
@@ -11,11 +11,11 @@ import { useDashboard } from '../dashboard/api'
 import { useForecast } from '../forecast/api'
 import type { ForecastEvent } from '../forecast/types'
 import type { Transaction } from '../transactions/types'
-import DayRuler, { type DayMarks } from './DayRuler'
+import Entries from './Entries'
 import WaitingRow, { type RowState } from './WaitingRow'
 import WriteLine from './WriteLine'
 import {
-  addDays, balanceOn, balanceStretches, billKey, CURRENCY_OF, dayMonth, IN_CURRENCY, isProvisionalOn, monthShort, SPAN_DAYS,
+  addDays, balanceOn, billKey, CURRENCY_OF, dayMonth, IN_CURRENCY, isProvisionalOn, monthShort, SPAN_DAYS,
   waitingBills, weekday,
 } from './model'
 import './home.css'
@@ -43,57 +43,13 @@ function useMonthEntries(month: string, offline: boolean) {
 
 const signed = (value: number, currency: CurrencyCode) => `${value > 0 ? '+ ' : ''}${formatMoney(Math.abs(value), currency)}`
 
-function Entries({ entries, chosen }: { entries: Transaction[]; chosen: string }) {
-  return (
-    <ul className="home-entries">
-      {entries.map((entry) => (
-        <li key={entry.id} data-row data-chosen={entry.date === chosen || undefined}>
-          <span className="home-entry-date">{dayMonth(entry.date)}</span>
-          <span className="home-entry-name">
-            <span className="home-mark" data-mark="entry" aria-hidden="true" />
-            {entry.description}
-          </span>
-          <span className="home-entry-amount">
-            {signed(entry.type === 'INCOME' ? entry.amount : -entry.amount, entry.currency)}
-          </span>
-          <span className="home-entry-meta">
-            {entry.category.name}{entry.account ? `, ${entry.account.name}` : ''}
-          </span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/** Past entries of one stretch, folded until asked or until its day is chosen. */
-function Stretch({ entries, chosen, first }: { entries: Transaction[]; chosen: string; first: boolean }) {
-  const [opened, setOpened] = useState(false)
-  if (entries.length === 0) return null
-  const from = entries[entries.length - 1].date
-  const to = entries[0].date
-  const holds = chosen >= from && chosen <= to
-  return (
-    <div className="home-stretch" data-first={first || undefined} data-row>
-      <button
-        type="button"
-        className="home-link"
-        data-offline-allowed="true"
-        aria-expanded={opened || holds}
-        onClick={() => setOpened(!(opened || holds))}
-      >
-        {opened || holds ? 'Recolher' : 'Ver'} o que você lançou {from === to ? `em ${dayMonth(from)}` : `de ${dayMonth(from)} a ${dayMonth(to)}`}
-      </button>
-      {(opened || holds) && <Entries entries={entries} chosen={chosen} />}
-    </div>
-  )
-}
-
 export default function HomePage() {
   const today = todayIso()
   const vault = useOptionalVault()
   const connection = useConnection()
   const fromCopy = vault?.state === 'UNLOCKED_OFFLINE'
   const offline = fromCopy || connection.state === 'OFFLINE'
+  const whyId = useId()
 
   const dashboard = useDashboard(currentMonth())
   // The offline copy holds the 90-day forecast, not this screen's 30.
@@ -102,11 +58,16 @@ export default function HomePage() {
   const thisMonth = useMonthEntries(today.slice(0, 7), fromCopy)
   const lastMonth = useMonthEntries(addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7), fromCopy)
 
-  const [day, setDay] = useState(today)
   const [rows, setRows] = useState<Record<string, RowState>>({})
   const setRow = useCallback((state: RowState) => {
     setRows((current) => ({ ...current, [billKey(state.event)]: state }))
   }, [])
+  /** One bill is open at a time; the closed ones keep what was typed in them. */
+  const [openBill, setOpenBill] = useState<string | null>(null)
+  const [why, setWhy] = useState(false)
+  const [older, setOlder] = useState(false)
+  /** The bill the reason of "provisório" sends the person to. */
+  const [goTo, setGoTo] = useState<string | null>(null)
 
   const end = addDays(today, SPAN_DAYS)
   const events = useMemo(() => forecast.data?.events ?? [], [forecast.data])
@@ -120,19 +81,13 @@ export default function HomePage() {
   const ordered = [...bills].sort(([, a], [, b]) => (a.dueDate ?? a.date).localeCompare(b.dueDate ?? b.date))
 
   const ahead = events.filter((event) => event.date <= end && !waiting.has(billKey(event)))
+  const days = [...new Set(ahead.map((event) => event.date))]
 
   const entries = [...(thisMonth.data?.content ?? []), ...(lastMonth.data?.content ?? [])]
     .filter((entry) => entry.date >= addDays(today, -SPAN_DAYS) && entry.date <= today)
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
   const todays = entries.filter((entry) => entry.date === today)
-  // Past entries are folded into the stretches between the waiting bills.
   const before = entries.filter((entry) => entry.date < today)
-  const cuts = ordered.map(([, event]) => event.dueDate ?? event.date)
-  const stretch = (index: number) =>
-    before.filter(
-      (entry) =>
-        (index === 0 || entry.date > cuts[index - 1]) && (index === cuts.length || entry.date <= cuts[index]),
-    )
 
   // ---------- what is said ----------
 
@@ -149,10 +104,6 @@ export default function HomePage() {
   const oldForecast = outdated(forecast)
   const oldBalance = outdated(dashboard)
   const summary = oldForecast ? undefined : forecast.data?.byCurrency.find((entry) => entry.currency === currency)
-  const future = day > today
-  const past = day < today
-  const chosenBalance = summary ? balanceOn(summary, events, day) : undefined
-  const provisional = summary ? isProvisionalOn(summary, day) : false
   // The offline copy holds a longer forecast; the screen speaks of its own span.
   const until = forecast.data && forecast.data.to < end ? forecast.data.to : end
   // Waiting bills that move this balance; one with no account moves none.
@@ -165,18 +116,7 @@ export default function HomePage() {
     && ordered.length === 0
 
   let headline: ReactNode
-  if (past) {
-    headline = <>Em {dayMonth(day)} não há saldo guardado, só o que você lançou.</>
-  } else if (future) {
-    headline = summary && chosenBalance !== undefined ? (
-      <>
-        Em {dayMonth(day)}, a previsão é de <strong>{formatMoney(chosenBalance, currency)}</strong> {IN_CURRENCY[currency]}
-        {provisional ? ', ainda provisória' : ''}.
-      </>
-    ) : (
-      <>Em {dayMonth(day)} não dá para dizer o saldo: a previsão não está em dia.</>
-    )
-  } else if (dashboard.isPending) {
+  if (dashboard.isPending) {
     headline = <>Carregando o seu saldo…</>
   } else if (!dashboard.data || oldBalance) {
     headline = <>O seu saldo não carregou.</>
@@ -187,161 +127,142 @@ export default function HomePage() {
   } else {
     headline = (
       <>
-        Você tem <strong>{formatMoney(main.amount, currency)}</strong> nas contas
-        {others.length > 0 ? ` ${IN_CURRENCY[currency]}` : ''}
-        {summary
-          ? summary.firstNegativeDate && summary.firstNegativeDate <= until
-            ? `; falta dinheiro a partir de ${dayMonth(summary.firstNegativeDate)}.`
-            : `; cobre o previsto até ${dayMonth(until)}.`
-          : '.'}
+        <span className="home-have">Você tem </span>
+        <strong>{formatMoney(main.amount, currency)}{others.length > 0 ? ` ${IN_CURRENCY[currency]}` : ''}.</strong>
+        {summary && (
+          <span className="home-cover">
+            {summary.firstNegativeDate && summary.firstNegativeDate <= until
+              ? ` Falta dinheiro a partir de ${dayMonth(summary.firstNegativeDate)}.`
+              : ` Cobre o previsto até ${dayMonth(until)}.`}
+          </span>
+        )}
       </>
     )
   }
 
-  const lead: string[] = []
-  if (forecast.isError && !forecast.data) {
-    lead.push('A previsão não carregou, então não dá para dizer até quando o dinheiro dura.')
-  } else if (oldForecast) {
-    lead.push('A previsão não atualizou depois da última mudança, então os saldos previstos não aparecem.')
-  } else if (summary && !past) {
-    if (!future) {
-      // The second balance, named: today's closing as the API has it.
-      const left = chosenBalance!
-      if (open.length > 0) {
-        const paysAll = open.every((event) => event.amount < 0 && event.date <= today)
-        lead.push(
-          `${paysAll ? 'Pagando as contas em aberto' : 'Com o que está previsto para hoje'}, ${left < 0 ? 'o saldo vai a' : 'ficam'} ${formatMoney(left, currency)}${loose > 0 ? ', sem contar as que não têm conta' : ''}.`,
-        )
-      }
-      if (isProvisionalOn(summary, today)) {
-        lead.push(`${open.length > 0 ? 'Valor' : 'Hoje é'} provisório: uma conta talvez já esteja lançada.`)
-      }
-      if (!empty && summary.lowestBalanceDate <= until) {
-        lead.push(
-          open.length > 0 && summary.lowestBalance === left
-            ? 'É o menor saldo previsto.'
-            : `Menor saldo previsto: ${formatMoney(summary.lowestBalance, currency)} em ${dayMonth(summary.lowestBalanceDate)}.`,
-        )
-      }
-    } else if (provisional) {
-      lead.push('É provisório: uma conta talvez já esteja lançada.')
-    }
-  }
-  const count = !forecast.data || empty
-    ? ''
-    : waiting.size === 0
-      ? 'Nenhuma conta esperando a sua resposta.'
-      : waiting.size === 1
-        ? '1 conta espera a sua resposta.'
-        : `${waiting.size} contas esperam a sua resposta.`
-
-  // ---------- the ruler ----------
-
-  const marks = new Map<string, DayMarks>()
-  const mark = (iso: string, kind: keyof DayMarks) => {
-    const found = marks.get(iso) ?? { late: false, waiting: false, ahead: false, entry: false }
-    found[kind] = true
-    marks.set(iso, found)
-  }
-  for (const event of waiting.values()) mark(event.dueDate ?? event.date, event.dueStatus === 'LATE' ? 'late' : 'waiting')
-  for (const event of ahead) mark(event.date, 'ahead')
-  for (const entry of entries) mark(entry.date, 'entry')
-
-  // Short on purpose: the ruler at rest is one line, on a phone too.
-  const dayName = day === today ? `Hoje ${dayMonth(day)}` : `${weekday(day).slice(0, 3)} ${dayMonth(day)}`
-  const stretches = summary ? balanceStretches(summary, events, today, end) : []
-  const shownBalance = past ? (
-    'sem saldo guardado'
-  ) : empty ? (
-    'sem saldo ainda'
-  ) : chosenBalance === undefined ? (
-    'saldo indisponível'
-  ) : (
-    <>
-      {day === today && open.length > 0 && chosenBalance >= 0 ? 'sobram ' : ''}
-      {formatMoney(chosenBalance, currency)}
-      <span className="visually-hidden"> no fim do dia</span>
-      {provisional ? ' provisório' : ''}
-    </>
+  // Today's closing balance as the API has it: what is left after the open bills.
+  const left = summary ? balanceOn(summary, events, today) : undefined
+  const provisionalToday = !!summary && isProvisionalOn(summary, today)
+  const likely = [...waiting].filter(([key, event]) => event.likelyRecorded && !rows[key]?.outcome)
+  const whyButton = (
+    <button
+      type="button"
+      className="home-prov"
+      data-offline-allowed="true"
+      aria-expanded={why}
+      aria-controls={whyId}
+      onClick={() => setWhy(!why)}
+    >
+      provisório
+    </button>
   )
-  const spoken = past
-    ? 'sem saldo guardado'
-    : empty
-      ? 'sem saldo ainda'
-      : chosenBalance === undefined
-      ? 'saldo previsto indisponível'
-      : `${formatMoney(chosenBalance, currency)} no fim do dia${provisional ? ', provisório' : ''}`
 
-  // ---------- at rest, no row sits half under the ruler ----------
+  let after: ReactNode = null
+  if (forecast.isError && !forecast.data) {
+    after = 'A previsão não carregou, então não dá para dizer até quando o dinheiro dura.'
+  } else if (oldForecast) {
+    after = 'A previsão não atualizou depois da última mudança, então os saldos previstos não aparecem.'
+  } else if (summary && left !== undefined && open.length > 0) {
+    const paysAll = open.every((event) => event.amount < 0 && event.date <= today)
+    after = (
+      <>
+        {paysAll ? 'Pagando as contas em aberto' : 'Com o que está previsto para hoje'}
+        {left < 0 ? ', o saldo vai a ' : ', ficam '}
+        <span className="home-figure">
+          <b>{formatMoney(left, currency)}</b>
+          {provisionalToday && <> {whyButton}</>}
+        </span>
+        {loose > 0 ? ', sem contar as que não têm conta' : ''}
+      </>
+    )
+  } else if (provisionalToday) {
+    after = <>Saldo previsto de hoje {whyButton}</>
+  }
 
-  const page = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const root = page.current
-    if (!root) return
-    function settle() {
-      const ruler = root!.querySelector<HTMLElement>('.home-ruler:not([data-open])')
-      // Only at rest: a scrolled page or an open ruler is left as it is.
-      if (!ruler || window.scrollY > 0) return
-      const rowsOnPage = [...root!.querySelectorAll<HTMLElement>('[data-row]')]
-      rowsOnPage.forEach((row) => row.style.removeProperty('margin-top'))
-      const fold = window.innerHeight - ruler.offsetHeight
-      const cut = rowsOnPage.find((row) => {
-        const box = row.getBoundingClientRect()
-        return box.top < fold && box.bottom > fold + 1 && box.height < fold / 2
-      })
-      // Pushed whole under the ruler; the next scroll brings it in full.
-      if (cut) cut.style.marginTop = `${Math.ceil(fold - cut.getBoundingClientRect().top) + 1}px`
-    }
-    settle()
-    // Rows also change on their own (an answer, a form, a late read) and with the window.
-    let frame = 0
-    const later = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(settle)
-    }
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null
-    observer?.observe(root)
-    window.addEventListener('resize', later)
-    return () => {
-      cancelAnimationFrame(frame)
-      observer?.disconnect()
-      window.removeEventListener('resize', later)
-    }
-  })
+  const lowestInList = !!summary && ahead.some((event) => event.date === summary.lowestBalanceDate)
+  const lowest = !empty && summary && summary.lowestBalanceDate <= until ? summary : null
+  const provisionalAhead = !!summary
+    && ahead.some((event) => event.currency === currency && isProvisionalOn(summary, event.date))
 
-  // A chosen day moves the statement to it.
-  const shown = useRef(day)
-  useEffect(() => {
-    if (shown.current === day) return
-    shown.current = day
-    // Back to today is back to the sentence.
-    if (day === today) return window.scrollTo({ top: 0 })
-    const target = page.current?.querySelector('[data-chosen-mark], li[data-chosen]')
-    target?.scrollIntoView?.({ block: 'center' })
-  }, [day, today])
-
-  const lastUpTo = ahead.reduce((found, event, index) => (event.date <= day ? index : found), -1)
   const retry = () => {
     void dashboard.refetch()
     void forecast.refetch()
   }
 
+  const see = (key: string) => {
+    setWhy(false)
+    setOpenBill(key)
+    setGoTo(key)
+  }
+  useEffect(() => {
+    if (!goTo) return
+    document.querySelector<HTMLElement>(`[data-bill="${goTo}"]`)?.focus()
+    setGoTo(null)
+  }, [goTo])
+
+  useEffect(() => {
+    if (!why) return
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setWhy(false)
+    }
+    document.addEventListener('keydown', close)
+    return () => document.removeEventListener('keydown', close)
+  }, [why])
+
+  // While the entry line is on screen, the header need not offer a second one.
+  // Offline the line cannot send, so the header's one (which queues) stays.
+  const [writeLine, setWriteLine] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!writeLine || offline || empty || typeof IntersectionObserver !== 'function') return
+    const root = document.documentElement
+    const observer = new IntersectionObserver(
+      ([entry]) => root.toggleAttribute('data-entry-in-view', entry.isIntersecting),
+      { rootMargin: '-64px 0px 0px 0px' },
+    )
+    observer.observe(writeLine)
+    return () => {
+      observer.disconnect()
+      root.removeAttribute('data-entry-in-view')
+    }
+  }, [writeLine, offline, empty])
+
   return (
-    <div className="home" ref={page}>
+    <div className="home">
       <header className="home-head">
         <h1 data-empty={empty || undefined}>{headline}</h1>
-        <p className="home-lead" data-testid="lead">
-          {lead.join(' ')}{' '}
-          {/* On a phone the rows right below already say how many. */}
-          <span className="home-count" data-some={waiting.size > 0 || undefined}>{count}</span>
-        </p>
+        <div data-testid="lead">
+          {after && <p className="home-lead">{after}</p>}
+          {lowest && (
+            <p className="home-lowest" data-in-list={lowestInList || undefined}>
+              Menor saldo: {formatMoney(lowest.lowestBalance, currency)} em {dayMonth(lowest.lowestBalanceDate)}
+              {isProvisionalOn(lowest, lowest.lowestBalanceDate) ? ', provisório' : ''}
+            </p>
+          )}
+          {why && (
+            <div className="home-why" id={whyId}>
+              <p>
+                {likely.length === 0 && 'Uma conta talvez já esteja lançada.'}
+                {likely.length === 1
+                  && `A conta ${likely[0][1].description}, de ${formatMoney(Math.abs(likely[0][1].amount), likely[0][1].currency)}, talvez já esteja lançada.`}
+                {likely.length > 1
+                  && `Talvez já estejam lançadas: ${likely.map(([, event]) => `${event.description}, de ${formatMoney(Math.abs(event.amount), event.currency)}`).join('; ')}.`}
+              </p>
+              {likely.map(([key, event]) => (
+                <button key={key} type="button" className="home-link" data-offline-allowed="true" onClick={() => see(key)}>
+                  {likely.length === 1 ? 'Ver a conta' : `Ver ${event.description}`}
+                </button>
+              ))}
+            </div>
+          )}
+          {forecast.data && !empty && waiting.size === 0 && <p className="home-lead">Nenhuma conta esperando.</p>}
+        </div>
         {others.length > 0 && !oldBalance && (
           <p className="home-others">
             Fora {currency === 'BRL' ? 'dos reais' : 'da moeda principal'}:{' '}
             {others.map((entry) => formatMoney(entry.amount, entry.currency)).join('; ')}.{' '}
             {missing.length > 0 ? (
               <>
-                Sem total geral, porque falta a cotação {missing.map((code) => CURRENCY_OF[code]).join(' e ')}.{' '}
+                Sem total geral, falta a cotação {missing.map((code) => CURRENCY_OF[code]).join(' e ')}.{' '}
                 <Link to="/exchange-rates">Informar cotação</Link>
               </>
             ) : converted?.status === 'COMPLETE' && converted.amount != null ? (
@@ -364,96 +285,108 @@ export default function HomePage() {
         </p>
       )}
 
-      <div className="home-thread">
-        {ordered.length > 0 && (
-          <section aria-label="Esperando a sua resposta">
-            <h2 className="visually-hidden">Esperando a sua resposta</h2>
-            {ordered.map(([key, event], index) => (
-              <div key={key}>
-                <Stretch entries={stretch(index)} chosen={day} first={index === 0} />
+      <div className="home-cols">
+        <div>
+          {ordered.length > 0 && (
+            <section aria-label="Esperando a sua resposta" className="home-bills">
+              <h2 className="visually-hidden">Esperando a sua resposta</h2>
+              {ordered.map(([key, event]) => (
                 <WaitingRow
+                  key={key}
+                  billId={key}
                   event={event}
                   state={rows[key]}
                   stillWaiting={waiting.has(key)}
                   commitment={commitments.data?.find((entry) => entry.id === event.commitmentId)}
                   offline={offline}
+                  open={openBill === key}
+                  onToggle={() => setOpenBill(openBill === key ? null : key)}
                   onState={setRow}
                 />
-              </div>
-            ))}
-          </section>
-        )}
-        <Stretch entries={stretch(cuts.length)} chosen={day} first={cuts.length === 0} />
-
-        <section className="home-today-section" aria-labelledby="home-today">
-          {/* Neither is pushed under the fold: the writing line starts where its heading is. */}
-          <h2 id="home-today">
-            Hoje, {weekday(today)} {dayMonth(today)}
-          </h2>
-          <WriteLine baseCurrency={base} offline={offline} />
-          <Entries entries={todays} chosen={day === today ? '' : day} />
-        </section>
-
-        {ahead.length > 0 && !oldForecast && (
-          <section aria-labelledby="home-ahead">
-            <h2 id="home-ahead" data-row>O que vem pela frente</h2>
-            <ol className="home-ahead">
-              {ahead.map((event, index) => (
-                <li
-                  key={`${billKey(event)}-${event.transactionId ?? ''}-${event.date}-${index}`}
-                  data-row
-                  data-after={(future && event.date > day) || undefined}
-                  data-chosen-mark={(future && index === lastUpTo) || undefined}
-                >
-                  <p className="home-date" aria-hidden="true"><b>{event.date.slice(8, 10)}</b> {monthShort(event.date)}</p>
-                  <span className="home-mark" data-mark="ahead" aria-hidden="true" />
-                  <p className="home-title">
-                    <span className="visually-hidden">{dayMonth(event.date)}: </span>
-                    {event.source === 'CARD_INVOICE' && event.creditCardId != null ? (
-                      <Link to={`/credit-cards/${event.creditCardId}/invoices/${event.invoiceId}`}>{event.description}</Link>
-                    ) : event.description}
-                  </p>
-                  <p className="home-amount">{signed(event.amount, event.currency)}</p>
-                  <p className="home-after">
-                    {event.balanceAfter == null
-                      ? 'sem conta definida'
-                      : <>fica {formatMoney(event.balanceAfter, event.currency)}
-                          {summary && event.currency === currency && isProvisionalOn(summary, event.date) ? ', provisório' : ''}
-                          {summary && event.currency === currency && event.date === summary.lowestBalanceDate
-                            && event.balanceAfter === summary.lowestBalance ? ', o menor saldo' : ''}
-                        </>}
-                  </p>
-                </li>
               ))}
-            </ol>
-          </section>
-        )}
-        {!empty && (
-          <p className="home-older">
-            <Link to="/transactions">Lançamentos mais antigos em Transações</Link>
-          </p>
-        )}
-      </div>
+            </section>
+          )}
 
-      <DayRuler
-        today={today}
-        day={day}
-        onDay={setDay}
-        marks={marks}
-        spoken={spoken}
-        stretches={stretches.map((stretch) => ({
-          from: stretch.from,
-          to: stretch.to,
-          balance: formatMoney(stretch.balance, currency),
-          provisional: !!summary && isProvisionalOn(summary, stretch.from),
-        }))}
-        line={
-          <>
-            <span className="home-day-name">{dayName}</span>
-            <span className="home-day-balance">{shownBalance}</span>
-          </>
-        }
-      />
+          <section className="home-today-section" aria-labelledby="home-today">
+            <h2 id="home-today">
+              Hoje, {weekday(today)} {dayMonth(today)}
+            </h2>
+            <div ref={setWriteLine}>
+              <WriteLine baseCurrency={base} offline={offline} />
+            </div>
+            <Entries entries={todays} />
+          </section>
+        </div>
+
+        <div className="home-ahead-side">
+          {ahead.length > 0 && !oldForecast && (
+            <section aria-labelledby="home-ahead">
+              <div className="home-ahead-head">
+                <h2 id="home-ahead">O que vem pela frente</h2>
+                {provisionalAhead && <span>saldos provisórios</span>}
+              </div>
+              <ol className="home-days">
+                {days.map((day) => (
+                  <li key={day} className="home-day">
+                    <p className="home-day-date" aria-hidden="true">
+                      <b>{day.slice(8, 10)}</b> <span>{monthShort(day)}</span>
+                    </p>
+                    <ul>
+                      {ahead.filter((event) => event.date === day).map((event, index) => {
+                        const income = event.amount > 0
+                        const provisional = !!summary && event.currency === currency && isProvisionalOn(summary, event.date)
+                        const isLowest = !!summary && event.currency === currency
+                          && event.date === summary.lowestBalanceDate && event.balanceAfter === summary.lowestBalance
+                        return (
+                          <li key={`${billKey(event)}-${event.transactionId ?? ''}-${index}`} data-income={income || undefined}>
+                            <p className="home-what">
+                              <span>
+                                <span className="visually-hidden">{dayMonth(event.date)}: {income ? 'entrada, ' : ''}</span>
+                                {event.source === 'CARD_INVOICE' && event.creditCardId != null ? (
+                                  <Link to={`/credit-cards/${event.creditCardId}/invoices/${event.invoiceId}`}>{event.description}</Link>
+                                ) : event.description}
+                              </span>
+                              <span className="home-what-amount">{signed(event.amount, event.currency)}</span>
+                            </p>
+                            <p className="home-ends">
+                              {isLowest && <span className="home-low">menor saldo</span>}
+                              {event.balanceAfter == null ? 'sem conta definida' : (
+                                <span>
+                                  fica <b data-provisional={provisional || undefined}>{formatMoney(event.balanceAfter, event.currency)}</b>
+                                  {provisional && <span className="visually-hidden">, provisório</span>}
+                                </span>
+                              )}
+                            </p>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+          {!empty && (
+            <div className="home-older">
+              <button
+                type="button"
+                className="home-link"
+                data-offline-allowed="true"
+                aria-expanded={older}
+                onClick={() => setOlder(!older)}
+              >
+                Lançamentos antigos
+              </button>
+              {older && (
+                <>
+                  {before.length > 0 ? <Entries entries={before} dated /> : <p>Nada nos últimos {SPAN_DAYS} dias.</p>}
+                  <Link to="/transactions">Ver todos em Transações</Link>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

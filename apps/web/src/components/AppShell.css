@@ -516,6 +516,49 @@
   }
 }
 
+/* The home's own entry line is on screen: no second way in beside it. */
+:root[data-entry-in-view] .shell-add {
+  display: none;
+}
+
+.shell-goto-icon {
+  display: none;
+}
+
+/* A phone header is one row: brand, then bell, "Ir para" as a glass, the entry. */
+@media (max-width: 639.98px) {
+  .shell-bar {
+    column-gap: var(--space-xs);
+  }
+
+  .shell-actions {
+    gap: 0;
+  }
+
+  .shell-actions > .btn {
+    padding-inline: var(--space-sm);
+    white-space: nowrap;
+  }
+
+  .shell-actions > .btn:has(> .shell-goto-label) {
+    min-width: var(--target-min);
+    justify-content: center;
+  }
+
+  .shell-goto-icon {
+    display: block;
+  }
+
+  .shell-goto-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* ---------- motion: only when the person has not asked for less ---------- */
 
 @media (prefers-reduced-motion: no-preference) {

@@ -251,7 +251,13 @@ function renderHome() {
 }
 
 const sentence = () => screen.getByRole('heading', { level: 1 })
-const row = (name: string) => screen.getByRole('article', { name })
+const line = (name: string) => screen.getByRole('article', { name }).querySelector<HTMLButtonElement>('[data-bill]')!
+/** The row of a bill, opened as a person would before answering it. */
+const row = (name: string) => {
+  const toggle = line(name)
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return screen.getByRole('article', { name })
+}
 const button = (name: string, label: string | RegExp) => within(row(name)).getByRole('button', { name: label })
 const loaded = () => screen.findByRole('article', { name: 'Plano de saúde' })
 const writes = () => server.posts.filter((path) => path !== '/notifications/sync')
@@ -263,21 +269,35 @@ describe('the statement', () => {
     await loaded()
     await waitFor(() => expect(sentence()).toHaveTextContent(money('R$ 5.112,40')))
     expect(sentence()).toHaveTextContent(`até ${dayMonth(addDays(TODAY, 30))}`)
-    expect(screen.getAllByRole('article').map((item) => item.getAttribute('aria-labelledby'))).toHaveLength(3)
-    expect(button('Plano de saúde', money('Sim, lançar R$ 612,40'))).toHaveAccessibleDescription(/registra em Conta Corrente/)
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(button('Plano de saúde', money('Paguei: lançar R$ 612,40'))).toHaveAccessibleDescription(/registra em Conta Corrente/)
     expect(button('Plano de saúde', 'Ainda não')).toBeEnabled()
     expect(button('Plano de saúde', 'Não vou pagar')).toBeEnabled()
   })
 
-  it('gives every balance stretch of the open ruler its value', async () => {
+  it('keeps each bill to one closed line, opens one at a time and keeps what was typed', async () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await user.click(await screen.findByTestId('day-line'))
-    const list = screen.getByRole('list', { name: /por trecho/ })
-    const stretches = within(list).getAllByRole('listitem')
-    expect(stretches.length).toBeGreaterThan(1)
-    for (const stretch of stretches) expect(stretch).toHaveTextContent(/R\$/)
+    for (const name of ['Plano de saúde', 'Aluguel', 'Fatura Nubank']) {
+      expect(line(name)).toHaveAttribute('aria-expanded', 'false')
+    }
+    expect(screen.queryByRole('button', { name: /Paguei/ })).not.toBeInTheDocument()
+    // Date, state, bill and amount are all in the name of the line.
+    expect(line('Plano de saúde')).toHaveAccessibleName(/atrasada.*Plano de saúde.*R\$\s612,40/)
+    expect(line('Aluguel')).toHaveAccessibleName(/atrasada.*já lançado\?.*Aluguel/)
+
+    line('Fatura Nubank').focus()
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByRole('button', { name: /Registrar pagamento de/ }))
+    await user.clear(screen.getByLabelText('Valor pago'))
+    await user.type(screen.getByLabelText('Valor pago'), '100')
+    await user.click(line('Plano de saúde'))
+    expect(line('Fatura Nubank')).toHaveAttribute('aria-expanded', 'false')
+    expect(line('Plano de saúde')).toHaveFocus()
+    expect(screen.getByLabelText('Valor pago')).not.toBeVisible()
+    await user.click(line('Fatura Nubank'))
+    expect(screen.getByLabelText('Valor pago')).toHaveValue('100')
   })
 
   it('says a balance is provisional while a bill may be recorded, and stops when it is answered', async () => {
@@ -285,10 +305,29 @@ describe('the statement', () => {
     renderHome()
     await loaded()
     await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(/provisório/))
-    expect(screen.getByTestId('day-line')).toHaveTextContent(/provisório/)
-    await user.click(await within(row('Aluguel')).findByRole('button', { name: /Sim, é o de/ }))
+    expect(screen.getByText('saldos provisórios')).toBeInTheDocument()
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ }))
     await waitFor(() => expect(screen.getByTestId('lead')).not.toHaveTextContent(/provisório/))
-    expect(screen.getByTestId('day-line')).not.toHaveTextContent(/provisório/)
+    expect(screen.queryByText('saldos provisórios')).not.toBeInTheDocument()
+  })
+
+  it('names the bill first when "provisório" is touched, and takes the person to it', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(await screen.findByRole('button', { name: 'provisório' }))
+    expect(screen.getByTestId('lead')).toHaveTextContent(money('A conta Aluguel, de R$ 2.100,00, talvez já esteja lançada.'))
+    await user.click(screen.getByRole('button', { name: 'Ver a conta' }))
+    expect(line('Aluguel')).toHaveAttribute('aria-expanded', 'true')
+    expect(line('Aluguel')).toHaveFocus()
+  })
+
+  it('lists what is ahead by day, with the balance after each event and the lowest named', async () => {
+    renderHome()
+    await loaded()
+    const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    await waitFor(() => expect(ahead).toHaveTextContent(money('fica R$ 1.324,27')))
+    expect(ahead).toHaveTextContent('menor saldo')
   })
 
   it('names the missing quotation and the way to give it', async () => {
@@ -304,7 +343,7 @@ describe('the statement', () => {
     renderHome()
     await waitFor(() => expect(sentence()).toHaveTextContent(money('R$ 5.112,40')))
     await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(/previsão não carregou/))
-    expect(screen.getByRole('button', { name: 'Anotar' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Anotar' })).toBeInTheDocument()
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 
@@ -319,9 +358,8 @@ describe('the statement', () => {
     server.empty = true
     renderHome()
     expect(await screen.findByRole('link', { name: 'Cadastrar a primeira conta' })).toHaveAttribute('href', '/accounts')
-    expect(screen.getByTestId('day-line')).toHaveTextContent('sem saldo ainda')
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Gastei' })).toBeDisabled())
-    expect(screen.getByRole('button', { name: 'Anotar' })).toBeDisabled()
+    await screen.findByRole('link', { name: 'cadastre uma conta' })
+    expect(screen.queryByRole('textbox', { name: 'Gastei' })).not.toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/R\$\s0,00/)
   })
 })
@@ -331,9 +369,9 @@ describe('answers and their undo', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await user.click(button('Plano de saúde', /Sim, lançar/))
+    await user.click(button('Plano de saúde', /Paguei: lançar/))
     const undo = await within(row('Plano de saúde')).findByRole('button', { name: 'Desfazer' })
-    expect(row('Plano de saúde')).toHaveTextContent(/Lançada em/)
+    expect(row('Plano de saúde')).toHaveTextContent(/Lançada com data de/)
     expect(undo).toHaveFocus()
     expect(server.posts).toContain('/notifications/sync')
     await user.click(undo)
@@ -356,12 +394,12 @@ describe('answers and their undo', () => {
     await user.click(button('Plano de saúde', 'Mudar a data'))
     await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent(`Adiada para ${dayMonth(AHEAD_DAY)}`))
     await user.click(button('Plano de saúde', 'Desfazer'))
-    await waitFor(() => expect(button('Plano de saúde', /Sim, lançar/)).toBeEnabled())
+    await waitFor(() => expect(button('Plano de saúde', /Paguei: lançar/)).toBeEnabled())
     expect(server.planDate).toBe(LATE_DAY)
   })
 
   it.each([
-    ['Não vou pagar', 'skip', 'unskip', /Fora da previsão/],
+    ['Não vou pagar', 'skip', 'unskip', /Saiu da previsão/],
   ])('%s and its undo', async (label, action, undo, said) => {
     const user = userEvent.setup()
     renderHome()
@@ -369,7 +407,7 @@ describe('answers and their undo', () => {
     await user.click(button('Plano de saúde', label))
     await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent(said))
     await user.click(button('Plano de saúde', 'Desfazer'))
-    await waitFor(() => expect(button('Plano de saúde', /Sim, lançar/)).toHaveFocus())
+    await waitFor(() => expect(button('Plano de saúde', /Paguei: lançar/)).toHaveFocus())
     expect(writes().map((path) => path.split('/').pop())).toEqual([action, undo])
   })
 
@@ -377,10 +415,10 @@ describe('answers and their undo', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await user.click(await within(row('Aluguel')).findByRole('button', { name: /Sim, é o de/ }))
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ }))
     await waitFor(() => expect(row('Aluguel')).toHaveTextContent(/Ligada ao lançamento/))
     await user.click(button('Aluguel', 'Desfazer'))
-    await waitFor(() => expect(within(row('Aluguel')).getByRole('button', { name: /Sim, é o de/ })).toBeInTheDocument())
+    await waitFor(() => expect(within(row('Aluguel')).getByRole('button', { name: /É esse: ligar/ })).toBeInTheDocument())
     expect(writes().map((path) => path.split('/').pop())).toEqual(['link', 'unlink'])
   })
 
@@ -392,9 +430,9 @@ describe('answers and their undo', () => {
     await user.click(button('Fatura Nubank', /Registrar pagamento de/))
     expect(row('Fatura Nubank')).toHaveTextContent('O Finora só anota. O pagamento você faz no seu banco.')
     await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
-    await user.click(button('Fatura Nubank', 'Registrar pagamento'))
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
     await waitFor(() => expect(row('Fatura Nubank')).toHaveTextContent(/Pagamento registrado/))
-    expect(row('Plano de saúde')).toHaveTextContent(/Fora da previsão/)
+    expect(row('Plano de saúde')).toHaveTextContent(/Saiu da previsão/)
     await user.click(button('Fatura Nubank', 'Desfazer'))
     await waitFor(() => expect(button('Fatura Nubank', /Registrar pagamento de/)).toBeInTheDocument())
     expect(writes().slice(1)).toEqual([
@@ -403,7 +441,7 @@ describe('answers and their undo', () => {
   })
 
   it.each([
-    ['Sim, lançar', /Sim, lançar/],
+    ['Paguei: lançar', /Paguei: lançar/],
     ['Não vou pagar', /Não vou pagar/],
   ])('keeps the row pending with the error when "%s" is refused', async (_, label) => {
     server.failWrites = 'refused'
@@ -419,7 +457,7 @@ describe('answers and their undo', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await user.click(button('Plano de saúde', /Sim, lançar/))
+    await user.click(button('Plano de saúde', /Paguei: lançar/))
     await within(row('Plano de saúde')).findByRole('button', { name: 'Desfazer' })
     server.failWrites = 'refused'
     await user.click(button('Plano de saúde', 'Desfazer'))
@@ -435,7 +473,7 @@ describe('state changes', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    const yes = button('Plano de saúde', /Sim, lançar/)
+    const yes = button('Plano de saúde', /Paguei: lançar/)
     await user.click(yes)
     fireEvent.click(yes)
     expect(yes).toBeDisabled()
@@ -450,29 +488,13 @@ describe('state changes', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await waitFor(() => expect(screen.getByTestId('day-line')).toHaveTextContent(money('R$ 1.424,27')))
+    await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(money('R$ 1.424,27')))
     server.forecastFails = true
-    await user.click(button('Plano de saúde', /Sim, lançar/))
+    await user.click(button('Plano de saúde', /Paguei: lançar/))
     await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(/não atualizou/))
-    expect(screen.getByTestId('lead')).not.toHaveTextContent(money('R$ 1.424,27'))
-    expect(screen.getByTestId('day-line')).not.toHaveTextContent(money('R$ 1.424,27'))
-    expect(row('Plano de saúde')).toHaveTextContent(/Lançada em/)
-  })
-
-  it('S3: the chosen day keeps being spoken of after a bill moves', async () => {
-    const user = userEvent.setup()
-    renderHome()
-    await loaded()
-    await screen.findByRole('slider', { name: 'Dia do extrato' })
-    fireEvent.change(screen.getByRole('slider', { name: 'Dia do extrato' }), { target: { value: '40' } })
-    await waitFor(() => expect(sentence()).toHaveTextContent(`Em ${dayMonth(AHEAD_DAY)}`))
-    expect(sentence()).toHaveTextContent(money('R$ 1.324,27'))
-    await user.click(button('Plano de saúde', 'Ainda não'))
-    fireEvent.change(within(row('Plano de saúde')).getByLabelText('Vou pagar em'), { target: { value: addDays(TODAY, 20) } })
-    await user.click(button('Plano de saúde', 'Mudar a data'))
-    await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent(/Adiada para/))
-    expect(sentence()).toHaveTextContent(`Em ${dayMonth(AHEAD_DAY)}`)
-    expect(screen.getByRole('slider', { name: 'Dia do extrato' })).toHaveAttribute('aria-valuetext', expect.stringContaining(dayMonth(AHEAD_DAY)))
+    expect(document.body).not.toHaveTextContent(money('R$ 1.424,27'))
+    expect(document.body).not.toHaveTextContent(/fica R\$/)
+    expect(row('Plano de saúde')).toHaveTextContent(/Lançada com data de/)
   })
 
   it('S4: a bill settled elsewhere no longer waits on the way back', async () => {
@@ -506,7 +528,7 @@ describe('state changes', () => {
     server.down = false
     act(() => { reportApiReachability(true) })
     if (which === 'answer') {
-      await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent(/Fora da previsão/))
+      await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent(/Saiu da previsão/))
     } else {
       await waitFor(() => expect(button('Plano de saúde', 'Não vou pagar')).toBeEnabled())
     }
@@ -518,7 +540,7 @@ describe('state changes', () => {
     await loaded()
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     act(() => { reportApiReachability(false) })
-    expect(button('Plano de saúde', /Sim, lançar/)).toBeDisabled()
+    expect(button('Plano de saúde', /Paguei: lançar/)).toBeDisabled()
     expect(row('Plano de saúde')).toHaveTextContent('Responder precisa de conexão.')
     expect(button('Fatura Nubank', /Registrar pagamento de/)).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Anotar' })).toBeDisabled()
@@ -531,7 +553,7 @@ describe('what is recorded is what the button says', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    const yes = await within(row('Plano de saúde')).findByRole('button', { name: money('Sim, lançar a compra de R$ 300,00') })
+    const yes = await within(row('Plano de saúde')).findByRole('button', { name: money('Lançar a compra de R$ 300,00') })
     expect(yes).toHaveAccessibleDescription(/3 parcelas no cartão Azul/)
     await user.click(yes)
     await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent(money('compra de R$ 300,00 em 3 parcelas no cartão Azul')))
@@ -543,7 +565,7 @@ describe('what is recorded is what the button says', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await within(row('Plano de saúde')).findByRole('button', { name: /lançar a compra/ })
+    await within(row('Plano de saúde')).findByRole('button', { name: /Lançar a compra/ })
     await user.click(button('Plano de saúde', 'Ainda não'))
     expect(within(row('Plano de saúde')).queryByLabelText('Vou pagar em')).not.toBeInTheDocument()
     expect(button('Plano de saúde', 'Voltar à pergunta')).toHaveFocus()
@@ -555,7 +577,7 @@ describe('what is recorded is what the button says', () => {
     const amount = within(row('Fatura Nubank')).getByLabelText('Valor pago')
     await user.clear(amount)
     await user.type(amount, '100')
-    await user.click(button('Fatura Nubank', 'Registrar pagamento'))
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
   }
   const comeBack = () => {
     server.appliedThenLost = false
@@ -575,7 +597,7 @@ describe('what is recorded is what the button says', () => {
     expect(await within(row('Fatura Nubank')).findByRole('alert')).toBeInTheDocument()
     // Nothing goes again before the server has said what became of the first.
     expect(within(row('Fatura Nubank')).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
-    const again = within(row('Fatura Nubank')).queryByRole('button', { name: 'Registrar pagamento' })
+    const again = within(row('Fatura Nubank')).queryByRole('button', { name: /^Registrar R\$/ })
     if (again) expect(again).toBeDisabled()
     comeBack()
     await waitFor(() => expect(within(row('Fatura Nubank')).queryByRole('alert')).not.toBeInTheDocument())
@@ -593,7 +615,7 @@ describe('what is recorded is what the button says', () => {
     await payPart(user)
     expect(await within(row('Fatura Nubank')).findByRole('alert')).toBeInTheDocument()
     comeBack()
-    await waitFor(() => expect(button('Fatura Nubank', 'Registrar pagamento')).toBeEnabled())
+    await waitFor(() => expect(button('Fatura Nubank', /^Registrar R\$/)).toBeEnabled())
     expect(row('Fatura Nubank')).not.toHaveTextContent('Pagamento registrado')
     expect(within(row('Fatura Nubank')).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
   })
@@ -603,7 +625,7 @@ describe('what is recorded is what the button says', () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await user.click(await within(row('Aluguel')).findByRole('button', { name: 'Não, é outra' }))
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: 'É outro' }))
     await user.click(button('Aluguel', 'Ainda não'))
     expect(row('Aluguel')).toHaveTextContent(`dinheiro que sai em ${dayMonth(AHEAD_DAY)}`)
   })
@@ -625,9 +647,9 @@ describe('a bill that may already be recorded', () => {
     server.candidatesGate = new Promise((resolve) => { release = resolve })
     renderHome()
     await loaded()
-    expect(button('Aluguel', /Sim, lançar/)).toBeDisabled()
+    expect(button('Aluguel', /Paguei: lançar/)).toBeDisabled()
     await act(async () => release())
-    expect(await within(row('Aluguel')).findByRole('button', { name: /Sim, é o de/ })).toBeEnabled()
+    expect(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ })).toBeEnabled()
   })
 
   it('says when that read fails, records nothing and reads again', async () => {
@@ -636,11 +658,11 @@ describe('a bill that may already be recorded', () => {
     renderHome()
     await loaded()
     await within(row('Aluguel')).findByText(/Não deu para conferir/)
-    expect(button('Aluguel', /Sim, lançar/)).toBeDisabled()
+    expect(button('Aluguel', /Paguei: lançar/)).toBeDisabled()
     expect(button('Aluguel', 'Ainda não')).toBeEnabled()
     server.candidatesFail = false
     await user.click(button('Aluguel', 'Conferir de novo'))
-    expect(await within(row('Aluguel')).findByRole('button', { name: /Sim, é o de/ })).toBeEnabled()
+    expect(await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ })).toBeEnabled()
   })
 })
 
@@ -649,11 +671,10 @@ describe('reading the statement', () => {
     server.provisional = false
     renderHome()
     await loaded()
-    await waitFor(() => expect(sentence()).toHaveTextContent(money('R$ 5.112,40 nas contas')))
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('Você tem R$ 5.112,40')))
     const lead = screen.getByTestId('lead')
     expect(lead).toHaveTextContent(money('Pagando as contas em aberto, ficam R$ 1.424,27'))
-    expect(lead).toHaveTextContent(money(`Menor saldo previsto: R$ 1.324,27 em ${dayMonth(AHEAD_DAY)}`))
-    expect(screen.getByTestId('day-line')).toHaveTextContent(money('sobram R$ 1.424,27'))
+    expect(lead).toHaveTextContent(money(`Menor saldo: R$ 1.324,27 em ${dayMonth(AHEAD_DAY)}`))
   })
 
   it('says that a bill with no account is not in what is left', async () => {
@@ -661,32 +682,25 @@ describe('reading the statement', () => {
     renderHome()
     await loaded()
     await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(/sem contar as que não têm conta/))
-    // Nothing about today is said on the heading without its value.
-    expect(screen.getByRole('heading', { name: /^Hoje,/ })).not.toHaveTextContent(/provisório/)
   })
 
   it('turns a recorded bill neutral, with the day it was recorded on', async () => {
     const user = userEvent.setup()
     renderHome()
     await loaded()
-    await user.click(button('Plano de saúde', /Sim, lançar/))
+    await user.click(button('Plano de saúde', /Paguei: lançar/))
     await within(row('Plano de saúde')).findByRole('button', { name: 'Desfazer' })
-    expect(row('Plano de saúde')).toHaveTextContent(`Lançada em ${dayMonth(LATE_DAY)}`)
-    expect(row('Plano de saúde')).not.toHaveTextContent(/Atrasada/)
-    expect(row('Plano de saúde')).toHaveAttribute('data-mark', 'done')
+    expect(row('Plano de saúde')).toHaveTextContent(`Lançada com data de ${dayMonth(LATE_DAY)}`)
+    expect(row('Plano de saúde')).not.toHaveTextContent(/atrasada/)
+    expect(line('Plano de saúde')).toHaveAccessibleName(/lançada.*Plano de saúde/)
   })
 
-  it('brings the top back when "Hoje" is pressed, and each row keeps its own balance', async () => {
-    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-    const user = userEvent.setup()
+  it('shows the account and the category the entry will use, both changeable', async () => {
     renderHome()
     await loaded()
-    fireEvent.change(screen.getByRole('slider', { name: 'Dia do extrato' }), { target: { value: '40' } })
-    await waitFor(() => expect(sentence()).toHaveTextContent(`Em ${dayMonth(AHEAD_DAY)}`))
-    expect(document.body).not.toHaveTextContent('o do topo')
-    expect(document.body).toHaveTextContent(money('fica R$ 1.324,27'))
-    await user.click(screen.getByRole('button', { name: 'Voltar para hoje' }))
-    expect(scroll).toHaveBeenCalledWith({ top: 0 })
+    const account = await screen.findByRole('combobox', { name: 'de' })
+    await waitFor(() => expect(account).toHaveDisplayValue('Conta Corrente'))
+    expect(screen.getByRole('combobox', { name: 'Categoria' })).toHaveDisplayValue('Escolher categoria')
   })
 
   it('shows one date offline and online for the same balance', async () => {
@@ -698,18 +712,3 @@ describe('reading the statement', () => {
   })
 })
 
-describe('the ruler', () => {
-  it('walks the days by keyboard and names them in words', async () => {
-    const user = userEvent.setup()
-    renderHome()
-    await loaded()
-    const slider = screen.getByRole('slider', { name: 'Dia do extrato' })
-    expect(slider).toHaveAttribute('aria-valuetext', expect.stringMatching(/hoje/))
-    await user.click(screen.getByRole('button', { name: 'Dia seguinte' }))
-    expect(slider).toHaveAttribute('aria-valuetext', expect.stringContaining(dayMonth(addDays(TODAY, 1))))
-    await user.click(screen.getByRole('button', { name: 'Voltar para hoje' }))
-    expect(slider).toHaveAttribute('aria-valuetext', expect.stringMatching(/hoje/))
-    await user.click(screen.getByRole('button', { name: 'Dia anterior' }))
-    expect(sentence()).toHaveTextContent(/não há saldo guardado/)
-  })
-})

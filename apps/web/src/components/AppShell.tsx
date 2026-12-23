@@ -7,7 +7,7 @@ import AppShellGoTo from './AppShellGoTo'
 import { useConnectionNotice } from './connectionNotice'
 import { PLACES } from './appShellDestinations'
 import { Wordmark } from './signature'
-import { LogOut, RefreshCw, WifiOff } from 'lucide-react'
+import { LogOut, RefreshCw, Search, WifiOff } from 'lucide-react'
 import TransactionDialog from '../features/transactions/TransactionDialog'
 import type { TransactionRequest } from '../features/transactions/types'
 import { useCurrentUser, useLogout } from '../features/auth/api'
@@ -338,14 +338,16 @@ export default function AppShell() {
               aria-keyshortcuts="Control+K Meta+K"
               onClick={() => setGoToOpen(true)}
             >
-              Ir para…
+              {/* On a phone the glass stands alone; the name stays for readers. */}
+              <Search className="shell-goto-icon" size={20} strokeWidth={1.8} aria-hidden="true" />
+              <span className="shell-goto-label">Ir para…</span>
               <kbd className="shell-key" aria-hidden="true">
                 {/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K'}
               </kbd>
             </button>
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost shell-add"
               aria-haspopup="dialog"
               onClick={() => setExpenseOpen(true)}
             >

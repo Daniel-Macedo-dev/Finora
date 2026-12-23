@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useConnectionNotice } from '../../components/connectionNotice'
 import { errorMessage } from '../../components/states'
 import { parseMoneyInput, type CurrencyCode } from '../../lib/money'
@@ -27,6 +28,14 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   // The statement starts with an account: until there is one, nothing is written here.
   const noAccount = accounts.data !== undefined && open.length === 0
 
+  if (noAccount) {
+    return (
+      <p className="home-note">
+        Para anotar um gasto, <Link to="/accounts">cadastre uma conta</Link>.
+      </p>
+    )
+  }
+
   return (
     <form
       className="home-write"
@@ -34,7 +43,7 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
       onSubmit={(event) => {
         event.preventDefault()
         setSaved('')
-        if (create.isPending || offline || noAccount) return
+        if (create.isPending || offline) return
         if (refusal) return setWrong(refusal)
         const value = parseMoneyInput(amount, currency)
         if (value === null || value <= 0) return setWrong('Informe um valor maior que zero.')
@@ -62,22 +71,24 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
       }}
     >
       <label htmlFor={`${id}-amount`}>Gastei</label>
-      <input id={`${id}-amount`} className="input" inputMode="decimal" disabled={noAccount} placeholder="0,00" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} />
-      <label htmlFor={`${id}-what`}>com</label>
-      <input id={`${id}-what`} className="input" disabled={noAccount} placeholder="o quê?" maxLength={200} autoComplete="off" value={description} onChange={(e) => setDescription(e.target.value)} />
-      <label htmlFor={`${id}-account`}>pela</label>
-      <select id={`${id}-account`} className="select home-write-account" disabled={noAccount} value={chosen} onChange={(e) => setAccountId(e.target.value)}>
-        {open.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-        <option value="">Sem conta</option>
-      </select>
-      <label htmlFor={`${id}-category`}>em</label>
-      <select id={`${id}-category`} className="select" aria-label="Categoria" disabled={noAccount} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-        <option value="">Categoria…</option>
-        {(categories.data ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-      </select>
-      <button type="submit" className="btn btn-primary" data-offline-allowed="true" disabled={create.isPending || offline || noAccount}>
+      <input id={`${id}-amount`} className="input" inputMode="decimal" placeholder="0,00" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <input id={`${id}-what`} className="input" aria-label="Com o quê" placeholder="com o quê?" maxLength={200} autoComplete="off" value={description} onChange={(e) => setDescription(e.target.value)} />
+      <button type="submit" className="btn btn-secondary home-save" data-offline-allowed="true" disabled={create.isPending || offline}>
         Anotar
       </button>
+      {/* What the entry will use, in sight and one touch from another choice. */}
+      <div className="home-uses">
+        <label htmlFor={`${id}-account`}>de</label>
+        <select id={`${id}-account`} className="select" value={chosen} onChange={(e) => setAccountId(e.target.value)}>
+          {open.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          <option value="">Sem conta</option>
+        </select>
+        <label htmlFor={`${id}-category`}>em</label>
+        <select id={`${id}-category`} className="select" aria-label="Categoria" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <option value="">Escolher categoria</option>
+          {(categories.data ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+        </select>
+      </div>
       {offline && (
         <p className="home-note home-write-wide">
           {refusal
