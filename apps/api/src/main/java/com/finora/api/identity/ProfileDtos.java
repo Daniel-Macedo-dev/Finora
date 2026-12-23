@@ -20,6 +20,7 @@ public final class ProfileDtos {
 
             @NotBlank(message = "Informe a nova senha.")
             @Size(min = 8, max = 72, message = "A nova senha deve ter entre 8 e 72 caracteres.")
+            @PasswordBytes
             String newPassword) {
 
         @Override
