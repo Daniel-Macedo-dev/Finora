@@ -1,8 +1,8 @@
 /* Cash-flow forecast: one dated ledger.
    From the top: the controls, the answer (the lowest balance and its date), a
    short curve, the late bills, then month by month with the balance after every
-   entry. Amber is only ever "late" or "provisional". Every value comes from the
-   tokens in index.css. */
+   entry. Amber is only ever "late" or about what may be recorded already. Every
+   value comes from the tokens in index.css. */
 
 /* A desktop window is short: the page starts closer to the top bar, so five
    dated rows fit under the answer even with a warning. */
@@ -486,6 +486,25 @@
   overflow-wrap: anywhere;
 }
 
+/* Where the balances become provisional, said once: a quiet line, above a
+   group's heading or between two of its rows. */
+.forecast-provisional-note {
+  padding-inline: var(--space-sm);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+li.forecast-provisional-note {
+  padding-block: var(--space-xs);
+  border-bottom: 1px solid var(--border);
+}
+
+.forecast-provisional-note span {
+  color: var(--warning);
+}
+
 .forecast-month {
   scroll-margin-top: var(--topbar-height);
 }
@@ -718,7 +737,7 @@
   color: var(--positive);
 }
 
-/* "saldo R$ x negativo provisório" on one line; it wraps only without room. */
+/* "saldo R$ x negativo" on one line; it wraps only without room. */
 .forecast-event-balance {
   grid-area: balance;
   justify-self: end;

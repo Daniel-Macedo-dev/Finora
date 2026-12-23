@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import Money from '../../components/Money'
@@ -86,6 +86,26 @@ function monthCount(rows = 0, above?: LateRows): string | null {
   return late ? `${own}, mais ${late}` : own
 }
 
+/** The word on a row or month heading: the ledger's one line says it to the eye. */
+function ProvisionalWord() {
+  return (
+    <>
+      {' '}
+      <span className="visually-hidden">provisório</span>
+    </>
+  )
+}
+
+/** Said once, where the provisional balances start: from when, and why. */
+function ProvisionalLine({ as: Tag, from }: { as: 'p' | 'li'; from: string }) {
+  return (
+    <Tag className="forecast-provisional-note">
+      Saldos provisórios a partir de {formatDayMonth(from)}: um item com <span>“já lançado?”</span> pode estar
+      contado duas vezes.
+    </Tag>
+  )
+}
+
 /** An equal entry may already record the bill: the reason a balance is provisional. */
 function AlreadyRecorded() {
   return <span className="forecast-event-ask forecast-provisional">já lançado?</span>
@@ -158,12 +178,12 @@ function EventRow({
           <span>
             saldo <Money value={balance} currency={event.currency} />
           </span>
-          {(negative || provisional) && (
+          {negative && (
             <span className="forecast-balance-words">
-              {negative && <span className="forecast-negative">negativo</span>}{' '}
-              {provisional && <span className="forecast-provisional">provisório</span>}
+              <span className="forecast-negative">negativo</span>
             </span>
           )}
+          {provisional && <ProvisionalWord />}
         </span>
       )}
     </li>
@@ -263,15 +283,24 @@ function MonthFigures({ figures, summary }: { figures: ForecastMonth; summary: F
         <span>
           saldo ao fim <Money value={figures.endBalance} currency={currency} />
         </span>
-        {(negative || provisional) && (
+        {negative && (
           <span className="forecast-balance-words">
-            {negative && <span className="forecast-negative">negativo</span>}{' '}
-            {provisional && <span className="forecast-provisional">provisório</span>}
+            <span className="forecast-negative">negativo</span>
           </span>
         )}
+        {provisional && <ProvisionalWord />}
       </span>
     </>
   )
+}
+
+/**
+ * A group's rows with the provisional line before the one at `at`. Before the
+ * first one it is not a list item: it goes above the group's heading.
+ */
+function withLine(rows: ReactNode[], at: number | undefined, from: string | null | undefined): ReactNode[] {
+  if (!at || !from) return rows
+  return [...rows.slice(0, at), <ProvisionalLine key="provisional" as="li" from={from} />, ...rows.slice(at)]
 }
 
 /**
@@ -282,15 +311,28 @@ function LateGroup({
   events,
   summary,
   silentAccountId,
+  lineAt,
 }: {
   events: ForecastEvent[]
   summary?: ForecastCurrencySummary
   silentAccountId: number | null
+  /** The row the provisional line goes before, when it falls in this group. */
+  lineAt?: number
 }) {
   const count = summary?.lateCount
   const total = summary?.lateTotal
+  const from = summary?.provisionalFrom
+  const rows = events.map((event, index) => (
+    <EventRow
+      key={`${event.dueDate}|${index}|${event.description}`}
+      event={event}
+      provisionalFrom={from}
+      silentAccountId={silentAccountId}
+    />
+  ))
   return (
     <div className="forecast-month forecast-late">
+      {lineAt === 0 && from && <ProvisionalLine as="p" from={from} />}
       <div className="forecast-month-heading forecast-late-heading">
         <h3 id="forecast-late-heading">
           {summary && count && total !== undefined ? (
@@ -303,14 +345,7 @@ function LateGroup({
         </h3>
       </div>
       <ul className="forecast-month-rows" aria-labelledby="forecast-late-heading">
-        {events.map((event, index) => (
-          <EventRow
-            key={`${event.dueDate}|${index}|${event.description}`}
-            event={event}
-            provisionalFrom={summary?.provisionalFrom}
-            silentAccountId={silentAccountId}
-          />
-        ))}
+        {withLine(rows, lineAt, from)}
       </ul>
     </div>
   )
@@ -358,6 +393,21 @@ export default function EventTimeline({
     a === '' ? 1 : b === '' ? -1 : a.localeCompare(b),
   )
 
+  // In the order on screen, the first row with an event (of a series, any of its
+  // occurrences) on or after the date the balances become provisional.
+  const from = summary?.provisionalFrom
+  const starts = (event: ForecastEvent) => isProvisionalOn(from, event.date)
+  const onScreen = [
+    { group: 'late', rows: late.map((event) => [event]) },
+    ...months.map((month) => ({
+      group: month,
+      rows: (groups.get(month)?.rows ?? []).map((item) => (item.kind === 'series' ? item.events : [item.event])),
+    })),
+  ]
+  const startGroup = onScreen.find(({ rows }) => rows.some((row) => row.some(starts)))
+  const lineAtIn = (group: string) =>
+    startGroup?.group === group ? startGroup.rows.findIndex((row) => row.some(starts)) : undefined
+
   function toggle(key: string) {
     setOpen((current) => {
       const next = new Set(current)
@@ -391,14 +441,19 @@ export default function EventTimeline({
       {usualAccountName && (
         <p className="forecast-usual-account">{usualAccountName}, salvo quando a linha diz outra conta.</p>
       )}
-      {late.length > 0 && <LateGroup events={late} summary={summary} silentAccountId={silentAccountId} />}
+      {late.length > 0 && (
+        <LateGroup events={late} summary={summary} silentAccountId={silentAccountId} lineAt={lineAtIn('late')} />
+      )}
       {months.map((month) => {
         const group = groups.get(month)
         const sums = figures.get(month)
         const headingId = monthHeadingId(month)
         const counted = monthCount(group?.eventCount, lateByMonth.get(month))
+        const lineAt = lineAtIn(month)
         return (
           <div key={month || 'sem-data'} className="forecast-month">
+            {/* Above the heading, not under it: the pinned heading never covers it. */}
+            {lineAt === 0 && from && <ProvisionalLine as="p" from={from} />}
             {/* A heading with no rows under it is not pinned. */}
             <div className="forecast-month-heading" data-bare={group ? undefined : ''}>
               <h3 id={headingId} className="forecast-month-name" tabIndex={-1}>
@@ -409,7 +464,7 @@ export default function EventTimeline({
             </div>
             {group && (
               <ul className="forecast-month-rows" aria-labelledby={headingId}>
-                {group.rows.map(row)}
+                {withLine(group.rows.map(row), lineAt, from)}
               </ul>
             )}
           </div>

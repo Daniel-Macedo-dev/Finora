@@ -97,11 +97,14 @@ function CurrencySection({
     { label: 'entradas', value: summary.unassignedInflows },
     { label: 'saídas', value: summary.unassignedOutflows },
   ].filter((part) => part.value > 0)
-  const provisional = (date: string) =>
+  // The word is seen once in the answer, beside the first figure it is true of;
+  // a second provisional figure keeps it for a screen reader.
+  const lowestProvisional = isProvisionalOn(summary.provisionalFrom, summary.lowestBalanceDate)
+  const provisional = (date: string, seen: boolean) =>
     isProvisionalOn(summary.provisionalFrom, date) && (
       <>
         {' '}
-        <span className="forecast-provisional">provisório</span>
+        <span className={seen ? 'forecast-provisional' : 'visually-hidden'}>provisório</span>
       </>
     )
   return (
@@ -128,14 +131,14 @@ function CurrencySection({
           <span className="forecast-answer-lowest">
             Menor saldo <Balance value={summary.lowestBalance} currency={currency} /> em{' '}
             {formatDate(summary.lowestBalanceDate)}
-            {provisional(summary.lowestBalanceDate)}
+            {provisional(summary.lowestBalanceDate, true)}
           </span>{' '}
           <span className="forecast-answer-today">
             hoje <Balance value={summary.openingBalance} currency={currency} />
           </span>{' '}
           <span className="forecast-answer-end">
             em {formatDate(forecast.to)} <Balance value={summary.closingBalance} currency={currency} />
-            {provisional(forecast.to)}
+            {provisional(forecast.to, !lowestProvisional)}
           </span>
         </p>
 

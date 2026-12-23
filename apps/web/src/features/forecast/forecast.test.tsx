@@ -133,6 +133,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** The text an element shows: what is there only for a screen reader is left out. */
+function seenText(element: Element): string {
+  const copy = element.cloneNode(true) as Element
+  copy.querySelectorAll('.visually-hidden').forEach((hidden) => hidden.remove())
+  return copy.textContent ?? ''
+}
+
+function expectHiddenWord(element: Element) {
+  expect(element).toHaveTextContent('provisório')
+  expect(seenText(element)).not.toContain('provisório')
+}
+
 describe('ForecastPage', () => {
   it('answers in one sentence with the lowest balance and its date, then the flows behind it', async () => {
     renderForecast(BASE_FORECAST)
@@ -512,10 +524,13 @@ describe('ForecastPage', () => {
       })
       const before = (await screen.findByText('Condomínio')).closest('li')!
       expect(before).not.toHaveTextContent('provisório')
-      expect(screen.getByText('Salário').closest('li')).toHaveTextContent('provisório')
+      // A row and a month heading say it to a screen reader only.
+      expectHiddenWord(screen.getByText('Salário').closest('li')!)
       const month = screen.getByRole('heading', { name: /^Agosto de 2026/ }).parentElement!
-      expect(month.querySelector('[data-col="end"]')).toHaveTextContent('provisório')
-      expect(document.querySelector('.forecast-answer-end')).toHaveTextContent('provisório')
+      expectHiddenWord(month.querySelector('[data-col="end"]')!)
+      // The lowest balance is provisional here, so the answer shows the word there and not again.
+      expect(seenText(document.querySelector('.forecast-answer-lowest')!)).toContain('provisório')
+      expectHiddenWord(document.querySelector('.forecast-answer-end')!)
       expect(document.querySelector('.forecast-answer-today')).not.toHaveTextContent('provisório')
     })
 
@@ -593,6 +608,151 @@ describe('ForecastPage', () => {
     for (const part of ['today', 'end']) {
       expect(declaredValue(amount(part), 'font-size', rules), part).toBeUndefined()
     }
+  })
+
+  describe('provisional balances', () => {
+    const base = BASE_FORECAST.events[0]
+    const entry = (description: string, date: string, over: Partial<ForecastEvent> = {}): ForecastEvent => ({
+      ...base,
+      description,
+      date,
+      commitmentId: null,
+      ...over,
+    })
+    const weekly = (date: string) => entry('Feira', date, { amount: -100, commitmentId: 7 })
+    const month = (name: string) => ({ month: name, inflows: 0, outflows: 0, net: 0, endBalance: 2500 })
+    const from = (provisionalFrom: string, events: ForecastEvent[], months = ['2026-08']): Forecast => ({
+      ...BASE_FORECAST,
+      byCurrency: [{ ...BRL_SUMMARY, provisionalFrom, months: months.map(month) }],
+      events,
+    })
+    const says = (day: string) =>
+      `Saldos provisórios a partir de ${day}: um item com “já lançado?” pode estar contado duas vezes.`
+    const notes = () => [...document.querySelectorAll('.forecast-provisional-note')]
+    const heading = (name: RegExp) => screen.getByRole('heading', { level: 3, name })
+    const precedes = (first: Node, second: Node) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    /** The items of a month's list, the line among them told apart from the rows. */
+    const items = (name: RegExp) =>
+      [...screen.getByRole('list', { name }).children].map((item) =>
+        item.classList.contains('forecast-provisional-note')
+          ? 'line'
+          : item.querySelector('.forecast-event-link, .forecast-event-text, .forecast-series-name')!.textContent,
+      )
+
+    it('says it once, above the late group when that comes first, and keeps the word off every row', async () => {
+      const late = entry('Condomínio', '2026-07-14', { dueDate: '2026-07-05', dueStatus: 'LATE', likelyRecorded: true })
+      renderForecast({
+        ...from('2026-07-14', [late, entry('Salário', '2026-08-01')]),
+        byCurrency: [{ ...BRL_SUMMARY, lateCount: 1, lateTotal: -650, provisionalFrom: '2026-07-14' }],
+      })
+      await screen.findByText('Salário')
+      expect(notes().map((note) => note.textContent)).toEqual([says('14/07')])
+      expect(precedes(notes()[0], heading(/^Atrasadas listadas/))).toBe(true)
+      // Outside the heading, which stays pinned over the rows.
+      expect(notes()[0].closest('.forecast-month-heading')).toBeNull()
+      for (const name of ['Condomínio', 'Salário']) expectHiddenWord(screen.getByText(name).closest('li')!)
+      expectHiddenWord(heading(/^Agosto de 2026/).parentElement!)
+      expect(screen.getByText('Condomínio').closest('li')).toHaveTextContent('já lançado?')
+    })
+
+    it('puts it between two rows of a month when the start is in the middle of it', async () => {
+      renderForecast(
+        from('2026-08-10', [
+          entry('Salário', '2026-08-01'),
+          entry('Luz', '2026-08-10'),
+          entry('Água', '2026-08-20'),
+        ]),
+      )
+      await screen.findByText('Salário')
+      expect(items(/^Agosto de 2026/)).toEqual(['Salário', 'line', 'Luz', 'Água'])
+      expect(notes()).toHaveLength(1)
+      expect(notes()[0].tagName).toBe('LI')
+      expect(notes()[0]).toHaveTextContent(says('10/08'))
+      expect(screen.getByText('Salário').closest('li')).not.toHaveTextContent('provisório')
+      expectHiddenWord(screen.getByText('Luz').closest('li')!)
+      // The month closes after the start.
+      expectHiddenWord(heading(/^Agosto de 2026/).parentElement!)
+    })
+
+    it('puts it above the heading of a later month that starts provisional', async () => {
+      renderForecast(
+        from('2026-09-01', [entry('Salário', '2026-08-01'), entry('Luz', '2026-09-05')], ['2026-08', '2026-09']),
+      )
+      await screen.findByText('Salário')
+      expect(notes()).toHaveLength(1)
+      expect(precedes(screen.getByText('Salário'), notes()[0])).toBe(true)
+      expect(precedes(notes()[0], heading(/^Setembro de 2026/))).toBe(true)
+      expect(heading(/^Agosto de 2026/).parentElement).not.toHaveTextContent('provisório')
+    })
+
+    it('puts it above the month when a collapsed series that is first has a later occurrence', async () => {
+      renderForecast(from('2026-08-10', [weekly('2026-08-03'), weekly('2026-08-10'), entry('Luz', '2026-08-20')]))
+      await screen.findByText('Feira')
+      expect(notes()).toHaveLength(1)
+      expect(precedes(notes()[0], heading(/^Agosto de 2026/))).toBe(true)
+      // Opened, the series keeps the line where it is and the word off its rows.
+      await userEvent.click(screen.getByRole('button', { name: /^Feira/ }))
+      const [first, second] = within(screen.getByRole('list', { name: /^Feira: ocorrências/ })).getAllByRole('listitem')
+      expect(notes()).toHaveLength(1)
+      expect(first).not.toHaveTextContent('provisório')
+      expectHiddenWord(second)
+    })
+
+    it('puts it before a collapsed series whose later occurrence is the first provisional one', async () => {
+      renderForecast(
+        from('2026-08-09', [entry('Salário', '2026-08-01'), weekly('2026-08-02'), weekly('2026-08-09')]),
+      )
+      await screen.findByText('Salário')
+      expect(items(/^Agosto de 2026/)).toEqual(['Salário', 'line', 'Feira'])
+    })
+
+    it.each([
+      ['missing, as on an older offline copy', undefined],
+      ['null', null],
+    ])('has no line and no word anywhere when the field is %s', async (_case, provisionalFrom) => {
+      renderForecast({ ...BASE_FORECAST, byCurrency: [{ ...BRL_SUMMARY, provisionalFrom }] })
+      await screen.findByText('Salário')
+      expect(notes()).toHaveLength(0)
+      expect(document.querySelector('.forecast-currency')).not.toHaveTextContent(/provisóri/i)
+    })
+
+    it('gives each currency its own line', async () => {
+      renderForecast({
+        ...BASE_FORECAST,
+        byCurrency: [
+          { ...BRL_SUMMARY, provisionalFrom: '2026-08-10' },
+          { ...USD_SUMMARY, provisionalFrom: '2026-08-02' },
+        ],
+        events: [
+          entry('Salário', '2026-08-01'),
+          entry('Luz', '2026-08-10'),
+          entry('Hosting', '2026-08-02', { currency: 'USD' }),
+        ],
+      })
+      await screen.findByText('Salário')
+      expect(notes().map((note) => note.textContent)).toEqual([says('10/08')])
+      await userEvent.click(screen.getByRole('tab', { name: 'USD' }))
+      expect(notes().map((note) => note.textContent)).toEqual([says('02/08')])
+    })
+
+    it.each([
+      ['beside the lowest balance when its date is provisional', '2026-08-05', 'lowest', 'end'],
+      ['beside the end balance when only that one is', '2026-08-06', 'end', 'lowest'],
+    ])('shows the word once in the answer, %s', async (_case, provisionalFrom, seen, other) => {
+      // The lowest balance is on 05/08 and the horizon ends on 12/10.
+      renderForecast(from(provisionalFrom, BASE_FORECAST.events))
+      await screen.findByText('Salário')
+      const answer = document.querySelector('.forecast-answer')!
+      const part = (name: string) => answer.querySelector(`.forecast-answer-${name}`)!
+      expect(seenText(answer).match(/provisório/g)).toHaveLength(1)
+      expect(seenText(part(seen))).toContain('provisório')
+      expect(seenText(part(other))).not.toContain('provisório')
+      // The other figure keeps the word for a screen reader when it is provisional too.
+      if (other === 'end') expectHiddenWord(part(other))
+      else expect(part(other)).not.toHaveTextContent('provisório')
+      expect(part('today')).not.toHaveTextContent('provisório')
+    })
   })
 
   describe('the account of a row', () => {
