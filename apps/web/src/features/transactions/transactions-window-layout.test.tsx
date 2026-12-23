@@ -79,6 +79,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** A date in the browser's own calendar, counted from today. */
+function dayFromNow(offset: number): string {
+  const now = new Date()
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`
+}
+
+/** The Marco is decoration (aria-hidden), so it has no role to ask for. */
+const ringOf = (heading: HTMLElement) => heading.querySelector('[data-marco]')
+
 describe('transações na janela do aplicativo', () => {
   it('o Tab vai das ações ao mês, aos filtros, ao menu da linha e à paginação, sem parar na coluna', async () => {
     const user = userEvent.setup()
@@ -134,6 +145,58 @@ describe('transações na janela do aplicativo', () => {
 
     expect(await screen.findByText('1 transação')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Resumo do mês' })).toBeNull()
+  })
+
+  it('o anel marca hoje, que é o primeiro grupo, e nenhum outro dia', async () => {
+    renderPage([
+      { ...ROW, id: 1, date: dayFromNow(0) },
+      { ...ROW, id: 2, date: dayFromNow(-1) },
+    ])
+    const [today, yesterday] = await screen.findAllByRole('heading', { level: 3 })
+
+    expect(today).toHaveTextContent('Hoje')
+    expect(ringOf(today)).not.toBeNull()
+    expect(yesterday).toHaveTextContent('Ontem')
+    expect(ringOf(yesterday)).toBeNull()
+  })
+
+  it('sem lançamento hoje, nenhum dia leva o anel', async () => {
+    renderPage([
+      { ...ROW, id: 1, date: dayFromNow(-1) },
+      { ...ROW, id: 2, date: dayFromNow(-3) },
+    ])
+    const headings = await screen.findAllByRole('heading', { level: 3 })
+
+    expect(headings).toHaveLength(2)
+    for (const heading of headings) expect(ringOf(heading)).toBeNull()
+  })
+
+  it('com um lançamento futuro acima, o anel segue em hoje', async () => {
+    renderPage([
+      { ...ROW, id: 1, date: dayFromNow(2) },
+      { ...ROW, id: 2, date: dayFromNow(0) },
+    ])
+    const [future, today] = await screen.findAllByRole('heading', { level: 3 })
+
+    expect(ringOf(future)).toBeNull()
+    expect(today).toHaveTextContent('Hoje')
+    expect(ringOf(today)).not.toBeNull()
+  })
+
+  it('conta e forma de pagamento ficam inteiras para leitor de tela e na dica', async () => {
+    renderPage([
+      {
+        ...ROW,
+        account: { id: 1, name: 'Conta compartilhada das despesas da casa', type: 'CHECKING' },
+        paymentMethod: 'DEBIT',
+      },
+    ])
+
+    const full = await screen.findByText('Conta compartilhada das despesas da casa, Débito')
+    expect(full.closest('[aria-hidden="true"]')).toBeNull()
+    expect(screen.getByTitle('Conta compartilhada das despesas da casa, Débito')).toContainElement(full)
+    // The method is a piece of its own, which the stylesheet never shrinks.
+    expect(screen.getByText(', Débito')).toBeInTheDocument()
   })
 
   it('mês sem lançamentos mostra só o convite, sem somas nem contagem', async () => {

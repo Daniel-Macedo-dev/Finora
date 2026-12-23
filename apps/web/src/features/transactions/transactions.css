@@ -389,15 +389,21 @@
   flex: none;
 }
 
+/* The Marco's place, kept on days that have none: every date starts alike. As
+   wide as a row's dot, so the ring sits over the dots and the date over the
+   names. */
+.tx-day-mark {
+  display: inline-flex;
+  justify-content: center;
+  flex: none;
+  width: 8px;
+}
+
 .tx-day .regua {
   flex: 1 1 auto;
   width: auto;
   min-width: var(--space-lg);
   margin-left: var(--space-xs);
-}
-
-.tx-ledger > .visually-hidden + .tx-day {
-  border-top: 0;
 }
 
 .tx-list {
@@ -546,9 +552,38 @@
 
 .tx-payment-text {
   display: block;
+  white-space: nowrap;
+}
+
+/* One line: the method keeps its whole width and the account takes the rest.
+   Inside the account only the stretches it shares with other accounts shrink;
+   the words that tell it apart ([data-keep]) do not. */
+.tx-payment-shown {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.tx-account {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tx-account > span {
+  flex: 0 1 auto;
+  min-width: 1.5em;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.tx-account > span[data-keep] {
+  flex: none;
+}
+
+.tx-method {
+  flex: none;
 }
 
 .tx-payment-link {
@@ -670,13 +705,15 @@
 }
 
 @media (min-width: 900px) {
-  /* The menu sits left of the amount and shows on hover, so the amount always
-     ends at the card's inner edge (20px), with or without the menu. */
+  /* The menu closes the row, after the amount. Its track is as wide in every
+     row, shown or not, so all the amounts end on one edge. The account and the
+     method get the widest of the text tracks. */
   .tx-row {
     grid-template-columns:
-      8px minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 36px minmax(8.5rem, auto);
-    grid-template-areas: 'dot main cat pay menu amount';
-    padding-right: var(--tx-pad);
+      8px minmax(0, 2.1fr) minmax(0, 1fr) minmax(0, 2.5fr) minmax(8.5rem, auto) 36px;
+    grid-template-areas: 'dot main cat pay amount menu';
+    column-gap: var(--space-sm);
+    padding-right: var(--space-sm);
   }
 
   .btn.tx-menu-button {
@@ -1133,6 +1170,19 @@
     background: var(--bg-page);
   }
 
+  /* The paper fades out over the entries' column, so a row whose day has let go
+     slides under it instead of being sliced. Invisible over bare paper. */
+  .tx-toolbar::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    right: calc(var(--tx-column) + var(--space-md));
+    left: 0;
+    height: var(--space-sm);
+    background: linear-gradient(var(--bg-page), transparent);
+    pointer-events: none;
+  }
+
   /* One control, one edge: the arrows drop their own boxes, and the picker
      wears the same edge and height as the fields beside it. */
   .tx-toolbar .month-picker {
@@ -1207,22 +1257,40 @@
 
   /* Nothing is clipped here (a row's focus ring must show), so the tinted ends
      round their own corners inside the card's. */
-  .tx-ledger > h2 + .tx-day {
+  .tx-ledger > h2 + .tx-day-group > .tx-day {
     border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
   }
 
-  .tx-ledger > .tx-list:last-child > .tx-row:last-child {
+  .tx-ledger > .tx-day-group:last-child > .tx-list > .tx-row:last-child {
     border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
   }
 
-  /* The day stays under the toolbar while its entries scroll, so a row is cut
-     by a day band, never by bare paper, and the date is always in sight. */
+  /* The day stays under the toolbar while its own entries scroll. The margin of
+     one row, taken back by the list, makes it let go when less than a whole row
+     of its day is left: it never stands over an empty strip or another day. */
   .tx-day {
     position: sticky;
     top: calc(var(--topbar-height) + var(--tx-toolbar-height));
     z-index: 1;
+    margin-bottom: var(--row-height);
     color: var(--ink-primary);
     font-weight: var(--fw-strong);
+  }
+
+  .tx-day + .tx-list {
+    margin-top: calc(-1 * var(--row-height));
+  }
+
+  /* A soft edge under the band: a row going under it reads as scrolling. */
+  .tx-day::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    height: var(--space-sm);
+    background: linear-gradient(var(--border), transparent);
+    pointer-events: none;
   }
 
   /* The description leads its row; category and payment stay quiet. */
@@ -1285,8 +1353,8 @@
     padding: var(--space-xs) 0 0;
   }
 
-  /* Each currency: its code, then label left and figure right. Space parts one
-     currency from the next; the one rule inside is the total's. */
+  /* Each currency: its code, then label left and figure right. A rule parts one
+     currency from the next (from 640px, above); another rules off the total. */
   .tx-summary-row {
     flex-direction: column;
     align-items: stretch;
@@ -1295,7 +1363,7 @@
   }
 
   .tx-summary-row + .tx-summary-row {
-    border-top: 0;
+    margin-top: var(--space-xs);
   }
 
   /* The balance is what its currency comes to: ruled off, larger and heavier. */

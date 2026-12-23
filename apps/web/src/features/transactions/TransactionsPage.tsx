@@ -1,4 +1,4 @@
-import { Fragment, useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ChevronDown, Ellipsis, FileUp, ListFilter, Plus } from 'lucide-react'
@@ -26,6 +26,7 @@ import { PAYMENT_METHOD_LABELS, type TransactionType } from '../shared/types'
 import TransactionDialog from './TransactionDialog'
 import { dotColor } from './categoryDot'
 import EmptyLedger from './EmptyLedger'
+import PaymentText from './PaymentText'
 import { useDeleteTransaction, useTransactions } from './api'
 import type { Transaction } from './types'
 import { useOptionalVault } from '../../offline/VaultProvider'
@@ -66,16 +67,6 @@ function summaryLines(data: DashboardData | undefined): SummaryLine[] {
     expense: amountOf(expense, currency),
     result: amountOf(result, currency),
   }))
-}
-
-/** "Nubank, Pix": the account first, then the method; either may be missing. */
-function paymentSummary(transaction: Transaction): string {
-  return [
-    transaction.account?.name,
-    transaction.paymentMethod ? PAYMENT_METHOD_LABELS[transaction.paymentMethod] : null,
-  ]
-    .filter(Boolean)
-    .join(', ')
 }
 
 const dayHeading = new Intl.DateTimeFormat('pt-BR', {
@@ -282,6 +273,13 @@ export default function TransactionsPage() {
     vault?.mappings,
   )
   const days = groupByDay(rows)
+  // Read at each render, so the ring follows the calendar, not the first group.
+  const today = localIso(new Date())
+  // The rows' own names too: the account list may still be loading.
+  const accountNames = [
+    ...(accounts.data ?? []).map((account) => account.name),
+    ...rows.flatMap(({ item }) => (item.account ? [item.account.name] : [])),
+  ]
   // The running position of each row on the page, for the settle stagger.
   const glideOf = new Map<number, number>()
   for (const day of days) {
@@ -493,9 +491,13 @@ export default function TransactionsPage() {
                 Lista de transações
               </h2>
               {days.map((day, dayIndex) => (
-                <Fragment key={day.date}>
-                  <h3 className="tx-day" data-first={dayIndex === 0 ? '' : undefined}>
-                    {dayIndex === 0 && <Marco size="sm" settle delay="80ms" />}
+                // The group is what its date sticks within: it leaves with its day.
+                <div className="tx-day-group" key={day.date}>
+                  <h3 className="tx-day">
+                    {/* The slot stays on every day, so the dates line up. */}
+                    <span className="tx-day-mark">
+                      {day.date === today && <Marco size="sm" settle delay="80ms" />}
+                    </span>
                     <time dateTime={day.date}>{formatDayHeading(day.date)}</time>
                     {dayNote(day.date) && <span className="tx-day-note">{dayNote(day.date)}</span>}
                     <Regua
@@ -562,9 +564,15 @@ export default function TransactionsPage() {
                               <span className="badge badge-warning">Crédito legado</span>
                             </Link>
                           ) : transaction.paymentMethod || transaction.account ? (
-                            <span className="tx-payment-text" title={paymentSummary(transaction)}>
-                              {paymentSummary(transaction)}
-                            </span>
+                            <PaymentText
+                              account={transaction.account?.name}
+                              method={
+                                transaction.paymentMethod
+                                  ? PAYMENT_METHOD_LABELS[transaction.paymentMethod]
+                                  : null
+                              }
+                              accountNames={accountNames}
+                            />
                           ) : null}
                         </div>
                         <Money
@@ -605,7 +613,7 @@ export default function TransactionsPage() {
                       </li>
                     ))}
                   </ul>
-                </Fragment>
+                </div>
               ))}
             </div>
           </section>

@@ -201,6 +201,34 @@ describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
     expect(day).toMatch(/z-index\s*:\s*1/)
   })
 
+  it('o dia solta quando resta menos de uma linha e tem borda suave embaixo', () => {
+    expect(windowRule('.tx-day')).toMatch(/margin-bottom\s*:\s*var\(--row-height\)/)
+    expect(windowRule('.tx-day + .tx-list')).toMatch(
+      /margin-top\s*:\s*calc\(-1 \* var\(--row-height\)\)/,
+    )
+    expect(windowRule('.tx-day::after')).toMatch(/linear-gradient\(var\(--border\), transparent\)/)
+  })
+
+  it('o menu da linha vem depois do valor, numa faixa de largura fixa', () => {
+    const row = windowRule('.tx-row')
+    expect(row).toMatch(/grid-template-areas\s*:\s*'dot main cat pay amount menu'/)
+    expect(row).toMatch(/minmax\(8\.5rem, auto\) 36px/)
+  })
+
+  it('a forma de pagamento e as palavras que distinguem a conta não encolhem', () => {
+    const fixed = (selector: string) =>
+      rules.find((rule) => rule.media === null && rule.selector === selector)?.body
+    expect(fixed('.tx-method')).toMatch(/flex\s*:\s*none/)
+    expect(fixed('.tx-account > span[data-keep]')).toMatch(/flex\s*:\s*none/)
+  })
+
+  it('uma régua separa uma moeda da seguinte no resumo', () => {
+    const between = rules.filter((rule) => rule.selector === '.tx-summary-row + .tx-summary-row')
+    expect(between.some((rule) => /border-top\s*:\s*1px solid var\(--border\)/.test(rule.body))).toBe(true)
+    // Nothing later takes the rule away again.
+    expect(between.filter((rule) => /border-top\s*:\s*0/.test(rule.body))).toEqual([])
+  })
+
   it('o foco que volta para a lista não fica atrás da barra nem do dia presos', () => {
     expect(windowRule('.tx-ledger :is(h2, a, button)')).toMatch(
       /scroll-margin-top\s*:\s*calc\(var\(--tx-toolbar-height\) \+ var\(--space-xl\)\)/,
