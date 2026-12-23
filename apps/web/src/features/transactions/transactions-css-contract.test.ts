@@ -105,7 +105,8 @@ describe('contrato da folha de estilo de transações', () => {
     const list = parse(menuCss).filter((rule) => /\.action-menu$/.test(rule.selector))
     expect(list.length).toBeGreaterThan(0)
     const widths = list.flatMap((rule) =>
-      [...rule.body.matchAll(/min-width\s*:\s*([\d.]+)rem/g)].map((match) => parseFloat(match[1]) * 16),
+      // `min(12.5rem, …)`: the floor is the rem value; the other term only caps it to the screen.
+      [...rule.body.matchAll(/min-width\s*:\s*(?:min\(\s*)?([\d.]+)rem/g)].map((match) => parseFloat(match[1]) * 16),
     )
     expect(widths.length).toBeGreaterThan(0)
     for (const width of widths) expect(width).toBeGreaterThanOrEqual(144)
