@@ -292,17 +292,50 @@ function currencyInList(list: unknown, id: number): CurrencyCode | null {
 }
 
 /** A transaction read on its own, or one of the pages already cached. */
-function transactionCurrency(
+function savedTransaction(
   client: QueryClient,
   id: number,
   fetched: unknown,
-): CurrencyCode | null {
-  if (isRecord(fetched) && fetched.id === id) return validCurrency(fetched)
+): Record<string, unknown> | null {
+  if (isRecord(fetched) && fetched.id === id) return fetched
   for (const [, data] of client.getQueriesData<unknown>({ queryKey: ['transactions'] })) {
-    const found = isRecord(data) ? currencyInList(data.content, id) : null
-    if (found) return found
+    if (!isRecord(data) || !Array.isArray(data.content)) continue
+    const row = data.content.find((candidate) => isRecord(candidate) && candidate.id === id)
+    if (isRecord(row)) return row
   }
   return null
+}
+
+/** An edit of a transaction that already has a currency of its own. */
+function editsTransaction(entry: OutboxEntry): boolean {
+  return entry.resourceType === 'TRANSACTION' && keepsRecordCurrency(entry)
+}
+
+function refusedForAccount(entry: OutboxEntry): boolean {
+  return editsTransaction(entry) && entry.lastError?.code === 'ACCOUNT_CURRENCY_MISMATCH'
+}
+
+/**
+ * The account the record had before this edit (null: none), from the server
+ * snapshot, the saved record or its queued creation. Undefined when unknown.
+ */
+function savedAccountId(
+  client: QueryClient,
+  entry: OutboxEntry,
+  snapshot: Record<string, unknown> | null,
+  fetched: unknown,
+  queue: QueueView,
+): number | null | undefined {
+  const id = recordServerId(entry, queue.mappings)
+  if (id === null) {
+    const created = queue.entries.find(
+      (candidate) => candidate.operation === 'CREATE' && sameResource(candidate, entry),
+    )
+    return created ? accountOf(created) : undefined
+  }
+  const saved = snapshot && 'account' in snapshot ? snapshot : savedTransaction(client, id, fetched)
+  if (!saved) return undefined
+  return isRecord(saved.account) && typeof saved.account.id === 'number' ? saved.account.id : null
 }
 
 interface Records {
@@ -335,7 +368,8 @@ function recordCurrency(
     return cachedItemCurrency(client, id, records.wishlist)
   }
   if (entry.resourceType === 'GOAL') return currencyInList(records.goals, id)
-  return transactionCurrency(client, id, records.transaction)
+  const saved = savedTransaction(client, id, records.transaction)
+  return saved ? validCurrency(saved) : null
 }
 
 /**
@@ -362,6 +396,10 @@ function resolveCurrency(
   const accountCurrency = accounts.find((account) => account.id === accountId)?.currency
   const owner = CHILD_RESOURCES.has(entry.resourceType)
     ? parentCurrency(client, entry, records.wishlist, queue)
+    : editsTransaction(entry) && accountId !== null
+      ? // The record's currency, never the one of an account it was moved to.
+        (recordCurrency(client, entry, records, queue, accounts) ??
+        (refusedForAccount(entry) ? null : (accountCurrency ?? null)))
     : accountId !== null
       ? (accountCurrency ?? null)
       : keepsRecordCurrency(entry)
@@ -416,6 +454,8 @@ export interface EntryCurrencyState {
    * still loading, or none of them is it.
    */
   awaitingAccount: boolean
+  /** Set when the edit moves a transaction to an account it cannot go to. */
+  droppedAccount: { savedAccountId: number | null; chosenCurrency: CurrencyCode | null } | null
   /**
    * True when nothing on the entry names its currency, it is a root resource
    * without an account and it keeps no record's currency, so the amounts are in
@@ -446,9 +486,8 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
   const transactionId =
     entry.resourceType === 'TRANSACTION' &&
     keepsRecord &&
-    accountOf(entry) === null &&
-    validCurrency(snapshot) === null &&
-    validCurrency(entry.payload) === null
+    (accountOf(entry) !== null ||
+      (validCurrency(snapshot) === null && validCurrency(entry.payload) === null))
       ? recordServerId(entry, vault?.mappings ?? [])
       : null
   const transaction = useQuery({
@@ -481,14 +520,33 @@ export function useEntryCurrencyState(entry: OutboxEntry): EntryCurrencyState {
     resolved === null &&
     followsBase &&
     (entry.operation === 'CREATE' || (entry.resourceType === 'BUDGET' && !!entry.baseCurrency))
-  const awaitingAccount = resolved === null && accountOf(entry) !== null
+  const chosenId = accountOf(entry)
+  const refused = refusedForAccount(entry)
+  const awaitingAccount = resolved === null && chosenId !== null && !refused
   const awaitingRecord =
     resolved === null &&
     keepsRecord &&
-    accountOf(entry) === null &&
-    !(entry.resourceType === 'TRANSACTION' && !entry.baseCurrency)
+    (refused ||
+      (chosenId === null && !(entry.resourceType === 'TRANSACTION' && !entry.baseCurrency)))
   const awaiting = awaitingParent || awaitingBase || awaitingAccount || awaitingRecord
+  // A move to an account of another currency can only be refused: the way out
+  // is to send the edit with the account the record already had.
+  let droppedAccount: EntryCurrencyState['droppedAccount'] = null
+  if (editsTransaction(entry) && chosenId !== null && resolved !== null) {
+    const chosen = accounts.data?.find((account) => account.id === chosenId)?.currency
+    const saved = savedAccountId(queryClient, entry, snapshot, transaction.data, {
+      entries: vault?.entries ?? [],
+      mappings: vault?.mappings ?? [],
+    })
+    if (saved !== undefined && saved !== chosenId && (refused || (chosen && chosen !== resolved))) {
+      droppedAccount = {
+        savedAccountId: saved,
+        chosenCurrency: chosen !== resolved ? (chosen ?? null) : null,
+      }
+    }
+  }
   return {
+    droppedAccount,
     currency: resolved ?? (awaiting ? null : LEGACY_CURRENCY),
     resolved,
     awaitingParent,
