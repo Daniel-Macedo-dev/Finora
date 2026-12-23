@@ -140,6 +140,18 @@
   text-decoration: underline;
 }
 
+.month-grid-ahead {
+  color: var(--ink-muted);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+}
+
+.month-grid-none {
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
 .month-grid-skeleton {
   display: inline-block;
   width: 70%;
@@ -154,19 +166,6 @@
 }
 
 /* ---------- shared bits of the panel and its messages ---------- */
-
-.dash-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target-min);
-  color: var(--ink-secondary);
-  font-size: var(--fs-label);
-  text-decoration: underline;
-}
-
-.dash-link:hover {
-  color: var(--ink-primary);
-}
 
 .dash-empty {
   color: var(--ink-secondary);
@@ -328,10 +327,6 @@
   color: var(--ink-secondary);
   font-size: var(--fs-label);
   font-weight: var(--fw-label);
-}
-
-.insight-more {
-  margin-top: var(--space-xs);
 }
 
 /* A standing limitation, not a failure: styled as an explanation next to the

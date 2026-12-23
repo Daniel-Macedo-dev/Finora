@@ -148,13 +148,19 @@ export default function DashboardPage() {
   const [month, setMonth] = useState(currentMonth())
   const [chosenCurrency, setCurrency] = useState<CurrencyCode | null>(null)
   const [observationsOpen, setObservationsOpen] = useState(false)
-  const dashboard = useDashboard(month)
+  // The last month stays drawn while the next one loads, so the grid and the
+  // control just pressed are not taken from under the keyboard.
+  const dashboard = useDashboard(month, { keepPrevious: true })
   const insights = useInsights(month)
   const offline = useIsOffline()
 
   // Six months can cross a year: two reads then, one otherwise (same key).
+  // The report refuses a year after the current one, so it is never asked for.
   const months = sixMonths(month)
-  const yearOf = (key: string) => Math.max(FIRST_REPORT_YEAR, Number(key.slice(0, 4)))
+  const thisYear = Number(currentMonth().slice(0, 4))
+  const noneToCompare = months.every((key) => Number(key.slice(0, 4)) > thisYear)
+  const yearOf = (key: string) =>
+    Math.min(thisYear, Math.max(FIRST_REPORT_YEAR, Number(key.slice(0, 4))))
   const firstYear = yearOf(months[0] as string)
   const lastYear = yearOf(month)
   const earlier = useAnnualReport(firstYear)
@@ -249,8 +255,16 @@ export default function DashboardPage() {
       ) : (
         <div className="month-summary">
           <section className="month-result" aria-label="Resultado do mês">
-            <Sentence data={data} month={month} currency={currency} />
-            {offline || reportFailed ? (
+            {dashboard.isPlaceholderData ? (
+              <p className="month-sentence" role="status">
+                Carregando o resumo de {monthWord(month)}…
+              </p>
+            ) : (
+              <Sentence data={data} month={month} currency={currency} />
+            )}
+            {noneToCompare ? (
+              <p className="month-grid-none">Ainda sem comparação para estes meses.</p>
+            ) : offline || reportFailed ? (
               <MonthGridUnavailable
                 offline={offline || reads.some((read) => read.error instanceof NetworkError)}
                 onRetry={() => {
@@ -269,7 +283,9 @@ export default function DashboardPage() {
             )}
           </section>
 
-          <Notes data={data} reportTotals={offline || reportFailed ? [] : reportTotals} />
+          {!dashboard.isPlaceholderData && (
+            <Notes data={data} reportTotals={offline || reportFailed ? [] : reportTotals} />
+          )}
         </div>
       )}
 

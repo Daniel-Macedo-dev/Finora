@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyTotals, type CurrencyCode, type CurrencyTotals } from '../../lib/money'
@@ -84,6 +85,8 @@ function server(held: Map<string, Month>) {
     held_back: new Map<string, () => void>(),
     slow: new Set<string>(),
     reads: [] as string[],
+    insights: [] as unknown[],
+    withIncomeCategory: false,
   }
   const answer = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -101,13 +104,25 @@ function server(held: Map<string, Month>) {
       }
       if (path === '/reports/annual') {
         const year = Number(url.searchParams.get('year'))
-        return Promise.resolve(
-          year === state.failingYear ? answer({ status: 500 }, 500) : answer(reportOf(year, state.held)),
-        )
+        // Like the API, which refuses a year after the current one.
+        if (year > Number(currentMonth().slice(0, 4))) return Promise.resolve(answer({ status: 400 }, 400))
+        const report = reportOf(year, state.held)
+        if (state.withIncomeCategory) {
+          for (const month of report.months) {
+            if (month.byCategory.length === 0) continue
+            month.byCategory.push({
+              categoryId: 2,
+              categoryName: 'Salário',
+              type: 'INCOME',
+              nativeByCurrency: [{ currency: 'BRL', amount: 100 }],
+            })
+          }
+        }
+        return Promise.resolve(year === state.failingYear ? answer({ status: 500 }, 500) : answer(report))
       }
       if (path === '/insights') {
         return Promise.resolve(
-          answer({ insights: [], aggregateCoverage: { complete: true, missingCurrencies: [], unavailableRules: [] } }),
+          answer({ insights: state.insights, aggregateCoverage: { complete: true, missingCurrencies: [], unavailableRules: [] } }),
         )
       }
       return Promise.resolve(answer({}))
@@ -244,5 +259,155 @@ describe('month summary', () => {
     expect(within(dialog).getByRole('region', { name: 'Observações' })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }))
     expect(button).toHaveFocus()
+  })
+
+  it('lists every observation the button counts', async () => {
+    const api = server(new Map([[now, { result: 1 }]]))
+    api.insights = Array.from({ length: 5 }, (_, index) => ({
+      type: 'GOAL_OFF_PACE',
+      severity: 'INFO',
+      title: `Observação ${index + 1}`,
+      message: 'Texto',
+      amount: null,
+      currency: null,
+    }))
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Observações (5)' }))
+    const dialog = screen.getByRole('dialog', { name: 'Observações' })
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(5)
+    expect(within(dialog).queryByRole('link', { name: /Ver todos/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps the tint of the chosen month through the income group row', async () => {
+    const api = server(new Map([[now, { result: 1 }]]))
+    api.withIncomeCategory = true
+    open()
+    await leftOver()
+    const row = screen.getByText('Entradas por categoria').closest('tr') as HTMLElement
+    expect(row.lastElementChild).toHaveClass('month-grid-chosen')
+  })
+})
+
+/* ---------- months the annual report does not answer for yet ---------- */
+
+const thisYear = Number(now.slice(0, 4))
+/** Clicks on "Próximo mês" from today to a month of this year (13 and up: of the next). */
+const stepsTo = (month: number) => month - Number(now.slice(5))
+
+async function forward(steps: number) {
+  for (let step = 0; step < steps; step++) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Próximo mês' }))
+  }
+}
+
+/** Every month of this year holds a result. */
+const wholeYear = () =>
+  new Map(
+    Array.from({ length: 12 }, (_, index): [string, Month] => [
+      `${thisYear}-${String(index + 1).padStart(2, '0')}`,
+      { result: index + 1 },
+    ]),
+  )
+
+const yearsRead = (reads: string[]) =>
+  [...new Set(reads.filter((url) => url.startsWith('/reports/annual')).map((url) => Number(url.slice(-4))))]
+
+describe('month summary past the current year', () => {
+  it('shows all six months up to December of this year', async () => {
+    server(wholeYear())
+    open()
+    await forward(stepsTo(12))
+    const cells = await leftOver()
+    expect(cells).toHaveLength(6)
+    expect(cells.join()).not.toContain('Ainda sem comparação')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps five months in January of next year and says the sixth has no comparison yet', async () => {
+    const api = server(wholeYear())
+    open()
+    await forward(stepsTo(13))
+    const cells = await leftOver()
+    expect(cells.slice(0, 5)).toEqual(['R$ 8,00', 'R$ 9,00', 'R$ 10,00', 'R$ 11,00', 'R$ 12,00'])
+    expect(cells[5]).toBe('Ainda sem comparação')
+    const category = screen.getByRole('rowheader', { name: 'Moradia' }).closest('tr') as HTMLElement
+    expect(category.lastElementChild).toHaveTextContent('Ainda sem comparação')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(yearsRead(api.reads)).toEqual([thisYear])
+  })
+
+  it.each([18, 21])('replaces the empty grid with a plain line (%i months from January)', async (month) => {
+    const api = server(wholeYear())
+    open()
+    await forward(stepsTo(month))
+    expect(await screen.findByText('Ainda sem comparação para estes meses.')).toBeInTheDocument()
+    await waitFor(() => expect(sentence()).toContain('nenhum lançamento'))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument()
+    expect(yearsRead(api.reads)).toEqual([thisYear])
+  })
+})
+
+/* ---------- focus while the next month loads ---------- */
+
+describe('month summary while the chosen month loads', () => {
+  const two = addMonths(now, -2)
+
+  /** Chooses with the keyboard while the answer of `target` waits. */
+  async function chooseSlowly(name: string, target: string) {
+    const api = server(
+      new Map([
+        [now, { result: 30 }],
+        [two, { result: 20 }],
+        [previous, { result: 10 }],
+      ]),
+    )
+    api.slow.add(target)
+    open()
+    await leftOver()
+    const table = screen.getByRole('table')
+    const button = screen.getByRole('button', { name })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+
+    expect(document.activeElement).toBe(button)
+    expect(table).toBeInTheDocument()
+    expect(sentence()).toContain('Carregando')
+    expect(sentence()).not.toContain('R$')
+
+    await waitFor(() => expect(api.held_back.has(target)).toBe(true))
+    api.held_back.get(target)?.()
+    await waitFor(() => expect(sentence()).not.toContain('Carregando'))
+    expect(document.activeElement).toBe(button)
+  }
+
+  it('keeps the focus on the month heading pressed', async () => {
+    await chooseSlowly(formatMonth(two), two)
+  })
+
+  it('keeps the focus on "Mês anterior"', async () => {
+    await chooseSlowly('Mês anterior', previous)
+  })
+
+  it('keeps the focus on "Próximo mês"', async () => {
+    await chooseSlowly('Próximo mês', addMonths(now, 1))
+  })
+
+  it('keeps the focus on "Próximo mês" when no column is left to compare', async () => {
+    const api = server(wholeYear())
+    const target = `${thisYear + 1}-06`
+    api.slow.add(target)
+    open()
+    await forward(stepsTo(17))
+    await leftOver()
+    const button = screen.getByRole('button', { name: 'Próximo mês' })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(document.activeElement).toBe(button)
+    expect(await screen.findByText('Ainda sem comparação para estes meses.')).toBeInTheDocument()
+    api.held_back.get(target)?.()
+    await waitFor(() => expect(sentence()).toContain('nenhum lançamento'))
+    expect(document.activeElement).toBe(button)
   })
 })

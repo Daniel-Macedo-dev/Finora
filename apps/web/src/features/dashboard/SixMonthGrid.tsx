@@ -75,6 +75,9 @@ export default function SixMonthGrid({
   const expenses = rows.filter((row) => row.type === 'EXPENSE')
   const incomes = rows.filter((row) => row.type === 'INCOME')
   const tint = (month: string) => (month === chosen ? 'month-grid-chosen' : undefined)
+  // The report stops at the current year: a later month has nothing to compare
+  // yet, which is not the same as a month with no entry.
+  const notYet = (month: string) => month.slice(0, 4) > today.slice(0, 4)
 
   function totalCell(report: MonthReport | undefined, key: (typeof TOTAL_ROWS)[number]['key']): Cell {
     // A month with no entry at all is a dash in every row, never a zero.
@@ -88,11 +91,16 @@ export default function SixMonthGrid({
       <th scope="row">{row.name}</th>
       {months.map((month, index) => (
         <td key={month} className={tint(month)}>
-          <Figure
-            cell={row.cells[index] ?? { kind: 'none' }}
-            currency={currency}
-            about={`${row.name}, ${formatMonth(month)}`}
-          />
+          {notYet(month) ? (
+            // Said aloud in every cell; on screen the total rows are enough.
+            <span className="visually-hidden">Ainda sem comparação</span>
+          ) : (
+            <Figure
+              cell={row.cells[index] ?? { kind: 'none' }}
+              currency={currency}
+              about={`${row.name}, ${formatMonth(month)}`}
+            />
+          )}
         </td>
       ))}
     </tr>
@@ -139,7 +147,9 @@ export default function SixMonthGrid({
               <th scope="row">{label}</th>
               {months.map((month, index) => (
                 <td key={month} className={tint(month)}>
-                  {loading && !reports[index] ? (
+                  {notYet(month) ? (
+                    <span className="month-grid-ahead">Ainda sem comparação</span>
+                  ) : loading && !reports[index] ? (
                     <span className="skeleton month-grid-skeleton" aria-hidden="true" />
                   ) : (
                     <Figure
@@ -158,9 +168,11 @@ export default function SixMonthGrid({
         {!loading && incomes.length > 0 && (
           <tbody>
             <tr className="month-grid-group">
-              <th scope="colgroup" colSpan={months.length + 1}>
+              <th scope="colgroup" colSpan={months.length}>
                 Entradas por categoria
               </th>
+              {/* The chosen month is the last column: its tint does not break here. */}
+              <td className={tint(chosen)} />
             </tr>
             {incomes.map(categoryRow)}
           </tbody>
