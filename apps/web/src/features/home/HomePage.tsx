@@ -10,6 +10,7 @@ import { useCommitments } from '../commitments/api'
 import { useDashboard } from '../dashboard/api'
 import { useForecast } from '../forecast/api'
 import type { ForecastEvent } from '../forecast/types'
+import { useAccounts } from '../shared/api'
 import type { Transaction } from '../transactions/types'
 import Entries from './Entries'
 import WaitingRow, { type RowState } from './WaitingRow'
@@ -66,6 +67,7 @@ export default function HomePage() {
   const newBalance = updating(dashboard, ['dashboard', currentMonth()])
   const newForecast = updating(forecast, ['forecast', days30or90, null])
   const commitments = useCommitments()
+  const accounts = useAccounts()
   const thisMonth = useMonthEntries(today.slice(0, 7), fromCopy)
   const lastMonth = useMonthEntries(addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7), fromCopy)
 
@@ -127,8 +129,9 @@ export default function HomePage() {
   const open = inCurrency.filter((event) => !event.unassigned)
   const loose = inCurrency.length - open.length
 
+  // By the accounts, not the balances: the API lists no group for a zero one.
   const empty =
-    !!dashboard.data && !!forecast.data && balances.length === 0 && events.length === 0 && entries.length === 0
+    !!dashboard.data && !!forecast.data && accounts.data?.length === 0 && events.length === 0 && entries.length === 0
     && ordered.length === 0
 
   let headline: ReactNode

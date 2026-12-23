@@ -45,6 +45,8 @@ const server = {
   provisional: true,
   missingRate: false,
   empty: false,
+  /** With `empty`: there is one account, at zero. */
+  zeroAccount: false,
   /** The plan is a recurring card purchase of R$ 300 in 3 installments. */
   cardPlan: false,
   /** The invoice due day of that purchase, when it is not the purchase's own day. */
@@ -85,7 +87,7 @@ function reset() {
   Object.assign(server, {
     posts: [], plan: 'SCHEDULED', planLinked: false, planDate: LATE_DAY, rent: 'SCHEDULED', rentLinked: false,
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
-    down: false, gate: null, provisional: true, missingRate: false, empty: false,
+    down: false, gate: null, provisional: true, missingRate: false, empty: false, zeroAccount: false,
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false,
   })
@@ -281,7 +283,10 @@ beforeEach(() => {
       return respond({ content, totalElements: content.length })
     }
     if (path === '/accounts') {
-      return respond(server.empty ? [] : [{ id: 1, name: 'Conta Corrente', currency: 'BRL', currentBalance: 5112.4, archived: false }])
+      const balance = server.zeroAccount ? 0 : 5112.4
+      return respond(server.empty && !server.zeroAccount
+        ? []
+        : [{ id: 1, name: 'Conta Corrente', currency: 'BRL', currentBalance: balance, archived: false }])
     }
     if (path === '/categories') return respond([{ id: 4, name: 'Alimentação', type: 'EXPENSE', active: true }])
     return respond({})
@@ -490,6 +495,16 @@ describe('the statement', () => {
     renderHome()
     await loaded()
     await waitFor(() => expect(sentence()).toHaveTextContent(/saldo não carregou/))
+  })
+
+  it('does not take an account at zero with no entries for a first run', async () => {
+    // The API lists no currency group for a zero balance.
+    server.empty = true
+    server.zeroAccount = true
+    renderHome()
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.getByRole('button', { name: 'Anotar' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
   })
 
   it('gives an empty account a first step and no zeros', async () => {
