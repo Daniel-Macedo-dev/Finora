@@ -204,6 +204,45 @@ describe('large text in the error states', () => {
   })
 })
 
+describe('large text on the transactions page', () => {
+  const tx = readRules('features/transactions/transactions.css')
+
+  it('drops the month result under its label in the summary button', () => {
+    expect(declares(tx, '.tx-summary-toggle', 'flex-wrap', /^wrap$/)).toBe(true)
+  })
+
+  it('lets the month name wrap between the arrows on a phone', () => {
+    expect(
+      declaresIn(tx, '@media (max-width: 480px)', '.tx-toolbar .month-picker-label', 'min-width', /^min\(8rem, /),
+    ).toBe(true)
+  })
+
+  it('puts the amount of a row on its own line in a panel narrow for the text', () => {
+    expect(declares(tx, '.tx-panel', 'container', /^tx-panel \/ inline-size$/)).toBe(true)
+    expect(declaresIn(tx, '@container tx-panel', '.tx-row', 'grid-template-areas', /amount amount/)).toBe(true)
+  })
+
+  it('gives wrapped row text a line height that grows with it', () => {
+    for (const selector of ['.tx-description', '.tx-category', '.tx-kind']) {
+      expect(declaresIn(tx, '@container tx-panel', selector, 'line-height', /^var\(--lh-label\)$/)).toBe(true)
+    }
+  })
+
+  it('wraps the pagination instead of squeezing its buttons under their labels', () => {
+    expect(declares(tx, '.tx-pagination', 'flex-wrap', /^wrap$/)).toBe(true)
+    expect(declaresIn(tx, '@container tx-pagination', '.tx-pagination-info', 'flex-basis', /^100%$/)).toBe(true)
+  })
+
+  it.each(['.ledger-empty-cta', '.tx-form > .form-footer .btn'])('lets the label wrap inside %s', (selector) => {
+    expect(declares(tx, selector, 'white-space', /^normal$/)).toBe(true)
+  })
+
+  it('stacks the form fields when the sheet is narrow for the text', () => {
+    expect(declares(tx, '.tx-form', 'container', /^tx-form \/ inline-size$/)).toBe(true)
+    expect(declaresIn(tx, '@container tx-form', '.tx-form-grid', 'grid-template-columns', /^minmax\(0, 1fr\)$/)).toBe(true)
+  })
+})
+
 describe('reflow table contract below 640px', () => {
   const blocks = mediaBlocks(stripComments(indexCss), REFLOW_QUERY)
   const rows = blocks.flatMap((block) => declarationsFor(block, ROW_SELECTOR))
