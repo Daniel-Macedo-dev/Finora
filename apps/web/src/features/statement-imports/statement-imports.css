@@ -643,6 +643,7 @@
   /* Pulled left by less than the page gutter, so the focus ring (which draws
      outside the box) stays on screen at every width. */
   margin: 0 0 var(--space-sm) calc(var(--space-sm) * -1);
+  white-space: normal;
 }
 
 .si-batch-header {
@@ -841,7 +842,6 @@
   font-size: var(--fs-label);
   font-weight: 500;
   line-height: 1.2;
-  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -904,6 +904,7 @@
    1px edge), so it reads as one decision beside the stand-alone rules button. */
 .si-bulk {
   display: inline-flex;
+  flex-wrap: wrap;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
 }
@@ -1195,7 +1196,7 @@ td > .si-refusal:last-child {
 
 .si-duplicate-compare {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: var(--space-md);
   margin-bottom: var(--space-md);
 }
@@ -1204,6 +1205,12 @@ td > .si-refusal:last-child {
   padding: var(--space-md);
   border-radius: calc(var(--radius-lg) - var(--space-md));
   background: var(--bg-subtle);
+}
+
+/* The status pills are wider than a small screen at large text. */
+.si-batch-title .badge,
+.si-duplicate-side .badge {
+  white-space: normal;
 }
 
 .si-duplicate-facts {
@@ -1346,6 +1353,7 @@ td > .si-refusal:last-child {
   .si-tools > .btn {
     flex: 1 1 100%;
     max-width: none;
+    white-space: normal;
   }
 
   .si-bulk .btn {
