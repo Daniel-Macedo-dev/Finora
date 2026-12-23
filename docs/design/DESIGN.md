@@ -463,13 +463,17 @@ O movimento responde à ação e marca um momento por vez. Tudo vive dentro de `
 
 ## Responsive
 
-Desenha-se primeiro em 390 px. Abaixo de 900 px a navegação é a barra inferior com a folha "Mais"; a partir de 900, a lateral de 220 px. A visão geral tem uma coluna no celular e duas a partir de 1100 px (o painel de resultado e as seções de dinheiro à esquerda; categorias, compromissos e observações à direita). Abaixo de 900 px os filtros da lista de transações ficam atrás de um botão "Filtros" que mostra quantos estão ativos. Tabelas reflowam abaixo de 640 px; a folha de formulário rola por conta própria, com o rodapé de ações sempre à vista. Nenhuma tela tem rolagem horizontal, e nenhum valor monetário é cortado.
+O produto é um aplicativo para Windows: desenha-se nos tamanhos da janela, 1280x800 (ao abrir), 1000x700 (mínimo) e 1920x1080, nos temas claro e escuro.
+
+O leiaute de celular descrito neste documento (abaixo de 900 px) existe no código, mas não é alvo de desenho e não recebe trabalho novo.
+
+Abaixo de 900 px a navegação é a barra inferior com a folha "Mais"; a partir de 900, a lateral de 220 px. A visão geral tem uma coluna no celular e duas a partir de 1100 px (o painel de resultado e as seções de dinheiro à esquerda; categorias, compromissos e observações à direita). Abaixo de 900 px os filtros da lista de transações ficam atrás de um botão "Filtros" que mostra quantos estão ativos. Tabelas reflowam abaixo de 640 px; a folha de formulário rola por conta própria, com o rodapé de ações sempre à vista. Nenhuma tela tem rolagem horizontal, e nenhum valor monetário é cortado.
 
 ## Do's and Don'ts
 
 - Faça: um dado de latão por tela; filetes e réguas em vez de caixas empilhadas; um total por moeda; texto junto de toda cor de estado; espaço sem quebra entre símbolo e número.
 - Faça: o valor monetário sempre por `Money`, com a moeda; o botão primário em grafite; no máximo dois `[data-moment]` por tela, com a crista de 3 px rente dentro de `overflow: hidden`.
-- Faça: testar cada tela nos dois temas, em 390 e em 1440 px, antes de dar por pronta.
+- Faça: testar cada tela nos dois temas, em 1280x800, 1000x700 e 1920x1080, antes de dar por pronta.
 - Não faça: somar moedas diferentes em um número; mostrar valor sem moeda; usar `formatBRL` ou `<Money>` sem `currency` em código novo.
 - Não faça: pintar botões de latão; usar o marco como marcador de lista; grade de cartões iguais; bloco de ícone sobre título; cartão com borda colorida lateral; gradiente ou vidro decorativo; rótulo em caixa-alta espaçada; serifa; itálico; peso 700.
 - Não faça: esconder a coluna de valor no celular; cortar valores; usar opacidade para marcar item arquivado se isso derrubar o contraste abaixo de 4,5:1; pôr animação fora do bloco `no-preference`.

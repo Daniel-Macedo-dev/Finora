@@ -1,8 +1,9 @@
 # Finora
 
-Plataforma pessoal de gestão financeira e planejamento de compras. O Finora ajuda a
-entender para onde o dinheiro está indo e a decidir **o que, quando e como comprar** —
-com análises determinísticas baseadas nos seus próprios dados.
+Aplicativo para Windows de gestão financeira pessoal e planejamento de compras: você
+baixa, instala e usa no seu computador. Não é um site nem um aplicativo de celular.
+O Finora ajuda a entender para onde o dinheiro está indo e a decidir **o que, quando
+e como comprar** — com análises determinísticas baseadas nos seus próprios dados.
 
 Aplicação **multiusuário**: registro, login e sessão server-side, com cada dado
 financeiro pertencente a um usuário autenticado e isolamento completo entre contas.
@@ -55,8 +56,8 @@ convertidos, relatório anual e exportação dos dados) e a linguagem visual
   [docs/forecast.md](docs/forecast.md).
 - **Central de notificações** — caixa persistente com leitura, dispensa,
   adiamento, resolução e reativação; preferências por fonte, sincronização
-  automática e alertas opcionais do navegador enquanto o Finora está aberto,
-  com valores ocultos por padrão. Ver
+  automática e alertas opcionais na área de trabalho enquanto o Finora está aberto,
+  com valores ocultos por padrão (fechar o aplicativo encerra os alertas). Ver
   [docs/notifications.md](docs/notifications.md).
 - **Metas de poupança** — progresso, aportes e sugestão de contribuição mensal
   para alcançar a data alvo.
@@ -96,12 +97,16 @@ convertidos, relatório anual e exportação dos dados) e a linguagem visual
 - **Linguagem visual "Caderno"** — um livro-caixa moderno: o dinheiro é tratado como
   texto, com um número grande no topo e uma frase que o explica; séries nunca se
   distinguem só pela cor. Ver [docs/design/DESIGN.md](docs/design/DESIGN.md).
-- **Tema claro / escuro / sistema**, layout responsivo (desktop → 360px) e
-  acessibilidade prática (WCAG 2.2 AA nos fluxos principais).
-- **PWA instalável e acesso offline seguro** — shell estático offline, atualização
-  controlada e cópia financeira opcional criptografada com senha local. Ver
+- **Tema claro / escuro / sistema** e acessibilidade prática (WCAG 2.2 AA nos fluxos
+  principais). A janela abre em 1280x800 e não fica menor que 1000x700.
+- **Cópia local criptografada** — cópia financeira opcional, protegida por senha
+  local. A interface usa um service worker (shell estático offline e atualização
+  controlada), também dentro do aplicativo. Fora dele, a mesma interface web pode
+  ser instalada como PWA. Ver
   [docs/pwa-offline.md](docs/pwa-offline.md).
-- **Escrita offline com fila e resolução de conflitos** — transações comuns,
+- **Escrita offline com fila e resolução de conflitos** — "offline" aqui é não
+  alcançar a API; no aplicativo ela roda no próprio computador, então ficar sem
+  internet não põe nada na fila. Transações comuns,
   orçamentos, metas, itens da lista de desejos, opções de compra e observações
   manuais de preço podem ser registrados sem conexão e enviados depois, com
   idempotência durável no servidor, versões otimistas e conflitos resolvidos pelo
@@ -138,14 +143,24 @@ Finora/
 └── docker-compose.yml
 ```
 
-## Aplicativo para Windows
-
-Para usar o Finora sem Docker, Java ou banco instalados, há um aplicativo para Windows
-10/11 (64 bits) com instalador por usuário. O instalador ainda não tem assinatura de
-código paga, então o Windows pode avisar "Editor desconhecido". Instalação, onde ficam os
-dados, desinstalação e atualizações: [`docs/desktop.md`](docs/desktop.md).
-
 ## Como rodar
+
+### O aplicativo para Windows
+
+É assim que se usa o Finora: um aplicativo para Windows 10/11 (64 bits) com instalador
+por usuário, sem precisar de Docker, Java ou banco instalados. Baixe o instalador na
+página de versões do projeto no GitHub. Ele ainda não tem assinatura de código paga,
+então o Windows pode avisar "Editor desconhecido".
+
+A interface, a API e o banco rodam no próprio computador (`http://127.0.0.1:57431`), e
+ficar sem internet não muda o uso. A rede externa entra quando você pede **Verificar
+atualizações…** no menu Ajuda (e aceita baixar), ou abre um link externo, que vai para
+o navegador. Instalação, onde ficam os dados, desinstalação e atualizações:
+[`docs/desktop.md`](docs/desktop.md).
+
+### Desenvolvimento (web e Docker)
+
+Para trabalhar no código, a API e a interface rodam separadas, com o banco em Docker.
 
 Requisitos: **Java 21**, **Node 22.13 ou mais novo na linha 22** (ou 24+), **npm
 11.21.3 ou mais novo**, **Docker** (Compose v2). Maven e browsers do Playwright são obtidos
