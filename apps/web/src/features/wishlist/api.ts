@@ -17,6 +17,7 @@ import {
 } from '../../offline/outbox/useOutbox'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { dropDeletedQueries } from '../credit-cards/api'
+import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import type {
   ExecutePurchaseRequest,
   ExecutePurchaseResponse,
@@ -105,8 +106,8 @@ function invalidatePriceHistory(client: ReturnType<typeof useQueryClient>, itemI
  * The server checks a child against its PARENT item's currency, while the queue
  * stamps every entry with the cached settings base unless the request names a
  * currency. So the child names its parent's: the cached item detail when the
- * item is on the server, otherwise the currency stamped on the item's queued
- * CREATE. Nothing known returns undefined and the queue's default stamp stays.
+ * item is on the server, otherwise the currency of the item's queued CREATE
+ * (see `queuedCurrency`). Neither one found, the queue's default stamp stays.
  */
 function useParentItemCurrency(itemId: number, itemClientResourceId?: string) {
   const client = useQueryClient()
@@ -122,7 +123,7 @@ function useParentItemCurrency(itemId: number, itemClientResourceId?: string) {
           ? entry.clientResourceId === itemClientResourceId
           : itemId < 0 && localId(entry.clientResourceId) === itemId),
     )
-    return queuedParent?.baseCurrency ? { baseCurrency: queuedParent.baseCurrency } : {}
+    return queuedParent ? { baseCurrency: queuedCurrency(queuedParent) } : {}
   }
 }
 
