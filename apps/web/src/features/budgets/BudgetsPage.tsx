@@ -39,6 +39,7 @@ import { useCategories } from '../shared/api'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
+import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useBudgets, useCreateBudget, useDeleteBudget, useUpdateBudget } from './api'
 import BudgetGauge, { BudgetGaugeUnknown } from './BudgetGauge'
 import type { Budget, BudgetStatus, BudgetSummary } from './types'
@@ -334,12 +335,10 @@ export default function BudgetsPage() {
   const busy = createMutation.isPending || updateMutation.isPending
   const submitError = editing ? updateMutation.error : createMutation.error
   const data = budgets.data
-  // The denomination comes from the server summary. Until it is known there is
-  // nothing to label a queued row with, and guessing BRL would mislabel it.
   const baseCurrency = data?.baseCurrency
-  // A budget is always denominated in the base currency: the edited budget's own,
-  // else the summary's. Display-only fallback (label, placeholder, parsing) while
-  // it is still unknown; nothing about the currency is ever sent.
+  // The edited budget's own currency, else (a new budget) the summary's base.
+  // Display-only fallback (label, placeholder, parsing) while it is still
+  // unknown; nothing about the currency is ever sent.
   const limitCurrency: CurrencyCode =
     editing?.currency ?? baseCurrency ?? currencyOptions[0].code
   const noCents = currencyFractionDigits(limitCurrency) === 0
@@ -365,15 +364,15 @@ export default function BudgetsPage() {
         ?? (categories.data ?? []).find((candidate) => candidate.id === payload.categoryId)
         ?? { id: payload.categoryId ?? 0, name: 'Categoria', type: 'EXPENSE' as const }
       if (!base) {
-        if (!baseCurrency) return null
+        const currency = queuedCurrency(entry)
         return {
           id: localId(entry.clientResourceId),
           month: payload.month ?? month,
           category,
           limitAmount: Number(payload.limitAmount ?? 0),
-          currency: entry.baseCurrency ?? baseCurrency,
+          currency,
           consumedAmount: 0,
-          consumedTotals: emptyTotals(entry.baseCurrency ?? baseCurrency),
+          consumedTotals: emptyTotals(currency),
           remainingAmount: Number(payload.limitAmount ?? 0),
           percentUsed: 0,
           status: 'HEALTHY' as const,
