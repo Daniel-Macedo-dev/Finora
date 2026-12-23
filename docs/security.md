@@ -189,8 +189,12 @@ O acesso offline exige opt-in e senha local, usa PBKDF2-HMAC-SHA-256 (310.000)
 e AES-256-GCM com salt/IV aleatórios. Identidade e finanças existem somente no
 ciphertext IndexedDB; senha e chave não são persistidas. API nunca é cacheada pelo
 Service Worker, mutações são bloqueadas antes de CSRF/fetch, schemas desconhecidos e
-adulteração falham fechados, e lock/logout limpam dados descriptografados. Um único
-cofre por perfil impede merge entre proprietários. Ver [pwa-offline.md](pwa-offline.md).
+adulteração falham fechados, e lock/logout descartam a chave e o conteúdo
+descriptografado. Com o dono da cópia conectado e online, o bloqueio mantém as
+telas abertas: o que elas mostram vindo da cópia é pedido de novo à API e pode
+continuar visível até a resposta, ou se a leitura falhar. Um único cofre por
+perfil impede merge entre proprietários. Ver
+[pwa-offline.md](pwa-offline.md#ciclo-de-vida-e-falhas).
 
 ## Sincronização offline
 
@@ -237,7 +241,7 @@ alterações não sincronizadas.** Toda exclusão do registro exige então duas
 confirmações explícitas, e a primeira nunca apaga. Um cofre bloqueado cuja fila
 esteja de fato vazia avisa à toa — o falso positivo é aceito de propósito.
 
-Bloquear continua limpando a chave e os dados decifrados; abrir o diálogo de
+Bloquear continua descartando a chave e o conteúdo decifrado; abrir o diálogo de
 saída não dispara replay nem decifra o cofre; e a limpeza local confirmada
 acontece mesmo quando o logout no servidor falha, sem que a interface relate uma
 exclusão que não aconteceu.
