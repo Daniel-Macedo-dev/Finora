@@ -56,9 +56,13 @@ export default function HomePage() {
   // The offline copy holds the 90-day forecast, not this screen's 30.
   const days30or90 = fromCopy ? 90 : SPAN_DAYS
   const forecast = useForecast(days30or90, null)
-  /** A write made this figure old and the new one has not arrived. */
+  /**
+   * A write made this figure old and the new one has not arrived. Nothing is
+   * written from the offline copy: its figures stand, with their date on top,
+   * whatever becomes of the reads in the background.
+   */
   const updating = (query: UseQueryResult<unknown>, key: QueryKey) =>
-    query.data !== undefined && query.isFetching && !!client.getQueryState(key)?.isInvalidated
+    !fromCopy && query.data !== undefined && query.isFetching && !!client.getQueryState(key)?.isInvalidated
   const newBalance = updating(dashboard, ['dashboard', currentMonth()])
   const newForecast = updating(forecast, ['forecast', days30or90, null])
   const commitments = useCommitments()
@@ -111,8 +115,8 @@ export default function HomePage() {
     ? [...new Set(converted.missing.map((gap) => (gap.from === base ? gap.to : gap.from)))]
     : []
 
-  const oldForecast = !newForecast && outdated(forecast)
-  const oldBalance = !newBalance && outdated(dashboard)
+  const oldForecast = !fromCopy && !newForecast && outdated(forecast)
+  const oldBalance = !fromCopy && !newBalance && outdated(dashboard)
   const summary = oldForecast || newForecast
     ? undefined
     : forecast.data?.byCurrency.find((entry) => entry.currency === currency)

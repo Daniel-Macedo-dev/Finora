@@ -4,8 +4,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { todayIso } from '../../lib/month'
+import { currentMonth, todayIso } from '../../lib/month'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../../offline/connection'
+import { hydrateAllowedQueries } from '../../offline/queryPersistence'
 import { addDays, dayMonth } from './model'
 
 let vaultState = 'ABSENT'
@@ -430,6 +431,40 @@ describe('the statement', () => {
     server.forecastFails = false
     await user.click(within(panel).getByRole('button', { name: 'Tentar novamente' }))
     await waitFor(() => expect(screen.getByRole('region', { name: 'O que vem pela frente' })).toHaveTextContent('menor saldo'))
+  })
+
+  it('keeps the dated figures of a 5 minute old offline copy', async () => {
+    vaultState = 'UNLOCKED_OFFLINE'
+    server.down = true
+    client = createQueryClient({ queries: { retry: false, staleTime: 30_000 } })
+    const updatedAt = Date.now() - 5 * 60_000
+    hydrateAllowedQueries(client, [
+      { queryKey: ['dashboard', currentMonth()], data: dashboard(), dataUpdatedAt: updatedAt },
+      { queryKey: ['forecast', 90, null], data: forecast(90), dataUpdatedAt: updatedAt },
+    ])
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectionProvider><MemoryRouter><HomePage /></MemoryRouter></ConnectionProvider>
+      </QueryClientProvider>,
+    )
+    const figuresStand = () => {
+      expect(sentence()).toHaveTextContent(money('R$ 5.112,40'))
+      expect(sentence()).toHaveTextContent(`até ${dayMonth(addDays(TODAY, 30))}`)
+      expect(screen.getByTestId('lead')).toHaveTextContent(money('ficam R$ 1.424,27'))
+      expect(document.body).not.toHaveTextContent(/não carreg|não atualizou|atualizando/i)
+    }
+    // The read in the background has been tried and has failed.
+    await waitFor(() => {
+      expect(client.getQueryState(['dashboard', currentMonth()])!.errorUpdatedAt).toBeGreaterThan(0)
+      expect(client.getQueryState(['forecast', 90, null])!.errorUpdatedAt).toBeGreaterThan(0)
+    })
+    figuresStand()
+    // Nor while another one is on its way: nothing was written to make them old.
+    server.down = false
+    server.held = []
+    act(() => void client.refetchQueries())
+    await waitFor(() => expect(server.held).toHaveLength(2))
+    figuresStand()
   })
 
   it('says which way still queues when the offline copy cannot send from this page', async () => {
