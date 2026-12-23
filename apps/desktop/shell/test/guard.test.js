@@ -61,6 +61,13 @@ test('the step from 0.0.1 to 1.1.0 is an upgrade, and going back is a downgrade'
   assert.equal(decideStartup('1.1.0', '1.0.0'), 'downgrade')
 })
 
+test('1.1.0 and 0.0.1 upgrade to 1.2.0, and 1.2.0 data is refused by 1.1.0', () => {
+  assert.equal(compareSemver('1.2.0', '1.1.0'), 1)
+  assert.equal(decideStartup('1.1.0', '1.2.0'), 'upgrade')
+  assert.equal(decideStartup('0.0.1', '1.2.0'), 'upgrade')
+  assert.equal(decideStartup('1.2.0', '1.1.0'), 'downgrade')
+})
+
 test('backupDirName uses the old version and a UTC stamp', () => {
   const when = new Date(Date.UTC(2026, 11, 18, 9, 5, 7))
   assert.equal(backupDirName('0.0.1', when), 'pgdata-0.0.1-20261218T090507')
