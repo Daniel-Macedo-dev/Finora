@@ -122,7 +122,7 @@ public class TransactionMutationHandler implements MutationHandler {
         requireOrdinary(existing);
         VersionGuard.require(existing.getVersion(), command.baseVersion(),
                 TransactionResponse.from(existing),
-                "Esta transação foi alterada em outro dispositivo depois da sua edição offline.");
+                "Esta transação foi alterada depois desta mudança.");
         transactions.update(existing.getId(), (TransactionRequest) command.payload());
         // The optimistic version is assigned at flush; read it only afterwards.
         command.flush().run();
@@ -136,7 +136,7 @@ public class TransactionMutationHandler implements MutationHandler {
         requireOrdinary(existing);
         VersionGuard.require(existing.getVersion(), command.baseVersion(),
                 TransactionResponse.from(existing),
-                "Esta transação foi alterada em outro dispositivo depois da sua exclusão offline.");
+                "Esta transação foi alterada depois desta mudança.");
         Long id = existing.getId();
         transactions.delete(id);
         return new AppliedMutation(existing.getClientResourceId(), id, null, null);
@@ -145,7 +145,7 @@ public class TransactionMutationHandler implements MutationHandler {
     private Transaction require(MutationCommand command) {
         return command.resolver().findTransaction(command.userId(), command.target())
                 .orElseThrow(() -> ResourceResolver.remoteDeleted(
-                        "Esta transação não existe mais no servidor."));
+                        "Esta transação não existe mais no Finora."));
     }
 
     /**
@@ -156,17 +156,17 @@ public class TransactionMutationHandler implements MutationHandler {
         if (transaction.getStatementImportItemId() != null) {
             throw new SyncRejectedException("SYNC_TRANSACTION_IMPORTED",
                     "Esta transação veio de um extrato importado e só pode ser alterada "
-                            + "na área Importar extrato, com conexão.");
+                            + "na área Importar extrato, com o Finora respondendo.");
         }
         if (transaction.getCommitmentId() != null) {
             throw new SyncRejectedException("SYNC_TRANSACTION_FROM_RECURRING",
                     "Esta transação foi gerada por um recorrente e só pode ser alterada "
-                            + "na área de Recorrentes, com conexão.");
+                            + "na área de Recorrentes, com o Finora respondendo.");
         }
         if (transaction.getWishlistItemId() != null) {
             throw new SyncRejectedException("SYNC_TRANSACTION_FROM_WISHLIST",
                     "Esta transação foi gerada pela compra de um item da lista de desejos "
-                            + "e só pode ser alterada com conexão.");
+                            + "e só pode ser alterada com o Finora respondendo.");
         }
         // A financially inactive row is always a legacy-credit one (V10 enforces
         // that invariant), so the more specific reason has to be checked first
@@ -174,12 +174,13 @@ public class TransactionMutationHandler implements MutationHandler {
         if (!transaction.isFinanciallyActive()) {
             throw new SyncRejectedException("SYNC_TRANSACTION_CONVERTED",
                     "Esta transação foi convertida em compra de cartão e é um registro "
-                            + "de auditoria. Estorne a conversão com conexão para editá-la.");
+                            + "de auditoria. Estorne a conversão com o Finora respondendo "
+                            + "para editá-la.");
         }
         if (transaction.isLegacyCredit()) {
             throw new SyncRejectedException("SYNC_TRANSACTION_LEGACY_CREDIT",
                     "Esta transação é um registro histórico de crédito e só pode ser "
-                            + "alterada com conexão.");
+                            + "alterada com o Finora respondendo.");
         }
     }
 }

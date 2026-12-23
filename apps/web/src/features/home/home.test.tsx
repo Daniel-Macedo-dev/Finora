@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../../lib/api'
 import { keepFreshAfterChange } from '../../lib/freshAfterChange'
 import { currentMonth, todayIso } from '../../lib/month'
 import { AUTH_ME_KEY } from '../auth/api'
@@ -55,7 +56,7 @@ const server = {
   zeroAccount: false,
   /** With `empty`: the balance the dashboard already has for a first account. */
   firstBalance: 0,
-  accountsFail: false,
+  accountsFail: false as boolean | 'network',
   accountsGate: null as null | Promise<void>,
   /** The plan is a recurring card purchase of R$ 300 in 3 installments. */
   cardPlan: false,
@@ -84,6 +85,21 @@ const server = {
   noRecoveryCode: false,
   /** Who `/auth/me` answers with, when a test is about the account. */
   account: null as null | { id: number; displayName: string; username: string; hasRecoveryCode: boolean },
+  /** When set, the dashboard's balance groups and the account list. */
+  balances: null as null | { currency: string; amount: number }[],
+  accounts: null as null | { currency: string; archived: boolean }[],
+  /** A likely bill and a later one in dollars. */
+  usdBill: false,
+  entriesFail: false,
+  entriesGate: null as null | Promise<void>,
+  commitmentsFail: false,
+  /** A read that never answers. */
+  stuck: null as null | string,
+  /** No recorded entry looks like the rent. */
+  noLikely: false,
+  invoiceGate: null as null | Promise<void>,
+  /** The write never arrives and the server is gone after it. */
+  lostThenDown: false,
 }
 
 /** Recording a bill changes every figure; the values are the stand-in's own. */
@@ -105,7 +121,8 @@ function reset() {
     firstBalance: 0, accountsFail: false, accountsGate: null,
     cardPlan: false, cardDue: null, nextInstallment: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false, entries: [],
     held: null, unreadFails: false, late: {}, lateIncome: false, noRecoveryCode: false, twoLikely: false,
-    account: null,
+    account: null, balances: null, accounts: null, usdBill: false, entriesFail: false, entriesGate: null,
+    commitmentsFail: false, stuck: null, noLikely: false, invoiceGate: null, lostThenDown: false,
   })
 }
 
@@ -170,6 +187,16 @@ function events() {
     date: AHEAD_DAY, description: 'Internet', amount: -100, commitmentId: 9, scheduledDate: AHEAD_DAY,
     dueDate: AHEAD_DAY, dueStatus: 'AHEAD', balanceAfter: figures().lowest,
   }))
+  if (server.usdBill) {
+    const dollars = { currency: 'USD', accountId: 2, accountName: 'Conta em dólar' }
+    list.push(bill({
+      ...dollars, date: TODAY, description: 'Assinatura', amount: -50, commitmentId: 11, scheduledDate: RENT_DAY,
+      dueDate: RENT_DAY, dueStatus: 'LATE', likelyRecorded: true, balanceAfter: 50,
+    }), bill({
+      ...dollars, date: AHEAD_DAY, description: 'Hospedagem', amount: -10, commitmentId: 12, scheduledDate: AHEAD_DAY,
+      dueDate: AHEAD_DAY, dueStatus: 'AHEAD', balanceAfter: 40,
+    }))
+  }
   return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
 }
 
@@ -180,7 +207,10 @@ function forecast(days: number) {
       currency: 'BRL', openingBalance: figures().balance, closingBalance: 1324.27, lowestBalance: figures().lowest,
       lowestBalanceDate: AHEAD_DAY, firstNegativeDate: null, ...server.late,
       provisionalFrom: server.provisional && server.rent === 'SCHEDULED' ? TODAY : null,
-    }],
+    }, ...(server.usdBill ? [{
+      currency: 'USD', openingBalance: 100, closingBalance: 40, lowestBalance: 40, lowestBalanceDate: AHEAD_DAY,
+      firstNegativeDate: null, provisionalFrom: TODAY,
+    }] : [])],
   }
 }
 
@@ -188,11 +218,11 @@ function dashboard() {
   return {
     baseCurrency: 'BRL',
     accountBalances: {
-      byCurrency: server.empty ? (server.firstBalance ? [{ currency: 'BRL', amount: server.firstBalance }] : []) : [
+      byCurrency: server.balances ?? (server.empty ? (server.firstBalance ? [{ currency: 'BRL', amount: server.firstBalance }] : []) : [
         { currency: 'BRL', amount: figures().balance },
         ...(server.missingRate ? [{ currency: 'GBP', amount: 565 }] : []),
         ...(server.usdRate ? [{ currency: 'USD', amount: 100 }] : []),
-      ],
+      ]),
       baseComplete: !server.missingRate && !server.usdRate,
       converted: server.missingRate
         ? { status: 'INCOMPLETE', amount: null, missing: [{ from: 'GBP', to: 'BRL' }], appliedRates: [] }
@@ -256,6 +286,10 @@ beforeEach(() => {
       if (path.includes('csrf')) return respond({})
       server.posts.push(path)
       if (server.gate) await server.gate
+      if (server.lostThenDown) {
+        server.down = true
+        throw new TypeError('Failed to fetch')
+      }
       if (server.failWrites === 'refused') return respond({ detail: 'Não foi possível lançar agora.' }, 409)
       if (server.failWrites === 'lost') throw new TypeError('Failed to fetch')
       if (server.failWrites === 'broken') return respond({ detail: 'Erro interno.' }, 500)
@@ -266,6 +300,7 @@ beforeEach(() => {
       }
       return respond(answer)
     }
+    if (path === server.stuck) await new Promise<never>(() => {})
     if (path === '/forecast' || path === '/dashboard' || path === '/notifications/unread-count') {
       const fails = path === '/forecast' ? server.forecastFails : path === '/dashboard' ? server.dashboardFails : server.unreadFails
       const answer = fails
@@ -276,6 +311,7 @@ beforeEach(() => {
       return answer
     }
     if (path === '/commitments') {
+      if (server.commitmentsFail) return respond({ detail: 'x' }, 500)
       return respond([7, 8, 9].map((id) => ({
         id, targetKind: 'ACCOUNT_TRANSACTION', accountName: 'Conta Corrente', amount: id === 7 ? 612.4 : 2100,
         category: { type: 'EXPENSE' }, currency: 'BRL', installmentCount: 1,
@@ -293,7 +329,7 @@ beforeEach(() => {
       if (server.candidatesGate) await server.candidatesGate
       if (server.candidatesFail) return respond({ detail: 'x' }, 500)
       // As the API does: an answered occurrence has no entry left to offer.
-      if (server.rent !== 'SCHEDULED') return respond([])
+      if (server.rent !== 'SCHEDULED' || server.noLikely) return respond([])
       const first = { source: 'TRANSACTION', id: 31, description: 'Aluguel pago', date: RENT_DAY, amount: 2100, currency: 'BRL', likely: true }
       return respond(listsTwo ? [first, { ...first, id: 32, description: 'Aluguel em dobro' }] : [first])
     }
@@ -305,20 +341,32 @@ beforeEach(() => {
       }] })
     }
     if (path.includes('/invoices/')) {
+      if (server.invoiceGate) await server.invoiceGate
       return respond({ invoice: { outstandingAmount: owed() }, payments: server.payments })
     }
     if (path === '/transactions') {
-      const content = server.entries
-        .filter((date) => date.startsWith(url.searchParams.get('month') ?? ''))
+      if (server.entriesGate) await server.entriesGate
+      if (server.entriesFail) return respond({ detail: 'x' }, 500)
+      const all = server.entries
         .map((date, index) => ({
-          id: 100 + index + Number(date.slice(8, 10)), type: 'EXPENSE', amount: 10, currency: 'BRL', date,
+          id: 100 + index, type: 'EXPENSE', amount: 10, currency: 'BRL', date,
           description: `Lançamento ${date}`, category: { id: 4, name: 'Alimentação' }, account: null,
         }))
-      return respond({ content, totalElements: content.length })
+        .filter((entry) => entry.date.startsWith(url.searchParams.get('month') ?? ''))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+      const size = Number(url.searchParams.get('size'))
+      const from = Number(url.searchParams.get('page')) * size
+      return respond({
+        content: all.slice(from, from + size), totalElements: all.length, totalPages: Math.ceil(all.length / size),
+      })
     }
     if (path === '/accounts') {
       if (server.accountsGate) await server.accountsGate
+      if (server.accountsFail === 'network') throw new TypeError('Failed to fetch')
       if (server.accountsFail) return respond({ detail: 'x' }, 500)
+      if (server.accounts) {
+        return respond(server.accounts.map((account, index) => ({ id: index + 1, name: `Conta ${index + 1}`, ...account })))
+      }
       const balance = server.zeroAccount ? 0 : 5112.4
       return respond(server.empty && !server.zeroAccount
         ? []
@@ -394,7 +442,7 @@ describe('the statement', () => {
     server.zeroAccount = true
     await act(() => client.refetchQueries({ queryKey: AUTH_ME_KEY }))
 
-    await waitFor(() => expect(sentence()).toHaveTextContent('Você ainda não tem uma conta com saldo.'))
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('Você tem R$ 0,00.')))
     expect(screen.queryByRole('article', { name: 'Plano de saúde' })).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Com o quê' })).toHaveValue('')
   })
@@ -595,6 +643,13 @@ describe('the statement', () => {
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(sentence()).toHaveTextContent(money('R$ 100,00'))
     expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
+    // Nor does the entry line: the list it would say that from did not load.
+    expect(screen.queryByText(/Para anotar um gasto/)).not.toBeInTheDocument()
+    expect(screen.getByText(/As contas não carregaram\./)).toBeInTheDocument()
+    server.accountsFail = false
+    server.empty = false
+    fireEvent.click(within(screen.getByText(/As contas não carregaram\./)).getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByRole('button', { name: 'Anotar' })).toBeInTheDocument()
   })
 
   it('offers no entry form while the account list is still being read', async () => {
@@ -1554,6 +1609,654 @@ describe('the writing line', () => {
     expect(what).toHaveFocus()
     expect(screen.getByRole('textbox', { name: 'Gastei' })).toHaveValue('')
     expect(writes()).toEqual(['/transactions'])
+  })
+
+  it('keeps the line through the rereads after a lost answer, then shows the recorded expense once', async () => {
+    const user = userEvent.setup()
+    // As in main.tsx: kept fresh before the home first renders.
+    renderHome((cache) => keepFreshAfterChange(cache))
+    await loaded()
+    await fill(user)
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    const reads = (path: string) => vi.mocked(fetch).mock.calls
+      .filter(([input, init]) => !init?.method && String(input).includes(path)).length
+    const figureReads = () => [reads('/dashboard'), reads('/forecast'), reads('/transactions?')]
+    const before = figureReads()
+    // Every attempt, also one made while nothing answers.
+    const posts = () => vi.mocked(fetch).mock.calls
+      .filter(([input, init]) => init?.method === 'POST' && String(input).endsWith('/transactions'))
+    const amount = screen.getByRole('textbox', { name: 'Gastei' })
+    const save = screen.getByRole('button', { name: 'Anotar' })
+
+    // The API records the expense and stops answering before its answer arrives.
+    server.appliedThenLost = true
+    await user.click(save)
+    expect(await screen.findByText(UNKNOWN)).toHaveAttribute('role', 'alert')
+    server.entries = [TODAY]
+    server.balances = [{ currency: 'BRL', amount: 5099.9 }]
+
+    // All of it is asked again; the figures the save changed are not shown as current.
+    await waitFor(() => figureReads().forEach((count, index) => expect(count).toBeGreaterThan(before[index])))
+    await waitFor(() => expect(sentence()).toHaveTextContent('O seu saldo não carregou.'))
+    expect(amount).toHaveValue('12,50')
+    expect(save).toHaveFocus()
+
+    server.appliedThenLost = false
+    server.down = false
+    server.held = []
+    act(() => { reportApiReachability(true) })
+    await waitFor(() => expect(sentence()).toHaveTextContent('atualizando…'))
+    expect(screen.getByText(UNKNOWN)).toBeInTheDocument()
+    expect(amount).toHaveValue('12,50')
+    expect(save).toHaveFocus()
+
+    const held = server.held
+    server.held = null
+    await act(async () => held.forEach((done) => done()))
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('Você tem R$ 5.099,90.')))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.getAllByText(`Lançamento ${TODAY}`)).toHaveLength(1)
+    expect(screen.getByText(UNKNOWN)).toBeInTheDocument()
+    expect(amount).toHaveValue('12,50')
+    expect(save).toHaveFocus()
+    expect(posts()).toHaveLength(1)
+
+    // An answered save on the route, so nothing lost outlives this test.
+    await api.post('/transactions', {})
+  })
+})
+
+describe('the home says only what it knows', () => {
+  const settled = () => waitFor(() => expect(client.isFetching()).toBe(0))
+  const account = (currency: string, archived = false) => ({ currency, archived })
+  const STALE = 'Não deu para atualizar agora. Os números são da última leitura.'
+  const reread = (key: string) => act(() => client.refetchQueries({ queryKey: [key] }))
+  const changed = (key: string) => act(() => client.invalidateQueries({ queryKey: [key] }))
+
+  async function writeExpense(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole('option', { name: 'Alimentação' })
+    await user.type(screen.getByRole('textbox', { name: 'Gastei' }), '10')
+    await user.type(screen.getByRole('textbox', { name: 'Com o quê' }), 'Café')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Categoria' }), 'Alimentação')
+    await user.click(screen.getByRole('button', { name: 'Anotar' }))
+    await screen.findByText('Gasto anotado.')
+  }
+
+  it('says zero for the main currency the API leaves out, not what another one holds', async () => {
+    server.accounts = [account('BRL'), account('USD')]
+    server.balances = [{ currency: 'USD', amount: 50 }]
+    renderHome()
+    await loaded()
+    await settled()
+    expect(sentence()).toHaveTextContent(money('Você tem R$ 0,00 em reais.'))
+    expect(sentence()).toHaveTextContent('Cobre o previsto')
+  })
+
+  it('says zero in the currency of the account when none is in the main one', async () => {
+    server.empty = true
+    server.accounts = [account('USD')]
+    server.balances = []
+    renderHome()
+    await settled()
+    expect(sentence()).toHaveTextContent(/Você tem US\$\s0,00\./)
+  })
+
+  it('says a negative balance as such, with nothing about when money runs out', async () => {
+    server.balances = [{ currency: 'BRL', amount: -100 }]
+    renderHome()
+    await loaded()
+    await settled()
+    expect(sentence()).toHaveTextContent(money('Você está R$ 100,00 no negativo.'))
+    expect(sentence()).not.toHaveTextContent(/Falta dinheiro|Cobre|-R\$/)
+  })
+
+  it('says there is no active account when there is data and only archived ones', async () => {
+    server.accounts = [account('BRL', true)]
+    server.balances = []
+    renderHome()
+    await loaded()
+    await settled()
+    expect(sentence()).toHaveTextContent('Você não tem nenhuma conta ativa.')
+  })
+
+  it('claims nothing about accounts that have not answered', async () => {
+    server.balances = []
+    server.accountsGate = new Promise<void>(() => {})
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(client.isFetching()).toBe(1))
+    expect(sentence()).toHaveTextContent('Carregando o seu saldo…')
+    expect(screen.queryByText('Nenhuma conta esperando.')).not.toBeInTheDocument()
+  })
+
+  it('does not say no bill waits when the balance did not load', async () => {
+    // A forecast with nothing waiting in it.
+    server.empty = true
+    server.zeroAccount = true
+    server.dashboardFails = true
+    renderHome()
+    await settled()
+    expect(sentence()).toHaveTextContent('O seu saldo não carregou.')
+    expect(client.getQueryState(['forecast', 30, null])!.status).toBe('success')
+    expect(screen.queryByText('Nenhuma conta esperando.')).not.toBeInTheDocument()
+  })
+
+  it('goes to zero when a save empties the account', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    server.balances = []
+    await writeExpense(user)
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('Você tem R$ 0,00.')))
+  })
+
+  it('keeps the balance and says the accounts did not load', async () => {
+    server.accountsFail = true
+    renderHome()
+    await loaded()
+    await settled()
+    expect(sentence()).toHaveTextContent(money('R$ 5.112,40'))
+    expect(screen.getByText(/As contas não carregaram\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Anotar' })).not.toBeInTheDocument()
+  })
+
+  it('marks the balances of a second currency as provisional too', async () => {
+    server.provisional = false
+    server.usdBill = true
+    renderHome()
+    await loaded()
+    const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    expect(within(ahead).getByText('saldos provisórios')).toBeInTheDocument()
+    expect(within(ahead).getByText('Hospedagem').closest('li')).toHaveTextContent(', provisório')
+    expect(within(ahead).getByText('Internet').closest('li')).not.toHaveTextContent('provisório')
+  })
+
+  it('says the entries are loading, and that they did not load, never that there are none', async () => {
+    let release = () => {}
+    server.entriesGate = new Promise<void>((resolve) => { release = resolve })
+    server.entriesFail = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(screen.getByRole('button', { name: 'Lançamentos antigos' }))
+    expect(screen.getAllByText('Carregando os lançamentos…').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Nada nos últimos/)).not.toBeInTheDocument()
+    await act(async () => release())
+    await waitFor(() => expect(screen.getAllByText(/Os lançamentos não carregaram\./).length).toBeGreaterThan(0))
+    expect(screen.queryByText(/Nada nos últimos/)).not.toBeInTheDocument()
+    server.entriesFail = false
+    server.entries = [TODAY]
+    const failed = screen.getAllByText(/Os lançamentos não carregaram\./)[0]
+    await user.click(within(failed).getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByText(`Lançamento ${TODAY}`)).toBeInTheDocument()
+  })
+
+  it('says the list may be old when the reread after a change fails', async () => {
+    server.entries = [TODAY]
+    renderHome()
+    await loaded()
+    await screen.findByText(`Lançamento ${TODAY}`)
+    server.entriesFail = true
+    await changed('transactions')
+    expect(await screen.findByText(/A lista pode estar desatualizada\./)).toBeInTheDocument()
+    expect(screen.getByText(`Lançamento ${TODAY}`)).toBeInTheDocument()
+  })
+
+  describe('the thirty days', () => {
+    const on = (day: Date) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(day)
+    }
+    afterEach(() => { vi.useRealTimers() })
+
+    it('reach a third month', async () => {
+      on(new Date(2027, 2, 1, 12))
+      server.empty = true
+      server.zeroAccount = true
+      server.entries = ['2027-01-31']
+      renderHome()
+      await settled()
+      fireEvent.click(screen.getByRole('button', { name: 'Lançamentos antigos' }))
+      expect(await screen.findByText('Lançamento 2027-01-31')).toBeInTheDocument()
+    })
+
+    it('lose nothing in a month with more than a page of entries', async () => {
+      on(new Date(2027, 2, 20, 12))
+      server.empty = true
+      server.zeroAccount = true
+      server.entries = [...Array<string>(100).fill('2027-03-20'), '2027-03-02']
+      renderHome()
+      await settled()
+      fireEvent.click(screen.getByRole('button', { name: 'Lançamentos antigos' }))
+      expect(await screen.findByText('Lançamento 2027-03-02')).toBeInTheDocument()
+    })
+  })
+
+  it('keeps the figures when a background reread fails with nothing changed', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(money('ficam R$ 1.424,27')))
+    server.forecastFails = true
+    server.dashboardFails = true
+    await reread('forecast')
+    await reread('dashboard')
+    expect(await screen.findByText(new RegExp(STALE))).toBeInTheDocument()
+    expect(sentence()).toHaveTextContent(money('R$ 5.112,40'))
+    expect(screen.getByTestId('lead')).toHaveTextContent(money('ficam R$ 1.424,27'))
+    expect(screen.getByRole('region', { name: 'O que vem pela frente' })).toHaveTextContent('menor saldo')
+    // Kept to be read, not to record from.
+    expect(button('Plano de saúde', /Paguei: lançar/)).toBeDisabled()
+    server.forecastFails = false
+    server.dashboardFails = false
+    await user.click(within(screen.getByText(new RegExp(STALE))).getByRole('button', { name: 'Tentar novamente' }))
+    await waitFor(() => expect(screen.queryByText(new RegExp(STALE))).not.toBeInTheDocument())
+  })
+
+  it('hides the figures when a change follows that failure and cannot be read', async () => {
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(money('ficam R$ 1.424,27')))
+    server.forecastFails = true
+    server.dashboardFails = true
+    await reread('forecast')
+    await reread('dashboard')
+    await changed('forecast')
+    await changed('dashboard')
+    await waitFor(() => expect(sentence()).toHaveTextContent('O seu saldo não carregou.'))
+    expect(screen.getByTestId('lead')).toHaveTextContent(/não atualizou/)
+    expect(document.body).not.toHaveTextContent(money('R$ 1.424,27'))
+    expect(document.body).not.toHaveTextContent(new RegExp(STALE))
+  })
+
+  it.each(['refused', 'lost'] as const)('leaves the focus on the amount after a %s invoice payment', async (how) => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    server.failWrites = how
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    await within(row('Fatura Nubank')).findByRole('alert')
+    await waitFor(() => expect(within(row('Fatura Nubank')).getByLabelText('Valor pago')).toHaveFocus())
+  })
+
+  it('offers to read the commitments again when a card purchase waits on them', async () => {
+    server.cardPlan = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await within(row('Plano de saúde')).findByRole('button', { name: /Lançar a compra/ })
+    server.commitmentsFail = true
+    await changed('commitments')
+    await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent('só depois de atualizar a previsão'))
+    server.commitmentsFail = false
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    await waitFor(() => expect(button('Plano de saúde', /Lançar a compra/)).toBeEnabled())
+  })
+
+  it('writes future balances in one form', async () => {
+    renderHome()
+    await loaded()
+    const ahead = await screen.findByRole('region', { name: 'O que vem pela frente' })
+    for (const word of within(ahead).getAllByText('fica')) expect(word).not.toHaveClass('visually-hidden')
+    expect(readFileSync('src/features/home/home.css', 'utf8')).not.toContain('→')
+  })
+
+  it('puts the recovery notice above the title on first use', async () => {
+    server.empty = true
+    server.noRecoveryCode = true
+    renderHome()
+    await screen.findByRole('link', { name: 'Cadastrar a primeira conta' })
+    const link = await screen.findByRole('link', { name: 'Gerar código no perfil' })
+    expect(sentence().compareDocumentPosition(link) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  })
+})
+
+describe('no line states what a read has not said', () => {
+  /** A zero balance, nothing waiting and one event ahead. */
+  const quiet = () => Object.assign(server, {
+    plan: 'SKIPPED', rent: 'SKIPPED', invoicePaid: true, balances: [], accounts: [{ currency: 'BRL', archived: false }],
+  })
+  const FACTS = /Nenhuma conta|Cobre o previsto|Falta dinheiro|cadastre uma conta/
+
+  it('says them once every read has answered', async () => {
+    quiet()
+    renderHome()
+    await screen.findByText('Nenhuma conta esperando.')
+    expect(sentence()).toHaveTextContent('Cobre o previsto')
+  })
+
+  it.each([
+    ['/accounts', 'pending', 'Carregando o seu saldo…'],
+    ['/accounts', 'failed', 'O seu saldo não carregou.'],
+    ['/dashboard', 'pending', 'Carregando o seu saldo…'],
+    ['/dashboard', 'failed', 'O seu saldo não carregou.'],
+    ['/forecast', 'pending', 'Você tem'],
+    ['/forecast', 'failed', 'Você tem'],
+  ] as const)('with %s %s', async (path, how, headline) => {
+    quiet()
+    if (how === 'pending') server.stuck = path
+    else if (path === '/accounts') server.accountsFail = true
+    else if (path === '/dashboard') server.dashboardFails = true
+    else server.forecastFails = true
+    renderHome()
+    await waitFor(() => expect(client.isFetching()).toBe(how === 'pending' ? 1 : 0))
+    expect(sentence()).toHaveTextContent(headline)
+    expect(document.body).not.toHaveTextContent(FACTS)
+  })
+
+  it('does not say there is no active account from a list whose reread failed', async () => {
+    quiet()
+    server.accountsFail = true
+    renderHome((cache) => cache.setQueryData(['accounts'], []))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(sentence()).toHaveTextContent('O seu saldo não carregou.')
+    expect(document.body).not.toHaveTextContent(FACTS)
+  })
+
+  describe('with a cached empty account list whose reread failed and nothing else', () => {
+    async function open(failure: true | 'network' = true) {
+      server.empty = true
+      server.accountsFail = failure
+      renderHome((cache) => cache.setQueryData(['accounts'], [], { updatedAt: Date.now() - 1000 }))
+      await waitFor(() => expect(client.isFetching()).toBe(0))
+    }
+    const again = () => screen.getByRole('button', { name: 'Tentar novamente' })
+
+    it.each([['by the server', true], ['on the network', 'network']] as const)(
+      'does not say the person has no account after a failure %s',
+      async (_, failure) => {
+        await open(failure)
+        expect(sentence()).toHaveTextContent('O seu saldo não carregou.')
+        expect(screen.queryByRole('link', { name: 'Cadastrar a primeira conta' })).not.toBeInTheDocument()
+        expect(screen.queryByRole('list', { name: 'O que vai aparecer aqui' })).not.toBeInTheDocument()
+        expect(document.body).not.toHaveTextContent(FACTS)
+        expect(again()).toBeInTheDocument()
+      },
+    )
+
+    it('hands the focus of "Tentar novamente" to the heading once the list is read', async () => {
+      await open()
+      server.accountsFail = false
+      await userEvent.click(again())
+      await waitFor(() => expect(sentence()).toHaveFocus())
+      expect(sentence()).toHaveTextContent('Seu extrato começa com uma conta.')
+    })
+
+    it('keeps the focus on "Tentar novamente" when the list fails again', async () => {
+      await open()
+      await userEvent.click(again())
+      await waitFor(() => expect(client.isFetching()).toBe(0))
+      expect(again()).toHaveFocus()
+    })
+  })
+
+  it.each([
+    ['pending', 'Carregando as contas…'],
+    ['failed', 'As contas não carregaram'],
+  ] as const)('offers no empty payer list while /accounts is %s', async (how, option) => {
+    if (how === 'pending') server.stuck = '/accounts'
+    else server.accountsFail = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    expect(await within(row('Fatura Nubank')).findByRole('option', { name: option })).toBeInTheDocument()
+    expect(row('Fatura Nubank')).not.toHaveTextContent('Nenhuma conta nesta moeda')
+  })
+})
+
+describe('focus follows the answer of a button that leaves for it', () => {
+  const gate = () => {
+    let release!: () => void
+    const wait = new Promise<void>((resolve) => { release = resolve })
+    return { wait, release: () => act(async () => release()) }
+  }
+  const what = () => screen.getByRole('textbox', { name: 'Com o quê' })
+  const settled = () => waitFor(() => expect(client.isFetching()).toBe(0))
+  const retryIn = (element: HTMLElement) => within(element).getByRole('button', { name: 'Tentar novamente' })
+  const ahead = () => screen.getByRole('region', { name: 'O que vem pela frente' })
+
+  describe('"Conferir de novo" of the entries that may record a bill', () => {
+    async function press(change: () => void, meanwhile?: () => void) {
+      server.candidatesFail = true
+      const user = userEvent.setup()
+      renderHome()
+      await loaded()
+      await within(row('Aluguel')).findByText(/Não deu para conferir/)
+      const answer = gate()
+      server.candidatesFail = false
+      change()
+      server.candidatesGate = answer.wait
+      await user.click(button('Aluguel', 'Conferir de novo'))
+      meanwhile?.()
+      await answer.release()
+      await settled()
+    }
+
+    it('goes to the question on a match', async () => {
+      await press(() => {})
+      await waitFor(() => expect(within(row('Aluguel')).getByText(/Lançamento igual em/)).toHaveFocus())
+    })
+
+    it('goes to the posting button with no match', async () => {
+      await press(() => { server.noLikely = true })
+      await waitFor(() => expect(button('Aluguel', /Paguei: lançar/)).toHaveFocus())
+    })
+
+    it('goes back to the button when the read fails again', async () => {
+      await press(() => { server.candidatesFail = true })
+      await waitFor(() => expect(button('Aluguel', 'Conferir de novo')).toHaveFocus())
+    })
+
+    it('stays where the person went meanwhile', async () => {
+      await press(() => {}, () => what().focus())
+      await within(row('Aluguel')).findByText(/Lançamento igual em/)
+      expect(what()).toHaveFocus()
+    })
+  })
+
+  describe('"Conferir de novo" of a payment with no answer', () => {
+    async function send(lose: () => void) {
+      const user = userEvent.setup()
+      renderHome()
+      await loaded()
+      await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+      await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+      lose()
+      await user.click(button('Fatura Nubank', /^Registrar R\$/))
+      await within(row('Fatura Nubank')).findByRole('button', { name: 'Conferir de novo' })
+      server.appliedThenLost = false
+      server.lostThenDown = false
+      server.down = false
+      return user
+    }
+
+    it('goes to the amount when the payment never arrived', async () => {
+      const user = await send(() => { server.lostThenDown = true })
+      await user.click(button('Fatura Nubank', 'Conferir de novo'))
+      await waitFor(() => expect(within(row('Fatura Nubank')).getByLabelText('Valor pago')).toHaveFocus())
+    })
+
+    it('goes to "Desfazer" when it did arrive', async () => {
+      const user = await send(() => { server.appliedThenLost = true })
+      await user.click(button('Fatura Nubank', 'Conferir de novo'))
+      await waitFor(() => expect(button('Fatura Nubank', 'Desfazer')).toHaveFocus())
+    })
+
+    it('stays where the person went meanwhile', async () => {
+      const user = await send(() => { server.appliedThenLost = true })
+      const answer = gate()
+      server.invoiceGate = answer.wait
+      await user.click(button('Fatura Nubank', 'Conferir de novo'))
+      what().focus()
+      await answer.release()
+      await waitFor(() => expect(row('Fatura Nubank')).toHaveTextContent(/Pagamento registrado/))
+      expect(what()).toHaveFocus()
+    })
+  })
+
+  it('leaves the focus where the person went while an answer was saved', async () => {
+    const answer = gate()
+    server.gate = answer.wait
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Plano de saúde', /Paguei: lançar/))
+    what().focus()
+    await answer.release()
+    await within(row('Plano de saúde')).findByRole('button', { name: 'Desfazer' })
+    await settled()
+    expect(what()).toHaveFocus()
+  })
+
+  describe('"Tentar novamente" of the entries', () => {
+    const today = () => screen.getByRole('region', { name: /^Hoje/ })
+    const older = () => screen.getByRole('button', { name: 'Lançamentos antigos' }).parentElement!
+
+    async function press(where: () => HTMLElement, change: () => void) {
+      server.entriesFail = true
+      const user = userEvent.setup()
+      renderHome()
+      await loaded()
+      await settled()
+      await user.click(screen.getByRole('button', { name: 'Lançamentos antigos' }))
+      change()
+      const answer = gate()
+      server.entriesGate = answer.wait
+      await user.click(retryIn(where()))
+      // The button leaves while the entries are on their way.
+      await waitFor(() => expect(within(where()).queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument())
+      await answer.release()
+      await settled()
+    }
+    const works = () => {
+      server.entriesFail = false
+      server.entries = [TODAY, RENT_DAY]
+    }
+
+    it('goes to the entries of today', async () => {
+      await press(today, works)
+      await waitFor(() => expect(within(today()).getByRole('list')).toHaveFocus())
+    })
+
+    it('goes to the older entries from their own button', async () => {
+      await press(older, works)
+      await waitFor(() => expect(within(older()).getByRole('list')).toHaveFocus())
+    })
+
+    it('goes to "Nada nos últimos 30 dias" when there is none', async () => {
+      await press(older, () => { server.entriesFail = false })
+      await waitFor(() => expect(within(older()).getByText(/Nada nos últimos/)).toHaveFocus())
+    })
+
+    it('goes to the heading of today with nothing written today', async () => {
+      await press(today, () => { server.entriesFail = false })
+      await waitFor(() => expect(within(today()).getByRole('heading', { level: 2 })).toHaveFocus())
+    })
+
+    it.each([['today', today], ['older', older]] as const)('goes back to the %s button on a new failure', async (_, where) => {
+      await press(where, () => {})
+      await waitFor(() => expect(retryIn(where())).toHaveFocus())
+    })
+  })
+
+  describe('"Tentar novamente" of the page', () => {
+    async function press(fail: 'dashboardFails' | 'forecastFails', works: boolean, meanwhile?: () => void) {
+      server[fail] = true
+      const user = userEvent.setup()
+      renderHome()
+      await settled()
+      server[fail] = !works
+      server.held = []
+      await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+      // The button leaves while the read is on its way.
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument())
+      meanwhile?.()
+      const reads = server.held
+      server.held = null
+      await act(async () => reads.forEach((done) => done()))
+      await settled()
+    }
+
+    it('goes to the balance once it is read', async () => {
+      await press('dashboardFails', true)
+      await waitFor(() => expect(sentence()).toHaveFocus())
+    })
+
+    it('goes back to the button when the balance fails again', async () => {
+      await press('dashboardFails', false)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Tentar novamente' })).toHaveFocus())
+    })
+
+    it('goes to what is ahead once it is read', async () => {
+      await press('forecastFails', true)
+      await waitFor(() => expect(within(ahead()).getByRole('heading', { level: 2 })).toHaveFocus())
+    })
+
+    it('goes back to the button when what is ahead fails again', async () => {
+      await press('forecastFails', false)
+      await waitFor(() => expect(retryIn(ahead())).toHaveFocus())
+    })
+
+    it('stays where the person went meanwhile', async () => {
+      await press('forecastFails', true, () => what().focus())
+      await waitFor(() => expect(ahead()).toHaveTextContent('menor saldo'))
+      expect(what()).toHaveFocus()
+    })
+
+    it.each([[true], [false]])('after figures kept from the last read, with the reread working: %s', async (works) => {
+      const user = userEvent.setup()
+      renderHome()
+      await loaded()
+      await settled()
+      server.dashboardFails = true
+      await act(() => client.refetchQueries({ queryKey: ['dashboard'] }))
+      const notice = await screen.findByText(/Os números são da última leitura/)
+      server.dashboardFails = !works
+      await user.click(retryIn(notice))
+      await settled()
+      await waitFor(() => expect(works ? sentence() : retryIn(screen.getByText(/Os números são da última leitura/))).toHaveFocus())
+    })
+  })
+
+  describe('"Tentar novamente" of the entry line', () => {
+    async function press(change: () => void, meanwhile?: () => void) {
+      server.accountsFail = true
+      const user = userEvent.setup()
+      renderHome()
+      await loaded()
+      await settled()
+      const answer = gate()
+      change()
+      server.accountsGate = answer.wait
+      await user.click(retryIn(screen.getByText(/As contas não carregaram\./)))
+      meanwhile?.()
+      await answer.release()
+      await settled()
+    }
+
+    it('goes to the amount once the accounts are read', async () => {
+      await press(() => { server.accountsFail = false })
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Gastei' })).toHaveFocus())
+    })
+
+    it('goes to the link when there is no account', async () => {
+      await press(() => { server.accountsFail = false; server.accounts = [] })
+      await waitFor(() => expect(screen.getByRole('link', { name: 'cadastre uma conta' })).toHaveFocus())
+    })
+
+    it('goes back to the button on a new failure', async () => {
+      await press(() => {})
+      await waitFor(() => expect(retryIn(screen.getByText(/As contas não carregaram\./))).toHaveFocus())
+    })
+
+    it('stays where the person went meanwhile', async () => {
+      await press(() => { server.accountsFail = false }, () => line('Aluguel').focus())
+      await screen.findByRole('button', { name: 'Anotar' })
+      expect(line('Aluguel')).toHaveFocus()
+    })
   })
 })
 

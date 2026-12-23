@@ -149,7 +149,7 @@ public class MutationExecutor {
             // Hibernate reports this in three shapes depending on the path; all
             // three must become the same typed conflict, not a server error.
             return new SyncConflictException(ConflictType.VERSION_MISMATCH,
-                    "Este registro foi alterado no servidor enquanto a sincronização acontecia.",
+                    "Este registro foi alterado no Finora enquanto a sincronização acontecia.",
                     null, null, java.util.List.of(ResolutionOption.KEEP_SERVER,
                             ResolutionOption.APPLY_LOCAL, ResolutionOption.EDIT_AND_RETRY,
                             ResolutionOption.DISCARD_LOCAL));
@@ -167,7 +167,7 @@ public class MutationExecutor {
             // The same, found out by Hibernate while loading a lazy reference.
             // Its message names Java classes, so it is not shown.
             return new SyncRejectedException("SYNC_REFERENCE_NOT_FOUND",
-                    "Um registro relacionado não existe mais no servidor.");
+                    "Um registro relacionado não existe mais no Finora.");
         }
         if (isIntegrityViolation(failure)) {
             // The constraint name decides the answer and never leaves here.
@@ -179,7 +179,7 @@ public class MutationExecutor {
                                 ResolutionOption.DISCARD_LOCAL));
             }
             return new SyncRejectedException("SYNC_CONFLICTING_WRITE",
-                    "A operação conflita com outros dados no servidor e não foi aplicada.");
+                    "A operação conflita com outros dados no Finora e não foi aplicada.");
         }
         return failure;
     }
@@ -263,7 +263,7 @@ public class MutationExecutor {
         }
         entityManager.clear();
         if (!resolver.targetExists(userId, envelope.resourceType(), envelope.target())) {
-            throw ResourceResolver.remoteDeleted("Este registro não existe mais no servidor.");
+            throw ResourceResolver.remoteDeleted("Este registro não existe mais no Finora.");
         }
     }
 

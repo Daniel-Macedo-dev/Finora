@@ -97,7 +97,7 @@ public final class NotificationDtos {
         public BrowserClaimResponse {
             if ((amount == null) != (currency == null)) {
                 throw new IllegalArgumentException(
-                        "valor e moeda de uma entrega no navegador aparecem juntos ou não aparecem");
+                        "valor e moeda de uma entrega aparecem juntos ou não aparecem");
             }
         }
     }

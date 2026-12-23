@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { api, queryString, type PageResponse } from '../../lib/api'
+import { invalidateAfterRefusal, invalidateFinancialData } from '../../lib/financialData'
 import type {
   BatchDetail,
   BatchSummary,
@@ -54,19 +55,13 @@ function invalidateBatch(queryClient: ReturnType<typeof useQueryClient>, batchId
 }
 
 /**
- * A confirmation or undo creates/removes real transactions: every financial
- * aggregate the app shows must refresh, plus the import ledger itself.
- * Category rules refresh too — a confirmation records rule usage.
+ * A confirmation or undo creates/removes real transactions. Category rules
+ * refresh too — a confirmation records rule usage.
  */
-function invalidateFinancialData(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ['statement-imports'] })
+function invalidateImported(queryClient: ReturnType<typeof useQueryClient>, error: Error | null) {
   queryClient.invalidateQueries({ queryKey: ['category-mapping-rules'] })
-  queryClient.invalidateQueries({ queryKey: ['transactions'] })
-  queryClient.invalidateQueries({ queryKey: ['accounts'] })
-  queryClient.invalidateQueries({ queryKey: ['budgets'] })
-  queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-  queryClient.invalidateQueries({ queryKey: ['insights'] })
-  queryClient.invalidateQueries({ queryKey: ['forecast'] })
+  if (error) void invalidateAfterRefusal(queryClient, 'statement-imports')
+  else invalidateFinancialData(queryClient)
 }
 
 export function useUploadStatement() {
@@ -80,6 +75,8 @@ export function useUploadStatement() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['statement-imports', 'history'] })
+      // A first batch stops the base currency from changing.
+      queryClient.invalidateQueries({ queryKey: ['settings'] })
     },
   })
 }
@@ -218,7 +215,7 @@ export function useConfirmImport() {
     },
     // Confirmation commits per item: even a response with failures may have
     // persisted successes — refresh on settle, not only on full success.
-    onSettled: () => invalidateFinancialData(queryClient),
+    onSettled: (_data, error) => invalidateImported(queryClient, error),
   })
 }
 
@@ -227,7 +224,7 @@ export function useUndoItem() {
   return useMutation({
     mutationFn: ({ batchId, itemId }: { batchId: number; itemId: number }) =>
       api.post<ConfirmResponse>(`/statement-imports/${batchId}/items/${itemId}/undo`),
-    onSettled: () => invalidateFinancialData(queryClient),
+    onSettled: (_data, error) => invalidateImported(queryClient, error),
   })
 }
 
@@ -236,7 +233,7 @@ export function useUndoBatch() {
   return useMutation({
     mutationFn: ({ batchId }: { batchId: number }) =>
       api.post<ConfirmResponse>(`/statement-imports/${batchId}/undo`),
-    onSettled: () => invalidateFinancialData(queryClient),
+    onSettled: (_data, error) => invalidateImported(queryClient, error),
   })
 }
 

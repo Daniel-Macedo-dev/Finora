@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../components/states'
 import { api, ApiError } from '../../lib/api'
+import { refetchFinancialData } from '../../lib/financialData'
 import type { Account, AccountRequest, AccountsOverview } from './types'
 
 /**
@@ -27,35 +28,23 @@ export function useAccountsOverview() {
   return useQuery({
     queryKey: OVERVIEW_KEY,
     queryFn: () => api.get<AccountsOverview>('/accounts/overview'),
-    // Other screens (transactions, imports, invoice payments...) invalidate only
-    // ['accounts'], so inside the stale window this key would serve a balance
-    // those writes already moved. Reopening the page always asks again.
+    // A balance also moves without a write from this window (automatic bills),
+    // so reopening the page always asks again, even inside the stale window.
     refetchOnMount: 'always',
   })
 }
 
-/**
- * Refreshes every view of an account balance.
- *
- * Returns the refetch so a mutation settles only once the list on screen is
- * already up to date: a screen that moves focus after a delete needs the row to
- * be gone first, not still on its way out.
+/*
+ * An account write returns the refetch, so the mutation settles only once the
+ * list on screen is already up to date: a screen that moves focus after a delete
+ * needs the row to be gone first, not still on its way out.
  */
-function invalidate(queryClient: QueryClient): Promise<unknown> {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['accounts'] }),
-    queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY }),
-    queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
-    queryClient.invalidateQueries({ queryKey: ['insights'] }),
-    queryClient.invalidateQueries({ queryKey: ['forecast'] }),
-  ])
-}
 
 export function useCreateAccount() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (request: AccountRequest) => api.post<Account>('/accounts', request),
-    onSuccess: () => invalidate(queryClient),
+    onSuccess: () => refetchFinancialData(queryClient),
   })
 }
 
@@ -64,7 +53,7 @@ export function useUpdateAccount() {
   return useMutation({
     mutationFn: ({ account, request }: { account: Account; request: AccountRequest }) =>
       api.put<Account>(`/accounts/${account.id}`, request),
-    onSuccess: () => invalidate(queryClient),
+    onSuccess: () => refetchFinancialData(queryClient),
   })
 }
 
@@ -72,6 +61,6 @@ export function useDeleteAccount() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (account: Account) => api.delete(`/accounts/${account.id}`),
-    onSuccess: () => invalidate(queryClient),
+    onSuccess: () => refetchFinancialData(queryClient),
   })
 }

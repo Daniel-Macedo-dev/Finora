@@ -837,7 +837,7 @@ for (const theme of THEMES) {
           serverVersion: 3,
           serverSnapshot: { description: 'Disputada no servidor', amount: 80, date: '2026-07-30' },
           resolutionOptions: ['KEEP_SERVER', 'APPLY_LOCAL', 'EDIT_AND_RETRY', 'DISCARD_LOCAL'],
-          detail: 'Esta transação foi alterada em outro dispositivo depois da sua edição offline.',
+          detail: 'Esta transação foi alterada depois desta mudança.',
         },
       }))
       await route.fulfill({ response, json: body })

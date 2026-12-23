@@ -6,7 +6,7 @@ import { dayMonth } from './model'
 export default function Entries({ entries, dated = false }: { entries: Transaction[]; dated?: boolean }) {
   if (entries.length === 0) return null
   return (
-    <ul className="home-entries">
+    <ul className="home-entries" tabIndex={-1}>
       {entries.map((entry) => (
         <li key={entry.id} data-dated={dated || undefined}>
           {dated && <span className="home-entry-date">{dayMonth(entry.date)}</span>}

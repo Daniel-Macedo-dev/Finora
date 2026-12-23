@@ -35,6 +35,46 @@ test('the API is started to listen on 27431 and told that the origin port is 574
   assert.equal(spawned[0].options.env.FINORA_DESKTOP_ORIGIN_PORT, '57431')
 })
 
+test('an API that already ended has its postgres stopped once the data lock is free', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finora-supervisor-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(dir, 'epg-lock'), '')
+  fs.writeFileSync(path.join(dir, 'postmaster.pid'), '5555\n')
+
+  // Every Windows call is replaced: no real process is listed or killed.
+  const killed = []
+  let alive = true
+  t.mock.method(childProcess, 'spawnSync', (file, args) => {
+    const tool = path.basename(file).toLowerCase()
+    if (tool === 'tasklist.exe') return { status: 0, stdout: '"postgres.exe","5555","Console","1","1 K"\r\n' }
+    if (tool === 'powershell.exe') return { status: 0, stdout: 'END\r\n' }
+    assert.equal(tool, 'taskkill.exe')
+    killed.push(Number(args[1]))
+    alive = false
+    return { status: 0 }
+  })
+  t.mock.method(process, 'kill', () => {
+    if (alive) return true
+    throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+  })
+  // The lock of the ended API is released a few reads late.
+  const { readSync } = fs
+  let busyReads = 3
+  t.mock.method(fs, 'readSync', (...args) => {
+    if (busyReads-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' })
+    return readSync(...args)
+  })
+  for (const name of ['../src/processes', '../src/supervisor']) delete require.cache[require.resolve(name)]
+  const { ApiSupervisor } = require('../src/supervisor')
+
+  const supervisor = new ApiSupervisor({ imageDir: '', paths: { pgdata: dir }, token: 'token', log: () => {} })
+  supervisor.child = { pid: 4242 }
+  supervisor.exited = true
+  supervisor.killLeftoversSync()
+
+  assert.deepEqual(killed, [5555]) // the ended API's own pid is never killed
+})
+
 test('health and shutdown requests reach the listen port and keep their own Host', async (t) => {
   // http.get and http.request are replaced: nothing leaves the process.
   const calls = []

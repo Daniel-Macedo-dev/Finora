@@ -7,7 +7,7 @@ import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
-import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import { HorizonteEmBranco, Marco, Regua } from '../../components/signature'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import useRecordConfirmation, {
@@ -303,7 +303,7 @@ export default function TransactionsPage() {
   )
   const refusalNote = ({ id, record, error }: Refusal<Transaction>) => (
     <div key={id} role="alert" className="field-error tx-refusal">
-      Não foi possível excluir “{record.description}”: {errorMessage(error)}
+      {writeFailure(`Não foi possível excluir “${record.description}”`, `“${record.description}”`, error)}
     </div>
   )
 

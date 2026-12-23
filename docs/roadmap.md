@@ -361,7 +361,9 @@ de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
 dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
 a carregar a fonte do app sem internet. Em seguida, a tela deixou de oferecer
 desfazer depois de uma recusa do servidor, de lançar ou pagar com a previsão
-desatualizada e de repetir um gasto sem avisar quando a resposta se perde. Ver
+desatualizada e de repetir um gasto sem avisar quando a resposta se perde. A
+tela também passou a dizer só o que sabe: saldo zero e negativo como tais, e
+nenhuma lista não lida apresentada como vazia ou completa. Ver
 [forecast.md](forecast.md) e [design/DESIGN.md](design/DESIGN.md).
 
 ## Aplicativo para Windows
@@ -371,9 +373,9 @@ instalador por usuário). Estão feitos: casca, API empacotada, instalador sem a
 de código, parada limpa, cópia fria antes de atualizar, recusa de versão mais antiga e
 atualização com assinatura própria Ed25519 (que falha fechando).
 
-A versão **1.1.0** está preparada no repositório, com as notas em
-[releases/1.1.0.md](releases/1.1.0.md), mas **ainda sem tag e sem publicação**. Ela
-entrega: correções na leitura de valores digitados e importados de CSV; contas
+A versão **1.1.0** foi publicada em 22/12/2026, com as notas em
+[releases/1.1.0.md](releases/1.1.0.md). Ela
+entregou: correções na leitura de valores digitados e importados de CSV; contas
 recorrentes vencidas na previsão de caixa; o cartão de crédito nas médias de "Posso
 comprar isso?" e do ritmo das metas e nos alertas de despesa do mês; o vínculo de uma
 conta recorrente a um lançamento já feito ("Já está lançado"); a página de perfil
@@ -384,6 +386,9 @@ Depois disso, o aplicativo para Windows deixou de enfileirar registros novos (a 
 roda no mesmo computador): a cópia offline serve para consultar, e o que uma versão
 anterior deixou na fila pode ser enviado, lido ou removido. O código da fila
 continua para a versão web.
+
+A versão **1.2.0** está preparada no repositório, com as notas em
+[releases/1.2.0.md](releases/1.2.0.md), **ainda sem tag e sem publicação**.
 
 O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
 decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).

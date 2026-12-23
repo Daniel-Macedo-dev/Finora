@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryString } from '../../lib/api'
+import { invalidateAfterRefusal, invalidateFinancialData } from '../../lib/financialData'
 import { useKeepPreviousData } from '../../offline/accountCache'
 import type {
   BatchConversionResponse,
@@ -58,29 +59,17 @@ export function useConversionPreview() {
   })
 }
 
-/**
- * A conversion (or its reversal) moves the expense between the source month
- * and invoice months: every aggregate the app shows — transactions, cards and
- * invoices, budgets, dashboard, insights, forecast and account balances —
- * must refresh, plus the conversion inventory itself.
+/*
+ * A conversion (or its reversal) moves the expense between the source month and
+ * invoice months, so it is a change to money like any other.
  */
-function invalidateConversionData(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ['legacy-conversions'] })
-  queryClient.invalidateQueries({ queryKey: ['transactions'] })
-  queryClient.invalidateQueries({ queryKey: ['credit-cards'] })
-  queryClient.invalidateQueries({ queryKey: ['budgets'] })
-  queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-  queryClient.invalidateQueries({ queryKey: ['insights'] })
-  queryClient.invalidateQueries({ queryKey: ['forecast'] })
-  queryClient.invalidateQueries({ queryKey: ['accounts'] })
-}
 
 export function useConvertLegacy() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (request: ConvertRequest) =>
       api.post<Conversion>('/legacy-conversions', request),
-    onSuccess: () => invalidateConversionData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -89,7 +78,7 @@ export function useReverseConversion() {
   return useMutation({
     mutationFn: ({ id, reason }: { id: number; reason?: string }) =>
       api.post<Conversion>(`/legacy-conversions/${id}/reverse`, reason ? { reason } : {}),
-    onSuccess: () => invalidateConversionData(queryClient),
+    onSuccess: () => invalidateFinancialData(queryClient),
   })
 }
 
@@ -100,6 +89,9 @@ export function useBatchConvert() {
       api.post<BatchConversionResponse>('/legacy-conversions/batch', request),
     // A batch commits per item, so even a response with failures may have
     // persisted successes — refresh on settle, not only on full success.
-    onSettled: () => invalidateConversionData(queryClient),
+    onSettled: (_data, error) => {
+      if (error) void invalidateAfterRefusal(queryClient, 'legacy-conversions', 'credit-cards')
+      else invalidateFinancialData(queryClient)
+    },
   })
 }
