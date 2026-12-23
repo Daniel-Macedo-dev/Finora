@@ -50,10 +50,82 @@ export class ApiError extends Error {
 
 /** Error thrown when the API cannot be reached at all. */
 export class NetworkError extends Error {
-  constructor() {
-    super('O Finora não respondeu. Tente de novo em alguns segundos.')
+  constructor(message = 'O Finora não respondeu. Tente de novo em alguns segundos.') {
+    super(message)
     this.name = 'NetworkError'
   }
+}
+
+/** A write that never left this window: the API was not there to take it. */
+export class NotSentError extends NetworkError {
+  constructor() {
+    super('O Finora não respondeu: nada foi salvo.')
+    this.name = 'NotSentError'
+  }
+}
+
+/**
+ * A write that was sent and whose answer was lost. It may have been recorded,
+ * so nothing here may claim that it failed, and nothing sends it again.
+ */
+export class UnconfirmedSaveError extends NetworkError {
+  constructor() {
+    super('Não deu para confirmar se foi salvo. Confira antes de tentar de novo.')
+    this.name = 'UnconfirmedSaveError'
+  }
+}
+
+/**
+ * Unsafe requests that keep the words of a read: the public and password forms,
+ * the offline queue, which asks the server again by mutation id, and the
+ * previews and exports, which record nothing.
+ */
+const NEVER_UNCONFIRMED = [
+  /^\/auth\//,
+  /^\/profile\/password$/,
+  /^\/offline-sync\/mutations$/,
+  /^\/legacy-conversions\/preview$/,
+  /^\/exchange-rates\/import\/preview$/,
+  /^\/exports\//,
+]
+
+function savesData(path: string, init?: RequestInit): boolean {
+  const route = path.split('?')[0]
+  return (
+    UNSAFE_METHODS.has((init?.method ?? 'GET').toUpperCase())
+    && !NEVER_UNCONFIRMED.some((pattern) => pattern.test(route))
+  )
+}
+
+/** True when the last thing asked of the API got no answer. */
+let silent = false
+
+/**
+ * Saves whose answer was lost. Until a save of the same method and route gets an
+ * answer, trying one again, even without sending it, cannot say nothing was
+ * saved: news of the connection alone does not tell whether it was recorded.
+ */
+const lostSaves = new Set<string>()
+
+/** Method and route: what makes a press the same save as a lost one. */
+function saveKey(path: string, init?: RequestInit): string {
+  return `${(init?.method ?? 'GET').toUpperCase()} ${path.split('?')[0]}`
+}
+
+function noAnswer(): void {
+  silent = true
+  reportApiReachability(false)
+}
+
+function lostSave(path: string, init?: RequestInit): UnconfirmedSaveError {
+  lostSaves.add(saveKey(path, init))
+  noAnswer()
+  return new UnconfirmedSaveError()
+}
+
+/** Why a request stopped before leaving: `otherwise`, unless it repeats a lost save. */
+function unsent(path: string, init: RequestInit | undefined, otherwise: Error): Error {
+  return lostSaves.has(saveKey(path, init)) ? new UnconfirmedSaveError() : otherwise
 }
 
 /**
@@ -124,20 +196,24 @@ function readCookie(name: string): string | null {
   return null
 }
 
-let csrfBootstrap: Promise<void> | null = null
+let csrfBootstrap: Promise<boolean> | null = null
 
-/** Ensures the XSRF-TOKEN cookie exists before the first unsafe request. */
-async function ensureCsrfToken(): Promise<void> {
-  if (readCookie('XSRF-TOKEN')) {
-    return
+/**
+ * Ensures the XSRF-TOKEN cookie exists before the first unsafe request. False
+ * when it had to ask the API and got no answer. `askAnyway` asks even with the
+ * cookie at hand, to learn whether the API is there.
+ */
+async function ensureCsrfToken(askAnyway: boolean): Promise<boolean> {
+  if (!askAnyway && readCookie('XSRF-TOKEN')) {
+    return true
   }
   csrfBootstrap ??= fetch(`${BASE_URL}/auth/csrf`, { credentials: 'same-origin' })
-    .then(() => undefined)
-    .catch(() => undefined)
+    .then(() => true)
+    .catch(() => false)
     .finally(() => {
       csrfBootstrap = null
     })
-  await csrfBootstrap
+  return csrfBootstrap
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
@@ -165,8 +241,10 @@ async function toApiError(response: Response): Promise<ApiError> {
 export async function probeApi(): Promise<boolean> {
   try {
     await fetch(`${BASE_URL}/auth/csrf`, { credentials: 'same-origin', cache: 'no-store' })
+    silent = false
     return true
   } catch {
+    silent = true
     return false
   }
 }
@@ -180,14 +258,21 @@ export async function probeApi(): Promise<boolean> {
 async function send(path: string, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? 'GET').toUpperCase()
   if (UNSAFE_METHODS.has(method) && isOfflineUnlocked()) {
-    throw new OfflineMutationError()
+    throw unsent(path, init, new OfflineMutationError())
   }
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...(init?.headers as Record<string, string>),
   }
+  const saves = savesData(path, init)
   if (UNSAFE_METHODS.has(method)) {
-    await ensureCsrfToken()
+    // A save only leaves for an API that is there: otherwise it can be said,
+    // truthfully, that nothing was saved (unless an earlier press was lost).
+    const reached = await ensureCsrfToken(saves && silent)
+    if (saves && !reached) {
+      noAnswer()
+      throw unsent(path, init, new NotSentError())
+    }
     const token = readCookie('XSRF-TOKEN')
     if (token) {
       headers['X-XSRF-TOKEN'] = token
@@ -201,9 +286,13 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
       headers,
     })
   } catch {
-    reportApiReachability(false)
+    if (saves) throw lostSave(path, init)
+    noAnswer()
     throw new NetworkError()
   }
+  silent = false
+  // Success or refusal, this save was answered.
+  lostSaves.delete(saveKey(path, init))
   reportApiReachability(true)
   if (!response.ok) {
     // Mutations are never replayed automatically: a CSRF/session failure on a
@@ -213,13 +302,24 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   return response
 }
 
+/** Reads the body of an ok answer; a save whose body is lost has lost its answer. */
+async function readBody<T>(path: string, init: RequestInit | undefined, read: () => Promise<T>) {
+  try {
+    return await read()
+  } catch (error) {
+    // A body that arrived and cannot be parsed is not a lost answer.
+    if (error instanceof SyntaxError || !savesData(path, init)) throw error
+    throw lostSave(path, init)
+  }
+}
+
 function request<T>(path: string, init?: RequestInit): Promise<T> {
   return inItsSession(path, async () => {
     const response = await send(path, init)
     if (response.status === 204) {
       return undefined as T
     }
-    return (await response.json()) as T
+    return readBody(path, init, async () => (await response.json()) as T)
   })
 }
 

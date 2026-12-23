@@ -19,7 +19,7 @@ import Dialog from '../../components/Dialog'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import useRecordConfirmation from '../../components/useRecordConfirmation'
-import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, writeFailure } from '../../components/states'
 import type { CurrencyTotals } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
 import AccountDeleteDialog from './AccountDeleteDialog'
@@ -196,7 +196,12 @@ function AccountRow({
       )}
       {deleteError != null && (
         <p role="alert" className="field-error account-error">
-          Não foi possível excluir “{account.name}”: {serverMessage(deleteError)}
+          {writeFailure(
+            `Não foi possível excluir “${account.name}”`,
+            `“${account.name}”`,
+            deleteError,
+            serverMessage(deleteError),
+          )}
         </p>
       )}
     </li>

@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import Dialog from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import { placeRefusals, type Refusal } from '../../components/useRecordConfirmation'
-import { EmptyState, ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, writeFailure } from '../../components/states'
 import { useAccounts, useCategories } from '../shared/api'
 import {
   useCategoryRules,
@@ -46,7 +46,7 @@ function RefusalList({ refusals, inRow }: { refusals: RuleRefusal[]; inRow?: boo
       className="field-error si-refusal"
       role="alert"
     >
-      {`Regra “${record.pattern}” ${record.outcome}: ${errorMessage(error)}`}
+      {writeFailure(`Regra “${record.pattern}” ${record.outcome}`, `Regra “${record.pattern}”`, error)}
     </p>
   ))
 }

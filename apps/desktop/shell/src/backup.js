@@ -33,7 +33,8 @@ async function listNames(dir) {
  * - "Cold" is enforced here, not assumed: a postgres.exe orphaned by a hard
  *   kill of an old version (its postmaster.pid still names a live postgres)
  *   is stopped first, so the copy is never taken from a running database.
- *   If that postgres cannot be stopped, the stop throws and nothing is copied.
+ *   If that postgres cannot be stopped, or a live Finora holds the data lock,
+ *   the stop throws and nothing is copied, pruned or deleted.
  *   `killPostgres(pgdata, log)` is injectable for tests.
  *
  * Returns the backup path, or null when skipped. Throws when the copy fails.
