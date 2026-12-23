@@ -95,7 +95,8 @@ public class CreditCardService {
 
     public CreditCardResponse update(Long id, CreditCardRequest request, LocalDate today) {
         Long userId = currentUser.currentUserId();
-        CreditCard card = find(id);
+        // Locked: the update writes every column, the archived flag included.
+        CreditCard card = lock(id);
         cards.findByUserIdAndNameIgnoreCase(userId, request.name().trim()).ifPresent(existing -> {
             if (!existing.getId().equals(id)) {
                 throw new BusinessRuleException("CARD_NAME_TAKEN", "Já existe um cartão com esse nome.");
@@ -115,7 +116,8 @@ public class CreditCardService {
     }
 
     public CreditCardResponse archive(Long id, LocalDate today) {
-        CreditCard card = find(id);
+        // Locked: no purchase can be posted between the balance check and the commit.
+        CreditCard card = lock(id);
         if (limits.limitOf(card).usedLimit().signum() > 0) {
             throw new BusinessRuleException("CARD_HAS_OUTSTANDING_BALANCE",
                     "Este cartão possui saldo em aberto e não pode ser arquivado. "
@@ -196,6 +198,11 @@ public class CreditCardService {
 
     private CreditCard find(Long id) {
         return cards.findByIdAndUserId(id, currentUser.currentUserId())
+                .orElseThrow(() -> new NotFoundException("Cartão", id));
+    }
+
+    private CreditCard lock(Long id) {
+        return cards.findByIdAndUserIdForUpdate(id, currentUser.currentUserId())
                 .orElseThrow(() -> new NotFoundException("Cartão", id));
     }
 

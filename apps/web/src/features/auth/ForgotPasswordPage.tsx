@@ -73,6 +73,8 @@ export default function ForgotPasswordPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    // The button stays focusable while sending, so the refusal is made here.
+    if (recover.isPending) return
     const next: FieldErrors = {}
     if (!username.trim()) {
       next.username = 'Informe seu usuário.'
@@ -178,7 +180,7 @@ export default function ForgotPasswordPage() {
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary" disabled={recover.isPending}>
+          <button type="submit" className="btn btn-primary" aria-disabled={recover.isPending || undefined}>
             {recover.isPending ? 'Redefinindo…' : 'Redefinir senha'}
           </button>
         </form>

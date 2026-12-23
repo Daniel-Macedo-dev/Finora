@@ -79,6 +79,8 @@ function AccountRecord({ user }: { user: AuthUser }) {
 
   function handleNameSubmit(event: FormEvent) {
     event.preventDefault()
+    // The buttons stay focusable while sending, so the refusal is made here.
+    if (updateProfile.isPending) return
     setNameSaved(false)
     if (!nameValue.trim()) {
       setNameError('Informe um nome de exibição.')
@@ -94,6 +96,7 @@ function AccountRecord({ user }: { user: AuthUser }) {
 
   function handlePasswordSubmit(event: FormEvent) {
     event.preventDefault()
+    if (changePassword.isPending) return
     setPasswordSaved(false)
     const next: PasswordErrors = {}
     if (!currentPassword) {
@@ -201,7 +204,7 @@ function AccountRecord({ user }: { user: AuthUser }) {
           )}
           <div className="profile-actions">
             {/* Secondary: the page has one primary action, the password change. */}
-            <button type="submit" className="btn btn-secondary" disabled={updateProfile.isPending}>
+            <button type="submit" className="btn btn-secondary" aria-disabled={updateProfile.isPending || undefined}>
               {updateProfile.isPending ? 'Salvando…' : 'Salvar nome'}
             </button>
             <div role="status" className="profile-status">
@@ -274,7 +277,7 @@ function AccountRecord({ user }: { user: AuthUser }) {
             </div>
           )}
           <div className="profile-actions">
-            <button type="submit" className="btn btn-primary" disabled={changePassword.isPending}>
+            <button type="submit" className="btn btn-primary" aria-disabled={changePassword.isPending || undefined}>
               {changePassword.isPending ? 'Alterando…' : 'Alterar senha'}
             </button>
             <div role="status" className="profile-status">

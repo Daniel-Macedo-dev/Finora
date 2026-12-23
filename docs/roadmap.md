@@ -337,6 +337,11 @@ Cada um tem um único lugar no código, e qualquer um pode mudar depois:
 
 Ver [data-export.md](data-export.md) e [multi-currency-core.md](multi-currency-core.md).
 
+**Saldo atual até hoje: corrigido.** Um lançamento com data futura já contava no
+saldo atual da conta, enquanto a previsão o listava como ainda por vir. O saldo
+passou a contar só as transações até a data de hoje, igual à abertura da
+previsão. Sem migração nem mudança de API. Ver [domain-model.md](domain-model.md).
+
 ### Primeira tela: Extrato
 
 Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
