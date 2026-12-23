@@ -61,7 +61,9 @@ nenhum centavo é criado ou perdido, sem ponto flutuante em lugar nenhum.
 Parcelas são consecutivas a partir da primeira fatura e cada uma pertence a uma
 fatura (criada sob demanda). Compra, parcelas e faturas nascem em uma única
 transação, sob **lock pessimista no cartão** — duas compras concorrentes não
-passam ambas pela checagem de limite desatualizada.
+passam ambas pela checagem de limite desatualizada. Depois de obter o lock, o
+cartão é relido: limite, dias de fechamento e vencimento e arquivamento alterados
+durante a espera já valem para a compra.
 
 ## Limite disponível (`CardLimitService`)
 
