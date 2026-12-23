@@ -1154,27 +1154,39 @@ export function VaultProvider({
     [refuseOtherAccount, save],
   )
 
+  // The lock timers follow whether a copy is open, not its contents: a save is
+  // not activity, and must not restart a countdown already running.
+  const open = payload !== null
+
   useEffect(() => {
-    if (!payload) return
-    const timeoutMs = 15 * 60_000
-    let timer = window.setTimeout(lock, timeoutMs)
+    if (!open) return
+    const inactivityMs = 15 * 60_000
+    const backgroundMs = 5 * 60_000
+    let inactivity = window.setTimeout(lock, inactivityMs)
+    let background: number | undefined
     const reset = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(lock, timeoutMs)
+      window.clearTimeout(inactivity)
+      inactivity = window.setTimeout(lock, inactivityMs)
     }
-    const hidden = () => {
-      if (document.hidden) timer = window.setTimeout(lock, 5 * 60_000)
+    const visibilityChanged = () => {
+      if (document.hidden) {
+        background ??= window.setTimeout(lock, backgroundMs)
+      } else {
+        window.clearTimeout(background)
+        background = undefined
+      }
     }
     window.addEventListener('pointerdown', reset)
     window.addEventListener('keydown', reset)
-    document.addEventListener('visibilitychange', hidden)
+    document.addEventListener('visibilitychange', visibilityChanged)
     return () => {
-      window.clearTimeout(timer)
+      window.clearTimeout(inactivity)
+      window.clearTimeout(background)
       window.removeEventListener('pointerdown', reset)
       window.removeEventListener('keydown', reset)
-      document.removeEventListener('visibilitychange', hidden)
+      document.removeEventListener('visibilitychange', visibilityChanged)
     }
-  }, [lock, payload])
+  }, [lock, open])
 
   const counts = useMemo(() => (payload ? countByStatus(payload) : EMPTY_COUNTS), [payload])
   const entries = useMemo(
