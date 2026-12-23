@@ -17,6 +17,7 @@ import type {
   RegisterResponse,
 } from './types'
 import { sessionStamp, setOfflineUnlocked } from '../../offline/session'
+import { useSingleFlight } from '../../lib/singleFlight'
 
 export const AUTH_ME_KEY = ['auth', 'me'] as const
 
@@ -83,25 +84,6 @@ function resetForNewIdentity(queryClient: ReturnType<typeof useQueryClient>, use
 }
 
 /**
- * Holds from the moment a form's request is asked for until it is answered.
- * `isPending` only turns true on a later render, so two submits in the same
- * instant would both get past it.
- */
-function useSingleFlight() {
-  const inFlight = useRef(false)
-  return {
-    take() {
-      if (inFlight.current) return false
-      inFlight.current = true
-      return true
-    },
-    release() {
-      inFlight.current = false
-    },
-  }
-}
-
-/**
  * A mutation whose request carries a secret. React Query keeps a mutation's
  * variables in its cache, so the request never goes in there: it waits here and
  * is taken as it is sent. It also never waits for the network: a secret goes out
@@ -121,7 +103,7 @@ function useSecretMutation<Request, Answer, Context = unknown>(
     mutationFn: () => send(waiting.current.shift() as Request),
     networkMode: 'always',
     retry: false,
-    onSettled: flight.release,
+    onSettled: () => flight.release(),
   })
   return {
     error: mutation.error,
@@ -245,7 +227,7 @@ export function useUpdateProfile() {
   const mutation = useMutation({
     mutationFn: (request: { displayName: string }) => api.put<AuthUser>('/profile', request),
     onMutate: () => askingAccount(queryClient),
-    onSettled: flight.release,
+    onSettled: () => flight.release(),
     // The answer is about the account that saved: never put it over another one
     // that signed in here since, nor bring back a session that has ended
     // (undefined writes nothing). When it names another account than the one
