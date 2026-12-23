@@ -142,6 +142,36 @@ describe('BaseCurrencySetting: when the change is allowed', () => {
     expect(screen.queryByRole('group', { name: 'Confirmar troca da moeda base' })).toBeNull()
   })
 
+  it('reads every dependent screen again once the change is confirmed', async () => {
+    const dependent = [
+      'accounts',
+      'accounts-overview',
+      'budgets',
+      'commitments',
+      'credit-cards',
+      'dashboard',
+      'forecast',
+      'insights',
+      'legacy-conversions',
+      'reports',
+      'statement-imports',
+      'transactions',
+      'wishlist',
+    ]
+    apiPut.mockResolvedValue({ ...SETTINGS, baseCurrency: 'USD' })
+    const client = renderSetting()
+    for (const root of dependent) client.setQueryData([root], {})
+
+    await userEvent.selectOptions(selector(), 'USD')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar troca' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Moeda base alterada para USD.')
+    expect(dependent.filter((root) => client.getQueryState([root])?.isInvalidated)).toEqual(dependent)
+    // The settings themselves come from the answer, not from a second read.
+    expect(client.getQueryState(['settings'])?.isInvalidated).toBe(false)
+    expect(client.getQueryData<typeof SETTINGS>(['settings'])?.baseCurrency).toBe('USD')
+  })
+
   it('shows the server message verbatim when the change is blocked with a 422', async () => {
     const message = 'A moeda base não pode mais ser alterada: já existem 3 transações registradas.'
     apiPut.mockRejectedValue(

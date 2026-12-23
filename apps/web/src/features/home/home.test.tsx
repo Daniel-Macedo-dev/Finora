@@ -1235,6 +1235,39 @@ describe('a bill that may already be recorded', () => {
   })
 })
 
+describe('what an answered row reads again', () => {
+  const candidateReads = () => vi.mocked(fetch).mock.calls
+    .filter(([input]) => String(input).endsWith('/link-candidates')).length
+
+  async function payTheInvoice(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    await user.click(button('Fatura Nubank', /^Registrar R\$/))
+    await within(row('Fatura Nubank')).findByText(/Pagamento registrado/)
+  }
+
+  it('asks for the matching entries again after a payment, even with no newer forecast', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await within(row('Aluguel')).findByRole('button', { name: /É esse: ligar/ })
+    expect(candidateReads()).toBe(1)
+    // No newer forecast arrives to ask for them under a new key.
+    server.forecastFails = true
+    await payTheInvoice(user)
+    await waitFor(() => expect(candidateReads()).toBe(2))
+  })
+
+  it('has the cards and the bills read again after a payment', async () => {
+    const user = userEvent.setup()
+    const elsewhere = [['credit-cards'], ['credit-cards', 2], ['commitments', 'upcoming', 2]]
+    renderHome((cache) => elsewhere.forEach((key) => cache.setQueryData(key, [])))
+    await loaded()
+    await payTheInvoice(user)
+    await waitFor(() => expect(elsewhere.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true]))
+  })
+})
+
 describe('past entries', () => {
   it('shows inside a bill only the entries around its due day, and the rest at the end', async () => {
     const near = addDays(LATE_DAY, -2)
