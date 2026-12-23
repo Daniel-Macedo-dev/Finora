@@ -23,6 +23,13 @@ interface Props {
 
 const DAYS = Array.from({ length: SPAN_DAYS * 2 + 1 }, (_, index) => index - SPAN_DAYS)
 
+const LEGEND: [keyof DayMarks, string][] = [
+  ['late', 'atrasada'],
+  ['waiting', 'espera resposta'],
+  ['ahead', 'prevista'],
+  ['entry', 'lançada'],
+]
+
 function marksInWords(marks: DayMarks | undefined): string {
   if (!marks) return ''
   return [
@@ -81,12 +88,28 @@ export default function DayRuler({ today, day, onDay, marks, line, spoken, stret
         setFocus(false)
       }}
     >
+      {!open && (
+        <>
+          <span className="home-handle" aria-hidden="true" onClick={() => setPinned(true)}>dias</span>
+          {/* The closed ruler: decoration and a pointer shortcut; the day line
+              below is the control that opens it by name. */}
+          <div className="home-axis" aria-hidden="true" onClick={() => setPinned(true)}>
+            {DAYS.map((offset) => (
+              <span
+                key={offset}
+                data-week={offset % 7 === 0 || undefined}
+                data-today={offset === 0 || undefined}
+                data-chosen={addDays(today, offset) === day || undefined}
+              />
+            ))}
+          </div>
+        </>
+      )}
       <div className="home-ruler-open" id={id} hidden={!open}>
         <ul className="home-legend" aria-label="Legenda das marcas">
-          <li><span className="home-mark" data-mark="late" aria-hidden="true" /> atrasada</li>
-          <li><span className="home-mark" data-mark="waiting" aria-hidden="true" /> espera resposta</li>
-          <li><span className="home-mark" data-mark="ahead" aria-hidden="true" /> prevista</li>
-          <li><span className="home-mark" data-mark="entry" aria-hidden="true" /> lançada</li>
+          {LEGEND.filter(([kind]) => [...marks.values()].some((found) => found[kind])).map(([kind, word]) => (
+            <li key={kind}><span className="home-mark" data-mark={kind} aria-hidden="true" /> {word}</li>
+          ))}
         </ul>
         <div className="home-track" aria-hidden="true">
           {DAYS.map((offset) => {
@@ -99,6 +122,7 @@ export default function DayRuler({ today, day, onDay, marks, line, spoken, stret
                 className="home-tick"
                 data-today={iso === today || undefined}
                 data-chosen={iso === day || undefined}
+                data-near={(offset !== 0 && Math.abs(offset) <= 2) || undefined}
                 onClick={() => onDay(iso)}
               >
                 <span className="home-tick-month">{number === 1 || offset === -SPAN_DAYS ? monthShort(iso) : ''}</span>

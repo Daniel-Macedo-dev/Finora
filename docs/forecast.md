@@ -213,6 +213,14 @@ requisição:
   nativo. Os saldos vêm da API; depois de uma leitura que falhou, o saldo
   previsto antigo não é mostrado. "Desfazer" de uma conta lançada estorna o
   lançamento, e o estorno é definitivo: a data não volta a esperar resposta.
+  A tela dá nome aos dois saldos (o que está nas contas e o fechamento de hoje)
+  e, mesmo com a cópia offline de 90 dias, fala só dos próximos 30. Numa compra
+  recorrente no cartão, o botão diz a compra inteira, as parcelas e o cartão, e
+  não há "Vou pagar em": remarcar moveria a compra, não o pagamento. Um
+  pagamento de fatura só conta como registrado se a fatura mostrar um pagamento
+  que não existia antes do envio. Numa conta que talvez já esteja lançada, a linha
+  não lança nada antes de a busca por lançamentos iguais responder; se ela falhar,
+  diz isso e oferece conferir de novo.
 - **Resumo do mês** (`/month-summary`): seção compacta "Caixa futuro (30 dias)" — **um saldo projetado
   por moeda**, próximo recorrente, próxima obrigação de fatura, um alerta de
   primeira data negativa por moeda afetada e contagem de recorrências com falha.

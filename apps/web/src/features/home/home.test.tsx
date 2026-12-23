@@ -42,6 +42,16 @@ const server = {
   provisional: true,
   missingRate: false,
   empty: false,
+  /** The plan is a recurring card purchase of R$ 300 in 3 installments. */
+  cardPlan: false,
+  /** Payments on the invoice; a partial one leaves it waiting. */
+  payments: [] as { id: number; amount: number; paidOn: string; status: string }[],
+  /** The plan is due ahead (a likely entry), or has no account. */
+  unassigned: false,
+  /** A later due day makes the rent a likely entry that is not due yet. */
+  rentDue: null as string | null,
+  candidatesGate: null as null | Promise<void>,
+  candidatesFail: false,
 }
 
 function reset() {
@@ -49,6 +59,7 @@ function reset() {
     posts: [], plan: 'SCHEDULED', planLinked: false, planDate: LATE_DAY, rent: 'SCHEDULED', rentLinked: false,
     invoicePaid: false, forecastFails: false, dashboardFails: false, failWrites: null, appliedThenLost: false,
     down: false, gate: null, provisional: true, missingRate: false, empty: false,
+    cardPlan: false, payments: [], unassigned: false, rentDue: null, candidatesGate: null, candidatesFail: false,
   })
 }
 
@@ -69,12 +80,20 @@ function events() {
       date: planLater ? server.planDate : TODAY, description: 'Plano de saúde', amount: -612.4, commitmentId: 7,
       scheduledDate: LATE_DAY, dueDate: server.planDate, dueStatus: planLater ? 'AHEAD' : 'LATE',
       balanceAfter: planLater ? 4000 : 4500,
+      ...(server.cardPlan
+        ? {
+            source: 'PROJECTED_RECURRING_CARD_PURCHASE', description: 'Plano de saúde', amount: -100,
+            creditCardId: 2,
+          }
+        : {}),
+      ...(server.unassigned ? { accountId: null, accountName: null, unassigned: true, balanceAfter: null } : {}),
     }))
   }
   if (server.rent === 'SCHEDULED') {
     list.push(bill({
       date: TODAY, description: 'Aluguel', amount: -2100, commitmentId: 8, scheduledDate: RENT_DAY,
       dueDate: RENT_DAY, dueStatus: 'LATE', likelyRecorded: server.provisional, balanceAfter: 2400,
+      ...(server.rentDue ? { date: server.rentDue, dueDate: server.rentDue, dueStatus: 'AHEAD' } : {}),
     }))
   }
   if (!server.invoicePaid) {
@@ -90,9 +109,9 @@ function events() {
   return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
 }
 
-function forecast() {
+function forecast(days: number) {
   return {
-    from: TODAY, to: addDays(TODAY, 30), baseCurrency: 'BRL', events: events(),
+    from: TODAY, to: addDays(TODAY, days), baseCurrency: 'BRL', events: events(),
     byCurrency: server.empty ? [] : [{
       currency: 'BRL', openingBalance: 5112.4, closingBalance: 1324.27, lowestBalance: 1324.27,
       lowestBalanceDate: AHEAD_DAY, firstNegativeDate: null,
@@ -133,10 +152,21 @@ function write(path: string, body: Record<string, unknown>) {
     if (action === 'unskip') server[key] = 'SCHEDULED'
     if (action === 'reverse') server[key] = 'REVERSED'
     if (action === 'reschedule') server.planDate = String(body.newDate)
-    return { status: server[key], linked: server[linked] }
+    return { status: server[key], linked: server[linked], effectiveDate: id === '7' ? server.planDate : RENT_DAY }
   }
-  if (path.endsWith('/payments')) { server.invoicePaid = true; return { id: 55 } }
-  if (path.endsWith('/reverse')) { server.invoicePaid = false; return { id: 55 } }
+  if (path.endsWith('/payments')) {
+    const payment = { id: 55 + server.payments.length, amount: Number(body.amount), paidOn: String(body.paidOn), status: 'COMPLETED' }
+    server.payments.push(payment)
+    server.invoicePaid = payment.amount === 975.73
+    return payment
+  }
+  const reversed = /payments\/(\d+)\/reverse$/.exec(path)
+  if (reversed) {
+    const payment = server.payments.find((line) => line.id === Number(reversed[1]))
+    if (payment) payment.status = 'REVERSED'
+    server.invoicePaid = false
+    return payment
+  }
   return { id: 99 }
 }
 
@@ -162,15 +192,23 @@ beforeEach(() => {
       }
       return respond(answer)
     }
-    if (path === '/forecast') return server.forecastFails ? respond({ detail: 'x' }, 500) : respond(forecast())
+    if (path === '/forecast') return server.forecastFails ? respond({ detail: 'x' }, 500) : respond(forecast(Number(url.searchParams.get('days') ?? 30)))
     if (path === '/dashboard') return server.dashboardFails ? respond({ detail: 'x' }, 500) : respond(dashboard())
     if (path === '/commitments') {
       return respond([7, 8, 9].map((id) => ({
         id, targetKind: 'ACCOUNT_TRANSACTION', accountName: 'Conta Corrente', amount: id === 7 ? 612.4 : 2100,
-        category: { type: 'EXPENSE' },
+        category: { type: 'EXPENSE' }, currency: 'BRL', installmentCount: 1,
+        ...(id === 7 && server.cardPlan
+          ? {
+              targetKind: 'CREDIT_CARD_PURCHASE', accountName: null, creditCardId: 2, creditCardName: 'Azul',
+              amount: 300, installmentCount: 3,
+            }
+          : {}),
       })))
     }
     if (path.endsWith('/link-candidates')) {
+      if (server.candidatesGate) await server.candidatesGate
+      if (server.candidatesFail) return respond({ detail: 'x' }, 500)
       return respond([{ source: 'TRANSACTION', id: 31, description: 'Aluguel pago', date: RENT_DAY, amount: 2100, currency: 'BRL', likely: true }])
     }
     if (path.endsWith('/occurrences')) {
@@ -181,7 +219,7 @@ beforeEach(() => {
       }] })
     }
     if (path.includes('/invoices/')) {
-      return respond({ payments: server.invoicePaid ? [{ id: 55, amount: 975.73, paidOn: TODAY, status: 'COMPLETED' }] : [] })
+      return respond({ payments: server.payments })
     }
     if (path === '/transactions') return respond({ content: [], totalElements: 0 })
     if (path === '/accounts') {
@@ -226,7 +264,7 @@ describe('the statement', () => {
     await waitFor(() => expect(sentence()).toHaveTextContent(money('R$ 5.112,40')))
     expect(sentence()).toHaveTextContent(`até ${dayMonth(addDays(TODAY, 30))}`)
     expect(screen.getAllByRole('article').map((item) => item.getAttribute('aria-labelledby'))).toHaveLength(3)
-    expect(button('Plano de saúde', money('Sim, lançar R$ 612,40'))).toHaveAccessibleDescription(/Sim registra/)
+    expect(button('Plano de saúde', money('Sim, lançar R$ 612,40'))).toHaveAccessibleDescription(/registra em Conta Corrente/)
     expect(button('Plano de saúde', 'Ainda não')).toBeEnabled()
     expect(button('Plano de saúde', 'Não vou pagar')).toBeEnabled()
   })
@@ -281,6 +319,9 @@ describe('the statement', () => {
     server.empty = true
     renderHome()
     expect(await screen.findByRole('link', { name: 'Cadastrar a primeira conta' })).toHaveAttribute('href', '/accounts')
+    expect(screen.getByTestId('day-line')).toHaveTextContent('sem saldo ainda')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Gastei' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Anotar' })).toBeDisabled()
     expect(document.body).not.toHaveTextContent(/R\$\s0,00/)
   })
 })
@@ -292,7 +333,7 @@ describe('answers and their undo', () => {
     await loaded()
     await user.click(button('Plano de saúde', /Sim, lançar/))
     const undo = await within(row('Plano de saúde')).findByRole('button', { name: 'Desfazer' })
-    expect(row('Plano de saúde')).toHaveTextContent(/Lançado/)
+    expect(row('Plano de saúde')).toHaveTextContent(/Lançada em/)
     expect(undo).toHaveFocus()
     expect(server.posts).toContain('/notifications/sync')
     await user.click(undo)
@@ -410,14 +451,12 @@ describe('state changes', () => {
     renderHome()
     await loaded()
     await waitFor(() => expect(screen.getByTestId('day-line')).toHaveTextContent(money('R$ 1.424,27')))
-    // The paragraph does not say the ruler's figure a second time.
-    expect(screen.getByTestId('lead')).not.toHaveTextContent(money('R$ 1.424,27'))
     server.forecastFails = true
     await user.click(button('Plano de saúde', /Sim, lançar/))
     await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(/não atualizou/))
     expect(screen.getByTestId('lead')).not.toHaveTextContent(money('R$ 1.424,27'))
     expect(screen.getByTestId('day-line')).not.toHaveTextContent(money('R$ 1.424,27'))
-    expect(row('Plano de saúde')).toHaveTextContent(/Lançado/)
+    expect(row('Plano de saúde')).toHaveTextContent(/Lançada em/)
   })
 
   it('S3: the chosen day keeps being spoken of after a bill moves', async () => {
@@ -481,6 +520,181 @@ describe('state changes', () => {
     act(() => { reportApiReachability(false) })
     expect(button('Plano de saúde', /Sim, lançar/)).toBeDisabled()
     expect(row('Plano de saúde')).toHaveTextContent('Responder precisa de conexão.')
+    expect(button('Fatura Nubank', /Registrar pagamento de/)).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Anotar' })).toBeDisabled()
+  })
+})
+
+describe('what is recorded is what the button says', () => {
+  it('names the whole purchase, the installments and the card for a card purchase', async () => {
+    server.cardPlan = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    const yes = await within(row('Plano de saúde')).findByRole('button', { name: money('Sim, lançar a compra de R$ 300,00') })
+    expect(yes).toHaveAccessibleDescription(/3 parcelas no cartão Azul/)
+    await user.click(yes)
+    await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent(money('compra de R$ 300,00 em 3 parcelas no cartão Azul')))
+    expect(row('Plano de saúde')).not.toHaveTextContent('Conta Corrente')
+  })
+
+  it('offers no new date for a card purchase, which would move the purchase', async () => {
+    server.cardPlan = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await within(row('Plano de saúde')).findByRole('button', { name: /lançar a compra/ })
+    await user.click(button('Plano de saúde', 'Ainda não'))
+    expect(within(row('Plano de saúde')).queryByLabelText('Vou pagar em')).not.toBeInTheDocument()
+    expect(button('Plano de saúde', 'Voltar à pergunta')).toHaveFocus()
+  })
+
+  async function payPart(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(button('Fatura Nubank', /Registrar pagamento de/))
+    await within(row('Fatura Nubank')).findByRole('option', { name: 'Conta Corrente' })
+    const amount = within(row('Fatura Nubank')).getByLabelText('Valor pago')
+    await user.clear(amount)
+    await user.type(amount, '100')
+    await user.click(button('Fatura Nubank', 'Registrar pagamento'))
+  }
+  const comeBack = () => {
+    server.appliedThenLost = false
+    server.failWrites = null
+    server.down = false
+    act(() => { reportApiReachability(true) })
+  }
+
+  it('finds a second equal payment whose answer was lost, and never sends it twice', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await payPart(user)
+    await waitFor(() => expect(row('Fatura Nubank')).toHaveTextContent(/Pagamento registrado/))
+    server.appliedThenLost = true
+    await payPart(user)
+    expect(await within(row('Fatura Nubank')).findByRole('alert')).toBeInTheDocument()
+    // Nothing goes again before the server has said what became of the first.
+    expect(within(row('Fatura Nubank')).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+    const again = within(row('Fatura Nubank')).queryByRole('button', { name: 'Registrar pagamento' })
+    if (again) expect(again).toBeDisabled()
+    comeBack()
+    await waitFor(() => expect(within(row('Fatura Nubank')).queryByRole('alert')).not.toBeInTheDocument())
+    await user.click(button('Fatura Nubank', 'Desfazer'))
+    await waitFor(() => expect(writes().at(-1)).toBe('/credit-cards/2/invoices/3/payments/56/reverse'))
+    expect(writes().filter((path) => path.endsWith('/payments'))).toHaveLength(2)
+  })
+
+  it('does not take an earlier equal payment for one that never arrived', async () => {
+    server.payments = [{ id: 55, amount: 100, paidOn: TODAY, status: 'COMPLETED' }]
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    server.failWrites = 'lost'
+    await payPart(user)
+    expect(await within(row('Fatura Nubank')).findByRole('alert')).toBeInTheDocument()
+    comeBack()
+    await waitFor(() => expect(button('Fatura Nubank', 'Registrar pagamento')).toBeEnabled())
+    expect(row('Fatura Nubank')).not.toHaveTextContent('Pagamento registrado')
+    expect(within(row('Fatura Nubank')).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument()
+  })
+
+  it('says on "Ainda não" the day the forecast has for a bill that is not due yet', async () => {
+    server.rentDue = AHEAD_DAY
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(await within(row('Aluguel')).findByRole('button', { name: 'Não, é outra' }))
+    await user.click(button('Aluguel', 'Ainda não'))
+    expect(row('Aluguel')).toHaveTextContent(`dinheiro que sai em ${dayMonth(AHEAD_DAY)}`)
+  })
+
+  it('says a bill with no account never changes a balance', async () => {
+    server.unassigned = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Plano de saúde', 'Ainda não'))
+    expect(row('Plano de saúde')).toHaveTextContent(/Sem conta definida, ela não muda nenhum saldo/)
+    expect(row('Plano de saúde')).not.toHaveTextContent(/que sai hoje/)
+  })
+})
+
+describe('a bill that may already be recorded', () => {
+  it('cannot be recorded before the matching entries have answered', async () => {
+    let release!: () => void
+    server.candidatesGate = new Promise((resolve) => { release = resolve })
+    renderHome()
+    await loaded()
+    expect(button('Aluguel', /Sim, lançar/)).toBeDisabled()
+    await act(async () => release())
+    expect(await within(row('Aluguel')).findByRole('button', { name: /Sim, é o de/ })).toBeEnabled()
+  })
+
+  it('says when that read fails, records nothing and reads again', async () => {
+    server.candidatesFail = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await within(row('Aluguel')).findByText(/Não deu para conferir/)
+    expect(button('Aluguel', /Sim, lançar/)).toBeDisabled()
+    expect(button('Aluguel', 'Ainda não')).toBeEnabled()
+    server.candidatesFail = false
+    await user.click(button('Aluguel', 'Conferir de novo'))
+    expect(await within(row('Aluguel')).findByRole('button', { name: /Sim, é o de/ })).toBeEnabled()
+  })
+})
+
+describe('reading the statement', () => {
+  it('names what is in the accounts, what is left and the lowest balance with its amount', async () => {
+    server.provisional = false
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(sentence()).toHaveTextContent(money('R$ 5.112,40 nas contas')))
+    const lead = screen.getByTestId('lead')
+    expect(lead).toHaveTextContent(money('Pagando as contas em aberto, ficam R$ 1.424,27'))
+    expect(lead).toHaveTextContent(money(`Menor saldo previsto: R$ 1.324,27 em ${dayMonth(AHEAD_DAY)}`))
+    expect(screen.getByTestId('day-line')).toHaveTextContent(money('sobram R$ 1.424,27'))
+  })
+
+  it('says that a bill with no account is not in what is left', async () => {
+    server.unassigned = true
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(screen.getByTestId('lead')).toHaveTextContent(/sem contar as que não têm conta/))
+    // Nothing about today is said on the heading without its value.
+    expect(screen.getByRole('heading', { name: /^Hoje,/ })).not.toHaveTextContent(/provisório/)
+  })
+
+  it('turns a recorded bill neutral, with the day it was recorded on', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Plano de saúde', /Sim, lançar/))
+    await within(row('Plano de saúde')).findByRole('button', { name: 'Desfazer' })
+    expect(row('Plano de saúde')).toHaveTextContent(`Lançada em ${dayMonth(LATE_DAY)}`)
+    expect(row('Plano de saúde')).not.toHaveTextContent(/Atrasada/)
+    expect(row('Plano de saúde')).toHaveAttribute('data-mark', 'done')
+  })
+
+  it('brings the top back when "Hoje" is pressed, and each row keeps its own balance', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    fireEvent.change(screen.getByRole('slider', { name: 'Dia do extrato' }), { target: { value: '40' } })
+    await waitFor(() => expect(sentence()).toHaveTextContent(`Em ${dayMonth(AHEAD_DAY)}`))
+    expect(document.body).not.toHaveTextContent('o do topo')
+    expect(document.body).toHaveTextContent(money('fica R$ 1.324,27'))
+    await user.click(screen.getByRole('button', { name: 'Voltar para hoje' }))
+    expect(scroll).toHaveBeenCalledWith({ top: 0 })
+  })
+
+  it('shows one date offline and online for the same balance', async () => {
+    vaultState = 'UNLOCKED_OFFLINE'
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(sentence()).toHaveTextContent(`até ${dayMonth(addDays(TODAY, 30))}`))
+    expect(sentence()).not.toHaveTextContent(`até ${dayMonth(addDays(TODAY, 90))}`)
   })
 })
 

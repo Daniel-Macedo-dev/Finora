@@ -66,14 +66,14 @@ function Entries({ entries, chosen }: { entries: Transaction[]; chosen: string }
 }
 
 /** Past entries of one stretch, folded until asked or until its day is chosen. */
-function Stretch({ entries, chosen }: { entries: Transaction[]; chosen: string }) {
+function Stretch({ entries, chosen, first }: { entries: Transaction[]; chosen: string; first: boolean }) {
   const [opened, setOpened] = useState(false)
   if (entries.length === 0) return null
   const from = entries[entries.length - 1].date
   const to = entries[0].date
   const holds = chosen >= from && chosen <= to
   return (
-    <div className="home-stretch" data-row>
+    <div className="home-stretch" data-first={first || undefined} data-row>
       <button
         type="button"
         className="home-link"
@@ -153,6 +153,12 @@ export default function HomePage() {
   const past = day < today
   const chosenBalance = summary ? balanceOn(summary, events, day) : undefined
   const provisional = summary ? isProvisionalOn(summary, day) : false
+  // The offline copy holds a longer forecast; the screen speaks of its own span.
+  const until = forecast.data && forecast.data.to < end ? forecast.data.to : end
+  // Waiting bills that move this balance; one with no account moves none.
+  const inCurrency = [...waiting.values()].filter((event) => event.currency === currency)
+  const open = inCurrency.filter((event) => !event.unassigned)
+  const loose = inCurrency.length - open.length
 
   const empty =
     !!dashboard.data && !!forecast.data && balances.length === 0 && events.length === 0 && entries.length === 0
@@ -181,11 +187,12 @@ export default function HomePage() {
   } else {
     headline = (
       <>
-        Você tem <strong>{formatMoney(main.amount, currency)}</strong> {IN_CURRENCY[currency]}
+        Você tem <strong>{formatMoney(main.amount, currency)}</strong> nas contas
+        {others.length > 0 ? ` ${IN_CURRENCY[currency]}` : ''}
         {summary
-          ? summary.firstNegativeDate
-            ? `, e falta dinheiro a partir de ${dayMonth(summary.firstNegativeDate)}.`
-            : `, e isso cobre o previsto até ${dayMonth(forecast.data!.to)}.`
+          ? summary.firstNegativeDate && summary.firstNegativeDate <= until
+            ? `; falta dinheiro a partir de ${dayMonth(summary.firstNegativeDate)}.`
+            : `; cobre o previsto até ${dayMonth(until)}.`
           : '.'}
       </>
     )
@@ -197,24 +204,36 @@ export default function HomePage() {
   } else if (oldForecast) {
     lead.push('A previsão não atualizou depois da última mudança, então os saldos previstos não aparecem.')
   } else if (summary && !past) {
-    // Today's closing figure is the ruler's; here only what it cannot say.
-    if (!future && isProvisionalOn(summary, today)) {
-      lead.push('Hoje ainda é provisório: há conta talvez já lançada.')
-    } else if (future && provisional) {
-      lead.push('Há conta que talvez já esteja lançada.')
+    if (!future) {
+      // The second balance, named: today's closing as the API has it.
+      const left = chosenBalance!
+      if (open.length > 0) {
+        const paysAll = open.every((event) => event.amount < 0 && event.date <= today)
+        lead.push(
+          `${paysAll ? 'Pagando as contas em aberto' : 'Com o que está previsto para hoje'}, ${left < 0 ? 'o saldo vai a' : 'ficam'} ${formatMoney(left, currency)}${loose > 0 ? ', sem contar as que não têm conta' : ''}.`,
+        )
+      }
+      if (isProvisionalOn(summary, today)) {
+        lead.push(`${open.length > 0 ? 'Valor' : 'Hoje é'} provisório: uma conta talvez já esteja lançada.`)
+      }
+      if (!empty && summary.lowestBalanceDate <= until) {
+        lead.push(
+          open.length > 0 && summary.lowestBalance === left
+            ? 'É o menor saldo previsto.'
+            : `Menor saldo previsto: ${formatMoney(summary.lowestBalance, currency)} em ${dayMonth(summary.lowestBalanceDate)}.`,
+        )
+      }
+    } else if (provisional) {
+      lead.push('É provisório: uma conta talvez já esteja lançada.')
     }
-    if (!future && !empty) lead.push(`Menor saldo previsto em ${dayMonth(summary.lowestBalanceDate)}.`)
   }
-  if (forecast.data && !empty) {
-    const count = waiting.size
-    lead.push(
-      count === 0
-        ? 'Nenhuma conta esperando a sua resposta.'
-        : count === 1
-          ? '1 conta espera a sua resposta.'
-          : `${count} contas esperam a sua resposta.`,
-    )
-  }
+  const count = !forecast.data || empty
+    ? ''
+    : waiting.size === 0
+      ? 'Nenhuma conta esperando a sua resposta.'
+      : waiting.size === 1
+        ? '1 conta espera a sua resposta.'
+        : `${waiting.size} contas esperam a sua resposta.`
 
   // ---------- the ruler ----------
 
@@ -233,10 +252,13 @@ export default function HomePage() {
   const stretches = summary ? balanceStretches(summary, events, today, end) : []
   const shownBalance = past ? (
     'sem saldo guardado'
+  ) : empty ? (
+    'sem saldo ainda'
   ) : chosenBalance === undefined ? (
     'saldo indisponível'
   ) : (
     <>
+      {day === today && open.length > 0 && chosenBalance >= 0 ? 'sobram ' : ''}
       {formatMoney(chosenBalance, currency)}
       <span className="visually-hidden"> no fim do dia</span>
       {provisional ? ' provisório' : ''}
@@ -244,7 +266,9 @@ export default function HomePage() {
   )
   const spoken = past
     ? 'sem saldo guardado'
-    : chosenBalance === undefined
+    : empty
+      ? 'sem saldo ainda'
+      : chosenBalance === undefined
       ? 'saldo previsto indisponível'
       : `${formatMoney(chosenBalance, currency)} no fim do dia${provisional ? ', provisório' : ''}`
 
@@ -290,9 +314,11 @@ export default function HomePage() {
   useEffect(() => {
     if (shown.current === day) return
     shown.current = day
+    // Back to today is back to the sentence.
+    if (day === today) return window.scrollTo({ top: 0 })
     const target = page.current?.querySelector('[data-chosen-mark], li[data-chosen]')
     target?.scrollIntoView?.({ block: 'center' })
-  }, [day])
+  }, [day, today])
 
   const lastUpTo = ahead.reduce((found, event, index) => (event.date <= day ? index : found), -1)
   const retry = () => {
@@ -303,8 +329,12 @@ export default function HomePage() {
   return (
     <div className="home" ref={page}>
       <header className="home-head">
-        <h1>{headline}</h1>
-        <p className="home-lead" data-testid="lead">{lead.join(' ')}</p>
+        <h1 data-empty={empty || undefined}>{headline}</h1>
+        <p className="home-lead" data-testid="lead">
+          {lead.join(' ')}{' '}
+          {/* On a phone the rows right below already say how many. */}
+          <span className="home-count" data-some={waiting.size > 0 || undefined}>{count}</span>
+        </p>
         {others.length > 0 && !oldBalance && (
           <p className="home-others">
             Fora {currency === 'BRL' ? 'dos reais' : 'da moeda principal'}:{' '}
@@ -340,7 +370,7 @@ export default function HomePage() {
             <h2 className="visually-hidden">Esperando a sua resposta</h2>
             {ordered.map(([key, event], index) => (
               <div key={key}>
-                <Stretch entries={stretch(index)} chosen={day} />
+                <Stretch entries={stretch(index)} chosen={day} first={index === 0} />
                 <WaitingRow
                   event={event}
                   state={rows[key]}
@@ -353,17 +383,14 @@ export default function HomePage() {
             ))}
           </section>
         )}
-        <Stretch entries={stretch(cuts.length)} chosen={day} />
+        <Stretch entries={stretch(cuts.length)} chosen={day} first={cuts.length === 0} />
 
         <section className="home-today-section" aria-labelledby="home-today">
-          {/* Apart, so that the fold never takes today's heading along with its form. */}
-          <h2 id="home-today" data-row>
+          {/* Neither is pushed under the fold: the writing line starts where its heading is. */}
+          <h2 id="home-today">
             Hoje, {weekday(today)} {dayMonth(today)}
-            {summary && isProvisionalOn(summary, today) && <span className="home-provisional">saldo provisório</span>}
           </h2>
-          <div data-row>
-            <WriteLine baseCurrency={base} />
-          </div>
+          <WriteLine baseCurrency={base} offline={offline} />
           <Entries entries={todays} chosen={day === today ? '' : day} />
         </section>
 
@@ -390,9 +417,7 @@ export default function HomePage() {
                   <p className="home-after">
                     {event.balanceAfter == null
                       ? 'sem conta definida'
-                      : future && index === lastUpTo && event.currency === currency
-                        ? `saldo de ${dayMonth(day)}: o do topo`
-                        : <>fica {formatMoney(event.balanceAfter, event.currency)}
+                      : <>fica {formatMoney(event.balanceAfter, event.currency)}
                           {summary && event.currency === currency && isProvisionalOn(summary, event.date) ? ', provisório' : ''}
                           {summary && event.currency === currency && event.date === summary.lowestBalanceDate
                             && event.balanceAfter === summary.lowestBalance ? ', o menor saldo' : ''}
@@ -424,7 +449,7 @@ export default function HomePage() {
         }))}
         line={
           <>
-            <span>{dayName}</span>
+            <span className="home-day-name">{dayName}</span>
             <span className="home-day-balance">{shownBalance}</span>
           </>
         }

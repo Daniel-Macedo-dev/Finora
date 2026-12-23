@@ -341,7 +341,10 @@ Ver [data-export.md](data-export.md) e [multi-currency-core.md](multi-currency-c
 
 Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
 as contas que esperam resposta respondidas na própria linha e uma régua de dias.
-A visão geral anterior segue em "Resumo do mês" (`/month-summary`). Ver
+A visão geral anterior segue em "Resumo do mês" (`/month-summary`). Numa rodada
+de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
+dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
+a carregar a fonte do app sem internet. Ver
 [forecast.md](forecast.md) e [design/DESIGN.md](design/DESIGN.md).
 
 ## Aplicativo para Windows

@@ -561,10 +561,13 @@ execução. Localizadores acessíveis (roles e labels), sem seletores CSS fráge
 
 `src/features/home/home.test.tsx` cobre cada resposta, o desfazer, os erros, o
 saldo provisório, a cotação em falta, a previsão que falha, a conta vazia e o
-teclado. `e2e/home.spec.ts` paga uma fatura atrasada e lança uma conta atrasada
+teclado, além da compra parcelada no cartão e do pagamento cuja resposta se
+perdeu. `e2e/home.spec.ts` paga uma fatura atrasada e lança uma conta atrasada
 e desfaz as duas, confere alvos de 44 px e ausência de rolagem horizontal em
 390 e 320 px e percorre a tela pelo teclado. `e2e/home-visual.spec.ts` captura
-os estados com `VISUAL_QA=1` (`HOME_SHOTS_DIR` muda o destino).
+os estados e a rolagem da tela nova e do Resumo do mês com `VISUAL_QA=1`, no
+navegador em pt-BR (`HOME_SHOTS_DIR` muda o destino), e exige a linha de anotar
+de hoje na primeira tela.
 
 ### QA visual
 
@@ -799,9 +802,9 @@ passos: [`apps/desktop/README.md`](../apps/desktop/README.md).
 `vaultCrypto.test.ts`, `vaultStorage.test.ts`, `queryPersistence.test.ts` e
 `api.test.ts` cobrem criptografia autenticada, corrupção, storage, allowlist e
 mutação bloqueada antes da rede. Após `npm run build`, `npm run verify:pwa` valida
-manifesto/ícones/SW/fallback e `/api` NetworkOnly. `pwa-offline.spec.ts` contém 12
-jornadas Chromium no preview de produção, inclusive reload sem rede e ausência de
-plaintext/JSON de API nos storages.
+manifesto/ícones/SW/fallback e `/api` NetworkOnly. `pwa-offline.spec.ts` contém 13
+jornadas Chromium no preview de produção, inclusive reload sem rede, a fonte do
+app carregada do precache e ausência de plaintext/JSON de API nos storages.
 
 ### Sincronização offline
 

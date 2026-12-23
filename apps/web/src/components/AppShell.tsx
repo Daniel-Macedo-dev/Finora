@@ -151,6 +151,9 @@ export default function AppShell() {
   const vault = useVault()
   useReplayTriggers()
   const offlineUnlocked = vault.state === 'UNLOCKED_OFFLINE'
+  // On the statement the offline copy's own notice says it all: a second banner
+  // would promise a queue that this screen does not write to.
+  const oneNotice = offlineUnlocked && location.pathname === '/dashboard' && connection.state === 'OFFLINE'
   const offlineRouteSupported =
     new Set(['/dashboard', '/month-summary', '/transactions', '/credit-cards', '/budgets', '/commitments', '/forecast', '/goals', '/wishlist', '/settings', '/notifications', '/offline-sync']).has(location.pathname)
     // A wishlist item's own page is where purchase options and price
@@ -286,7 +289,7 @@ export default function AppShell() {
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo
       </a>
-      {connection.state !== 'ONLINE' && (
+      {connection.state !== 'ONLINE' && !oneNotice && (
         <div className="connection-banner" role="status" aria-live="polite">
           {connection.state === 'OFFLINE' ? <WifiOff size={18} strokeWidth={1.8} aria-hidden="true" /> : <RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" />}
           <span>{banner}</span>
@@ -371,6 +374,9 @@ export default function AppShell() {
                 ? 'As alterações desta tela ficam na fila até a conexão voltar.'
                 : '“Anotar gasto” continua entrando na fila.'}
             </span>
+            {oneNotice && (
+              <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={connection.retry}>Tentar novamente</button>
+            )}
             <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
           </div>
         )}

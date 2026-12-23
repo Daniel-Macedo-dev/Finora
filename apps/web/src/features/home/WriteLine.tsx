@@ -7,7 +7,7 @@ import { useAccounts, useCategories } from '../shared/api'
 import { useCreateTransaction } from '../transactions/api'
 
 /** Today's writing line: one expense, without leaving the statement. */
-export default function WriteLine({ baseCurrency }: { baseCurrency: CurrencyCode }) {
+export default function WriteLine({ baseCurrency, offline }: { baseCurrency: CurrencyCode; offline: boolean }) {
   const id = useId()
   const accounts = useAccounts()
   const categories = useCategories('EXPENSE')
@@ -24,6 +24,8 @@ export default function WriteLine({ baseCurrency }: { baseCurrency: CurrencyCode
   const chosen = accountId ?? String(open[0]?.id ?? '')
   const account = open.find((entry) => String(entry.id) === chosen)
   const currency = account?.currency ?? baseCurrency
+  // The statement starts with an account: until there is one, nothing is written here.
+  const noAccount = accounts.data !== undefined && open.length === 0
 
   return (
     <form
@@ -32,7 +34,7 @@ export default function WriteLine({ baseCurrency }: { baseCurrency: CurrencyCode
       onSubmit={(event) => {
         event.preventDefault()
         setSaved('')
-        if (create.isPending) return
+        if (create.isPending || offline || noAccount) return
         if (refusal) return setWrong(refusal)
         const value = parseMoneyInput(amount, currency)
         if (value === null || value <= 0) return setWrong('Informe um valor maior que zero.')
@@ -60,22 +62,29 @@ export default function WriteLine({ baseCurrency }: { baseCurrency: CurrencyCode
       }}
     >
       <label htmlFor={`${id}-amount`}>Gastei</label>
-      <input id={`${id}-amount`} className="input" inputMode="decimal" placeholder="0,00" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <input id={`${id}-amount`} className="input" inputMode="decimal" disabled={noAccount} placeholder="0,00" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} />
       <label htmlFor={`${id}-what`}>com</label>
-      <input id={`${id}-what`} className="input" placeholder="o quê?" maxLength={200} autoComplete="off" value={description} onChange={(e) => setDescription(e.target.value)} />
+      <input id={`${id}-what`} className="input" disabled={noAccount} placeholder="o quê?" maxLength={200} autoComplete="off" value={description} onChange={(e) => setDescription(e.target.value)} />
       <label htmlFor={`${id}-account`}>pela</label>
-      <select id={`${id}-account`} className="select home-write-account" value={chosen} onChange={(e) => setAccountId(e.target.value)}>
+      <select id={`${id}-account`} className="select home-write-account" disabled={noAccount} value={chosen} onChange={(e) => setAccountId(e.target.value)}>
         {open.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         <option value="">Sem conta</option>
       </select>
       <label htmlFor={`${id}-category`}>em</label>
-      <select id={`${id}-category`} className="select" aria-label="Categoria" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+      <select id={`${id}-category`} className="select" aria-label="Categoria" disabled={noAccount} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
         <option value="">Categoria…</option>
         {(categories.data ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
       </select>
-      <button type="submit" className="btn btn-secondary" data-offline-allowed="true" disabled={create.isPending}>
+      <button type="submit" className="btn btn-primary" data-offline-allowed="true" disabled={create.isPending || offline || noAccount}>
         Anotar
       </button>
+      {offline && (
+        <p className="home-note home-write-wide">
+          {refusal
+            ? 'Anotar precisa de conexão.'
+            : 'Anotar aqui precisa de conexão; “Anotar gasto”, no alto, entra na fila.'}
+        </p>
+      )}
       <p className="home-write-said" role="status">{saved}</p>
       {(wrong || create.error != null) && (
         <p className="home-error home-write-wide" role="alert">{wrong || errorMessage(create.error)}</p>

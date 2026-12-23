@@ -401,10 +401,12 @@ Um extrato datado, do passado ao futuro: a frase (quanto há e se cobre o previs
 
 - **Marcas**, iguais na lista e na régua, diferentes pela forma: losango cheio (atrasada), anel (espera resposta), quadrado tracejado (prevista), ponto (lançada). Uma palavra só para atraso: "atrasada".
 - **Latão** é apenas o marcador de dia.
-- **Régua:** em repouso é uma linha (dia e saldo, "provisório" quando a API diz). Aberta (ponteiro, toque ou teclado), mostra os dias, a legenda e o saldo de cada trecho em que ele não muda.
+- **Botões:** preenchido é o clique que registra algo; todos com a mesma altura; as outras escolhas são links. Sob cada resposta, uma linha curta diz o que ela faz.
+- **Conta registrada:** marca e data neutras, "Lançada em <data>" e "Desfazer" ao lado; some o "Atrasada".
+- **Régua:** em repouso, um eixo fino de dias (a partir de 900 px) ou um puxador rotulado (no celular), e uma linha com dia e saldo ("provisório" quando a API diz). Aberta (ponteiro, toque ou teclado), mostra os dias, a legenda e o saldo de cada trecho em que ele não muda.
 - **Celular:** uma só borda esquerda; as marcas ficam na margem da página; nome e valor na mesma linha; o valor de uma conta nunca é maior que o saldo.
-- **Em repouso** nenhuma linha fica cortada pela régua, e o título de hoje aparece na primeira tela em 1440×900 e 390×844.
-- Cada valor aparece uma vez, fora a régua.
+- **Em repouso** nenhuma linha de conta ou evento fica cortada pela régua, e a linha de anotar de hoje começa na primeira tela em 1440×900 e 390×844.
+- Os dois saldos têm nome: o que está nas contas e o que fica pagando as contas em aberto. Cada valor aparece uma vez, fora a régua.
 
 ### Tabelas e listas
 

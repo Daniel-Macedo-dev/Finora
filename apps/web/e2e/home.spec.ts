@@ -27,10 +27,10 @@ test('pays the late invoice and posts a late bill from the home, then undoes bot
   await invoice(page).getByRole('button', { name: /Registrar pagamento de/ }).click()
   await expect(invoice(page)).toContainText('O Finora só anota. O pagamento você faz no seu banco.')
   await invoice(page).getByRole('button', { name: 'Registrar pagamento', exact: true }).click()
-  await expect(invoice(page)).toContainText('Pagamento registrado.')
+  await expect(invoice(page)).toContainText(/Pagamento registrado em \d\d\/\d\d\./)
 
   await plan(page).getByRole('button', { name: /Sim, lançar/ }).click()
-  await expect(plan(page)).toContainText('Lançado em Conta Corrente.')
+  await expect(plan(page)).toContainText(/Lançada em \d\d\/\d\d, em Conta Corrente\./)
   await expect.poll(() => balance(page)).toBeCloseTo(before - 975.73 - 612.4, 2)
 
   await plan(page).getByRole('button', { name: 'Desfazer' }).click()

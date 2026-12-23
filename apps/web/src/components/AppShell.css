@@ -198,6 +198,9 @@
   align-items: center;
 }
 
+/* Two actions side by side on a phone. */
+.app-main .offline-context .btn { padding-inline: var(--space-sm); }
+
 /* ---------- "Ir para…" ---------- */
 
 /* Held near the top, so the field does not move while the list shrinks. The

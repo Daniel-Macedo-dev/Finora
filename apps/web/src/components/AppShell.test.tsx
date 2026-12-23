@@ -621,7 +621,6 @@ describe('what the frame says offline', () => {
 
   it.each([
     ['/budgets', /As alterações desta tela ficam na fila/],
-    ['/dashboard', /continua entrando na fila/],
     ['/accounts', /continua entrando na fila/],
   ])(
     'still promises the queue on %s when the API is lost with an unlocked copy open',
@@ -633,6 +632,16 @@ describe('what the frame says offline', () => {
       expect(document.querySelector('.offline-context')).toHaveTextContent(promise)
     },
   )
+
+  it('says it once on the statement, with the way to try again', () => {
+    vaultState = 'UNLOCKED_OFFLINE'
+    renderShell('/dashboard')
+    goOffline()
+    expect(banner()).toBeNull()
+    const notice = document.querySelector('.offline-context') as HTMLElement
+    expect(notice).toHaveTextContent('continua entrando na fila')
+    expect(within(notice).getByRole('button', { name: 'Tentar novamente' })).toBeEnabled()
+  })
 
   it.each([
     ['/dashboard', 'Modo offline (esta tela é somente leitura)'],
