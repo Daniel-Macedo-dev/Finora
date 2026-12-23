@@ -404,7 +404,8 @@ function supersede(
           // As when folding: the currency the person started from stands, so a
           // base changed since is still refused and left for them to decide.
           baseCurrency: refused.baseCurrency,
-          dependencies: refused.dependencies,
+          // Its own dependencies stand: they are what its payload names now,
+          // and it may name an option the refused one did not.
           createdAt: refused.createdAt,
         }]
       }
