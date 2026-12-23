@@ -409,6 +409,29 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
         assertThat(response.materialized()).isZero();
     }
 
+    /** The run only picks pending rows; a failure is retried by hand. */
+    @Test
+    void processDueDoesNotRetryAnOccurrenceThatFailedMeanwhile() throws Exception {
+        long bill = savedBill();
+
+        ProcessDueResponse response = processDueDuring(() -> {
+            commitments.findByIdAndUserIdForUpdate(bill, user.id()).orElseThrow();
+            jdbc.update("""
+                    update commitment_occurrences
+                    set status = 'FAILED', failure_code = 'CARD_LIMIT', failure_message = 'x'
+                    where commitment_id = ?
+                    """, bill);
+        });
+
+        assertThat(entries()).isEmpty();
+        assertThat(rows(bill, today)).singleElement()
+                .satisfies(row -> assertThat(row.get("status")).isEqualTo("FAILED"));
+        assertThat(jdbc.queryForObject(
+                "select failure_code from commitment_occurrences where commitment_id = ?",
+                String.class, bill)).isEqualTo("CARD_LIMIT");
+        assertThat(response.materialized()).isZero();
+    }
+
     // ── races ────────────────────────────────────────────────────────────────
 
     /**

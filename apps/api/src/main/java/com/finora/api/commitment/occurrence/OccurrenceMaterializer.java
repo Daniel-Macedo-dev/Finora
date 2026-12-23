@@ -87,7 +87,14 @@ public class OccurrenceMaterializer {
                     "Esta ocorrência foi pulada. Reative-a antes de executar.");
             case REVERSED -> throw new BusinessRuleException("OCCURRENCE_REVERSED",
                     "Esta ocorrência foi estornada e não pode ser executada novamente.");
-            case SCHEDULED, FAILED -> { /* materializable */ }
+            case FAILED -> {
+                // The run only picks pending rows: a failure is retried by hand.
+                if (automatic) {
+                    throw new BusinessRuleException("OCCURRENCE_FAILED",
+                            "Esta ocorrência falhou e só é executada de novo manualmente.");
+                }
+            }
+            case SCHEDULED -> { /* materializable */ }
         }
         // A moved or failed row outlives the end date: it is no longer owed. An
         // automatic run also stays behind a start moved while it waited.

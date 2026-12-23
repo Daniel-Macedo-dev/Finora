@@ -374,7 +374,7 @@ public class OccurrenceService {
         return switch (failure.getCode()) {
             case "OCCURRENCE_ALREADY_MATERIALIZED", "OCCURRENCE_SKIPPED",
                  "OCCURRENCE_REVERSED", "OCCURRENCE_DATE_INVALID",
-                 "COMMITMENT_NOT_AUTOMATIC", "OCCURRENCE_NOT_DUE" -> false;
+                 "COMMITMENT_NOT_AUTOMATIC", "OCCURRENCE_NOT_DUE", "OCCURRENCE_FAILED" -> false;
             default -> true;
         };
     }
