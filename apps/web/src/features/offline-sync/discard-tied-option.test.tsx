@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
 import type { QueueRequest } from '../../offline/outbox/queue'
+import { RETRY_POLICY } from '../../offline/outbox/replay'
 import { deleteVault } from '../../offline/vaultStorage'
 import { useVault, VaultProvider } from '../../offline/VaultProvider'
 import OfflineSyncPage from './OfflineSyncPage'
@@ -40,7 +41,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function pageWithQueued(requests: QueueRequest[]) {
+/** `sent` are queued first and sent `attempts` times, never answered. */
+async function pageWithQueued(
+  requests: QueueRequest[],
+  { sent = [] as QueueRequest[], attempts = 1 } = {},
+) {
   const api = { vault: null as unknown as ReturnType<typeof useVault> }
   let showPage = () => {}
   function Gate() {
@@ -64,6 +69,16 @@ async function pageWithQueued(requests: QueueRequest[]) {
   await act(async () => {
     await api.vault.enable(user, password)
   })
+  for (const request of sent) {
+    await act(async () => {
+      await api.vault.queue(request)
+    })
+  }
+  for (let attempt = 0; sent.length > 0 && attempt < attempts; attempt += 1) {
+    await act(async () => {
+      await api.vault.replay()
+    })
+  }
   act(() => api.vault.lock())
   await act(async () => {
     await api.vault.unlock(password, false)
@@ -116,6 +131,50 @@ describe('discarding a queued option with a price tied to it', () => {
     const row = screen.getByText('Preço anotado').closest('li')!
     expect(row).toHaveTextContent('A opção de compra ligada a esta observação')
     expect(row).toHaveTextContent('o registro ficará sem opção de compra')
+  })
+
+  it('says a sent price with no answer stays, and keeps it', async () => {
+    const person = await pageWithQueued([], { sent: [option, price] })
+    const dialog = await openDiscard(person)
+
+    expect(
+      dialog.getByText(/O preço ligado a ela continua na fila, sem o vínculo com a opção\./),
+    ).toBeInTheDocument()
+    await person.click(dialog.getByRole('button', { name: 'Excluir o registro' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    // The row says so once the discard is stored: nothing is left writing.
+    expect(await screen.findByText(/Esta criação já foi enviada/)).toBeInTheDocument()
+    expect(screen.getByText('Preço anotado')).toBeInTheDocument()
+  })
+
+  it('names the sent price that leaves the device with an exhausted option', async () => {
+    const person = await pageWithQueued([], {
+      sent: [option, price],
+      attempts: RETRY_POLICY.maxAttempts,
+    })
+    const dialog = await openDiscard(person)
+
+    expect(
+      dialog.getByText(/Um preço ligado a ela que foi enviado sem resposta também sai deste aparelho\./),
+    ).toBeInTheDocument()
+    expect(dialog.queryByText(/ainda não foi enviado/)).not.toBeInTheDocument()
+    await person.click(dialog.getByRole('button', { name: 'Remover deste aparelho' }))
+
+    await waitFor(() => expect(screen.queryByText('Preço anotado')).not.toBeInTheDocument())
+  })
+
+  it('names only the never-sent price when no sent one is tied', async () => {
+    const person = await pageWithQueued([price], {
+      sent: [option],
+      attempts: RETRY_POLICY.maxAttempts,
+    })
+    const dialog = await openDiscard(person)
+
+    expect(
+      dialog.getByText(/Um preço que ainda não foi enviado continua na fila, sem o vínculo com a opção\./),
+    ).toBeInTheDocument()
+    expect(dialog.queryByText(/enviado sem resposta/)).not.toBeInTheDocument()
   })
 
   it('keeps the plain text for an option with no price', async () => {

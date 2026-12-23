@@ -173,22 +173,22 @@ export default function WishlistItemPage() {
   })
   const deletingOption = optionDeletion.record
   // Cancelling an option that is only queued also removes the new price
-  // observations on it that were never sent: the confirmation says so.
+  // observations on it, sent ones by a deletion queued behind them: the
+  // confirmation says so.
   const cancelled = entries.find(
     (entry) =>
       entry.resourceType === 'PURCHASE_OPTION'
       && entry.operation === 'CREATE'
       && localId(entry.clientResourceId) === deletingOption?.id,
   )
-  const pricesGoToo =
-    cancelled !== undefined
-    && entries.some(
-      (entry) =>
-        entry.resourceType === 'PRICE_SNAPSHOT'
-        && entry.operation === 'CREATE'
-        && !mayBeOnServer(entry)
-        && entry.dependencies.includes(cancelled.clientResourceId),
-    )
+  const pricesGoingToo = cancelled === undefined
+    ? []
+    : entries.filter(
+        (entry) =>
+          entry.resourceType === 'PRICE_SNAPSHOT'
+          && entry.operation === 'CREATE'
+          && entry.dependencies.includes(cancelled.clientResourceId),
+      )
 
   const executePurchase = useExecutePurchase(itemId)
 
@@ -734,8 +734,10 @@ export default function WishlistItemPage() {
       <Dialog open={deletingOption !== null} title="Excluir opção" onClose={optionDeletion.close}>
         <p className="wishlist-confirm-text">
           {`Excluir a opção de ${deletingOption?.merchant}?`}
-          {pricesGoToo
-            && ' As observações de preço ligadas a ela que ainda não foram enviadas também serão removidas.'}
+          {pricesGoingToo.length > 0
+            && (pricesGoingToo.some(mayBeOnServer)
+              ? ' As observações de preço novas ligadas a ela também serão removidas, inclusive as já enviadas sem resposta.'
+              : ' As observações de preço ligadas a ela que ainda não foram enviadas também serão removidas.')}
         </p>
         {optionDeletion.error != null && (
           <div role="alert" className="field-error wishlist-confirm-error">
