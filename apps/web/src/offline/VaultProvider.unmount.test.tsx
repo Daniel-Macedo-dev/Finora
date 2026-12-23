@@ -17,7 +17,7 @@ vi.mock('./vaultStorage', async (importOriginal) => ({
   loadVault: vi.fn(),
 }))
 
-const unavailable = 'O armazenamento offline não está disponível neste navegador.'
+const unavailable = 'O armazenamento offline não está disponível neste computador.'
 const stored = { updatedAt: '2026-07-01T00:00:00.000Z' } as EncryptedVault
 
 interface Answer {
