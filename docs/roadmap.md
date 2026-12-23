@@ -350,7 +350,9 @@ cada evento à frente.
 A visão geral anterior segue em "Resumo do mês" (`/month-summary`). Numa rodada
 de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
 dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
-a carregar a fonte do app sem internet. Ver
+a carregar a fonte do app sem internet. Em seguida, a tela deixou de oferecer
+desfazer depois de uma recusa do servidor, de lançar ou pagar com a previsão
+desatualizada e de repetir um gasto sem avisar quando a resposta se perde. Ver
 [forecast.md](forecast.md) e [design/DESIGN.md](design/DESIGN.md).
 
 ## Aplicativo para Windows
@@ -369,9 +371,10 @@ conta recorrente a um lançamento já feito ("Já está lançado"); a página de
 redesenhada e ajustes visuais; o aplicativo funcionando sem internet; a cópia offline de
 outra conta mantida bloqueada; e menor consumo de memória.
 
-No aplicativo a escrita offline está desligada (a API roda no mesmo computador): a
-cópia offline serve para consultar, e o que a 1.1.0 deixou na fila pode ser
-enviado, lido ou removido. O código da fila continua para a versão web.
+Depois disso, o aplicativo para Windows deixou de enfileirar registros novos (a API
+roda no mesmo computador): a cópia offline serve para consultar, e o que uma versão
+anterior deixou na fila pode ser enviado, lido ou removido. O código da fila
+continua para a versão web.
 
 O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
 decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
@@ -384,6 +387,8 @@ recuperação uma única vez, a tela "Esqueci minha senha" cria uma senha nova c
 ele e o perfil gera outro. O Finora não envia e-mail: sem o código de
 recuperação ninguém consegue recuperar a conta. Contrato em
 [identity.md](identity.md) e regras de segurança em [security.md](security.md).
+Nos formulários de conta, o foco do teclado fica no botão enquanto o pedido está
+em andamento.
 
 ## Próxima grande etapa
 

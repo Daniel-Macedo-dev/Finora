@@ -179,7 +179,7 @@ async function startData({ version, verdict, lastRunVersion, started }) {
   } catch (error) {
     if (shuttingDown) return
     log(`API START FAILED ${error.message}`)
-    windows.showError(messages.startFailed(paths.logsDir))
+    windows.showError(supervisor.refusedByDataLock() ? messages.dataInUse : messages.startFailed(paths.logsDir))
     return stopApi()
   }
   if (shuttingDown) return

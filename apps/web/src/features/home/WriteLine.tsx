@@ -1,11 +1,16 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useConnectionNotice } from '../../components/connectionNotice'
 import { errorMessage } from '../../components/states'
+import { invalidateFinancialData } from '../../lib/financialData'
 import { parseMoneyInput, type CurrencyCode } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useAccounts, useCategories } from '../shared/api'
 import { useCreateTransaction } from '../transactions/api'
+import { refused } from './model'
+
+const UNCONFIRMED = 'Não deu para confirmar se o gasto foi salvo. Confira em "Anotado hoje" antes de anotar de novo.'
 
 /** Today's writing line: one expense, without leaving the statement. */
 export default function WriteLine({ baseCurrency, offline }: { baseCurrency: CurrencyCode; offline: boolean }) {
@@ -13,6 +18,9 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   const accounts = useAccounts()
   const categories = useCategories('EXPENSE')
   const create = useCreateTransaction()
+  const queryClient = useQueryClient()
+  /** Set at the press itself: a second one can arrive before the next render. */
+  const sending = useRef(false)
   const refusal = useConnectionNotice()?.refusal
   const [amount, setAmount] = useState('')
   const [description, setDescription] = useState('')
@@ -42,14 +50,17 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
+        if (sending.current || offline) return
         setSaved('')
-        if (create.isPending || offline) return
         if (refusal) return setWrong(refusal)
         const value = parseMoneyInput(amount, currency)
         if (value === null || value <= 0) return setWrong('Informe um valor maior que zero.')
         if (!description.trim()) return setWrong('Diga com o que você gastou.')
         if (!categoryId) return setWrong('Escolha uma categoria.')
         setWrong('')
+        sending.current = true
+        // No currency: the account has its own, and without one the API uses
+        // the base currency, which this screen may not have read.
         create.mutate(
           {
             type: 'EXPENSE',
@@ -58,13 +69,20 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
             date: todayIso(),
             categoryId: Number(categoryId),
             accountId: account?.id ?? null,
-            ...(account ? {} : { currency }),
           },
           {
             onSuccess: () => {
-              setAmount('')
-              setDescription('')
+              // Whatever was typed while it was being saved stays.
+              setAmount((now) => (now === amount ? '' : now))
+              setDescription((now) => (now === description ? '' : now))
               setSaved('Gasto anotado.')
+            },
+            // It may have been saved: what was written today is read again.
+            onError: (failure) => {
+              if (!refused(failure)) invalidateFinancialData(queryClient)
+            },
+            onSettled: () => {
+              sending.current = false
             },
           },
         )
@@ -84,12 +102,12 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
         {(categories.data ?? []).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
       </select>
       {/* Filled once there is something it would record. */}
-      <button type="submit" className={`btn ${amount.trim() && !offline ? 'btn-primary' : 'btn-secondary'} home-save`} data-offline-allowed="true" disabled={create.isPending || offline}>
+      <button type="submit" className={`btn ${amount.trim() && !offline ? 'btn-primary' : 'btn-secondary'} home-save`} data-offline-allowed="true" disabled={offline} aria-disabled={create.isPending || undefined}>
         Anotar
       </button>
       <p className="home-write-said" role="status">{saved}</p>
       {(wrong || create.error != null) && (
-        <p className="home-error home-write-wide" role="alert">{wrong || errorMessage(create.error)}</p>
+        <p className="home-error home-write-wide" role="alert">{wrong || (refused(create.error) ? errorMessage(create.error) : UNCONFIRMED)}</p>
       )}
     </form>
   )

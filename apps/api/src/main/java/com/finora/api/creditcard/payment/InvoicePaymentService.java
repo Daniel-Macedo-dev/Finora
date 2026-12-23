@@ -57,11 +57,16 @@ public class InvoicePaymentService {
     }
 
     /**
-     * Registers a full or partial payment. The invoice row is locked so two
+     * Registers a full or partial payment. The card is locked, as for every
+     * change to what an invoice owes, so a purchase cannot be cancelled or
+     * edited from under the payment; the invoice row is locked too, so two
      * concurrent payments cannot both pass the overpayment check.
      */
     public PaymentResponse pay(Long cardId, Long invoiceId, PaymentRequest request) {
         Long userId = currentUser.currentUserId();
+        // Card before invoice, as in reverse().
+        cards.findByIdAndUserIdForUpdate(cardId, userId)
+                .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         CardInvoice invoice = invoices.findByIdAndCardIdAndUserIdForUpdate(invoiceId, cardId, userId)
                 .orElseThrow(() -> new NotFoundException("Fatura", invoiceId));
         Account account = accounts.findByIdAndUserId(request.accountId(), userId)

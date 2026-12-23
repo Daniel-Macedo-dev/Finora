@@ -20,10 +20,12 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -100,16 +102,18 @@ public class OccurrenceService {
                         commitmentId, userId, from, to)) {
             persisted.put(occurrence.getScheduledDate(), occurrence);
         }
+        Map<Long, Long> cards = purchaseCards(userId, persisted.values());
         List<OccurrenceResponse> items = new ArrayList<>();
         for (LocalDate date : RecurrenceCalculator.occurrencesBetween(commitment, from, to)) {
             CommitmentOccurrence row = persisted.remove(date);
             items.add(row != null
-                    ? OccurrenceResponse.from(row)
+                    ? OccurrenceResponse.from(row, cards.get(row.getCardPurchaseId()))
                     : OccurrenceResponse.virtualScheduled(commitmentId, date));
         }
         // Rows whose scheduled date the current schedule no longer produces
         // (definition edits, historical entries) remain visible.
-        persisted.values().forEach(row -> items.add(OccurrenceResponse.from(row)));
+        persisted.values().forEach(row -> items.add(
+                OccurrenceResponse.from(row, cards.get(row.getCardPurchaseId()))));
         items.sort(Comparator.comparing(OccurrenceResponse::effectiveDate)
                 .thenComparing(OccurrenceResponse::scheduledDate));
         var question = confirmation.forOwner(userId, items.stream()
@@ -130,13 +134,35 @@ public class OccurrenceService {
         var question = confirmation.forOwner(userId, rows.stream()
                 .map(CommitmentOccurrence::getEffectiveDate)
                 .toList());
-        return PageResponse.from(rows.map(row -> OccurrenceResponse.from(row).answered(
-                question.asks(commitment, row.getStatus(), row.getEffectiveDate()))));
+        Map<Long, Long> cards = purchaseCards(userId, rows.getContent());
+        return PageResponse.from(rows.map(row -> OccurrenceResponse
+                .from(row, cards.get(row.getCardPurchaseId()))
+                .answered(question.asks(
+                        commitment, row.getStatus(), row.getEffectiveDate()))));
+    }
+
+    /** Purchase id to the id of its card, read once however many rows there are. */
+    private Map<Long, Long> purchaseCards(Long userId, Collection<CommitmentOccurrence> rows) {
+        List<Long> ids = rows.stream()
+                .map(CommitmentOccurrence::getCardPurchaseId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, Long> cards = new HashMap<>();
+        if (!ids.isEmpty()) {
+            purchases.findCardIds(ids, userId)
+                    .forEach(found -> cards.put(found.getPurchaseId(), found.getCardId()));
+        }
+        return cards;
+    }
+
+    private OccurrenceResponse response(Long userId, CommitmentOccurrence row) {
+        return OccurrenceResponse.from(row,
+                purchaseCards(userId, List.of(row)).get(row.getCardPurchaseId()));
     }
 
     private OccurrenceResponse answered(Long userId, Commitment commitment,
                                         CommitmentOccurrence row) {
-        return OccurrenceResponse.from(row).answered(confirmation
+        return response(userId, row).answered(confirmation
                 .forOwner(userId, List.of(row.getEffectiveDate()))
                 .asks(commitment, row.getStatus(), row.getEffectiveDate()));
     }
@@ -146,7 +172,7 @@ public class OccurrenceService {
     /** Manual materialization; also the retry path for FAILED occurrences. */
     public OccurrenceResponse materializeManually(Long commitmentId, LocalDate scheduledDate) {
         Long userId = currentUser.currentUserId();
-        return OccurrenceResponse.from(materialize(userId, commitmentId, scheduledDate, false));
+        return response(userId, materialize(userId, commitmentId, scheduledDate, false));
     }
 
     @Transactional
@@ -160,7 +186,7 @@ public class OccurrenceService {
                     "Apenas ocorrências pendentes podem ser puladas.");
         }
         occurrence.markSkipped();
-        return OccurrenceResponse.from(occurrence);
+        return response(userId, occurrence);
     }
 
     /** Undoes a skip, returning the occurrence to the schedule. */
@@ -231,7 +257,7 @@ public class OccurrenceService {
             cardPurchases.cancelGenerated(userId, cardId, purchaseId);
         }
         occurrence.markReversed(clock.instant());
-        return OccurrenceResponse.from(occurrence);
+        return response(userId, occurrence);
     }
 
     // ── linking an entry the person already recorded ──────────────────────────
@@ -275,7 +301,7 @@ public class OccurrenceService {
             linked = linker.link(userId, commitmentId, scheduledDate,
                     request.transactionId(), request.cardPurchaseId());
         }
-        return OccurrenceResponse.from(linked);
+        return response(userId, linked);
     }
 
     @Transactional

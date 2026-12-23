@@ -390,6 +390,19 @@ observação enviada ou não.
 estava aberto durante o envio, e `budgets-refused-edit.test.tsx` fixa que um limite recusado
 deixa de cobrir a linha depois de outro aceito.
 
+O clique numa notificação do Windows (`notificationClick.test.tsx`) cobre a
+sessão que a criou, que abre a página e marca como lida, e qualquer outra, até a
+mesma conta que entrou de novo: a janela só vem para a frente e o aviso fecha.
+A cópia offline deixada pela 1.1.0 (`olderCopy.test.tsx`) é atualizada sem perder
+mudança da fila, cada pendente é enviada uma única vez, uma atualização que falha
+deixa o registro como estava e uma sincronização que termina no meio não é
+desfeita.
+
+Os formulários de conta (`auth.test.tsx` e `profile.test.tsx`: login, cadastro,
+recuperação, nome, senha e código de recuperação) mantêm o foco do teclado no
+botão durante o pedido: ele fica com `aria-disabled`, não `disabled`, e um segundo
+envio não sai.
+
 O contrato visual (`foundation-css.test.ts`) lê o front matter de
 `docs/design/DESIGN.md` e exige que cada token de cor da folha de estilo esteja
 nele com o mesmo valor, nos dois temas, além dos raios, do espaçamento e dos
@@ -630,7 +643,14 @@ linhas que abrem uma de cada vez, o foco, os lançamentos anteriores, a compra
 parcelada no cartão e o pagamento cuja resposta se perdeu. Cobre também os
 números depois de uma resposta (leituras atrasadas, fora de ordem ou que falham:
 o valor antigo não passa por atual, no saldo, na previsão e no sino) e a linha
-das atrasadas com e sem `lateCount` e `lateTotal`. `e2e/home.spec.ts` mede a
+das atrasadas com e sem `lateCount` e `lateTotal`. Cobre ainda o que protege os
+registros: resposta recusada (4xx) não vira resposta perdida e não oferece
+"Desfazer"; cada lançamento parecido é perguntado antes de oferecer o lançamento, inclusive
+o salvo depois da primeira leitura (a lista é relida a cada previsão nova);
+nada é lançado nem pago com a previsão sendo relida ou com a releitura falhada;
+a linha de anotar avisa quando não dá para confirmar se salvou, não envia moeda
+em "Sem conta" e não apaga o que foi digitado durante o envio; e a fatura paga em
+parte só oferece o que falta. `e2e/home.spec.ts` mede a
 primeira tela de 390×844 (saldo, menor saldo, contas fechadas e a linha de
 anotar inteira), paga uma fatura atrasada e lança uma conta atrasada e desfaz as
 duas, confere que um saldo de nove dígitos, em reais ou em outra moeda, cabe em
@@ -845,7 +865,9 @@ em `apps/web/src/`.
   `offline/VaultProvider.owner.test.tsx` e
   `features/offline-sync/OfflineSyncPage.owner.test.tsx`.
 - **O estado da conexão segue a API, não a rede do computador:**
-  `offline/connection.test.tsx` e `offline/connectionSession.test.tsx`.
+  `offline/connection.test.tsx` e `offline/connectionSession.test.tsx`. Depois da
+  1.1.0, `offline/connectionProbe.test.tsx`: enquanto a API não responde, o cliente
+  pergunta a cada 3 s, uma pergunta por vez, e volta sozinho.
 - **Passagem da 0.0.1 para a 1.1.0 no aplicativo para Windows:**
   `apps/desktop/shell/test/guard.test.js` (a 1.1.0 é aceita como atualização; voltar à
   0.0.1 ou à 1.0.0 é recusado).

@@ -680,11 +680,13 @@ falhou, a resposta anterior continua valendo com conexão e deixa de valer sem
 ela.
 
 Gatilhos: "Sincronizar agora", retorno de conectividade, revalidação de sessão do
-mesmo dono e retomada de foco. **Não há polling** e nada dispara por render.
+mesmo dono e retomada de foco. Nada dispara por render.
 
 O que decide se há conexão é a API responder, não o computador ter rede. O evento
-`offline` do navegador só faz o cliente perguntar à API uma vez (qualquer resposta
-HTTP conta), e `navigator.onLine` não decide nada sozinho. Com a API
+`offline` do navegador é só um motivo para perguntar à API (qualquer resposta
+HTTP conta), e `navigator.onLine` não decide nada sozinho. Enquanto a API não
+responde, o cliente pergunta a cada 3 s, uma pergunta por vez, e volta sozinho
+quando ela responde; com a conexão em ordem, não há essa pergunta. Com a API
 inalcançável, uma escrita fora da fila offline falha na hora, mantém o que foi
 digitado e não é reenviada depois; os dados já carregados continuam na tela.
 

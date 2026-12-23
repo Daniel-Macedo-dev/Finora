@@ -1,3 +1,4 @@
+import { ApiError, OfflineMutationError } from '../../lib/api'
 import type { CurrencyCode } from '../../lib/money'
 import type { ForecastCurrencySummary, ForecastEvent } from '../forecast/types'
 
@@ -8,6 +9,15 @@ const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 
 const utc = (iso: string) => new Date(`${iso}T00:00:00Z`)
+
+/**
+ * Whether a failed write is known not to have been saved: the server said no,
+ * or it never left. Anything else (no answer, a 5xx, a broken body) may have
+ * been saved.
+ */
+export function refused(failure: unknown): boolean {
+  return failure instanceof OfflineMutationError || (failure instanceof ApiError && failure.status < 500)
+}
 
 /** Calendar arithmetic on ISO days; never money. */
 export function addDays(iso: string, days: number): string {

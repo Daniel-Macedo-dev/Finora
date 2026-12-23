@@ -24,8 +24,9 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * An archived card is skipped by the forecast and the due lists, so it refuses
- * what would raise its balance and still takes what lowers it.
+ * An archived card is left out of the due lists (the forecast still counts its
+ * saved invoices), so it refuses what would raise its balance and still takes
+ * what lowers it.
  */
 class CardArchivedBalanceIntegrationTest extends AbstractIntegrationTest {
 
@@ -100,6 +101,11 @@ class CardArchivedBalanceIntegrationTest extends AbstractIntegrationTest {
         long feeId = createdId(post(adjustmentsOf(invoiceId)), adjustment("FEE", "10.00"));
         // The state a card archived before this rule can already be in.
         jdbc.update("UPDATE credit_cards SET archived = TRUE WHERE id = ?", cardId);
+        // What is owed stays readable, so it can be paid.
+        mockMvc.perform(get("/api/credit-cards/%d/invoices/%d".formatted(cardId, invoiceId))
+                        .cookie(user.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoice.outstandingAmount").value(60.00));
 
         createdId(post(paymentsOf(invoiceId)), payment("20.00"));
         createdId(post(adjustmentsOf(invoiceId)), adjustment("CREDIT", "5.00"));
