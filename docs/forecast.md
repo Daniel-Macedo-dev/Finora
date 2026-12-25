@@ -240,15 +240,18 @@ requisição:
     setas e apertar Enter, leva ao mês. Nela:
     - o menor saldo é um ponto cheio com "Menor", o valor e a data (com o ano em
       horizontes de mais de 200 dias). O saldo do fim é um ponto vazado com o seu
-      valor. Quando o fim é o próprio menor saldo (último dia, ou um trecho plano
-      no último 30% do horizonte), há um rótulo só, o do menor;
+      valor. Quando a linha termina no próprio menor saldo, desde qualquer ponto do
+      horizonte, só o rótulo do menor é escrito. Uma data do menor saldo inválida
+      não põe "Menor" na curva, e o fim mantém o seu valor;
     - quando o menor saldo é negativo, o eixo inclui o zero, traçado em linha
       cheia com o nome "Saldo zero", e a área entre ele e a curva abaixo dele é
-      listrada: a diferença não depende só da cor;
+      listrada: a diferença não depende só da cor. O nome vai para a outra ponta
+      (ou o outro lado) da linha quando o lugar de sempre tem a curva ou um ponto;
     - os maiores eventos têm o valor compacto escrito, com o nome ao passar o
       mouse, onde houver lugar livre;
-    - o eixo desce um pouco além do último degrau quando falta lugar para o
-      rótulo sob o menor ponto. Isso é só desenho: nenhum valor é calculado.
+    - o eixo desce um pouco além do último degrau, inclusive abaixo de zero,
+      quando falta lugar para o rótulo sob o menor ponto, e nenhum rótulo passa da
+      linha das datas. Isso é só desenho: nenhum valor é calculado.
   - os totais do período e o aviso de fluxos sem conta;
   - o livro: primeiro as atrasadas (`dueStatus` `LATE`), cada uma com o
     vencimento (`dueDate`), sob "Atrasadas listadas" com `lateCount` e
