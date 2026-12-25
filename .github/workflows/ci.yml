@@ -68,9 +68,13 @@ jobs:
         working-directory: apps/web
         run: npm run verify:pwa
 
-  e2e:
-    name: E2E (Playwright)
+  e2e-shards:
+    name: E2E shard ${{ matrix.shard }}/3
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:16.6-alpine
@@ -139,14 +143,29 @@ jobs:
           echo "API did not start in time" && cat apps/api/api.log && exit 1
       - name: Run E2E suite
         working-directory: apps/web
-        run: npm run e2e
+        run: npm run e2e -- --shard=${{ matrix.shard }}/3
       - name: Upload traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.shard }}
           path: apps/web/test-results
           retention-days: 7
+
+  # The required check is "E2E (Playwright)": this job keeps that name and fails unless
+  # every shard passed. It always runs, so a skipped or cancelled shard is not a pass.
+  e2e:
+    name: E2E (Playwright)
+    needs: e2e-shards
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard to pass
+        env:
+          SHARDS_RESULT: ${{ needs.e2e-shards.result }}
+        run: |
+          echo "E2E shards result: $SHARDS_RESULT"
+          test "$SHARDS_RESULT" = "success"
 
   # Not a required check. Runs on Windows, the only platform the desktop shell ships on.
   desktop-shell:
