@@ -82,10 +82,14 @@ const LANES: { status: 'EXCEEDED' | 'WARNING' | 'HEALTHY'; size: TileSize }[] = 
   { status: 'HEALTHY', size: 'small' },
 ]
 
-/** An over or near lane this full draws all its tiles one size down. */
-const CROWDED_LANE = 3
+/**
+ * From this many over budgets on, "Estourado" takes the whole width of the board,
+ * above the other lanes, so all of them are seen at once.
+ */
+const STACKED_FROM = 3
 
-const SMALLER: Record<TileSize, TileSize> = { large: 'medium', medium: 'small', small: 'small' }
+/** A near lane this full draws all its tiles one size down. */
+const CROWDED_NEAR = 3
 
 /** No verdict: no status from the server, or a change still waiting in the queue. */
 function hasNoVerdict({ item, pending }: Projected<Budget>): boolean {
@@ -666,6 +670,9 @@ export default function BudgetsPage() {
     rows: rows.filter((row) => !hasNoVerdict(row) && row.item.status === lane.status),
   })).filter((lane) => lane.rows.length > 0)
   const noVerdictRows = rows.filter(hasNoVerdict)
+  const laneCount = (status: BudgetStatus) =>
+    lanes.find((lane) => lane.status === status)?.rows.length ?? 0
+  const overCount = laneCount('EXCEEDED')
 
   // A saved limit can move its tile to another lane, which takes the focused
   // button out of the document: focus goes to the same category's edit button.
@@ -766,12 +773,25 @@ export default function BudgetsPage() {
             <MonthBand data={data} gaps={incompleteGaps} />
             <div className="budget-categories" role="group" aria-label="Por categoria">
               {lanes.length > 0 && (
-                <div className="budget-lanes">
+                <div
+                  className="budget-lanes"
+                  data-stacked={overCount >= STACKED_FROM || undefined}
+                  // The stylesheet shares the height of the window between the
+                  // rows of each lane; an absent lane counts as one row.
+                  style={
+                    {
+                      '--over-count': Math.max(overCount, 1),
+                      '--near-count': Math.max(laneCount('WARNING'), 1),
+                    } as CSSProperties
+                  }
+                >
                   {lanes.map((lane) => {
                     const meta = STATUS_META[lane.status]
                     const LaneIcon = meta.icon
-                    const crowded = lane.size !== 'small' && lane.rows.length >= CROWDED_LANE
-                    const size = crowded ? SMALLER[lane.size] : lane.size
+                    const size =
+                      lane.status === 'WARNING' && lane.rows.length >= CROWDED_NEAR
+                        ? 'small'
+                        : lane.size
                     return (
                       <section
                         key={lane.status}

@@ -17,12 +17,9 @@ interface BudgetRulerProps {
  * is what was spent and the limit line falls at 100 / percentUsed.
  */
 export default function BudgetRuler({ percent, tone, label }: BudgetRulerProps) {
+  // Words, not a bar: none of the bar's height limits apply to them.
   if (percent === null) {
-    return (
-      <div className="budget-ruler">
-        <span className="budget-ruler-unknown">Percentual indisponível</span>
-      </div>
-    )
+    return <span className="budget-ruler-unknown">Percentual indisponível</span>
   }
   const over = percent > 100
   const limitAt = over ? (100 / percent) * 100 : 100

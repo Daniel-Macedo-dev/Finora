@@ -194,12 +194,12 @@ describe('uma raia por situação', () => {
     expect(plain(row)).toContain('Limite atingido Restam R$ 0,00')
   })
 
-  it('uma raia de estourados com três ou mais desenha todos no tamanho menor seguinte', async () => {
-    const sizeOf = () =>
-      screen.getByRole('region', { name: 'Estourado' }).getAttribute('data-size')
+  it('com três ou mais estourados a raia deles passa para cima, sem encolher os blocos', async () => {
+    const over = () => screen.getByRole('region', { name: 'Estourado' })
     const two = renderPage(summary([budget('Moradia', 'EXCEEDED'), budget('Lazer', 'EXCEEDED')]))
     await screen.findByText('Moradia')
-    expect(sizeOf()).toBe('large')
+    expect(over().parentElement).not.toHaveAttribute('data-stacked')
+    expect(over()).toHaveAttribute('data-size', 'large')
     two.unmount()
 
     renderPage(
@@ -210,7 +210,27 @@ describe('uma raia por situação', () => {
       ]),
     )
     await screen.findByText('Moradia')
+    expect(over().parentElement).toHaveAttribute('data-stacked')
+    expect(over()).toHaveAttribute('data-size', 'large')
+  })
+
+  it('uma raia de perto do limite com três ou mais desenha blocos pequenos', async () => {
+    const sizeOf = () =>
+      screen.getByRole('region', { name: 'Perto do limite' }).getAttribute('data-size')
+    const two = renderPage(summary([budget('Moradia', 'WARNING'), budget('Lazer', 'WARNING')]))
+    await screen.findByText('Moradia')
     expect(sizeOf()).toBe('medium')
+    two.unmount()
+
+    renderPage(
+      summary([
+        budget('Moradia', 'WARNING'),
+        budget('Lazer', 'WARNING'),
+        budget('Compras', 'WARNING'),
+      ]),
+    )
+    await screen.findByText('Moradia')
+    expect(sizeOf()).toBe('small')
   })
 })
 
