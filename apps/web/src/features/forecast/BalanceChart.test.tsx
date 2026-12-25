@@ -1,6 +1,6 @@
 import { cloneElement, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import BalanceChart from './BalanceChart'
 import {
   END_LABEL_PAD_PX,
@@ -563,6 +563,137 @@ describe('BalanceChart, one value once', () => {
     ])
     expect(container.querySelector('.balance-dot-low')).toBeNull()
   })
+})
+
+/* ---------- the closing value beside its own dot ---------- */
+
+/** A salary of 6200 on day `pay` of each 30, and three bills that take `spend` of it. */
+function household(opening: number, pay: number, spend: number, days = 90) {
+  const moves: Array<[number, number]> = []
+  for (let month = 0; month * 30 < days; month++) {
+    for (const [offset, share] of [[0, 0], [1, 0.4], [6, 0.35], [15, 0.25]]) {
+      const on = month * 30 + pay + offset
+      if (on <= days) moves.push([on, share === 0 ? 6200 : -Math.round(6200 * spend * share)])
+    }
+  }
+  return forecast(opening, moves.sort((a, b) => a[0] - b[0]), day(days))
+}
+
+const closingValue = (container: HTMLElement) =>
+  markerLabels(container).find((label) => !label.textContent?.startsWith('Menor'))
+
+/** Air between a label and the x of the end dot; 0 when the label spans it. */
+function gapToEndDot(container: HTMLElement, label: SVGTextElement) {
+  const x = Number(container.querySelector('circle.balance-dot-balance')!.getAttribute('cx'))
+  const rect = drawnRect(label)
+  return Math.max(0, x - rect.right, rect.left - x)
+}
+
+/** The closing value, where drawn, is within one label width of its dot and on nothing else. */
+function expectClosingByItsDot(container: HTMLElement, where: string) {
+  const value = closingValue(container)
+  if (!value) return
+  const rect = drawnRect(value)
+  expect(gapToEndDot(container, value), where).toBeLessThanOrEqual(estimateLabelWidth(value.textContent ?? ''))
+  expect(labelRectHitsSegments(rect, drawnLine(container)), `${where}: on the line`).toBe(false)
+  for (const other of menor(container)) {
+    expect(labelRectsOverlap(rect, drawnRect(other), 0), `${where}: on "Menor"`).toBe(false)
+  }
+  if (container.querySelector('.balance-zero-label')) {
+    expect(labelRectsOverlap(rect, zeroDrawn(container), 0), `${where}: on "Saldo zero"`).toBe(false)
+  }
+}
+
+/** "Menor" is written once, over the date axis, off the line and every other label. */
+function expectMenorClear(container: HTMLElement, where: string) {
+  const [label, ...more] = menor(container)
+  expect(label, where).toBeDefined()
+  expect(more, where).toHaveLength(0)
+  const rect = drawnRect(label)
+  expect(rect.bottom, `${where}: on the axis`).toBeLessThanOrEqual(axisY(container))
+  expect(labelRectHitsSegments(rect, drawnLine(container)), `${where}: on the line`).toBe(false)
+  for (const other of [...markerLabels(container), ...eventLabels(container)]) {
+    if (other !== label) expect(labelRectsOverlap(rect, drawnRect(other), 0), where).toBe(false)
+  }
+  if (container.querySelector('.balance-zero-label')) {
+    expect(labelRectsOverlap(rect, zeroDrawn(container), 0), `${where}: on "Saldo zero"`).toBe(false)
+  }
+}
+
+describe('BalanceChart, the closing value and its own dot', () => {
+  beforeEach(() => {
+    size.scales = true
+  })
+  afterEach(() => {
+    size.height = 256
+  })
+
+  // Plots of 190 and 226px.
+  const TALL = BOXES.slice(1)
+
+  it.each([
+    ['a: three months of salaries, closing a little over zero', household(50, 20, 1.08)],
+    ['b: a late recovery after a deep fall', forecast(10, [[10, 1990], [18, -3000], [85, 950]])],
+    ['c: a payment on the last day', forecast(10, [[18, -1010], [40, 3000], [90, -1950]])],
+    ['d: salaries from an opening under zero', household(-300, 10, 0.97)],
+  ])('writes it beside its dot or not at all, and never at the cost of "Menor" (%s)', (_case, data) => {
+    for (const box of TALL) {
+      const container = drawIn(box, data)
+      expectClosingByItsDot(container, `${box.plot}px`)
+      expectMenorClear(container, `${box.plot}px`)
+    }
+  })
+
+  it('writes it at the dot when the step that arrives there leaves that place free', () => {
+    for (const box of TALL) {
+      const container = drawIn(box, forecast(10, [[18, -1010], [40, 3000], [90, -1950]]))
+      expect(gapToEndDot(container, closingValue(container)!), `${box.plot}px`).toBeLessThanOrEqual(12)
+    }
+  })
+
+  it('holds over many series', () => {
+    let seed = 20261225
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      return seed / 2147483648
+    }
+    const series: Array<[string, ReturnType<typeof forecast>]> = []
+    for (let i = 0; i < 60; i++) {
+      const days = [30, 90, 180, 365][i % 4]
+      const scale = [300, 2500, 15000, 250000][Math.floor(random() * 4)]
+      const moves = Array.from({ length: 1 + Math.floor(random() * (days / 7)) }, (): [number, number] => [
+        Math.floor(random() * (days + 1)),
+        Math.round((random() - 0.52) * scale * 100) / 100,
+      ]).sort((a, b) => a[0] - b[0])
+      const opening = Math.round((random() * 1.4 - 0.2) * scale * 100) / 100
+      series.push([`random ${i}`, forecast(opening, moves, day(days))])
+    }
+    for (const days of [30, 90]) {
+      for (const pay of [1, 10, 20, 28]) {
+        for (const opening of [-300, 50, 1200]) {
+          for (const spend of [0.97, 1.08]) {
+            series.push([`household ${days}/${pay}/${opening}/${spend}`, household(opening, pay, spend, days)])
+          }
+        }
+      }
+    }
+
+    let values = 0
+    let written = 0
+    for (const [name, data] of series) {
+      for (const box of TALL) {
+        const container = drawIn(box, data)
+        expectClosingByItsDot(container, `${name} ${box.plot}px`)
+        if (data.summary.closingBalance !== data.summary.lowestBalance) {
+          values++
+          if (closingValue(container)) written++
+        }
+        cleanup()
+      }
+    }
+    // The rule is not met by writing nothing: most series keep their closing value.
+    expect(written / values).toBeGreaterThan(0.75)
+  }, 60_000)
 })
 
 /* ---------- large text ---------- */

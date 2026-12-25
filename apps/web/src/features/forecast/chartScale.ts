@@ -263,20 +263,42 @@ export interface EndLabelPlacement {
 }
 
 /**
- * Where the end label goes, judged against EVERY piece of the stepped line (the
- * horizontal runs as well as the verticals): the first position whose rectangle
- * touches none of them, stays over `maxY` (the date axis) and clear of the
- * `obstacles` wins. On the preferred side, then on the other side of the dot, it
- * tries: (a) ending at the end dot, `pad` pixels short of it; (b) right of a
- * step before the end (it may use `rightRoom` pixels beyond the dot, the chart's
- * right margin); (c) left of that step, inside the plot. The steps tried are the
- * verticals that reach the label band, nearest first. Last, it ends just left of
- * the step that arrives at the dot itself. The run that ends at the dot is no
- * obstacle: it lies on the dot's own level, outside the band. Layout only.
+ * How far the end label is drawn short of its dot: only a label that ends at the
+ * dot keeps off the plot edge by the padding. One moved beside a step keeps its
+ * own gap to that step.
+ */
+export function endLabelPad(placement: EndLabelPlacement, pad = END_LABEL_PAD_PX): number {
+  return placement.anchor === 'end' && placement.dx === 0 ? pad : 0
+}
+
+/** The rectangle an end label is drawn in. */
+export function endTextRect(
+  dot: PixelPoint,
+  placement: EndLabelPlacement,
+  width: number,
+  pad = END_LABEL_PAD_PX,
+): LabelRect {
+  const x = dot.x - endLabelPad(placement, pad)
+  return labelRect({ x, y: dot.y }, placement.side, placement.anchor, placement.dx, width)
+}
+
+/**
+ * Where the end label goes. It names the end dot, so it stays beside it: no
+ * further from it than its own width, or nowhere. Within that reach it is judged
+ * against EVERY piece of the stepped line (the horizontal runs as well as the
+ * verticals): the first position whose rectangle touches none of them, stays
+ * over `maxY` (the date axis) and clear of the `obstacles` wins. On the preferred
+ * side, then on the other side of the dot, it tries: (a) ending at the end dot,
+ * `pad` pixels short of it; (b) right of a step before the end (it may use
+ * `rightRoom` pixels beyond the dot, the chart's right margin); (c) left of that
+ * step, inside the plot. The steps tried are the verticals that reach the label
+ * band, nearest first. Last, it ends just left of the step that arrives at the
+ * dot itself. The run that ends at the dot is no obstacle: it lies on the dot's
+ * own level, outside the band. Layout only.
  *
- * <p>When nothing is clear of the line, the label stays at the end dot, the
- * position that always reads as "the end value", on a side free of the other
- * labels and of the axis.
+ * <p>With no such place the answer is `null`: the label is left out. With `keep`
+ * (a label that must be written) it stays at the end dot instead, on a side free
+ * of the other labels and of the axis.
  */
 export function placeEndLabel(input: {
   endX: number
@@ -289,19 +311,19 @@ export function placeEndLabel(input: {
   maxY?: number
   obstacles?: LabelRect[]
   pad?: number
-}): EndLabelPlacement {
+  keep?: boolean
+}): EndLabelPlacement | null {
   const { endX, endY, side, labelWidth, plotWidth, rightRoom, segments } = input
-  const { maxY = Number.POSITIVE_INFINITY, obstacles = [], pad = 0 } = input
+  const { maxY = Number.POSITIVE_INFINITY, obstacles = [], pad = 0, keep = false } = input
   const dot = { x: endX, y: endY }
-  const rectAt = (s: LabelSide, anchor: 'start' | 'end', dx: number) => {
-    const rect = labelRect(dot, s, anchor, dx, labelWidth)
-    return anchor === 'end' && dx === 0 ? { ...rect, left: rect.left - pad } : rect
-  }
+  const rectAt = (s: LabelSide, anchor: 'start' | 'end', dx: number) =>
+    endTextRect(dot, { side: s, anchor, dx }, labelWidth, pad)
+  const isNear = (rect: LabelRect) => Math.max(endX - rect.right, rect.left - endX) <= labelWidth
   const isFree = (rect: LabelRect) =>
     rect.bottom <= maxY && !obstacles.some((obstacle) => labelRectsOverlap(rect, obstacle))
   const isClear = (s: LabelSide, anchor: 'start' | 'end', dx: number) => {
     const rect = rectAt(s, anchor, dx)
-    return isFree(rect) && !labelRectHitsSegments(rect, segments)
+    return isNear(rect) && isFree(rect) && !labelRectHitsSegments(rect, segments)
   }
   const sides = [side, side === 'above' ? 'below' : 'above'] as const
 
@@ -330,6 +352,7 @@ export function placeEndLabel(input: {
   for (const s of sides) {
     if (isClear(s, 'end', -BESIDE_STEP_PX)) return { side: s, anchor: 'end', dx: -BESIDE_STEP_PX }
   }
+  if (!keep) return null
   const free = sides.find((s) => isFree(rectAt(s, 'end', 0)))
   const overAxis = rectAt(side, 'end', 0).bottom <= maxY ? side : 'above'
   return { side: free ?? overAxis, anchor: 'end', dx: 0 }
@@ -427,7 +450,8 @@ export function zeroLabelRect(
 ): LabelRect {
   const atRight = position.endsWith('Right')
   const above = position.startsWith('insideBottom')
-  const left = atRight ? plotLeft + plotWidth - 5 - width : plotLeft + 5
+  // Inset from the end of the line: a dot on the first or the last day sits there.
+  const left = atRight ? plotLeft + plotWidth - END_LABEL_PAD_PX - width : plotLeft + END_LABEL_PAD_PX
   const height = 20 * textScale
   return {
     left,
@@ -437,13 +461,7 @@ export function zeroLabelRect(
   }
 }
 
-/**
- * Where "Saldo zero" is written: at `preferred`, unless that place holds the line
- * or one of the `dots`, or goes under `maxY` (the date axis). It then takes the
- * other end of its line, then the other side of it at either end; with no free
- * place it stays at `preferred`. Layout only.
- */
-export function placeZeroLabel(input: {
+export interface ZeroPlaceInput {
   preferred: ZeroLabelPosition
   zeroY: number
   plotLeft: number
@@ -453,8 +471,14 @@ export function placeZeroLabel(input: {
   maxY: number
   segments: Segment[]
   dots: LabelRect[]
-}): ZeroLabelPosition {
+  /** Labels that were placed before this one. */
+  labels?: LabelRect[]
+}
+
+/** The four corners of the zero line, the preferred one first, and what each one touches. */
+function zeroCorners(input: ZeroPlaceInput) {
   const { preferred, zeroY, plotLeft, plotWidth, width, textScale, maxY, segments, dots } = input
+  const { labels = [] } = input
   const [side, otherSide] = preferred.startsWith('insideBottom')
     ? (['Bottom', 'Top'] as const)
     : (['Top', 'Bottom'] as const)
@@ -467,20 +491,174 @@ export function placeZeroLabel(input: {
     `inside${otherSide}${end}`,
     `inside${otherSide}${otherEnd}`,
   ]
-  const isFree = (position: ZeroLabelPosition) => {
+  return places.map((position) => {
     const rect = zeroLabelRect(position, zeroY, plotLeft, plotWidth, width, textScale)
     // The room is taller than the type, which sits clear of the zero line: the
     // air asked of the balance line is not counted twice on that side.
     const text = position.startsWith('insideBottom')
       ? { ...rect, bottom: rect.bottom - LABEL_STEP_GAP_PX }
       : { ...rect, top: rect.top + LABEL_STEP_GAP_PX }
-    return (
-      rect.bottom <= maxY &&
-      !labelRectHitsSegments(text, segments) &&
-      !dots.some((dot) => labelRectsOverlap(rect, dot, 0))
-    )
+    return {
+      position,
+      offAxis: rect.bottom <= maxY,
+      offLine: !labelRectHitsSegments(text, segments),
+      offDots: !dots.some((dot) => labelRectsOverlap(rect, dot, 0)),
+      offLabels: !labels.some((label) => labelRectsOverlap(rect, label)),
+    }
+  })
+}
+
+/** The corners where "Saldo zero" touches nothing, in the order it would take them. */
+export function zeroLabelPlaces(input: ZeroPlaceInput): ZeroLabelPosition[] {
+  return zeroCorners(input)
+    .filter((c) => c.offAxis && c.offLine && c.offDots && c.offLabels)
+    .map((c) => c.position)
+}
+
+/**
+ * Where "Saldo zero" is written: at `preferred`, unless that place holds the
+ * line, one of the `dots` or `labels`, or goes under `maxY` (the date axis). It
+ * then takes the other end of its line, then the other side of it at either end.
+ * With no corner that free, it takes one clear of the dots, the labels and the
+ * axis (the line may cross it), then one clear of the dots and the axis; only
+ * then does it stay at `preferred`. Layout only.
+ */
+export function placeZeroLabel(input: ZeroPlaceInput): ZeroLabelPosition {
+  const corners = zeroCorners(input)
+  const found =
+    corners.find((c) => c.offAxis && c.offLine && c.offDots && c.offLabels) ??
+    corners.find((c) => c.offAxis && c.offDots && c.offLabels) ??
+    corners.find((c) => c.offAxis && c.offDots)
+  return found?.position ?? input.preferred
+}
+
+export interface LowLabelPlacement {
+  side: LabelSide
+  anchor: LabelAnchor
+  dx?: number
+}
+
+export interface MarkerLayoutInput {
+  plotLeft: number
+  plotWidth: number
+  /** The date axis. */
+  maxY: number
+  /** Room beyond the plot on the right. */
+  rightRoom: number
+  segments: Segment[]
+  /**
+   * The end dot and its label (`labelWidth` 0: no label). With `isLowest` that
+   * label is "Menor": the line ends at the lowest balance, on the last day.
+   */
+  end: { dot: PixelPoint; radius: number; labelWidth: number; side: LabelSide; isLowest: boolean } | null
+  /** The "Menor" dot and its label, when it is not the end dot. */
+  low: { dot: PixelPoint; radius: number; labelWidth: number; preferred: LabelAnchor } | null
+  /** Null with no zero line. */
+  zero: { preferred: ZeroLabelPosition; zeroY: number; width: number } | null
+}
+
+export interface MarkerLayout {
+  /** Null with no zero line. */
+  zero: ZeroLabelPosition | null
+  low: LowLabelPlacement | null
+  /** Null when the end label is not written. */
+  end: EndLabelPlacement | null
+}
+
+/**
+ * Where "Menor", "Saldo zero" and the closing value go, in that order of
+ * priority: each one is placed around those before it, never the other way
+ * round. "Saldo zero" may move to another free corner to make room for the
+ * closing value, which is left out when no place beside its own dot is free (the
+ * line above the chart says it anyway). Layout only: no value is computed here.
+ */
+export function layoutMarkerLabels(input: MarkerLayoutInput): MarkerLayout {
+  const { plotLeft, plotWidth, maxY, rightRoom, segments, end, low, zero } = input
+  const endDots = end ? [dotRect(end.dot, end.radius)] : []
+  const lowDots = low ? [dotRect(low.dot, low.radius)] : []
+
+  const zeroInput = (placed: { zero: NonNullable<MarkerLayoutInput['zero']>; labels: LabelRect[] }) => ({
+    ...placed.zero,
+    plotLeft,
+    plotWidth,
+    maxY,
+    segments,
+    dots: [...endDots, ...lowDots],
+    labels: placed.labels,
+  })
+  const zeroRects = (position: ZeroLabelPosition | null) =>
+    zero && position ? [zeroLabelRect(position, zero.zeroY, plotLeft, plotWidth, zero.width)] : []
+
+  const endAt = (labelWidth: number, obstacles: LabelRect[], keep: boolean) =>
+    end &&
+    placeEndLabel({
+      endX: end.dot.x,
+      endY: end.dot.y,
+      side: end.side,
+      labelWidth,
+      plotWidth,
+      rightRoom,
+      segments,
+      maxY,
+      pad: END_LABEL_PAD_PX,
+      obstacles,
+      keep,
+    })
+
+  /** "Menor", on its own dot or on the end dot, keeping off `taken` if it can. */
+  const menorAt = (taken: LabelRect[]) => {
+    let placed: { low: LowLabelPlacement | null; end: EndLabelPlacement | null; rect: LabelRect }
+    let obstacles = taken
+    if (low?.labelWidth) {
+      obstacles = [...endDots, ...taken]
+      const placement = placeLowestLabel({
+        dotX: low.dot.x,
+        dotY: low.dot.y,
+        preferred: low.preferred,
+        labelWidth: low.labelWidth,
+        minX: plotLeft,
+        maxX: plotLeft + plotWidth + rightRoom,
+        maxY,
+        segments,
+        obstacles,
+      })
+      const { side, anchor, dx = 0 } = placement
+      placed = { low: placement, end: null, rect: labelRect(low.dot, side, anchor, dx, low.labelWidth) }
+    } else {
+      const placement = end?.isLowest && end.labelWidth ? endAt(end.labelWidth, taken, true) : null
+      if (!end || !placement) return null
+      placed = { low: null, end: placement, rect: endTextRect(end.dot, placement, end.labelWidth) }
+    }
+    const clear =
+      placed.rect.bottom <= maxY &&
+      !labelRectHitsSegments(placed.rect, segments) &&
+      !obstacles.some((obstacle) => labelRectsOverlap(placed.rect, obstacle))
+    return { ...placed, clear }
   }
-  return places.find(isFree) ?? preferred
+
+  // "Menor" keeps off a free corner of "Saldo zero" if it can; if not, that one yields.
+  let menor: ReturnType<typeof menorAt> = null
+  for (const position of zero ? zeroLabelPlaces(zeroInput({ zero, labels: [] })) : []) {
+    const tried = menorAt(zeroRects(position))
+    if (tried?.clear) {
+      menor = tried
+      break
+    }
+  }
+  menor ??= menorAt([])
+
+  const labels = menor ? [menor.rect] : []
+  const free = zero ? zeroLabelPlaces(zeroInput({ zero, labels })) : []
+  const zeroPosition = zero ? (free[0] ?? placeZeroLabel(zeroInput({ zero, labels }))) : null
+  const layout: MarkerLayout = { zero: zeroPosition, low: menor?.low ?? null, end: menor?.end ?? null }
+  if (!end || end.isLowest || !end.labelWidth) return layout
+
+  // The closing value, with "Saldo zero" where it is or in another free corner.
+  for (const position of [zeroPosition, ...free.slice(1)]) {
+    const placement = endAt(end.labelWidth, [...lowDots, ...labels, ...zeroRects(position)], false)
+    if (placement) return { ...layout, zero: position, end: placement }
+  }
+  return layout
 }
 
 /**

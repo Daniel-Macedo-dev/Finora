@@ -26,25 +26,28 @@ import {
   compactSigned,
   dateTickLabel,
   dotRect,
+  endLabelPad,
   endLabelSide,
+  endTextRect,
   endsAtLowest,
   estimateLabelWidth,
   fitDateTicks,
   labelBaseline,
   labelRect,
   labelRectsOverlap,
+  layoutMarkerLabels,
   pickLargestEvents,
-  placeEndLabel,
   placeEventLabel,
-  placeLowestLabel,
   placeZeroLabel,
   stepSegments,
   toTime,
+  zeroLabelPlaces,
   zeroLabelPosition,
   zeroLabelRect,
   type EndLabelPlacement,
   type LabelAnchor,
   type LabelRect,
+  type MarkerLayout,
   type PixelPoint,
   type Segment,
   type ZeroLabelPosition,
@@ -234,29 +237,20 @@ function useStepGeometry(points: ChartPoint[]): StepGeometry | undefined {
   }
 }
 
-/**
- * How far the text is drawn short of the end dot's x. The placement is judged
- * against the dot itself (its steps and bounds are the dot's); only a label that
- * ends at the dot keeps off the plot edge by this padding. A label moved beside a
- * step keeps its own gap to that step.
- */
-function endLabelPad(placement: EndLabelPlacement): number {
-  return placement.anchor === 'end' && placement.dx === 0 ? END_LABEL_PAD_PX : 0
-}
-
-/** A dot of the line that labels keep off: where it is in time and money, and its size. */
-interface DotAt {
-  t: number
-  balance: number
-  radius: number
-}
-
-/** What places "Saldo zero": the position asked for and the dots it must not cover. */
+/** What places "Saldo zero": the position asked for and where the zero line is. */
 interface ZeroInfo {
   preferred: ZeroLabelPosition
   /** The start of the time axis, to find the zero line. */
   t0: number
-  dots: DotAt[]
+}
+
+/** The "Menor" dot and its label. */
+interface LowInfo {
+  t: number
+  balance: number
+  label: string
+  /** Where the lowest point lies in the horizon, 0 to 1. */
+  fraction: number
 }
 
 /** The end dot and what is written beside it. */
@@ -265,34 +259,51 @@ interface EndInfo {
   balance: number
   label: string
   side: 'above' | 'below'
-  /** The "Menor" dot, when it is not the end dot: the end label keeps off it. */
-  low: DotAt | null
+  /** The label is "Menor": the line ends at the lowest balance, on the last day. */
+  isLowest: boolean
+  /** The "Menor" dot, when it is not the end dot. */
+  low: LowInfo | null
 }
 
-/** Where "Saldo zero" ends up, and the room it takes; undefined with no zero line to name. */
-function zeroAt(geometry: StepGeometry, zero: ZeroInfo | null, textScale = 1) {
-  const zeroY = zero ? geometry.pixel(zero.t0, 0)?.y : undefined
-  if (!zero || zeroY === undefined) return undefined
+/** The places of "Menor", "Saldo zero" and the end label: every marker reads the same ones. */
+function layoutAt(geometry: StepGeometry, end: EndInfo, zero: ZeroInfo | null): MarkerLayout {
   const { plotLeft, plotWidth, plotTop, plotHeight, segments } = geometry
-  const width = estimateLabelWidth('Saldo zero', textScale)
-  const position = placeZeroLabel({
-    preferred: zero.preferred,
-    zeroY,
+  const short = plotHeight < SHORT_PLOT_PX
+  const endDot = geometry.pixel(end.t, end.balance)
+  const lowDot = end.low ? geometry.pixel(end.low.t, end.low.balance) : undefined
+  const zeroY = zero ? geometry.pixel(zero.t0, 0)?.y : undefined
+  return layoutMarkerLabels({
     plotLeft,
     plotWidth,
-    width,
-    textScale,
     maxY: plotTop + plotHeight,
+    rightRoom: CHART_MARGIN_RIGHT,
     segments,
-    dots: zero.dots.flatMap((dot) => {
-      const at = geometry.pixel(dot.t, dot.balance)
-      return at ? [dotRect(at, dot.radius)] : []
-    }),
+    end: endDot
+      ? {
+          dot: endDot,
+          radius: end.isLowest ? 6 : 5,
+          labelWidth: short ? 0 : estimateLabelWidth(end.label),
+          side: end.side,
+          isLowest: end.isLowest,
+        }
+      : null,
+    low:
+      end.low && lowDot
+        ? {
+            dot: lowDot,
+            radius: 6,
+            labelWidth: short ? 0 : estimateLabelWidth(end.low.label),
+            preferred: anchorFor(end.low.fraction),
+          }
+        : null,
+    zero:
+      zero && zeroY !== undefined
+        ? { preferred: zero.preferred, zeroY, width: estimateLabelWidth('Saldo zero') }
+        : null,
   })
-  return { position, rect: zeroLabelRect(position, zeroY, plotLeft, plotWidth, width, textScale) }
 }
 
-/** The "Saldo zero" text in the room `zeroAt` gave it, painted over the area and the line. */
+/** The "Saldo zero" text in the room it was given, painted over the area and the line. */
 function ZeroText({
   position,
   rect,
@@ -321,81 +332,15 @@ function ZeroText({
   )
 }
 
-function ZeroLabel({ points, zero }: { points: ChartPoint[]; zero: ZeroInfo }) {
+function ZeroLabel({ points, end, zero }: { points: ChartPoint[]; end: EndInfo; zero: ZeroInfo }) {
   const geometry = useStepGeometry(points)
-  const placed = geometry && zeroAt(geometry, zero)
-  return placed ? <ZeroText position={placed.position} rect={placed.rect} /> : null
-}
-
-/** Where the end label goes for the end dot at `dot`; the padding is applied when it is drawn. */
-function endPlacementAt(
-  geometry: StepGeometry,
-  dot: PixelPoint,
-  end: EndInfo,
-  zero: ZeroInfo | null,
-): EndLabelPlacement {
-  const saldoZero = zeroAt(geometry, zero)
-  const low = end.low ? geometry.pixel(end.low.t, end.low.balance) : undefined
-  return placeEndLabel({
-    endX: dot.x,
-    endY: dot.y,
-    side: end.side,
-    labelWidth: estimateLabelWidth(end.label),
-    plotWidth: geometry.plotWidth,
-    rightRoom: CHART_MARGIN_RIGHT,
-    segments: geometry.segments,
-    maxY: geometry.plotTop + geometry.plotHeight,
-    pad: END_LABEL_PAD_PX,
-    obstacles: [
-      ...(saldoZero ? [saldoZero.rect] : []),
-      ...(low && end.low ? [dotRect(low, end.low.radius)] : []),
-    ],
-  })
-}
-
-/** The end dot and its label as rectangles: the places no other label may take. */
-function endObstacles(geometry: StepGeometry, end: EndInfo, zero: ZeroInfo | null): LabelRect[] {
-  const dot = geometry.pixel(end.t, end.balance)
-  if (!dot) return []
-  if (!end.label) return [dotRect(dot)]
-  const placement = endPlacementAt(geometry, dot, end, zero)
-  return [
-    dotRect(dot),
-    labelRect(
-      { x: dot.x - endLabelPad(placement), y: dot.y },
-      placement.side,
-      placement.anchor,
-      placement.dx,
-      estimateLabelWidth(end.label),
-    ),
-  ]
-}
-
-/** What the "Menor" label keeps clear of: the end dot and its label, and "Saldo zero". */
-function lowObstacles(geometry: StepGeometry, end: EndInfo, zero: ZeroInfo | null): LabelRect[] {
-  const saldoZero = zeroAt(geometry, zero)
-  return [...endObstacles(geometry, end, zero), ...(saldoZero ? [saldoZero.rect] : [])]
-}
-
-/** Where the "Menor" label goes for the lowest dot, clear of the end label. */
-function lowPlacementAt(
-  geometry: StepGeometry,
-  dot: PixelPoint,
-  label: string,
-  fraction: number,
-  obstacles: LabelRect[] = [],
-): { side: 'above' | 'below'; anchor: LabelAnchor; dx?: number } {
-  return placeLowestLabel({
-    dotX: dot.x,
-    dotY: dot.y,
-    preferred: anchorFor(fraction),
-    labelWidth: estimateLabelWidth(label),
-    minX: geometry.plotLeft,
-    maxX: geometry.plotLeft + geometry.plotWidth + CHART_MARGIN_RIGHT,
-    maxY: geometry.plotTop + geometry.plotHeight,
-    segments: geometry.segments,
-    obstacles,
-  })
+  const zeroY = geometry?.pixel(zero.t0, 0)?.y
+  if (!geometry || zeroY === undefined) return null
+  const position = layoutAt(geometry, end, zero).zero
+  if (!position) return null
+  const { plotLeft, plotWidth } = geometry
+  const width = estimateLabelWidth('Saldo zero')
+  return <ZeroText position={position} rect={zeroLabelRect(position, zeroY, plotLeft, plotWidth, width)} />
 }
 
 interface EndMarkerProps {
@@ -403,34 +348,32 @@ interface EndMarkerProps {
   cy?: number
   end: EndInfo
   zero: ZeroInfo | null
-  /** The label names the lowest balance: the lowest point is the last day. */
-  lowest: boolean
   negative: boolean
   /** The plotted points, in line order. */
   points: ChartPoint[]
 }
 
 /**
- * The end dot and its value. The label goes where no piece of the line crosses it
- * and over the date axis: at the dot, beside a step, or on the other side of it.
+ * The end dot and its value. The label stays beside the dot, where no piece of
+ * the line crosses it and over the date axis: at the dot, beside a near step, or
+ * on the other side of it. With no such place it is not written.
  */
-function EndMarker({ cx = 0, cy = 0, end, zero, lowest, negative, points }: EndMarkerProps) {
+function EndMarker({ cx = 0, cy = 0, end, zero, negative, points }: EndMarkerProps) {
   const geometry = useStepGeometry(points)
 
-  const placement: EndLabelPlacement = geometry
-    ? endPlacementAt(geometry, { x: cx, y: cy }, end, zero)
-    : { side: end.side, anchor: 'end', dx: 0 }
+  const placed = geometry && layoutAt(geometry, end, zero).end
+  const placement: EndLabelPlacement = placed ?? { side: end.side, anchor: 'end', dx: 0 }
 
   return (
     <Marker
       cx={cx}
       cy={cy}
-      label={geometry && geometry.plotHeight < SHORT_PLOT_PX ? '' : end.label}
+      label={geometry && !placed ? '' : end.label}
       anchor={placement.anchor}
       dx={placement.dx}
       labelX={cx - endLabelPad(placement)}
       side={placement.side}
-      tone={lowest ? 'low' : 'balance'}
+      tone={end.isLowest ? 'low' : 'balance'}
       negative={negative}
     />
   )
@@ -443,42 +386,28 @@ function anchorFor(fraction: number): LabelAnchor {
 interface LowMarkerProps {
   cx?: number
   cy?: number
-  label: string
-  /** Where the lowest point lies in the horizon, 0 to 1. */
-  fraction: number
+  low: LowInfo
   points: ChartPoint[]
-  /** The end marker, whose label this one must not cover. */
   end: EndInfo
   zero: ZeroInfo | null
   negative: boolean
 }
 
 /**
- * The "Menor" dot: its label sits below it unless the line crosses that place or
- * the end label is there.
+ * The "Menor" dot: its label sits below it unless the line crosses that place. It
+ * is placed before "Saldo zero" and the closing value, which keep off it.
  */
-function LowMarker({
-  cx = 0,
-  cy = 0,
-  label,
-  fraction,
-  points,
-  end,
-  zero,
-  negative,
-}: LowMarkerProps) {
+function LowMarker({ cx = 0, cy = 0, low, points, end, zero, negative }: LowMarkerProps) {
   const geometry = useStepGeometry(points)
-  const preferred = anchorFor(fraction)
 
-  const placement: { side: 'above' | 'below'; anchor: LabelAnchor; dx?: number } = geometry
-    ? lowPlacementAt(geometry, { x: cx, y: cy }, label, fraction, lowObstacles(geometry, end, zero))
-    : { side: 'below', anchor: preferred }
+  const placed = geometry && layoutAt(geometry, end, zero).low
+  const placement = placed ?? { side: 'below' as const, anchor: anchorFor(low.fraction), dx: 0 }
 
   return (
     <Marker
       cx={cx}
       cy={cy}
-      label={geometry && geometry.plotHeight < SHORT_PLOT_PX ? '' : label}
+      label={geometry && !placed ? '' : low.label}
       anchor={placement.anchor}
       dx={placement.dx}
       side={placement.side}
@@ -504,10 +433,8 @@ interface EventMark {
 interface EventMarkersProps {
   marks: EventMark[]
   points: ChartPoint[]
-  /** The end dot and its label, which the event labels must keep clear of. */
+  /** The end dot and the "Menor" one, whose labels the event labels keep clear of. */
   closing: EndInfo
-  /** The "Menor" dot and its label; null when it is the end dot. */
-  low: { t: number; balance: number; label: string; fraction: number } | null
   /** Null when there is no zero line. */
   zero: ZeroInfo | null
 }
@@ -547,12 +474,12 @@ function EventMarker({
 
 /**
  * Markers for the largest events the API sent. They are placed after the end and
- * "Menor" labels (whose places are worked out again here from the same geometry),
- * so a label never lands on another label, a dot, the zero label or the line. A
- * marker that finds no clear place is left out; the tooltip and the list still
- * have the event. Layout only: every value comes from the API.
+ * "Menor" labels (read from the same layout), so a label never lands on another
+ * label, a dot, the zero label or the line. A marker that finds no clear place is
+ * left out; the tooltip and the list still have the event. Layout only: every
+ * value comes from the API.
  */
-function EventMarkers({ marks, points, closing, low, zero }: EventMarkersProps) {
+function EventMarkers({ marks, points, closing, zero }: EventMarkersProps) {
   const geometry = useStepGeometry(points)
   if (!geometry || marks.length === 0 || geometry.plotHeight < SHORT_PLOT_PX) return null
 
@@ -563,23 +490,24 @@ function EventMarkers({ marks, points, closing, low, zero }: EventMarkersProps) 
     bottom: geometry.plotTop + geometry.plotHeight,
   }
 
-  const obstacles: LabelRect[] = endObstacles(geometry, closing, zero)
-  const lowDot = low ? geometry.pixel(low.t, low.balance) : undefined
-  if (low && lowDot) {
-    const placement = lowPlacementAt(
-      geometry,
-      lowDot,
-      low.label,
-      low.fraction,
-      lowObstacles(geometry, closing, zero),
-    )
-    obstacles.push(
-      dotRect(lowDot),
-      labelRect(lowDot, placement.side, placement.anchor, placement.dx ?? 0, estimateLabelWidth(low.label)),
-    )
+  const layout = layoutAt(geometry, closing, zero)
+  const obstacles: LabelRect[] = []
+  const endDot = geometry.pixel(closing.t, closing.balance)
+  if (endDot) {
+    obstacles.push(dotRect(endDot))
+    if (layout.end) obstacles.push(endTextRect(endDot, layout.end, estimateLabelWidth(closing.label)))
   }
-  const saldoZero = zeroAt(geometry, zero)
-  if (saldoZero) obstacles.push(saldoZero.rect)
+  const low = closing.low
+  const lowDot = low ? geometry.pixel(low.t, low.balance) : undefined
+  if (low && lowDot && layout.low) {
+    const { side, anchor, dx = 0 } = layout.low
+    obstacles.push(dotRect(lowDot), labelRect(lowDot, side, anchor, dx, estimateLabelWidth(low.label)))
+  }
+  const zeroY = zero ? geometry.pixel(zero.t0, 0)?.y : undefined
+  if (layout.zero && zeroY !== undefined) {
+    const width = estimateLabelWidth('Saldo zero')
+    obstacles.push(zeroLabelRect(layout.zero, zeroY, geometry.plotLeft, geometry.plotWidth, width))
+  }
 
   const placed = marks.flatMap((mark) => {
     const dot = geometry.pixel(mark.t, mark.balance)
@@ -616,26 +544,23 @@ function EventMarkers({ marks, points, closing, low, zero }: EventMarkersProps) 
 
 /**
  * Every label of the chart when the text is large. The room is then too short for
- * labels that are always written: the end value, "Menor", "Saldo zero" and the
- * events take their places in that order, and one that finds no place inside the
- * chart, clear of the others and of the value axis, is left out. The figures stay
- * in the facts, the table and the list. Layout only.
+ * labels that are always written: "Menor", "Saldo zero", the closing value and
+ * the events take their places in that order, and one that finds no place inside
+ * the chart, clear of the others and of the value axis, is left out. The figures
+ * stay in the facts, the table and the list. Layout only.
  */
 function LargeTextMarkers({
   marks,
   points,
   closing,
-  low,
   zero,
   t0,
   textScale,
   yTicks,
-  lowestAtEnd,
 }: EventMarkersProps & {
   t0: number
   textScale: number
   yTicks: number[]
-  lowestAtEnd: boolean
 }) {
   const geometry = useStepGeometry(points)
   if (!geometry) return null
@@ -647,6 +572,8 @@ function LargeTextMarkers({
     top: 0,
     bottom: plotTop + plotHeight,
   }
+  const low = closing.low
+  const lowestAtEnd = closing.isLowest
   const endDot = geometry.pixel(closing.t, closing.balance)
   const lowDot = low ? geometry.pixel(low.t, low.balance) : undefined
 
@@ -659,18 +586,29 @@ function LargeTextMarkers({
   })
   for (const dot of [endDot, lowDot]) if (dot) obstacles.push(dotRect(dot))
 
-  /** A place off the line if there is one; on it (the text has an outline) rather than none. */
-  const take = (dot: PixelPoint, label: string, preferred: LabelAnchor, first: 'above' | 'below') => {
+  /**
+   * A place off the line, clear of what is written and of `also`; with `onLine`,
+   * one on the line (the text has an outline) rather than none.
+   */
+  const take = (
+    dot: PixelPoint,
+    label: string,
+    preferred: LabelAnchor,
+    first: 'above' | 'below',
+    onLine: boolean,
+    also: LabelRect[] = [],
+  ) => {
     const input = {
       dot,
       labelWidth: estimateLabelWidth(label, textScale),
       preferred,
       sides: [first, first === 'above' ? ('below' as const) : ('above' as const)],
       bounds,
-      obstacles,
+      obstacles: [...obstacles, ...also],
       textScale,
     }
-    const placement = placeEventLabel({ ...input, segments }) ?? placeEventLabel({ ...input, segments: [] })
+    const placement =
+      placeEventLabel({ ...input, segments }) ?? (onLine ? placeEventLabel({ ...input, segments: [] }) : null)
     if (placement) {
       obstacles.push(labelRect(dot, placement.side, placement.anchor, 0, input.labelWidth, textScale))
     }
@@ -679,21 +617,56 @@ function LargeTextMarkers({
 
   const endText = endDot && { x: endDot.x - END_LABEL_PAD_PX, y: endDot.y }
   const short = plotHeight < SHORT_PLOT_PX * textScale
-  const endPlacement =
-    endText && closing.label && !short ? take(endText, closing.label, 'end', closing.side) : null
   const lowPlacement =
-    low && lowDot && !short ? take(lowDot, low.label, anchorFor(low.fraction), 'below') : null
+    low && lowDot && !short ? take(lowDot, low.label, anchorFor(low.fraction), 'below', true) : null
+  // On the last day the end label is "Menor".
+  let endPlacement =
+    lowestAtEnd && endText && !short ? take(endText, closing.label, 'end', closing.side, true) : null
 
-  const saldoZero = zeroAt(geometry, zero, textScale)
-  let zeroLabel: ReactElement | null = null
-  if (saldoZero) {
-    const { position, rect } = saldoZero
-    const inside = rect.left >= plotLeft && rect.right <= plotLeft + plotWidth
-    if (inside && !obstacles.some((obstacle) => labelRectsOverlap(rect, obstacle))) {
-      obstacles.push(rect)
-      zeroLabel = <ZeroText position={position} rect={rect} textScale={textScale} />
+  const zeroY = zero ? geometry.pixel(zero.t0, 0)?.y : undefined
+  let zeroChoices: Array<{ position: ZeroLabelPosition; rect: LabelRect }> = []
+  if (zero && zeroY !== undefined) {
+    const width = estimateLabelWidth('Saldo zero', textScale)
+    const input = {
+      preferred: zero.preferred,
+      zeroY,
+      plotLeft,
+      plotWidth,
+      width,
+      textScale,
+      maxY: plotTop + plotHeight,
+      segments,
+      dots: [],
+      labels: obstacles,
     }
+    zeroChoices = [...new Set([placeZeroLabel(input), ...zeroLabelPlaces(input)])]
+      .map((position) => ({
+        position,
+        rect: zeroLabelRect(position, zeroY, plotLeft, plotWidth, width, textScale),
+      }))
+      .filter(
+        ({ rect }) =>
+          rect.left >= plotLeft &&
+          rect.right <= plotLeft + plotWidth &&
+          !obstacles.some((obstacle) => labelRectsOverlap(rect, obstacle)),
+      )
   }
+
+  // The closing value, with "Saldo zero" where it is or in another of its corners.
+  let saldoZero = zeroChoices.at(0)
+  if (!lowestAtEnd && endText && closing.label && !short) {
+    const at = (onLine: boolean, choice = saldoZero) =>
+      take(endText, closing.label, 'end', closing.side, onLine, choice ? [choice.rect] : [])
+    for (const choice of zeroChoices) {
+      endPlacement = at(false, choice)
+      if (endPlacement) {
+        saldoZero = choice
+        break
+      }
+    }
+    endPlacement ??= at(true)
+  }
+  if (saldoZero) obstacles.push(saldoZero.rect)
 
   const placed = marks.flatMap((mark) => {
     const dot = geometry.pixel(mark.t, mark.balance)
@@ -729,7 +702,9 @@ function LargeTextMarkers({
 
   return (
     <g>
-      {zeroLabel}
+      {saldoZero && (
+        <ZeroText position={saldoZero.position} rect={saldoZero.rect} textScale={textScale} />
+      )}
       {endDot && (
         <Marker
           cx={endDot.x}
@@ -884,24 +859,17 @@ export default function BalanceChart({ summary, events, from, to, onPickDate }: 
           label: lowestText,
           fraction: (lowestT - t0) / range,
         }
-  const lowDot: DotAt | null = low ? { t: low.t, balance: low.balance, radius: 6 } : null
   const closing: EndInfo = {
     t: t1,
     balance: summary.closingBalance,
     label: endLabel,
     side: endSide,
-    low: lowDot,
+    isLowest: lowestAtEnd,
+    low,
   }
   const zero: ZeroInfo | null =
     hasNegative && crossesZero
-      ? {
-          preferred: zeroLabelPosition(summary.openingBalance, summary.closingBalance),
-          t0,
-          dots: [
-            { t: t1, balance: summary.closingBalance, radius: lowestAtEnd ? 6 : 5 },
-            ...(lowDot ? [lowDot] : []),
-          ],
-        }
+      ? { preferred: zeroLabelPosition(summary.openingBalance, summary.closingBalance), t0 }
       : null
 
   // The largest events the API returned for this currency, minus any that sit on
@@ -940,7 +908,6 @@ export default function BalanceChart({ summary, events, from, to, onPickDate }: 
           cy={props.cy}
           end={closing}
           zero={zero}
-          lowest={lowestAtEnd}
           negative={summary.closingBalance < 0}
           points={points}
         />
@@ -959,8 +926,7 @@ export default function BalanceChart({ summary, events, from, to, onPickDate }: 
           <LowMarker
             cx={props.cx}
             cy={props.cy}
-            label={low.label}
-            fraction={low.fraction}
+            low={low}
             points={points}
             end={closing}
             zero={zero}
@@ -971,7 +937,7 @@ export default function BalanceChart({ summary, events, from, to, onPickDate }: 
     )
   }
 
-  const labels: EventMarkersProps = { marks: eventMarks, points, closing, low, zero }
+  const labels: EventMarkersProps = { marks: eventMarks, points, closing, zero }
 
   // The tooltip is the point under the pointer, or the one the arrow keys are on.
   const pick = (chart: HTMLElement) => {
@@ -1085,7 +1051,7 @@ export default function BalanceChart({ summary, events, from, to, onPickDate }: 
               />
             )}
             {zero && <ReferenceLine y={0} stroke="var(--negative)" strokeWidth={1.5} />}
-            {zero && !largeText && <ZeroLabel points={points} zero={zero} />}
+            {zero && !largeText && <ZeroLabel points={points} end={closing} zero={zero} />}
             <Area
               type="stepAfter"
               dataKey="balance"
@@ -1105,7 +1071,6 @@ export default function BalanceChart({ summary, events, from, to, onPickDate }: 
                 t0={t0}
                 textScale={textScale}
                 yTicks={yTicks}
-                lowestAtEnd={lowestAtEnd}
               />
             ) : (
               markers
