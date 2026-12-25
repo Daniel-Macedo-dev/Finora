@@ -410,6 +410,14 @@ Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previs
 - **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
 - **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
 
+### Resumo do mês
+
+A resposta, o desenho dos seis meses e a tabela, nesta ordem.
+
+- **Resposta:** a primeira coisa lida, em `hero`: "Dezembro até hoje: sobrou R$ …" (ou "faltaram", com o valor em vermelho). "Até hoje" só no mês corrente. Abaixo, a comparação que a API dá (despesas sobre o mês anterior e quanto foi guardado).
+- **Desenho:** o maior elemento da primeira tela, com a altura acompanhando a da janela. Aqui o gráfico é pedido, sem cartão em volta. À esquerda, o resultado de cada um dos seis meses em barras a partir de uma linha de zero, o mês negativo abaixo dela e em vermelho, cada valor na ponta da sua barra. À direita, até cinco categorias de despesa, na ordem do mês escolhido, cada uma com seis barras numa escala comum a todas, para que um salto apareça sem cálculo. Só entra a categoria com gasto acima de zero no mês escolhido (ou sem cotação nele); um mês anterior negativo, como um estorno ou crédito no cartão, fica sem barra. O mês escolhido se distingue pela largura, pelo peso do valor e pelo traço sob o nome, não só pela tinta. Mês sem lançamento é um traço, nunca uma barra de zero; resultado zero escreve o valor sem barra; sem cotação é dito por extenso. A página só calcula comprimentos: nenhum valor é somado ou subtraído.
+- **Tabela:** todos os números, começando já na primeira tela em 1280×800 e 1920×1080; o mês é escolhido pelo título da coluna. Com o texto muito ampliado, o nome de cada linha ocupa uma linha própria acima dos seis valores.
+
 ### Recorrentes
 
 Uma lista de cerca de 340 px à esquerda e, ao lado, a conta escolhida, sem diálogo para as datas. A assinatura da página é a palavra da exceção numa coluna própria ("Atrasada", "Falhou", "Pausada", "Encerrada"). Uma conta ativa sem exceção não leva palavra nenhuma, e o nome ocupa a coluna: o título do grupo basta, e a tela não afirma um "sem atraso" que não pode provar. Os grupos são "Precisa de você" (falhas e atrasos, inclusive de conta já encerrada), "Ativos" (pela próxima data; sem data, no fim) e, recolhidos, os pausados e encerrados. O painel tem o nome, o valor, Editar, "Mais ações", destino, categoria e cadência, e as ocorrências com as suas ações; sem escolha, mostra os próximos 2 meses, com "A pagar" e "A receber" separados. Atraso é o que a previsão marca; a tela não o calcula.

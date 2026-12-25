@@ -17,6 +17,7 @@ import { useAnnualReport } from '../reports/api'
 import { collectRates } from '../reports/figures'
 import { useDashboard, useInsights } from './api'
 import InsightsPanel from './InsightsPanel'
+import MonthPicture from './MonthPicture'
 import SixMonthGrid, { MonthGridUnavailable } from './SixMonthGrid'
 import { currenciesIn, FIRST_REPORT_YEAR, monthReport, monthWord, resultCell, sixMonths } from './monthGrid'
 import RecoveryCodeNotice from './RecoveryCodeNotice'
@@ -56,22 +57,38 @@ function Sentence({ data, month, currency }: { data: DashboardData; month: strin
   const variation = base ? data.expenseVariationPercent : null
   const saved = base ? data.savingsRate : null
   const converted = data.monthResult.converted
+  const compared = [
+    variation !== null &&
+      `despesas ${variation > 0 ? '+' : ''}${formatPercent(variation)} sobre ${monthWord(sixMonths(month)[4] as string)}`,
+    saved !== null && saved >= 0 && `guardou ${formatPercent(saved)}`,
+  ].filter(Boolean)
 
   return (
     <>
       <p className="month-sentence">
-        {name}:{' '}
-        {result.kind === 'amount' ? (
-          <>
-            {result.amount > 0 ? 'sobrou ' : result.amount < 0 ? 'faltaram ' : 'empatou em '}
-            <Money value={Math.abs(result.amount)} currency={currency} />
-          </>
-        ) : (
-          `sem resultado em ${currency}`
+        <span className="month-answer">
+          {name}
+          {month === currentMonth() && ' até hoje'}:{' '}
+          {result.kind === 'amount' ? (
+            <>
+              {result.amount > 0 ? 'sobrou ' : result.amount < 0 ? 'faltaram ' : 'empatou em '}
+              <Money
+                value={Math.abs(result.amount)}
+                currency={currency}
+                variant="hero"
+                tone={result.amount < 0 ? 'negative' : undefined}
+              />
+            </>
+          ) : (
+            `sem resultado em ${currency}`
+          )}
+        </span>
+        {compared.length > 0 && (
+          <span className="month-compare">
+            <span className="visually-hidden"> · </span>
+            {compared.join(' · ')}
+          </span>
         )}
-        {variation !== null &&
-          ` · despesas ${variation > 0 ? '+' : ''}${formatPercent(variation)} sobre ${monthWord(sixMonths(month)[4] as string)}`}
-        {saved !== null && saved >= 0 && ` · guardou ${formatPercent(saved)}`}
       </p>
       {result.kind === 'missing' && converted && converted.status !== 'COMPLETE' && (
         <p className="month-sentence-note">
@@ -272,14 +289,23 @@ export default function DashboardPage() {
                 }}
               />
             ) : (
-              <SixMonthGrid
-                months={months}
-                reports={reports}
-                currency={currency}
-                baseCurrency={data.baseCurrency}
-                loading={reportLoading}
-                onSelect={setMonth}
-              />
+              <>
+                <MonthPicture
+                  months={months}
+                  reports={reports}
+                  currency={currency}
+                  baseCurrency={data.baseCurrency}
+                  loading={reportLoading}
+                />
+                <SixMonthGrid
+                  months={months}
+                  reports={reports}
+                  currency={currency}
+                  baseCurrency={data.baseCurrency}
+                  loading={reportLoading}
+                  onSelect={setMonth}
+                />
+              </>
             )}
           </section>
 

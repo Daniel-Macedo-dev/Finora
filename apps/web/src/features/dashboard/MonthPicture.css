@@ -1,0 +1,268 @@
+/*
+ * The picture of the six months: the results around a zero line and, beside
+ * them, the chosen month's largest categories. The chosen month is wider, its
+ * figures are heavier and its name is underlined, so it never rests on colour.
+ */
+
+.month-picture {
+  /* The height of the plot follows the window; the rem bounds follow the text. */
+  --plot: clamp(11rem, calc(42vh - 5rem), 26rem);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xl);
+  margin: var(--space-sm) 0;
+}
+
+.picture-results,
+.picture-categories {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.picture-results {
+  flex: 3 1 32rem;
+}
+
+.picture-categories {
+  flex: 1 1 22rem;
+}
+
+.picture-title {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-title);
+}
+
+.picture-unknown {
+  color: var(--ink-muted);
+  font-weight: var(--fw-body);
+}
+
+/* ---------- results ---------- */
+
+.picture-months {
+  /* One line reserved for each value, at the end of its bar. */
+  --line: 1.5rem;
+  --drawn: calc(var(--plot) - var(--line) * (1 + var(--has-below, 0)));
+  display: grid;
+  grid-template-columns: repeat(5, minmax(max-content, 1fr)) minmax(max-content, 1.5fr);
+  grid-template-rows:
+    calc(var(--line) + var(--drawn) * var(--above, 1))
+    calc(var(--has-below, 0) * (var(--line) + var(--drawn) * (1 - var(--above, 1))))
+    auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.picture-month {
+  position: relative;
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  justify-items: stretch;
+  min-width: 0;
+  font-size: var(--fs-label);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: center;
+}
+
+.picture-above,
+.picture-below {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+}
+
+.picture-above {
+  grid-row: 1;
+  justify-content: flex-end;
+  border-bottom: 1px solid var(--control-border);
+}
+
+.picture-below {
+  grid-row: 2;
+}
+
+.picture-value {
+  flex: none;
+  height: var(--line);
+  padding: 0 var(--space-xs);
+  line-height: var(--line);
+  white-space: nowrap;
+}
+
+.picture-bar {
+  flex: none;
+  width: min(68%, 5.5rem);
+  height: calc((100% - var(--line)) * var(--length, 0));
+  min-height: 2px;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--control-border);
+}
+
+.picture-bar-negative {
+  border-radius: 0 0 var(--radius-xs) var(--radius-xs);
+  background: var(--negative);
+}
+
+.picture-name {
+  display: flex;
+  grid-row: 3;
+  flex-direction: column;
+  align-items: center;
+  padding-top: var(--space-xs);
+  color: var(--ink-secondary);
+  line-height: var(--lh-label);
+}
+
+.picture-name-short {
+  padding: 0 var(--space-sm);
+  border-bottom: 3px solid transparent;
+}
+
+.picture-name-sub {
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+}
+
+.picture-month-chosen .picture-value {
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-strong);
+}
+
+.picture-month-chosen .picture-bar {
+  width: min(84%, 8rem);
+}
+
+.picture-month-chosen .picture-bar:not(.picture-bar-negative) {
+  background: var(--ink-primary);
+}
+
+.picture-month-chosen .picture-name {
+  color: var(--ink-primary);
+  font-weight: var(--fw-strong);
+}
+
+.picture-month-chosen .picture-name-short {
+  border-bottom-color: var(--ink-primary);
+}
+
+/* ---------- categories ---------- */
+
+.picture-rows {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 7.5rem) minmax(6rem, 1fr) max-content;
+  /* A row is never shorter than its name, however many lines it takes. */
+  grid-template-rows: repeat(var(--rows, 5), minmax(max-content, 1fr)) auto;
+  column-gap: var(--space-sm);
+  max-height: calc(var(--rows, 5) * 5.5rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.picture-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: end;
+  min-height: 2.75rem;
+  padding-top: var(--space-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-label);
+}
+
+.picture-row-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.picture-history {
+  display: flex;
+  align-self: stretch;
+  gap: var(--space-xs);
+  border-bottom: 1px solid var(--border-rule);
+}
+
+.picture-slot {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.picture-slot-chosen {
+  flex-grow: 1.8;
+}
+
+.picture-tick {
+  flex: none;
+  height: calc(100% * var(--length, 0));
+  min-height: 2px;
+  background: var(--control-border);
+}
+
+.picture-slot-chosen .picture-tick {
+  background: var(--ink-primary);
+}
+
+/* No entry or no quotation: a broken mark on the line, never a bar of zero. */
+.picture-gap {
+  margin: 0 auto;
+  width: 50%;
+  border-top: 2px dotted var(--control-border);
+}
+
+.picture-row-value {
+  font-weight: var(--fw-label);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* A last row on the same columns: the first and the chosen month, each under
+   its end of the bars. */
+.picture-row.picture-axis {
+  min-height: 0;
+  padding-top: var(--space-xs);
+}
+
+.picture-axis-months {
+  display: flex;
+  grid-column: 2;
+  justify-content: space-between;
+  color: var(--ink-secondary);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.picture-axis-chosen {
+  color: var(--ink-primary);
+  font-weight: var(--fw-strong);
+}
+
+/* Too narrow for six amounts side by side: only the chosen month keeps its
+   value on the picture, in a column as wide as it needs; the table has the
+   others. A dash fits, so it stays. */
+@container (max-width: 28rem) {
+  .picture-months {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(max-content, 1.5fr);
+  }
+
+  /* Scaled to nothing, not clipped: it takes no room over its neighbours and is
+     still read aloud. */
+  .picture-month:not(.picture-month-chosen) .picture-value:not(:has([aria-hidden])) {
+    position: absolute;
+    transform: scale(0);
+  }
+}
+
+.picture-skeleton {
+  height: calc(clamp(11rem, calc(42vh - 5rem), 26rem) + 4rem);
+}

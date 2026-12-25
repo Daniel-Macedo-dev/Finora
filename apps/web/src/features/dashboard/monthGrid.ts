@@ -62,6 +62,12 @@ export function resultCell(totals: CurrencyTotals, currency: CurrencyCode): Cell
   return entry ? { kind: 'amount', amount: entry.amount } : NONE
 }
 
+/** A month with no entry at all is a dash wherever it is shown, never a zero. */
+export function monthResultCell(report: MonthReport | undefined, currency: CurrencyCode): Cell {
+  if (!report || report.byCategory.length === 0) return NONE
+  return resultCell(report.totals.monthResult, currency)
+}
+
 function categoryCell(
   category: CategoryReport | undefined,
   currency: CurrencyCode,
