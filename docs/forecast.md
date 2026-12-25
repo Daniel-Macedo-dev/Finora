@@ -232,12 +232,24 @@ requisição:
   conta (que mostra a moeda de cada conta) e, com mais de uma moeda, uma aba por
   moeda; a nota de que os valores não são convertidos acompanha as abas. Tudo o
   que vem abaixo é **de uma moeda só**:
-  - o alerta de saldo negativo, a frase com o menor saldo e a data, o saldo de
-    hoje e o do fim, e os totais do período;
-  - uma curva de saldo baixa (Recharts, um eixo por denominação, com nome
-    acessível). Clicar num ponto, ou chegar a ele pelas setas e apertar Enter,
-    leva ao mês. Nela não há valores escritos nem marcas de eventos;
-  - o aviso de fluxos sem conta;
+  - o alerta de saldo negativo e a frase com o menor saldo e a data (a única
+    cifra grande da página), com o saldo de hoje e o do fim;
+  - logo abaixo, a curva de saldo, o maior elemento da primeira tela (Recharts,
+    um eixo por denominação, com nome acessível). A altura acompanha a da janela
+    (36% dela, entre `12rem` e `24rem`). Clicar num ponto, ou chegar a ele pelas
+    setas e apertar Enter, leva ao mês. Nela:
+    - o menor saldo é um ponto cheio com "Menor", o valor e a data (com o ano em
+      horizontes de mais de 200 dias). O saldo do fim é um ponto vazado com o seu
+      valor. Quando o fim é o próprio menor saldo (último dia, ou um trecho plano
+      no último 30% do horizonte), há um rótulo só, o do menor;
+    - quando o menor saldo é negativo, o eixo inclui o zero, traçado em linha
+      cheia com o nome "Saldo zero", e a área entre ele e a curva abaixo dele é
+      listrada: a diferença não depende só da cor;
+    - os maiores eventos têm o valor compacto escrito, com o nome ao passar o
+      mouse, onde houver lugar livre;
+    - o eixo desce um pouco além do último degrau quando falta lugar para o
+      rótulo sob o menor ponto. Isso é só desenho: nenhum valor é calculado.
+  - os totais do período e o aviso de fluxos sem conta;
   - o livro: primeiro as atrasadas (`dueStatus` `LATE`), cada uma com o
     vencimento (`dueDate`), sob "Atrasadas listadas" com `lateCount` e
     `lateTotal`; só com receita atrasada o título é "Em atraso", sem número.
