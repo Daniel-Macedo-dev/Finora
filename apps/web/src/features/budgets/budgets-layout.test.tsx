@@ -8,10 +8,10 @@ import { currentMonth } from '../../lib/month'
 import type { CurrencyTotals } from '../../lib/money'
 
 /**
- * How the budgets page lays out what the API sent: the order of the rows, the
- * single create action of an empty month, the month total as the first row of
- * the table and the marks on the shared axis. The statuses, percentages and
- * totals are fixture values; the page only draws them.
+ * How the budgets page lays out what the API sent: the lanes by status and the
+ * order inside them, the single create action of an empty month, the month band
+ * and the bars. The statuses, percentages and totals are fixture values; the
+ * page only draws them.
  */
 
 const totals: CurrencyTotals = {
@@ -100,17 +100,36 @@ const total = () => screen.findByRole('region', { name: 'Resumo do mês' })
 /** Intl puts no-break spaces in money; read them as plain spaces. */
 const plain = (element: HTMLElement) => (element.textContent ?? '').replace(/\s/g, ' ')
 
-/** How far along the axis a mark reaches, in percent of the axis. */
+/** How far along the bar the mark reaches, in percent of the bar. */
 const markLength = (row: HTMLElement) =>
   Number.parseFloat(row.querySelector<HTMLElement>('.budget-mark')!.style.width)
+
+/** Where the limit line falls on the bar, in percent; null when there is none. */
+function limitAt(row: HTMLElement): number | null {
+  const bar = row.querySelector<HTMLElement>('.budget-ruler')!
+  return bar.querySelector('.budget-limit-line')
+    ? Number.parseFloat(bar.style.getPropertyValue('--limit-at'))
+    : null
+}
+
+/** The lanes drawn, in document order, each with the names of its tiles. */
+const lanes = () =>
+  screen
+    .getAllByRole('heading', { level: 2 })
+    .map((heading) => [
+      heading.textContent,
+      within(heading.closest('section')!)
+        .getAllByRole('heading', { level: 3 })
+        .map((name) => name.textContent),
+    ])
 
 afterEach(() => {
   vi.unstubAllGlobals()
   nextId = 1
 })
 
-describe('ordem das categorias', () => {
-  it('põe estourados e perto do limite primeiro, mantendo a ordem da API dentro de cada grupo', async () => {
+describe('uma raia por situação', () => {
+  it('põe estourados, perto do limite e saudáveis nas suas raias, na ordem da API', async () => {
     renderPage(
       summary([
         budget('Mercado', 'HEALTHY'),
@@ -123,8 +142,75 @@ describe('ordem das categorias', () => {
     )
 
     await screen.findByText('Moradia')
-    const names = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
-    expect(names).toEqual(['Moradia', 'Viagens', 'Lazer', 'Transporte', 'Mercado', 'Saúde'])
+    expect(lanes()).toEqual([
+      ['Estourado', ['Moradia', 'Viagens']],
+      ['Perto do limite', ['Lazer', 'Transporte']],
+      ['Saudável', ['Mercado', 'Saúde']],
+    ])
+    // One list item per category, with its status word inside it.
+    const row = await rowOf('Moradia')
+    expect(within(row).getByText('Estourado')).toHaveClass('visually-hidden')
+    expect(
+      screen.getAllByRole('listitem').filter((item) => item.textContent?.includes('Moradia')),
+    ).toHaveLength(1)
+  })
+
+  it('não desenha raia vazia', async () => {
+    renderPage(summary([budget('Mercado', 'HEALTHY')]))
+
+    await screen.findByText('Mercado')
+    expect(lanes()).toEqual([['Saudável', ['Mercado']]])
+  })
+
+  it('sem veredito (incompleto ou cotação antiga) vai para "Sem status", com a palavra à vista', async () => {
+    renderPage(
+      summary([
+        budget('Lazer', 'INCOMPLETE', { percentUsed: null, remainingAmount: null }),
+        budget('Saúde', 'RATE_STALE'),
+        budget('Mercado', 'HEALTHY'),
+      ]),
+    )
+
+    await screen.findByText('Mercado')
+    expect(lanes()).toEqual([
+      ['Saudável', ['Mercado']],
+      ['Sem status', ['Lazer', 'Saúde']],
+    ])
+    expect(within(await rowOf('Lazer')).getByText('Consumo incompleto')).not.toHaveClass(
+      'visually-hidden',
+    )
+    expect(within(await rowOf('Saúde')).getByText('Cotação antiga')).not.toHaveClass(
+      'visually-hidden',
+    )
+  })
+
+  it('exatamente 100% é estourado e diz "Limite atingido"', async () => {
+    renderPage(
+      summary([budget('Assinaturas', 'EXCEEDED', { percentUsed: 100, remainingAmount: 0 })]),
+    )
+
+    const row = await rowOf('Assinaturas')
+    expect(lanes()).toEqual([['Estourado', ['Assinaturas']]])
+    expect(plain(row)).toContain('Limite atingido Restam R$ 0,00')
+  })
+
+  it('uma raia de estourados com três ou mais desenha todos no tamanho menor seguinte', async () => {
+    const sizeOf = () =>
+      screen.getByRole('region', { name: 'Estourado' }).getAttribute('data-size')
+    const two = renderPage(summary([budget('Moradia', 'EXCEEDED'), budget('Lazer', 'EXCEEDED')]))
+    await screen.findByText('Moradia')
+    expect(sizeOf()).toBe('large')
+    two.unmount()
+
+    renderPage(
+      summary([
+        budget('Moradia', 'EXCEEDED'),
+        budget('Lazer', 'EXCEEDED'),
+        budget('Compras', 'EXCEEDED'),
+      ]),
+    )
+    await screen.findByText('Moradia')
+    expect(sizeOf()).toBe('medium')
   })
 })
 
@@ -144,7 +230,7 @@ describe('mês sem orçamentos', () => {
   })
 })
 
-describe('o total do mês é a primeira linha da tabela', () => {
+describe('o total do mês é uma faixa acima das raias', () => {
   it('vem antes das categorias, com os valores e o percentual que a API enviou', async () => {
     renderPage(
       summary([budget('Mercado', 'HEALTHY')], {
@@ -156,14 +242,15 @@ describe('o total do mês é a primeira linha da tabela', () => {
     )
 
     const month = await total()
-    const list = screen.getByRole('list', { name: 'Por categoria' })
+    const list = screen.getByRole('group', { name: 'Por categoria' })
     expect(month.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(plain(month)).toContain('R$ 946,00 de R$ 1.000,00')
     expect(plain(month)).toContain('Restam R$ 54,00')
     expect(
       within(month).getByRole('img', { name: 'Total do mês: 94,6% do limite consumido' }),
     ).toBeInTheDocument()
-    expect(markLength(month)).toBeCloseTo((94.6 / 150) * 100)
+    expect(markLength(month)).toBeCloseTo(94.6)
+    expect(within(month).getByText('94,6%')).toBeInTheDocument()
     expect(within(month).getByText('Todos dentro do planejado')).toBeInTheDocument()
   })
 
@@ -207,37 +294,46 @@ describe('o total do mês é a primeira linha da tabela', () => {
   })
 })
 
-describe('o comprimento da marca vem do percentUsed, num eixo que termina em 150%', () => {
+describe('o comprimento da barra vem do percentUsed', () => {
+  it.each([0, 92, 100])(
+    'percentUsed %s: a largura toda é o limite, sem linha nem "»"',
+    async (percentUsed) => {
+      // The amounts say 50%: the bar must not be worked out from them.
+      renderPage(summary([budget('Mercado', 'HEALTHY', { percentUsed })]))
+
+      const row = await rowOf('Mercado')
+      expect(markLength(row)).toBe(percentUsed)
+      expect(limitAt(row)).toBeNull()
+      expect(within(row).queryByText('limite')).not.toBeInTheDocument()
+      expect(within(row).getByText(`${percentUsed}%`)).toBeInTheDocument()
+      expect(
+        within(row).getByRole('img', { name: `Mercado: ${percentUsed}% do limite consumido` }),
+      ).toBeInTheDocument()
+    },
+  )
+
   it.each([
-    [0, 0],
-    [100, 200 / 3],
-    [150, 100],
-  ])('percentUsed %s ocupa %s%% do eixo, sem "»"', async (percentUsed, length) => {
-    // The amounts say 50%: the mark must not be worked out from them.
-    renderPage(summary([budget('Mercado', 'HEALTHY', { percentUsed })]))
+    [160, 62.5],
+    [230, 100 / 2.3],
+  ])(
+    'percentUsed %s: a largura toda é o gasto e a linha do limite cai em %s%%',
+    async (percentUsed, at) => {
+      renderPage(
+        summary([budget('Moradia', 'EXCEEDED', { percentUsed, remainingAmount: -1300 })]),
+      )
 
-    const row = await rowOf('Mercado')
-    expect(markLength(row)).toBeCloseTo(length)
-    expect(within(row).queryByText('»')).not.toBeInTheDocument()
-    expect(within(row).queryByText(`${percentUsed}%`)).not.toBeInTheDocument()
-  })
-
-  it('acima de 150% a marca para no fim do eixo e termina em "»"', async () => {
-    renderPage(
-      summary([budget('Moradia', 'EXCEEDED', { percentUsed: 230, remainingAmount: -1300 })]),
-    )
-
-    const row = await rowOf('Moradia')
-    expect(markLength(row)).toBe(100)
-    expect(within(row).getByText('»')).toBeInTheDocument()
-    // The percentage the capped mark can no longer show is printed beside it.
-    expect(within(row).getByText('230%')).toBeInTheDocument()
-    // And the words carry the amount.
-    expect(plain(row)).toContain('Excedeu em R$ 1.300,00')
-    expect(
-      within(row).getByRole('img', { name: 'Moradia: 230% do limite consumido' }),
-    ).toBeInTheDocument()
-  })
+      const row = await rowOf('Moradia')
+      expect(markLength(row)).toBe(100)
+      expect(limitAt(row)).toBeCloseTo(at)
+      expect(within(row).getByText('limite')).toBeInTheDocument()
+      expect(within(row).queryByText('»')).not.toBeInTheDocument()
+      expect(within(row).getByText(`${percentUsed}%`)).toBeInTheDocument()
+      expect(plain(row)).toContain('Excedeu em R$ 1.300,00')
+      expect(
+        within(row).getByRole('img', { name: `Moradia: ${percentUsed}% do limite consumido` }),
+      ).toBeInTheDocument()
+    },
+  )
 
   it('percentUsed nulo: nenhuma marca e "Percentual indisponível"', async () => {
     renderPage(

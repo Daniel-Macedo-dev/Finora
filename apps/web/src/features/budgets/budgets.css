@@ -1,69 +1,275 @@
-/* Budgets: one table. The month total is its first row, then one row per
-   category, all measured on one percent axis with one limit line running
-   through them. Tokens only (index.css). */
+/* Budgets: a board by state. The month in a band, then one lane per status, the
+   more urgent the larger its tiles, and a thick bar along the lower edge of each
+   one. Tokens only (index.css); the few sizes of this page alone are declared
+   here. */
 
-.budget-board {
-  container-type: inline-size;
+/* ---------- width: the band and the lanes run wider than the column ---------- */
+
+.app-main:has(> .budget-board) {
+  --budget-board-width: 1600px;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(var(--budget-board-width) + var(--page-gutter) * 2);
+  min-height: calc(100dvh - var(--topbar-height));
 }
 
-.budget-table {
-  /* Room at the right end of the axis for the "»" of a mark that runs past it. */
-  --ruler-reserve: 1rem;
-  /* Where 100% of the limit sits: two thirds of an axis that ends at 150%. */
-  --limit-at: calc((100% - var(--ruler-reserve)) * 2 / 3);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
+/* Everything else on the page keeps the shared column. */
+.app-main:has(> .budget-board) > :not(.budget-board, dialog) {
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin-inline: auto;
+}
+
+.budget-board {
+  /* The room the lanes have in the window: what is above and below them taken
+     off. A tile never grows past its share of it. */
+  --lanes-room: max(24rem, calc(100dvh - 22rem));
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  width: 100%;
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-.budget-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.budget-categories {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
 }
 
-/* ---------- a row, stacked (narrower than the window can get) ---------- */
+/* ---------- the month band ---------- */
 
-.budget-head {
-  display: none;
+.budget-total,
+.budget-tile {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
-.budget-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space-3);
+.budget-total-figures {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  min-height: var(--row-height);
-  border-bottom: 1px solid var(--border);
+  column-gap: var(--space-lg);
+  row-gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
 }
 
-.budget-total {
-  border-bottom: 2px solid var(--border-rule);
-}
-
-.budget-category {
-  grid-column: 1;
-  grid-row: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--fs-body-md);
-  font-weight: 500;
-  line-height: var(--lh-body-md);
-  overflow-wrap: anywhere;
-}
-
-.budget-total .budget-category {
+.budget-total-title {
+  font-size: var(--fs-title);
   font-weight: var(--fw-strong);
 }
 
-.budget-actions {
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  justify-content: flex-end;
+.budget-total .budget-floor {
+  display: inline;
 }
 
-/* Quiet at rest: eight rows of boxed buttons would outweigh the figures. */
+.budget-hero-figure {
+  color: var(--ink-primary);
+  font-size: var(--fs-headline);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-headline);
+}
+
+.budget-hero-figure-over {
+  color: var(--negative);
+}
+
+.budget-total .budget-hero-figure .money {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.budget-total .budget-percent {
+  font-size: var(--fs-body-md);
+}
+
+.budget-total .budget-more {
+  padding: 0 var(--space-md) var(--space-sm);
+}
+
+.budget-total .budget-ruler-unknown {
+  padding-inline: var(--space-md);
+}
+
+/* ---------- lanes ---------- */
+
+.budget-lanes {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-lg);
+}
+
+.budget-lane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: min(100%, 13rem);
+}
+
+.budget-lane-exceeded {
+  flex: 1.15 1 0;
+}
+
+.budget-lane-warning {
+  flex: 1 1 0;
+}
+
+.budget-lane-healthy {
+  flex: 1.9 1 0;
+  min-width: min(100%, 24rem);
+}
+
+.budget-lane-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-title);
+}
+
+.budget-lane-title svg,
+.budget-status svg,
+.budget-flags svg {
+  flex: none;
+}
+
+.budget-lane-exceeded .budget-lane-title {
+  color: var(--negative);
+}
+
+.budget-lane-warning .budget-lane-title {
+  color: var(--warning);
+}
+
+/* A row of tiles takes what it needs and shares the room left, up to its cap.
+   The share is what keeps a full lane from making itself taller than the
+   window: the page scrolls only when the content does not fit. */
+.budget-tiles {
+  --count: 1;
+  --columns: 1;
+  --tile-min: 18rem;
+  --tile-cap: var(--lanes-room);
+  --rows: round(up, calc(var(--count) / var(--columns)), 1);
+  --row-share: calc((var(--lanes-room) - (var(--rows) - 1) * var(--space-3)) / var(--rows));
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-min)), 1fr));
+  grid-auto-rows: minmax(min-content, min(var(--tile-cap), var(--row-share)));
+  align-content: start;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.budget-lane[data-size='medium'] .budget-tiles {
+  --tile-cap: calc(var(--lanes-room) * 0.75);
+}
+
+.budget-lane[data-size='small'] .budget-tiles {
+  --tile-cap: calc(var(--lanes-room) * 0.5);
+}
+
+/* Beside other lanes the healthy tiles make two columns at most; alone, five. */
+.budget-lane-healthy .budget-tiles {
+  --columns: 2;
+  --tile-min: max(12.5rem, 40%);
+}
+
+.budget-lane-healthy:only-child .budget-tiles {
+  --columns: 4;
+  --tile-min: max(14rem, 19%);
+}
+
+@media (min-width: 1280px) {
+  .budget-lane-healthy:only-child .budget-tiles {
+    --columns: 5;
+  }
+}
+
+.budget-lane-none .budget-tiles {
+  --tile-min: 17rem;
+  grid-auto-rows: auto;
+}
+
+/* ---------- a tile ---------- */
+
+.budget-tile {
+  --tile-pad: var(--space-3);
+  --bar-min: var(--space-md);
+  --bar-max: var(--space-md);
+  container-type: inline-size;
+  min-width: 0;
+}
+
+[data-size='medium'] .budget-tile {
+  --bar-min: var(--space-xl);
+  --bar-max: 3.25rem;
+}
+
+[data-size='large'] .budget-tile {
+  --tile-pad: var(--space-md);
+  --bar-min: var(--space-xxl);
+  --bar-max: 7.5rem;
+}
+
+.budget-tile-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-xs) 0 var(--tile-pad);
+}
+
+/* A word is split only when the tile cannot hold it alone: before that, the
+   actions go to a line of their own. */
+.budget-category {
+  flex: 1 1 min-content;
+  /* The room a single line gets from being centred beside the buttons, kept
+     when the name takes more lines and is the taller of the two. */
+  align-self: flex-start;
+  min-width: 0;
+  margin: 0;
+  padding-top: max(0px, calc((var(--target-min) - 1lh) / 2));
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-body-md);
+  overflow-wrap: break-word;
+}
+
+[data-size='medium'] .budget-category {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+
+[data-size='large'] .budget-category {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+
+@media (min-width: 1280px) {
+  [data-size='large'] .budget-category {
+    font-size: var(--fs-headline);
+    line-height: var(--lh-headline);
+  }
+}
+
+.budget-actions {
+  display: flex;
+  margin-left: auto;
+}
+
+/* Quiet at rest: boxed buttons on every tile would outweigh the figures. */
 .budget-actions .btn-ghost {
   border-color: transparent;
 }
@@ -73,30 +279,94 @@
   border-color: var(--control-border);
 }
 
-.budget-ruler,
-.budget-more,
-.budget-pending-note {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-
-.budget-spent {
-  grid-column: 1;
-}
-
-.budget-remaining {
-  grid-column: 2;
-  justify-self: end;
-  max-width: 11rem;
-  text-align: right;
-}
-
-.budget-status,
-.budget-flags {
-  grid-column: 1 / -1;
+.budget-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: 0 var(--tile-pad) var(--space-sm);
+  font-size: var(--fs-body-md);
+  line-height: var(--lh-body-md);
 }
 
 /* ---------- figures ---------- */
+
+.budget-main {
+  --figure-length: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  column-gap: var(--space-sm);
+}
+
+/* The size of the main figure, held to what its own characters fit in the tile. */
+.budget-main .budget-remaining {
+  --figure-size: var(--fs-figure);
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--fs-body-md);
+}
+
+[data-size='medium'] .budget-main .budget-remaining {
+  --figure-size: var(--fs-display);
+}
+
+[data-size='large'] .budget-main .budget-remaining {
+  --figure-size: var(--fs-hero);
+}
+
+.budget-main .money {
+  font-size: min(
+    var(--figure-size),
+    calc((100cqi - 2 * var(--tile-pad)) / max(1, var(--figure-length)) / 0.56)
+  );
+  line-height: var(--lh-display);
+}
+
+[data-size='small'] .budget-main .money {
+  font-size: var(--figure-size);
+}
+
+[data-size='small'] .budget-verb {
+  font-size: var(--fs-label);
+}
+
+[data-size='small'] .budget-main {
+  column-gap: var(--space-xs);
+}
+
+[data-size='medium'] .budget-verb,
+[data-size='large'] .budget-verb {
+  display: block;
+}
+
+[data-size='large'] .budget-main .budget-remaining {
+  font-size: var(--fs-title);
+}
+
+@media (min-width: 1280px) {
+  [data-size='medium'] .budget-main .budget-remaining {
+    --figure-size: var(--fs-hero);
+  }
+
+  [data-size='large'] .budget-main .budget-remaining {
+    --figure-size: 4rem;
+  }
+}
+
+.budget-percent {
+  font-weight: var(--fw-strong);
+}
+
+.budget-spent,
+.budget-pending-note {
+  margin: 0;
+}
+
+.budget-tile .budget-spent {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
 
 .budget-spent .money:first-of-type {
   font-weight: var(--fw-strong);
@@ -127,65 +397,81 @@
   font-weight: var(--fw-strong);
 }
 
-/* A verb and its amount break together. */
+/* A verb and its amount wrap only when the tile cannot hold them side by side. */
 .budget-phrase {
-  white-space: nowrap;
+  display: inline-block;
 }
 
-/* The month's own "what is left": the same colours under the name the shared
-   colour tests know it by. */
-.budget-hero-figure {
-  color: var(--ink-primary);
-}
-
-.budget-hero-figure-over {
-  color: var(--negative);
-}
-
-/* ---------- the ruler and the limit line ---------- */
+/* ---------- the bar and the limit line ---------- */
 
 .budget-ruler {
-  position: relative;
+  --limit-at: 100%;
   display: flex;
-  align-items: center;
-  align-self: stretch;
-  min-height: var(--space-lg);
+  flex: 1 0 auto;
+  flex-direction: column;
+  max-height: var(--bar-max);
+  margin-top: auto;
 }
 
-.budget-axis {
+.budget-total {
+  --bar-min: var(--space-md);
+  --bar-max: var(--space-md);
+}
+
+/* Past the limit the word takes a line of its own above the bar. */
+.budget-ruler-past {
+  max-height: calc(var(--bar-max) + 1.5rem);
+}
+
+/* Held inside the tile: the word slides along itself as the line moves. */
+.budget-limit-word {
+  position: relative;
+  left: var(--limit-at);
+  width: max-content;
+  padding-inline: var(--space-xs);
+  transform: translateX(calc(-1 * var(--limit-at)));
+  color: var(--ink-primary);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-caption);
+}
+
+.budget-track {
   position: relative;
   flex: 1;
-  height: var(--space-sm);
-  margin-right: var(--ruler-reserve);
+  min-height: var(--bar-min);
+  background: var(--bg-inset);
+}
+
+.budget-mark,
+.budget-excess,
+.budget-limit-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
 }
 
 .budget-mark {
-  position: absolute;
-  top: 2px;
   left: 0;
-  height: 4px;
-  border-radius: 0 2px 2px 0;
   background: currentcolor;
 }
 
-.budget-beyond {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + 2px);
-  transform: translateY(-55%);
-  font-weight: var(--fw-strong);
-  line-height: 1;
+.budget-excess {
+  right: 0;
+  left: var(--limit-at);
+  background: currentcolor;
 }
 
-/* Under the mark and left of the limit line. */
-.budget-beyond-figure {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-strong);
-  line-height: 1.2;
-  white-space: nowrap;
+/* Up to the limit, a lighter step of the same token; past it, the full one. */
+.budget-ruler-past .budget-mark {
+  background: color-mix(in oklab, currentcolor 60%, var(--bg-surface));
+}
+
+.budget-limit-line {
+  top: calc(-1 * var(--space-xs));
+  left: calc(var(--limit-at) - 1px);
+  width: 2px;
+  background: var(--ink-primary);
 }
 
 .budget-tone-healthy {
@@ -206,23 +492,11 @@
   color: var(--ink-muted);
 }
 
-/* Kept left of the limit line, over two lines, so the line never crosses it. */
 .budget-ruler-unknown {
-  max-width: calc(var(--limit-at) - var(--space-xs));
+  padding: 0 var(--space-3) var(--space-sm);
   color: var(--ink-secondary);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
-}
-
-/* Stacked, each ruler carries its own piece of the line. */
-.budget-ruler::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(var(--limit-at) - 1px);
-  width: 2px;
-  background: var(--ink-primary);
 }
 
 /* ---------- status words and month counts ---------- */
@@ -236,38 +510,18 @@
   line-height: var(--lh-label);
 }
 
-.budget-status svg,
-.budget-flags svg {
-  flex: none;
-}
-
-/* A long queue label wraps in its column instead of running under the buttons. */
+/* A long queue label wraps in its tile instead of running past it. */
 .budget-status .badge {
   white-space: normal;
 }
 
-.budget-status-warning,
-.budget-flag-warning {
-  color: var(--warning);
-}
-
-.budget-status-exceeded,
-.budget-flag-exceeded {
-  color: var(--negative);
-}
-
-.budget-status-warning,
-.budget-status-exceeded {
-  font-weight: var(--fw-strong);
-}
-
 .budget-flags {
-  list-style: none;
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-3);
-  margin: 0;
+  margin: 0 0 0 auto;
   padding: 0;
+  list-style: none;
   color: var(--ink-secondary);
   font-size: var(--fs-label);
   font-weight: var(--fw-strong);
@@ -280,20 +534,21 @@
   gap: var(--space-xs);
 }
 
-/* ---------- second line: only when a row has something to say ---------- */
+.budget-flag-warning {
+  color: var(--warning);
+}
+
+.budget-flag-exceeded {
+  color: var(--negative);
+}
+
+/* ---------- notes: only when there is something to say ---------- */
 
 .budget-more {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--space-md);
-  padding-bottom: var(--space-sm);
-}
-
-/* A long note wraps in the room it has; it never widens a column. */
-.budget-more,
-.budget-pending-note {
-  contain: inline-size;
 }
 
 .budget-more > p,
@@ -306,7 +561,7 @@
 
 /* Over the shared note of index.css, so it clears 4.5:1 on the page background. */
 .budget-more .budget-incomplete-note {
-  flex: 1 1 18rem;
+  flex: 1 1 100%;
   margin: 0;
   color: var(--ink-secondary);
   font-size: var(--fs-label);
@@ -330,136 +585,4 @@
   line-height: var(--lh-label);
   text-decoration: underline;
   text-underline-offset: 0.2em;
-}
-
-/* ---------- the table: columns shared by the head and every row ---------- */
-
-/* The figures take what they print and the ruler takes what is left, so in a
-   narrow window the figures win. Names wrap past 13rem; nothing is cut. */
-@container (min-width: 50rem) {
-  .budget-table {
-    display: grid;
-    grid-template-columns:
-      fit-content(13rem) minmax(auto, 1fr) auto auto
-      minmax(6.5rem, 7.5rem) 5.5rem;
-    column-gap: var(--space-3);
-  }
-
-  /* The ruler's floor sits on the cell, so a printed figure can raise it. */
-  .budget-ruler {
-    min-width: 5rem;
-  }
-
-  .budget-head,
-  .budget-list,
-  .budget-row {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: subgrid;
-  }
-
-  .budget-head {
-    align-items: end;
-    color: var(--ink-secondary);
-    font-size: var(--fs-label);
-    line-height: var(--lh-label);
-    border-bottom: 1px solid var(--border);
-    padding-bottom: var(--space-xs);
-  }
-
-  .budget-scale {
-    position: relative;
-  }
-
-  .budget-scale-limit {
-    position: absolute;
-    bottom: 0;
-    left: var(--limit-at);
-    transform: translateX(-50%);
-    color: var(--ink-primary);
-    font-weight: var(--fw-strong);
-  }
-
-  .budget-head .budget-num {
-    justify-self: end;
-  }
-
-  .budget-row {
-    position: relative;
-  }
-
-  /* One line through every row, second lines included: it is placed in the
-     ruler's column and spans the row's whole height, borders included. */
-  .budget-row::before {
-    content: '';
-    position: absolute;
-    grid-column: 2 / 3;
-    top: 0;
-    bottom: -1px;
-    left: calc(var(--limit-at) - 1px);
-    width: 2px;
-    background: var(--ink-primary);
-  }
-
-  .budget-total::before {
-    bottom: -2px;
-  }
-
-  .budget-ruler::after {
-    content: none;
-  }
-
-  .budget-category,
-  .budget-ruler,
-  .budget-spent,
-  .budget-remaining,
-  .budget-status,
-  .budget-flags,
-  .budget-actions,
-  .budget-pending-note {
-    grid-row: 1;
-  }
-
-  .budget-category {
-    grid-column: 1;
-    padding-block: var(--space-xs);
-  }
-
-  .budget-ruler {
-    grid-column: 2;
-  }
-
-  .budget-spent {
-    grid-column: 3;
-    justify-self: end;
-    text-align: right;
-  }
-
-  .budget-remaining {
-    grid-column: 4;
-  }
-
-  .budget-status {
-    grid-column: 5;
-  }
-
-  /* The total has no actions: its counts use that room too. */
-  .budget-flags {
-    grid-column: 5 / -1;
-  }
-
-  .budget-actions {
-    grid-column: 6;
-  }
-
-  .budget-pending-note {
-    grid-column: 3 / 5;
-    text-align: right;
-  }
-
-  /* Starts after the ruler, so a note is never struck by the limit line. */
-  .budget-more {
-    grid-column: 3 / -1;
-    grid-row: 2;
-  }
 }
