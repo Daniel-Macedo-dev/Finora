@@ -166,6 +166,7 @@ describe('month summary', () => {
     open()
     expect((await leftOver())[5]).toBe('R$ 4.679,00')
     expect(sentence()).toContain('sobrou R$ 4.679,00')
+    expect(sentence()).toContain('até hoje: sobrou')
     expect(screen.queryByRole('group', { name: 'Moeda' })).not.toBeInTheDocument()
   })
 
@@ -240,6 +241,8 @@ describe('month summary', () => {
     await leftOver()
     fireEvent.click(screen.getByRole('button', { name: formatMonth(previous) }))
     await waitFor(() => expect(sentence()).toContain('R$ 10,00'))
+    // Only the current month is still running.
+    expect(sentence()).not.toContain('até hoje')
     first.unmount()
 
     api.held.set(now, { result: 70 })

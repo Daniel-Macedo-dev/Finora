@@ -1,6 +1,7 @@
 /*
- * "Resumo do mês": one sentence, one grid of six months, the observations in a
- * panel and the conversion notes folded at the foot.
+ * "Resumo do mês": the answer in one sentence, the picture of six months
+ * (MonthPicture.css), the grid with every figure, the observations in a panel
+ * and the conversion notes folded at the foot.
  */
 
 .month-actions {
@@ -21,11 +22,31 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+  container-type: inline-size;
 }
 
+/* The answer is read first: the month's result at the largest tier, and the
+   comparison the API gives under it. The height is held while a month loads. */
 .month-sentence {
-  font-size: var(--fs-body-md);
+  min-height: calc(var(--fs-hero) * var(--lh-hero) + var(--fs-body-lg) * var(--lh-body-lg));
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
   font-weight: 500;
+}
+
+.month-answer {
+  display: block;
+  font-size: var(--fs-hero);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-hero);
+  letter-spacing: var(--ls-hero);
+  text-wrap: balance;
+}
+
+.month-compare {
+  display: block;
+  color: var(--ink-secondary);
+  font-weight: var(--fw-body);
 }
 
 .month-sentence-note {
