@@ -63,6 +63,35 @@ lista de desejos, de crédito legado e registros convertidos — também não po
 alteradas pelo endpoint de sincronização. Elas são editadas ou desfeitas na área
 que as criou.
 
+## Endpoint
+
+`POST /api/offline-sync/mutations` reenvia um lote de mutações registradas offline.
+Exige sessão e CSRF como qualquer outra escrita. O proprietário vem da sessão: o
+corpo não tem onde nomear um usuário para gravar em nome dele (`ownerUserId`,
+abaixo, só serve para recusar).
+
+O corpo é o [envelope de mutação](#envelope-de-mutação). Um `Content-Length`
+declarado acima de 2 MiB é recusado antes de o corpo ser lido.
+
+A resposta é `{ results: [...] }`, com um resultado por mutação, na ordem de envio:
+
+```jsonc
+{ "clientMutationId", "resourceType", "operation", "status",
+  "clientResourceId", "resourceId", "version", "result", "conflict", "error" }
+```
+
+`status` é um dos valores de [Resultados](#resultados). `ALREADY_APPLIED` reconhece o
+recibo sem reaplicar o efeito, `CONFLICT` traz o valor do servidor e as resoluções
+possíveis e `REJECTED` traz `code` e `detail`.
+
+| HTTP | Quando |
+| --- | --- |
+| `200` | lote processado, mesmo com mutações recusadas: o status é por operação |
+| `401` | sem sessão |
+| `403` | sem CSRF |
+| `409` | `SYNC_ACCOUNT_MISMATCH`: a fila é de outra conta |
+| `422` | o lote inteiro é inválido (`SYNC_BATCH_TOO_LARGE`, `SYNC_BATCH_PAYLOAD_TOO_LARGE`) |
+
 ## Envelope de mutação
 
 ```jsonc

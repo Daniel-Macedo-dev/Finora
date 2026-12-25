@@ -167,10 +167,21 @@ desligada.
   estável. Cada item traz `currency` junto de `amount`, e o construtor de
   `NotificationResponse` recusa valor sem moeda — nenhum cliente precisa decidir
   quanto vale uma quantia sem rótulo;
-- `GET /api/notifications/unread-count`;
-- `POST /api/notifications/{id}/read|unread|dismiss|restore|snooze`;
-- `POST /api/notifications/read-all`;
-- `POST /api/notifications/browser-claims` (até 10 revisões).
+- `GET /api/notifications/unread-count`: conta as revisões ativas, visíveis e não
+  lidas sem carregar a caixa;
+- `POST /api/notifications/{id}/read|unread|dismiss|restore|snooze`: ações
+  idempotentes; `snooze` recebe `{ until: instant }` dentro dos próximos 30 dias;
+- `POST /api/notifications/read-all`: cobre a caixa ativa;
+- `POST /api/notifications/browser-claims`: reivindica atomicamente até 10 revisões
+  elegíveis para alertas com o Finora aberto, sem marcá-las como lidas; os valores
+  só aparecem quando autorizados.
+
+`POST /api/notifications/sync` executa o catch-up na hora e devolve as contagens
+`created`, `updated`, `escalated`, `resolved`, `reactivated` e `unchanged`.
+`GET /api/notification-preferences` devolve as preferências de caixa, fontes e
+navegador do proprietário atual; o `PUT` valida e atualiza a antecedência (1 a 14
+dias), as fontes, a severidade mínima, a habilitação do navegador e a privacidade
+de valores.
 
 Toda mutação exige sessão e CSRF. O proprietário vem da identidade autenticada;
 ids de outro usuário respondem 404. `restore` remove apenas a dispensa e nunca
