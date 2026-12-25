@@ -1095,5 +1095,7 @@ da edição recusada seguida de outra aceita, em que a linha volta ao preço do
 servidor (com a fila e o replay reais).
 
 `.github/workflows/ci.yml`: job de backend (`mvnw verify` com Testcontainers),
-job de frontend (lint, typecheck, testes, build) e job E2E (serviço PostgreSQL,
-API em background, Playwright) — travas de merge naturais para `main`.
+job de frontend (lint, typecheck, testes, build) e E2E em 3 shards paralelos do
+Playwright (cada um com o seu serviço PostgreSQL e a sua API em background),
+reunidos no check `E2E (Playwright)`, que só passa se os três passarem — travas
+de merge naturais para `main`.
