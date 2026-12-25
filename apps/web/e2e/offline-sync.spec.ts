@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import {
-  expectHome, expectSignOutReady, openGoTo, passRecoveryCodeStep, submitLogin, uniqueIdentity, type TestIdentity,
+  expectHome, expectOfflineReady, expectSignOutReady, openGoTo, passRecoveryCodeStep, submitLogin, uniqueIdentity,
+  type TestIdentity,
 } from './helpers.ts'
 
 /**
@@ -33,6 +34,7 @@ async function registerAndEnableVault(page: Page, identity: TestIdentity): Promi
   await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({
     timeout: 20_000,
   })
+  await expectOfflineReady(page)
 }
 
 /**

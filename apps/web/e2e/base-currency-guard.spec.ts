@@ -1,5 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { goTo, loginViaUi, pageGet, pagePost, pagePut, registerViaUi, uniqueIdentity } from './helpers.ts'
+import {
+  expectOfflineReady, goTo, loginViaUi, pageGet, pagePost, pagePut, registerViaUi, uniqueIdentity,
+} from './helpers.ts'
 import type { TestIdentity } from './helpers.ts'
 
 /**
@@ -32,6 +34,7 @@ async function enableVault(page: Page): Promise<void> {
   await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({
     timeout: 20_000,
   })
+  await expectOfflineReady(page)
 }
 
 async function registerAndEnableVault(page: Page, identity: TestIdentity): Promise<void> {

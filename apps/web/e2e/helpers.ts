@@ -31,6 +31,14 @@ export async function expectHome(page: Page): Promise<void> {
 }
 
 /**
+ * On Configurações, waits until the app says it opens without a network. Before
+ * that the service worker is still downloading it and an offline load fails.
+ */
+export async function expectOfflineReady(page: Page): Promise<void> {
+  await expect(page.getByRole('definition').filter({ hasText: /^Ativo$/ })).toBeVisible({ timeout: 20_000 })
+}
+
+/**
  * The step that follows every sign-up: the code is on screen once, and the app
  * is only reachable after saying it was kept. Returns the code.
  */

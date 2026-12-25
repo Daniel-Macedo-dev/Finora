@@ -8,7 +8,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { API } from './env.ts'
-import { closeGoTo, expectSignOutReady, openGoTo, registerViaUi } from './helpers.ts'
+import { closeGoTo, expectOfflineReady, expectSignOutReady, openGoTo, registerViaUi } from './helpers.ts'
 import { resolvePgContainer } from './pg.ts'
 
 /**
@@ -600,6 +600,7 @@ async function seedOfflineAccount(page: Page): Promise<void> {
   await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({
     timeout: 20_000,
   })
+  await expectOfflineReady(page)
 }
 
 /** Queues one creation from the transactions screen, offline. */
