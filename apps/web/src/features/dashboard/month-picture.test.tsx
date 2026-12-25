@@ -32,7 +32,7 @@ const unconverted: CurrencyTotals = {
   },
 }
 
-const category = (categoryId: number, categoryName: string, amount: number): CategoryReport => ({
+const category = (categoryId: number | null, categoryName: string, amount: number): CategoryReport => ({
   categoryId,
   categoryName,
   type: 'EXPENSE',
@@ -184,5 +184,54 @@ describe('month picture', () => {
     expect(lengths(/^Lazer/)[5]).toBe(1)
     expect(lengths(/^Lazer/)[0]).toBeCloseTo(550 / 2000)
     expect(lengths(/^Moradia/)[5]).toBeCloseTo(600 / 2000)
+  })
+
+  // A card refund or credit arrives as a negative expense.
+  it('does not draw a refund as spending', () => {
+    const { container } = draw(
+      window6,
+      window6.map((key, index) =>
+        month(key, 300, [
+          category(1, 'Mercado', 300),
+          category(2, 'Transporte', 200),
+          ...(index === 5 ? [category(null, 'Sem categoria', -900)] : []),
+        ]),
+      ),
+    )
+
+    const rows = screen.getAllByRole('img').map((image) => image.getAttribute('aria-label')!.split(' nos ')[0])
+    expect(rows).toEqual(['Mercado', 'Transporte'])
+    expect(screen.queryByText('Sem categoria')).not.toBeInTheDocument()
+    const lengths = Array.from(container.querySelectorAll<HTMLElement>('[style*="--length"]'), (mark) =>
+      Number(mark.style.getPropertyValue('--length')),
+    )
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(1)
+  })
+
+  it('leaves the slot of a negative past month empty and still says its value', () => {
+    draw(
+      window6,
+      window6.map((key, index) => month(key, 300, [category(1, 'Mercado', index === 2 ? -900 : 300)])),
+    )
+    const history = screen.getByRole('img', { name: /^Mercado nos seis meses/ })
+    const slot = history.querySelectorAll('.picture-slot')[2]!
+
+    expect(slot.querySelector('.picture-tick')).toBeNull()
+    expect(slot.querySelector('.picture-gap')).toBeNull()
+    expect(history.querySelectorAll('.picture-tick')).toHaveLength(5)
+    expect(history.getAttribute('aria-label')!.replace(/\s/g, ' ')).toContain(
+      `${formatMonth(addMonths(now, -3))}, -R$ 900,00`,
+    )
+  })
+
+  it.each([-900, 0])('draws no categories when the only one of the month is %s', (amount) => {
+    draw(
+      window6,
+      window6.map((key, index) => month(key, 300, [category(1, 'Mercado', index === 5 ? amount : 300)])),
+    )
+
+    expect(screen.queryByText(/gastos de /i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    expect(results().map((item) => bars(item).length)).toEqual([1, 1, 1, 1, 1, 1])
   })
 })

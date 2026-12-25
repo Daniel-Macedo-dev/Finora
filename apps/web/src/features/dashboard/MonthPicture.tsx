@@ -138,7 +138,11 @@ function Categories({
   currency: CurrencyCode
 }) {
   const chosen = months[months.length - 1] as string
-  const known = rows.filter((row) => row.cells[months.length - 1]?.kind === 'amount')
+  // Only spending is drawn: a refund or a credit arrives as a negative expense.
+  const known = rows.filter((row) => {
+    const cell = row.cells[months.length - 1]
+    return cell?.kind === 'amount' && cell.amount > 0
+  })
   const unknown = rows.filter((row) => row.cells[months.length - 1]?.kind === 'missing')
   // A category with no quotation may be the largest one: it keeps a place, and
   // the title stops claiming these are the largest.
@@ -178,13 +182,16 @@ function Categories({
                       key={month}
                       className={month === chosen ? 'picture-slot picture-slot-chosen' : 'picture-slot'}
                     >
-                      {cell?.kind === 'amount' && cell.amount !== 0 ? (
-                        <span
-                          className="picture-tick"
-                          style={{ '--length': share(cell.amount, longest) } as CSSProperties}
-                        />
-                      ) : cell?.kind === 'amount' ? null : (
+                      {cell?.kind !== 'amount' ? (
                         <span className="picture-gap" />
+                      ) : (
+                        // Zero or a negative month leaves its slot empty.
+                        cell.amount > 0 && (
+                          <span
+                            className="picture-tick"
+                            style={{ '--length': share(cell.amount, longest) } as CSSProperties}
+                          />
+                        )
                       )}
                     </span>
                   )
