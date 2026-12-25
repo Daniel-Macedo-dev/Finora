@@ -64,7 +64,8 @@ function NoEvents() {
 
 /**
  * Everything that belongs to one denomination: the answer (the lowest balance
- * and its date), a short curve and the ledger of what is coming.
+ * and its date) over the balance curve, the period totals and the ledger of what
+ * is coming.
  *
  * <p>One currency is on screen at a time (the tabs above choose it): a single
  * ledger for two would have to show one balance, and the only way to produce one
@@ -128,35 +129,18 @@ function CurrencySection({
             {formatDate(summary.lowestBalanceDate)}
             {provisional(summary.lowestBalanceDate, true)}
           </span>{' '}
-          <span className="forecast-answer-today">
-            hoje <Balance value={summary.openingBalance} currency={currency} />
-          </span>{' '}
-          <span className="forecast-answer-end">
-            em {formatDate(forecast.to)} <Balance value={summary.closingBalance} currency={currency} />
-            {provisional(forecast.to, !lowestProvisional)}
+          {/* The two ends of the line: they go to another line together. */}
+          <span className="forecast-answer-ends">
+            <span className="forecast-answer-today">
+              hoje <Balance value={summary.openingBalance} currency={currency} />
+            </span>{' '}
+            <span className="forecast-answer-end">
+              em {formatDate(forecast.to)}{' '}
+              <Balance value={summary.closingBalance} currency={currency} />
+              {provisional(forecast.to, !lowestProvisional)}
+            </span>
           </span>
         </p>
-
-        <dl className="forecast-facts">
-          <div>
-            <dt>Entradas projetadas</dt>
-            <dd>
-              <Money value={summary.income} currency={currency} />
-            </dd>
-          </div>
-          <div>
-            <dt>Saídas em conta</dt>
-            <dd>
-              <Money value={summary.accountExpenses} currency={currency} />
-            </dd>
-          </div>
-          <div>
-            <dt>Faturas de cartão no vencimento</dt>
-            <dd>
-              <Money value={summary.invoiceOutflows} currency={currency} />
-            </dd>
-          </div>
-        </dl>
 
         <div className="forecast-hero-side">
           <BalanceChart
@@ -165,8 +149,28 @@ function CurrencySection({
             from={forecast.from}
             to={forecast.to}
             onPickDate={goToMonth}
-            compact
           />
+
+          <dl className="forecast-facts">
+            <div>
+              <dt>Entradas projetadas</dt>
+              <dd>
+                <Money value={summary.income} currency={currency} />
+              </dd>
+            </div>
+            <div>
+              <dt>Saídas em conta</dt>
+              <dd>
+                <Money value={summary.accountExpenses} currency={currency} />
+              </dd>
+            </div>
+            <div>
+              <dt>Faturas de cartão no vencimento</dt>
+              <dd>
+                <Money value={summary.invoiceOutflows} currency={currency} />
+              </dd>
+            </div>
+          </dl>
 
           {(unassignedParts.length > 0 || tabPanel) && (
             <div className="forecast-notes">

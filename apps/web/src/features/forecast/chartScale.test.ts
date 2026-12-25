@@ -1,21 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import {
+  balanceAxisDomain,
   balanceAxisTicks,
   compactMoney,
   dateTickLabel,
+  dotRect,
   endLabelSide,
+  endsAtLowest,
   estimateLabelWidth,
   fitDateTicks,
   labelBaseline,
   labelRect,
   labelRectHitsSegments,
-  lowestMergesWithEnd,
+  labelRectsOverlap,
+  layoutMarkerLabels,
   niceTicks,
   placeEndLabel,
   placeLowestLabel,
+  placeZeroLabel,
   stepSegments,
   toTime,
   zeroLabelPosition,
+  zeroLabelRect,
   type Segment,
 } from './chartScale'
 
@@ -63,62 +69,33 @@ describe('zeroLabelPosition', () => {
   })
 })
 
-describe('lowestMergesWithEnd', () => {
+describe('endsAtLowest', () => {
   const t0 = toTime('2026-12-09')
   const t1 = toTime('2027-03-09')
   const at = (fraction: number) => t0 + Math.round((t1 - t0) * fraction)
 
-  it('merges when the lowest point is the last day with the closing balance', () => {
-    expect(
-      lowestMergesWithEnd({ lowestT: t1, t0, t1, lowestBalance: -50, closingBalance: -50 }),
-    ).toBe(true)
-  })
-
-  it('merges when the lowest date is not a date', () => {
-    expect(
-      lowestMergesWithEnd({ lowestT: Number.NaN, t0, t1, lowestBalance: -50, closingBalance: 10 }),
-    ).toBe(true)
-  })
-
-  it('merges when the balance stays flat from a lowest point in the last 30% of the horizon', () => {
-    for (const fraction of [0.7, 0.8, 0.97]) {
-      expect(
-        lowestMergesWithEnd({
-          lowestT: at(fraction),
-          t0,
-          t1,
-          lowestBalance: -124_669.36,
-          closingBalance: -124_669.36,
-        }),
-      ).toBe(true)
+  it('holds wherever the balance got to the lowest, when the line ends there', () => {
+    for (const fraction of [0, 0.4, 0.7, 0.97, 1]) {
+      for (const balance of [-124_669.36, 0, 192]) {
+        expect(
+          endsAtLowest({ lowestT: at(fraction), lowestBalance: balance, closingBalance: balance }),
+        ).toBe(true)
+      }
     }
   })
 
-  it('keeps its own label when the lowest point is early, even with the same balance', () => {
-    expect(
-      lowestMergesWithEnd({ lowestT: at(0.4), t0, t1, lowestBalance: -90, closingBalance: -90 }),
-    ).toBe(false)
+  it('does not hold for a lowest date that is not a date', () => {
+    for (const closingBalance of [-50, 10]) {
+      expect(endsAtLowest({ lowestT: Number.NaN, lowestBalance: -50, closingBalance })).toBe(false)
+    }
   })
 
-  it('keeps its own label when a late lowest point differs from the closing balance', () => {
-    expect(
-      lowestMergesWithEnd({
-        lowestT: at(0.9),
-        t0,
-        t1,
-        lowestBalance: -131_169.36,
-        closingBalance: -124_669.36,
-      }),
-    ).toBe(false)
-    expect(
-      lowestMergesWithEnd({
-        lowestT: t1,
-        t0,
-        t1,
-        lowestBalance: -131_169.36,
-        closingBalance: -124_669.36,
-      }),
-    ).toBe(false)
+  it('does not hold when the closing balance is another', () => {
+    for (const lowestT of [at(0.9), t1]) {
+      expect(
+        endsAtLowest({ lowestT, lowestBalance: -131_169.36, closingBalance: -124_669.36 }),
+      ).toBe(false)
+    }
   })
 })
 
@@ -218,35 +195,50 @@ describe('placeEndLabel', () => {
     // Left of the drop: the flat run at y=189 strikes the label through.
     expect(hits({ side: 'above', anchor: 'end', dx: 286 - endX }, dot, f7)).toBe(true)
 
-    const placed = placeEndLabel(f7Input)
+    const placed = placeEndLabel(f7Input)!
     expect(placed.side).toBe('below')
     expect(hits(placed, dot, f7)).toBe(false)
     expect(placed).toEqual({ side: 'below', anchor: 'end', dx: 286 - endX })
   })
 
   it('keeps the preferred side when a position on it is clear', () => {
-    const placed = placeEndLabel({ ...f7Input, side: 'below' })
+    const placed = placeEndLabel({ ...f7Input, side: 'below' })!
     expect(placed.side).toBe('below')
     expect(hits(placed, { x: endX, y: endY }, f7)).toBe(false)
   })
 
-  it('stays at the end dot with the preferred side when every position collides', () => {
+  it('has no place when every position collides; a label that must be written stays at the dot', () => {
     // Two long runs, one in each label band: nothing is clear anywhere.
     const blocked: Segment[] = [
       { x1: 0, y1: endY - 19, x2: endX + 20, y2: endY - 19 },
       { x1: 0, y1: endY + 19, x2: endX + 20, y2: endY + 19 },
       { x1: 290, y1: endY - 40, x2: 290, y2: endY + 40 },
     ]
-    expect(placeEndLabel({ ...f7Input, segments: blocked })).toEqual({
-      side: 'above',
-      anchor: 'end',
-      dx: 0,
-    })
-    expect(placeEndLabel({ ...f7Input, side: 'below', segments: blocked })).toEqual({
-      side: 'below',
-      anchor: 'end',
-      dx: 0,
-    })
+    for (const side of ['above', 'below'] as const) {
+      expect(placeEndLabel({ ...f7Input, side, segments: blocked })).toBeNull()
+      expect(placeEndLabel({ ...f7Input, side, segments: blocked, keep: true })).toEqual({
+        side,
+        anchor: 'end',
+        dx: 0,
+      })
+    }
+  })
+
+  it('does not go further from the dot than one label width', () => {
+    // A step 150px before the end: left of it is clear, but reads as another point.
+    const segments: Segment[] = [
+      { x1: endX - 150, y1: endY - 40, x2: endX - 150, y2: endY + 40 },
+      { x1: endX - 150, y1: endY - 19, x2: endX - 20, y2: endY - 19 },
+      { x1: endX - 150, y1: endY + 19, x2: endX - 20, y2: endY + 19 },
+      { x1: endX - 20, y1: endY - 40, x2: endX - 20, y2: endY + 40 },
+    ]
+    const short = estimateLabelWidth('R$ 236,00')
+    expect(placeEndLabel({ ...f7Input, labelWidth: short, segments })).toBeNull()
+  })
+
+  it('judges the padded label where it is drawn, so the step into the dot leaves it free', () => {
+    const segments: Segment[] = [{ x1: endX, y1: endY - 60, x2: endX, y2: endY }]
+    expect(placeEndLabel({ ...f7Input, segments, pad: 8 })).toEqual({ side: 'above', anchor: 'end', dx: 0 })
   })
 
   it('does not move the label on a wide plot with nothing in the way', () => {
@@ -322,7 +314,7 @@ describe('placeEndLabel', () => {
     })
     expect(placed).toEqual({ side: 'above', anchor: 'start', dx: 270 + 4 - 300 })
     expect(
-      labelRectHitsSegments(labelRect({ x: 300, y: 100 }, 'above', 'start', placed.dx, width), segments),
+      labelRectHitsSegments(labelRect({ x: 300, y: 100 }, 'above', 'start', placed!.dx, width), segments),
     ).toBe(false)
   })
 
@@ -343,7 +335,7 @@ describe('placeEndLabel', () => {
       segments,
     })
     expect(placed).toEqual({ side: 'above', anchor: 'end', dx: 270 - 4 - 300 })
-    expect(300 + placed.dx - labelWidth).toBeGreaterThanOrEqual(300 - 280)
+    expect(300 + placed!.dx - labelWidth).toBeGreaterThanOrEqual(300 - 280)
   })
 
   it('does not go left of the plot', () => {
@@ -358,8 +350,83 @@ describe('placeEndLabel', () => {
       segments,
     })
     // Left of the step does not fit inside the plot and right of it has no room:
-    // with the step crossing both sides, the label stays where it is.
-    expect(placed).toEqual({ side: 'above', anchor: 'end', dx: 0 })
+    // with the step crossing both sides, there is no place for it.
+    expect(placed).toBeNull()
+  })
+})
+
+describe('placeZeroLabel with no free corner', () => {
+  // A run of the balance just above and just under the zero line: every corner touches the line.
+  const input = {
+    preferred: 'insideBottomLeft' as const,
+    zeroY: 100,
+    plotLeft: 40,
+    plotWidth: 400,
+    width: 70,
+    maxY: 200,
+    segments: [
+      { x1: 0, y1: 88, x2: 500, y2: 88 },
+      { x1: 0, y1: 112, x2: 500, y2: 112 },
+    ],
+  }
+
+  it('clears a dot on the first or the last day at its painted size, without leaving the corner', () => {
+    // The "Menor" dot is 6px in radius and its outline paints 1px more.
+    for (const [preferred, x] of [
+      ['insideBottomLeft', 40],
+      ['insideBottomRight', 440],
+    ] as const) {
+      const corner = { ...input, preferred, segments: [], dots: [dotRect({ x, y: 96 }, 6)] }
+      expect(placeZeroLabel(corner)).toBe(preferred)
+      const rect = zeroLabelRect(preferred, 100, 40, 400, 70)
+      expect(labelRectsOverlap(rect, dotRect({ x, y: 96 }, 7), 0)).toBe(false)
+    }
+  })
+
+  it('takes a corner clear of the dots rather than stay over one', () => {
+    const dots = [dotRect({ x: 60, y: 90 }, 6)]
+    expect(placeZeroLabel({ ...input, dots })).toBe('insideBottomRight')
+  })
+
+  it('keeps off the dots and the axis', () => {
+    const dots = [dotRect({ x: 60, y: 90 }, 6), dotRect({ x: 420, y: 90 }, 5)]
+    // Above the line both ends hold a dot; under it, the axis is too close.
+    expect(placeZeroLabel({ ...input, dots })).toBe('insideTopLeft')
+    expect(placeZeroLabel({ ...input, dots, maxY: 110 })).toBe('insideBottomLeft')
+  })
+
+  it('keeps off another label while a corner allows it', () => {
+    const labels = [{ left: 45, right: 160, top: 75, bottom: 95 }]
+    expect(placeZeroLabel({ ...input, dots: [], labels })).toBe('insideBottomRight')
+  })
+})
+
+describe('layoutMarkerLabels, "Saldo zero" and the closing value', () => {
+  // The line runs just above the end dot's level, so the only place for the value
+  // is under the dot, where "Saldo zero" would be written by preference.
+  const run: Segment = { x1: 0, y1: 132, x2: 430, y2: 132 }
+  const input = {
+    plotLeft: 40,
+    plotWidth: 400,
+    maxY: 300,
+    rightRoom: 8,
+    segments: [run],
+    end: { dot: { x: 440, y: 150 }, radius: 5, labelWidth: 70, side: 'below' as const, isLowest: false },
+    low: null,
+    zero: { preferred: 'insideTopRight' as const, zeroY: 150, width: 70 },
+  }
+
+  it('moves "Saldo zero" to another corner of its line to make room for the value', () => {
+    expect(layoutMarkerLabels(input)).toEqual({
+      zero: 'insideTopLeft',
+      low: null,
+      end: { side: 'below', anchor: 'end', dx: 0 },
+    })
+  })
+
+  it('leaves the value out, and "Saldo zero" where it was, when no corner helps', () => {
+    const segments = [run, { x1: 0, y1: 165, x2: 130, y2: 165 }]
+    expect(layoutMarkerLabels({ ...input, segments })).toEqual({ zero: 'insideTopRight', low: null, end: null })
   })
 })
 
@@ -506,6 +573,27 @@ describe('balanceAxisTicks', () => {
     const ticks = balanceAxisTicks([200, 300], -750)
     expect(ticks[0]).toBeLessThanOrEqual(-750)
     expect(ticks.some((tick) => Object.is(tick, -0))).toBe(false)
+  })
+})
+
+describe('balanceAxisDomain', () => {
+  it('ends at the ticks when the lowest balance already has room for its label', () => {
+    expect(balanceAxisDomain([15_000, 20_000, 35_000], 19_676)).toEqual([15_000, 35_000])
+  })
+
+  it('reaches just far enough under a lowest balance close to the bottom', () => {
+    const [bottom, top] = balanceAxisDomain([-20_000, 0, 20_000, 40_000], -11_973)
+    expect(top).toBe(40_000)
+    expect((-11_973 - bottom) / (top - bottom)).toBeCloseTo(0.22, 5)
+  })
+
+  it('goes under zero for a lowest balance that is positive but next to it', () => {
+    for (const lowest of [0, 50, 300]) {
+      const [bottom, top] = balanceAxisDomain([0, 1000, 2000], lowest)
+      expect(top).toBe(2000)
+      expect(bottom).toBeLessThan(0)
+      expect((lowest - bottom) / (top - bottom)).toBeCloseTo(0.22, 5)
+    }
   })
 })
 

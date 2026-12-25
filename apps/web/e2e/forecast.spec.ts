@@ -140,7 +140,8 @@ test.describe('Cenário — Previsão de caixa', () => {
     await expect(page.getByText(/^Menor saldo /)).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('negativo em')
     await expect(page.getByText(/Sem conta, fora do saldo/)).toBeVisible()
-    await expect(page.getByText('Renda extra').first()).toBeVisible()
+    // In the list: the curve's markers carry the same names as hover text.
+    await expect(page.getByRole('listitem').filter({ hasText: 'Renda extra' }).first()).toBeVisible()
     // The projected recurring source goes without saying on this page.
     await expect(page.getByText(/Recorrente projetado/)).toHaveCount(0)
 
@@ -304,6 +305,6 @@ test.describe('Cenário — Recorrentes e previsão no celular (390px)', () => {
     await goTo(page, 'Previsão')
     await expect(page.getByRole('heading', { name: 'Previsão de caixa' })).toBeVisible()
     await expect(page.getByText(/^hoje /)).toBeVisible()
-    await expect(page.getByText('Internet fibra').first()).toBeVisible()
+    await expect(page.getByRole('listitem').filter({ hasText: 'Internet fibra' }).first()).toBeVisible()
   })
 })

@@ -1,11 +1,11 @@
-/* Cash-flow forecast: one dated ledger.
-   From the top: the controls, the answer (the lowest balance and its date), a
-   short curve, the late bills, then month by month with the balance after every
-   entry. Amber is only ever "late" or about what may be recorded already. Every
-   value comes from the tokens in index.css. */
+/* Cash-flow forecast: the balance curve over one dated ledger.
+   From the top: the controls, the answer (the lowest balance and its date) on
+   the curve it belongs to, the period totals, the late bills, then month by
+   month with the balance after every entry. Amber is only ever "late" or about
+   what may be recorded already. Every value comes from the tokens in index.css. */
 
-/* A desktop window is short: the page starts closer to the top bar, so five
-   dated rows fit under the answer even with a warning. */
+/* A desktop window is short: the page starts closer to the top bar, so the
+   curve gets the height and the ledger still begins on the first screen. */
 @media (min-width: 900px) {
   .forecast-page {
     margin-top: calc(-1 * (var(--space-md) + var(--space-xs)));
@@ -124,8 +124,7 @@
   }
 }
 
-/* The short window again: with the warning, the fifth dated row stays whole,
-   and the two lines above the ledger do not push it down. */
+/* The short window again: what sits above the curve stays tight. */
 @media (min-width: 900px) {
   .forecast-page .page-header {
     margin-bottom: var(--space-xs);
@@ -201,7 +200,13 @@
   margin-bottom: var(--space-xs);
 }
 
+/* The head of the curve: the lowest balance on the left, over the plot, and the
+   two ends of the line on the right, on one baseline. */
 .forecast-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-sm);
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   color: var(--ink-secondary);
@@ -209,47 +214,45 @@
 }
 
 /* A part that does not fit goes to the next line whole: "negativo" stays with its amount. */
-.forecast-answer > span {
+.forecast-answer > span,
+.forecast-answer-ends > span {
   display: inline-block;
 }
 
-.forecast-answer > span:not(:last-child)::after {
+.forecast-answer-today::after {
   content: ' ·';
   content: ' ·' / '';
 }
 
 .forecast-answer-lowest {
+  margin-inline-end: auto;
   font-size: var(--fs-figure);
   font-weight: 600;
   color: var(--ink-primary);
 }
 
-/* The one large figure: the size of the page title. The tight line height keeps
-   the answer line, and so the ledger under it, where it was. */
+/* The one large figure of the page. */
 .forecast-answer-lowest .money {
-  font-size: var(--fs-headline);
+  font-size: var(--fs-hero);
   font-weight: 600;
-  line-height: 1;
+  line-height: var(--lh-hero);
 }
 
 @media (min-width: 900px) {
-  /* Below, the chart's dates keep their distance from the ledger's notes. */
   .forecast-hero {
     gap: calc(var(--space-xs) / 2);
     margin-bottom: var(--space-xs);
   }
-
-  .forecast-answer {
-    line-height: var(--lh-label);
-  }
 }
 
-/* The period totals: one quiet line under the answer. */
+/* The period totals: one quiet line under the curve. */
 .forecast-facts {
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-lg);
   margin: 0;
+  /* The same left edge as the notes and rows under it. */
+  padding-inline: var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
@@ -301,7 +304,8 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-/* The chart and, under it, what is outside the balance and the currency note. */
+/* The chart and, under it, the totals, what is outside the balance and the
+   currency note. */
 .forecast-hero-side {
   container: forecast-side / inline-size;
   display: flex;
@@ -380,10 +384,11 @@
   cursor: pointer;
 }
 
-/* Short on purpose: the curve gives the shape, the ledger gives the figures. */
+/* The main picture of the page: it grows with the window's height. The floor is
+   in rem, so large text keeps room for the labels on it. */
 .balance-plot {
   width: 100%;
-  height: 5.25rem;
+  height: clamp(12rem, 36vh, 24rem);
 }
 
 /* Marker labels sit above the plot box. */
@@ -403,12 +408,22 @@
   stroke-width: 0.125rem;
 }
 
+/* The end of the line is a ring; the lowest point is filled. */
 .balance-dot-balance {
-  fill: var(--chart-income);
+  fill: var(--bg-page);
+  stroke: var(--ink-primary);
 }
 
 .balance-dot-low {
   fill: var(--ink-primary);
+}
+
+.balance-dot-low.is-negative {
+  fill: var(--negative);
+}
+
+.balance-dot-balance.is-negative {
+  stroke: var(--negative);
 }
 
 /* The page colour as an outline keeps the value legible over the line. */
@@ -425,6 +440,21 @@
 
 .balance-marker-label {
   fill: var(--ink-primary);
+}
+
+.balance-marker-label.is-negative {
+  fill: var(--negative);
+}
+
+/* The stripes of the stretch below zero. */
+.balance-hatch-ground {
+  fill: var(--negative-soft);
+}
+
+.balance-hatch-line {
+  stroke: var(--negative);
+  stroke-width: 2;
+  stroke-opacity: 0.6;
 }
 
 /* The largest events: a smaller dot and a quieter label than the two values the

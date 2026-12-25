@@ -232,12 +232,36 @@ requisição:
   conta (que mostra a moeda de cada conta) e, com mais de uma moeda, uma aba por
   moeda; a nota de que os valores não são convertidos acompanha as abas. Tudo o
   que vem abaixo é **de uma moeda só**:
-  - o alerta de saldo negativo, a frase com o menor saldo e a data, o saldo de
-    hoje e o do fim, e os totais do período;
-  - uma curva de saldo baixa (Recharts, um eixo por denominação, com nome
-    acessível). Clicar num ponto, ou chegar a ele pelas setas e apertar Enter,
-    leva ao mês. Nela não há valores escritos nem marcas de eventos;
-  - o aviso de fluxos sem conta;
+  - o alerta de saldo negativo e a frase com o menor saldo e a data (a única
+    cifra grande da página), com o saldo de hoje e o do fim;
+  - logo abaixo, a curva de saldo, o maior elemento da primeira tela (Recharts,
+    um eixo por denominação, com nome acessível). A altura acompanha a da janela
+    (36% dela, entre `12rem` e `24rem`). Clicar num ponto, ou chegar a ele pelas
+    setas e apertar Enter, leva ao mês. Nela:
+    - o menor saldo é um ponto cheio com "Menor", o valor e a data (com o ano em
+      horizontes de mais de 200 dias). O saldo do fim é um ponto vazado. Quando a
+      linha termina no próprio menor saldo, desde qualquer ponto do horizonte, só
+      o rótulo do menor é escrito. Uma data do menor saldo inválida não põe
+      "Menor" na curva, e o fim fica como nos demais casos;
+    - quando o menor saldo é negativo, o eixo inclui o zero, traçado em linha
+      cheia com o nome "Saldo zero", e a área entre ele e a curva abaixo dele é
+      listrada: a diferença não depende só da cor. O nome vai para a outra ponta
+      (ou o outro lado) da linha quando o lugar de sempre tem a curva, um ponto
+      ou o rótulo do menor. Se os quatro cantos tocam algo, fica num canto livre
+      de pontos e rótulos, mesmo que a curva passe por ele;
+    - os rótulos têm prioridade: "Menor", depois "Saldo zero", depois o valor do
+      fim, e cada um se ajeita em volta dos anteriores. O valor do fim é escrito
+      junto do próprio ponto (afastado no máximo cerca de uma largura do rótulo),
+      fora da curva e dos outros rótulos. Sem lugar assim, "Saldo zero" passa a
+      outro canto livre; se ainda não houver, o valor fica fora da curva, pois a
+      frase acima do gráfico já o diz. Com o texto ampliado, ele continua no
+      próprio ponto e pode ficar sobre a curva, com contorno;
+    - os maiores eventos têm o valor compacto escrito, com o nome ao passar o
+      mouse, onde houver lugar livre;
+    - o eixo desce um pouco além do último degrau, inclusive abaixo de zero,
+      quando falta lugar para o rótulo sob o menor ponto, e nenhum rótulo passa da
+      linha das datas. Isso é só desenho: nenhum valor é calculado.
+  - os totais do período e o aviso de fluxos sem conta;
   - o livro: primeiro as atrasadas (`dueStatus` `LATE`), cada uma com o
     vencimento (`dueDate`), sob "Atrasadas listadas" com `lateCount` e
     `lateTotal`; só com receita atrasada o título é "Em atraso", sem número.

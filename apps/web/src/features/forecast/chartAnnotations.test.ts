@@ -48,6 +48,14 @@ describe('pickLargestEvents', () => {
   })
 })
 
+describe('placeLowestLabel and the date axis', () => {
+  it('goes above the dot when the label under it would reach the axis', () => {
+    const input = { dotX: 200, dotY: 150, labelWidth: 80, minX: 0, maxX: 500, segments: [] }
+    expect(placeLowestLabel({ ...input, preferred: 'middle', maxY: 178 }).side).toBe('below')
+    expect(placeLowestLabel({ ...input, preferred: 'middle', maxY: 170 }).side).toBe('above')
+  })
+})
+
 describe('shortenText', () => {
   it('keeps a short text', () => {
     expect(shortenText('Aluguel', 14)).toBe('Aluguel')
