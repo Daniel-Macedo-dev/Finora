@@ -56,6 +56,23 @@ export function balanceAxisTicks(plotted: number[], lowest: number): number[] {
   return niceTicks(low - span * 0.18, high + span * 0.12)
 }
 
+/** Least share of the axis kept under the lowest value: the room its label is written in. */
+const ROOM_UNDER_LOWEST = 0.2
+
+/**
+ * Where the balance axis starts and ends: at its first and last tick, unless the
+ * lowest balance is so close to the bottom that its label would not fit under
+ * it. The axis then reaches a little further, with no tick of its own. A balance
+ * that never goes negative is not taken under zero for this. Layout only.
+ */
+export function balanceAxisDomain(ticks: number[], lowest: number): [number, number] {
+  const first = ticks[0]
+  const top = ticks[ticks.length - 1]
+  if (!Number.isFinite(lowest)) return [first, top]
+  const wanted = (lowest - ROOM_UNDER_LOWEST * top) / (1 - ROOM_UNDER_LOWEST)
+  return [Math.min(first, lowest < 0 ? wanted : Math.max(wanted, 0)), top]
+}
+
 /**
  * Which side of the last point the end label goes on. The line is a step, so the
  * level before the last change arrives as a vertical segment beside the label:
@@ -123,6 +140,8 @@ export function lowestMergesWithEnd(input: {
 const LABEL_CHAR_PX = 7
 /** Air between a label and a step line. */
 const LABEL_STEP_GAP_PX = 4
+/** How far a label steps aside to clear the vertical over its own dot. */
+const BESIDE_STEP_PX = LABEL_STEP_GAP_PX + 1
 
 /**
  * Estimated width of a marker label, in pixels (see `.balance-marker-label`).
@@ -298,7 +317,10 @@ export function placeEndLabel(input: {
  * Where the "Menor" label goes. It starts below the lowest dot at `preferred` (the
  * anchor for the dot's place in the horizon); if the line crosses that rectangle it
  * tries the other anchors, then the same on the other side of the dot, inside
- * `minX`..`maxX`. When nothing is clear it keeps the starting placement. Layout only.
+ * `minX`..`maxX` and no lower than `maxY` (the date axis). Last, it steps `dx`
+ * aside from the dot: the step that comes down to the lowest point is a vertical
+ * right over it. When nothing is clear it keeps the starting placement. Layout
+ * only.
  */
 export function placeLowestLabel(input: {
   dotX: number
@@ -307,19 +329,35 @@ export function placeLowestLabel(input: {
   labelWidth: number
   minX: number
   maxX: number
+  maxY?: number
   segments: Segment[]
   /** Rectangles the label must also keep clear of (the end label and its dot). */
   obstacles?: LabelRect[]
-}): { side: LabelSide; anchor: LabelAnchor } {
+}): { side: LabelSide; anchor: LabelAnchor; dx?: number } {
   const { dotX, dotY, preferred, labelWidth, minX, maxX, segments, obstacles = [] } = input
+  const { maxY = Number.POSITIVE_INFINITY } = input
   const anchors = [preferred, ...(['start', 'middle', 'end'] as const).filter((a) => a !== preferred)]
+  const isClear = (side: LabelSide, anchor: LabelAnchor, dx: number) => {
+    const rect = labelRect({ x: dotX, y: dotY }, side, anchor, dx, labelWidth)
+    return (
+      rect.left >= minX &&
+      rect.right <= maxX &&
+      rect.bottom <= maxY &&
+      !labelRectHitsSegments(rect, segments) &&
+      !obstacles.some((obstacle) => labelRectsOverlap(rect, obstacle))
+    )
+  }
   for (const side of ['below', 'above'] as const) {
     for (const anchor of anchors) {
-      const rect = labelRect({ x: dotX, y: dotY }, side, anchor, 0, labelWidth)
-      if (rect.left < minX || rect.right > maxX) continue
-      if (labelRectHitsSegments(rect, segments)) continue
-      if (obstacles.some((obstacle) => labelRectsOverlap(rect, obstacle))) continue
-      return { side, anchor }
+      if (isClear(side, anchor, 0)) return { side, anchor }
+    }
+  }
+  for (const side of ['below', 'above'] as const) {
+    for (const [anchor, dx] of [
+      ['start', BESIDE_STEP_PX],
+      ['end', -BESIDE_STEP_PX],
+    ] as const) {
+      if (isClear(side, anchor, dx)) return { side, anchor, dx }
     }
   }
   return { side: 'below', anchor: preferred }

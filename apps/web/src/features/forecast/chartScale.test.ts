@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  balanceAxisDomain,
   balanceAxisTicks,
   compactMoney,
   dateTickLabel,
@@ -506,6 +507,22 @@ describe('balanceAxisTicks', () => {
     const ticks = balanceAxisTicks([200, 300], -750)
     expect(ticks[0]).toBeLessThanOrEqual(-750)
     expect(ticks.some((tick) => Object.is(tick, -0))).toBe(false)
+  })
+})
+
+describe('balanceAxisDomain', () => {
+  it('ends at the ticks when the lowest balance already has room for its label', () => {
+    expect(balanceAxisDomain([15_000, 20_000, 35_000], 19_676)).toEqual([15_000, 35_000])
+  })
+
+  it('reaches just far enough under a lowest balance close to the bottom', () => {
+    const [bottom, top] = balanceAxisDomain([-20_000, 0, 20_000, 40_000], -11_973)
+    expect(top).toBe(40_000)
+    expect((-11_973 - bottom) / (top - bottom)).toBeCloseTo(0.2, 5)
+  })
+
+  it('does not take a balance that never goes negative under zero for it', () => {
+    expect(balanceAxisDomain([0, 1000, 2000], 50)).toEqual([0, 2000])
   })
 })
 

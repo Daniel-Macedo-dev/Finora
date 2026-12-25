@@ -628,12 +628,12 @@ describe('ForecastPage', () => {
     expect(screen.queryByText(/Recorrente projetado/)).not.toBeInTheDocument()
   })
 
-  it('sets the lowest balance amount as large as the page title, and no other figure of the answer', async () => {
+  it('sets the lowest balance amount as the one large figure of the answer', async () => {
     renderForecast(BASE_FORECAST)
     await screen.findByText(/Menor saldo/)
     const rules = [...cssRules('index.css'), ...cssRules('features/forecast/forecast.css')]
     const amount = (part: string) => document.querySelector(`.forecast-answer-${part} .money`)!
-    expect(declaredValue(amount('lowest'), 'font-size', rules)).toBe('var(--fs-headline)')
+    expect(declaredValue(amount('lowest'), 'font-size', rules)).toBe('var(--fs-hero)')
     expect(declaredValue(amount('lowest'), 'font-weight', rules)).toBe('600')
     for (const part of ['today', 'end']) {
       expect(declaredValue(amount(part), 'font-size', rules), part).toBeUndefined()
@@ -1472,10 +1472,15 @@ describe('forecast.css', () => {
     )
   })
 
-  it('sets no display-size figure and keeps the curve short, so the ledger is on the first screen', async () => {
+  it('gives the curve a tall plot that follows the window, with a floor in rem for large text', async () => {
     const css = await loadCss()
-    expect(css).not.toMatch(/--fs-(display|hero)/)
-    expect(css.match(/\.balance-plot\s*\{[^}]*\}/)?.[0] ?? '').toContain('height: 5.25rem')
+    expect(css.match(/\.balance-plot\s*\{[^}]*\}/)?.[0] ?? '').toContain('height: clamp(12rem, 36vh, 24rem)')
+  })
+
+  it('tells the stretch below zero by stripes in both themes, from the tokens', async () => {
+    const css = await loadCss()
+    expect(css.match(/\.balance-hatch-ground\s*\{[^}]*\}/)?.[0]).toContain('var(--negative-soft)')
+    expect(css.match(/\.balance-hatch-line\s*\{[^}]*\}/)?.[0]).toContain('stroke: var(--negative)')
   })
 
   it('never cuts a name: description, account and source wrap', async () => {

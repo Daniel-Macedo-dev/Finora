@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import {
   Area,
   AreaChart,
@@ -18,6 +18,7 @@ import { formatDate } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
 import {
   END_LABEL_PAD_PX,
+  balanceAxisDomain,
   balanceAxisTicks,
   compactMoney,
   compactSigned,
@@ -56,8 +57,6 @@ interface BalanceChartProps {
   to: string
   /** Called with the date of the point clicked, or chosen with the arrow keys and Enter. */
   onPickDate?: (date: string) => void
-  /** Set for a short plot, where nothing is written above the line: no headroom is kept for it. */
-  compact?: boolean
 }
 
 const DAY_MS = 86_400_000
@@ -66,7 +65,8 @@ const DAY_MS = 86_400_000
  * A plot shorter than this (at the default text size) has no room for values
  * written on the line: the end and lowest points keep their dots, the figures are
  * in the sentence above the chart, and no event is marked. A label under the last
- * point would otherwise land on the date axis.
+ * point would otherwise land on the date axis. The page's plot is taller than
+ * this at every window size; the rule is the floor for a squeezed one.
  */
 const SHORT_PLOT_PX = 100
 
@@ -141,14 +141,33 @@ interface MarkerProps {
   /** Above or below the dot. */
   side: 'above' | 'below'
   tone: 'balance' | 'low'
+  /** The value of the dot is below zero. */
+  negative?: boolean
   textScale?: number
 }
 
 /** A dot with its value written next to it: the chart names what matters. */
-function Marker({ cx = 0, cy = 0, label, anchor, dx = 0, labelX, side, tone, textScale }: MarkerProps) {
+function Marker({
+  cx = 0,
+  cy = 0,
+  label,
+  anchor,
+  dx = 0,
+  labelX,
+  side,
+  tone,
+  negative,
+  textScale,
+}: MarkerProps) {
+  const sign = negative ? ' is-negative' : ''
   return (
     <g>
-      <circle cx={cx} cy={cy} r={5} className={`balance-dot balance-dot-${tone}`} />
+      <circle
+        cx={cx}
+        cy={cy}
+        r={tone === 'low' ? 6 : 5}
+        className={`balance-dot balance-dot-${tone}${sign}`}
+      />
       {label && (
         <text
           x={labelX ?? cx}
@@ -156,7 +175,7 @@ function Marker({ cx = 0, cy = 0, label, anchor, dx = 0, labelX, side, tone, tex
           dx={dx}
           dy={labelBaseline(side, textScale)}
           textAnchor={anchor}
-          className="balance-marker-label"
+          className={`balance-marker-label${sign}`}
         >
           {label}
         </text>
@@ -252,6 +271,7 @@ interface EndInfo {
 function endObstacles(geometry: StepGeometry, end: EndInfo): LabelRect[] {
   const dot = geometry.pixel(end.t, end.balance)
   if (!dot) return []
+  if (!end.label) return [dotRect(dot)]
   const placement = endPlacementAt(geometry, dot, end.label, end.side)
   return [
     dotRect(dot),
@@ -265,6 +285,29 @@ function endObstacles(geometry: StepGeometry, end: EndInfo): LabelRect[] {
   ]
 }
 
+/** What the "Menor" label keeps clear of: the end dot and its label, and "Saldo zero". */
+function lowObstacles(
+  geometry: StepGeometry,
+  end: EndInfo,
+  zero: ZeroLabelPosition | null,
+  t0: number,
+): LabelRect[] {
+  const obstacles = endObstacles(geometry, end)
+  const zeroY = zero ? geometry.pixel(t0, 0)?.y : undefined
+  if (zero && zeroY !== undefined) {
+    obstacles.push(
+      zeroLabelRect(
+        zero,
+        zeroY,
+        geometry.plotLeft,
+        geometry.plotWidth,
+        estimateLabelWidth('Saldo zero'),
+      ),
+    )
+  }
+  return obstacles
+}
+
 /** Where the "Menor" label goes for the lowest dot, clear of the end label. */
 function lowPlacementAt(
   geometry: StepGeometry,
@@ -272,7 +315,7 @@ function lowPlacementAt(
   label: string,
   fraction: number,
   obstacles: LabelRect[] = [],
-): { side: 'above' | 'below'; anchor: LabelAnchor } {
+): { side: 'above' | 'below'; anchor: LabelAnchor; dx?: number } {
   return placeLowestLabel({
     dotX: dot.x,
     dotY: dot.y,
@@ -280,6 +323,7 @@ function lowPlacementAt(
     labelWidth: estimateLabelWidth(label),
     minX: geometry.plotLeft,
     maxX: geometry.plotLeft + geometry.plotWidth + CHART_MARGIN_RIGHT,
+    maxY: geometry.plotTop + geometry.plotHeight,
     segments: geometry.segments,
     obstacles,
   })
@@ -290,6 +334,9 @@ interface EndMarkerProps {
   cy?: number
   label: string
   side: 'above' | 'below'
+  /** The label names the lowest balance: the lowest point is the last day. */
+  lowest: boolean
+  negative: boolean
   /** The plotted points, in line order. */
   points: ChartPoint[]
 }
@@ -298,7 +345,7 @@ interface EndMarkerProps {
  * The end dot and its value. The label goes where no piece of the line crosses it:
  * at the dot, beside the step before it, or on the other side of the dot.
  */
-function EndMarker({ cx = 0, cy = 0, label, side, points }: EndMarkerProps) {
+function EndMarker({ cx = 0, cy = 0, label, side, lowest, negative, points }: EndMarkerProps) {
   const geometry = useStepGeometry(points)
 
   const placement: EndLabelPlacement = geometry
@@ -314,7 +361,8 @@ function EndMarker({ cx = 0, cy = 0, label, side, points }: EndMarkerProps) {
       dx={placement.dx}
       labelX={cx - endLabelPad(placement)}
       side={placement.side}
-      tone="balance"
+      tone={lowest ? 'low' : 'balance'}
+      negative={negative}
     />
   )
 }
@@ -332,18 +380,32 @@ interface LowMarkerProps {
   points: ChartPoint[]
   /** The end marker, whose label this one must not cover. */
   end: EndInfo
+  /** Where "Saldo zero" is written, and the start of the time axis to find its line. */
+  zero: ZeroLabelPosition | null
+  t0: number
+  negative: boolean
 }
 
 /**
  * The "Menor" dot: its label sits below it unless the line crosses that place or
  * the end label is there.
  */
-function LowMarker({ cx = 0, cy = 0, label, fraction, points, end }: LowMarkerProps) {
+function LowMarker({
+  cx = 0,
+  cy = 0,
+  label,
+  fraction,
+  points,
+  end,
+  zero,
+  t0,
+  negative,
+}: LowMarkerProps) {
   const geometry = useStepGeometry(points)
   const preferred = anchorFor(fraction)
 
-  const placement: { side: 'above' | 'below'; anchor: LabelAnchor } = geometry
-    ? lowPlacementAt(geometry, { x: cx, y: cy }, label, fraction, endObstacles(geometry, end))
+  const placement: { side: 'above' | 'below'; anchor: LabelAnchor; dx?: number } = geometry
+    ? lowPlacementAt(geometry, { x: cx, y: cy }, label, fraction, lowObstacles(geometry, end, zero, t0))
     : { side: 'below', anchor: preferred }
 
   return (
@@ -352,8 +414,10 @@ function LowMarker({ cx = 0, cy = 0, label, fraction, points, end }: LowMarkerPr
       cy={cy}
       label={geometry && geometry.plotHeight < SHORT_PLOT_PX ? '' : label}
       anchor={placement.anchor}
+      dx={placement.dx}
       side={placement.side}
       tone="low"
+      negative={negative}
     />
   )
 }
@@ -442,11 +506,11 @@ function EventMarkers({ marks, points, closing, low, zero, t0 }: EventMarkersPro
       lowDot,
       low.label,
       low.fraction,
-      endObstacles(geometry, closing),
+      lowObstacles(geometry, closing, zero, t0),
     )
     obstacles.push(
       dotRect(lowDot),
-      labelRect(lowDot, placement.side, placement.anchor, 0, estimateLabelWidth(low.label)),
+      labelRect(lowDot, placement.side, placement.anchor, placement.dx ?? 0, estimateLabelWidth(low.label)),
     )
   }
   const zeroY = zero ? geometry.pixel(t0, 0)?.y : undefined
@@ -511,7 +575,8 @@ function LargeTextMarkers({
   t0,
   textScale,
   yTicks,
-}: EventMarkersProps & { textScale: number; yTicks: number[] }) {
+  lowestAtEnd,
+}: EventMarkersProps & { textScale: number; yTicks: number[]; lowestAtEnd: boolean }) {
   const geometry = useStepGeometry(points)
   if (!geometry) return null
 
@@ -554,7 +619,8 @@ function LargeTextMarkers({
 
   const endText = endDot && { x: endDot.x - END_LABEL_PAD_PX, y: endDot.y }
   const short = plotHeight < SHORT_PLOT_PX * textScale
-  const endPlacement = endText && !short ? take(endText, closing.label, 'end', closing.side) : null
+  const endPlacement =
+    endText && closing.label && !short ? take(endText, closing.label, 'end', closing.side) : null
   const lowPlacement =
     low && lowDot && !short ? take(lowDot, low.label, anchorFor(low.fraction), 'below') : null
 
@@ -623,7 +689,8 @@ function LargeTextMarkers({
           anchor={endPlacement?.anchor ?? 'end'}
           labelX={endDot.x - END_LABEL_PAD_PX}
           side={endPlacement?.side ?? closing.side}
-          tone="balance"
+          tone={lowestAtEnd ? 'low' : 'balance'}
+          negative={closing.balance < 0}
           textScale={textScale}
         />
       )}
@@ -635,6 +702,7 @@ function LargeTextMarkers({
           anchor={lowPlacement?.anchor ?? 'start'}
           side={lowPlacement?.side ?? 'below'}
           tone="low"
+          negative={low.balance < 0}
           textScale={textScale}
         />
       )}
@@ -652,11 +720,15 @@ function LargeTextMarkers({
  * would make the taller line look like the larger sum.
  *
  * <p>The horizontal axis is real time, so a long gap between two events looks
- * like one. Where the plot is tall enough, the end value and the lowest point are
- * written on the chart; the rest is in the tooltip and in the ledger below.
+ * like one. It is the main picture of the page: the lowest point is named on it
+ * with its value and date, the end value too when it is another figure, and a
+ * balance below zero is hatched under a solid zero line. The rest is in the
+ * tooltip and in the ledger below.
  */
-export default function BalanceChart({ summary, events, from, to, onPickDate, compact }: BalanceChartProps) {
+export default function BalanceChart({ summary, events, from, to, onPickDate }: BalanceChartProps) {
   const currency = summary.currency
+  // Only what a url(#…) reference takes.
+  const hatchId = `balance-below-${useId().replace(/[^\w-]/g, '')}`
   const [plotNode, setPlotNode] = useState<HTMLDivElement | null>(null)
   const textScale = useTextScale(plotNode)
   const largeText = textScale > 1
@@ -685,7 +757,8 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
     const t1 = toTime(to)
     const timeAxisOk = Number.isFinite(t0) && Number.isFinite(t1)
     const yTicks = balanceAxisTicks(
-      points.map((point) => point.balance),
+      // A balance that goes negative always shows where zero is.
+      [...points.map((point) => point.balance), ...(summary.lowestBalance < 0 ? [0] : [])],
       summary.lowestBalance,
     )
     const xTicks = timeAxisOk
@@ -726,7 +799,7 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
   }
 
   const { points, t0, t1, yTicks, xTicks, longSpan } = model
-  const domain: [number, number] = [yTicks[0], yTicks[yTicks.length - 1]]
+  const domain = balanceAxisDomain(yTicks, summary.lowestBalance)
   const hasNegative = summary.lowestBalance < 0
   const crossesZero = domain[0] < 0 && domain[1] > 0
 
@@ -740,11 +813,33 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
   })
   const range = t1 - t0 || 1
 
+  // One label says the lowest point when it is also where the line ends: on the
+  // last day, or at the start of a flat stretch that runs to the end.
+  const lowestAtEnd = lowestIsEnd && !(lowestT < t1)
   const endSide = endLabelSide(points.map((point) => point.balance))
-  const endLabel = formatMoney(summary.closingBalance, currency)
-  const lowLabel = lowestIsEnd
-    ? ''
-    : `Menor ${formatMoney(summary.lowestBalance, currency)} · ${dateTickLabel(lowestT, false)}`
+  // The date in words; with its year once the horizon is long enough to repeat a day.
+  const lowestDay = Number.isFinite(lowestT)
+    ? ` · ${dateTickLabel(lowestT, false)}${longSpan ? ` ${new Date(lowestT).getUTCFullYear()}` : ''}`
+    : ''
+  const lowestText = `Menor ${formatMoney(summary.lowestBalance, currency)}${lowestDay}`
+  const endLabel = lowestAtEnd
+    ? lowestText
+    : lowestIsEnd
+      ? ''
+      : formatMoney(summary.closingBalance, currency)
+  const low = lowestAtEnd
+    ? null
+    : {
+        t: lowestT,
+        balance: summary.lowestBalance,
+        label: lowestText,
+        fraction: (lowestT - t0) / range,
+      }
+  const zero =
+    hasNegative && crossesZero
+      ? zeroLabelPosition(summary.openingBalance, summary.closingBalance)
+      : null
+  const closing: EndInfo = { t: t1, balance: summary.closingBalance, label: endLabel, side: endSide }
 
   // The largest events the API returned for this currency, minus any that sit on
   // the end or the lowest dot (those already have a marker).
@@ -757,7 +852,7 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
     .filter((event) => {
       const t = toTime(event.date)
       const onEnd = t === t1 && event.balanceAfter === summary.closingBalance
-      const onLowest = !lowestIsEnd && t === lowestT && event.balanceAfter === summary.lowestBalance
+      const onLowest = !lowestAtEnd && t === lowestT && event.balanceAfter === summary.lowestBalance
       return !onEnd && !onLowest
     })
     .map((event) => ({
@@ -782,52 +877,39 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
           cy={props.cy}
           label={endLabel}
           side={endSide}
+          lowest={lowestAtEnd}
+          negative={summary.closingBalance < 0}
           points={points}
         />
       )}
     />,
   )
-  if (!lowestIsEnd) {
+  if (low) {
     markers.push(
       <ReferenceDot
         key="low"
-        x={lowestT}
-        y={summary.lowestBalance}
-        r={5}
+        x={low.t}
+        y={low.balance}
+        r={6}
         ifOverflow="visible"
         shape={(props: { cx?: number; cy?: number }) => (
           <LowMarker
             cx={props.cx}
             cy={props.cy}
-            label={lowLabel}
-            fraction={(lowestT - t0) / range}
+            label={low.label}
+            fraction={low.fraction}
             points={points}
-            end={{ t: t1, balance: summary.closingBalance, label: endLabel, side: endSide }}
+            end={closing}
+            zero={zero}
+            t0={t0}
+            negative={low.balance < 0}
           />
         )}
       />,
     )
   }
 
-  const closing: EndInfo = { t: t1, balance: summary.closingBalance, label: endLabel, side: endSide }
-  const labels: EventMarkersProps = {
-    marks: eventMarks,
-    points,
-    closing,
-    low: lowestIsEnd
-      ? null
-      : {
-          t: lowestT,
-          balance: summary.lowestBalance,
-          label: lowLabel,
-          fraction: (lowestT - t0) / range,
-        },
-    zero:
-      hasNegative && crossesZero
-        ? zeroLabelPosition(summary.openingBalance, summary.closingBalance)
-        : null,
-    t0,
-  }
+  const labels: EventMarkersProps = { marks: eventMarks, points, closing, low, zero, t0 }
 
   // The tooltip is the point under the pointer, or the one the arrow keys are on.
   const pick = (chart: HTMLElement) => {
@@ -860,14 +942,28 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={points}
-            // Compact keeps only the room of the dot and half a tick label.
             margin={{
-              top: Math.round((compact ? 8 : 28) * textScale),
+              top: Math.round(28 * textScale),
               right: CHART_MARGIN_RIGHT,
-              bottom: compact ? 0 : 4,
+              bottom: 4,
               left: 0,
             }}
           >
+            {zero && (
+              <defs>
+                {/* Below zero is told by the stripes, not by the red alone. */}
+                <pattern
+                  id={hatchId}
+                  patternUnits="userSpaceOnUse"
+                  width={7}
+                  height={7}
+                  patternTransform="rotate(45)"
+                >
+                  <rect width={7} height={7} className="balance-hatch-ground" />
+                  <line x1={1} y1={0} x2={1} y2={7} className="balance-hatch-line" />
+                </pattern>
+              </defs>
+            )}
             <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
             <XAxis
               dataKey="t"
@@ -879,8 +975,7 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
               interval={0}
               axisLine={{ stroke: 'var(--border-strong)' }}
               tickLine={false}
-              // Compact ends the band a little under the dates.
-              height={Math.round((compact ? 24 : 30) * textScale)}
+              height={Math.round(30 * textScale)}
               tick={(props: Omit<TickProps, 'longSpan' | 'textScale' | 'ticks' | 't0' | 't1'>) => (
                 <DateTick
                   {...props}
@@ -913,36 +1008,52 @@ export default function BalanceChart({ summary, events, from, to, onPickDate, co
                 />
               )}
             />
-            {hasNegative && crossesZero && (
+            {zero && (
+              // Only the stretch under zero: between the zero line and the balance.
+              <Area
+                type="stepAfter"
+                className="balance-below-zero"
+                dataKey={(point: ChartPoint) => Math.min(point.balance, 0)}
+                baseValue={0}
+                stroke="none"
+                fill={`url(#${hatchId})`}
+                fillOpacity={1}
+                activeDot={false}
+                isAnimationActive={false}
+              />
+            )}
+            {zero && (
               <ReferenceLine
                 y={0}
                 stroke="var(--negative)"
-                strokeDasharray="4 4"
+                strokeWidth={1.5}
                 label={
                   largeText
                     ? undefined
-                    : {
-                        value: 'Saldo zero',
-                        position: zeroLabelPosition(summary.openingBalance, summary.closingBalance),
-                        className: 'balance-zero-label',
-                      }
+                    : { value: 'Saldo zero', position: zero, className: 'balance-zero-label' }
                 }
               />
             )}
             <Area
               type="stepAfter"
               dataKey="balance"
-              stroke="var(--chart-income)"
+              stroke="var(--ink-primary)"
               strokeWidth={2.5}
               strokeLinejoin="round"
-              fill="var(--chart-income)"
-              fillOpacity={0.12}
-              baseValue={domain[0]}
-              activeDot={{ r: 5, fill: 'var(--chart-income)', stroke: 'var(--bg-page)', strokeWidth: 2 }}
+              fill="var(--ink-primary)"
+              fillOpacity={0.07}
+              // With a zero line the tint lies between it and the balance.
+              baseValue={zero ? 0 : domain[0]}
+              activeDot={{ r: 5, fill: 'var(--ink-primary)', stroke: 'var(--bg-page)', strokeWidth: 2 }}
               isAnimationActive={false}
             />
             {largeText ? (
-              <LargeTextMarkers {...labels} textScale={textScale} yTicks={yTicks} />
+              <LargeTextMarkers
+                {...labels}
+                textScale={textScale}
+                yTicks={yTicks}
+                lowestAtEnd={lowestAtEnd}
+              />
             ) : (
               markers
             )}

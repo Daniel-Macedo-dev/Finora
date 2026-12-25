@@ -107,7 +107,12 @@ describe('BalanceChart marker labels', () => {
   it('keeps the end label at the end dot on a wide plot', () => {
     size.width = 1400
     const { container } = render(
-      <BalanceChart summary={summary({})} events={DROP_THEN_DRIFT} from={FROM} to={TO} />,
+      <BalanceChart
+        summary={summary({ lowestBalance: -400000, lowestBalanceDate: '2026-10-02' })}
+        events={DROP_THEN_DRIFT}
+        from={FROM}
+        to={TO}
+      />,
     )
 
     const label = endLabel(container)
@@ -183,7 +188,12 @@ describe('BalanceChart marker labels', () => {
   it('pads the end label away from the plot edge the end dot sits on', () => {
     size.width = 1400
     const { container } = render(
-      <BalanceChart summary={summary({})} events={DROP_THEN_DRIFT} from={FROM} to={TO} />,
+      <BalanceChart
+        summary={summary({ lowestBalance: -400000, lowestBalanceDate: '2026-10-02' })}
+        events={DROP_THEN_DRIFT}
+        from={FROM}
+        to={TO}
+      />,
     )
 
     const dot = container.querySelector('.balance-dot-balance')!
@@ -209,6 +219,129 @@ describe('BalanceChart marker labels', () => {
     )
 
     expect(lowLabel(container).textContent).toMatch(/^Menor .*400\.000,00 · 2 out$/)
+  })
+})
+
+/* ---------- the curve as the picture of the page ---------- */
+
+// The floor of the plot box (12rem at 16px): top margin, date axis and bottom take 62 of it.
+const FLOOR_HEIGHT = 192
+
+describe('BalanceChart, the lowest point and below zero', () => {
+  beforeEach(() => {
+    size.scales = true
+    size.width = 900
+    size.height = FLOOR_HEIGHT
+  })
+  afterEach(() => {
+    size.height = 256
+  })
+
+  const labelTexts = (container: HTMLElement) => markerLabels(container).map((label) => label.textContent ?? '')
+
+  const draw = (over: Partial<ForecastCurrencySummary>, events: ForecastEvent[], to = TO) =>
+    render(<BalanceChart summary={summary(over)} events={events} from={FROM} to={to} />).container
+
+  const POSITIVE = [event('2026-08-01', 400), event('2026-09-01', 1500)]
+
+  it('writes the lowest point with value and date, and the end value, at the floor height', () => {
+    const container = draw(
+      { closingBalance: 1500, lowestBalance: 400, lowestBalanceDate: '2026-08-01' },
+      POSITIVE,
+    )
+
+    expect(labelTexts(container)).toEqual([
+      expect.stringMatching(/^R\$\s*1\.500,00$/),
+      expect.stringMatching(/^Menor R\$\s*400,00 · 1 ago$/),
+    ])
+  })
+
+  it('says a lowest point on the last day in one label, with its date', () => {
+    const container = draw(
+      { closingBalance: -500, lowestBalance: -500, lowestBalanceDate: TO },
+      [event('2026-08-01', 400)],
+    )
+
+    expect(labelTexts(container)).toEqual([expect.stringMatching(/^Menor .*500,00 · 12 out$/)])
+    // Its label is under the line's end, and it is the filled dot of the lowest point.
+    expect(Number(markerLabels(container)[0].getAttribute('dy'))).toBeGreaterThan(0)
+    expect(container.querySelectorAll('.balance-dot-low')).toHaveLength(1)
+    expect(container.querySelector('.balance-dot-balance')).toBeNull()
+  })
+
+  it('names a late lowest point that stays flat to the end where it starts, once', () => {
+    const container = draw(
+      { closingBalance: -500, lowestBalance: -500, lowestBalanceDate: '2026-10-02' },
+      [event('2026-08-01', 400), event('2026-10-02', -500)],
+    )
+
+    expect(labelTexts(container)).toEqual([expect.stringMatching(/^Menor .*500,00 · 2 out$/)])
+    const low = container.querySelector('.balance-dot-low')!
+    const end = container.querySelector('.balance-dot-balance')!
+    expect(Number(low.getAttribute('cx'))).toBeLessThan(Number(end.getAttribute('cx')))
+  })
+
+  it('writes the year of the lowest date on a horizon long enough to repeat the day', () => {
+    const to = '2027-07-14'
+    const container = draw(
+      { closingBalance: 100, lowestBalance: 100, lowestBalanceDate: to },
+      [event('2026-08-01', 400)],
+      to,
+    )
+
+    expect(labelTexts(container)).toEqual([expect.stringMatching(/^Menor .*100,00 · 14 jul 2027$/)])
+  })
+
+  it('keeps the lowest label above the date axis', () => {
+    const container = draw(
+      { closingBalance: 1500, lowestBalance: 400, lowestBalanceDate: '2026-08-01' },
+      POSITIVE,
+    )
+
+    const axis = container.querySelector('.recharts-xAxis line')!
+    // 4px: what a 13px label reaches under its baseline.
+    expect(Number(lowLabel(container).getAttribute('y')) + Number(lowLabel(container).getAttribute('dy')) + 4)
+      .toBeLessThanOrEqual(Number(axis.getAttribute('y1')))
+    // Here there is no room under the dot: the label is above it, beside the step that comes down.
+    expect(Number(lowLabel(container).getAttribute('dy'))).toBeLessThan(0)
+    expect(lowLabel(container).getAttribute('dx')).toBe('5')
+  })
+
+  it('hatches the stretch below a solid, named zero line', () => {
+    const container = draw(
+      { closingBalance: 300, lowestBalance: -500, lowestBalanceDate: '2026-08-01' },
+      [event('2026-08-01', -500), event('2026-09-01', 300)],
+    )
+
+    const pattern = container.querySelector('pattern')!
+    expect(pattern.querySelector('.balance-hatch-line')).not.toBeNull()
+    const below = container.querySelector('.balance-below-zero path')!
+    expect(below.getAttribute('fill')).toBe(`url(#${pattern.id})`)
+    expect(container.querySelector('.recharts-reference-line-line')).not.toHaveAttribute('stroke-dasharray')
+    expect(container.querySelector('.balance-zero-label')).toHaveTextContent('Saldo zero')
+    expect(lowLabel(container).classList).toContain('is-negative')
+  })
+
+  it('draws the zero line even when the balance is below zero all the way', () => {
+    const container = draw(
+      { openingBalance: -100, closingBalance: -500, lowestBalance: -500, lowestBalanceDate: TO },
+      [event('2026-08-01', -300)],
+    )
+
+    expect(container.querySelector('.recharts-reference-line-line')).not.toBeNull()
+    expect(container.querySelector('.balance-below-zero')).not.toBeNull()
+  })
+
+  it('draws no zero line and no hatch while the balance stays above zero', () => {
+    const container = draw(
+      { closingBalance: 1500, lowestBalance: 400, lowestBalanceDate: '2026-08-01' },
+      POSITIVE,
+    )
+
+    expect(container.querySelector('pattern')).toBeNull()
+    expect(container.querySelector('.balance-below-zero')).toBeNull()
+    expect(container.querySelector('.recharts-reference-line')).toBeNull()
+    expect(lowLabel(container).classList).not.toContain('is-negative')
   })
 })
 
