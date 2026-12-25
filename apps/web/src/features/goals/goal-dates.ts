@@ -29,6 +29,31 @@ export function untilTargetDate(targetIso: string, today: string): string | null
   return days === 1 ? 'falta 1 dia' : `faltam ${days} dias`
 }
 
+/** A target this many days away, or fewer, is near. */
+const NEAR_DAYS = 60
+
+/**
+ * Whether the calendar already calls for attention: the target date is gone, or
+ * it is at most 60 days away. Says nothing about pace.
+ */
+export function targetUrgency(targetIso: string, today: string): 'past' | 'near' | null {
+  if (targetIso < today) {
+    return 'past'
+  }
+  const [ty, tm, td] = targetIso.split('-').map(Number)
+  const [cy, cm, cd] = today.split('-').map(Number)
+  const days = (Date.UTC(ty, tm - 1, td) - Date.UTC(cy, cm - 1, cd)) / 86_400_000
+  return days <= NEAR_DAYS ? 'near' : null
+}
+
+/** Earliest target date first; no date goes last. */
+export function compareTargetDates(a: string | null, b: string | null): number {
+  if (a === b) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+  return a < b ? -1 : 1
+}
+
 /** Keeps only digits and lays them out as dd/mm/aaaa while the person types. */
 export function maskDate(raw: string): string {
   const digits = raw.replace(/\D/g, '').slice(0, 8)
