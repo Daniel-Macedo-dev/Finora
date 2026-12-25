@@ -426,6 +426,10 @@ Uma lista de cerca de 340 px à esquerda e, ao lado, a conta escolhida, sem diá
 
 Um balanço numa coluna: títulos "Conta", "Tipo", "Inicial" e "Saldo atual" presos sob o cabeçalho do app e uma linha de cerca de 48 px por conta, com as ações ("Editar" e "Mais ações", só ícones) no fim dela. As contas vêm agrupadas por moeda; o título de cada grupo é uma régua que termina no subtotal da API, alinhado à coluna do saldo. A assinatura da página é essa coluna: algarismos tabulares, à direita e mais pesados que o resto da linha; saldo negativo leva o menos e o vermelho. Com saldo em moeda estrangeira, seja uma ou várias, o total estimado na moeda base (ou o aviso de cotação que falta) é dito uma vez, no fim; só quando a moeda é a base não há estimativa, e o total aparece só no grupo. As arquivadas ficam recolhidas abaixo, agrupadas do mesmo modo. Não há número grande, blocos de resumo nem gráfico.
 
+### Orçamentos
+
+Um quadro por situação: o total do mês numa faixa e, embaixo, as raias "Estourado", "Perto do limite" e "Saudável", com blocos grandes, médios e pequenos (uma raia de estourados ou de perto com três ou mais desce um tamanho); sem veredito (consumo incompleto, cotação antiga ou mudança na fila) vai para "Sem status". Cada bloco leva o que resta ou excedeu, "x de y", o percentual e uma barra grossa rente à borda de baixo: até 100% a largura é o limite; acima, é o gasto, com a linha "limite" em 100/percentual. **Exceção desta página** à coluna de 1080 px, às réguas em vez de caixas, à grade sem cartões iguais e ao número grande único: a faixa e as raias vão até 1600 px (cabeçalhos continuam em 1080) e o número de um bloco estourado chega a 4 rem a partir de 1280 px.
+
 ### Tabelas e listas
 
 Tabelas (`table.data`): cabeçalho fixo, linha de 44 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.
