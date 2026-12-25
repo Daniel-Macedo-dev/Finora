@@ -239,14 +239,23 @@ requisição:
     (36% dela, entre `12rem` e `24rem`). Clicar num ponto, ou chegar a ele pelas
     setas e apertar Enter, leva ao mês. Nela:
     - o menor saldo é um ponto cheio com "Menor", o valor e a data (com o ano em
-      horizontes de mais de 200 dias). O saldo do fim é um ponto vazado com o seu
-      valor. Quando a linha termina no próprio menor saldo, desde qualquer ponto do
-      horizonte, só o rótulo do menor é escrito. Uma data do menor saldo inválida
-      não põe "Menor" na curva, e o fim mantém o seu valor;
+      horizontes de mais de 200 dias). O saldo do fim é um ponto vazado. Quando a
+      linha termina no próprio menor saldo, desde qualquer ponto do horizonte, só
+      o rótulo do menor é escrito. Uma data do menor saldo inválida não põe
+      "Menor" na curva, e o fim fica como nos demais casos;
     - quando o menor saldo é negativo, o eixo inclui o zero, traçado em linha
       cheia com o nome "Saldo zero", e a área entre ele e a curva abaixo dele é
       listrada: a diferença não depende só da cor. O nome vai para a outra ponta
-      (ou o outro lado) da linha quando o lugar de sempre tem a curva ou um ponto;
+      (ou o outro lado) da linha quando o lugar de sempre tem a curva, um ponto
+      ou o rótulo do menor. Se os quatro cantos tocam algo, fica num canto livre
+      de pontos e rótulos, mesmo que a curva passe por ele;
+    - os rótulos têm prioridade: "Menor", depois "Saldo zero", depois o valor do
+      fim, e cada um se ajeita em volta dos anteriores. O valor do fim é escrito
+      junto do próprio ponto (afastado no máximo cerca de uma largura do rótulo),
+      fora da curva e dos outros rótulos. Sem lugar assim, "Saldo zero" passa a
+      outro canto livre; se ainda não houver, o valor fica fora da curva, pois a
+      frase acima do gráfico já o diz. Com o texto ampliado, ele continua no
+      próprio ponto e pode ficar sobre a curva, com contorno;
     - os maiores eventos têm o valor compacto escrito, com o nome ao passar o
       mouse, onde houver lugar livre;
     - o eixo desce um pouco além do último degrau, inclusive abaixo de zero,
