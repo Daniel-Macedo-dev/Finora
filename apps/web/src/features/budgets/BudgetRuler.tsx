@@ -1,56 +1,55 @@
-import { formatPercent } from '../../lib/format'
-
-/** Where the shared axis ends, in percent of the limit. The limit line sits at 100. */
-const AXIS_END = 150
+import type { CSSProperties } from 'react'
 
 export type RulerTone = 'healthy' | 'warning' | 'exceeded' | 'incomplete' | 'rate_stale'
 
 interface BudgetRulerProps {
-  /** The API's `percentUsed`; null when it withheld one, and then there is no mark. */
+  /** The API's `percentUsed`; null when it withheld one, and then there is no bar. */
   percent: number | null
-  /** The server's verdict in lower case; the colour of the mark, never its only cue. */
+  /** The server's verdict in lower case; the colour of the bar, never its only cue. */
   tone: RulerTone
   /** Accessible name of the drawing. */
   label: string
 }
 
 /**
- * One thin mark on the axis every row shares, so lengths compare from row to
- * row. The length is `percentUsed` and nothing else; past the end of the axis
- * the mark stops with "»" and prints the percentage under it. The limit line is
- * drawn by the row, not here, so it can run through the whole table.
+ * The thick bar along the lower edge of a tile. The length is `percentUsed` and
+ * nothing else: up to 100 the whole width is the limit; past it the whole width
+ * is what was spent and the limit line falls at 100 / percentUsed.
  */
 export default function BudgetRuler({ percent, tone, label }: BudgetRulerProps) {
   if (percent === null) {
     return (
-      <span className="budget-ruler">
+      <div className="budget-ruler">
         <span className="budget-ruler-unknown">Percentual indisponível</span>
-      </span>
+      </div>
     )
   }
-  const length = (Math.min(Math.max(percent, 0), AXIS_END) / AXIS_END) * 100
-  // A capped mark looks like a small excess, so only then the figure is printed.
-  const beyond = percent > AXIS_END ? formatPercent(percent) : null
+  const over = percent > 100
+  const limitAt = over ? (100 / percent) * 100 : 100
   return (
-    <span
-      className="budget-ruler"
-      // The figure sits left of the limit line, two thirds of the axis: the
-      // column has to be at least one and a half times as wide as the figure.
-      style={beyond ? { minWidth: `max(5rem, calc(${beyond.length * 1.5}ch + 1.5rem))` } : undefined}
+    <div
+      className={`budget-ruler budget-tone-${tone}${over ? ' budget-ruler-past' : ''}`}
+      role="img"
+      aria-label={label}
+      style={over ? ({ '--limit-at': `${limitAt}%` } as CSSProperties) : undefined}
     >
-      <span className={`budget-axis budget-tone-${tone}`} role="img" aria-label={label}>
-        <span className="budget-mark" style={{ width: `${length}%` }} />
-        {beyond && (
+      {over && (
+        <span className="budget-limit-word" aria-hidden="true">
+          limite
+        </span>
+      )}
+      <span className="budget-track">
+        <span
+          className="budget-mark"
+          style={{ width: `${over ? 100 : Math.max(percent, 0)}%` }}
+        />
+        {over && (
           <>
-            <span className="budget-beyond" aria-hidden="true">
-              »
-            </span>
-            <span className="budget-beyond-figure" aria-hidden="true">
-              {beyond}
-            </span>
+            <span className="budget-excess" />
+            <span className="budget-limit-line" />
           </>
         )}
       </span>
-    </span>
+    </div>
   )
 }

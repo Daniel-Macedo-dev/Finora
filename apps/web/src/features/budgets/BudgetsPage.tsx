@@ -1,4 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { Link } from 'react-router-dom'
 import {
   Plus,
@@ -27,6 +34,7 @@ import {
   currencyFractionDigits,
   currencyOptions,
   emptyTotals,
+  formatMoney,
   moneyInputText,
   isBlankAmount,
   readMoneyInput,
@@ -37,7 +45,7 @@ import {
 } from '../../lib/money'
 import { useCategories } from '../shared/api'
 import { useOptionalVault } from '../../offline/VaultProvider'
-import { localId, projectList } from '../../offline/outbox/projection'
+import { localId, projectList, type Projected } from '../../offline/outbox/projection'
 import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useBudgets, useCreateBudget, useDeleteBudget, useUpdateBudget } from './api'
@@ -46,8 +54,8 @@ import type { Budget, BudgetStatus, BudgetSummary } from './types'
 import './budgets.css'
 
 /**
- * One row per status the API can send. The tone of a row (word, icon, mark on
- * the ruler) is read from here and never from a threshold: the WARNING limit is
+ * One entry per status the API can send. The tone of a tile (word, icon, colour
+ * of the bar) is read from here and never from a threshold: the WARNING limit is
  * the user's own setting and lives on the server. A new status is a new entry.
  */
 const STATUS_META: Record<
@@ -61,17 +69,27 @@ const STATUS_META: Record<
   RATE_STALE: { label: 'Cotação antiga', tone: 'rate_stale', icon: Clock },
 }
 
+type TileSize = 'large' | 'medium' | 'small'
+
 /**
- * Reading order of the list: what needs attention first. The rank is read from
- * the server's `status`; nothing is derived from the amounts. Rows of the same
- * rank keep the order the server sent (Array.prototype.sort is stable).
+ * The lanes of the board, the most urgent first. A lane is read from the
+ * server's `status`; nothing is derived from the amounts, and the tiles of a
+ * lane keep the order the server sent.
  */
-const ATTENTION_RANK: Record<BudgetStatus, number> = {
-  EXCEEDED: 0,
-  WARNING: 1,
-  INCOMPLETE: 2,
-  RATE_STALE: 2,
-  HEALTHY: 2,
+const LANES: { status: 'EXCEEDED' | 'WARNING' | 'HEALTHY'; size: TileSize }[] = [
+  { status: 'EXCEEDED', size: 'large' },
+  { status: 'WARNING', size: 'medium' },
+  { status: 'HEALTHY', size: 'small' },
+]
+
+/** An over or near lane this full draws all its tiles one size down. */
+const CROWDED_LANE = 3
+
+const SMALLER: Record<TileSize, TileSize> = { large: 'medium', medium: 'small', small: 'small' }
+
+/** No verdict: no status from the server, or a change still waiting in the queue. */
+function hasNoVerdict({ item, pending }: Projected<Budget>): boolean {
+  return pending !== null || item.status === 'INCOMPLETE' || item.status === 'RATE_STALE'
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -244,83 +262,83 @@ function ConvertedNote({ budget }: { budget: Budget }) {
 }
 
 /**
- * The month as the first row of the table, on the same axis as the categories.
- * Every figure and count is the API's own.
+ * The month, in a band above the lanes. Every figure and count is the API's own.
  */
-function TotalRow({ data, gaps }: { data: BudgetSummary; gaps: MissingRate[] }) {
+function MonthBand({ data, gaps }: { data: BudgetSummary; gaps: MissingRate[] }) {
   const remaining = data.totalRemaining
   // The month has no status of its own: it is over exactly when the API's own
   // remaining figure is negative.
   const over = remaining !== null && remaining < 0
   const stale = data.staleCount ?? 0
   return (
-    <section className="budget-row budget-total" aria-label="Resumo do mês">
-      <span className="budget-category">Total</span>
-      {data.totalLimit > 0 ? (
-        <BudgetRuler
-          percent={data.percentUsed}
-          tone={over ? 'exceeded' : 'healthy'}
-          label={`Total do mês: ${formatPercent(data.percentUsed ?? 0)} do limite consumido`}
-        />
-      ) : (
-        <span className="budget-ruler" />
-      )}
-      <span className="budget-spent">
-        {remaining === null && <span className="budget-floor">pelo menos </span>}
-        <Money value={data.totalConsumed} currency={data.baseCurrency} />{' '}
-        <span className="budget-of">
-          de <Money value={data.totalLimit} currency={data.baseCurrency} />
+    <section className="budget-total" aria-label="Resumo do mês">
+      <div className="budget-total-figures">
+        <span className="budget-total-title">Total do mês</span>
+        {remaining === null ? (
+          <span className="budget-remaining">Restante indisponível</span>
+        ) : (
+          <span
+            className={`budget-remaining budget-hero-figure${
+              over ? ' budget-over budget-hero-figure-over' : ''
+            }`}
+          >
+            {over ? 'Excedeu em ' : 'Restam '}
+            <Money
+              variant="hero"
+              value={Math.abs(remaining)}
+              currency={data.baseCurrency}
+              tone={over ? 'negative' : undefined}
+            />
+          </span>
+        )}
+        <span className="budget-spent">
+          {remaining === null && <span className="budget-floor">pelo menos </span>}
+          <Money value={data.totalConsumed} currency={data.baseCurrency} />{' '}
+          <span className="budget-of">
+            de <Money value={data.totalLimit} currency={data.baseCurrency} />
+          </span>
         </span>
-      </span>
-      {remaining === null ? (
-        <span className="budget-remaining">Restante indisponível</span>
-      ) : (
-        <span
-          className={`budget-remaining budget-hero-figure${
-            over ? ' budget-over budget-hero-figure-over' : ''
-          }`}
-        >
-          {over ? 'Excedeu em ' : 'Restam '}
-          <Money value={Math.abs(remaining)} currency={data.baseCurrency} />
-        </span>
-      )}
-      <ul className="budget-flags" aria-label="Situação dos orçamentos">
-        {data.exceededCount > 0 && (
-          <li className="budget-flag-exceeded">
-            <AlertOctagon size={14} aria-hidden="true" />
-            {data.exceededCount} {plural(data.exceededCount, 'estourado', 'estourados')}
-          </li>
+        {data.totalLimit > 0 && data.percentUsed !== null && (
+          <span className="budget-percent">{formatPercent(data.percentUsed)}</span>
         )}
-        {data.warningCount > 0 && (
-          <li className="budget-flag-warning">
-            <AlertTriangle size={14} aria-hidden="true" />
-            {data.warningCount} perto do limite
-          </li>
-        )}
-        {data.incompleteCount > 0 && (
-          <li>
-            <HelpCircle size={14} aria-hidden="true" />
-            {data.incompleteCount} com consumo incompleto
-          </li>
-        )}
-        {stale > 0 && (
-          <li>
-            <Clock size={14} aria-hidden="true" />
-            {stale} com cotação antiga
-          </li>
-        )}
-        {/* `=== 0`, not `!staleCount`: a summary cached before exchange rates has
-            no staleCount, and an unknown count must not read as "all healthy". */}
-        {data.exceededCount === 0 &&
-          data.warningCount === 0 &&
-          data.incompleteCount === 0 &&
-          data.staleCount === 0 && (
-            <li>
-              <CheckCircle2 size={14} aria-hidden="true" />
-              Todos dentro do planejado
+        <ul className="budget-flags" aria-label="Situação dos orçamentos">
+          {data.exceededCount > 0 && (
+            <li className="budget-flag-exceeded">
+              <AlertOctagon size={14} aria-hidden="true" />
+              {data.exceededCount} {plural(data.exceededCount, 'estourado', 'estourados')}
             </li>
           )}
-      </ul>
+          {data.warningCount > 0 && (
+            <li className="budget-flag-warning">
+              <AlertTriangle size={14} aria-hidden="true" />
+              {data.warningCount} perto do limite
+            </li>
+          )}
+          {data.incompleteCount > 0 && (
+            <li>
+              <HelpCircle size={14} aria-hidden="true" />
+              {data.incompleteCount} com consumo incompleto
+            </li>
+          )}
+          {stale > 0 && (
+            <li>
+              <Clock size={14} aria-hidden="true" />
+              {stale} com cotação antiga
+            </li>
+          )}
+          {/* `=== 0`, not `!staleCount`: a summary cached before exchange rates has
+              no staleCount, and an unknown count must not read as "all healthy". */}
+          {data.exceededCount === 0 &&
+            data.warningCount === 0 &&
+            data.incompleteCount === 0 &&
+            data.staleCount === 0 && (
+              <li>
+                <CheckCircle2 size={14} aria-hidden="true" />
+                Todos dentro do planejado
+              </li>
+            )}
+        </ul>
+      </div>
       {remaining === null && (
         <div className="budget-more">
           <p role="note">{unavailableReason(data)}</p>
@@ -338,7 +356,163 @@ function TotalRow({ data, gaps }: { data: BudgetSummary; gaps: MissingRate[] }) 
           )}
         </div>
       )}
+      {data.totalLimit > 0 && (
+        <BudgetRuler
+          percent={data.percentUsed}
+          tone={over ? 'exceeded' : 'healthy'}
+          label={`Total do mês: ${formatPercent(data.percentUsed ?? 0)} do limite consumido`}
+        />
+      )}
     </section>
+  )
+}
+
+interface BudgetTileProps {
+  row: Projected<Budget>
+  size: TileSize
+  /** Delete refusals of this budget that arrived after its dialog was closed. */
+  refusals: ReactNode
+  onEdit: (budget: Budget) => void
+  onDelete: (budget: Budget) => void
+}
+
+/** One category: its name and actions, what is left or exceeded, and the bar. */
+function BudgetTile({ row: { item: budget, pending }, size, refusals, onEdit, onDelete }: BudgetTileProps) {
+  const meta = STATUS_META[budget.status]
+  const StatusIcon = meta.icon
+  const remaining = budget.remainingAmount
+  const over = remaining !== null && remaining < 0
+  const noVerdict = pending !== null || meta.tone === 'incomplete' || meta.tone === 'rate_stale'
+  const variant = size === 'small' ? 'list' : 'hero'
+  const hasNote =
+    !pending &&
+    (budget.status === 'RATE_STALE' ||
+      budget.status === 'INCOMPLETE' ||
+      conversionQuotes(budget).length > 0)
+  // The number of characters of the main figure: the stylesheet keeps a long
+  // amount inside its tile with it, without measuring anything.
+  const figureLength =
+    remaining === null ? 0 : formatMoney(Math.abs(remaining), budget.currency).length
+  return (
+    <li className="budget-tile">
+      <div className="budget-tile-head">
+        <h3 className="budget-category">{budget.category.name}</h3>
+        <span className="budget-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            data-edit-budget={budget.id}
+            onClick={() => onEdit(budget)}
+            aria-label={`Editar orçamento de ${budget.category.name}`}
+          >
+            <Pencil size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() => onDelete(budget)}
+            aria-label={`Excluir orçamento de ${budget.category.name}`}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+          </button>
+        </span>
+      </div>
+      <div className="budget-tile-body">
+        {pending ? (
+          // No bar and no figures: consumption depends on the month's
+          // transactions, which may themselves be waiting in the queue.
+          <>
+            <span className="budget-status">
+              <PendingBadge state={pending} />
+            </span>
+            <p className="budget-pending-note">
+              Limite de <Money value={budget.limitAmount} currency={budget.currency} />. O consumo e o
+              status serão calculados pelo Finora depois da sincronização.
+            </p>
+          </>
+        ) : (
+          <>
+            <span
+              className={
+                noVerdict ? `budget-status budget-status-${meta.tone}` : 'visually-hidden'
+              }
+            >
+              {noVerdict && <StatusIcon size={14} aria-hidden="true" />}
+              {meta.label}
+            </span>
+            <div
+              className="budget-main"
+              style={{ '--figure-length': figureLength } as CSSProperties}
+            >
+              {remaining === null ? (
+                <span className="budget-remaining">Restante indisponível</span>
+              ) : over ? (
+                <span className="budget-remaining budget-over">
+                  <span className="budget-verb">Excedeu em </span>
+                  <Money
+                    variant={variant}
+                    value={Math.abs(remaining)}
+                    currency={budget.currency}
+                    tone="negative"
+                  />
+                </span>
+              ) : (
+                <span className="budget-remaining">
+                  {budget.status === 'EXCEEDED' && (
+                    <span className="budget-floor">Limite atingido </span>
+                  )}
+                  <span className="budget-phrase">
+                    <span className="budget-verb">Restam </span>
+                    <Money variant={variant} value={remaining} currency={budget.currency} />
+                  </span>
+                </span>
+              )}
+              {budget.percentUsed !== null && (
+                <span className="budget-percent">{formatPercent(budget.percentUsed)}</span>
+              )}
+            </div>
+            <p className="budget-spent">
+              <Money value={budget.consumedAmount} currency={budget.currency} />{' '}
+              <span className="budget-of">
+                de <Money value={budget.limitAmount} currency={budget.currency} />
+              </span>
+            </p>
+          </>
+        )}
+        {(hasNote || refusals) && (
+          <div className="budget-more">
+            {hasNote && budget.status === 'RATE_STALE' && <StaleRateNote budget={budget} />}
+            {hasNote && budget.status !== 'INCOMPLETE' && <ConvertedNote budget={budget} />}
+            {hasNote && budget.status === 'INCOMPLETE' && (
+              <>
+                <p className="budget-incomplete-note" role="note">
+                  Há gastos nesta categoria em {missingCurrencies(budget).join(', ')}:{' '}
+                  {budget.consumedTotals.byCurrency
+                    .filter((entry) => missingCurrencies(budget).includes(entry.currency))
+                    .map((entry, index) => (
+                      <span key={entry.currency}>
+                        {index > 0 && ', '}
+                        <Money value={entry.amount} currency={entry.currency} />
+                      </span>
+                    ))}
+                  . Sem cotações, o consumo total não pode ser calculado.
+                  {missingGaps(budget).length > 0 && ` ${missingSentence(missingGaps(budget))}`}
+                </p>
+                <RegisterRateLink gaps={missingGaps(budget)} />
+              </>
+            )}
+            {refusals}
+          </div>
+        )}
+      </div>
+      {!pending && (
+        <BudgetRuler
+          percent={budget.percentUsed}
+          tone={meta.tone}
+          label={`${budget.category.name}: ${formatPercent(budget.percentUsed ?? 0)} do limite consumido`}
+        />
+      )}
+    </li>
   )
 }
 
@@ -420,7 +594,10 @@ export default function BudgetsPage() {
     const categoryName = (categories.data ?? []).find(
       (category) => category.id === request.categoryId,
     )?.name
-    const onSuccess = () => setFormOpen(false)
+    const onSuccess = () => {
+      returnFocus.current = editing?.id ?? null
+      setFormOpen(false)
+    }
     if (editing) {
       updateMutation.mutate(
         { id: editing.id, request, version: editing.version, categoryName },
@@ -483,12 +660,33 @@ export default function BudgetsPage() {
     vault?.mappings,
   )
 
-  // A queued row has no verdict yet, so it never jumps the queue.
-  const orderedRows = [...rows].sort(
-    (a, b) =>
-      (a.pending ? ATTENTION_RANK.HEALTHY : ATTENTION_RANK[a.item.status]) -
-      (b.pending ? ATTENTION_RANK.HEALTHY : ATTENTION_RANK[b.item.status]),
-  )
+  // A queued row has no verdict yet, so it never sits in a lane of state.
+  const lanes = LANES.map((lane) => ({
+    ...lane,
+    rows: rows.filter((row) => !hasNoVerdict(row) && row.item.status === lane.status),
+  })).filter((lane) => lane.rows.length > 0)
+  const noVerdictRows = rows.filter(hasNoVerdict)
+
+  // A saved limit can move its tile to another lane, which takes the focused
+  // button out of the document: focus goes to the same category's edit button.
+  // Kept until the month has been read again, and dropped as soon as the person
+  // is somewhere else.
+  const boardRef = useRef<HTMLDivElement>(null)
+  const returnFocus = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const id = returnFocus.current
+    if (id === null || formOpen) return
+    const button = boardRef.current?.querySelector<HTMLElement>(`[data-edit-budget="${id}"]`)
+    const active = document.activeElement
+    const lost = active === null || active === document.body
+    if (!lost && active !== button) {
+      returnFocus.current = null
+      return
+    }
+    if (lost) button?.focus()
+    if (!budgets.isFetching) returnFocus.current = null
+  })
+
   // The empty month offers its one create action in the body; a second, identical
   // button in the header would only repeat it.
   const emptyMonth = !budgets.isPending && !budgets.isError && data !== undefined && rows.length === 0
@@ -500,7 +698,7 @@ export default function BudgetsPage() {
 
   const refusals = placeRefusals(
     deletion.lateRefusals,
-    budgets.isSuccess ? orderedRows.map((row) => row.item.id) : [],
+    budgets.isSuccess ? rows.map((row) => row.item.id) : [],
   )
   const refusalNote = ({ id, record, error }: Refusal<Budget>) => (
     <div key={id} role="alert" className="field-error budget-refusal">
@@ -511,6 +709,20 @@ export default function BudgetsPage() {
       )}
     </div>
   )
+
+  function tile(row: Projected<Budget>, size: TileSize) {
+    const own = refusals.of(row.item.id)
+    return (
+      <BudgetTile
+        key={row.item.id}
+        row={row}
+        size={size}
+        refusals={own.length > 0 ? own.map(refusalNote) : null}
+        onEdit={openEdit}
+        onDelete={deletion.open}
+      />
+    )
+  }
 
   return (
     <>
@@ -550,141 +762,53 @@ export default function BudgetsPage() {
       ) : data ? (
         <>
           <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
-          <div className="budget-board">
-            <div className="budget-table">
-              {/* Visual only: every cell below says what it is in its own words. */}
-              <div className="budget-head" aria-hidden="true">
-                <span>Categoria</span>
-                <span className="budget-scale">
-                  0%<span className="budget-scale-limit">limite</span>
-                </span>
-                <span className="budget-num">Gasto / limite</span>
-                <span className="budget-num">Resta</span>
-                <span>Situação</span>
-              </div>
-              <TotalRow data={data} gaps={incompleteGaps} />
-              <h2 id="budget-section-title" className="visually-hidden">
-                Por categoria
-              </h2>
-              <ul className="budget-list" aria-labelledby="budget-section-title">
-                {orderedRows.map(({ item: budget, pending }) => {
-                  const meta = STATUS_META[budget.status]
-                  const StatusIcon = meta.icon
-                  const percent = budget.percentUsed
-                  const rowRefusals = refusals.of(budget.id)
-                  const hasNote =
-                    !pending &&
-                    (budget.status === 'RATE_STALE' ||
-                      budget.status === 'INCOMPLETE' ||
-                      conversionQuotes(budget).length > 0)
-                  return (
-                    <li key={budget.id} className="budget-row">
-                      <h3 className="budget-category">{budget.category.name}</h3>
-                      {pending ? (
-                        // No mark and no figures: consumption depends on the month's
-                        // transactions, which may themselves be waiting in the queue.
-                        <>
-                          <span className="budget-ruler" />
-                          <p className="budget-pending-note">
-                            Limite de <Money value={budget.limitAmount} currency={budget.currency} />. O
-                            consumo e o status serão calculados pelo Finora depois da sincronização.
-                          </p>
-                          <span className="budget-status">
-                            <PendingBadge state={pending} />
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <BudgetRuler
-                            percent={percent}
-                            tone={meta.tone}
-                            label={`${budget.category.name}: ${formatPercent(percent ?? 0)} do limite consumido`}
-                          />
-                          <span className="budget-spent">
-                            <Money value={budget.consumedAmount} currency={budget.currency} />{' '}
-                            <span className="budget-of">
-                              de <Money value={budget.limitAmount} currency={budget.currency} />
-                            </span>
-                          </span>
-                          {budget.remainingAmount === null ? (
-                            <span className="budget-remaining">Restante indisponível</span>
-                          ) : budget.remainingAmount >= 0 ? (
-                            <span className="budget-remaining">
-                              {budget.status === 'EXCEEDED' && (
-                                <span className="budget-floor">Limite atingido </span>
-                              )}
-                              <span className="budget-phrase">
-                                Restam{' '}
-                                <Money value={budget.remainingAmount} currency={budget.currency} />
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="budget-remaining budget-over">
-                              Excedeu em{' '}
-                              <Money
-                                value={Math.abs(budget.remainingAmount)}
-                                currency={budget.currency}
-                              />
-                            </span>
-                          )}
-                          <span className={`budget-status budget-status-${meta.tone}`}>
-                            <StatusIcon size={14} aria-hidden="true" />
-                            {meta.label}
-                          </span>
-                        </>
-                      )}
-                      <span className="budget-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon"
-                          onClick={() => openEdit(budget)}
-                          aria-label={`Editar orçamento de ${budget.category.name}`}
+          <div className="budget-board" ref={boardRef}>
+            <MonthBand data={data} gaps={incompleteGaps} />
+            <div className="budget-categories" role="group" aria-label="Por categoria">
+              {lanes.length > 0 && (
+                <div className="budget-lanes">
+                  {lanes.map((lane) => {
+                    const meta = STATUS_META[lane.status]
+                    const LaneIcon = meta.icon
+                    const crowded = lane.size !== 'small' && lane.rows.length >= CROWDED_LANE
+                    const size = crowded ? SMALLER[lane.size] : lane.size
+                    return (
+                      <section
+                        key={lane.status}
+                        className={`budget-lane budget-lane-${meta.tone}`}
+                        aria-labelledby={`budget-lane-${meta.tone}`}
+                        data-size={size}
+                      >
+                        <h2 id={`budget-lane-${meta.tone}`} className="budget-lane-title">
+                          <LaneIcon size={16} aria-hidden="true" />
+                          {meta.label}
+                        </h2>
+                        <ul
+                          className="budget-tiles"
+                          style={{ '--count': lane.rows.length } as CSSProperties}
                         >
-                          <Pencil size={16} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon"
-                          onClick={() => deletion.open(budget)}
-                          aria-label={`Excluir orçamento de ${budget.category.name}`}
-                        >
-                          <Trash2 size={16} aria-hidden="true" />
-                        </button>
-                      </span>
-                      {(hasNote || rowRefusals.length > 0) && (
-                        <div className="budget-more">
-                          {hasNote && budget.status === 'RATE_STALE' && (
-                            <StaleRateNote budget={budget} />
-                          )}
-                          {hasNote && budget.status !== 'INCOMPLETE' && (
-                            <ConvertedNote budget={budget} />
-                          )}
-                          {hasNote && budget.status === 'INCOMPLETE' && (
-                            <>
-                              <p className="budget-incomplete-note" role="note">
-                                Há gastos nesta categoria em {missingCurrencies(budget).join(', ')}:{' '}
-                                {budget.consumedTotals.byCurrency
-                                  .filter((entry) => missingCurrencies(budget).includes(entry.currency))
-                                  .map((entry, index) => (
-                                    <span key={entry.currency}>
-                                      {index > 0 && ', '}
-                                      <Money value={entry.amount} currency={entry.currency} />
-                                    </span>
-                                  ))}
-                                . Sem cotações, o consumo total não pode ser calculado.
-                                {missingGaps(budget).length > 0 &&
-                                  ` ${missingSentence(missingGaps(budget))}`}
-                              </p>
-                              <RegisterRateLink gaps={missingGaps(budget)} />
-                            </>
-                          )}
-                          {rowRefusals.map(refusalNote)}
-                        </div>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
+                          {lane.rows.map((row) => tile(row, size))}
+                        </ul>
+                      </section>
+                    )
+                  })}
+                </div>
+              )}
+              {noVerdictRows.length > 0 && (
+                <section
+                  className="budget-lane budget-lane-none"
+                  aria-labelledby="budget-lane-none"
+                  data-size="small"
+                >
+                  <h2 id="budget-lane-none" className="budget-lane-title">
+                    <HelpCircle size={16} aria-hidden="true" />
+                    Sem status
+                  </h2>
+                  <ul className="budget-tiles">
+                    {noVerdictRows.map((row) => tile(row, 'small'))}
+                  </ul>
+                </section>
+              )}
             </div>
           </div>
         </>
