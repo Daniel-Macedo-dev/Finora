@@ -5,12 +5,12 @@ import {
   compactMoney,
   dateTickLabel,
   endLabelSide,
+  endsAtLowest,
   estimateLabelWidth,
   fitDateTicks,
   labelBaseline,
   labelRect,
   labelRectHitsSegments,
-  lowestMergesWithEnd,
   niceTicks,
   placeEndLabel,
   placeLowestLabel,
@@ -64,62 +64,33 @@ describe('zeroLabelPosition', () => {
   })
 })
 
-describe('lowestMergesWithEnd', () => {
+describe('endsAtLowest', () => {
   const t0 = toTime('2026-12-09')
   const t1 = toTime('2027-03-09')
   const at = (fraction: number) => t0 + Math.round((t1 - t0) * fraction)
 
-  it('merges when the lowest point is the last day with the closing balance', () => {
-    expect(
-      lowestMergesWithEnd({ lowestT: t1, t0, t1, lowestBalance: -50, closingBalance: -50 }),
-    ).toBe(true)
-  })
-
-  it('merges when the lowest date is not a date', () => {
-    expect(
-      lowestMergesWithEnd({ lowestT: Number.NaN, t0, t1, lowestBalance: -50, closingBalance: 10 }),
-    ).toBe(true)
-  })
-
-  it('merges when the balance stays flat from a lowest point in the last 30% of the horizon', () => {
-    for (const fraction of [0.7, 0.8, 0.97]) {
-      expect(
-        lowestMergesWithEnd({
-          lowestT: at(fraction),
-          t0,
-          t1,
-          lowestBalance: -124_669.36,
-          closingBalance: -124_669.36,
-        }),
-      ).toBe(true)
+  it('holds wherever the balance got to the lowest, when the line ends there', () => {
+    for (const fraction of [0, 0.4, 0.7, 0.97, 1]) {
+      for (const balance of [-124_669.36, 0, 192]) {
+        expect(
+          endsAtLowest({ lowestT: at(fraction), lowestBalance: balance, closingBalance: balance }),
+        ).toBe(true)
+      }
     }
   })
 
-  it('keeps its own label when the lowest point is early, even with the same balance', () => {
-    expect(
-      lowestMergesWithEnd({ lowestT: at(0.4), t0, t1, lowestBalance: -90, closingBalance: -90 }),
-    ).toBe(false)
+  it('does not hold for a lowest date that is not a date', () => {
+    for (const closingBalance of [-50, 10]) {
+      expect(endsAtLowest({ lowestT: Number.NaN, lowestBalance: -50, closingBalance })).toBe(false)
+    }
   })
 
-  it('keeps its own label when a late lowest point differs from the closing balance', () => {
-    expect(
-      lowestMergesWithEnd({
-        lowestT: at(0.9),
-        t0,
-        t1,
-        lowestBalance: -131_169.36,
-        closingBalance: -124_669.36,
-      }),
-    ).toBe(false)
-    expect(
-      lowestMergesWithEnd({
-        lowestT: t1,
-        t0,
-        t1,
-        lowestBalance: -131_169.36,
-        closingBalance: -124_669.36,
-      }),
-    ).toBe(false)
+  it('does not hold when the closing balance is another', () => {
+    for (const lowestT of [at(0.9), t1]) {
+      expect(
+        endsAtLowest({ lowestT, lowestBalance: -131_169.36, closingBalance: -124_669.36 }),
+      ).toBe(false)
+    }
   })
 })
 
@@ -518,11 +489,16 @@ describe('balanceAxisDomain', () => {
   it('reaches just far enough under a lowest balance close to the bottom', () => {
     const [bottom, top] = balanceAxisDomain([-20_000, 0, 20_000, 40_000], -11_973)
     expect(top).toBe(40_000)
-    expect((-11_973 - bottom) / (top - bottom)).toBeCloseTo(0.2, 5)
+    expect((-11_973 - bottom) / (top - bottom)).toBeCloseTo(0.22, 5)
   })
 
-  it('does not take a balance that never goes negative under zero for it', () => {
-    expect(balanceAxisDomain([0, 1000, 2000], 50)).toEqual([0, 2000])
+  it('goes under zero for a lowest balance that is positive but next to it', () => {
+    for (const lowest of [0, 50, 300]) {
+      const [bottom, top] = balanceAxisDomain([0, 1000, 2000], lowest)
+      expect(top).toBe(2000)
+      expect(bottom).toBeLessThan(0)
+      expect((lowest - bottom) / (top - bottom)).toBeCloseTo(0.22, 5)
+    }
   })
 })
 

@@ -2,7 +2,14 @@ import { cloneElement, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import BalanceChart from './BalanceChart'
-import { END_LABEL_PAD_PX, estimateLabelWidth, labelRect, labelRectsOverlap } from './chartScale'
+import {
+  END_LABEL_PAD_PX,
+  dotRect,
+  estimateLabelWidth,
+  labelRect,
+  labelRectHitsSegments,
+  labelRectsOverlap,
+} from './chartScale'
 import type { ForecastCurrencySummary, ForecastEvent } from './types'
 
 // jsdom has no layout, so the container never measures a size: give the chart one.
@@ -263,8 +270,9 @@ describe('BalanceChart, the lowest point and below zero', () => {
     )
 
     expect(labelTexts(container)).toEqual([expect.stringMatching(/^Menor .*500,00 · 12 out$/)])
-    // Its label is under the line's end, and it is the filled dot of the lowest point.
-    expect(Number(markerLabels(container)[0].getAttribute('dy'))).toBeGreaterThan(0)
+    // Even at the floor height the label stays over the date axis, and it is the
+    // filled dot of the lowest point.
+    expect(drawnRect(markerLabels(container)[0]).bottom).toBeLessThanOrEqual(axisY(container))
     expect(container.querySelectorAll('.balance-dot-low')).toHaveLength(1)
     expect(container.querySelector('.balance-dot-balance')).toBeNull()
   })
@@ -302,9 +310,8 @@ describe('BalanceChart, the lowest point and below zero', () => {
     // 4px: what a 13px label reaches under its baseline.
     expect(Number(lowLabel(container).getAttribute('y')) + Number(lowLabel(container).getAttribute('dy')) + 4)
       .toBeLessThanOrEqual(Number(axis.getAttribute('y1')))
-    // Here there is no room under the dot: the label is above it, beside the step that comes down.
-    expect(Number(lowLabel(container).getAttribute('dy'))).toBeLessThan(0)
-    expect(lowLabel(container).getAttribute('dx')).toBe('5')
+    // The axis keeps room under the dot, the one place the line never crosses.
+    expect(Number(lowLabel(container).getAttribute('dy'))).toBeGreaterThan(0)
   })
 
   it('hatches the stretch below a solid, named zero line', () => {
@@ -342,6 +349,219 @@ describe('BalanceChart, the lowest point and below zero', () => {
     expect(container.querySelector('.balance-below-zero')).toBeNull()
     expect(container.querySelector('.recharts-reference-line')).toBeNull()
     expect(lowLabel(container).classList).not.toContain('is-negative')
+  })
+})
+
+/* ---------- labels against the axis, the line and each other ---------- */
+
+/** Plot boxes for plots of 130 (the floor), 190 and 226px, as wide as in the three window sizes. */
+const BOXES = [
+  { plot: 130, width: 952, height: FLOOR_HEIGHT },
+  { plot: 190, width: 952, height: 252 },
+  { plot: 226, width: 1080, height: 288 },
+]
+
+const YEAR_END = '2027-07-14'
+
+/** The day `n` days after the start of the horizon. */
+const day = (n: number) => new Date(Date.parse(`${FROM}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+
+/** A forecast from an opening balance and its `[day, amount]` moves, with the figures the API would send. */
+function forecast(opening: number, moves: Array<[number, number]>, to = TO) {
+  let balance = opening
+  let lowest = opening
+  let lowestDay = 0
+  const events = moves.map(([on, amount]) => {
+    balance = Math.round((balance + amount) * 100) / 100
+    if (balance < lowest) [lowest, lowestDay] = [balance, on]
+    return { ...event(day(on), balance), description: `Conta ${on}`, amount }
+  })
+  return {
+    events,
+    to,
+    summary: summary({
+      openingBalance: opening,
+      closingBalance: balance,
+      lowestBalance: lowest,
+      lowestBalanceDate: day(lowestDay),
+    }),
+  }
+}
+
+/** A year of one monthly salary and three bills that take a little more than it. */
+function salaryYear(pay: number, opening = 300) {
+  const moves: Array<[number, number]> = []
+  for (let month = 0; month < 13; month++) {
+    for (const [offset, amount] of [[pay, 6200], [pay + 1, -2530], [pay + 6, -2213], [pay + 15, -1581]]) {
+      if (month * 30 + offset <= 365) moves.push([month * 30 + offset, amount])
+    }
+  }
+  return forecast(opening, moves.sort((a, b) => a[0] - b[0]), YEAR_END)
+}
+
+function drawIn(box: (typeof BOXES)[number], data: ReturnType<typeof forecast>) {
+  size.width = box.width
+  size.height = box.height
+  return render(<BalanceChart summary={data.summary} events={data.events} from={FROM} to={data.to} />).container
+}
+
+/** The plotted line, read back from the path the chart drew. */
+function drawnLine(container: HTMLElement) {
+  const path = container.querySelector('.recharts-area:not(.balance-below-zero) .recharts-area-curve')!
+  const numbers = path.getAttribute('d')!.match(/-?\d+(\.\d+)?/g)!.map(Number)
+  return Array.from({ length: numbers.length / 2 - 1 }, (_, i) => ({
+    x1: numbers[2 * i],
+    y1: numbers[2 * i + 1],
+    x2: numbers[2 * i + 2],
+    y2: numbers[2 * i + 3],
+  }))
+}
+
+/** "Saldo zero" is placed by its baseline: 13px type reaches about 10px over it and 3px under. */
+function zeroDrawn(container: HTMLElement) {
+  const text = container.querySelector('.balance-zero-label')!
+  const x = Number(text.getAttribute('x'))
+  const y = Number(text.getAttribute('y'))
+  const width = estimateLabelWidth('Saldo zero')
+  const left = text.getAttribute('text-anchor') === 'end' ? x - width : x
+  return { left, right: left + width, top: y - 10, bottom: y + 3 }
+}
+
+const axisY = (container: HTMLElement) =>
+  Number(container.querySelector('.recharts-xAxis line')!.getAttribute('y1'))
+
+const menor = (container: HTMLElement) =>
+  markerLabels(container).filter((label) => label.textContent?.startsWith('Menor'))
+
+describe('BalanceChart, the "Menor" label and the date axis', () => {
+  beforeEach(() => {
+    size.scales = true
+  })
+  afterEach(() => {
+    size.height = 256
+  })
+
+  const CASES: Array<[string, ReturnType<typeof forecast>]> = [
+    ['positive, on the last day', forecast(1000, [[90, -840]])],
+    ['negative, on the last day', forecast(1000, [[90, -1500]])],
+    ['positive, today, over a year', forecast(3039, [[15, 6982.64], [58, 6219.74]], YEAR_END)],
+    ['negative, today', forecast(-900, [[15, 2000], [58, 3000]])],
+    ['next to zero, today', forecast(10, [[15, 5000], [58, 6000]])],
+    ['next to zero, on the last day', forecast(9000, [[40, -1000], [90, -7990]])],
+    ['positive, late in a year of salaries (day 3)', salaryYear(3, 3000)],
+    ['positive, late in a year of salaries (day 14)', salaryYear(14, 3000)],
+    ['positive, late in a year of salaries (day 22)', salaryYear(22, 3000)],
+  ]
+
+  it.each(CASES)('keeps it over the axis and clear of the line: %s', (_case, data) => {
+    for (const box of BOXES) {
+      const container = drawIn(box, data)
+      const [label, ...more] = menor(container)
+      expect(more, `${box.plot}px`).toHaveLength(0)
+      const rect = drawnRect(label)
+      expect(rect.bottom, `${box.plot}px`).toBeLessThanOrEqual(axisY(container))
+      expect(labelRectHitsSegments(rect, drawnLine(container)), `${box.plot}px`).toBe(false)
+      for (const other of [...markerLabels(container), ...eventLabels(container)]) {
+        if (other !== label) expect(labelRectsOverlap(rect, drawnRect(other), 0), `${box.plot}px`).toBe(false)
+      }
+    }
+  })
+})
+
+describe('BalanceChart, "Saldo zero"', () => {
+  beforeEach(() => {
+    size.scales = true
+  })
+  afterEach(() => {
+    size.height = 256
+  })
+
+  it.each([
+    ['closing a little under zero, at the right end', forecast(10, [[18, 1990], [63, -3000], [79, 950]])],
+    ['closing a little over zero, at the right end', forecast(10, [[18, 1990], [63, -3000], [79, 1050]])],
+    ['closing further under zero than the opening', forecast(10, [[18, 1990], [63, -3000], [79, 700]])],
+  ])('is not printed over a value: %s', (_case, data) => {
+    for (const box of BOXES) {
+      const container = drawIn(box, data)
+      const zero = zeroDrawn(container)
+      expect(markerLabels(container), `${box.plot}px`).toHaveLength(2)
+      for (const label of [...markerLabels(container), ...eventLabels(container)]) {
+        expect(labelRectsOverlap(zero, drawnRect(label), 0), `${box.plot}px ${label.textContent}`).toBe(false)
+      }
+    }
+  })
+
+  it.each([
+    ['under zero', forecast(10, [[18, 1990], [63, -3000], [79, 950]])],
+    ['over zero', forecast(10, [[18, 1990], [63, -3000], [79, 1050]])],
+    ['further under zero', forecast(10, [[18, 1990], [63, -3000], [79, 700]])],
+  ])('leaves the end value beside its own dot: closing %s', (_case, data) => {
+    for (const box of BOXES) {
+      const container = drawIn(box, data)
+      const dot = container.querySelector('circle.balance-dot-balance')!
+      const label = markerLabels(container).find((text) => !text.textContent?.startsWith('Menor'))!
+      const gap = Number(dot.getAttribute('cx')) - drawnRect(label).right
+      expect(Math.abs(gap), `${box.plot}px`).toBeLessThanOrEqual(12)
+    }
+  })
+
+  it.each([3, 14, 22])('takes a free end, off the line and the dots (salary on day %i)', (pay) => {
+    for (const box of BOXES) {
+      const container = drawIn(box, salaryYear(pay))
+      const zero = zeroDrawn(container)
+      expect(labelRectHitsSegments(zero, drawnLine(container)), `${box.plot}px`).toBe(false)
+      for (const dot of container.querySelectorAll('circle.balance-dot')) {
+        const at = { x: Number(dot.getAttribute('cx')), y: Number(dot.getAttribute('cy')) }
+        expect(labelRectsOverlap(zero, dotRect(at, Number(dot.getAttribute('r'))), 0), `${box.plot}px`).toBe(false)
+      }
+    }
+  })
+
+  it('is painted over the stripes, not under them', () => {
+    const container = drawIn(BOXES[1], salaryYear(3))
+    const stripes = container.querySelector('.balance-below-zero')!
+    const label = container.querySelector('.balance-zero-label')!
+    expect(stripes.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+describe('BalanceChart, one value once', () => {
+  beforeEach(() => {
+    size.scales = true
+  })
+  afterEach(() => {
+    size.height = 256
+  })
+
+  it.each([
+    ['positive, flat from before the last 30%', forecast(1800, [[5, -64], [15, 420], [35, -1900], [60, -64]])],
+    ['negative, flat from early on', forecast(100, [[9, -600]])],
+    ['flat from the first day', forecast(500, [[1, -400], [30, 0]])],
+    ['back at the lowest after a recovery', forecast(1000, [[10, -900], [30, 400], [60, -400]])],
+  ])('writes no end value when the line ends at the lowest: %s', (_case, data) => {
+    for (const box of BOXES) {
+      const container = drawIn(box, data)
+      expect(markerLabels(container).map((label) => label.textContent), `${box.plot}px`).toEqual([
+        expect.stringMatching(/^Menor /),
+      ])
+      expect(container.querySelector('.balance-dot-balance'), `${box.plot}px`).not.toBeNull()
+    }
+  })
+
+  it.each([
+    ['the closing balance is the lowest', forecast(1000, [[40, -900]])],
+    ['the closing balance is another', forecast(1000, [[40, -900], [60, 500]])],
+  ])('keeps the closing value at the end when the lowest date is not a date and %s', (_case, data) => {
+    const container = drawIn(BOXES[1], {
+      ...data,
+      summary: { ...data.summary, lowestBalanceDate: 'sem data' },
+    })
+
+    expect(menor(container)).toHaveLength(0)
+    expect(markerLabels(container).map((label) => label.textContent)).toEqual([
+      expect.stringMatching(data.summary.closingBalance === 100 ? /^R\$\s*100,00$/ : /^R\$\s*600,00$/),
+    ])
+    expect(container.querySelector('.balance-dot-low')).toBeNull()
   })
 })
 
