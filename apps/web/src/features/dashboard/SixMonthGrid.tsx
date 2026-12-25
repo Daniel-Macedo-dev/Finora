@@ -5,7 +5,7 @@ import { formatMonth } from '../../lib/format'
 import type { CurrencyCode } from '../../lib/money'
 import { currentMonth } from '../../lib/month'
 import type { MonthReport } from '../reports/types'
-import { categoryRows, resultCell, sideCell, type Cell, type CategoryRow } from './monthGrid'
+import { categoryRows, monthResultCell, sideCell, type Cell, type CategoryRow } from './monthGrid'
 
 const TOTAL_ROWS = [
   { key: 'income', label: 'Entrou' },
@@ -81,9 +81,9 @@ export default function SixMonthGrid({
 
   function totalCell(report: MonthReport | undefined, key: (typeof TOTAL_ROWS)[number]['key']): Cell {
     // A month with no entry at all is a dash in every row, never a zero.
+    if (key === 'monthResult') return monthResultCell(report, currency)
     if (!report || report.byCategory.length === 0) return { kind: 'none' }
-    const totals = report.totals[key]
-    return key === 'monthResult' ? resultCell(totals, currency) : sideCell(totals, currency)
+    return sideCell(report.totals[key], currency)
   }
 
   const categoryRow = (row: CategoryRow) => (
