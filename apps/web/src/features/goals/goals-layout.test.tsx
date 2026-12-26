@@ -74,19 +74,31 @@ function renderPage() {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('meta em andamento', () => {
-  it('diz a data alvo e quanto falta em meses, e põe o aporte mensal em frase', async () => {
+  it('diz a data alvo e por quantos meses guardar, e põe o aporte mensal em frase', async () => {
     mockApi([goal({})])
     renderPage()
 
     const row = (await screen.findByRole('heading', { name: 'Viagem' })).closest('li')!
-    expect(row.textContent).toMatch(/Data alvo: \d{2}\/\d{2}\/\d{4} · faltam \d+ meses/)
-    expect(row.textContent).toMatch(/Guarde R\$\s*625,00\/mês/)
+    expect(row.textContent).toMatch(/Data alvo: \d{2}\/\d{2}\/\d{4}/)
+    expect(row.textContent).toMatch(/Guarde por 6 meses R\$\s*625,00\/mês/)
+    // One count of months per panel: the date line leaves it to the amount.
+    expect(row.textContent).not.toMatch(/faltam \d+ mes/)
     // No verdict about pace: the API sends none, so the page does not invent one.
     expect(row.textContent).not.toMatch(/no ritmo|atrasad/i)
+  })
+
+  it('sem aporte sugerido, a linha da data continua dizendo quantos meses faltam', async () => {
+    mockApi([goal({ suggestedMonthlyContribution: null })])
+    renderPage()
+
+    const row = (await screen.findByRole('heading', { name: 'Viagem' })).closest('li')!
+    expect(row.textContent).toMatch(/Data alvo: \d{2}\/\d{2}\/\d{4} · faltam \d+ meses/)
+    expect(row.textContent).not.toContain('Guarde')
   })
 
   it('não escreve aporte sugerido nem prazo quando a meta não tem data', async () => {
@@ -117,6 +129,83 @@ describe('meta em andamento', () => {
     expect(screen.getByRole('button', { name: 'Registrar aporte em Viagem' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Registrar aporte em Reserva' })).toBeEnabled()
     expect(screen.getByRole('img', { name: 'Reserva: 36% da meta' })).toBeInTheDocument()
+  })
+})
+
+describe('os meses das palavras são os do aporte mensal', () => {
+  /** The panel of one goal as read on 26/12/2026. */
+  async function panelOf(overrides: Partial<Goal>): Promise<HTMLElement> {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 26, 12))
+    mockApi([goal(overrides)])
+    renderPage()
+    return (await screen.findByRole('heading', { name: 'Viagem' })).closest('li')!
+  }
+
+  const counts = (row: HTMLElement) => row.textContent!.match(/\d+ (mês|meses)/g) ?? []
+
+  it('com a data a dois meses e meio, diz os 3 meses do aporte e nunca "2 meses"', async () => {
+    const row = await panelOf({ targetDate: '2027-03-15' })
+
+    expect(row.textContent).toMatch(/Guarde por 3 meses R\$\s*625,00\/mês/)
+    expect(counts(row)).toEqual(['3 meses'])
+    expect(row.querySelector('.goal-date')).toHaveTextContent(/^Data alvo: 15\/03\/2027$/)
+  })
+
+  it('com três meses inteiros pela frente, diz o número uma vez só', async () => {
+    const row = await panelOf({ targetDate: '2027-03-26' })
+
+    expect(counts(row)).toEqual(['3 meses'])
+    expect(row.textContent).toContain('Guarde por 3 meses')
+  })
+
+  it('com um único mês de aporte, não conta meses', async () => {
+    const row = await panelOf({ targetDate: '2027-01-15' })
+
+    expect(counts(row)).toEqual([])
+    expect(row.textContent).toMatch(/Guarde R\$\s*625,00\/mês/)
+  })
+
+  it('com a data perto, a faixa fala em dias e o aporte em meses', async () => {
+    const row = await panelOf({ targetDate: '2027-02-20' })
+
+    expect(row.querySelector('.goal-date')).toHaveTextContent(
+      /^Faltam 56 dias Data alvo: 20\/02\/2027$/,
+    )
+    expect(row.textContent).toContain('Guarde por 2 meses')
+    expect(counts(row)).toEqual(['2 meses'])
+  })
+
+  it.each([
+    ['sem data', { targetDate: null, suggestedMonthlyContribution: null }, /^Sem data alvo$/],
+    [
+      'com o prazo encerrado no mês corrente',
+      { targetDate: '2026-12-10' },
+      /^Prazo encerrado Data alvo: 10\/12\/2026$/,
+    ],
+    [
+      'concluída',
+      {
+        targetDate: '2027-03-15',
+        status: 'COMPLETED' as const,
+        suggestedMonthlyContribution: null,
+      },
+      /^Data alvo: 15\/03\/2027$/,
+    ],
+    [
+      'arquivada',
+      {
+        targetDate: '2027-03-15',
+        status: 'ARCHIVED' as const,
+        suggestedMonthlyContribution: null,
+      },
+      /^Data alvo: 15\/03\/2027$/,
+    ],
+  ])('meta %s se lê como antes', async (_case, overrides, date) => {
+    const row = await panelOf(overrides)
+
+    expect(row.querySelector('.goal-date')).toHaveTextContent(date)
+    expect(row.textContent).not.toMatch(/Guarde por|\d+ (mês|meses)/)
   })
 })
 
