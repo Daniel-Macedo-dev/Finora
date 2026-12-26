@@ -224,6 +224,10 @@ requisição:
 
 `balanceAfter` é o saldo **daquela moeda** depois do evento.
 
+No mesmo dia as saídas contam antes das entradas, como na
+[análise de compra](purchase-analysis.md), de modo que o menor saldo e a primeira
+data negativa não dependem do nome dos lançamentos.
+
 ### Saída
 
 - eventos diários ordenados, cada um com fonte, moeda, conta, vínculos
