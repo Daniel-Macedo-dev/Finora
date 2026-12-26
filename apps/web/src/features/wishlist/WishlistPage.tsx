@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, CheckCircle2, ChevronRight, Plus } from 'lucide-react'
+import { Check, CheckCircle2, Plus } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
@@ -8,10 +8,12 @@ import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import WishlistItemForm from './WishlistItemForm'
 import { useOptionalVault } from '../../offline/VaultProvider'
-import { localId, projectList } from '../../offline/outbox/projection'
+import { localId, projectList, type PendingState } from '../../offline/outbox/projection'
 import PendingBadge from '../offline-sync/PendingBadge'
 import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useCreateWishlistItem, useWishlist } from './api'
+import PriceScale, { ScaleLegend } from './list/PriceScale'
+import { currentPrice, groupRows, priceMark, targetVerdict } from './list/placement'
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -21,6 +23,7 @@ import {
   type WishlistStatus,
 } from './types'
 import './wishlist.css'
+import './list/chart.css'
 
 const STATUS_BADGES: Record<WishlistStatus, string> = {
   PLANNING: 'badge-neutral',
@@ -47,31 +50,85 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
-/**
- * The one price a row leads with, by a fixed rule over fields the list already
- * has: the last observed price; when nothing was observed yet, the best purchase
- * option's nominal cost. The label says which one it is, so the two never pass
- * for each other. `observed` tells the row whether the API's `targetReached`
- * flag may sit beside the figure: the API computes that flag from the last
- * observed price, so it describes the observed figure and nothing else. Nothing
- * is computed here.
- */
-function currentPrice(
-  item: WishlistItemSummary,
-): { label: string; value: number; observed: boolean } | null {
-  if (item.latestObservedPrice !== null) {
-    return {
-      label: item.latestObservedOn
-        ? `Observado em ${formatDate(item.latestObservedOn)}`
-        : 'Preço observado',
-      value: item.latestObservedPrice,
-      observed: true,
-    }
-  }
-  if (item.bestNominalCost !== null) {
-    return { label: 'Melhor opção atual', value: item.bestNominalCost, observed: false }
-  }
-  return null
+/** One item: what it is, where its price sits against the target, and both figures. */
+function WishRow({ item, pending }: { item: WishlistItemSummary; pending: PendingState | null }) {
+  const phrases = [
+    item.priceObservationCount > 0
+      ? plural(item.priceObservationCount, 'observação', 'observações')
+      : null,
+    item.optionCount === 0
+      ? 'Nenhuma opção de compra'
+      : plural(item.optionCount, 'opção de compra', 'opções de compra'),
+    item.desiredDate ? `Data desejada ${formatDate(item.desiredDate)}` : null,
+  ].filter((phrase): phrase is string => phrase !== null)
+  const current = currentPrice(item)
+  const verdict = targetVerdict(item)
+  const mark = priceMark(item)
+  return (
+    <li className="wishlist-card wl-row">
+      <div className="wl-main">
+        {/* The link is stretched over the whole row (chart.css): one large target. */}
+        <Link to={`/wishlist/${item.id}`} className="wl-name">
+          {item.name}
+        </Link>
+        <div className="wl-meta">
+          {pending && <PendingBadge state={pending} />}
+          <span className={`badge ${STATUS_BADGES[item.status]}`}>
+            {item.status === 'READY_TO_BUY' && <CheckCircle2 size={12} aria-hidden="true" />}
+            {STATUS_LABELS[item.status]}
+          </span>
+          <span className="wl-priority" data-level={PRIORITY_LEVEL[item.priority]}>
+            <span className="wl-pips" aria-hidden="true">
+              {PIPS.map((pip) => (
+                <i key={pip} data-on={pip <= PRIORITY_LEVEL[item.priority]} />
+              ))}
+            </span>
+            {`Prioridade ${PRIORITY_LABELS[item.priority].toLowerCase()}`}
+          </span>
+        </div>
+        <p className="wl-counts">
+          {phrases.map((phrase, index) => (
+            <Fragment key={phrase}>
+              {index > 0 && ' '}
+              <span className="wishlist-phrase">{phrase}</span>
+            </Fragment>
+          ))}
+        </p>
+      </div>
+      {mark && <PriceScale mark={mark} />}
+      <dl className="wl-prices">
+        <div className="wl-price wl-current">
+          <dt>{current ? current.label : 'Preço atual'}</dt>
+          <dd>
+            {current ? (
+              <Money value={current.value} currency={item.currency} />
+            ) : (
+              <span className="wl-none">
+                {item.optionCount === 0 ? 'Sem opções ainda' : 'Sem preço ainda'}
+              </span>
+            )}
+          </dd>
+        </div>
+        <div className="wl-price wl-target">
+          <dt>Preço alvo</dt>
+          <dd>
+            {item.targetPrice !== null ? (
+              <Money value={item.targetPrice} currency={item.currency} />
+            ) : (
+              <span className="wl-none">Sem alvo</span>
+            )}
+            {verdict === true && (
+              <span className="wl-reached">
+                <CheckCircle2 size={14} aria-hidden="true" />
+                Alvo atingido
+              </span>
+            )}
+            {verdict === false && <span className="wl-not-reached">Alvo não atingido</span>}
+          </dd>
+        </div>
+      </dl>
+    </li>
+  )
 }
 
 export default function WishlistPage() {
@@ -152,7 +209,7 @@ export default function WishlistPage() {
   )
 
   // Counts only: how many items sit in each status, and how many the API says
-  // reached their target. No amount is added up or compared here.
+  // reached their target. No amount is added up here.
   const countOf = (status: WishlistStatus) =>
     rows.filter((row) => row.item.status === status).length
   const chipStatuses = STATUS_ORDER.filter((status) => countOf(status) > 0 || status === filter)
@@ -160,6 +217,10 @@ export default function WishlistPage() {
 
   // The filter works on the rows already loaded; it is derived, not stored.
   const visible = filter === 'ALL' ? rows : rows.filter((row) => row.item.status === filter)
+  const groups = groupRows(visible)
+  const marks = visible.flatMap((row) => priceMark(row.item) ?? [])
+  // The words for the two sides of the line go above the first rows that draw it.
+  const axisGroup = groups.find((group) => group.rows.some((row) => priceMark(row.item)))?.id
 
   const listEmpty =
     !wishlist.isPending && !wishlist.isError && wishlist.data !== undefined && rows.length === 0
@@ -196,25 +257,25 @@ export default function WishlistPage() {
           }
         />
       ) : wishlist.data ? (
-        <>
-          <section className="wishlist-strip" aria-label="Resumo da lista">
-            <dl>
-              <div className="wishlist-strip-cell">
-                <dt>Itens</dt>
-                <dd>{rows.length}</dd>
-              </div>
-              <div className="wishlist-strip-cell">
-                <dt>Prontos para comprar</dt>
-                <dd>{countOf('READY_TO_BUY')}</dd>
-              </div>
-              <div className="wishlist-strip-cell">
-                <dt>Com alvo atingido</dt>
-                <dd>{targetReachedCount}</dd>
-              </div>
-            </dl>
-          </section>
+        <div className="wishlist-board">
+          <div className="wl-toolbar">
+            <section className="wishlist-strip" aria-label="Resumo da lista">
+              <dl>
+                <div className="wishlist-strip-cell">
+                  <dt>Itens</dt>
+                  <dd>{rows.length}</dd>
+                </div>
+                <div className="wishlist-strip-cell">
+                  <dt>Prontos para comprar</dt>
+                  <dd>{countOf('READY_TO_BUY')}</dd>
+                </div>
+                <div className="wishlist-strip-cell">
+                  <dt>Com alvo atingido</dt>
+                  <dd>{targetReachedCount}</dd>
+                </div>
+              </dl>
+            </section>
 
-          <div className="wishlist-filter-bar">
             <div className="wishlist-filter" role="group" aria-label="Filtrar por status" data-reads-only>
               <button
                 type="button"
@@ -238,11 +299,6 @@ export default function WishlistPage() {
                 </button>
               ))}
             </div>
-            <p className="wishlist-shown" role="status" aria-live="polite">
-              {filter === 'ALL'
-                ? plural(rows.length, 'item', 'itens')
-                : `Mostrando ${visible.length} de ${plural(rows.length, 'item', 'itens')}`}
-            </p>
           </div>
 
           {visible.length === 0 ? (
@@ -255,93 +311,41 @@ export default function WishlistPage() {
               </button>
             </div>
           ) : (
-            /* One ledger line per item. The name link is stretched over the whole
-               line (wishlist.css), so the line is a single large target; the
-               chevron at its end only says so. */
-            <ul className="wishlist-ledger">
-              {visible.map(({ item, pending }) => {
-                const phrases = [
-                  item.priceObservationCount > 0
-                    ? plural(item.priceObservationCount, 'observação', 'observações')
-                    : null,
-                  item.optionCount === 0
-                    ? 'Nenhuma opção de compra'
-                    : plural(item.optionCount, 'opção de compra', 'opções de compra'),
-                  item.desiredDate ? `Data desejada ${formatDate(item.desiredDate)}` : null,
-                ].filter((phrase): phrase is string => phrase !== null)
-                const current = currentPrice(item)
-                return (
-                  <li key={item.id} className="wishlist-card wishlist-row">
-                    <div className="wishlist-row-main">
-                      <Link to={`/wishlist/${item.id}`} className="wishlist-name">
-                        {item.name}
-                      </Link>
-                      <div className="wishlist-meta">
-                        {pending && <PendingBadge state={pending} />}
-                        <span className={`badge ${STATUS_BADGES[item.status]}`}>
-                          {item.status === 'READY_TO_BUY' && (
-                            <CheckCircle2 size={12} aria-hidden="true" />
-                          )}
-                          {STATUS_LABELS[item.status]}
-                        </span>
-                        <span className="wishlist-priority" data-level={PRIORITY_LEVEL[item.priority]}>
-                          <span className="wishlist-pips" aria-hidden="true">
-                            {PIPS.map((pip) => (
-                              <i key={pip} data-on={pip <= PRIORITY_LEVEL[item.priority]} />
-                            ))}
-                          </span>
-                          {`Prioridade ${PRIORITY_LABELS[item.priority].toLowerCase()}`}
-                        </span>
-                      </div>
-                      <p className="wishlist-counts">
-                        {phrases.map((phrase, index) => (
-                          <Fragment key={phrase}>
-                            {index > 0 && ' '}
-                            <span className="wishlist-phrase">{phrase}</span>
-                          </Fragment>
-                        ))}
+            <div className="wl-chart">
+              {groups.map((group) => (
+                <div key={group.id} className="wl-group" data-group={group.id}>
+                  <div className="wl-group-head">
+                    <h2>
+                      {group.id === 'reached' && <CheckCircle2 size={16} aria-hidden="true" />}
+                      <span>
+                        {group.title} <b>{group.rows.length}</b>
+                      </span>
+                    </h2>
+                    {group.id === axisGroup && (
+                      <p className="wl-axis">
+                        <span>Abaixo do alvo</span> <span>Acima do alvo</span>
                       </p>
-                    </div>
-                    <dl className="wishlist-prices">
-                      <div className="wishlist-price wishlist-price-current">
-                        <dt>{current ? current.label : 'Preço atual'}</dt>
-                        <dd>
-                          {current ? (
-                            <Money value={current.value} currency={item.currency} />
-                          ) : (
-                            <span className="wishlist-none">
-                              {item.optionCount === 0 ? 'Sem opções ainda' : 'Sem preço ainda'}
-                            </span>
-                          )}
-                        </dd>
-                      </div>
-                      <div className="wishlist-price wishlist-price-target">
-                        <dt>Preço alvo</dt>
-                        <dd>
-                          {item.targetPrice !== null ? (
-                            <Money value={item.targetPrice} currency={item.currency} />
-                          ) : (
-                            <span className="wishlist-none">Sem alvo</span>
-                          )}
-                          {current?.observed && item.targetReached === true && (
-                            <span className="wishlist-reached">
-                              <CheckCircle2 size={14} aria-hidden="true" />
-                              Alvo atingido
-                            </span>
-                          )}
-                          {current?.observed && item.targetReached === false && (
-                            <span className="wishlist-not-reached">Alvo não atingido</span>
-                          )}
-                        </dd>
-                      </div>
-                    </dl>
-                    <ChevronRight className="wishlist-chevron" size={20} aria-hidden="true" />
-                  </li>
-                )
-              })}
-            </ul>
+                    )}
+                  </div>
+                  <ul className="wl-rows">
+                    {group.rows.map(({ item, pending }) => (
+                      <WishRow key={item.id} item={item} pending={pending} />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
           )}
-        </>
+
+          <div className="wl-foot">
+            <p className="wishlist-shown" role="status" aria-live="polite">
+              {filter === 'ALL'
+                ? plural(rows.length, 'item', 'itens')
+                : `Mostrando ${visible.length} de ${plural(rows.length, 'item', 'itens')}`}
+            </p>
+            <ScaleLegend marks={marks} />
+          </div>
+        </div>
       ) : null}
 
       <Dialog open={formOpen} title="Novo item" onClose={() => setFormOpen(false)} wide>

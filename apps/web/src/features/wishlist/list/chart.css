@@ -1,0 +1,840 @@
+/* The wishlist list: one comparison chart. Every row shares one scale, the price
+   as a share of the item's own target, so the target is the same vertical line in
+   all of them. Tokens only (index.css).
+
+   The chart answers to its own width in rem (a container query), so larger text
+   rearranges it like a narrower window does:
+   - under 40rem: name, then the two figures, then the scale;
+   - from 40rem: name and figures in one line, the scale under them;
+   - from 54rem: name, scale and figures side by side. */
+
+/* ---------- width: the chart may run wider than the column ---------- */
+
+@media (min-width: 1440px) {
+  .app-main:has(> .wishlist-page) {
+    max-width: calc(1600px + var(--page-gutter) * 2);
+  }
+
+  /* The header and everything else on the page keep the shared column. */
+  .app-main:has(> .wishlist-page) > :not(.wishlist-page, dialog),
+  .wishlist-page > :not(.wishlist-board, dialog) {
+    width: 100%;
+    max-width: var(--page-max-width);
+    margin-inline: auto;
+  }
+}
+
+/* The page starts high: the reached items and the nearest of the others belong
+   on the first screen. */
+.app-main:has(> .wishlist-page) {
+  padding-top: var(--space-md);
+}
+
+.wishlist-page .page-header {
+  margin-bottom: var(--space-3);
+}
+
+.wishlist-board {
+  container: wishlist / inline-size;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* ---------- counts and filter ---------- */
+
+.wl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-sm);
+}
+
+.wishlist-strip dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  margin: 0;
+}
+
+.wishlist-strip-cell {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.wishlist-strip dt {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.wishlist-strip dd {
+  margin: 0;
+  font-size: var(--fs-figure);
+  font-weight: 600;
+  line-height: var(--lh-figure);
+}
+
+.wishlist-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+/* A chip is a button that is on or off. On: a filled shape and a check, so the
+   state does not rest on colour alone. */
+.wishlist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: var(--fs-body-md);
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: start;
+  cursor: pointer;
+}
+
+.wishlist-chip b {
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.wishlist-chip[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.wishlist-chip[aria-pressed='true'] b {
+  color: inherit;
+}
+
+.wishlist-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .wishlist-chip[aria-pressed='false']:hover {
+    background: var(--bg-subtle);
+  }
+}
+
+.wishlist-filter-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.wishlist-filter-empty p {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+/* ---------- groups: one panel each, all on the same columns ---------- */
+
+.wl-chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-sm);
+}
+
+.wl-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+/* What can be bought now is framed; its heading also says so, with an icon. */
+.wl-group[data-group='reached'] {
+  border-color: var(--positive);
+}
+
+.wl-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-md);
+  padding-inline: var(--space-md);
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--bg-subtle);
+}
+
+.wl-group[data-group='reached'] .wl-group-head {
+  background: var(--positive-soft);
+  color: var(--positive);
+}
+
+.wl-group-head h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-block: 0.1875rem;
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+  line-height: var(--lh-body-md);
+  overflow-wrap: anywhere;
+}
+
+.wl-group-head h2 svg {
+  flex: none;
+}
+
+.wl-group-head h2 b {
+  margin-inline-start: var(--space-xs);
+  font-weight: 500;
+}
+
+/* The two sides of the line, named once. The line runs between the words. */
+.wl-axis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-self: stretch;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--ink-secondary);
+}
+
+.wl-axis span {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding-inline: var(--space-xs);
+}
+
+.wl-axis span:first-child {
+  justify-content: flex-end;
+  text-align: right;
+  border-inline-end: 1px solid var(--ink-primary);
+}
+
+.wl-axis span:last-child {
+  border-inline-start: 1px solid var(--ink-primary);
+}
+
+.wl-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ---------- a row ---------- */
+
+.wl-row {
+  --wl-pad: 0.375rem;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm) var(--space-md);
+  align-items: center;
+  padding: var(--wl-pad) var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.wl-row:last-child {
+  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+}
+
+.wl-main {
+  min-width: 0;
+}
+
+.wl-name {
+  display: block;
+  font-size: var(--fs-body-lg);
+  font-weight: 600;
+  line-height: var(--lh-title);
+  color: var(--ink-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* The link stretches over the whole row: one target, far larger than 44px. */
+.wl-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.wl-name:focus-visible {
+  outline: none;
+}
+
+.wl-name:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+
+.wl-row:focus-within {
+  background: var(--bg-subtle);
+}
+
+@media (hover: hover) {
+  .wl-row:hover {
+    background: var(--bg-subtle);
+  }
+
+  .wl-row:hover .wl-name {
+    text-decoration: underline;
+  }
+}
+
+.wl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-3);
+  margin-top: 0.125rem;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.wl-meta .badge {
+  gap: var(--space-xs);
+  white-space: normal;
+}
+
+/* Priority is a word and a small signal meter: one bar for low, four for
+   essential. High and essential also get the heavier weight. */
+.wl-priority {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--ink-secondary);
+}
+
+.wl-priority[data-level='3'],
+.wl-priority[data-level='4'] {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.wl-pips {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+.wl-pips i {
+  display: block;
+  width: 4px;
+  border-radius: 1px;
+  background: var(--border-strong);
+  opacity: 0.45;
+}
+
+.wl-pips i[data-on='true'] {
+  background: currentColor;
+  opacity: 1;
+}
+
+.wl-pips i:nth-child(1) {
+  height: 5px;
+}
+
+.wl-pips i:nth-child(2) {
+  height: 8px;
+}
+
+.wl-pips i:nth-child(3) {
+  height: 11px;
+}
+
+.wl-pips i:nth-child(4) {
+  height: 14px;
+}
+
+.wl-counts {
+  margin: 0.125rem 0 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+/* A phrase never breaks inside; the line breaks only between phrases. The dot
+   belongs to the phrase before it, so it never starts a line. */
+.wishlist-phrase {
+  white-space: nowrap;
+}
+
+.wishlist-phrase:not(:last-child)::after {
+  content: '·';
+  content: '·' / '';
+  margin-inline-start: var(--space-xs);
+}
+
+/* ---------- the two figures ---------- */
+
+.wl-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-sm) var(--space-md);
+  align-items: start;
+  margin: 0;
+}
+
+.wl-price {
+  min-width: 0;
+}
+
+.wl-price dt {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.wl-price dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 0;
+}
+
+.wl-current .money {
+  font-size: var(--fs-figure);
+  font-weight: 600;
+  line-height: var(--lh-hero);
+  padding-block: var(--space-xs);
+}
+
+.wl-group[data-group='reached'] .wl-current .money {
+  font-size: var(--fs-headline);
+}
+
+.wl-target .money {
+  font-size: var(--fs-body-lg);
+  line-height: var(--lh-body-lg);
+}
+
+.wl-none {
+  font-size: var(--fs-label);
+  line-height: var(--lh-body-lg);
+  color: var(--ink-secondary);
+}
+
+.wl-reached,
+.wl-not-reached {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.wl-reached {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-weight: 600;
+  color: var(--positive);
+}
+
+.wl-reached svg {
+  flex: none;
+}
+
+.wl-not-reached {
+  color: var(--ink-secondary);
+}
+
+/* ---------- the scale ---------- */
+
+.wl-scale {
+  --wl-mark: 1rem;
+  --wl-tone: var(--ink-secondary);
+  /* Set by each row: where its price falls. */
+  --wl-position: 50%;
+  position: relative;
+  min-height: 1.75rem;
+}
+
+.wl-scale[data-mark='reached'] {
+  --wl-tone: var(--positive);
+}
+
+.wl-group[data-group='done'] .wl-scale {
+  --wl-tone: var(--control-border);
+}
+
+/* The side under the target, tinted in every row. */
+.wl-zone {
+  position: absolute;
+  inset: 0 50% 0 0;
+  background: var(--bg-inset);
+  opacity: 0.55;
+}
+
+.wl-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  background: var(--ink-primary);
+}
+
+/* Inset by a mark at each end, so a mark at either end stays inside. */
+.wl-plot {
+  position: absolute;
+  inset: 0 var(--wl-mark);
+}
+
+.wl-plot::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  inset-inline: 0;
+  border-top: 1px solid var(--border-rule);
+}
+
+/* The way still to the line, or already under it. */
+.wl-gap {
+  position: absolute;
+  top: calc(50% - 0.1875rem);
+  height: 0.375rem;
+  background: var(--wl-tone);
+}
+
+.wl-scale[data-side='past'] .wl-gap {
+  left: 50%;
+  width: calc(var(--wl-position) - 50%);
+  transform-origin: left;
+}
+
+.wl-scale[data-side='before'] .wl-gap {
+  left: var(--wl-position);
+  width: calc(50% - var(--wl-position));
+  transform-origin: right;
+}
+
+/* An option's price or an unconfirmed one: a dashed way, no verdict. */
+.wl-scale:is([data-mark='option'], [data-mark='pending']) .wl-gap {
+  top: calc(50% - 1px);
+  height: 0;
+  background: none;
+  border-top: 2px dashed var(--wl-tone);
+}
+
+/* The mark lies wholly on its own side: its inner edge is the price. */
+.wl-scale .wl-mark {
+  position: absolute;
+  top: calc(50% - var(--wl-mark) / 2);
+  left: var(--wl-position);
+  color: var(--wl-tone);
+}
+
+.wl-scale[data-side='past'] .wl-mark {
+  margin-inline-start: 1px;
+}
+
+.wl-scale[data-side='before'] .wl-mark {
+  margin-inline-start: -1px;
+  transform: translateX(-100%);
+}
+
+.wl-mark {
+  --wl-mark: 1rem;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--wl-mark);
+  height: var(--wl-mark);
+  color: var(--ink-secondary);
+}
+
+.wl-mark[data-mark='reached'] {
+  color: var(--positive);
+}
+
+/* Observed and above: a solid disc. */
+.wl-shape {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: currentColor;
+}
+
+/* Observed and reached: the disc carries a check. */
+.wl-shape svg {
+  width: 70%;
+  height: 70%;
+  color: var(--bg-surface);
+}
+
+/* A purchase option: a hollow diamond. */
+:is(.wl-scale, .wl-mark)[data-mark='option'] .wl-shape {
+  width: 70%;
+  height: 70%;
+  border: 2px solid currentColor;
+  border-radius: 1px;
+  background: var(--bg-surface);
+  transform: rotate(45deg);
+}
+
+/* Observed, with no verdict yet: a hollow disc. */
+:is(.wl-scale, .wl-mark)[data-mark='pending'] .wl-shape {
+  border: 2px solid currentColor;
+  background: var(--bg-surface);
+}
+
+/* Past twice the target: an arrow that says it goes on. */
+.wl-shape-beyond {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- under the chart ---------- */
+
+.wl-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  margin-top: var(--space-3);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--ink-secondary);
+}
+
+.wishlist-shown {
+  margin: 0;
+}
+
+.wl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.wl-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.wl-key-line {
+  flex: none;
+  width: 2px;
+  height: 1rem;
+  background: var(--ink-primary);
+}
+
+/* ---------- from 40rem: name and figures in one line, the scale under ---------- */
+
+@container wishlist (min-width: 40rem) {
+  .wl-chart {
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, max-content) minmax(8rem, max-content);
+    column-gap: var(--space-md);
+  }
+
+  /* Panels, lists and rows share the chart's columns, so the figures and the
+     line sit at the same place in every row, whatever the values. */
+  .wl-group,
+  .wl-group-head,
+  .wl-rows,
+  .wl-row,
+  .wl-prices {
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: normal;
+  }
+
+  .wl-group,
+  .wl-group-head,
+  .wl-rows,
+  .wl-row {
+    grid-column: 1 / -1;
+  }
+
+  .wl-group-head h2,
+  .wl-axis {
+    grid-column: 1 / -1;
+  }
+
+  .wl-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .wl-prices {
+    grid-column: 2 / 4;
+    grid-row: 1;
+  }
+
+  .wl-scale {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+/* ---------- from 54rem: the chart proper ---------- */
+
+@container wishlist (min-width: 54rem) {
+  /* At the smallest window the names take most of the room, so they wrap less. */
+  .wl-chart {
+    grid-template-columns:
+      minmax(0, 2.5fr) minmax(12rem, 1fr) minmax(10rem, max-content)
+      minmax(7rem, max-content);
+    column-gap: var(--space-3);
+  }
+
+  .wl-name {
+    font-size: var(--fs-body-md);
+  }
+
+  .wl-group-head h2 {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .wl-axis {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+  }
+
+  .wl-prices {
+    grid-column: 3 / 5;
+  }
+
+  /* The scale fills the row's full height, so the line runs from row to row. */
+  .wl-scale {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: stretch;
+    margin-block: calc(var(--wl-pad) * -1 - 1px) calc(var(--wl-pad) * -1);
+  }
+}
+
+@container wishlist (min-width: 64rem) {
+  .wl-chart {
+    grid-template-columns:
+      minmax(0, 1.5fr) minmax(8rem, 1fr) minmax(10rem, max-content)
+      minmax(8rem, max-content);
+    column-gap: var(--space-md);
+  }
+
+  .wl-name {
+    font-size: var(--fs-body-lg);
+  }
+}
+
+/* A wide window: a longer scale, larger figures, more air. */
+@container wishlist (min-width: 80rem) {
+  .wl-chart {
+    grid-template-columns:
+      minmax(0, 1fr) minmax(8rem, 1.35fr) minmax(12rem, max-content)
+      minmax(10rem, max-content);
+    column-gap: var(--space-lg);
+  }
+
+  .wl-row {
+    --wl-pad: var(--space-sm);
+  }
+
+  .wl-current .money {
+    font-size: var(--fs-headline);
+  }
+
+  .wl-group[data-group='reached'] .wl-current .money {
+    font-size: var(--fs-display);
+  }
+
+  .wl-target .money {
+    font-size: var(--fs-figure);
+  }
+
+  .wl-scale,
+  .wl-scale .wl-mark {
+    --wl-mark: 1.25rem;
+  }
+
+  .wl-gap {
+    top: calc(50% - 0.25rem);
+    height: 0.5rem;
+  }
+}
+
+/* ---------- motion: the answer to a pointer or a focus, and one entrance ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .wishlist-chip {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      border-color var(--dur-hover) var(--ease),
+      color var(--dur-hover) var(--ease),
+      transform var(--dur-press) var(--ease);
+  }
+
+  .wishlist-chip:active {
+    transform: scale(var(--press-scale));
+  }
+
+  .wl-row {
+    transition: background-color var(--dur-hover) var(--ease);
+  }
+
+  .wl-gap {
+    animation: wl-grow var(--dur-stroke) var(--ease) backwards;
+    transition: scale var(--dur-hover) var(--ease);
+  }
+
+  .wl-row:focus-within .wl-gap {
+    scale: 1 1.8;
+  }
+
+  @media (hover: hover) {
+    .wl-row:hover .wl-gap {
+      scale: 1 1.8;
+    }
+  }
+}
+
+/* The way grows out from the line. */
+@keyframes wl-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Forced colours drop backgrounds: the line, the ways and the marks keep theirs. */
+@media (forced-colors: active) {
+  .wl-line,
+  .wl-gap,
+  .wl-shape,
+  .wl-key-line,
+  .wl-pips i {
+    forced-color-adjust: none;
+    --wl-tone: CanvasText;
+  }
+
+  .wl-line,
+  .wl-gap,
+  .wl-key-line {
+    background: CanvasText;
+  }
+}
