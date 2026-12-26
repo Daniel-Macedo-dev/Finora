@@ -1186,6 +1186,98 @@ describe('what is recorded is what the button says', () => {
   })
 })
 
+describe('a bill whose account is archived', () => {
+  const sentence = 'A conta Conta Corrente está arquivada. Para lançar, escolha outra em Recorrentes.'
+  const said = (name: string) =>
+    within(row(name)).getByText((_, node) => node?.tagName === 'P' && node.textContent === sentence)
+
+  it('says where to pick another account instead of offering to post', async () => {
+    server.unassigned = true
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(said('Plano de saúde')).toBeInTheDocument())
+    const plan = within(row('Plano de saúde'))
+    expect(plan.getByRole('link', { name: 'Recorrentes' })).toHaveAttribute('href', '/commitments')
+    expect(plan.queryByRole('button', { name: /lançar/ })).not.toBeInTheDocument()
+    expect(plan.getByRole('button', { name: 'Ainda não' })).toBeEnabled()
+    expect(plan.getByRole('button', { name: 'Não vou pagar' })).toBeEnabled()
+  })
+
+  it('keeps the focus on a control through "Ainda não", the way back, the skip and its undo', async () => {
+    server.unassigned = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(button('Plano de saúde', 'Ainda não'))
+    expect(button('Plano de saúde', 'Voltar à pergunta')).toHaveFocus()
+    await user.click(button('Plano de saúde', 'Voltar à pergunta'))
+    expect(button('Plano de saúde', 'Ainda não')).toHaveFocus()
+    await user.click(button('Plano de saúde', 'Não vou pagar'))
+    await waitFor(() => expect(button('Plano de saúde', 'Desfazer')).toHaveFocus())
+    expect(writes()).toEqual([`/commitments/7/occurrences/${LATE_DAY}/skip`])
+    await user.click(button('Plano de saúde', 'Desfazer'))
+    await waitFor(() => expect(button('Plano de saúde', 'Ainda não')).toHaveFocus())
+  })
+
+  /** The health plan now has an entry on the books that looks like it. */
+  function withMatchingEntry() {
+    server.unassigned = true
+    const fetchMock = vi.mocked(fetch)
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/commitments/7/') && url.endsWith('/link-candidates')) {
+        return respond(server.plan === 'SCHEDULED'
+          ? [{ source: 'TRANSACTION', id: 41, description: 'Plano pago', date: LATE_DAY, amount: 612.4, currency: 'BRL', likely: true }]
+          : [])
+      }
+      const response = await answer(input, init)
+      if (!url.includes('/forecast?')) return response
+      const body = await response.json()
+      return respond({
+        ...body,
+        events: body.events.map((event: { commitmentId: number }) =>
+          event.commitmentId === 7 ? { ...event, likelyRecorded: true } : event),
+      })
+    })
+  }
+
+  it('still links an entry that already records it', async () => {
+    withMatchingEntry()
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(await within(row('Plano de saúde')).findByRole('button', { name: /É esse: ligar/ }))
+    await waitFor(() => expect(button('Plano de saúde', 'Desfazer')).toHaveFocus())
+    expect(writes()).toEqual([`/commitments/7/occurrences/${LATE_DAY}/link`])
+  })
+
+  it('after "É outro" says where to pick an account, with the focus on "Ainda não"', async () => {
+    withMatchingEntry()
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await user.click(await within(row('Plano de saúde')).findByRole('button', { name: 'É outro' }))
+    expect(said('Plano de saúde')).toBeInTheDocument()
+    expect(within(row('Plano de saúde')).queryByRole('button', { name: /lançar/ })).not.toBeInTheDocument()
+    expect(button('Plano de saúde', 'Ainda não')).toHaveFocus()
+  })
+
+  it('reads as before for a planning-only bill', async () => {
+    server.unassigned = true
+    const fetchMock = vi.mocked(fetch)
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).endsWith('/commitments')
+        ? respond([{ id: 7, targetKind: 'PROJECTION_ONLY', accountName: null, amount: 612.4, currency: 'BRL' }])
+        : answer(input, init))
+    renderHome()
+    await loaded()
+    await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent('Conta só de planejamento.'))
+    expect(row('Plano de saúde')).not.toHaveTextContent(/arquivada/)
+  })
+})
+
 describe('a bill that may already be recorded', () => {
   it('cannot be recorded before the matching entries have answered', async () => {
     let release!: () => void
