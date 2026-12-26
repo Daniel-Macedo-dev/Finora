@@ -14,6 +14,7 @@ import DateTextInput from './DateTextInput'
 import {
   BATCH_ITEM_STATUS_LABELS,
   isConvertible,
+  NOT_CONVERTIBLE_MESSAGE,
   type BatchItemResult,
   type BatchItemStatus,
   type ConversionInventoryItem,
@@ -36,8 +37,10 @@ interface ItemPlan {
   installments: string
   /** The record's date or amount changed since the row was ticked. */
   changed: boolean
-  /** An answer arrived for values that are no longer the row's, and was dropped. */
-  outdated: boolean
+  /** Why the row asks to be calculated again, when its date and amount do not say. */
+  outdated: string | null
+  /** How many times the list has voided the calculation. */
+  voided: number
   /** Backend-computed schedule for this item; null until previewed. */
   preview: {
     firstInvoiceMonth: string
@@ -57,14 +60,37 @@ const sameRecord = (a: ConversionInventoryItem, b: { date: string; amount: numbe
 const sameInputs = (item: ItemPlan, sent: ItemPlan) =>
   item.cardId === sent.cardId &&
   item.installments === sent.installments &&
-  effectiveDate(item) === effectiveDate(sent) &&
-  sameRecord(item.source, sent.source)
+  item.typedDate === sent.typedDate &&
+  item.voided === sent.voided
 
-/** Takes the listed record; a new date or amount voids what was calculated. */
-function followRecord(item: ItemPlan, listed: ConversionInventoryItem | undefined): ItemPlan {
-  if (!listed) return item
-  if (sameRecord(item.source, listed)) return { ...item, source: listed }
-  return { ...item, source: listed, changed: true, preview: null, previewError: null }
+/**
+ * Takes the listed record. What was calculated no longer stands when the date or
+ * amount differ, when the row stops or starts being convertible, or when the
+ * list stops bringing it.
+ */
+function followRecord(
+  item: ItemPlan,
+  listed: ConversionInventoryItem | undefined,
+  wasListed: boolean,
+): ItemPlan {
+  const voided = {
+    ...item,
+    preview: null,
+    previewError: null,
+    outdated:
+      item.preview || item.previewError
+        ? 'A lista mudou. Calcule as faturas de novo.'
+        : item.outdated,
+    voided: item.voided + 1,
+  }
+  if (!listed) return wasListed ? voided : item
+  const changed = !sameRecord(item.source, listed)
+  if (!changed && isConvertible(item.source) === isConvertible(listed)) {
+    return { ...item, source: listed }
+  }
+  // A new date or amount has its own sentence.
+  if (changed) return { ...voided, source: listed, changed, outdated: null }
+  return { ...voided, source: listed }
 }
 
 interface LegacyBatchConversionProps {
@@ -95,7 +121,8 @@ export default function LegacyBatchConversion({
       typedDate: null,
       installments: '1',
       changed: false,
-      outdated: false,
+      outdated: null,
+      voided: 0,
       preview: null,
       previewError: null,
       result: null,
@@ -113,12 +140,11 @@ export default function LegacyBatchConversion({
   if (listed !== seenList && !batch.isPending && !finished) {
     setSeenList(listed)
     setItems((current) =>
-      current.map((item) =>
-        followRecord(
-          item,
-          listed?.find((entry) => entry.transactionId === item.source.transactionId),
-        ),
-      ),
+      current.map((item) => {
+        const isRow = (entry: ConversionInventoryItem) =>
+          entry.transactionId === item.source.transactionId
+        return followRecord(item, listed?.find(isRow), seenList?.some(isRow) ?? false)
+      }),
     )
   }
 
@@ -145,7 +171,9 @@ export default function LegacyBatchConversion({
    * One row's calculation. The preview is the truth for the record's date and
    * amount; where the effective date follows a new date, it is asked again.
    */
-  async function calculate(item: ItemPlan): Promise<Partial<ItemPlan>> {
+  async function calculate(
+    item: ItemPlan,
+  ): Promise<Pick<ItemPlan, 'source' | 'changed' | 'preview' | 'previewError'>> {
     const ask = (date: string) =>
       sendAsMutation(queryClient, () =>
         api.post<ConversionPreview>('/legacy-conversions/preview', {
@@ -198,9 +226,23 @@ export default function LegacyBatchConversion({
           ({ sent }) => sent.source.transactionId === item.source.transactionId,
         )
         if (!match) return item
-        return sameInputs(item, match.sent)
-          ? { ...item, ...match.answer, outdated: false }
-          : { ...item, preview: null, previewError: null, outdated: true }
+        if (!sameInputs(item, match.sent)) {
+          return {
+            ...item,
+            preview: null,
+            previewError: null,
+            outdated: 'Os dados mudaram durante o cálculo. Calcule as faturas de novo.',
+          }
+        }
+        // The answer speaks for the date and amount; the rest of the record is the list's.
+        const { source, changed, ...calculated } = match.answer
+        return {
+          ...item,
+          ...calculated,
+          source: { ...item.source, date: source.date, amount: source.amount },
+          changed: item.changed || changed,
+          outdated: null,
+        }
       }),
     )
     setPreviewing(false)
@@ -307,7 +349,7 @@ export default function LegacyBatchConversion({
                     />
                   </FormField>
                 </div>
-                {item.changed && (
+                {item.changed && isConvertible(item.source) && (
                   <p className="lc-message lc-message-warning" role="status">
                     {item.preview
                       ? 'A transação mudou: confira o valor e a data.'
@@ -316,12 +358,12 @@ export default function LegacyBatchConversion({
                 )}
                 {item.outdated && !item.preview && isConvertible(item.source) && (
                   <p className="lc-message lc-message-warning" role="status">
-                    Os dados mudaram durante o cálculo. Calcule as faturas de novo.
+                    {item.outdated}
                   </p>
                 )}
                 {!isConvertible(item.source) && (
                   <p className="lc-message lc-message-blocker" role="alert">
-                    {item.source.stateMessage ?? 'Esta transação não pode mais ser convertida.'}
+                    {item.source.stateMessage ?? NOT_CONVERTIBLE_MESSAGE}
                   </p>
                 )}
                 {item.preview && isConvertible(item.source) && (
@@ -359,7 +401,7 @@ export default function LegacyBatchConversion({
                 type="button"
                 className="btn btn-secondary"
                 onClick={previewAll}
-                disabled={!allConfigured || previewing}
+                disabled={open.length === 0 || !allConfigured || previewing}
               >
                 {previewing ? 'Calculando…' : 'Calcular faturas'}
               </button>

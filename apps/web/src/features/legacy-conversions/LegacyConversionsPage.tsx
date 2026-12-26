@@ -591,6 +591,7 @@ export default function LegacyConversionsPage() {
       {converting && (
         <LegacyConversionWizard
           source={converting}
+          listed={pageItems.some((item) => item.transactionId === converting.transactionId)}
           onClose={() => setConverting(null)}
           onConverted={(conversionId) => {
             setConverting(null)
