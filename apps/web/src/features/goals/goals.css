@@ -395,8 +395,14 @@
   height: 1.75rem;
 }
 
+/* The date row and the body take the height of an open goal with a monthly
+   figure, so the buttons stay where they are when the goals arrive. */
+.goal-date .goal-skeleton-line {
+  margin-block: calc((var(--fs-label) * var(--lh-label) - 0.875rem) / 2);
+}
+
 .goal-skeleton-track {
-  min-height: 8.75rem;
+  min-height: 7.6875rem;
 }
 
 .goal-skeleton-action {

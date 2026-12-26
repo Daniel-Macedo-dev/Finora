@@ -208,6 +208,30 @@ describe('regras de estilo do painel', () => {
     }
   })
 
+  it('o painel de carregamento tem a coluna do medidor de uma meta aberta', async () => {
+    const loaded = await renderGoals([goal('Viagem')])
+    const open = declaredValue(
+      panel('Viagem').querySelector('.goal-body')!,
+      'grid-template-columns',
+      rules,
+    )
+    loaded.unmount()
+
+    const { container } = renderWith(() => new Promise<Response>(() => undefined))
+    const body = container.querySelector('.goal-panel .goal-body')!
+    expect(declaredValue(body, 'grid-template-columns', rules)).toBe(open)
+
+    // Nor does any other rule written for finished or archived goals reach it.
+    const closed = rules
+      .flatMap((rule) => rule.selectors)
+      .filter((selector) => /:not\(\[data-state='open'\]\)|data-state='(done|archived)'/.test(selector))
+    expect(closed.length).toBeGreaterThan(0)
+    const reached = closed.filter(
+      (selector) => container.querySelector(selector.replace(/::[\w-]+$/, '')) !== null,
+    )
+    expect(reached).toEqual([])
+  })
+
   it('a data da faixa usa a tinta mais forte', async () => {
     await renderGoals([goal('Passada', { targetDate: daysAhead(-5) })])
 

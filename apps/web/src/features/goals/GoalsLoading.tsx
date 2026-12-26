@@ -12,7 +12,9 @@ export default function GoalsLoading() {
         </div>
         <ul className="goal-list">
           {Array.from({ length: 4 }, (_, index) => (
-            <li key={index} className="goal-panel">
+            // Open, as most goals are: without it the panel takes the narrow
+            // gauge of the finished ones.
+            <li key={index} className="goal-panel" data-state="open">
               <div className="goal-date">
                 <span className="skeleton goal-skeleton-line" />
               </div>
