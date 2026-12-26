@@ -1,6 +1,7 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
 import {
-  expectHome, expectSignOutReady, openGoTo, passRecoveryCodeStep, submitLogin, uniqueIdentity, type TestIdentity,
+  expectHome, expectOfflineReady, expectSignOutReady, openGoTo, passRecoveryCodeStep, submitLogin, uniqueIdentity,
+  type TestIdentity,
 } from './helpers.ts'
 
 /**
@@ -33,6 +34,7 @@ async function registerAndEnableVault(page: Page, identity: TestIdentity): Promi
   await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({
     timeout: 20_000,
   })
+  await expectOfflineReady(page)
 }
 
 /**
@@ -885,8 +887,14 @@ test.describe('Aplicativo para Windows com fila de uma versão anterior', () => 
     await expect(page.getByRole('button', { name: /Editar e tentar de novo/ })).toHaveCount(0)
 
     const banner = page.getByText('Sem resposta do Finora. Nada novo pode ser salvo agora.')
+    // The API stops answering before the page hears that the network is gone.
+    // setOffline reaches the page first and the service worker after it, so the
+    // one question the page asks could still be answered through the worker.
+    const noAnswer = (route: Route) => route.abort('internetdisconnected')
+    await context.route('**/api/**', noAnswer)
     await context.setOffline(true)
     await expect(banner).toBeVisible({ timeout: 20_000 })
+    await context.unroute('**/api/**', noAnswer)
     await context.setOffline(false)
     await expect(banner).toBeHidden({ timeout: 20_000 })
 

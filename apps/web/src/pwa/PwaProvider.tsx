@@ -32,7 +32,9 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [registrationError, setRegistrationError] = useState(false)
   const { needRefresh: [updateAvailable], updateServiceWorker } = useRegisterSW({
     immediate: true,
-    onRegisteredSW: () => setServiceWorkerReady(true),
+    // Registered is not ready: the worker still has every file of the app to
+    // download, and until it is active the app does not open without a network.
+    onRegisteredSW: () => void navigator.serviceWorker.ready.then(() => setServiceWorkerReady(true)),
     onRegisterError: () => setRegistrationError(true),
   })
 

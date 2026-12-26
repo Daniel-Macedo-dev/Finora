@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { registerViaUi } from './helpers.ts'
+import { expectOfflineReady, registerViaUi } from './helpers.ts'
 
 test.skip(!process.env.VISUAL_QA, 'Somente com VISUAL_QA=1')
 
@@ -25,6 +25,7 @@ test('estados offline em todos os viewports e temas', async ({ page, context }) 
   await page.getByLabel('Confirmar senha offline').fill(PASSWORD)
   await page.getByRole('button', { name: 'Ativar acesso offline neste computador' }).click()
   await expect(page.getByText('Acesso offline ativado neste computador.')).toBeVisible({ timeout: 20_000 })
+  await expectOfflineReady(page)
 
   await context.setOffline(true)
   await page.reload()

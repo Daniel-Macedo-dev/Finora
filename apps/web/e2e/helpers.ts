@@ -15,9 +15,9 @@ export interface TestIdentity {
  * from destructive global cleanup (which no longer exists post-auth). */
 export function uniqueIdentity(prefix = 'user'): TestIdentity {
   userCounter += 1
-  // The sign-up rule allows 32 characters: a base36 stamp keeps room for the
-  // prefix, which is cut if it still does not fit.
-  const stamp = `-${Date.now().toString(36)}-${userCounter}`
+  // Random, because each worker has its own counter and they share the clock.
+  // The sign-up rule allows 32 characters: the prefix is cut if it does not fit.
+  const stamp = `-${crypto.randomUUID().slice(-12)}`
   return {
     username: `${prefix.slice(0, 32 - stamp.length)}${stamp}`,
     password: 'senha-de-teste-123',
@@ -28,6 +28,14 @@ export function uniqueIdentity(prefix = 'user'): TestIdentity {
 /** The first screen is up: its heading is a sentence that depends on the data. */
 export async function expectHome(page: Page): Promise<void> {
   await expect(page.locator('.home h1')).toBeVisible()
+}
+
+/**
+ * On Configurações, waits until the app says it opens without a network. Before
+ * that the service worker is still downloading it and an offline load fails.
+ */
+export async function expectOfflineReady(page: Page): Promise<void> {
+  await expect(page.getByRole('definition').filter({ hasText: /^Ativo$/ })).toBeVisible({ timeout: 20_000 })
 }
 
 /**
