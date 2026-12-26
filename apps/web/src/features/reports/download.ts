@@ -2,11 +2,8 @@
 const REVOKE_DELAY_MS = 1000
 
 /**
- * Hands the bytes to the browser as a download, then lets go of them.
- *
- * The only other copy of this lives privately inside the data-export settings
- * block, which is outside this screen's scope, so there is no shared helper to
- * import yet.
+ * Hands the bytes to the browser as a download, then lets go of them. Shared by
+ * the reports and the data-export settings block.
  */
 export function saveFile(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
