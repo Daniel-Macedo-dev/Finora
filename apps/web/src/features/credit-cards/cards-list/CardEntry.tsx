@@ -6,6 +6,7 @@ import { formatDate } from '../../../lib/format'
 import CardUtilization, { CardMark } from '../CardUtilization'
 import InvoiceStatusBadge from '../InvoiceStatusBadge'
 import { CARD_BRAND_LABELS, type CreditCard } from '../types'
+import { dueInWords } from './dueInWords'
 
 /**
  * One card, in the lead or in the queue: what is due, when and in which state,
@@ -14,11 +15,14 @@ import { CARD_BRAND_LABELS, type CreditCard } from '../types'
  */
 export default function CardEntry({
   card,
+  today,
   first = false,
   marked = false,
   quiet = false,
 }: {
   card: CreditCard
+  /** Today's calendar date (yyyy-MM-dd), which the due date is counted from. */
+  today: string
   /** The one invoice to open next: its button is the filled one. */
   first?: boolean
   /** Says so in words, where other invoices share the lead. */
@@ -32,9 +36,10 @@ export default function CardEntry({
   const owed = overdue ? 'cc-card-overdue-line' : ''
   const identity = [card.issuer?.trim(), CARD_BRAND_LABELS[card.brand]].filter(Boolean).join(' ')
   return (
-    <li className="cc-row" data-overdue={overdue || undefined}>
+    <li className="cc-row" data-overdue={overdue || undefined} data-first={marked || undefined}>
       <CardMark card={card} muted={card.archived} />
       <div className="cl-head">
+        {marked && <span className="badge cl-first">Pagar primeiro</span>}
         <h3 className="cl-name">
           <Link to={`/credit-cards/${card.id}`} id={nameId} className="cl-link">
             {card.name}
@@ -64,8 +69,8 @@ export default function CardEntry({
               <p className={`cl-date ${owed}`}>
                 {overdue ? 'Venceu em' : 'Vence em'} {formatDate(nextDue.dueDate)}
               </p>
+              <p className="cl-when">{dueInWords(nextDue.dueDate, today)}</p>
               <InvoiceStatusBadge status={nextDue.status} />
-              {marked && <span className="badge badge-neutral cl-first">Pagar primeiro</span>}
             </div>
             <p className={`cl-amount ${owed}`}>
               <span className="visually-hidden">Em aberto </span>
@@ -85,14 +90,16 @@ export default function CardEntry({
       ) : (
         !quiet && <p className="cl-none">Nenhuma fatura em aberto</p>
       )}
-      <div className="cl-limit">
-        <CardUtilization limit={card.limit} currency={card.currency} withUsed={false} />
+      <div className="cl-foot">
+        <div className="cl-limit">
+          <CardUtilization limit={card.limit} currency={card.currency} withUsed={false} />
+        </div>
+        <p className="cl-cycle">
+          {/* The cycle new purchases go into, not the invoice the box says is due. */}
+          Fatura atual: fecha {formatDate(card.currentCycle.closingDate)} · vence{' '}
+          {formatDate(card.currentCycle.dueDate)}
+        </p>
       </div>
-      <p className="cl-cycle">
-        {/* The cycle new purchases go into, not the invoice the box says is due. */}
-        Fatura atual: fecha {formatDate(card.currentCycle.closingDate)} · vence{' '}
-        {formatDate(card.currentCycle.dueDate)}
-      </p>
     </li>
   )
 }

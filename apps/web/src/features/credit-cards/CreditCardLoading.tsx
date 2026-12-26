@@ -33,18 +33,32 @@ function SkeletonRows({ count }: { count: number }) {
   )
 }
 
-/** The card list: the invoice to pay and the queue beside it, like the real one. */
+function SkeletonTitle() {
+  return (
+    <div className="cl-loading-title">
+      <span className="skeleton loading-line" />
+    </div>
+  )
+}
+
+/** The card list: its two titles, the invoice to pay and the queue beside it. */
 export function CardTilesLoading() {
   return (
     <Status className="cl-board">
-      <div className="cl-layout cl-loading-layout" aria-hidden="true">
-        <div className="cl-loading-box">
-          <span className="skeleton loading-line loading-line-wide" />
-          <span className="skeleton loading-figure" />
-          <span className="skeleton cc-bar-skeleton" />
+      <div className="cl-layout" data-split="true" aria-hidden="true">
+        <div>
+          <SkeletonTitle />
+          <div className="cl-loading-box cl-loading-lead">
+            <span className="skeleton loading-line loading-line-wide" />
+            <span className="skeleton loading-figure" />
+            <span className="skeleton cc-bar-skeleton" />
+          </div>
         </div>
-        <div className="cl-loading-box">
-          <SkeletonRows count={3} />
+        <div>
+          <SkeletonTitle />
+          <div className="cl-loading-box cl-loading-queue">
+            <SkeletonRows count={3} />
+          </div>
         </div>
       </div>
     </Status>

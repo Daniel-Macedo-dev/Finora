@@ -1,16 +1,10 @@
 /* The card list as a lead and a queue. Every value has its own line or cell, so
    text that grows wraps and the box grows with it. Tokens only (index.css). */
 
-/* ---------- width: the list runs wider than the column ---------- */
+/* ---------- width: title row and list share the same edges ---------- */
 
-.app-main:has(> .cl-board) {
+.app-main:has(> .cl-board:not([data-narrow])) {
   max-width: calc(1600px + var(--page-gutter) * 2);
-}
-
-/* Everything else on the page keeps the shared column. */
-.app-main:has(> .cl-board) > :not(.cl-board, dialog) {
-  max-width: var(--page-max-width);
-  margin-inline: auto;
 }
 
 .cl-board {
@@ -20,11 +14,44 @@
   gap: var(--space-md);
 }
 
+/* One width for every limit in a window, so the bars start alike and compare.
+   The rail is the column of the date, the amount and "Ver fatura". */
+.cl-board > * {
+  --cl-limit: 25rem;
+  --cl-rail: 16rem;
+}
+
+/* Two boxes in the lead at this width are narrower than the usual limit. */
+@container cl-board (min-width: 44rem) and (max-width: 55.99rem) {
+  .cl-board > * {
+    --cl-limit: 21.5rem;
+  }
+}
+
+@container cl-board (min-width: 70rem) and (max-width: 91.99rem) {
+  .cl-board > * {
+    --cl-limit: 18rem;
+  }
+}
+
+@container cl-board (min-width: 92rem) {
+  .cl-board > * {
+    --cl-limit: 26.5rem;
+    --cl-rail: 20rem;
+  }
+}
+
 .cl-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--space-md) var(--space-lg);
+}
+
+@container cl-board (min-width: 70rem) {
+  .cl-layout[data-split] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  }
 }
 
 .cl-lead {
@@ -33,7 +60,6 @@
 }
 
 .cl-queue {
-  container: cl-queue / inline-size;
   min-width: 0;
 }
 
@@ -41,6 +67,12 @@
   margin: 0 0 var(--space-sm);
   font-size: var(--fs-title);
   line-height: var(--lh-title);
+}
+
+.cl-note {
+  margin: 0 0 var(--space-sm);
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
 }
 
 .cl-board ul {
@@ -53,16 +85,31 @@
 .cl-queue > .cc-queue,
 .cc-closed > .cc-queue {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
-.cl-lead-list {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+@container cl-lead (min-width: 44rem) {
+  .cl-lead[data-count='several'] .cl-lead-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.cl-queue > .cc-queue,
-.cc-closed > .cc-queue {
+.cl-queue[data-clear] > .cc-queue {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+.cl-board .cc-closed > .cc-queue {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  margin-block-start: var(--space-sm);
+}
+
+/* With much enlarged text everything is one column. */
+@container cl-board (max-width: 39.99rem) {
+  .cl-queue[data-clear] > .cc-queue,
+  .cl-board .cc-closed > .cc-queue {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---------- one card ---------- */
@@ -74,8 +121,7 @@
   grid-template-areas:
     'mark head'
     'pay pay'
-    'limit limit'
-    'cycle cycle';
+    'foot foot';
   align-content: start;
   gap: var(--space-sm) var(--space-3);
   min-width: 0;
@@ -83,6 +129,13 @@
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+}
+
+/* A card with nothing to say about an invoice leaves no empty row behind. */
+.cl-board .cc-row:not(:has(.cl-pay, .cl-none)) {
+  grid-template-areas:
+    'mark head'
+    'foot foot';
 }
 
 .cl-board .cc-row[data-overdue] {
@@ -140,31 +193,34 @@
   font-size: var(--fs-label);
 }
 
+.cl-digits {
+  white-space: nowrap;
+}
+
+/* The invoice: its date and state on one line, then the amount with "Ver fatura"
+   beside it. The button moves below only when the amount leaves no room. */
 .cl-pay {
   grid-area: pay;
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-sm) var(--space-md);
+  justify-content: flex-end;
+  gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
 }
 
-/* The date and amount keep "Ver fatura" beside them; its line wraps first, and
-   the button moves below only when the amount itself leaves no room. */
 .cl-due {
-  grid-area: due;
-  display: flex;
-  flex: 1 1 11rem;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-xs);
+  display: contents;
 }
 
 .cl-state {
   display: flex;
+  flex: 1 0 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
 }
 
 .cl-date {
@@ -172,17 +228,17 @@
   font-weight: 600;
 }
 
-.cl-first {
-  color: var(--ink-primary);
-  font-weight: 600;
+.cl-when {
+  color: var(--ink-secondary);
+  font-size: var(--fs-body-md);
 }
 
-.cl-digits {
-  white-space: nowrap;
+.cl-board .cc-row .cl-amount {
+  margin-inline-end: auto;
 }
 
 .cl-board .cl-amount .money-hero {
-  font-size: 1.5rem;
+  font-size: 1.25rem;
 }
 
 /* A red amount is red whole, in the display tier too. */
@@ -192,7 +248,6 @@
 
 /* Above the name's target, which covers the box. */
 .cl-action {
-  grid-area: action;
   position: relative;
   z-index: 1;
 }
@@ -203,41 +258,59 @@
   font-size: var(--fs-body-md);
 }
 
-.cl-limit {
-  grid-area: limit;
-  align-self: center;
+/* The cycle stays under the limit: both are about new purchases, not about the
+   invoice on the other side. */
+.cl-foot {
+  grid-area: foot;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+}
+
+/* ---------- limit: fixed cells, so no bar depends on the figures beside it ---------- */
+
+.cl-limit {
+  container: cl-limit / inline-size;
+  width: min(100%, var(--cl-limit));
+}
+
+.cl-board .cl-limit .cc-utilization-free {
+  display: grid;
+  grid-template-columns: 9.25rem minmax(0, 1fr) 5.5rem;
 }
 
 .cl-board .cl-limit .cc-bar {
-  flex: 1 1 5rem;
   width: auto;
 }
 
-.cl-limit .cc-utilization-share {
+.cl-board .cl-limit .cc-utilization-share {
   min-width: 0;
 }
 
+/* Too narrow for one line: the bar takes its own, across the whole block. */
+@container cl-limit (max-width: 21rem) {
+  .cl-board .cl-limit .cc-utilization-free {
+    grid-template-columns: minmax(0, 1fr) 5.5rem;
+    row-gap: 2px;
+  }
+
+  .cl-board .cl-limit .cc-bar {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+
+  .cl-board .cl-limit .cc-utilization-share {
+    grid-area: 1 / 2;
+  }
+}
+
 .cl-cycle {
-  grid-area: cycle;
+  min-width: 0;
   color: var(--ink-secondary);
   font-size: var(--fs-label);
 }
 
-/* A card with nothing to say about an invoice leaves no empty row behind. */
-.cl-queue[data-clear] .cc-row,
-.cc-closed .cc-row:not(:has(.cl-pay, .cl-none)) {
-  grid-template-areas:
-    'mark head'
-    'limit limit'
-    'cycle cycle';
-}
-
 /* ---------- the lead: read the date and the amount first ---------- */
-
-.cl-board .cl-lead .cc-row {
-  padding: var(--space-3) var(--space-md);
-}
 
 .cl-lead .cl-date {
   font-size: var(--fs-body-lg);
@@ -251,187 +324,268 @@
   font-size: 3rem;
 }
 
-/* Side by side boxes line up along their lower edges. */
+/* Boxes side by side share their rows, so dates and limits line up. */
 .cl-board .cl-lead[data-count='several'] .cc-row {
-  grid-template-rows: auto 1fr auto auto;
-  align-content: stretch;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
 }
 
-.cl-lead[data-count='several'] .cl-pay {
-  align-self: end;
+/* The invoice to pay first is the strongest thing in the lead: whatever the
+   others owe, their figures are smaller than its own. */
+.cl-board .cl-lead:has([data-first]) .cc-row:not([data-first]) .cl-amount .money-hero {
+  font-size: 1.375rem;
+}
+
+.cl-board .cl-lead .cc-row[data-first] .cl-amount .money-hero {
+  font-size: 2.25rem;
+}
+
+.cl-board .cl-lead[data-count='several'] .cc-row[data-first] {
+  border-color: var(--negative);
+  box-shadow: inset 0 0 0 1px var(--negative);
+}
+
+.cl-board .cl-lead[data-count='several'] .cc-row[data-first]:not([data-overdue]) {
+  border-color: var(--ink-primary);
+  box-shadow: inset 0 0 0 1px var(--ink-primary);
+}
+
+.cl-board .cl-first {
+  margin-block-end: var(--space-xs);
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  font-size: var(--fs-label);
+  font-weight: 700;
 }
 
 /* A large window has the height for larger figures. */
 @media (min-width: 1600px) and (min-height: 1000px) {
   .cl-board .cl-lead .cc-row {
-    gap: var(--space-md) var(--space-md);
-    padding: var(--space-lg);
+    padding: var(--space-md);
   }
 
   .cl-board .cl-lead .cl-amount .money-hero {
-    font-size: 2.75rem;
+    font-size: 2.5rem;
   }
 
   .cl-board .cl-lead[data-count='one'] .cl-amount .money-hero {
     font-size: 4rem;
   }
 
-  .cl-board .cl-lead .cc-bar {
-    height: var(--space-3);
+  .cl-board .cl-lead:has([data-first]) .cc-row:not([data-first]) .cl-amount .money-hero {
+    font-size: 1.75rem;
+  }
+
+  .cl-board .cl-lead .cc-row[data-first] .cl-amount .money-hero {
+    font-size: 2.75rem;
   }
 }
 
 @container cl-lead (min-width: 52rem) {
   .cl-board .cl-lead[data-count='one'] .cc-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    /* A set width: an "auto" column would ask for the date, amount and button in
+       one line, and squeeze the name. */
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 27rem);
     grid-template-areas:
       'mark head pay'
-      'limit limit cycle';
+      'foot foot pay';
+    grid-template-rows: auto 1fr;
     column-gap: var(--space-md);
   }
 
-  .cl-lead[data-count='one'] .cl-pay {
-    gap: var(--space-lg);
+  .cl-board .cl-lead[data-count='one'] .cl-pay {
+    align-self: center;
   }
 }
 
-/* ---------- the queue as one list ---------- */
+/* ---------- the queue as one ruled list ---------- */
 
-/* With a lead and room for it, the queue reads as one list: rows under one
-   another, parted by rules, each holding its date and amount beside the name. */
-@container cl-board (min-width: 50rem) {
-  .cl-layout[data-split] .cl-queue > .cc-queue {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    background: var(--bg-surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-  }
+.cl-queue:not([data-clear]) > .cc-queue {
+  gap: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
 
-  .cl-board .cl-layout[data-split] .cl-queue .cc-row {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+.cl-board .cl-queue:not([data-clear]) .cc-row {
+  background: transparent;
+  border-width: 0 0 1px;
+  border-color: var(--border);
+  border-radius: 0;
+}
+
+/* The corner rows follow the list's corners, so a hover fill does not leave them. */
+.cl-board .cl-queue:not([data-clear]) .cc-row:first-child {
+  border-start-start-radius: calc(var(--radius-lg) - 1px);
+  border-start-end-radius: calc(var(--radius-lg) - 1px);
+}
+
+.cl-board .cl-queue:not([data-clear]) .cc-row:last-child {
+  border-bottom-width: 0;
+  border-end-start-radius: calc(var(--radius-lg) - 1px);
+  border-end-end-radius: calc(var(--radius-lg) - 1px);
+}
+
+/* A window of middle width: name, limit and cycle on one side; date, amount and
+   button on the other. The date column is set, so it takes no width off a bar. */
+@container cl-board (min-width: 56rem) and (max-width: 69.99rem) {
+  .cl-board .cl-queue:not([data-clear]) .cc-row {
+    grid-template-columns: auto minmax(0, 1fr) 22rem auto;
     grid-template-areas:
       'mark head due action'
-      'limit limit cycle cycle';
-    column-gap: var(--space-md);
-    background: transparent;
-    border-width: 0 0 1px;
-    border-radius: 0;
+      'foot foot due action';
+    grid-template-rows: auto 1fr;
+    gap: 0 var(--space-3);
+    padding-block: var(--space-sm);
   }
 
-  .cl-board .cl-layout[data-split] .cl-queue .cc-row:last-child {
-    border-bottom-width: 0;
-  }
-
-  .cl-layout[data-split] .cl-queue .cl-pay {
+  .cl-queue:not([data-clear]) .cl-pay {
     display: contents;
   }
 
-  .cl-layout[data-split] .cl-queue .cl-due {
-    align-items: flex-end;
-    text-align: end;
-  }
-
-  .cl-layout[data-split] .cl-queue .cl-action {
+  .cl-queue:not([data-clear]) .cl-due {
+    grid-area: due;
     align-self: center;
-    justify-self: end;
-  }
-
-  .cl-layout[data-split] .cl-queue .cl-none {
-    grid-area: 1 / 3 / 2 / -1;
-    align-self: center;
-    justify-self: end;
-  }
-}
-
-/* ---------- lead and queue side by side ---------- */
-
-@container cl-board (min-width: 70rem) {
-  .cl-layout[data-split='even'] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .cl-layout[data-split='wide'] {
-    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
-  }
-
-  /* Half the board: the limit and "Ver fatura" take a second line. */
-  .cl-board .cl-layout[data-split='even'] .cl-queue .cc-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'mark head due'
-      'limit limit action'
-      'cycle cycle cycle';
-  }
-
-  .cl-layout[data-split='even'] .cl-queue .cl-state {
-    flex-direction: column;
-    align-items: flex-end;
-  }
-
-  .cl-layout[data-split='even'] .cl-queue .cl-none {
-    grid-area: 1 / 3 / 2 / -1;
-  }
-
-  /* A third of the board: the row stacks again. */
-  .cl-board .cl-layout[data-split='wide'] .cl-queue .cc-row {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      'mark head'
-      'pay pay'
-      'limit limit'
-      'cycle cycle';
-    column-gap: var(--space-3);
-  }
-
-  .cl-layout[data-split='wide'] .cl-queue .cl-pay {
     display: flex;
-  }
-
-  .cl-layout[data-split='wide'] .cl-queue .cl-due {
-    align-items: flex-start;
-    text-align: start;
-  }
-
-  .cl-layout[data-split='wide'] .cl-queue .cl-none {
-    grid-area: pay;
-    justify-self: start;
-  }
-}
-
-/* A very wide board gives that third room for the date and amount beside the name. */
-@container cl-board (min-width: 92rem) {
-  .cl-board .cl-layout[data-split='wide'] .cl-queue .cc-row:has(.cl-pay) {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'mark head due'
-      'limit limit action'
-      'cycle cycle cycle';
-    column-gap: var(--space-md);
-  }
-
-  .cl-layout[data-split='wide'] .cl-queue .cc-row:has(.cl-pay) .cl-pay {
-    display: contents;
-  }
-
-  .cl-layout[data-split='wide'] .cl-queue .cl-due,
-  .cl-layout[data-split='wide'] .cl-queue .cl-state {
     flex-direction: column;
     align-items: flex-end;
-    text-align: end;
+    gap: var(--space-xs);
+    min-width: 0;
+  }
+
+  .cl-queue:not([data-clear]) .cl-state {
+    flex: none;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+
+  .cl-board .cl-queue:not([data-clear]) .cc-row .cl-amount {
+    margin: 0;
+  }
+
+  .cl-queue:not([data-clear]) .cl-action {
+    grid-area: action;
+    align-self: center;
+  }
+
+  .cl-queue:not([data-clear]) .cl-none {
+    grid-area: 1 / 3 / 3 / -1;
+    align-self: center;
+    justify-self: end;
   }
 }
 
-/* A lone invoice with nothing beside it keeps the shared column. */
-.cl-layout:not([data-split]) .cl-lead[data-count='one'] {
-  justify-self: center;
-  width: 100%;
-  max-width: var(--page-max-width);
-}
+/* A wide window: the invoice keeps a rail at the end of the row, and the name,
+   the limit and the cycle stack beside it. It holds in half the width. */
+@container cl-board (min-width: 70rem) {
+  .cl-board
+    :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])
+    .cc-row {
+    grid-template-columns: auto minmax(0, 1fr) var(--cl-rail);
+    grid-template-areas:
+      'mark head pay'
+      'foot foot pay';
+    grid-template-rows: auto 1fr;
+    gap: var(--space-xs) var(--space-3);
+  }
 
-/* With nothing to pay, the cards share the whole width. */
-.cl-queue[data-clear] > .cc-queue {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  .cl-board .cl-layout:not([data-split]) .cl-lead[data-count='several'] .cc-row {
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+
+  /* Its amounts are smaller than the lead's, so the rail gives the name room. */
+  .cl-board .cl-queue:not([data-clear]) .cc-row {
+    grid-template-columns: auto minmax(0, 1fr) calc(var(--cl-rail) - var(--space-sm));
+    padding-block: var(--space-sm);
+  }
+
+  .cl-board .cl-queue:not([data-clear]) .cc-row > .cc-mark {
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+  }
+
+  :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])
+    .cl-state {
+    justify-content: flex-end;
+  }
+
+  :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])
+    .cl-date {
+    flex-basis: 100%;
+    text-align: end;
+  }
+
+  .cl-board
+    :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])
+    .cc-row
+    .cl-amount {
+    margin: 0;
+    align-self: center;
+  }
+
+  .cl-board
+    :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])
+    .cl-pay {
+    row-gap: 0;
+  }
+
+  .cl-board
+    :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])
+    .cl-action {
+    gap: var(--space-xs);
+    padding-inline: var(--space-sm);
+  }
+
+  :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])
+    .cl-cycle {
+    font-size: var(--fs-caption);
+  }
+
+  .cl-queue:not([data-clear]) .cl-none {
+    justify-self: end;
+    text-align: end;
+  }
+
+  .cl-queue[data-columns='2'] > .cc-queue {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Two columns: a rule between them, and each corner on the row that sits in it. */
+  .cl-board .cl-queue[data-columns='2'] .cc-row:nth-child(odd) {
+    border-right-width: 1px;
+  }
+
+  /* The content of each column starts and ends where that of the lead's two
+     boxes does (their gap is --space-3, their border 1px), so the bars match. */
+  .cl-board .cl-queue[data-columns='2'] .cc-row:nth-child(odd) {
+    padding-inline-end: calc(var(--space-md) + var(--space-3) / 2);
+  }
+
+  .cl-board .cl-queue[data-columns='2'] .cc-row:nth-child(even) {
+    padding-inline-start: calc(var(--space-md) + var(--space-3) / 2 + 1px);
+  }
+
+  .cl-board .cl-queue[data-columns='2'] .cc-row:first-child {
+    border-start-end-radius: 0;
+  }
+
+  .cl-board .cl-queue[data-columns='2'] .cc-row:nth-child(2) {
+    border-start-end-radius: calc(var(--radius-lg) - 1px);
+  }
+
+  .cl-board .cl-queue[data-columns='2'] .cc-row:nth-last-child(2):nth-child(odd) {
+    border-bottom-width: 0;
+    border-end-start-radius: calc(var(--radius-lg) - 1px);
+  }
+
+  .cl-board .cl-queue[data-columns='2'] .cc-row:last-child:nth-child(even) {
+    border-end-start-radius: 0;
+  }
+
+  .cl-board .cl-queue[data-columns='2'] .cc-row:last-child:nth-child(odd) {
+    border-end-end-radius: 0;
+  }
 }
 
 /* ---------- pointer and motion ---------- */
@@ -464,7 +618,19 @@
   }
 }
 
-/* ---------- loading ---------- */
+/* ---------- loading: the titles, the invoice to pay and the queue ---------- */
+
+.cl-loading-title {
+  display: flex;
+  align-items: center;
+  width: 10rem;
+  height: calc(var(--fs-title) * var(--lh-title));
+  margin-block-end: var(--space-sm);
+}
+
+.cl-loading-title > .skeleton {
+  width: 100%;
+}
 
 .cl-loading-box {
   display: flex;
@@ -476,8 +642,25 @@
   border-radius: var(--radius-lg);
 }
 
+.cl-loading-lead {
+  min-height: 7.25rem;
+}
+
 @container cl-board (min-width: 70rem) {
-  .cl-loading-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .cl-loading-lead {
+    min-height: 13rem;
   }
+}
+
+.cl-loading-queue {
+  gap: 0;
+  padding-block: 0;
+}
+
+.cl-loading-queue .loading-row {
+  min-height: 6.75rem;
+}
+
+.cl-loading-queue .loading-row:last-child {
+  border-bottom: 0;
 }
