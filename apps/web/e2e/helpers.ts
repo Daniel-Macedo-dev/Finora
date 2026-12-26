@@ -15,9 +15,9 @@ export interface TestIdentity {
  * from destructive global cleanup (which no longer exists post-auth). */
 export function uniqueIdentity(prefix = 'user'): TestIdentity {
   userCounter += 1
-  // The sign-up rule allows 32 characters: a base36 stamp keeps room for the
-  // prefix, which is cut if it still does not fit.
-  const stamp = `-${Date.now().toString(36)}-${userCounter}`
+  // Random, because each worker has its own counter and they share the clock.
+  // The sign-up rule allows 32 characters: the prefix is cut if it does not fit.
+  const stamp = `-${crypto.randomUUID().slice(-12)}`
   return {
     username: `${prefix.slice(0, 32 - stamp.length)}${stamp}`,
     password: 'senha-de-teste-123',
