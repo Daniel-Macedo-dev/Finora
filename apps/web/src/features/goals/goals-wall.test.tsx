@@ -130,8 +130,10 @@ describe('prazo dito em palavras', () => {
     ])
 
     expect(panel('Ontem')).toHaveTextContent('Prazo encerrado')
-    expect(panel('Hoje')).toHaveTextContent('Prazo perto: vence hoje')
-    expect(panel('No limite')).toHaveTextContent('Prazo perto')
+    expect(panel('Hoje')).toHaveTextContent('Vence hoje')
+    expect(panel('Hoje')).toHaveAttribute('data-urgency', 'near')
+    expect(panel('No limite')).toHaveAttribute('data-urgency', 'near')
+    expect(panel('Depois')).not.toHaveAttribute('data-urgency')
     expect(panel('Depois').textContent).not.toMatch(/Prazo/)
   })
 })

@@ -2,17 +2,16 @@
    is built around a vertical gauge of the returned percentage. Tokens only
    (index.css). */
 
-/* ---------- width: the wall runs wider than the column ---------- */
+/* ---------- width: the page runs wider than the column ---------- */
 
+/* The title row and the wall share both edges; the app header keeps the column. */
 .app-main:has(> .goal-wall) {
   max-width: calc(1600px + var(--page-gutter) * 2);
 }
 
-/* Everything else on the page keeps the shared column. */
-.app-main:has(> .goal-wall) > :not(.goal-wall, dialog) {
-  width: 100%;
-  max-width: var(--page-max-width);
-  margin-inline: auto;
+/* A little less air under the title, so two rows of panels fit the window. */
+.app-main:has(> .goal-wall) > .page-header {
+  margin-bottom: var(--space-md);
 }
 
 .goal-wall {
@@ -64,21 +63,13 @@
 
 .goal-list {
   display: grid;
-  /* 19rem: three across at 1000 and 1280 wide, with or without a scrollbar. */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  /* 18rem: three across at 1000 wide, four at 1280, five at 1920, with or
+     without a scrollbar. One goal keeps one column. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   column-gap: var(--space-sm);
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-/* One or two open goals: the wall has room, so the pictures take it. */
-.goal-list:has(> [data-state='open']):not(:has(> :nth-child(3))) {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
-}
-
-.goal-list:not(:has(> :nth-child(3))) > [data-state='open'] .goal-track {
-  min-height: 14rem;
 }
 
 /* Four blocks on shared rows: panels side by side line up their names, gauges
@@ -94,11 +85,6 @@
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-}
-
-.goal-panel:hover,
-.goal-panel:focus-within {
-  border-color: var(--control-border);
 }
 
 /* ---------- the date: first line of the panel ---------- */
@@ -126,10 +112,6 @@
 
 /* Past and near dates take a filled band with a word and an icon: the colour
    only repeats what both already say. */
-.goal-panel[data-urgency] .goal-date {
-  min-height: 1.75rem;
-}
-
 .goal-panel[data-urgency='past'] {
   border-color: var(--negative);
 }
@@ -146,6 +128,17 @@
 .goal-panel[data-urgency='near'] .goal-date {
   background: var(--warning-soft);
   color: var(--warning);
+}
+
+/* The word and the icon carry the tone; the date is read in full ink. */
+.goal-panel[data-urgency] .goal-date span {
+  color: var(--ink-primary);
+}
+
+/* After the urgency borders, so every panel answers the pointer the same way. */
+.goal-panel:hover,
+.goal-panel:focus-within {
+  border-color: var(--control-border);
 }
 
 /* ---------- name ---------- */
@@ -174,16 +167,18 @@
 
 .goal-body {
   display: grid;
-  grid-template-columns: clamp(3.5rem, 22%, 6rem) minmax(0, 1fr);
-  gap: 0.75rem;
-  padding: var(--space-xs) 0.75rem var(--space-sm);
+  grid-template-columns: clamp(3rem, 18%, 6rem) minmax(0, 1fr);
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0.75rem;
 }
 
-/* A gauge that fills from the bottom. It grows with a taller window. The ring
-   makes the whole gauge readable at 3:1 (WCAG 1.4.11). */
+/* A gauge that fills from the bottom, as tall as the figures beside it and no
+   taller than the limit, whatever the window. The ring makes the whole gauge
+   readable at 3:1 (WCAG 1.4.11). */
 .goal-track {
   position: relative;
-  min-height: clamp(6.5rem, 100vh - 54.5rem, 15rem);
+  min-height: 6.5rem;
+  max-height: 10rem;
   border-radius: var(--radius-md);
   background: var(--bg-inset);
   box-shadow: inset 0 0 0 1px var(--control-border);
@@ -271,10 +266,15 @@
   color: var(--ink-secondary);
 }
 
-/* How much to put aside each month: the figure the person can act on, at the
-   foot of the column. */
+/* "de R$ …" moves to its own line in one piece; it only breaks inside when it
+   is wider than the whole column. */
+.goal-target {
+  display: inline-block;
+}
+
+/* How much to put aside each month: the figure the person can act on, right
+   under what is left. */
 .goal-ask {
-  margin-top: auto;
   color: var(--ink-secondary);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
@@ -324,7 +324,18 @@
   gap: var(--space-xs);
 }
 
-/* ---------- finished and archived: less room ---------- */
+/* Edit and delete stay in reach without competing with the contribution. */
+.goal-icon-actions .btn {
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+
+/* ---------- finished and archived: less room, quieter action ---------- */
+
+.goal-panel:not([data-state='open']) .goal-contribute {
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
 
 .goal-panel:not([data-state='open']) .goal-body {
   grid-template-columns: var(--space-md) minmax(0, 1fr);
@@ -353,6 +364,44 @@
 .goal-panel[data-state='archived'] .goal-fill {
   background: var(--ink-muted);
   border-top-color: var(--ink-secondary);
+}
+
+/* ---------- loading: the same panel, with still blocks where the text goes ---------- */
+
+.goal-skeleton-summary,
+.goal-skeleton-line,
+.goal-skeleton-name,
+.goal-skeleton-percent,
+.goal-skeleton-action {
+  display: block;
+  height: 0.875rem;
+}
+
+.goal-skeleton-summary {
+  width: min(100%, 20rem);
+  height: 1.25rem;
+}
+
+.goal-skeleton-line {
+  width: 75%;
+}
+
+.goal-skeleton-name {
+  width: 60%;
+  height: 1.25rem;
+}
+
+.goal-skeleton-percent {
+  width: 50%;
+  height: 1.75rem;
+}
+
+.goal-skeleton-track {
+  min-height: 8.75rem;
+}
+
+.goal-skeleton-action {
+  height: var(--target-min);
 }
 
 /* A 24px box inside a 44px target comes from index.css; the label only has to be

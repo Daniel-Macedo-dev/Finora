@@ -16,6 +16,8 @@ export type GoalRow = Omit<Goal, 'percentAchieved'> & {
 
 interface GoalPanelProps {
   goal: GoalRow
+  /** The open goal that needs money first: its contribution is the main action. */
+  lead: boolean
   pending: PendingState | null | undefined
   today: string
   /** Deletions of this goal that were refused after their dialog was closed. */
@@ -31,6 +33,7 @@ interface GoalPanelProps {
  */
 export default function GoalPanel({
   goal,
+  lead,
   pending,
   today,
   refusals,
@@ -60,10 +63,11 @@ export default function GoalPanel({
             <strong>Prazo encerrado</strong>{' '}
           </>
         )}
-        {urgency === 'near' && (
+        {/* Beside the date, how long is left says by itself that it is near. */}
+        {urgency === 'near' && until && (
           <>
             <Clock size={16} aria-hidden="true" />
-            <strong>Prazo perto: {until}</strong>{' '}
+            <strong>{until.charAt(0).toUpperCase() + until.slice(1)}</strong>{' '}
           </>
         )}
         {goal.targetDate ? (
@@ -158,7 +162,7 @@ export default function GoalPanel({
               longer in progress it steps back to a ghost button. */}
           <button
             type="button"
-            className={`btn goal-contribute ${open ? 'btn-secondary' : 'btn-ghost'}`}
+            className={`btn goal-contribute ${lead ? 'btn-primary' : open ? 'btn-secondary' : 'btn-ghost'}`}
             data-offline-blocked="true"
             // A goal that only exists in the queue has no server id to
             // contribute against, so the control stays out of reach until the
