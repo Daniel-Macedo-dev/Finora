@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { addMonths, currentMonth } from '../lib/month'
 import { formatMonth } from '../lib/format'
@@ -15,6 +16,7 @@ interface MonthPickerProps {
 
 export default function MonthPicker({ month, onChange }: MonthPickerProps) {
   const isCurrent = month === currentMonth()
+  const label = useRef<HTMLSpanElement>(null)
   return (
     <div className="month-picker" role="group" aria-label="Selecionar mês" data-reads-only>
       <button
@@ -25,7 +27,9 @@ export default function MonthPicker({ month, onChange }: MonthPickerProps) {
       >
         <ChevronLeft size={18} aria-hidden="true" />
       </button>
-      <span className="month-picker-label">{capitalizeMonth(formatMonth(month))}</span>
+      <span ref={label} className="month-picker-label" tabIndex={-1}>
+        {capitalizeMonth(formatMonth(month))}
+      </span>
       <button
         type="button"
         className="btn btn-ghost btn-icon"
@@ -38,7 +42,12 @@ export default function MonthPicker({ month, onChange }: MonthPickerProps) {
         <button
           type="button"
           className="btn btn-ghost month-picker-today"
-          onClick={() => onChange(currentMonth())}
+          onClick={() => {
+            onChange(currentMonth())
+            // This button leaves with the press. The focus goes to the month's name,
+            // never to an arrow, where a held Enter would go on changing the month.
+            label.current?.focus()
+          }}
         >
           Mês atual
         </button>
