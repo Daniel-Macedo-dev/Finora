@@ -164,10 +164,6 @@ public class CommitmentService {
                 base);
     }
 
-    /**
-     * Total of the user's active expense definitions falling due inside the
-     * month — a WEEKLY definition contributes once per occurrence.
-     */
     @Transactional(readOnly = true)
     /**
      * The same monthly commitment load, tagged with each definition's currency.
@@ -195,22 +191,6 @@ public class CommitmentService {
             }
         }
         return entries;
-    }
-
-    public BigDecimal monthlyTotal(Long userId, YearMonth month) {
-        LocalDate from = month.atDay(1);
-        LocalDate to = month.atEndOfMonth();
-        BigDecimal total = BigDecimal.ZERO;
-        for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
-            if (commitment.getCategory().getType() != CategoryType.EXPENSE) {
-                continue;
-            }
-            int count = RecurrenceCalculator.occurrencesBetween(commitment, from, to).size();
-            if (count > 0) {
-                total = total.add(commitment.getAmount().multiply(BigDecimal.valueOf(count)));
-            }
-        }
-        return total;
     }
 
     public CommitmentResponse create(CommitmentRequest request) {
