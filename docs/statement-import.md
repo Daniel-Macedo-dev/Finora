@@ -426,8 +426,16 @@ próprios desta etapa: `STATEMENT_CURRENCY_MISMATCH`, `CURRENCY_UNSUPPORTED`,
   agir; motivo de bloqueio quando aplicável.
 - Depois de confirmar/desfazer, o frontend invalida importações, transações,
   contas, orçamentos, dashboard, insights, previsão e regras de categoria.
-- Tabelas largas (itens do extrato, histórico) rolam horizontalmente dentro de
-  um contêiner próprio (`.table-wrap`) em vez de alargar a página — a
+- **Telas de revisão e mapeamento na janela**: a partir de 640px, os
+  lançamentos não têm rolagem própria, só a da página. Cada um ocupa uma linha
+  quando a largura da caixa comporta as colunas e vira um cartão quando não
+  comporta; a marca de duplicidade fica junto da situação. A contagem do que
+  será importado, o que bloqueia e o botão de importar ficam numa barra no
+  rodapé da janela, e o resultado vem à vista depois de confirmar. No
+  mapeamento CSV, a amostra abre com seis linhas ("Mostrar mais linhas" mostra
+  o resto) e a prévia do teste vem à vista.
+- Tabelas largas (histórico, amostra e prévia do CSV) rolam horizontalmente
+  dentro de um contêiner próprio (`.table-wrap`) em vez de alargar a página — a
   suíte `statement-imports.spec.ts` prova o fluxo primário sem scroll
   horizontal da página em 390px.
 

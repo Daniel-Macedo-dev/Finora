@@ -44,9 +44,22 @@ describe('import rows on a card too narrow for two columns', () => {
   })
 
   it('comes after the row layouts it has to win over', () => {
-    expect(narrow().start).toBeGreaterThan(
-      statementCss.lastIndexOf('@media (max-width: 1399.98px)'),
+    // The history switches by the window's width, the items by their box's.
+    for (const layout of ['@media (max-width: 1399.98px)', '@container si-items (width < 56rem)']) {
+      expect(statementCss).toContain(`${layout} {`)
+      expect(narrow().start).toBeGreaterThan(statementCss.lastIndexOf(`${layout} {`))
+    }
+  })
+
+  it('picks one row or one card per transaction by the width of the box', () => {
+    expect(ruleBody(statementCss, '.si-items-box')).toMatch(
+      /container:\s*si-items \/ inline-size\s*;/,
     )
+    const card = atRule(statementCss, '@container si-items (width < 56rem)').body
+    expect(ruleBody(card, '.si-items table.data.reflow tbody tr')).toMatch(/display:\s*grid\s*;/)
+    // Wide enough, the page is the only scroll box.
+    expect(ruleBody(statementCss, '.table-wrap.sticky.si-items')).toMatch(/max-height:\s*none\s*;/)
+    expect(ruleBody(statementCss, '.table-wrap.sticky.si-items')).toMatch(/overflow:\s*visible\s*;/)
   })
 
   it('stacks the preview row and lets its status badge wrap', () => {
