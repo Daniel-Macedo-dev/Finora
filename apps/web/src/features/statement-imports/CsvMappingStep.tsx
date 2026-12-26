@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -19,6 +19,9 @@ interface CsvMappingStepProps {
 }
 
 const DATE_PATTERNS = ['dd/MM/yyyy', 'dd/MM/yy', 'yyyy-MM-dd', 'dd-MM-yyyy', 'dd.MM.yyyy', 'MM/dd/yyyy']
+
+/** The header line and five more: enough to tell the columns apart above the form. */
+const SHORT_SAMPLE = 6
 
 type AmountMode = 'single' | 'split'
 
@@ -95,10 +98,21 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
   const [memoColumn, setMemoColumn] = useState<number | null>(saved?.memoColumn ?? null)
   const [preview, setPreview] = useState<MappingPreview | null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
+  const [wholeSample, setWholeSample] = useState(false)
+  const previewHeading = useRef<HTMLHeadingElement>(null)
 
   const rawRows = batch.csvRawPreview ?? []
   // A handful of preview rows at most — cheap to derive on every render.
   const columnCount = rawRows.reduce((max, row) => Math.max(max, row.length), 0)
+  const shownRows = wholeSample ? rawRows : rawRows.slice(0, SHORT_SAMPLE)
+  const fileRows = preview ? preview.validCount + preview.invalidCount : 0
+
+  // A tested mapping brings its result into view, with the focus on its title.
+  useEffect(() => {
+    if (!preview) return
+    previewHeading.current?.focus({ preventScroll: true })
+    previewHeading.current?.closest('section')?.scrollIntoView?.({ block: 'start' })
+  }, [preview])
 
   function buildMapping(): CsvMappingRequest | null {
     if (dateColumn === null || descriptionColumn === null) {
@@ -169,10 +183,24 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
 
       {rawRows.length > 0 && (
         <>
+          <div className="si-sample-head">
+            <h3 className="si-subtitle">Amostra do arquivo</h3>
+            {rawRows.length > SHORT_SAMPLE && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-controls="si-sample"
+                onClick={() => setWholeSample((current) => !current)}
+              >
+                {wholeSample ? 'Mostrar menos linhas' : 'Mostrar mais linhas'}
+              </button>
+            )}
+          </div>
           <p className="si-scroll-hint">
             Role para o lado para ver todas as colunas.
           </p>
           <div
+            id="si-sample"
             className="table-wrap si-ledger si-raw-preview si-scroll"
             role="region"
             aria-label="Primeiras linhas do arquivo"
@@ -190,7 +218,7 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
               </tr>
             </thead>
             <tbody>
-              {rawRows.map((row, rowIndex) => (
+              {shownRows.map((row, rowIndex) => (
                 <tr key={rowIndex}>
                   {Array.from({ length: columnCount }, (_, columnIndex) => (
                     <td
@@ -267,7 +295,7 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
               <option value="NONE">Nenhum</option>
             </select>
           </FormField>
-          <div className="field">
+          <div className="field si-header-field">
             <label htmlFor="si-has-header">Primeira linha</label>
             <label className="si-check" htmlFor="si-has-header">
               <input
@@ -380,10 +408,16 @@ export default function CsvMappingStep({ batch }: CsvMappingStepProps) {
 
       {preview && (
         <section className="si-mapping-preview" aria-label="Prévia do mapeamento">
-          <h3 className="si-subtitle">
-            Prévia: {preview.validCount} de {preview.sampleSize}{' '}
-            {preview.sampleSize === 1 ? 'linha válida' : 'linhas válidas'}
-          </h3>
+          <div className="si-preview-head">
+            <h3 className="si-subtitle" ref={previewHeading} tabIndex={-1}>
+              Prévia: {preview.validCount} de {fileRows}{' '}
+              {fileRows === 1 ? 'linha válida' : 'linhas válidas'}
+            </h3>
+            <p className="si-preview-sample">
+              A amostra mostra {preview.sampleSize}{' '}
+              {preview.sampleSize === 1 ? 'linha' : 'linhas'}.
+            </p>
+          </div>
           <p className="si-scroll-hint">
             Role para o lado para ver todas as colunas.
           </p>
