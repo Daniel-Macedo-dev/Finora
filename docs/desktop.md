@@ -41,8 +41,12 @@ instalação.
 
 ## Primeiro uso
 
-Ao abrir, a janela mostra "Abrindo o Finora…" enquanto o banco e a API sobem. Na rodada
-de medição:
+Ao abrir, a janela mostra "Abrindo o Finora…" enquanto o banco e a API sobem. Essa janela
+e a de erro seguem o tema claro ou escuro do Windows. Se o Finora não puder
+abrir, a janela de erro diz o motivo e o que fazer; fechá-la encerra o
+aplicativo.
+
+Na rodada de medição:
 
 | Situação | Tempo até a janela utilizável |
 |---|---|
