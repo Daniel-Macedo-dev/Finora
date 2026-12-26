@@ -610,6 +610,132 @@ describe('LegacyBatchConversion', () => {
   })
 })
 
+/* ---------- focus after a dialog that converted ---------- */
+
+describe('the focus after a conversion dialog closes', () => {
+  const converted = (item: ConversionInventoryItem): ConversionInventoryItem => ({
+    ...item,
+    state: 'CONVERTED',
+    conversionId: 7,
+  })
+  const listing = (content: ConversionInventoryItem[]) => ({
+    ...INVENTORY,
+    page: { ...INVENTORY.page, content },
+  })
+
+  /** A list that turns into `after` once a conversion is sent. */
+  function converting(after: ConversionInventoryItem[]) {
+    let listed = INVENTORY.page.content
+    const sent = (body: unknown) => () => {
+      listed = after
+      return jsonResponse(body, 201)
+    }
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/legacy-conversions?') || url.endsWith('/legacy-conversions'),
+        respond: () => jsonResponse(listing(listed)),
+      },
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions/preview'),
+        respond: () => jsonResponse(PREVIEW),
+      },
+      { method: 'POST', match: (url) => url.endsWith('/legacy-conversions'), respond: sent(CONVERSION) },
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions/batch'),
+        respond: sent({
+          total: 1,
+          succeeded: 1,
+          alreadyConverted: 0,
+          failed: 0,
+          skipped: 0,
+          results: [
+            { transactionId: 101, status: 'SUCCESS', conversionId: 7, generatedCardPurchaseId: 55, errorCode: null, message: 'Conversão concluída.' },
+          ],
+        }),
+      },
+      {
+        method: 'GET',
+        match: (url) => url.endsWith('/legacy-conversions/7'),
+        respond: () => jsonResponse(CONVERSION),
+      },
+    ])
+    renderWithProviders(<LegacyConversionsPage />)
+  }
+
+  const close = async (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Fechar' })[0])
+
+  async function convertOne(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByText('Compra antiga no crédito')
+    await user.click(screen.getByRole('button', { name: 'Converter' }))
+    await user.click(await screen.findByRole('button', { name: 'Avançar' }))
+    await user.selectOptions(await screen.findByLabelText('Cartão que receberá a compra'), '20')
+    await user.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('1/3')
+    await user.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('Limite disponível antes')
+    await user.click(screen.getByRole('button', { name: 'Avançar' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirmar e criar compra real no cartão' }),
+    )
+    await screen.findByText('Notebook antigo (20/11/2025)')
+  }
+
+  async function convertBatch(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByLabelText('Selecionar Compra antiga no crédito'))
+    await user.click(screen.getByRole('button', { name: /Converter selecionadas/ }))
+    await screen.findByRole('option', { name: /Cartão Roxo/ })
+    await user.selectOptions(screen.getByLabelText('Cartão'), '20')
+    await user.click(screen.getByRole('button', { name: 'Calcular faturas' }))
+    await user.click(await screen.findByRole('button', { name: 'Converter 1 transação' }))
+    await screen.findByText(/Resultado do lote/)
+  }
+
+  it.each([
+    ['a single conversion', convertOne],
+    ['a batch', convertBatch],
+  ])('goes to the list after %s, the opener being gone or disabled', async (_, convert) => {
+    const user = userEvent.setup()
+    converting([converted(ELIGIBLE_ITEM), CONVERTED_ITEM])
+    await convert(user)
+    await close(user)
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Compras antigas no crédito' })).toHaveFocus(),
+    )
+  })
+
+  it.each([
+    ['a single conversion', convertOne],
+    ['a batch', convertBatch],
+  ])('goes to "Filtrar" after %s that leaves no list', async (_, convert) => {
+    const user = userEvent.setup()
+    converting([])
+    await convert(user)
+    await close(user)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Filtrar' })).toHaveFocus())
+  })
+
+  it('returns to the opener when nothing was converted', async () => {
+    const user = userEvent.setup()
+    converting([])
+    await screen.findByText('Compra antiga no crédito')
+    for (const name of [/^Converter$/, /^Ver conversão$/]) {
+      const opener = screen.getByRole('button', { name })
+      await user.click(opener)
+      await close(user)
+      await waitFor(() => expect(opener).toHaveFocus())
+    }
+    await user.click(screen.getByLabelText('Selecionar Compra antiga no crédito'))
+    const batch = screen.getByRole('button', { name: /Converter selecionadas/ })
+    await user.click(batch)
+    await close(user)
+    await waitFor(() => expect(batch).toHaveFocus())
+  })
+})
+
 /* ---------- recurring mapping ---------- */
 
 describe('LegacyCardMappingDialog', () => {
