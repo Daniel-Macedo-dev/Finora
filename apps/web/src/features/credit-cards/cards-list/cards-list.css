@@ -537,7 +537,7 @@
   .cl-board
     :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])
     .cl-pay {
-    row-gap: 0;
+    row-gap: var(--space-sm);
   }
 
   .cl-board

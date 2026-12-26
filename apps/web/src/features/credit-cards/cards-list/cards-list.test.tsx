@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -319,6 +322,34 @@ describe('the arrangement', () => {
     const loading = screen.getByRole('status')
     expect(loading).toHaveTextContent('Carregando…')
     expect(loading.querySelectorAll('.cl-loading-title')).toHaveLength(2)
+  })
+})
+
+describe('the gap between the status of an invoice and its button', () => {
+  const sheet = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), 'cards-list.css'),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '')
+
+  /** The row gaps the sheet gives an element, in the order of its rules. */
+  const rowGapsOf = (element: Element) =>
+    [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selector, body]) => body.includes('row-gap:') && element.matches(selector.trim()))
+      .map(([, , body]) => /row-gap:\s*([^;]+);/.exec(body)![1])
+
+  it('is never taken away in the rows of the queue or of a lead of several', async () => {
+    // Three in the lead: too many to sit beside the queue, so both use the rail.
+    renderList([
+      due(1, 'Atrasada', 'OVERDUE', '2031-02-10'),
+      due(2, 'Outra atrasada', 'OVERDUE', '2031-02-12'),
+      due(4, 'Mais uma atrasada', 'OVERDUE', '2031-02-14'),
+      due(3, 'Depois', 'OPEN', '2031-04-20'),
+    ])
+
+    await screen.findByRole('link', { name: 'Depois' })
+    for (const name of ['Atrasada', 'Depois']) {
+      expect(rowGapsOf(box(name).querySelector('.cl-pay')!)).toEqual(['var(--space-sm)'])
+    }
   })
 })
 
