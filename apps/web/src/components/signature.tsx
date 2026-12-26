@@ -3,7 +3,7 @@ import './signature.css'
 
 /**
  * The signature system of "Traço Vivo": the Marco (a brass datum), the Régua (a
- * calibrated rule), three drafting-line motifs and the Compass mark of the
+ * calibrated rule), the drafting-line motifs and the Compass mark of the
  * wordmark. Everything is inline SVG or CSS: no raster image, no network.
  * All of it is decorative (aria-hidden); the information it points at is always
  * printed as text beside it.
@@ -65,8 +65,6 @@ export function Marco({
 /* ------------------------------------------------------------------ Régua */
 
 interface ReguaProps {
-  /** A dashed rule is the drop line of a timeline; the solid one frames and divides. */
-  variant?: 'solid' | 'dashed'
   /** The rule sweeps in from the left once on mount (not under reduced motion). */
   sweep?: boolean
   /** Delay of the sweep, as a CSS time ("60ms"), to draw several rules in turn. */
@@ -79,11 +77,11 @@ interface ReguaProps {
  * It frames a timeline, a day header or a divider that deserves to look drawn;
  * it is never put between every row of a list.
  */
-export function Regua({ variant = 'solid', sweep = false, delay, className = '' }: ReguaProps) {
+export function Regua({ sweep = false, delay, className = '' }: ReguaProps) {
   return (
     <span
       className={`regua ${className}`.trim()}
-      data-variant={variant}
+      data-variant="solid"
       data-sweep={sweep ? '' : undefined}
       style={delay ? ({ '--regua-delay': delay } as CSSProperties) : undefined}
       aria-hidden="true"
@@ -289,56 +287,11 @@ export function MiniCard() {
   )
 }
 
-/* ------------------------------------------------------ Bússola de partida */
-
-/**
- * Setup-prompt motif, 36x36: two concentric open arcs (stone outside, graphite
- * inside) around a solid brass pin. Sits beside a compact setup banner, such as
- * a missing exchange quotation.
- */
-export function BussolaDePartida({ size = 36 }: { size?: number }) {
-  return (
-    <svg
-      className="bussola"
-      width={size}
-      height={size}
-      viewBox="0 0 36 36"
-      fill="none"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <circle
-        cx="18"
-        cy="18"
-        r="14"
-        stroke="var(--border-strong)"
-        strokeWidth="1.25"
-        strokeLinecap="round"
-        strokeDasharray="66 22"
-        transform="rotate(-50 18 18)"
-      />
-      <circle
-        cx="18"
-        cy="18"
-        r="9"
-        stroke="var(--ink-primary)"
-        strokeWidth="1.25"
-        strokeLinecap="round"
-        strokeDasharray="42 14.5"
-        transform="rotate(130 18 18)"
-      />
-      <circle cx="18" cy="18" r="2.5" fill="var(--brand)" />
-    </svg>
-  )
-}
-
 /* ------------------------------------------------------------ Arco fechado */
 
 interface ArcoFechadoProps {
   /** Pixel size of the square; 24 is the reference, 14 fits a pill. */
   size?: number
-  /** Positive achievements are green; savings milestones are brass. */
-  tone?: 'positive' | 'brand'
 }
 
 /**
@@ -346,8 +299,8 @@ interface ArcoFechadoProps {
  * datum above the tick. Beside a positive achievement (an invoice settled, a goal
  * reached, a healthy savings rate), never beside a neutral figure.
  */
-export function ArcoFechado({ size = 24, tone = 'positive' }: ArcoFechadoProps) {
-  const color = tone === 'positive' ? 'var(--positive)' : 'var(--brand-border)'
+export function ArcoFechado({ size = 24 }: ArcoFechadoProps) {
+  const color = 'var(--positive)'
   return (
     <svg
       className="arco-fechado"

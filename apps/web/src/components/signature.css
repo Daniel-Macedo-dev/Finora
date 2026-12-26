@@ -150,15 +150,6 @@
   right: 0;
 }
 
-.regua[data-variant='dashed'] {
-  background: repeating-linear-gradient(
-      to right,
-      var(--ink-muted) 0 3px,
-      transparent 3px 6px
-    )
-    center / 100% 1.5px no-repeat;
-}
-
 /* ---------- wordmark ---------- */
 
 .wordmark {
@@ -192,7 +183,6 @@
   height: auto;
 }
 
-.bussola,
 .arco-fechado,
 .mini-card {
   flex: none;

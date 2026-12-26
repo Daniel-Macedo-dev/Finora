@@ -66,7 +66,7 @@ export function CardTilesLoading() {
 }
 
 /** A card or an invoice: the headline figures, then ruled rows. */
-export function CardPageLoading({ rows = 4 }: { rows?: number }) {
+export function CardPageLoading() {
   return (
     <Status className="cc-page-loading">
       <div className="cc-page-loading-figures" aria-hidden="true">
@@ -74,7 +74,7 @@ export function CardPageLoading({ rows = 4 }: { rows?: number }) {
         <span className="skeleton loading-figure" />
         <span className="skeleton cc-bar-skeleton" />
       </div>
-      <SkeletonRows count={rows} />
+      <SkeletonRows count={4} />
     </Status>
   )
 }

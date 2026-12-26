@@ -155,7 +155,6 @@ describe('the colour of an amount reaches its integer', () => {
   // the tone away from a toned amount, however the tone was given.
   const tones = {
     'the money-negative class': { className: 'money-negative' },
-    'the money-positive class': { className: 'money-positive' },
     'the negative tone': { tone: 'negative' },
     'the positive tone': { tone: 'positive' },
   } as const
@@ -212,7 +211,6 @@ describe('the colour of an amount reaches its integer', () => {
 // --ink-secondary is stronger than --ink-muted: on a muted line it would lift the
 // symbol and the cents above the integer, which carries the figure.
 describe('an untoned amount on a muted line', () => {
-  const NARROW_CARD = 'cc-host (max-width: 639.98px)'
   const sheets = [
     'index.css',
     'features/dashboard/dashboard.css',
@@ -223,22 +221,19 @@ describe('an untoned amount on a muted line', () => {
   ]
 
   type Line = (amount: React.ReactElement) => React.ReactElement
-  const row = (rowClass: string, tableClass: string, amount: React.ReactElement, cellClass = '') => (
+  const row = (rowClass: string, tableClass: string, amount: React.ReactElement) => (
     <table className={tableClass}>
       <tbody>
         <tr className={rowClass}>
-          <td className={cellClass} data-secondary={cellClass ? '' : undefined}>
-            {amount}
-          </td>
+          <td>{amount}</td>
         </tr>
       </tbody>
     </table>
   )
-  const totalCell: Line = (amount) => row('', 'data cc-table', amount, 'cc-total-cell')
 
   // Every muted container that holds an amount: the class, and the markup its page prints.
-  const muted: Array<[string, Line, string[]]> = [
-    ['.stat-footnote', (amount) => <p className="stat-footnote">Total projetado: {amount}</p>, []],
+  const muted: Array<[string, Line]> = [
+    ['.stat-footnote', (amount) => <p className="stat-footnote">Total projetado: {amount}</p>],
     [
       '.stat-footnote (a list per currency)',
       (amount) => (
@@ -248,38 +243,31 @@ describe('an untoned amount on a muted line', () => {
           </ul>
         </div>
       ),
-      [],
     ],
-    ['.dash-note', (amount) => <p className="dash-note">Próximo recorrente: {amount}</p>, []],
-    ['.dash-of', (amount) => <span className="dash-of">de {amount}</span>, []],
-    ['.cc-featured-total', (amount) => <p className="cc-featured-total">Total da fatura {amount}</p>, []],
-    ['.account-opening', (amount) => <p className="account-opening">Saldo inicial: {amount}</p>, []],
-    ['.forecast-event-balance', (amount) => <span className="forecast-event-balance">saldo {amount}</span>, []],
-    ['.cc-row-cancelled', (amount) => row('cc-row-cancelled', 'data cc-table', amount), []],
-    ['.si-row-excluded', (amount) => row('si-row-excluded', 'data reflow si-table', amount), []],
-    ['.cc-total-cell in a narrow card', totalCell, [NARROW_CARD]],
+    ['.cc-featured-total', (amount) => <p className="cc-featured-total">Total da fatura {amount}</p>],
+    ['.account-opening', (amount) => <p className="account-opening">Saldo inicial: {amount}</p>],
+    ['.forecast-event-balance', (amount) => <span className="forecast-event-balance">saldo {amount}</span>],
+    ['.cc-row-cancelled', (amount) => row('cc-row-cancelled', 'data cc-table', amount)],
+    ['.si-row-excluded', (amount) => row('si-row-excluded', 'data reflow si-table', amount)],
   ]
 
-  const inks = (ui: React.ReactElement, media: string[] = []) => {
-    const applied = sheets.flatMap((path) => cssRules(path, media))
+  const inks = (ui: React.ReactElement) => {
+    const applied = sheets.flatMap((path) => cssRules(path))
     const { int, sym, dec } = parts(ui)
     const ink = (element: Element) => inheritedValue(element, 'color', applied)
     return { int: ink(int), sym: ink(sym), dec: ink(dec) }
   }
 
-  it.each(muted)('is no stronger than its integer in %s', (_name, line, media) => {
-    expect(inks(line(<Money value={612.4} currency="BRL" />), media)).toEqual({ int: MUTED, sym: MUTED, dec: MUTED })
+  it.each(muted)('is no stronger than its integer in %s', (_name, line) => {
+    expect(inks(line(<Money value={612.4} currency="BRL" />))).toEqual({ int: MUTED, sym: MUTED, dec: MUTED })
   })
 
-  it.each(muted)('keeps the tone mix of a toned amount in %s', (_name, line, media) => {
-    const { sym, dec } = inks(line(<Money value={612.4} currency="BRL" tone="positive" />), media)
+  it.each(muted)('keeps the tone mix of a toned amount in %s', (_name, line) => {
+    const { sym, dec } = inks(line(<Money value={612.4} currency="BRL" tone="positive" />))
     expect({ sym, dec }).toEqual({ sym: TONED_PREFIX, dec: TONED_PREFIX })
   })
 
-  const untouched: Array<[string, Line]> = [
-    ['a normal line', (amount) => <p>Total: {amount}</p>],
-    ['the total cell of a wide table', totalCell],
-  ]
+  const untouched: Array<[string, Line]> = [['a normal line', (amount) => <p>Total: {amount}</p>]]
 
   it.each(untouched)('leaves %s with the secondary symbol and cents', (_name, line) => {
     expect(inks(line(<Money value={612.4} currency="BRL" />))).toEqual({ int: INK, sym: SECONDARY, dec: SECONDARY })

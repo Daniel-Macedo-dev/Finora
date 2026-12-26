@@ -3,41 +3,165 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import CategoryBars from '../dashboard/CategoryBars'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import InvoiceDetailPage from '../credit-cards/InvoiceDetailPage'
 import { dotColor, dotColorByName } from './categoryDot'
+import TransactionForm from './TransactionForm'
+import TransactionsPage from './TransactionsPage'
+import type { Transaction } from './types'
 
 const categories = [
-  { id: 7, name: 'Alimentação' },
-  { id: 3, name: 'Transporte' },
+  { id: 7, name: 'Alimentação', type: 'EXPENSE' as const, active: true, isDefault: true },
+  { id: 3, name: 'Transporte', type: 'EXPENSE' as const, active: true, isDefault: true },
 ]
 
+// Listed against the order of the categories, so a colour taken from a row's
+// position instead of its category would not match.
+const entries = [
+  { id: 1, description: 'Passagem de ônibus', category: categories[1] },
+  { id: 2, description: 'Feira da semana', category: categories[0] },
+]
+
+function transaction({ id, description, category }: (typeof entries)[number]): Transaction {
+  return {
+    id,
+    type: 'EXPENSE',
+    amount: 10,
+    currency: 'BRL',
+    description,
+    date: '2026-08-10',
+    category: { id: category.id, name: category.name, type: category.type },
+    account: null,
+    paymentMethod: null,
+    legacyCredit: false,
+    financiallyActive: true,
+    legacyConversionStatus: null,
+    generatedCardPurchaseId: null,
+    wishlistItemId: null,
+    notes: null,
+    version: 1,
+  }
+}
+
+const invoice = {
+  id: 9,
+  cardId: 1,
+  currency: 'BRL',
+  referenceMonth: '2031-03',
+  closingDate: '2031-03-10',
+  dueDate: '2031-03-17',
+  status: 'OPEN',
+  purchaseTotal: 20,
+  adjustmentsNet: 0,
+  invoiceTotal: 20,
+  amountPaid: 0,
+  outstandingAmount: 20,
+  installmentCount: 2,
+}
+
+const routes: Record<string, unknown> = {
+  '/categories': categories,
+  '/transactions': {
+    content: entries.map(transaction),
+    page: 0,
+    size: 20,
+    totalElements: entries.length,
+    totalPages: 1,
+  },
+  '/credit-cards/1': { id: 1, name: 'Cartão sintético', currency: 'BRL', lastFourDigits: '4242' },
+  '/credit-cards/1/invoices/9': {
+    invoice,
+    installments: entries.map(({ id, description, category }) => ({
+      id,
+      purchaseId: id,
+      description,
+      merchant: null,
+      categoryName: category.name,
+      purchaseDate: '2031-03-02',
+      sequenceNumber: 1,
+      totalInstallments: 1,
+      amount: 10,
+      status: 'ACTIVE',
+    })),
+    adjustments: [],
+    payments: [],
+  },
+}
+
+function mockApi() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input).split('?')[0].replace(/^.*\/api/, '')
+      return new Response(JSON.stringify(routes[path] ?? []), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }),
+  )
+}
+
+function renderScreen(ui: ReactElement, path = '/') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+/** The dot of the row (ledger line or invoice line) that carries the description. */
+async function rowDot(description: string, row: string, dot: string): Promise<string> {
+  const mark = (await screen.findByText(description)).closest(row)!.querySelector<HTMLElement>(dot)!
+  return mark.style.backgroundColor
+}
+
 describe('category colour', () => {
-  it('gives one category the same colour on every screen', () => {
-    const { container } = render(
-      <CategoryBars
-        categories={[
-          {
-            categoryId: 3,
-            categoryName: 'Transporte',
-            amount: 10,
-            currency: 'BRL',
-            percentOfTotal: 10,
-          },
-          {
-            categoryId: 7,
-            categoryName: 'Alimentação',
-            amount: 90,
-            currency: 'BRL',
-            percentOfTotal: 90,
-          },
-        ]}
-      />,
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('gives one category the same colour on every screen', async () => {
+    mockApi()
+    const expected = entries.map(({ category }) => dotColor(category.id))
+
+    const ledger = renderScreen(<TransactionsPage />)
+    for (const [index, { description }] of entries.entries()) {
+      expect(await rowDot(description, 'li', '.tx-dot')).toBe(expected[index])
+    }
+    ledger.unmount()
+
+    const invoicePage = renderScreen(
+      <Routes>
+        <Route path="/credit-cards/:cardId/invoices/:invoiceId" element={<InvoiceDetailPage />} />
+      </Routes>,
+      '/credit-cards/1/invoices/9',
     )
-    const dots = container.querySelectorAll<HTMLElement>('.category-dot')
-    expect(dots[0].style.backgroundColor).toBe(dotColor(3))
-    expect(dots[1].style.backgroundColor).toBe(dotColor(7))
+    for (const [index, { description }] of entries.entries()) {
+      // The invoice line names its category only: the colour arrives with the list.
+      await waitFor(async () => expect(await rowDot(description, 'tr', '.cc-dot')).toBe(expected[index]))
+    }
+    invoicePage.unmount()
+
+    for (const [index, entry] of entries.entries()) {
+      const form = renderScreen(
+        <TransactionForm
+          initial={transaction(entry)}
+          busy={false}
+          submitError={null}
+          onSubmit={() => {}}
+          onCancel={() => {}}
+        />,
+      )
+      const select = screen.getByRole('combobox', { name: 'Categoria' })
+      await waitFor(() => expect(select.style.getPropertyValue('--select-dot')).toBe(expected[index]))
+      form.unmount()
+    }
+
     expect(dotColorByName('Alimentação', categories)).toBe(dotColor(7))
     expect(dotColorByName('Transporte', categories)).toBe(dotColor(3))
   })

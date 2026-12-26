@@ -4,6 +4,7 @@ import { Download, Info, TriangleAlert } from 'lucide-react'
 import { ApiError, OfflineMutationError, api } from '../../lib/api'
 import { sendAsMutation } from '../../offline/connection'
 import { useVault } from '../../offline/VaultProvider'
+import { saveFile } from '../reports/download'
 import './settings.css'
 
 /*
@@ -51,9 +52,6 @@ const JSON_NOT_COVERED = [
   'regras de categorização e outras configurações',
 ] as const
 
-/** How long the object URL stays valid after the click, so the browser can start reading it. */
-const REVOKE_DELAY_MS = 1000
-
 interface ExportJob {
   key: string
   /** The visible, distinct name of the button. */
@@ -98,19 +96,6 @@ function failureText(error: unknown): string {
     return 'Sua sessão expirou ou não tem permissão para exportar. Entre de novo e tente outra vez.'
   }
   return 'Não foi possível gerar o arquivo. Tente novamente.'
-}
-
-/** Hands the bytes to the browser as a download, then lets go of them. */
-function saveFile(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.hidden = true
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)
 }
 
 /**

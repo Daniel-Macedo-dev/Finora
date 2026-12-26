@@ -6,8 +6,6 @@ interface CurrencyStatProps {
   totals: CurrencyTotals
   /** Colors the value by sign, for figures that can legitimately go negative. */
   signed?: boolean
-  /** Only the figure: the conversion notes are shown elsewhere on the page. */
-  compact?: boolean
 }
 
 /** "2026-12-08" as "08/12/2026", without going through a Date (and its time zone). */
@@ -105,11 +103,7 @@ export function MissingRateNotice({ converted }: { converted: ConvertedTotal }) 
  * native presentation is all there is. An unavailable total is never rendered
  * as zero, and never as a bare dash: the reason is written out.
  */
-export default function CurrencyStat({
-  totals,
-  signed = false,
-  compact = false,
-}: CurrencyStatProps) {
+export default function CurrencyStat({ totals, signed = false }: CurrencyStatProps) {
   const converted = totals.converted ?? null
 
   if (totals.baseComplete) {
@@ -117,9 +111,6 @@ export default function CurrencyStat({
   }
 
   if (converted?.status === 'COMPLETE' && converted.amount !== null) {
-    if (compact) {
-      return <Money value={converted.amount} currency={converted.currency} signed={signed} />
-    }
     return (
       <span className="currency-stat-native">
         <Money value={converted.amount} currency={converted.currency} signed={signed} />
@@ -137,7 +128,7 @@ export default function CurrencyStat({
         <span className="currency-stat-note">
           Valor em {currency}, não em {totals.baseCurrency}
         </span>
-        {converted && !compact && <MissingRateNotice converted={converted} />}
+        {converted && <MissingRateNotice converted={converted} />}
       </span>
     )
   }
