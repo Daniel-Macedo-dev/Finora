@@ -387,8 +387,13 @@ roda no mesmo computador): a cópia offline serve para consultar, e o que uma ve
 anterior deixou na fila pode ser enviado, lido ou removido. O código da fila
 continua para a versão web.
 
-A versão **1.2.0** está preparada no repositório, com as notas em
-[releases/1.2.0.md](releases/1.2.0.md), **ainda sem tag e sem publicação**.
+A versão **1.2.0** foi publicada em 23/12/2026, com as notas em
+[releases/1.2.0.md](releases/1.2.0.md).
+
+A versão **1.3.0** está preparada no repositório, com as notas em
+[releases/1.3.0.md](releases/1.3.0.md), **ainda sem tag e sem publicação**. Ela traz
+um desenho novo para as telas na janela do aplicativo e corrige a previsão de quem
+arquivou uma conta, o envio duplicado de formulários e outras falhas.
 
 O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
 decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
