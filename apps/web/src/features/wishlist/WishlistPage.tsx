@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, CheckCircle2, Plus } from 'lucide-react'
+import { Check, CheckCircle2, ChevronRight, Plus } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
@@ -13,7 +13,7 @@ import PendingBadge from '../offline-sync/PendingBadge'
 import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useCreateWishlistItem, useWishlist } from './api'
 import PriceScale, { ScaleLegend } from './list/PriceScale'
-import { currentPrice, groupRows, priceMark, targetVerdict } from './list/placement'
+import { currentPrice, groupRows, priceMark, scaleNotes, targetVerdict } from './list/placement'
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -63,7 +63,6 @@ function WishRow({ item, pending }: { item: WishlistItemSummary; pending: Pendin
   ].filter((phrase): phrase is string => phrase !== null)
   const current = currentPrice(item)
   const verdict = targetVerdict(item)
-  const mark = priceMark(item)
   return (
     <li className="wishlist-card wl-row">
       <div className="wl-main">
@@ -85,17 +84,15 @@ function WishRow({ item, pending }: { item: WishlistItemSummary; pending: Pendin
             </span>
             {`Prioridade ${PRIORITY_LABELS[item.priority].toLowerCase()}`}
           </span>
-        </div>
-        <p className="wl-counts">
           {phrases.map((phrase, index) => (
             <Fragment key={phrase}>
               {index > 0 && ' '}
               <span className="wishlist-phrase">{phrase}</span>
             </Fragment>
           ))}
-        </p>
+        </div>
       </div>
-      {mark && <PriceScale mark={mark} />}
+      <PriceScale mark={priceMark(item)} notes={scaleNotes(item)} />
       <dl className="wl-prices">
         <div className="wl-price wl-current">
           <dt>{current ? current.label : 'Preço atual'}</dt>
@@ -127,6 +124,8 @@ function WishRow({ item, pending }: { item: WishlistItemSummary; pending: Pendin
           </dd>
         </div>
       </dl>
+      {/* The sign that a row opens: at its far end, so a wrapping name never moves it. */}
+      <ChevronRight className="wl-open" aria-hidden="true" />
     </li>
   )
 }
@@ -323,7 +322,10 @@ export default function WishlistPage() {
                     </h2>
                     {group.id === axisGroup && (
                       <p className="wl-axis">
-                        <span>Abaixo do alvo</span> <span>Acima do alvo</span>
+                        <span>Abaixo do alvo</span>{' '}
+                        <span>
+                          <span>Acima do alvo</span> <span>Dobro do alvo</span>
+                        </span>
                       </p>
                     )}
                   </div>

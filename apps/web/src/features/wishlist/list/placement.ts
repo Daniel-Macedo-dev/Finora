@@ -68,11 +68,37 @@ export function priceMark(item: WishlistItemSummary): PriceMark | null {
   return { kind, share: current.value / item.targetPrice }
 }
 
+/** The scale runs from nothing to twice the target, so the line sits in the middle. */
+export const SCALE_END = 2
+
+/** Past the far end of the scale: the mark rests there and the row says so. */
+export function isBeyond(mark: PriceMark): boolean {
+  return mark.share > SCALE_END
+}
+
+/** What a row says in words about its place on the scale. */
+export function scaleNotes(item: WishlistItemSummary): string[] {
+  const current = currentPrice(item)
+  const mark = priceMark(item)
+  const notes: string[] = []
+  if (mark && isBeyond(mark)) notes.push('Mais que o dobro do alvo')
+  if (current && !current.observed) {
+    notes.push(
+      item.targetPrice === null ? 'Sem preço observado' : 'Sem preço observado: ainda sem veredito',
+    )
+  }
+  return notes
+}
+
 export type GroupId = 'reached' | 'others' | 'unplaced' | 'done'
 
-/** The groups in the order they are read, each with its heading. */
+/**
+ * The groups in the order they are read, each with its heading. A bought item
+ * whose target was reached is counted above the list but sits in `done`, so the
+ * first heading takes the count's words and says its items are still to buy.
+ */
 const GROUPS: { id: GroupId; title: string }[] = [
-  { id: 'reached', title: 'Chegaram ao alvo' },
+  { id: 'reached', title: 'Alvo atingido, falta comprar' },
   { id: 'others', title: 'Do mais perto ao mais longe do alvo' },
   { id: 'unplaced', title: 'Sem preço ou sem alvo' },
   { id: 'done', title: 'Comprados e arquivados' },

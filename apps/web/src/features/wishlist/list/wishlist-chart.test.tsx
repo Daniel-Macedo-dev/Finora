@@ -102,11 +102,71 @@ describe('wishlist chart — order and groups', () => {
     await row('Fone')
     expect(order()).toEqual(['Fone', 'Tenis', 'Cafeteira', 'Bicicleta', 'Livro', 'Presente', 'Camera'])
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      'Chegaram ao alvo 1',
+      'Alvo atingido, falta comprar 1',
       'Do mais perto ao mais longe do alvo 3',
       'Sem preço ou sem alvo 2',
       'Comprados e arquivados 1',
     ])
+  })
+
+  it('counts a bought item among the reached targets and keeps it out of those still to buy', async () => {
+    renderList([BOUGHT, REACHED])
+    await row('Fone')
+    const strip = screen.getByRole('region', { name: 'Resumo da lista' })
+    const cell = within(strip).getByText('Com alvo atingido').closest('div') as HTMLElement
+    expect(within(cell).getByText('2')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Alvo atingido, falta comprar 1' }),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('wishlist chart — the scale explains itself where it is read', () => {
+  it('names the far end of the scale once, beside the two sides of the line', async () => {
+    renderList([REACHED, JUST_ABOVE, FAR])
+    await row('Fone')
+    expect(screen.getAllByText('Dobro do alvo')).toHaveLength(1)
+    expect(screen.getByText('Acima do alvo')).toBeInTheDocument()
+    expect(screen.getByText('Abaixo do alvo')).toBeInTheDocument()
+  })
+
+  it('says on the row, outside the drawing, that a price is more than twice the target', async () => {
+    renderList([FAR, JUST_ABOVE, item(9, 'Dobro', observed(200, 100, false))])
+    const words = within(await row('Bicicleta')).getByText('Mais que o dobro do alvo')
+    expect(words.closest('[aria-hidden="true"]')).toBeNull()
+    for (const name of ['Tenis', 'Dobro']) {
+      expect(within(await row(name)).queryByText('Mais que o dobro do alvo')).not.toBeInTheDocument()
+    }
+  })
+
+  it('says on an option-only row that no price was observed, so there is no verdict yet', async () => {
+    renderList([ONLY_OPTION, JUST_ABOVE, NO_PRICE])
+    const words = within(await row('Cafeteira')).getByText(
+      'Sem preço observado: ainda sem veredito',
+    )
+    expect(words.closest('[aria-hidden="true"]')).toBeNull()
+    for (const name of ['Tenis', 'Presente']) {
+      expect(within(await row(name)).queryByText(/Sem preço observado/)).not.toBeInTheDocument()
+    }
+  })
+
+  it('says no price was observed on an option-only row without a target, and no verdict', async () => {
+    renderList([item(9, 'Mesa', { bestNominalCost: 80, optionCount: 1 })])
+    const mesa = await row('Mesa')
+    expect(within(mesa).getByText('Sem preço observado')).toBeInTheDocument()
+    expect(within(mesa).queryByText(/veredito/)).not.toBeInTheDocument()
+    expect(scale(mesa)).toBeNull()
+  })
+
+  it('gives every row the same sign that it opens, out of the reading order', async () => {
+    renderList([REACHED, NO_TARGET, NO_PRICE, BOUGHT])
+    await row('Fone')
+    for (const li of screen.getAllByRole('listitem')) {
+      const signs = li.querySelectorAll(':scope > svg.wl-open')
+      expect(signs).toHaveLength(1)
+      expect(signs[0]).toHaveAttribute('aria-hidden', 'true')
+      expect(li.lastElementChild).toBe(signs[0])
+    }
   })
 })
 
@@ -173,7 +233,7 @@ describe('wishlist chart — what each row draws and says', () => {
   it('keeps an option under the target out of the reached group', async () => {
     renderList([item(9, 'Mouse', { bestNominalCost: 80, optionCount: 1, targetPrice: 100 })])
     await row('Mouse')
-    expect(screen.queryByRole('heading', { name: /Chegaram ao alvo/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /falta comprar/ })).not.toBeInTheDocument()
   })
 
   it('gives an observed price with no verdict yet neither verdict', () => {
@@ -204,7 +264,7 @@ describe('wishlist chart — the filter acts on the chart', () => {
     await row('Fone')
     fireEvent.click(screen.getByRole('button', { name: /^Planejando/ }))
     expect(order()).toEqual(['Tenis'])
-    expect(screen.queryByRole('heading', { name: /Chegaram ao alvo/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /falta comprar/ })).not.toBeInTheDocument()
 
     await act(async () => {
       client.setQueryData(['wishlist'], [REACHED])

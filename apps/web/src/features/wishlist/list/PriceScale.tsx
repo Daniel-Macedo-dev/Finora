@@ -1,9 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Check, ChevronsRight } from 'lucide-react'
-import type { MarkKind, PriceMark } from './placement'
-
-/** The scale runs from nothing to twice the target, so the line sits in the middle. */
-const SCALE_END = 2
+import { SCALE_END, isBeyond, type MarkKind, type PriceMark } from './placement'
 
 function Shape({ kind, beyond }: { kind: MarkKind; beyond: boolean }) {
   if (beyond) return <ChevronsRight className="wl-shape-beyond" strokeWidth={3} />
@@ -11,30 +8,50 @@ function Shape({ kind, beyond }: { kind: MarkKind; beyond: boolean }) {
 }
 
 /**
- * One row of the chart: the target line, and the price before or past it. It is a
- * picture of figures the row already prints, so it is hidden from assistive
- * technology and carries no text.
+ * The middle cell of a row: the target line with the price before or past it,
+ * and under it the words the drawing cannot carry alone. The drawing is a picture
+ * of figures the row already prints, so it is hidden from assistive technology;
+ * the words are not.
  */
-export default function PriceScale({ mark }: { mark: PriceMark }) {
-  const beyond = mark.share > SCALE_END
-  const position = (Math.min(Math.max(mark.share, 0), SCALE_END) / SCALE_END) * 100
+export default function PriceScale({ mark, notes }: { mark: PriceMark | null; notes: string[] }) {
+  if (mark === null && notes.length === 0) return null
+  const beyond = mark !== null && isBeyond(mark)
+  const side = mark === null ? undefined : mark.share > 1 ? 'past' : 'before'
   return (
-    <div
-      className="wl-scale"
-      aria-hidden="true"
-      data-mark={mark.kind}
-      data-side={mark.share > 1 ? 'past' : 'before'}
-      data-beyond={beyond || undefined}
-      style={{ '--wl-position': `${position}%` } as CSSProperties}
-    >
-      <span className="wl-zone" />
-      <span className="wl-line" />
-      <span className="wl-plot">
-        <span className="wl-gap" />
-        <span className="wl-mark">
-          <Shape kind={mark.kind} beyond={beyond} />
-        </span>
-      </span>
+    <div className="wl-cell">
+      {mark && (
+        <div
+          className="wl-scale"
+          aria-hidden="true"
+          data-mark={mark.kind}
+          data-side={side}
+          data-beyond={beyond || undefined}
+          style={
+            {
+              '--wl-position': `${(Math.min(Math.max(mark.share, 0), SCALE_END) / SCALE_END) * 100}%`,
+            } as CSSProperties
+          }
+        >
+          <span className="wl-zone" />
+          <span className="wl-line" />
+          <span className="wl-track">
+            <span className="wl-plot">
+              <span className="wl-gap" />
+              <span className="wl-mark">
+                <Shape kind={mark.kind} beyond={beyond} />
+              </span>
+            </span>
+          </span>
+        </div>
+      )}
+      {notes.length > 0 && (
+        // The words stay in the half of the cell on the mark's side, clear of the line.
+        <p className="wl-note" data-at={beyond ? 'beyond' : side}>
+          {notes.map((note) => (
+            <span key={note}>{note}</span>
+          ))}
+        </p>
+      )}
     </div>
   )
 }
@@ -63,7 +80,7 @@ export function ScaleLegend({ marks }: { marks: PriceMark[] }) {
           {key.label}
         </span>
       ))}
-      {marks.some((mark) => mark.share > SCALE_END) && (
+      {marks.some(isBeyond) && (
         <span className="wl-key">
           <span className="wl-mark" aria-hidden="true">
             <Shape kind="above" beyond />

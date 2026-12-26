@@ -4,9 +4,10 @@
 
    The chart answers to its own width in rem (a container query), so larger text
    rearranges it like a narrower window does:
-   - under 40rem: name, then the two figures, then the scale;
+   - under 40rem: name, scale and figures stacked;
    - from 40rem: name and figures in one line, the scale under them;
-   - from 54rem: name, scale and figures side by side. */
+   - from 54rem: name, scale and figures side by side.
+   The sign that a row opens keeps the far end of the row in all three. */
 
 /* ---------- width: the chart may run wider than the column ---------- */
 
@@ -24,16 +25,6 @@
   }
 }
 
-/* The page starts high: the reached items and the nearest of the others belong
-   on the first screen. */
-.app-main:has(> .wishlist-page) {
-  padding-top: var(--space-md);
-}
-
-.wishlist-page .page-header {
-  margin-bottom: var(--space-3);
-}
-
 .wishlist-board {
   container: wishlist / inline-size;
   font-variant-numeric: lining-nums tabular-nums;
@@ -47,7 +38,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm) var(--space-md);
-  margin-bottom: var(--space-sm);
+  margin-bottom: var(--space-xs);
 }
 
 .wishlist-strip dl {
@@ -169,7 +160,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--space-md);
-  padding-inline: var(--space-md);
+  /* The end matches what a row keeps for its sign, so the axis centres on the line. */
+  padding-inline: var(--space-md) var(--space-xl);
   border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
   background: var(--bg-subtle);
 }
@@ -200,7 +192,8 @@
   font-weight: 500;
 }
 
-/* The two sides of the line, named once. The line runs between the words. */
+/* The two sides of the line and the far end of the scale, named once. The line
+   runs between the words. */
 .wl-axis {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -213,21 +206,33 @@
   color: var(--ink-secondary);
 }
 
-.wl-axis span {
+.wl-axis > span {
   align-self: stretch;
   display: flex;
   align-items: center;
   padding-inline: var(--space-xs);
 }
 
-.wl-axis span:first-child {
+.wl-axis > span:first-child {
   justify-content: flex-end;
   text-align: right;
   border-inline-end: 1px solid var(--ink-primary);
 }
 
-.wl-axis span:last-child {
+.wl-axis > span:last-child {
+  justify-content: space-between;
+  column-gap: var(--space-xs);
   border-inline-start: 1px solid var(--ink-primary);
+}
+
+.wl-axis > span:last-child > span:first-child {
+  white-space: nowrap;
+}
+
+/* The far end's words break where they stand when the half is short of room. */
+.wl-axis > span:last-child > span:last-child {
+  min-width: 0;
+  text-align: right;
 }
 
 .wl-rows {
@@ -239,14 +244,28 @@
 /* ---------- a row ---------- */
 
 .wl-row {
-  --wl-pad: 0.375rem;
+  --wl-pad: 0.25rem;
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-sm) var(--space-md);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-sm);
   align-items: center;
-  padding: var(--wl-pad) var(--space-md);
+  padding: var(--wl-pad) var(--space-sm) var(--wl-pad) var(--space-md);
   border-top: 1px solid var(--border);
+}
+
+.wl-main,
+.wl-cell,
+.wl-prices {
+  grid-column: 1;
+}
+
+.wl-open {
+  grid-column: 2;
+  grid-row: 1;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ink-secondary);
 }
 
 .wl-row:last-child {
@@ -272,7 +291,8 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: 1;
+  /* Over the scale's line too, so the whole row opens the item. */
+  z-index: 2;
 }
 
 .wl-name:focus-visible {
@@ -299,18 +319,21 @@
   }
 }
 
+/* Status, priority and counts run on as one paragraph would. */
 .wl-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-xs) var(--space-3);
-  margin-top: 0.125rem;
+  gap: 0 var(--space-sm);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
 }
 
 .wl-meta .badge {
   gap: var(--space-xs);
+  min-height: 1.25rem;
+  padding-block: 1px;
+  padding-inline: var(--space-sm);
   white-space: normal;
 }
 
@@ -366,17 +389,11 @@
   height: 14px;
 }
 
-.wl-counts {
-  margin: 0.125rem 0 0;
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-secondary);
-}
-
 /* A phrase never breaks inside; the line breaks only between phrases. The dot
    belongs to the phrase before it, so it never starts a line. */
 .wishlist-phrase {
   white-space: nowrap;
+  color: var(--ink-secondary);
 }
 
 .wishlist-phrase:not(:last-child)::after {
@@ -416,7 +433,6 @@
   font-size: var(--fs-figure);
   font-weight: 600;
   line-height: var(--lh-hero);
-  padding-block: var(--space-xs);
 }
 
 .wl-group[data-group='reached'] .wl-current .money {
@@ -458,21 +474,61 @@
 
 /* ---------- the scale ---------- */
 
+/* The cell holds the track and the words under it. The tinted side and the line
+   are placed on the cell, so they stay whole however tall the row grows. */
+.wl-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
 .wl-scale {
   --wl-mark: 1rem;
   --wl-tone: var(--ink-secondary);
   /* Set by each row: where its price falls. */
   --wl-position: 50%;
-  position: relative;
-  min-height: 1.75rem;
 }
 
 .wl-scale[data-mark='reached'] {
   --wl-tone: var(--positive);
 }
 
-.wl-group[data-group='done'] .wl-scale {
-  --wl-tone: var(--control-border);
+.wl-track {
+  position: relative;
+  display: block;
+  height: 1.75rem;
+}
+
+/* The words keep to one half of the cell, so the line never crosses them. */
+.wl-note {
+  position: relative;
+  margin: 0;
+  padding-inline: var(--space-xs);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.wl-note span {
+  display: block;
+}
+
+.wl-note[data-at='before'] {
+  margin-inline-end: 50%;
+  text-align: right;
+}
+
+.wl-note[data-at='past'] {
+  margin-inline-start: 50%;
+}
+
+.wl-note[data-at='beyond'] {
+  margin-inline-start: 50%;
+  padding-inline-end: var(--space-xs);
+  text-align: right;
 }
 
 /* The side under the target, tinted in every row. */
@@ -483,8 +539,10 @@
   opacity: 0.55;
 }
 
+/* Over the track and the ways that start at it, so it is never broken. */
 .wl-line {
   position: absolute;
+  z-index: 1;
   top: 0;
   bottom: 0;
   left: calc(50% - 1px);
@@ -647,8 +705,10 @@
 
 @container wishlist (min-width: 40rem) {
   .wl-chart {
-    grid-template-columns: minmax(0, 1fr) minmax(10rem, max-content) minmax(8rem, max-content);
-    column-gap: var(--space-md);
+    grid-template-columns:
+      minmax(0, 1fr) minmax(10rem, max-content) minmax(8rem, max-content)
+      auto;
+    column-gap: var(--space-3);
   }
 
   /* Panels, lists and rows share the chart's columns, so the figures and the
@@ -670,9 +730,13 @@
     grid-column: 1 / -1;
   }
 
+  .wl-group-head {
+    padding-inline-end: var(--space-sm);
+  }
+
   .wl-group-head h2,
   .wl-axis {
-    grid-column: 1 / -1;
+    grid-column: 1 / -2;
   }
 
   .wl-main {
@@ -685,8 +749,12 @@
     grid-row: 1;
   }
 
-  .wl-scale {
-    grid-column: 1 / -1;
+  .wl-open {
+    grid-column: 4;
+  }
+
+  .wl-cell {
+    grid-column: 1 / -2;
     grid-row: 2;
   }
 }
@@ -694,12 +762,14 @@
 /* ---------- from 54rem: the chart proper ---------- */
 
 @container wishlist (min-width: 54rem) {
-  /* At the smallest window the names take most of the room, so they wrap less. */
+  /* The smallest window: the figures take no more than they need (the date of an
+     observation wraps), and the rest is shared so that the names stay short
+     enough for the first screen and near prices stay apart on the scale. */
   .wl-chart {
     grid-template-columns:
-      minmax(0, 2.5fr) minmax(12rem, 1fr) minmax(10rem, max-content)
-      minmax(7rem, max-content);
-    column-gap: var(--space-3);
+      minmax(0, 1.25fr) minmax(0, 1fr) minmax(min-content, 7.75rem)
+      minmax(min-content, 6.5rem) auto;
+    column-gap: var(--space-sm);
   }
 
   .wl-name {
@@ -721,21 +791,26 @@
     grid-column: 3 / 5;
   }
 
+  .wl-open {
+    grid-column: 5;
+  }
+
   /* The scale fills the row's full height, so the line runs from row to row. */
-  .wl-scale {
+  .wl-cell {
     grid-column: 2;
     grid-row: 1;
     align-self: stretch;
     margin-block: calc(var(--wl-pad) * -1 - 1px) calc(var(--wl-pad) * -1);
+    padding-block: var(--wl-pad);
   }
 }
 
 @container wishlist (min-width: 64rem) {
   .wl-chart {
     grid-template-columns:
-      minmax(0, 1.5fr) minmax(8rem, 1fr) minmax(10rem, max-content)
-      minmax(8rem, max-content);
-    column-gap: var(--space-md);
+      minmax(0, 1fr) minmax(0, 1.25fr) minmax(min-content, 10.5rem)
+      minmax(min-content, 7rem) auto;
+    column-gap: var(--space-3);
   }
 
   .wl-name {
@@ -748,7 +823,7 @@
   .wl-chart {
     grid-template-columns:
       minmax(0, 1fr) minmax(8rem, 1.35fr) minmax(12rem, max-content)
-      minmax(10rem, max-content);
+      minmax(10rem, max-content) auto;
     column-gap: var(--space-lg);
   }
 
@@ -771,6 +846,10 @@
   .wl-scale,
   .wl-scale .wl-mark {
     --wl-mark: 1.25rem;
+  }
+
+  .wl-track {
+    height: 2rem;
   }
 
   .wl-gap {
@@ -821,20 +900,65 @@
   }
 }
 
-/* Forced colours drop backgrounds: the line, the ways and the marks keep theirs. */
+/* Forced colours drop backgrounds and leave an icon the colour it was given: the
+   line, the ways, the marks, the priority bars, the status dot and the sign that
+   a row opens are drawn in the system colours, never in the theme's own. */
 @media (forced-colors: active) {
   .wl-line,
   .wl-gap,
   .wl-shape,
+  .wl-shape svg,
+  .wl-shape-beyond,
   .wl-key-line,
-  .wl-pips i {
+  .wl-pips i,
+  .wl-meta .badge::before,
+  .wl-open {
     forced-color-adjust: none;
-    --wl-tone: CanvasText;
   }
 
   .wl-line,
-  .wl-gap,
-  .wl-key-line {
+  .wl-key-line,
+  .wl-meta .badge::before {
+    background: CanvasText;
+  }
+
+  .wl-open {
+    color: CanvasText;
+  }
+
+  /* As specific as the rules that give each kind of mark its theme colours. */
+  :is(.wl-scale, .wl-mark)[data-mark] .wl-gap,
+  :is(.wl-scale, .wl-mark)[data-mark] .wl-shape {
+    border-color: CanvasText;
+    background: CanvasText;
+    color: CanvasText;
+  }
+
+  /* The two marks without a verdict stay hollow, and their ways dashed. */
+  :is(.wl-scale, .wl-mark):is([data-mark='option'], [data-mark='pending']) .wl-shape {
+    background: Canvas;
+  }
+
+  .wl-scale:is([data-mark='option'], [data-mark='pending']) .wl-gap {
+    background: none;
+  }
+
+  .wl-shape svg {
+    color: Canvas;
+  }
+
+  .wl-shape-beyond {
+    color: CanvasText;
+  }
+
+  /* A filled bar is solid, an empty one is an outline. */
+  .wl-pips i {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    opacity: 1;
+  }
+
+  .wl-pips i[data-on='true'] {
     background: CanvasText;
   }
 }
