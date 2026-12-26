@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Layers, ListFilter } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
@@ -119,6 +119,9 @@ export default function LegacyConversionsPage() {
   const [inspectingId, setInspectingId] = useState<number | null>(null)
   const [selected, setSelected] = useState<Map<number, ConversionInventoryItem>>(new Map())
   const [batchOpen, setBatchOpen] = useState(false)
+  const listRef = useRef<HTMLDivElement>(null)
+  const filterRef = useRef<HTMLButtonElement>(null)
+  const dialogClosed = useRef(false)
 
   const filters = useMemo(
     () => ({
@@ -135,6 +138,20 @@ export default function LegacyConversionsPage() {
   )
   const inventory = useConversionInventory(filters)
   const categories = useCategories('EXPENSE')
+
+  // A dialog puts the focus back on the button that opened it. A conversion can
+  // disable or remove that button, at once or when the list is next read: the
+  // focus then goes to the list, or to "Filtrar" when no list is left. A plain
+  // effect, so that it runs after the dialog has handed the focus back.
+  const dialogOpen = converting !== null || inspectingId !== null || batchOpen
+  useEffect(() => {
+    if (!dialogClosed.current || dialogOpen) return
+    const active = document.activeElement
+    if (active === null || active === document.body || active.matches(':disabled')) {
+      ;(listRef.current ?? filterRef.current)?.focus()
+    }
+    if (!inventory.isFetching) dialogClosed.current = false
+  })
 
   function resetToFirstPage() {
     setPage(0)
@@ -215,6 +232,7 @@ export default function LegacyConversionsPage() {
           summary && (
             // Showing fields writes nothing, so it stays usable offline.
             <button
+              ref={filterRef}
               type="button"
               className="btn btn-secondary"
               data-offline-allowed="true"
@@ -391,6 +409,7 @@ export default function LegacyConversionsPage() {
               {/* The host is both the size container and the `.table-wrap`: the table
                   stacks below 640px and otherwise scrolls inside it, never the page. */}
               <div
+                ref={listRef}
                 className="lc-table-host table-wrap"
                 role="region"
                 tabIndex={0}
@@ -592,7 +611,10 @@ export default function LegacyConversionsPage() {
         <LegacyConversionWizard
           source={converting}
           listed={pageItems.some((item) => item.transactionId === converting.transactionId)}
-          onClose={() => setConverting(null)}
+          onClose={() => {
+            dialogClosed.current = true
+            setConverting(null)
+          }}
           onConverted={(conversionId) => {
             setConverting(null)
             setSelected(new Map())
@@ -604,7 +626,10 @@ export default function LegacyConversionsPage() {
       {inspectingId !== null && (
         <LegacyConversionDetail
           conversionId={inspectingId}
-          onClose={() => setInspectingId(null)}
+          onClose={() => {
+            dialogClosed.current = true
+            setInspectingId(null)
+          }}
         />
       )}
 
@@ -612,7 +637,10 @@ export default function LegacyConversionsPage() {
         <LegacyBatchConversion
           sources={[...selected.values()]}
           listed={data?.page.content}
-          onClose={() => setBatchOpen(false)}
+          onClose={() => {
+            dialogClosed.current = true
+            setBatchOpen(false)
+          }}
           onFinished={() => setSelected(new Map())}
         />
       )}

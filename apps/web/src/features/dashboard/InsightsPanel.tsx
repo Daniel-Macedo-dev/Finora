@@ -27,10 +27,13 @@ const SEVERITY_TONES: Record<InsightSeverity, 'negative' | 'warning' | 'positive
  * stands alone, in static words around the API's own figure. Only for the alert
  * types whose amount has one clear meaning; any other alert says "Valor".
  */
-function amountFrame(insight: Insight): { before: string; after: string } {
+function amountFrame(insight: Insight): { before: string; after: string } | null {
   // BUDGET_EXCEEDED carries the overshoot and BUDGET_NEAR_LIMIT what is left, both
-  // as the API states them: the sentence only frames the figure.
-  if (insight.type === 'BUDGET_EXCEEDED') return { before: 'Passou ', after: ' do limite' }
+  // as the API states them: the sentence only frames the figure. A budget exactly
+  // at its limit passed nothing, so there is no figure to frame.
+  if (insight.type === 'BUDGET_EXCEEDED') {
+    return insight.amount === 0 ? null : { before: 'Passou ', after: ' do limite' }
+  }
   if (insight.type === 'BUDGET_NEAR_LIMIT') return { before: 'Ainda restam ', after: ' no limite' }
   if (insight.type === 'INVOICE_OVERDUE') return { before: 'Fatura vencida, ', after: ' em aberto' }
   if (insight.type === 'INVOICE_DUE_SOON') return { before: 'Fatura a vencer, ', after: ' em aberto' }
@@ -81,7 +84,7 @@ function InsightCard({ insight }: { insight: Insight }) {
       {/* An amount only ever renders with the currency the server sent for
           it; there is no fallback, because a wrong denomination is a wrong
           figure. An absent amount renders nothing at all, never a zero. */}
-      {insight.amount !== null && insight.currency !== null && (
+      {frame !== null && insight.amount !== null && insight.currency !== null && (
         <p className="insight-amount">
           {frame.before}
           <Money value={insight.amount} currency={insight.currency} />

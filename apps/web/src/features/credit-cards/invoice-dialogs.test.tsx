@@ -202,6 +202,18 @@ describe('the payment dialog, top to bottom', () => {
   })
 })
 
+describe('what a payment does, in words', () => {
+  it('says on the empty list that the account loses the money on the date of the payment', async () => {
+    renderInvoice()
+    const payments = within(await screen.findByRole('region', { name: 'Pagamentos' }))
+    expect(
+      payments.getByText(
+        'O pagamento reduz o saldo da conta escolhida na data dele, mas não cria uma nova despesa.',
+      ),
+    ).toBeInTheDocument()
+  })
+})
+
 describe('the chosen account', () => {
   it('spells its balance under "Conta", only while an account is chosen', async () => {
     renderInvoice()
@@ -236,7 +248,7 @@ describe('the held footer', () => {
     expect(foot).not.toBeNull()
     expect(foot.parentElement?.tagName).toBe('FORM')
     expect(foot).toHaveTextContent(
-      'O pagamento reduz o saldo da conta, mas não registra uma nova despesa',
+      'O pagamento reduz o saldo da conta na data escolhida, mas não registra uma nova despesa: as parcelas da fatura já contam como despesa nos seus meses.',
     )
     expect(within(foot).getByRole('button', { name: 'Confirmar pagamento' })).toBeInTheDocument()
     expect(within(foot).getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()

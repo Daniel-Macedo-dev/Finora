@@ -187,14 +187,41 @@ describe('uma raia por situação', () => {
     )
   })
 
-  it('exatamente 100% é estourado e diz "Limite atingido"', async () => {
-    renderPage(
-      summary([budget('Assinaturas', 'EXCEEDED', { percentUsed: 100, remainingAmount: 0 })]),
-    )
+  const atLimit = (name: string) =>
+    budget(name, 'EXCEEDED', { percentUsed: 100, remainingAmount: 0 })
+  const flags = async () =>
+    within(await total()).getByRole('list', { name: 'Situação dos orçamentos' })
+
+  it('exatamente 100% diz "Limite atingido" no bloco, na raia e na contagem, nunca "estourado"', async () => {
+    const view = renderPage(summary([atLimit('Assinaturas')], { exceededCount: 1 }))
 
     const row = await rowOf('Assinaturas')
-    expect(lanes()).toEqual([['Estourado', ['Assinaturas']]])
+    expect(lanes()).toEqual([['Limite atingido', ['Assinaturas']]])
+    expect(screen.getByRole('region', { name: 'Limite atingido' })).toHaveAttribute('data-size', 'large')
     expect(plain(row)).toContain('Limite atingido Restam R$ 0,00')
+    expect(await flags()).toHaveTextContent('1 no limite')
+    expect(view.container).not.toHaveTextContent(/estourado/i)
+  })
+
+  it('só acima do limite continua "Estourado"', async () => {
+    renderPage(summary([budget('Moradia', 'EXCEEDED')], { exceededCount: 1 }))
+
+    await screen.findByText('Moradia')
+    expect(screen.getByRole('region', { name: 'Estourado' })).toBeInTheDocument()
+    expect(await flags()).toHaveTextContent('1 estourado')
+    expect(await flags()).not.toHaveTextContent('no limite')
+  })
+
+  it('um no limite e um acima na mesma raia: "Estourado ou no limite", com a contagem da API', async () => {
+    renderPage(
+      summary([atLimit('Assinaturas'), budget('Moradia', 'EXCEEDED')], { exceededCount: 2 }),
+    )
+
+    await screen.findByText('Moradia')
+    expect(lanes()).toEqual([['Estourado ou no limite', ['Assinaturas', 'Moradia']]])
+    expect(await flags()).toHaveTextContent('2 estourados ou no limite')
+    expect(within(await rowOf('Moradia')).getByText('Estourado')).toHaveClass('visually-hidden')
+    expect(within(await rowOf('Assinaturas')).queryByText('Estourado')).not.toBeInTheDocument()
   })
 
   it('com três ou mais estourados a raia deles passa para cima, sem encolher os blocos', async () => {

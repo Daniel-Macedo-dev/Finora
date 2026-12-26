@@ -743,6 +743,88 @@ class InsightConvertedApiTest extends AbstractIntegrationTest {
         expense(user, "Alimentação", "100.00", month.atDay(1), CurrencyCode.BRL);
     }
 
+    // ── Budgets: the words of the alert ──────────────────────────────────────
+
+    private void budget(TestUser owner, String categoryName, String limit) throws Exception {
+        mockMvc.perform(post("/api/budgets")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"month": "%s", "categoryId": %d, "limitAmount": %s}
+                                """.formatted(month,
+                                categoryId(owner, categoryName, CategoryType.EXPENSE), limit)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void aBudgetSpentExactlyToItsLimitSaysItWasReachedNotPassed() throws Exception {
+        budget(user, "Lazer", "200.00");
+        expense(user, "Lazer", "200.00", month.atDay(1), CurrencyCode.BRL);
+
+        JsonNode reached = find(insights(user), "BUDGET_EXCEEDED");
+
+        assertThat(reached).isNotNull();
+        assertThat(reached.get("title").asString()).isEqualTo("Limite atingido: Lazer");
+        assertThat(reached.get("message").asString())
+                .contains("O orçamento de Lazer chegou ao limite")
+                .doesNotContain("ultrapassado", "defasada");
+        assertThat(reached.get("severity").asString()).isEqualTo("CRITICAL");
+        assertThat(amount(reached)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void aBudgetOneCentOverStillSaysItWasPassed() throws Exception {
+        budget(user, "Lazer", "200.00");
+        expense(user, "Lazer", "200.01", month.atDay(1), CurrencyCode.BRL);
+
+        JsonNode over = find(insights(user), "BUDGET_EXCEEDED");
+
+        assertThat(over).isNotNull();
+        assertThat(over.get("title").asString()).isEqualTo("Orçamento estourado: Lazer");
+        assertThat(over.get("message").asString()).contains("foi ultrapassado");
+        assertThat(amount(over)).isEqualByComparingTo("0.01");
+    }
+
+    @ParameterizedTest(name = "budget alerts on a rate aged {0} days: defasada={1}, withheld={2}")
+    @CsvSource({
+            "5,  false, false",
+            "15, true,  false",
+            "31, true,  true",
+    })
+    void budgetAlertsOwnUpToAnOldRate(int ageDays, boolean old, boolean withheld)
+            throws Exception {
+        // 100 dollars x 5 = 500 in each: over a limit of 400, near a limit of 600.
+        budget(user, "Lazer", "400.00");
+        budget(user, "Alimentação", "600.00");
+        expense(user, "Lazer", "100.00", month.atDay(1), CurrencyCode.USD);
+        expense(user, "Alimentação", "100.00", month.atDay(1), CurrencyCode.USD);
+        LocalDate rateDate = month.atDay(1).minusDays(ageDays);
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, rateDate, "5.00");
+
+        JsonNode response = insights(user);
+
+        for (String type : List.of("BUDGET_EXCEEDED", "BUDGET_NEAR_LIMIT")) {
+            JsonNode alert = find(response, type);
+            if (withheld) {
+                assertThat(alert).as(type).isNull();
+                continue;
+            }
+            assertThat(alert).as(type).isNotNull();
+            if (old) {
+                assertThat(alert.get("message").asString()).as(type).endsWith(
+                        " Cotação defasada usada na conversão: USD para BRL, taxa 5,00 de %s."
+                                .formatted(shortDate(rateDate)));
+            } else {
+                assertThat(alert.get("message").asString()).as(type).doesNotContain("defasada");
+            }
+        }
+        if (withheld) {
+            assertThat(unavailable(response)).contains("BUDGET_STATUS");
+            // The rate exists: no currency is blamed.
+            assertThat(missing(response)).isEmpty();
+        }
+    }
+
     // ── JPY: the converted figures keep the yen's zero decimals ──────────────
 
     @Test
