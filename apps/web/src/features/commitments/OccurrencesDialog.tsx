@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Dialog from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
-import FormActions from '../../components/FormActions'
+import FormActions, { UnconfirmedNote } from '../../components/FormActions'
+import { useSaveHold } from '../../components/dialogBusy'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { ErrorState, errorMessage } from '../../components/states'
@@ -75,6 +76,7 @@ function LinkEntryDialog({
 }: LinkEntryDialogProps) {
   const [chosen, setChosen] = useState<string | null>(null)
   const [preselected, setPreselected] = useState<string | null>(null)
+  const { held, unconfirmed } = useSaveHold(busy)
   // A failed reload keeps the old data around: what is not on screen cannot be sent.
   const listed = loadError ? undefined : candidates
   const likely = listed?.filter((entry) => entry.likely) ?? []
@@ -88,7 +90,7 @@ function LinkEntryDialog({
   const entry = listed?.find((candidate) => entryKey(candidate) === selected)
 
   return (
-    <Dialog open title={`Já está lançado · ${description}`} onClose={onClose}>
+    <Dialog open busy={busy} title={`Já está lançado · ${description}`} onClose={onClose}>
       <form
         className="commitment-sheet link-entry"
         onSubmit={(event) => {
@@ -135,7 +137,7 @@ function LinkEntryDialog({
             ))}
           </fieldset>
         )}
-        {!online && (
+        {!online && !busy && (
           <p role="status" className="field-error">
             O Finora não está respondendo. Vincular um lançamento só funciona quando ele responde.
           </p>
@@ -146,7 +148,8 @@ function LinkEntryDialog({
           </div>
         ) : null}
         <div className="form-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+          {unconfirmed && <UnconfirmedNote />}
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={held}>
             Cancelar
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || !online || !entry}>

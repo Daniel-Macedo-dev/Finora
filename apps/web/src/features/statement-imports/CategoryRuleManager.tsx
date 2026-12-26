@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import Dialog from '../../components/Dialog'
+import { useFooterBusy } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { placeRefusals, type Refusal } from '../../components/useRecordConfirmation'
 import { EmptyState, ErrorState, LoadingCards, writeFailure } from '../../components/states'
@@ -96,6 +98,7 @@ function RuleForm({
 
   const categories = useCategories(transactionType)
   const accounts = useAccounts()
+  const { unconfirmed } = useFooterBusy(saving)
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -245,7 +248,13 @@ function RuleForm({
       <RefusalList refusals={refusals} />
 
       <div className="form-footer">
-        <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>
+        {unconfirmed && <UnconfirmedNote />}
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={onCancel}
+          disabled={busy && !unconfirmed}
+        >
           Cancelar
         </button>
         <button type="submit" className="btn btn-primary" disabled={busy}>
