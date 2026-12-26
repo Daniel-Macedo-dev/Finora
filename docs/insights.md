@@ -92,6 +92,10 @@ categoria (um crédito de fatura pode não ter) entra no total do mês, mas nunc
 candidata. Como um crédito reduz o total, a maior categoria pode passar do líquido
 do mês: a fatia é limitada a 100%, e o valor do insight continua sendo o da
 categoria. Com total zero ou negativo, a regra fica em silêncio.
+O total de cada categoria comparada é um operando próprio, pelas mesmas regras:
+mesmo que o total do mês não use cotação (compra e estorno da mesma data e moeda
+se anulam), uma categoria sem cotação, ou com uma de mais de 30 dias, retém a
+regra, e a nota de cotação defasada inclui a que só uma categoria usou.
 
 `EXPENSE_INCREASE` sem mês anterior continua silêncio comum, não problema de
 cotação.
