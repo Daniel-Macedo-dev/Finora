@@ -1,6 +1,5 @@
 package com.finora.api.notification;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.time.Instant;
@@ -21,8 +20,6 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Query("select n from Notification n where n.userId = :userId and n.sourceKey = :sourceKey")
     Optional<Notification> lockByUserIdAndSourceKey(@Param("userId") Long userId,
                                                      @Param("sourceKey") String sourceKey);
-
-    List<Notification> findAllByUserIdAndSourceKeyIn(Long userId, Collection<String> sourceKeys);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select n from Notification n where n.userId = :userId and n.resolvedAt is null")
