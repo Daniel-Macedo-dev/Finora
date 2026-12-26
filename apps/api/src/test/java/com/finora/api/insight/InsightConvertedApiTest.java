@@ -785,6 +785,46 @@ class InsightConvertedApiTest extends AbstractIntegrationTest {
         assertThat(amount(over)).isEqualByComparingTo("0.01");
     }
 
+    @ParameterizedTest(name = "budget alerts on a rate aged {0} days: defasada={1}, withheld={2}")
+    @CsvSource({
+            "5,  false, false",
+            "15, true,  false",
+            "31, true,  true",
+    })
+    void budgetAlertsOwnUpToAnOldRate(int ageDays, boolean old, boolean withheld)
+            throws Exception {
+        // 100 dollars x 5 = 500 in each: over a limit of 400, near a limit of 600.
+        budget(user, "Lazer", "400.00");
+        budget(user, "Alimentação", "600.00");
+        expense(user, "Lazer", "100.00", month.atDay(1), CurrencyCode.USD);
+        expense(user, "Alimentação", "100.00", month.atDay(1), CurrencyCode.USD);
+        LocalDate rateDate = month.atDay(1).minusDays(ageDays);
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, rateDate, "5.00");
+
+        JsonNode response = insights(user);
+
+        for (String type : List.of("BUDGET_EXCEEDED", "BUDGET_NEAR_LIMIT")) {
+            JsonNode alert = find(response, type);
+            if (withheld) {
+                assertThat(alert).as(type).isNull();
+                continue;
+            }
+            assertThat(alert).as(type).isNotNull();
+            if (old) {
+                assertThat(alert.get("message").asString()).as(type).endsWith(
+                        " Cotação defasada usada na conversão: USD para BRL, taxa 5,00 de %s."
+                                .formatted(shortDate(rateDate)));
+            } else {
+                assertThat(alert.get("message").asString()).as(type).doesNotContain("defasada");
+            }
+        }
+        if (withheld) {
+            assertThat(unavailable(response)).contains("BUDGET_STATUS");
+            // The rate exists: no currency is blamed.
+            assertThat(missing(response)).isEmpty();
+        }
+    }
+
     // ── JPY: the converted figures keep the yen's zero decimals ──────────────
 
     @Test

@@ -653,7 +653,8 @@ public class InsightService {
                                     .formatted(
                                             budget.category().name(),
                                             money(budget.consumedAmount(), base),
-                                            money(budget.limitAmount(), base)),
+                                            money(budget.limitAmount(), base))
+                                    + staleNote(resolve(budget.consumedTotals())),
                             MoneyRules.normalize(
                                     budget.consumedAmount().subtract(budget.limitAmount()), base),
                             base.name()));
@@ -666,7 +667,8 @@ public class InsightService {
                         "Orçamento perto do limite: " + budget.category().name(),
                         "%s já consumiu %s%% do limite mensal.".formatted(
                                 budget.category().name(),
-                                budget.percentUsed().setScale(0, RoundingMode.HALF_UP)),
+                                budget.percentUsed().setScale(0, RoundingMode.HALF_UP))
+                                + staleNote(resolve(budget.consumedTotals())),
                         MoneyRules.normalize(budget.remainingAmount(), base),
                         base.name())));
         // RATE_STALE is withheld exactly like INCOMPLETE: every figure is known,
