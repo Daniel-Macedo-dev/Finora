@@ -253,12 +253,6 @@
   line-height: var(--lh-label);
 }
 
-/* Muted lines that hold an amount keep it no stronger than its integer. */
-.dash-note,
-.dash-of {
-  color: var(--ink-muted);
-}
-
 /* ---------- notes (collapsed) ---------- */
 
 .dash-notes {

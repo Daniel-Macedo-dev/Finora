@@ -259,7 +259,7 @@ async function captureScreens(page: Page, seeded: Seeded, theme: Theme): Promise
           ).length
         return {
           page: root.scrollWidth - root.clientWidth,
-          cards: overflowing('.cc-row, .cc-utilization, .cc-invoice-figures'),
+          cards: overflowing('.cc-row, .cc-utilization'),
         }
       })
       expect(layout.page, `rolagem horizontal da página em ${where}`).toBeLessThanOrEqual(1)

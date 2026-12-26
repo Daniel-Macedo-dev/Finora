@@ -525,29 +525,9 @@ button {
 /* ---------- motion utilities ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes enter-rise {
-    from {
-      opacity: 0;
-      transform: translateY(var(--enter-rise));
-    }
-
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-
   /* Dialog and sheet presence only: nothing else enters. */
   .enter {
     animation: none;
-  }
-
-  .press {
-    transition: transform var(--dur-press) var(--ease);
-  }
-
-  .press:active {
-    transform: scale(var(--press-scale));
   }
 }
 
@@ -569,8 +549,7 @@ button {
 
 /* A moment: the parchment tray with the 3px brass crest. The crest is a bar
    flush inside the clipped box, never a border-top on a rounded box, so the
-   rounded corners trim it instead of pinching it. At most two per screen. A tray
-   that draws its own crest element (the month card) hides this one. */
+   rounded corners trim it instead of pinching it. At most two per screen. */
 [data-moment] {
   position: relative;
   overflow: hidden;
@@ -584,10 +563,6 @@ button {
   height: 3px;
   background: var(--brand);
   pointer-events: none;
-}
-
-[data-moment]:has(> .hero-crest)::before {
-  content: none;
 }
 
 .btn {
@@ -1041,10 +1016,6 @@ input[type='radio']:disabled {
    a toned amount. */
 .stat-footnote .money-sym,
 .stat-footnote .money-dec,
-.dash-note .money-sym,
-.dash-note .money-dec,
-.dash-of .money-sym,
-.dash-of .money-dec,
 .cc-featured-total .money-sym,
 .cc-featured-total .money-dec,
 .cc-row-cancelled .money-sym,
@@ -1058,15 +1029,6 @@ input[type='radio']:disabled {
   color: inherit;
 }
 
-/* The invoice total is muted only where the card's table stacks. */
-@container cc-host (max-width: 639.98px) {
-  .cc-total-cell .money-sym,
-  .cc-total-cell .money-dec {
-    color: inherit;
-  }
-}
-
-.money-positive,
 .money[data-tone='positive'] {
   color: var(--positive);
 }
@@ -1101,21 +1063,22 @@ input[type='radio']:disabled {
 }
 
 /* The tier and the tray choose the ink of an untoned amount only: a toned one,
-   by class or by data-tone, is left to the tone mix below. */
-.money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
-.money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec,
-.t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
-.t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec {
+   by class or by data-tone, is left to the tone mix below. The repeated class
+   is weight: these rules have to stay above the line rules of the pages. */
+.money-hero.money-hero:not(.money-negative):not([data-tone]) .money-sym,
+.money-hero.money-hero:not(.money-negative):not([data-tone]) .money-dec,
+.t-display .money.money:not(.money-negative):not([data-tone]) .money-sym,
+.t-display .money.money:not(.money-negative):not([data-tone]) .money-dec {
   color: var(--ink-muted);
 }
 
 /* On a tinted tray the muted ink is too faint beside a 600 integer. */
-[data-moment] .money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
-[data-moment] .money-hero:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec,
-[data-moment] .t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
-[data-moment] .t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec,
-[data-moment].t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-sym,
-[data-moment].t-display .money:not(.money-positive):not(.money-negative):not([data-tone]) .money-dec {
+[data-moment] .money-hero.money-hero:not(.money-negative):not([data-tone]) .money-sym,
+[data-moment] .money-hero.money-hero:not(.money-negative):not([data-tone]) .money-dec,
+[data-moment] .t-display .money.money:not(.money-negative):not([data-tone]) .money-sym,
+[data-moment] .t-display .money.money:not(.money-negative):not([data-tone]) .money-dec,
+[data-moment].t-display .money.money:not(.money-negative):not([data-tone]) .money-sym,
+[data-moment].t-display .money.money:not(.money-negative):not([data-tone]) .money-dec {
   color: var(--ink-secondary);
 }
 
@@ -1125,8 +1088,6 @@ input[type='radio']:disabled {
    own colour (currentcolor), so a row that recolours the amount (a cancelled row)
    recolours them too. Both ends of the mix are at least 4.5:1 on the card, the
    page, the subtle band and the parchment tray, in both themes. */
-.money-positive .money-sym,
-.money-positive .money-dec,
 .money-negative .money-sym,
 .money-negative .money-dec,
 .money[data-tone] .money-sym,
@@ -1346,47 +1307,6 @@ table.data td .money {
   font-size: var(--fs-label);
 }
 
-.panel-link {
-  font-size: var(--fs-label);
-  align-self: flex-start;
-}
-
-.mini-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.mini-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  font-size: var(--fs-label);
-}
-
-.mini-list-main {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-}
-
-.mini-list-meta {
-  color: var(--ink-muted);
-  font-size: var(--fs-caption);
-  white-space: nowrap;
-}
-
-.mini-list progress {
-  width: 96px;
-  accent-color: var(--brand);
-}
-
 .cc-section-title {
   font-size: var(--fs-title);
 }
@@ -1452,13 +1372,6 @@ table.data td .money {
 .currency-stat-native .money {
   font-size: var(--text-lg);
   font-weight: 500;
-}
-
-.trend-series-title {
-  font-size: var(--fs-label);
-  font-weight: 500;
-  color: var(--ink-secondary);
-  margin: var(--space-3) 0 var(--space-xs);
 }
 
 .budget-incomplete-note {

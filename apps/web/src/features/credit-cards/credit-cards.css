@@ -177,25 +177,12 @@
   min-width: 0;
 }
 
-.cc-identity-text {
-  min-width: 0;
-}
-
-.cc-identity-name,
-.cc-identity-meta {
+.cc-identity-name {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-.cc-identity-name {
   font-size: var(--fs-body-md);
   font-weight: 600;
   line-height: var(--lh-body-md);
-}
-
-.cc-identity-meta {
-  font-size: var(--fs-label);
-  color: var(--ink-muted);
 }
 
 /* ---------- invoice months and the closed-cards disclosure ---------- */
@@ -386,12 +373,6 @@ table.data.cc-table td[data-actions] {
   }
 }
 
-/* A credit or store refund is green, a charge keeps the neutral ink. The sign
-   and the kind badge say the same in words. */
-.money.cc-credit {
-  color: var(--positive);
-}
-
 /* A cancelled or reversed row stays at full contrast: muted ink, struck
    through, and its badge says so. Only the description is struck, never the
    badge that names the state. */
@@ -540,73 +521,6 @@ table.data.cc-table td[data-actions] {
   table.data.cc-table td[data-empty],
   table.data.cc-table td[data-actions]:empty {
     display: none;
-  }
-}
-
-/* ---------- invoice summary ---------- */
-
-/* The hero is what is still owed, with the invoice's status beside its label.
-   The label, the status and the figure share one parent. */
-.cc-hero {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-xs) var(--space-sm);
-}
-
-.cc-hero .badge {
-  justify-self: start;
-}
-
-/* The page header already leaves its own gap above the hero. */
-.cc-section.cc-invoice-summary {
-  padding-top: var(--space-sm);
-}
-
-.cc-hero-figure {
-  grid-column: 1 / -1;
-  min-width: 0;
-  font-family: var(--font-serif);
-  font-size: min(var(--fs-display), 3.5rem);
-  font-weight: var(--fw-serif);
-  line-height: 1.05;
-  letter-spacing: var(--ls-display);
-}
-
-/* The rest is a quieter row of body-size figures under a hairline: two by two
-   on a phone, four across from 640. */
-.cc-invoice-figures {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-md) var(--space-lg);
-  margin: var(--space-md) 0 0;
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--border);
-}
-
-.cc-invoice-figures > div {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.cc-invoice-figures dd {
-  margin: 0;
-  font-size: var(--fs-body-lg);
-  font-weight: 600;
-  line-height: var(--lh-body-lg);
-}
-
-.cc-figure-label {
-  margin: 0;
-  font-size: var(--fs-label);
-  color: var(--ink-muted);
-}
-
-@media (min-width: 640px) {
-  .cc-invoice-figures {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
