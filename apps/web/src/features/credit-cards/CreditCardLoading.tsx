@@ -4,8 +4,8 @@ import '../../components/states.css'
 /**
  * Loading placeholders shaped like the pages they stand for. They reuse the
  * shared skeleton blocks and loading lines (components/states.css); only the
- * arrangement is this feature's: the card list's rows, and a limit line above
- * ruled rows. Each is one status region, announced once.
+ * arrangement is this feature's: the card list's lead and queue, and a limit line
+ * above ruled rows. Each is one status region, announced once.
  */
 
 function Status({ children, className }: { children: ReactNode; className?: string }) {
@@ -33,11 +33,20 @@ function SkeletonRows({ count }: { count: number }) {
   )
 }
 
-/** The card list: ruled rows, like the real ones. */
-export function CardTilesLoading({ count = 3 }: { count?: number }) {
+/** The card list: the invoice to pay and the queue beside it, like the real one. */
+export function CardTilesLoading() {
   return (
-    <Status>
-      <SkeletonRows count={count} />
+    <Status className="cl-board">
+      <div className="cl-layout cl-loading-layout" aria-hidden="true">
+        <div className="cl-loading-box">
+          <span className="skeleton loading-line loading-line-wide" />
+          <span className="skeleton loading-figure" />
+          <span className="skeleton cc-bar-skeleton" />
+        </div>
+        <div className="cl-loading-box">
+          <SkeletonRows count={3} />
+        </div>
+      </div>
     </Status>
   )
 }
