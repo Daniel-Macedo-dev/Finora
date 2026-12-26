@@ -5,6 +5,7 @@ import {
   Banknote,
   ChevronDown,
   CircleDollarSign,
+  CircleMinus,
   Ellipsis,
   Landmark,
   Pencil,
@@ -24,6 +25,7 @@ import type { CurrencyTotals } from '../../lib/money'
 import { ACCOUNT_TYPE_LABELS, type AccountType } from '../shared/types'
 import AccountDeleteDialog from './AccountDeleteDialog'
 import AccountForm from './AccountForm'
+import AccountsRing from './AccountsRing'
 import {
   serverMessage,
   useAccountsOverview,
@@ -31,6 +33,7 @@ import {
   useDeleteAccount,
   useUpdateAccount,
 } from './api'
+import { hasRing, ringParts } from './partColour'
 import type { Account, AccountRequest } from './types'
 import './accounts.css'
 
@@ -41,6 +44,8 @@ import './accounts.css'
 type FocusRequest =
   | { kind: 'toggle'; id: number; archived: boolean }
   | { kind: 'list'; removedId: number }
+  // A saved balance can move a line to the other list, taking its button away.
+  | { kind: 'edit'; id: number }
 
 const ARCHIVED_PANEL_ID = 'accounts-archived-panel'
 
@@ -53,7 +58,7 @@ const TYPE_ICONS: Record<AccountType, LucideIcon> = {
 }
 
 /**
- * What has to be said under the currency groups, which already carry one total
+ * What has to be said over the currency groups, which already carry one total
  * each:
  *
  * <ul>
@@ -90,6 +95,12 @@ function pageDescription(kind: TotalKind | null, totals: CurrencyTotals | null):
 
 interface AccountRowProps {
   account: Account
+  /** The colour of this account's part of the ring; none if it has no part. */
+  colour: string | undefined
+  marked: boolean
+  onPoint: (id: number | null) => void
+  onFocusRow: (id: number) => void
+  onBlurRow: (id: number) => void
   archiving: boolean
   error: unknown
   /** A delete refused after its confirmation was closed. */
@@ -100,12 +111,17 @@ interface AccountRowProps {
 }
 
 /**
- * One line of the balance sheet: name, type, opening balance, current balance,
- * then the actions. The column headings are decoration for the eye, so each
- * balance also says what it is in text.
+ * One account: name, type, opening balance, current balance and the actions.
+ * The list heading is for the eye only, so the current balance also says what
+ * it is in text.
  */
 function AccountRow({
   account,
+  colour,
+  marked,
+  onPoint,
+  onFocusRow,
+  onBlurRow,
   archiving,
   error,
   deleteError,
@@ -115,23 +131,39 @@ function AccountRow({
 }: AccountRowProps) {
   const TypeIcon = TYPE_ICONS[account.type]
   return (
-    <li className={`account-row${account.archived ? ' account-archived' : ''}`}>
+    <li
+      // A part of the ring hands the focus to its line by this id.
+      id={`account-row-${account.id}`}
+      tabIndex={-1}
+      className={`account-row${account.archived ? ' account-archived' : ''}`}
+      data-marked={marked ? '' : undefined}
+      onMouseEnter={() => onPoint(account.id)}
+      onMouseLeave={() => onPoint(null)}
+      onFocus={() => onFocusRow(account.id)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onBlurRow(account.id)
+      }}
+    >
+      {/* The type as a picture, filled with the colour of the account's part. */}
+      <span
+        className={`account-type-tile${colour ? ' account-type-tile-part' : ''}`}
+        style={colour ? { background: colour } : undefined}
+        aria-hidden="true"
+      >
+        <TypeIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+      </span>
+
       <div className="account-title">
         <h3 className="account-name">{account.name}</h3>
         {account.archived && <span className="badge badge-neutral">Arquivada</span>}
       </div>
 
-      <p className="account-type">
-        <span className="account-type-tile" aria-hidden="true">
-          <TypeIcon size={16} strokeWidth={1.75} aria-hidden="true" />
-        </span>
-        {ACCOUNT_TYPE_LABELS[account.type]}
-      </p>
-
-      <p className="account-opening">
-        <span className="account-opening-label">Saldo inicial: </span>
-        <Money value={account.openingBalance} currency={account.currency} />
-      </p>
+      <div className="account-meta">
+        <p className="account-type">{ACCOUNT_TYPE_LABELS[account.type]}</p>
+        <p className="account-opening">
+          Saldo inicial: <Money value={account.openingBalance} currency={account.currency} />
+        </p>
+      </div>
 
       <p className="account-balance">
         <span className="visually-hidden">Saldo atual: </span>
@@ -146,6 +178,7 @@ function AccountRow({
 
       <div className="account-actions">
         <button
+          id={`account-edit-${account.id}`}
           type="button"
           className="btn btn-ghost btn-icon account-edit"
           onClick={() => onEdit(account)}
@@ -212,14 +245,18 @@ function AccountRow({
 function SheetSummary({
   scope,
   totals,
+  note,
 }: {
   scope: 'ativas' | 'arquivadas'
   totals: CurrencyTotals
+  /** What the totals do with accounts below zero, when no single group says it. */
+  note: string | null
 }) {
   const kind = totalKind(totals)
   const converted = totals.converted ?? null
+  const belowZero = note && <p className="accounts-summary-note">{note}</p>
 
-  if (kind === 'base') return null
+  if (kind === 'base') return belowZero
 
   if (kind === 'native') {
     return (
@@ -230,6 +267,7 @@ function SheetSummary({
         {converted && converted.status !== 'COMPLETE' && (
           <MissingRateNotice converted={converted} />
         )}
+        {belowZero}
       </div>
     )
   }
@@ -250,6 +288,7 @@ function SheetSummary({
           />
         </p>
         <ConvertedRateNote converted={converted} />
+        {belowZero}
       </div>
     )
   }
@@ -265,61 +304,209 @@ function SheetSummary({
           {totals.baseCurrency} exige cotações, que ainda não existem no Finora.
         </p>
       )}
+      {belowZero}
+    </div>
+  )
+}
+
+type RenderRow = (account: Account, colour?: string) => ReactNode
+
+interface Marking {
+  marked: readonly number[] | null
+  onPoint: (ids: number[] | null) => void
+  onFocusPart: (ids: number[] | null) => void
+  onChoose: (id: number) => void
+}
+
+/** A list of accounts under the words that say what its columns are. */
+function AccountList({ heading, children }: { heading: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <p className="account-list-head">
+        {heading}
+        <span aria-hidden="true">Saldo atual</span>
+      </p>
+      <ul className="account-list">{children}</ul>
+    </>
+  )
+}
+
+/**
+ * The accounts of one currency. Among the active ones, those below zero come
+ * first in a place of their own, then the others from the largest to the
+ * smallest, in the order of the parts of the ring. The archived are a plain
+ * list in the order of the API.
+ */
+function CurrencyGroup({
+  currency,
+  total,
+  accounts,
+  renderRow,
+  marking,
+  alone,
+  wide,
+  note,
+}: {
+  currency: Account['currency']
+  total: number | undefined
+  accounts: Account[]
+  renderRow: RenderRow
+  marking: Marking | null
+  /** The only currency of its sheet. */
+  alone: boolean
+  /** Takes the whole row of the sheet. */
+  wide: boolean
+  /** What the total does with accounts below zero. */
+  note: string | null
+}) {
+  const below = marking
+    ? accounts
+        .filter((account) => account.currentBalance < 0)
+        .sort((a, b) => a.currentBalance - b.currentBalance)
+    : []
+  const rest = marking
+    ? accounts
+        .filter((account) => account.currentBalance >= 0)
+        .sort((a, b) => b.currentBalance - a.currentBalance)
+    : accounts
+  const parts =
+    marking && hasRing(rest)
+      ? ringParts(rest.filter((account) => account.currentBalance > 0))
+      : []
+  const colours = new Map(parts.flatMap((part) => part.ids.map((id) => [id, part.colour])))
+
+  return (
+    <div
+      className={`accounts-group${wide ? ' accounts-group-wide' : ''}${alone ? ' accounts-group-alone' : ''}`}
+      role="group"
+      aria-label={`Contas em ${currency}`}
+    >
+      <div
+        className={`accounts-group-layout${parts.length > 0 ? ' accounts-group-pictured' : ''}`}
+      >
+        <div className="accounts-group-head">
+          <p className="accounts-group-heading">
+            <span className="accounts-group-code">{currency}</span>
+            {total !== undefined && (
+              <span className="accounts-group-total">
+                <span className="accounts-group-total-label">total</span>{' '}
+                <Money
+                  variant={marking ? 'hero' : 'list'}
+                  value={total}
+                  currency={currency}
+                  className={total < 0 ? 'money-negative' : ''}
+                />
+              </span>
+            )}
+          </p>
+          {note && <p className="accounts-head-note">{note}</p>}
+        </div>
+
+        {marking && parts.length > 0 && (
+          <div className="accounts-picture">
+            <AccountsRing currency={currency} parts={parts} {...marking} />
+            {below.length > 0 && (
+              <p className="accounts-picture-note">
+                O anel mostra as contas com saldo acima de zero; as abaixo de zero ficam fora dele.
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="accounts-lists">
+          {below.length > 0 && (
+            <div className="accounts-below">
+              <AccountList
+                heading={
+                  <span className="accounts-below-title">
+                    <CircleMinus size={16} strokeWidth={2} aria-hidden="true" />
+                    Abaixo de zero: {below.length} {below.length === 1 ? 'conta' : 'contas'}
+                  </span>
+                }
+              >
+                {below.map((account) => renderRow(account))}
+              </AccountList>
+            </div>
+          )}
+          {rest.length > 0 && (
+            <div className="accounts-held">
+              <AccountList heading={<span aria-hidden="true">Conta</span>}>
+                {rest.map((account) => renderRow(account, colours.get(account.id)))}
+              </AccountList>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
 
 /**
  * The accounts of one scope, a group per currency in the order the API totals
- * them, each with the subtotal the API returned. Nothing is summed here.
+ * them, each with the subtotal the API returned. No money figure is summed here.
+ * The total across currencies, or why there is none, comes first.
  */
 function BalanceSheet({
   scope,
   totals,
   accounts,
   renderRow,
+  marking = null,
 }: {
   scope: 'ativas' | 'arquivadas'
   totals: CurrencyTotals
   accounts: Account[]
-  renderRow: (account: Account) => ReactNode
+  renderRow: RenderRow
+  marking?: Marking | null
 }) {
   // An account is never dropped because the totals do not name its currency.
   const currencies = new Set([
     ...totals.byCurrency.map((entry) => entry.currency),
     ...accounts.map((account) => account.currency),
   ])
+  const groups = [...currencies].map((currency) => ({
+    currency,
+    accounts: accounts.filter((account) => account.currency === currency),
+  }))
+  const alone = groups.length === 1
+  // A currency on its own, with a ring or with many accounts takes a row. The
+  // others share rows two by two, and the odd one out takes its own.
+  const wide = groups.map(
+    (group) => alone || (marking !== null && hasRing(group.accounts)) || group.accounts.length > 4,
+  )
+  let run = 0
+  for (let index = 0; index < wide.length; index++) {
+    if (wide[index]) continue
+    run += 1
+    if (wide[index + 1] === false) continue
+    if (run % 2 === 1) wide[index] = true
+    run = 0
+  }
+  // Said once for the sheet with the ring: beside the only total, or over them all.
+  const note =
+    marking === null
+      ? null
+      : accounts.some((account) => account.currentBalance < 0)
+        ? 'O total já desconta o que está abaixo de zero'
+        : 'Nenhuma conta abaixo de zero'
   return (
-    <section aria-label={`Saldo das contas ${scope}`}>
-      {[...currencies].map((currency) => {
-        const total = totals.byCurrency.find((entry) => entry.currency === currency)
-        return (
-          <div
-            key={currency}
-            className="accounts-group"
-            role="group"
-            aria-label={`Contas em ${currency}`}
-          >
-            <p className="accounts-group-heading">
-              <span className="accounts-group-code">{currency}</span>
-              {total && (
-                <span className="accounts-group-total">
-                  <span className="accounts-group-total-label">total</span>{' '}
-                  <Money
-                    value={total.amount}
-                    currency={currency}
-                    className={total.amount < 0 ? 'money-negative' : ''}
-                  />
-                </span>
-              )}
-            </p>
-            <ul className="account-list">
-              {accounts.filter((account) => account.currency === currency).map(renderRow)}
-            </ul>
-          </div>
-        )
-      })}
-      <SheetSummary scope={scope} totals={totals} />
+    <section className="accounts-sheet" aria-label={`Saldo das contas ${scope}`}>
+      <SheetSummary scope={scope} totals={totals} note={alone ? null : note} />
+      <div className="accounts-groups">
+        {groups.map((group, index) => (
+          <CurrencyGroup
+            key={group.currency}
+            currency={group.currency}
+            total={totals.byCurrency.find((entry) => entry.currency === group.currency)?.amount}
+            accounts={group.accounts}
+            renderRow={renderRow}
+            marking={marking}
+            alone={alone}
+            wide={wide[index]}
+            note={alone ? note : null}
+          />
+        ))}
+      </div>
     </section>
   )
 }
@@ -342,11 +529,34 @@ export default function AccountsPage() {
   const [editing, setEditing] = useState<Account | null>(null)
   const [notice, setNotice] = useState('')
   const [archivedOpen, setArchivedOpen] = useState(false)
+  // The accounts marked in both the ring and the list: those under the pointer,
+  // else those with the keyboard focus.
+  const [pointed, setPointed] = useState<number[] | null>(null)
+  const [focused, setFocused] = useState<number[] | null>(null)
+  const marked = pointed ?? focused
+  // Focus that a click brings leaves no mark behind once the pointer is gone.
+  const byPointer = useRef(false)
 
   const listHeadingRef = useRef<HTMLHeadingElement>(null)
   const emptyActionRef = useRef<HTMLSpanElement>(null)
   const archivedToggleRef = useRef<HTMLButtonElement>(null)
   const focusRequest = useRef<FocusRequest | null>(null)
+
+  useEffect(() => {
+    const onPointer = () => {
+      byPointer.current = true
+      setFocused(null)
+    }
+    const onKey = () => {
+      byPointer.current = false
+    }
+    document.addEventListener('pointerdown', onPointer, true)
+    document.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true)
+      document.removeEventListener('keydown', onKey, true)
+    }
+  }, [])
 
   // A removed or moved row takes its menu with it, which would drop keyboard
   // focus on <body>. The request is only honoured once the list on screen shows
@@ -364,6 +574,11 @@ export default function AccountsPage() {
           ? archivedToggleRef.current
           : document.getElementById(`account-toggle-${request.id}`)
       target?.focus()
+    } else if (request.kind === 'edit') {
+      // The dialog already gave the focus back where its opener survived.
+      if (document.activeElement === document.body) {
+        document.getElementById(`account-edit-${request.id}`)?.focus()
+      }
     } else {
       if (rows.some((row) => row.id === request.removedId)) return
       const emptyAction = emptyActionRef.current?.querySelector('button')
@@ -388,6 +603,7 @@ export default function AccountsPage() {
 
   function handleSubmit(request: AccountRequest) {
     const onSuccess = (saved: Account) => {
+      if (editing) focusRequest.current = { kind: 'edit', id: saved.id }
       setFormOpen(false)
       setNotice(`Conta "${saved.name}" ${editing ? 'atualizada' : 'criada'}.`)
     }
@@ -439,11 +655,34 @@ export default function AccountsPage() {
   const archivingId = archiveMutation.isPending ? archiveMutation.variables?.account.id : undefined
   const archiveFailedId = archiveMutation.isError ? archiveMutation.variables?.account.id : undefined
 
-  function renderRow(account: Account) {
+  // Keyboard focus is the latest word: it takes over from a pointer left resting.
+  function focusAccounts(ids: number[] | null) {
+    if (ids !== null) {
+      if (byPointer.current) return
+      setPointed(null)
+    }
+    setFocused(ids)
+  }
+
+  const marking: Marking = {
+    marked,
+    onPoint: setPointed,
+    onFocusPart: focusAccounts,
+    onChoose: (id) => document.getElementById(`account-row-${id}`)?.focus(),
+  }
+
+  function renderRow(account: Account, colour?: string) {
     return (
       <AccountRow
         key={account.id}
         account={account}
+        colour={colour}
+        marked={marked?.includes(account.id) ?? false}
+        onPoint={(id) => setPointed(id === null ? null : [id])}
+        onFocusRow={(id) => focusAccounts([id])}
+        onBlurRow={(id) =>
+          setFocused((current) => (current?.length === 1 && current[0] === id ? null : current))
+        }
         archiving={archivingId === account.id}
         error={archiveFailedId === account.id ? archiveMutation.error : null}
         deleteError={
@@ -504,23 +743,13 @@ export default function AccountsPage() {
             Contas ativas
           </h2>
 
-          {/* One pinned head for both sheets. It is for the eye only: every
-              row says in text what its figures are. */}
-          {(active.length > 0 || archivedOpen) && (
-            <div className="accounts-columns" aria-hidden="true">
-              <span>Conta</span>
-              <span>Tipo</span>
-              <span className="accounts-columns-figure">Inicial</span>
-              <span className="accounts-columns-figure">Saldo atual</span>
-            </div>
-          )}
-
           {active.length > 0 ? (
             <BalanceSheet
               scope="ativas"
               totals={overview.data.totals}
               accounts={active}
               renderRow={renderRow}
+              marking={marking}
             />
           ) : (
             <p className="accounts-empty-note">

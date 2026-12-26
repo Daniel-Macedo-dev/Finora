@@ -151,11 +151,11 @@ describe('AccountsPage converted balances', () => {
     expect(within(panel).getByText(/convertido à taxa 5,20 de 09\/12\/2026/)).toBeInTheDocument()
   })
 
-  it('says a completely converted total once, after the currency groups', async () => {
+  it('says a completely converted total once, before the currency groups', async () => {
     renderOverview(mixedTotals(COMPLETE), usdOnlyTotals(MISSING))
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
     expect(panel.textContent?.match(/14\.240,00/g)).toHaveLength(1)
-    expect(panel.lastElementChild).toHaveTextContent(/Total estimado em BRL R\$\s14\.240,00/)
+    expect(panel.firstElementChild).toHaveTextContent(/Total estimado em BRL R\$\s14\.240,00/)
   })
 
   it.each([
@@ -183,12 +183,12 @@ describe('AccountsPage converted balances', () => {
     expect(within(panel).queryByText(/convertido à taxa/)).not.toBeInTheDocument()
   })
 
-  it('estimates a single foreign currency in the base currency, after its own total', async () => {
+  it('estimates a single foreign currency in the base currency, apart from its own total', async () => {
     renderOverview(usdOnlyTotals(USD_ONLY_COMPLETE), usdOnlyTotals(MISSING), DOLLARS_ONLY)
     const panel = await screen.findByRole('region', { name: 'Saldo das contas ativas' })
 
     expect(groupTotal(panel, 'USD')).toHaveTextContent(/^total US\$\s300,00$/)
-    expect(panel.lastElementChild).toHaveTextContent(/Total estimado em BRL R\$\s1\.560,00/)
+    expect(panel.firstElementChild).toHaveTextContent(/Total estimado em BRL R\$\s1\.560,00/)
     expect(panel.textContent?.match(/Total estimado/g)).toHaveLength(1)
     expect(panel.textContent?.match(/1\.560,00/g)).toHaveLength(1)
     expect(panel.textContent?.match(/convertido à taxa 5,20 de 09\/12\/2026/g)).toHaveLength(1)
@@ -206,7 +206,7 @@ describe('AccountsPage converted balances', () => {
     const panel = await screen.findByRole('region', { name: 'Saldo das contas arquivadas' })
 
     expect(groupTotal(panel, 'USD')).toHaveTextContent(/^total US\$\s300,00$/)
-    expect(panel.lastElementChild).toHaveTextContent(
+    expect(panel.firstElementChild).toHaveTextContent(
       /Total estimado em BRL, contas arquivadas R\$\s1\.560,00/,
     )
     expect(panel.textContent?.match(/1\.560,00/g)).toHaveLength(1)
