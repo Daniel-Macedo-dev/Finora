@@ -924,13 +924,49 @@ em `apps/web/src/`.
   `main.test.js` (outro processo usando os dados), `processes.test.js` e
   `supervisor.test.js` (banco que ficou rodando depois de um encerramento forçado).
 
+## Cobertura do que a 1.3.0 entrega
+
+Classes de API ficam em `apps/api/src/test/java/com/finora/api/<pacote>/`; as de web
+em `apps/web/src/`.
+
+- **Previsão com conta arquivada:** `ForecastArchivedAccountTest` (`forecast`).
+- **Metas, a linha "Guarde":** `features/goals/goals-layout.test.tsx` e
+  `features/goals/goals-faults.test.tsx`.
+- **"A pagar" e "A receber" em "Recorrentes", fora do "Resumo do mês":**
+  `features/commitments/upcoming-totals.test.tsx` e
+  `features/dashboard/upcoming-totals.test.tsx`.
+- **"Resumo do mês":** `features/dashboard/month-summary.test.tsx` e
+  `features/dashboard/month-picture.test.tsx`.
+- **Telas com desenho novo:** `features/forecast/forecast.test.tsx`,
+  `features/budgets/budgets-board.test.tsx`,
+  `features/accounts/accounts-picture.test.tsx`,
+  `features/credit-cards/cards-list/cards-list.test.tsx`,
+  `features/credit-cards/invoice-detail-layout.test.tsx`,
+  `features/commitments/commitments-panel.test.tsx`,
+  `features/transactions/transactions-window-layout.test.tsx`,
+  `features/goals/goals-wall.test.tsx`,
+  `features/wishlist/list/wishlist-chart.test.tsx`,
+  `features/exchange-rates/exchange-rates.test.tsx` e
+  `features/legacy-conversions/legacy-conversions-list.test.tsx`.
+- **Janelas de formulário e estorno de pagamento:**
+  `features/transactions/transaction-dialog-focus.test.tsx`,
+  `features/credit-cards/invoice-dialogs.test.tsx` e
+  `features/credit-cards/invoice-payment-presses.test.tsx`.
+- **Envio repetido e aplicativo que parou de responder:** `lib/singleFlight.test.tsx` e
+  `offline/connectionProbe.test.tsx`.
+- **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.0 é aceita como
+  atualização da 1.2.0, da 1.1.0 e da 0.0.1; voltar à 1.2.0 é recusado),
+  `processes.test.js` (processo mais antigo que o banco fica de fora), `icon.test.js`
+  (ícone nas janelas, no instalador e no atalho) e `windowsTheme.test.js` (janelas de
+  abertura e de erro no tema claro ou escuro).
+
 ## Aplicativo para Windows
 
 Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node --test`
 sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
 rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
 verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
-assinatura (201 testes, todos aprovados na última execução). As chaves de teste nascem
+assinatura (265 testes, todos aprovados na última execução). As chaves de teste nascem
 na memória; nenhuma chave privada vai a disco nem é impressa.
 
 API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`

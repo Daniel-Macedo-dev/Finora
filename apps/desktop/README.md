@@ -132,7 +132,7 @@ The whole product follows one `MAJOR.MINOR.PATCH` sequence:
 - **MINOR:** new features.
 - **MAJOR:** an old version can no longer be updated in place.
 
-Web `v1.0.0` and desktop `v0.0.1` and `v1.1.0` are already published; the next version is `1.2.0`.
+Web `v1.0.0` and desktop `v0.0.1`, `v1.1.0` and `v1.2.0` are already published; the next version is `1.3.0`.
 
 ## Release (draft)
 
