@@ -9,7 +9,7 @@ sobre os seus próprios dados.
 
 ![Tela de orçamentos: as categorias em quadros separados por situação, estourado, perto do limite e saudável, com o gasto e o limite de cada uma](docs/images/orcamentos.png)
 
-*Dados fictícios. A tela de orçamentos é a do código atual e ainda não está na versão 1.2.0.*
+*Dados fictícios. A tela de orçamentos é a do código atual.*
 
 ## Baixar
 
