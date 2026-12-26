@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LoadingCards } from './states'
 import { PageErrorBoundary } from './ErrorBoundaries'
 import Dialog from './Dialog'
+import { isDialogHeld } from './dialogBusy'
 import AppShellGoTo from './AppShellGoTo'
 import { useConnectionNotice } from './connectionNotice'
 import { PLACES } from './appShellDestinations'
@@ -213,7 +214,8 @@ export default function AppShell() {
   // them, or the browser's back button, closes them.
   useEffect(() => {
     closeGoTo()
-    setExpenseOpen(false)
+    // Not while its save is unanswered: a page may move the address by itself.
+    if (!isDialogHeld()) setExpenseOpen(false)
   }, [location.key, closeGoTo])
 
   // "Ir para…" and its Ctrl/Cmd+K. It never opens over another dialog, where

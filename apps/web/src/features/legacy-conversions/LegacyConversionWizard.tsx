@@ -10,7 +10,12 @@ import { useCreditCards } from '../credit-cards/api'
 import CardSelect from '../credit-cards/CardSelect'
 import { useConversionPreview, useConvertLegacy } from './api'
 import DateTextInput from './DateTextInput'
-import type { ConversionInventoryItem, ConversionPreview } from './types'
+import {
+  isConvertible,
+  NOT_CONVERTIBLE_MESSAGE,
+  type ConversionInventoryItem,
+  type ConversionPreview,
+} from './types'
 
 /**
  * `label` is the short name the stepper shows (five of them must fit one line in
@@ -26,6 +31,8 @@ const STEPS = [
 
 interface LegacyConversionWizardProps {
   source: ConversionInventoryItem
+  /** Whether the list behind the dialog still brings the record. */
+  listed?: boolean
   onClose: () => void
   onConverted: (conversionId: number) => void
 }
@@ -38,29 +45,72 @@ interface LegacyConversionWizardProps {
  */
 export default function LegacyConversionWizard({
   source,
+  listed = true,
   onClose,
   onConverted,
 }: LegacyConversionWizardProps) {
   const [step, setStep] = useState(0)
   const [cardId, setCardId] = useState('')
-  const [effectiveDate, setEffectiveDate] = useState(source.date)
+  /** What the person typed as effective date; null follows the record's date. */
+  const [typedDate, setTypedDate] = useState<string | null>(null)
   const [installments, setInstallments] = useState('1')
+  /** The date and amount as last seen, from the list or from a preview. */
+  const [record, setRecord] = useState({ date: source.date, amount: source.amount })
+  const [seenSource, setSeenSource] = useState(source)
+  const [seenListed, setSeenListed] = useState(listed)
+  const [changed, setChanged] = useState(false)
 
   const cards = useCreditCards()
   const preview = useConversionPreview()
   const convert = useConvertLegacy()
 
+  const effectiveDate = typedDate ?? record.date
   const activeCards = (cards.data ?? []).filter((card) => !card.archived)
   const result = preview.data ?? null
   const parametersReady = cardId !== '' && effectiveDate !== '' && Number(installments) >= 1
 
-  function fetchPreview() {
-    preview.mutate({
-      transactionId: source.transactionId,
-      cardId: Number(cardId),
-      effectivePurchaseDate: effectiveDate,
-      installmentCount: Number(installments),
-    })
+  // The wizard's own confirmation makes the list drop or refuse the record.
+  const settled = convert.isPending || convert.isSuccess
+  const refused = !settled && !isConvertible(source)
+  const unlisted = !settled && !listed
+
+  /**
+   * Takes a date and amount that differ from `known`, unless the record has
+   * moved on from it meanwhile. Returns what was taken, or null when equal.
+   */
+  function follow(next: { date: string; amount: number }, known: typeof record) {
+    if (next.date === known.date && next.amount === known.amount) return null
+    const seen = { date: next.date, amount: next.amount }
+    setRecord((current) => (current === known ? seen : current))
+    setChanged(true)
+    return seen
+  }
+
+  // Another date or amount, a release or leaving the list voids the calculation.
+  if (!settled && (source !== seenSource || listed !== seenListed)) {
+    setSeenSource(source)
+    setSeenListed(listed)
+    const moved = follow(source, record)
+    const released = isConvertible(source) && !isConvertible(seenSource)
+    if (moved || released || (seenListed && !listed)) setStep((current) => Math.min(current, 1))
+  }
+
+  function fetchPreview(date = effectiveDate, known = record) {
+    preview.mutate(
+      {
+        transactionId: source.transactionId,
+        cardId: Number(cardId),
+        effectivePurchaseDate: date,
+        installmentCount: Number(installments),
+      },
+      {
+        // Only the latest request reports here: a late answer is not applied.
+        onSuccess: (answer) => {
+          const seen = follow(answer.source, known)
+          if (seen && typedDate === null && seen.date !== date) fetchPreview(seen.date, seen)
+        },
+      },
+    )
   }
 
   function goToStep(next: number) {
@@ -73,7 +123,7 @@ export default function LegacyConversionWizard({
   }
 
   function handleConfirm() {
-    if (!result || !result.convertible) {
+    if (refused || !result || !result.convertible) {
       return
     }
     convert.mutate(
@@ -145,6 +195,22 @@ export default function LegacyConversionWizard({
         ))}
       </ol>
 
+      {refused && (
+        <p className="lc-message lc-message-blocker" role="alert">
+          {source.stateMessage ?? NOT_CONVERTIBLE_MESSAGE}
+        </p>
+      )}
+      {unlisted && !refused && (
+        <p className="lc-message lc-message-warning" role="status">
+          A transação saiu da lista: confira os dados antes de confirmar.
+        </p>
+      )}
+      {changed && !refused && (
+        <p className="lc-message lc-message-warning" role="status">
+          A transação mudou: confira o valor e a data.
+        </p>
+      )}
+
       {step === 0 && (
         <>
           <dl className="lc-source-facts">
@@ -155,12 +221,12 @@ export default function LegacyConversionWizard({
             <div>
               <dt>Valor histórico</dt>
               <dd>
-                <Money value={-source.amount} currency={source.currency} signed />
+                <Money value={-record.amount} currency={source.currency} signed />
               </dd>
             </div>
             <div>
               <dt>Data original</dt>
-              <dd>{formatDate(source.date)}</dd>
+              <dd>{formatDate(record.date)}</dd>
             </div>
             <div>
               <dt>Categoria</dt>
@@ -185,7 +251,7 @@ export default function LegacyConversionWizard({
           className="form-grid"
           onSubmit={(event) => {
             event.preventDefault()
-            if (parametersReady) {
+            if (parametersReady && !refused) {
               goToStep(2)
             }
           }}
@@ -214,7 +280,7 @@ export default function LegacyConversionWizard({
               kind="date"
               required
               value={effectiveDate}
-              onChange={setEffectiveDate}
+              onChange={setTypedDate}
             />
           </FormField>
           <FormField label="Número de parcelas">
@@ -439,6 +505,7 @@ export default function LegacyConversionWizard({
               className="btn btn-primary"
               onClick={() => goToStep(step + 1)}
               disabled={
+                refused ||
                 (step >= 1 && !parametersReady) ||
                 (step >= 2 && (preview.isPending || !result))
               }
@@ -450,7 +517,9 @@ export default function LegacyConversionWizard({
               type="button"
               className="btn btn-primary"
               onClick={handleConfirm}
-              disabled={!result || !result.convertible || convert.isPending || preview.isPending}
+              disabled={
+                refused || !result || !result.convertible || convert.isPending || preview.isPending
+              }
             >
               {convert.isPending
                 ? 'Convertendo…'

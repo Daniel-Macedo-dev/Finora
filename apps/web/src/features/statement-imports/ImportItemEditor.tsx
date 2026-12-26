@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import Dialog from '../../components/Dialog'
+import { useSaveHold } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -106,9 +108,10 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
   }
 
   const busy = patchItem.isPending || createRule.isPending
+  const { held, unconfirmed } = useSaveHold(busy)
 
   return (
-    <Dialog open title="Editar lançamento" onClose={onClose}>
+    <Dialog open busy={busy} title="Editar lançamento" onClose={onClose}>
       <form onSubmit={handleSubmit} noValidate>
         <p className="si-note">
           Valores lidos do arquivo: {formatDate(item.originalDate)} ·{' '}
@@ -218,7 +221,8 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
         )}
 
         <div className="form-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+          {unconfirmed && <UnconfirmedNote />}
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={held}>
             Cancelar
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>

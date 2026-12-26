@@ -549,7 +549,10 @@ public class InsightService {
      * <p>The denominator is the whole month in the base currency, so a base-only
      * denominator can never inflate a category's share: with foreign expenses
      * present, every {@code (date, category, currency)} group is converted on its
-     * own date and summed per category in the base currency. An expense without a
+     * own date and summed per category in the base currency. Each category total
+     * is an operand of its own: the month total can cancel a foreign charge
+     * against a refund and use no rate while the category still needs one, and
+     * the ranking depends on every category compared. An expense without a
      * category counts in the month but is never a candidate. A net credit can
      * leave the top category above the net month, so the share is capped at 100%.
      */
@@ -560,11 +563,7 @@ public class InsightService {
             return;
         }
         Operand monthTotal = expenseTotal(month, expenses.book(), base);
-        if (withheld(coverage, InsightRule.CATEGORY_DOMINANT, monthTotal)) {
-            return;
-        }
-        BigDecimal total = monthTotal.amount();
-        if (total.signum() <= 0) {
+        if (monthTotal.verdict() == Verdict.USABLE && monthTotal.amount().signum() <= 0) {
             return;
         }
         Map<Long, List<CategoryFlow>> byCategory = new TreeMap<>();
@@ -573,19 +572,25 @@ public class InsightService {
                 byCategory.computeIfAbsent(flow.categoryId(), id -> new ArrayList<>()).add(flow);
             }
         }
+        List<Operand> operands = new ArrayList<>();
+        operands.add(monthTotal);
         String topName = null;
-        BigDecimal topAmount = null;
+        Operand top = null;
         for (List<CategoryFlow> flows : byCategory.values()) {
-            BigDecimal amount = categoryTotal(flows, month, expenses.book(), base);
-            if (amount != null && (topAmount == null || amount.compareTo(topAmount) > 0)) {
-                topAmount = amount;
+            Operand category = categoryTotal(flows, expenses.book(), base);
+            operands.add(category);
+            if (category.verdict() == Verdict.USABLE
+                    && (top == null || category.amount().compareTo(top.amount()) > 0)) {
+                top = category;
                 topName = flows.get(0).categoryName();
             }
         }
-        if (topAmount == null) {
+        Operand[] compared = operands.toArray(Operand[]::new);
+        if (withheld(coverage, InsightRule.CATEGORY_DOMINANT, compared) || top == null) {
             return;
         }
-        BigDecimal share = topAmount.divide(total, MoneyRules.RATE_SCALE, RoundingMode.HALF_UP)
+        BigDecimal share = top.amount()
+                .divide(monthTotal.amount(), MoneyRules.RATE_SCALE, RoundingMode.HALF_UP)
                 .min(BigDecimal.ONE);
         if (share.compareTo(DOMINANT_CATEGORY_SHARE) >= 0) {
             insights.add(new Insight(
@@ -595,23 +600,28 @@ public class InsightService {
                     "%s representa %s%% das despesas do mês.".formatted(
                             topName,
                             share.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP))
-                            + staleNote(monthTotal),
-                    amountOf(topAmount, base, monthTotal.converted()),
+                            + staleNote(compared),
+                    amountOf(top.amount(), base, top.converted()),
                     base.name()));
         }
     }
 
-    /** One category's month in the base currency; null when it cannot be read. */
-    private BigDecimal categoryTotal(List<CategoryFlow> flows, MonthExpenses month,
-            RateBook book, CurrencyCode base) {
-        if (month.nativeTotals().baseComplete()) {
-            return flows.stream().map(CategoryFlow::amount)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+    /** One category's month, read in the base currency by the month total's rules. */
+    private Operand categoryTotal(List<CategoryFlow> flows, RateBook book, CurrencyCode base) {
+        List<String> foreign = flows.stream()
+                .map(CategoryFlow::currency)
+                .filter(currency -> currency != base)
+                .distinct()
+                .map(CurrencyCode::name)
+                .toList();
+        if (foreign.isEmpty()) {
+            return Operand.inBase(flows.stream().map(CategoryFlow::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add));
         }
         ConvertedTotal converted = totals.ofDated(book, base, flows.stream()
                 .map(flow -> new DatedAmount(flow.date(), flow.currency(), flow.amount()))
                 .toList());
-        return converted.status() == ConvertedTotal.Status.COMPLETE ? converted.amount() : null;
+        return Operand.of(converted, foreign);
     }
 
     /**

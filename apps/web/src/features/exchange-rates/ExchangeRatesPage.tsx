@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import ActionMenu from '../../components/ActionMenu'
 import Dialog from '../../components/Dialog'
+import { SaveAnsweredContext, useUnanswered } from '../../components/dialogBusy'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards, writeFailure } from '../../components/states'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
@@ -83,6 +84,9 @@ export default function ExchangeRatesPage() {
   const latest = useLatestExchangeRates()
   const createMutation = useCreateExchangeRate()
   const updateMutation = useUpdateExchangeRate()
+  // Each pends until the ledger is read again; the form is held only until the answer.
+  const creating = useUnanswered(createMutation)
+  const updating = useUnanswered(updateMutation)
   const deletion = useRecordConfirmation({
     mutation: useDeleteExchangeRate(),
     idOf: (rate: ExchangeRate) => rate.id,
@@ -515,15 +519,17 @@ export default function ExchangeRatesPage() {
         title={editing ? 'Editar cotação' : 'Nova cotação'}
         onClose={() => setFormOpen(false)}
       >
-        <RateForm
-          editing={editing}
-          defaults={formDefaults}
-          busy={createMutation.isPending || updateMutation.isPending}
-          submitError={editing ? updateMutation.error : createMutation.error}
-          onSubmit={handleSubmit}
-          onCancel={() => setFormOpen(false)}
-          onReload={handleReload}
-        />
+        <SaveAnsweredContext.Provider value={!creating && !updating}>
+          <RateForm
+            editing={editing}
+            defaults={formDefaults}
+            busy={createMutation.isPending || updateMutation.isPending}
+            submitError={editing ? updateMutation.error : createMutation.error}
+            onSubmit={handleSubmit}
+            onCancel={() => setFormOpen(false)}
+            onReload={handleReload}
+          />
+        </SaveAnsweredContext.Provider>
       </Dialog>
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the page

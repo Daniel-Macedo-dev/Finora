@@ -1,5 +1,7 @@
 import { StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
+// Its `popstate` listener has to be added before the router's (Dialog is lazy).
+import './components/dialogBusy'
 import { BrowserRouter } from 'react-router-dom'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import '@fontsource-variable/inter/index.css'
