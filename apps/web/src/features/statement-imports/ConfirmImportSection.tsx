@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { CheckCircle2, Undo2 } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import Money from '../../components/Money'
@@ -16,6 +16,9 @@ import {
 
 interface ConfirmImportSectionProps {
   batch: BatchDetail
+  /** Whether the person accepted the account currency for the current destination. */
+  acknowledged: boolean
+  onAcknowledgedChange: (acknowledged: boolean) => void
 }
 
 const RESULT_BADGES: Record<ItemResultCode, string> = {
@@ -31,10 +34,15 @@ const RESULT_BADGES: Record<ItemResultCode, string> = {
 
 /**
  * The moment real transactions are created (or removed): pre-confirmation
- * summary with explicit blockers, the confirmation itself, per-item
- * results with visible partial failure, idempotent retry and audited undo.
+ * summary, the confirmation itself, per-item results with visible partial
+ * failure, idempotent retry and audited undo. What is about to be imported,
+ * what blocks it and the button sit in a bar that stays on screen.
  */
-export default function ConfirmImportSection({ batch }: ConfirmImportSectionProps) {
+export default function ConfirmImportSection({
+  batch,
+  acknowledged,
+  onAcknowledgedChange,
+}: ConfirmImportSectionProps) {
   const confirm = useConfirmImport()
   const undoBatch = useUndoBatch()
   // The import must not overtake a row or account change still on its way.
@@ -47,19 +55,24 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
   const currency = totals.currency
   const pending = totals.includedPendingCount
   const unmapped = totals.unmappedCategoryCount
-  // The acknowledgement is scoped to the destination it was given for. Keeping
-  // the account id rather than a boolean means changing the account clears the
-  // consent by construction: the assumption the user agreed to no longer holds.
-  const [acknowledgedFor, setAcknowledgedFor] = useState<number | null>(null)
-  const acknowledged = acknowledgedFor === batch.accountId
   const needsAcknowledgement = batch.currency.currencyAcknowledgementRequired
   const blockedByAcknowledgement = needsAcknowledgement && !acknowledged
-  const confirmable =
-    (batch.status === 'PREVIEW_READY' || batch.status === 'PARTIALLY_COMPLETED') &&
-    pending > 0 &&
-    unmapped === 0 &&
-    !blockedByAcknowledgement
+  const importing = batch.status === 'PREVIEW_READY' || batch.status === 'PARTIALLY_COMPLETED'
+  const confirmable = importing && pending > 0 && unmapped === 0 && !blockedByAcknowledgement
   const hasImported = totals.importedCount > 0
+  const disabled = !confirmable || confirm.isPending || saving
+  const reasonId = useId()
+  const resultRef = useRef<HTMLHeadingElement>(null)
+  const revealed = useRef<ConfirmResponse | null>(null)
+
+  // The outcome comes into view by itself. The batch is read again after the
+  // run and the rows above change height, so it follows until that lands.
+  useEffect(() => {
+    if (!lastRun || revealed.current === lastRun) return
+    resultRef.current?.focus({ preventScroll: true })
+    resultRef.current?.scrollIntoView?.({ block: 'start' })
+    if (batch.status === lastRun.batchStatus) revealed.current = lastRun
+  }, [lastRun, batch])
 
   function runConfirm() {
     setConfirmOpen(false)
@@ -100,10 +113,6 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
           <dd>{currencyLabel(currency)}</dd>
         </div>
         <div>
-          <dt>Serão importados</dt>
-          <dd>{pending}</dd>
-        </div>
-        <div>
           <dt>Excluídos por você</dt>
           <dd>{totals.excludedCount}</dd>
         </div>
@@ -131,31 +140,17 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
         </div>
       </dl>
 
-      {(batch.status === 'PREVIEW_READY' || batch.status === 'PARTIALLY_COMPLETED') && (
+      {/* One that still needs a yes is asked above the rows instead. */}
+      {importing && !needsAcknowledgement && (
         <ImportCurrencyNotice
           currency={batch.currency}
           format={batch.format}
           accountName={batch.accountName}
           acknowledged={acknowledged}
-          onAcknowledgedChange={(next) => setAcknowledgedFor(next ? batch.accountId : null)}
+          onAcknowledgedChange={onAcknowledgedChange}
         />
       )}
 
-      {blockedByAcknowledgement && pending > 0 && (
-        <Callout tone="warning" role="status">
-          Confirme acima que os valores devem ser interpretados em {currency} para liberar a
-          importação.
-        </Callout>
-      )}
-
-      {unmapped > 0 && (
-        <Callout tone="warning" role="status">
-          {unmapped === 1
-            ? '1 lançamento incluído ainda está sem categoria.'
-            : `${unmapped} lançamentos incluídos ainda estão sem categoria.`}{' '}
-          Escolha as categorias (ou exclua as linhas) para liberar a confirmação.
-        </Callout>
-      )}
       {totals.invalidCount > 0 && (
         <Callout tone="warning" role="status">
           {totals.invalidCount === 1
@@ -164,23 +159,8 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
         </Callout>
       )}
 
-      <div className="si-confirm-actions">
-        {(batch.status === 'PREVIEW_READY' || batch.status === 'PARTIALLY_COMPLETED') && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!confirmable || confirm.isPending || saving}
-            onClick={() => setConfirmOpen(true)}
-          >
-            <CheckCircle2 size={16} aria-hidden="true" />
-            {confirm.isPending
-              ? 'Importando…'
-              : pending === 1
-                ? 'Importar 1 lançamento (cria transação real)'
-                : `Importar ${pending} lançamentos (cria transações reais)`}
-          </button>
-        )}
-        {hasImported && batch.status !== 'UNDONE' && (
+      {hasImported && batch.status !== 'UNDONE' && (
+        <div className="si-confirm-actions">
           <button
             type="button"
             className="btn btn-danger"
@@ -190,18 +170,19 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
             <Undo2 size={16} aria-hidden="true" />
             {undoBatch.isPending ? 'Desfazendo…' : 'Desfazer importação'}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
-      {(confirm.isError || undoBatch.isError) && (
+      {/* A refused import is said in the bar, while there is one. */}
+      {(undoBatch.isError || (confirm.isError && !importing)) && (
         <p className="field-error" role="alert">
-          {confirm.isError ? errorMessage(confirm.error) : errorMessage(undoBatch.error)}
+          {errorMessage(confirm.isError ? confirm.error : undoBatch.error)}
         </p>
       )}
 
       {lastRun && (
         <section className="si-results" aria-label="Resultado por lançamento">
-          <h3>
+          <h3 ref={resultRef} tabIndex={-1}>
             Resultado da operação
             {failedInRun > 0 && (
               <span className="si-failed-note">
@@ -235,6 +216,59 @@ export default function ConfirmImportSection({ batch }: ConfirmImportSectionProp
             </button>
           )}
         </section>
+      )}
+
+      {importing && (
+        <div className="si-bar">
+          <div className="si-bar-inner">
+            <p className="si-bar-count">
+              {pending === 1 ? '1 será importado' : `${pending} serão importados`}
+            </p>
+            <div className="si-bar-notes" id={reasonId}>
+              {blockedByAcknowledgement && pending > 0 && (
+                <Callout tone="warning" role="status">
+                  Confirme acima que os valores devem ser interpretados em {currency} para liberar
+                  a importação.
+                </Callout>
+              )}
+              {unmapped > 0 && (
+                <Callout tone="warning" role="status">
+                  {unmapped === 1
+                    ? '1 lançamento incluído ainda está sem categoria.'
+                    : `${unmapped} lançamentos incluídos ainda estão sem categoria.`}{' '}
+                  Escolha as categorias (ou exclua as linhas) para liberar a confirmação.
+                </Callout>
+              )}
+              {pending === 0 && unmapped === 0 && (
+                <Callout tone="warning" role="status">
+                  Nenhum lançamento pronto para importar.
+                </Callout>
+              )}
+              {saving && <p className="si-bar-saving">Salvando alterações…</p>}
+              {confirm.isError && (
+                <p className="field-error" role="alert">
+                  {errorMessage(confirm.error)}
+                </p>
+              )}
+            </div>
+            <div className="si-confirm-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={disabled}
+                aria-describedby={disabled ? reasonId : undefined}
+                onClick={() => setConfirmOpen(true)}
+              >
+                <CheckCircle2 size={16} aria-hidden="true" />
+                {confirm.isPending
+                  ? 'Importando…'
+                  : pending === 1
+                    ? 'Importar 1 lançamento (cria transação real)'
+                    : `Importar ${pending} lançamentos (cria transações reais)`}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ConfirmDialog
