@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import Dialog from '../../components/Dialog'
 import type { CurrencyCode } from '../../lib/money'
+import { ConnectionProvider, reportApiReachability } from '../../offline/connection'
 import type { WishlistItemDetail } from './types'
 import WishlistItemForm, { type WishlistItemFormRequest } from './WishlistItemForm'
 
@@ -58,6 +60,22 @@ function renderForm(options: {
     </QueryClientProvider>,
   )
   return { ...view, client }
+}
+
+/** The form as "Novo item" shows it: in its dialog, in an app with a connection. */
+function renderInDialog(onClose: () => void) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <ConnectionProvider>
+        <MemoryRouter>
+          <Dialog open title="Novo item" onClose={onClose}>
+            <WishlistItemForm busy={false} submitError={null} onSubmit={() => {}} onCancel={onClose} />
+          </Dialog>
+        </MemoryRouter>
+      </ConnectionProvider>
+    </QueryClientProvider>,
+  )
 }
 
 function itemOf(currency: CurrencyCode, overrides: Partial<WishlistItemDetail> = {}): WishlistItemDetail {
@@ -285,6 +303,33 @@ describe('wishlist item form — create while the base currency is unknown', () 
     submit()
     expect(onSubmit).not.toHaveBeenCalled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each(['Esc', 'Fechar', 'Cancelar'])('is left at once by %s while the settings load', (way) => {
+    stubBackend(PENDING)
+    const onClose = vi.fn()
+    renderInDialog(onClose)
+
+    if (way === 'Esc') {
+      // Chromium: the keydown and, unless refused, the close request.
+      expect(fireEvent.keyDown(screen.getByLabelText('Nome do item'), { key: 'Escape' })).toBe(true)
+      fireEvent(screen.getByRole('dialog', { name: 'Novo item' }), new Event('cancel', { cancelable: true }))
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: way }))
+    }
+
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('claims no unconfirmed save when Finora stops answering during that read', () => {
+    stubBackend(PENDING)
+    renderInDialog(() => {})
+
+    act(() => reportApiReachability(false))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Adicionar item' })).toBeDisabled()
+    act(() => reportApiReachability(true))
   })
 
   it('submits in the base currency once the settings arrive, with no stale error', async () => {

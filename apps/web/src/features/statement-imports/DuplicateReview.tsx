@@ -1,4 +1,6 @@
 import Dialog from '../../components/Dialog'
+import { useSaveHold } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
@@ -35,13 +37,14 @@ export default function DuplicateReview({
   const exact =
     item.duplicateStatus === 'EXACT_DUPLICATE' || item.duplicateStatus === 'DUPLICATE_WITHIN_FILE'
   const match = item.matchedTransaction
+  const { held, unconfirmed } = useSaveHold(patchItem.isPending)
 
   function decide(patch: { included?: boolean; duplicateOverride?: boolean }) {
     patchItem.mutate({ batchId, itemId: item.id, patch }, { onSuccess: onClose })
   }
 
   return (
-    <Dialog open title="Revisar duplicidade" onClose={onClose} wide>
+    <Dialog open busy={patchItem.isPending} title="Revisar duplicidade" onClose={onClose} wide>
       <p className="si-intro">
         {item.duplicateStatus === 'POSSIBLE_DUPLICATE' &&
           'Encontramos uma transação existente com a mesma data, valor e descrição equivalente. Compare os dois lados e decida.'}
@@ -134,12 +137,8 @@ export default function DuplicateReview({
       )}
 
       <div className="form-footer">
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={onClose}
-          disabled={patchItem.isPending}
-        >
+        {unconfirmed && <UnconfirmedNote />}
+        <button type="button" className="btn btn-secondary" onClick={onClose} disabled={held}>
           Fechar
         </button>
         {!exact && (

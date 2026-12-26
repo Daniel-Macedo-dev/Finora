@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
+import { ConnectionProvider, reportApiReachability } from '../../offline/connection'
 import ImportPreview from './ImportPreview'
 import type { BatchDetail, CategoryRule } from './types'
 
@@ -133,9 +134,11 @@ function setup(rules: CategoryRule[] = RULES) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <ImportPreview batch={BATCH} />
-      </MemoryRouter>
+      <ConnectionProvider>
+        <MemoryRouter>
+          <ImportPreview batch={BATCH} />
+        </MemoryRouter>
+      </ConnectionProvider>
     </QueryClientProvider>,
   )
 
@@ -179,6 +182,16 @@ async function closeDialog() {
   )
 }
 
+/**
+ * Closing over a save that is still out: only possible once Finora stops
+ * answering. It answers again right after, with that request still unanswered.
+ */
+async function leaveUnanswered(close: () => Promise<void> = closeDialog) {
+  act(() => reportApiReachability(false))
+  await close()
+  act(() => reportApiReachability(true))
+}
+
 const alertTexts = () => screen.queryAllByRole('alert').map((node) => node.textContent)
 
 /** The request is only over for the screen once its control is enabled again. */
@@ -194,6 +207,7 @@ afterEach(() => {
 const ACTIONS = [
   {
     action: 'save',
+    holds: true,
     send: async () => {
       await editRule(0)
       await click('Salvar regra')
@@ -212,6 +226,7 @@ const ACTIONS = [
   },
   {
     action: 'create',
+    holds: true,
     send: () => newRule('feira'),
     text: 'Regra “feira” não foi criada: Recusado.',
   },
@@ -221,18 +236,41 @@ describe.each([
   { way: 'X', close: closeDialog },
   { way: 'Escape', close: closeWithEscape },
 ])('a rule refusal that arrives after closing with $way', ({ close }) => {
-  it.each(ACTIONS)('$action: stays on the preview screen', async ({ send, text }) => {
+  it.each(ACTIONS)('$action: stays on the preview screen', async ({ send, text, holds }) => {
     const { sent } = setup()
     await openRules()
     await send()
     const write = await sent(1)
-    await close()
+    await (holds ? leaveUnanswered(close) : close())
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     await write.refuse('Recusado.')
 
     await waitFor(() => expect(alertTexts()).toEqual([text]))
   })
+})
+
+describe('a rule save that is still unanswered', () => {
+  it.each(ACTIONS.filter((action) => action.holds))(
+    '$action: keeps the dialog through X and Escape, and shows the refusal in the form',
+    async ({ send, text }) => {
+      const { sent, writes } = setup()
+      await openRules()
+      await send()
+      const write = await sent(1)
+
+      await closeDialog()
+      await closeWithEscape()
+
+      expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
+      expect(writes).toHaveLength(1)
+      await write.refuse('Recusado.')
+      await waitFor(() => expect(alertTexts()).toEqual([text]))
+      expect(screen.getByRole('alert').closest('form')).not.toBeNull()
+      await closeDialog()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    },
+  )
 })
 
 describe('after the dialog is closed', () => {
@@ -242,7 +280,8 @@ describe('after the dialog is closed', () => {
     await editRule(0)
     await click('Salvar regra')
     const write = await sent(1)
-    await closeDialog()
+    await leaveUnanswered()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     await write.accept()
 
@@ -366,7 +405,7 @@ describe('a rule refusal and the other rules', () => {
     await editRule(0)
     await click('Salvar regra')
     const first = await sent(1)
-    await closeDialog()
+    await leaveUnanswered()
     await openRules()
     await editRule(1)
 
@@ -385,7 +424,7 @@ describe('a rule refusal and the other rules', () => {
     await openRules()
     await newRule('feira')
     const first = await sent(1)
-    await closeDialog()
+    await leaveUnanswered()
     await openRules()
     await click('Nova regra')
     await userEvent.type(screen.getByLabelText('Texto da regra'), 'posto')
@@ -497,7 +536,7 @@ describe('a rule refusal in the list', () => {
     await openRules()
     await savePosto()
     const write = await sent(1)
-    await closeDialog()
+    await leaveUnanswered()
     await openRules()
 
     await write.refuse('Recusado.')
@@ -508,18 +547,18 @@ describe('a rule refusal in the list', () => {
   })
 
   it.each([
-    { action: 'save', send: savePosto, text: SAVE_REFUSED },
+    { action: 'save', send: savePosto, text: SAVE_REFUSED, holds: true },
     {
       action: 'delete',
       send: () => remove('posto'),
       text: 'Regra “posto” não foi excluída: Recusado.',
     },
-  ])('$action refused after close: sits in its row on reopening', async ({ send, text }) => {
+  ])('$action refused after close: sits in its row on reopening', async ({ send, text, holds }) => {
     const { sent } = setup(SEVERAL)
     await openRules()
     await send()
     const write = await sent(1)
-    await closeDialog()
+    await (holds ? leaveUnanswered() : closeDialog())
     await write.refuse('Recusado.')
 
     await openRules()
@@ -569,7 +608,7 @@ describe('a rule refusal in the list', () => {
     await openRules()
     await newRule('banca')
     const write = await sent(1)
-    await closeDialog()
+    await leaveUnanswered()
     await openRules()
 
     await write.refuse('Recusado.')

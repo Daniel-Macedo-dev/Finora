@@ -134,9 +134,10 @@ export default function TransactionForm({
   // Only what was never sent may be told that nothing was saved.
   const unsent =
     (noList && !lostSave) || (windowsApp && submitError instanceof OfflineMutationError)
-  // A save that may have been recorded says so, whatever the connection is now.
+  // A save still out, or one that may have been recorded, is not told it cannot
+  // be sent, whatever the connection is now.
   const refusal =
-    submitError instanceof UnconfirmedSaveError
+    busy || submitError instanceof UnconfirmedSaveError
       ? null
       : offlineRefusal || (unsent ? NOT_ANSWERED : null)
 
