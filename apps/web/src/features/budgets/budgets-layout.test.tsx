@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -368,6 +371,82 @@ describe('o comprimento da barra vem do percentUsed', () => {
     expect(row.querySelector('.budget-mark')).toBeNull()
     expect(within(row).queryByRole('img')).not.toBeInTheDocument()
     expect(within(row).getByText('Percentual indisponível')).toBeInTheDocument()
+  })
+})
+
+describe('o que a folha de estilo dá a cada estado do quadro', () => {
+  const sheet = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), 'budgets.css'),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '')
+
+  /** Whether a rule that declares `declaration` selects the element. */
+  const gets = (element: Element, declaration: string) =>
+    [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].some(
+      ([, selector, body]) => body.includes(declaration) && element.matches(selector.trim()),
+    )
+
+  const many = (count: number, status: BudgetStatus) =>
+    Array.from({ length: count }, (_, index) => budget(`${status} ${index + 1}`, status))
+
+  /** Renders the month and waits for its board. */
+  async function board(budgets: Budget[], overrides: Partial<BudgetSummary> = {}) {
+    const view = renderPage(summary(budgets, overrides))
+    await total()
+    return view.container
+  }
+
+  it.each([
+    [3, 0, true],
+    [3, 2, true],
+    [3, 3, false],
+    [2, 1, false],
+  ])(
+    '%s perto e %s saudáveis: piso baixo dos blocos de perto = %s',
+    async (near, healthy, low) => {
+      const page = await board([...many(near, 'WARNING'), ...many(healthy, 'HEALTHY')])
+
+      expect(
+        gets(page.querySelector('.budget-lanes')!, '--floor: calc(var(--space-xxl) * 3)'),
+      ).toBe(low)
+    },
+  )
+
+  it.each([
+    [{}, false],
+    [{ percentUsed: null, totalRemaining: null, incompleteCount: 1 }, true],
+  ])('faixa do mês %o: cede altura pelas notas = %s', async (overrides, gives) => {
+    const page = await board(many(1, 'HEALTHY'), overrides)
+
+    expect(gets(page.querySelector('.budget-board')!, '100dvh - 22rem - var(--space-md)')).toBe(
+      gives,
+    )
+  })
+
+  it.each([
+    [4, false],
+    [5, true],
+  ])('%s estourados: colunas estreitas = %s', async (over, narrow) => {
+    const page = await board(many(over, 'EXCEEDED'))
+
+    expect(
+      gets(
+        page.querySelector('.budget-lane-exceeded .budget-tiles')!,
+        '--tile-min: calc(var(--space-xxl) * 3 + var(--space-xl))',
+      ),
+    ).toBe(narrow)
+  })
+
+  it.each<[BudgetStatus, number, boolean]>([
+    ['EXCEEDED', 100, true],
+    ['EXCEEDED', 150, true],
+    ['WARNING', 92, false],
+    ['HEALTHY', 50, false],
+  ])('%s a %s%%: até o limite no tom mais claro = %s', async (status, percentUsed, lighter) => {
+    await board([budget('Moradia', status, { percentUsed })])
+
+    const mark = (await rowOf('Moradia')).querySelector('.budget-mark')!
+    expect(gets(mark, 'color-mix(in oklab, currentcolor 60%')).toBe(lighter)
   })
 })
 
