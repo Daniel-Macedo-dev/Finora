@@ -23,6 +23,7 @@ import com.finora.api.exchangerate.RateBookLoader;
 import com.finora.api.financialcontext.FinancialContext.CurrencyAverage;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.settings.SettingsService;
+import com.finora.api.transaction.OwnTransfers;
 import com.finora.api.transaction.PaymentMethod;
 import com.finora.api.transaction.TransactionRepository;
 import com.finora.api.transaction.TransactionType;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.IntStream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -303,42 +305,19 @@ public class FinancialContextService {
                     count - paired);
         }
 
-        /**
-         * There is no transfer entity: a transfer is recorded as an expense and
-         * an income. Both sides of one carry a transfer method, the same day,
-         * currency and amount, and two different accounts.
-         */
-        boolean isTransferTo(RecordedRow income) {
-            return type == TransactionType.EXPENSE
-                    && income.type == TransactionType.INCOME
-                    && movesBetweenAccounts(method)
-                    && movesBetweenAccounts(income.method)
-                    && date.equals(income.date)
-                    && currency == income.currency
-                    && amount.compareTo(income.amount) == 0
-                    && !accountId.equals(income.accountId);
-        }
-
-        private static boolean movesBetweenAccounts(PaymentMethod method) {
-            return method == PaymentMethod.PIX || method == PaymentMethod.BANK_TRANSFER;
+        OwnTransfers.Movement movement() {
+            return new OwnTransfers.Movement(date, currency, type, accountId, method, amount,
+                    count);
         }
     }
 
-    /** Takes both legs of each transfer out; one income cancels one expense only. */
+    /** Takes both legs of each transfer between own accounts out. */
     private static List<RecordedRow> withoutOwnTransfers(List<RecordedRow> rows) {
-        List<RecordedRow> left = new ArrayList<>(rows);
-        for (int out = 0; out < left.size(); out++) {
-            for (int in = 0; in < left.size(); in++) {
-                RecordedRow expense = left.get(out);
-                RecordedRow income = left.get(in);
-                if (expense.isTransferTo(income)) {
-                    long paired = Math.min(expense.count(), income.count());
-                    left.set(out, expense.less(paired));
-                    left.set(in, income.less(paired));
-                }
-            }
-        }
-        return left.stream().filter(row -> row.count() > 0).toList();
+        long[] paired = OwnTransfers.paired(rows.stream().map(RecordedRow::movement).toList());
+        return IntStream.range(0, rows.size())
+                .mapToObj(i -> rows.get(i).less(paired[i]))
+                .filter(row -> row.count() > 0)
+                .toList();
     }
 
     private CurrencyTotals snapshot(CurrencyTotals totals, CurrencyCode base, RateBook book,
