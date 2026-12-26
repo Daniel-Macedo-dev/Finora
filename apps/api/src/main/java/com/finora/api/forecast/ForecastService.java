@@ -197,9 +197,25 @@ public class ForecastService {
                     .filter(e -> filter.equals(e.accountId()))
                     .toList();
         }
+        // Inside one day every outflow counts before every inflow, as in the
+        // purchase analysis: the lowest balance never depends on a name. The
+        // keys after the description only settle the order of namesakes.
         events = events.stream()
                 .sorted(Comparator.comparing(ForecastDtos.ForecastEvent::date)
-                        .thenComparing(ForecastDtos.ForecastEvent::description))
+                        .thenComparing(event -> event.amount().signum() >= 0)
+                        .thenComparing(ForecastDtos.ForecastEvent::description)
+                        .thenComparing(ForecastDtos.ForecastEvent::transactionId,
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(ForecastDtos.ForecastEvent::commitmentId,
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(ForecastDtos.ForecastEvent::scheduledDate,
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(ForecastDtos.ForecastEvent::invoiceId,
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        // Two payments of one invoice share every key above.
+                        .thenComparing(ForecastDtos.ForecastEvent::amount)
+                        .thenComparing(ForecastDtos.ForecastEvent::accountId,
+                                Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
 
         return summarize(today, end, accountId,
