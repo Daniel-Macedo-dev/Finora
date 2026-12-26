@@ -1,25 +1,10 @@
 /* Accounts: the whole and its parts.
-   For each currency, a ring of the accounts above zero beside the list of the
-   same accounts, under the subtotal the API returned. Accounts below zero are
-   not parts: they have a box of their own at the head of the list. Every value
-   comes from the tokens in index.css.
+   For each currency with two accounts or more above zero, a ring of them beside
+   the list of the same accounts, under the subtotal the API returned. Accounts
+   below zero are not parts: they have a box of their own at the head of the
+   list. Every value comes from the tokens in index.css.
    Each panel lays itself out by its own width, and each list by its own, so
    enlarged text stacks them instead of cutting anything. */
-
-/* ---------- width: the panels run wider than the column ---------- */
-
-.app-main:has(> .accounts-page) {
-  --accounts-width: 1600px;
-  max-width: calc(var(--accounts-width) + var(--page-gutter) * 2);
-}
-
-/* The page header and everything that is not the panels keep the shared column. */
-.app-main:has(> .accounts-page) > :not(.accounts-page, dialog),
-.accounts-page > :not(.accounts-content, dialog) {
-  width: 100%;
-  max-width: var(--page-max-width);
-  margin-inline: auto;
-}
 
 /* The shared page title is a body-size heading; this page sets it in the
    headline tier of DESIGN.md. */
@@ -87,11 +72,11 @@
   gap: var(--space-md);
 }
 
-/* One currency takes the width; more sit two by two where there is room. A half
-   panel has to hold the ring and a row with its balance at the end of the line. */
+/* A panel with a ring takes a row; the others sit two by two where there is
+   room. A half panel has to hold a row with its actions at the end of the line. */
 .accounts-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(34rem, 40%)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
   align-items: start;
   gap: var(--space-md);
 }
@@ -179,10 +164,15 @@
   min-width: 0;
 }
 
+/* Stacked over the list. Beside it, the rules below give it its size. */
 .accounts-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
   width: 100%;
-  /* As large as the window allows, and never gone when the text grows. */
-  max-width: max(9rem, min(26rem, 100dvh - 26rem));
+  max-width: 11rem;
+  margin: 0;
 }
 
 .accounts-ring svg {
@@ -197,31 +187,16 @@
   cursor: pointer;
 }
 
-/* A part that is the whole has no neighbour to be kept apart from. */
-.accounts-part[data-whole] {
-  stroke: none;
-}
-
-/* The marked part keeps its colour; the others step back. */
-.accounts-ring-marking .accounts-part:not([data-marked]) {
-  opacity: 0.3;
-}
-
-/* A focused part keeps its own outline, even while the pointer marks another. */
+/* The mark of a part, and of its focus, is the arc outside the ring: nothing is
+   drawn over a part and no part is faded. */
 .accounts-part:focus-visible {
   outline: none;
-  stroke: var(--focus-ring);
-  stroke-width: 1.6;
 }
 
-.accounts-ring-marking .accounts-part:focus-visible {
-  opacity: 1;
-}
-
-.accounts-ring-outline {
+.accounts-ring-mark {
   fill: none;
   stroke: var(--focus-ring);
-  stroke-width: 1.6;
+  stroke-width: 3;
   pointer-events: none;
 }
 
@@ -230,55 +205,79 @@
   pointer-events: none;
 }
 
-.accounts-picture-note {
+.accounts-picture-note,
+.accounts-head-note {
   max-width: 34ch;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   color: var(--ink-secondary);
+}
+
+.accounts-picture-note {
   text-align: center;
 }
 
-.accounts-picture-none {
-  padding: var(--space-lg) var(--space-md);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-md);
+.accounts-head-note {
+  margin-top: var(--space-xs);
 }
 
-/* A panel with room for it puts the ring beside the list... */
-@container accounts-group (min-width: 26rem) {
+/* What the gathered part is, next to its colour. */
+.accounts-ring-swatch {
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-inline-end: var(--space-xs);
+  border-radius: var(--radius-xs);
+}
+
+/* A panel with room for it puts the ring beside the list. The column is set in
+   rem and by the height of the window, so larger text never shrinks the ring;
+   where both no longer fit, the ring goes over the list. */
+@container accounts-group (min-width: 40rem) {
   .accounts-group-pictured {
-    grid-template-columns: 8rem minmax(0, 1fr);
+    grid-template-columns: clamp(11rem, 100dvh - 37rem, 16rem) minmax(0, 1fr);
     grid-template-areas:
       'head head'
       'picture lists';
     align-items: start;
   }
-}
 
-/* ...and a wide one gives the total and the ring a column of their own. */
-@container accounts-group (min-width: 48rem) {
-  .accounts-group-wide .accounts-group-pictured {
-    grid-template-columns: minmax(16rem, 2fr) minmax(0, 4fr);
+  .accounts-group-pictured .accounts-ring {
+    max-width: 100%;
+  }
+
+  /* The only currency gives the total and the ring a column of their own. */
+  .accounts-group-alone .accounts-group-pictured {
+    grid-template-columns: minmax(14rem, 2fr) minmax(0, 4fr);
     grid-template-rows: auto 1fr;
     grid-template-areas:
       'head lists'
       'picture lists';
   }
 
+  .accounts-group-alone .accounts-group-pictured .accounts-ring {
+    max-width: min(100%, max(14rem, 100dvh - 26rem));
+  }
+
   /* Code and "total" on one line, the figure under both. */
-  .accounts-group-wide .accounts-group-pictured .accounts-group-heading {
+  .accounts-group-alone .accounts-group-pictured .accounts-group-heading {
     justify-content: center;
     column-gap: var(--space-sm);
   }
 
-  .accounts-group-wide .accounts-group-pictured .accounts-group-total {
+  .accounts-group-alone .accounts-group-pictured .accounts-group-total {
     display: contents;
   }
 
-  .accounts-group-wide .accounts-group-pictured .accounts-group-total .money-hero {
+  .accounts-group-alone .accounts-group-pictured .accounts-group-total .money-hero {
     flex-basis: 100%;
     text-align: center;
     font-size: min(2.75rem, 12cqi);
+  }
+
+  .accounts-group-alone .accounts-group-pictured .accounts-head-note {
+    margin-inline: auto;
+    text-align: center;
   }
 }
 
@@ -349,13 +348,19 @@
   align-items: baseline;
   column-gap: var(--space-sm);
   padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
   /* A grid item with a long unbroken name must be allowed to shrink. */
   min-width: 0;
 }
 
+/* No rounded corners on a row: they would bend the ends of the divider. */
 .account-row + .account-row {
   border-top: 1px solid var(--border-subtle);
+}
+
+/* The last row of the box follows the box's own corners. */
+.accounts-below .account-row:last-child {
+  border-end-start-radius: var(--radius-md);
+  border-end-end-radius: var(--radius-md);
 }
 
 /* The mark shared with the ring: a tone and a solid bar at the edge. */
@@ -520,11 +525,17 @@
   .account-balance {
     justify-self: end;
   }
+
+  /* Under the balance, the 44px targets already hold their own air: the row
+     does not add its bottom padding to it. */
+  .account-actions {
+    margin-block-end: calc(var(--space-xs) * -1);
+  }
 }
 
 /* ...and, with more room, the actions take a column of their own. The head of
    the list then ends over the balances, short of the two actions. */
-@container account-list (min-width: 32rem) {
+@container account-list (min-width: 28rem) {
   .account-list-head {
     padding-inline-end: calc(var(--space-sm) * 2 + var(--target-min) * 2 + var(--space-xs));
   }
@@ -539,6 +550,10 @@
 
   .account-balance {
     align-self: center;
+  }
+
+  .account-actions {
+    margin-block-end: 0;
   }
 }
 
@@ -694,10 +709,6 @@
 
   .accounts-archived-chevron {
     transition: transform var(--dur-hover) var(--ease);
-  }
-
-  .accounts-part {
-    transition: opacity var(--dur-hover) var(--ease);
   }
 
   .account-row {

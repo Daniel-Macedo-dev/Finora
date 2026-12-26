@@ -33,7 +33,7 @@ import {
   useDeleteAccount,
   useUpdateAccount,
 } from './api'
-import { partColour } from './partColour'
+import { hasRing, ringParts } from './partColour'
 import type { Account, AccountRequest } from './types'
 import './accounts.css'
 
@@ -58,7 +58,7 @@ const TYPE_ICONS: Record<AccountType, LucideIcon> = {
 }
 
 /**
- * What has to be said under the currency groups, which already carry one total
+ * What has to be said over the currency groups, which already carry one total
  * each:
  *
  * <ul>
@@ -245,14 +245,18 @@ function AccountRow({
 function SheetSummary({
   scope,
   totals,
+  note,
 }: {
   scope: 'ativas' | 'arquivadas'
   totals: CurrencyTotals
+  /** What the totals do with accounts below zero, when no single group says it. */
+  note: string | null
 }) {
   const kind = totalKind(totals)
   const converted = totals.converted ?? null
+  const belowZero = note && <p className="accounts-summary-note">{note}</p>
 
-  if (kind === 'base') return null
+  if (kind === 'base') return belowZero
 
   if (kind === 'native') {
     return (
@@ -263,6 +267,7 @@ function SheetSummary({
         {converted && converted.status !== 'COMPLETE' && (
           <MissingRateNotice converted={converted} />
         )}
+        {belowZero}
       </div>
     )
   }
@@ -283,6 +288,7 @@ function SheetSummary({
           />
         </p>
         <ConvertedRateNote converted={converted} />
+        {belowZero}
       </div>
     )
   }
@@ -298,6 +304,7 @@ function SheetSummary({
           {totals.baseCurrency} exige cotações, que ainda não existem no Finora.
         </p>
       )}
+      {belowZero}
     </div>
   )
 }
@@ -305,9 +312,9 @@ function SheetSummary({
 type RenderRow = (account: Account, colour?: string) => ReactNode
 
 interface Marking {
-  marked: number | null
-  onPoint: (id: number | null) => void
-  onFocusPart: (id: number | null) => void
+  marked: readonly number[] | null
+  onPoint: (ids: number[] | null) => void
+  onFocusPart: (ids: number[] | null) => void
   onChoose: (id: number) => void
 }
 
@@ -325,9 +332,9 @@ function AccountList({ heading, children }: { heading: ReactNode; children: Reac
 }
 
 /**
- * The accounts of one currency. With a ring (the active accounts), those below
- * zero come first in a place of their own, then the others from the largest to
- * the smallest, in the order of the parts. Without one (the archived), a plain
+ * The accounts of one currency. Among the active ones, those below zero come
+ * first in a place of their own, then the others from the largest to the
+ * smallest, in the order of the parts of the ring. The archived are a plain
  * list in the order of the API.
  */
 function CurrencyGroup({
@@ -337,6 +344,8 @@ function CurrencyGroup({
   renderRow,
   marking,
   alone,
+  wide,
+  note,
 }: {
   currency: Account['currency']
   total: number | undefined
@@ -345,6 +354,10 @@ function CurrencyGroup({
   marking: Marking | null
   /** The only currency of its sheet. */
   alone: boolean
+  /** Takes the whole row of the sheet. */
+  wide: boolean
+  /** What the total does with accounts below zero. */
+  note: string | null
 }) {
   const below = marking
     ? accounts
@@ -356,18 +369,21 @@ function CurrencyGroup({
         .filter((account) => account.currentBalance >= 0)
         .sort((a, b) => b.currentBalance - a.currentBalance)
     : accounts
-  const parts = marking ? rest.filter((account) => account.currentBalance > 0) : []
-  const colours = new Map(parts.map((account, index) => [account.id, partColour(index)]))
-  // A currency on its own, or with many accounts, takes the full width.
-  const wide = alone || accounts.length > 4
+  const parts =
+    marking && hasRing(rest)
+      ? ringParts(rest.filter((account) => account.currentBalance > 0))
+      : []
+  const colours = new Map(parts.flatMap((part) => part.ids.map((id) => [id, part.colour])))
 
   return (
     <div
-      className={`accounts-group${wide ? ' accounts-group-wide' : ''}`}
+      className={`accounts-group${wide ? ' accounts-group-wide' : ''}${alone ? ' accounts-group-alone' : ''}`}
       role="group"
       aria-label={`Contas em ${currency}`}
     >
-      <div className={`accounts-group-layout${marking ? ' accounts-group-pictured' : ''}`}>
+      <div
+        className={`accounts-group-layout${parts.length > 0 ? ' accounts-group-pictured' : ''}`}
+      >
         <div className="accounts-group-head">
           <p className="accounts-group-heading">
             <span className="accounts-group-code">{currency}</span>
@@ -383,23 +399,15 @@ function CurrencyGroup({
               </span>
             )}
           </p>
+          {note && <p className="accounts-head-note">{note}</p>}
         </div>
 
-        {marking && (
+        {marking && parts.length > 0 && (
           <div className="accounts-picture">
-            {parts.length > 0 ? (
-              <>
-                <AccountsRing currency={currency} parts={parts} {...marking} />
-                {below.length > 0 && (
-                  <p className="accounts-picture-note">
-                    O anel mostra as contas com saldo acima de zero; as abaixo de zero ficam fora
-                    dele.
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="accounts-picture-note accounts-picture-none">
-                Nenhuma conta com saldo acima de zero: não há partes para desenhar.
+            <AccountsRing currency={currency} parts={parts} {...marking} />
+            {below.length > 0 && (
+              <p className="accounts-picture-note">
+                O anel mostra as contas com saldo acima de zero; as abaixo de zero ficam fora dele.
               </p>
             )}
           </div>
@@ -456,19 +464,46 @@ function BalanceSheet({
     ...totals.byCurrency.map((entry) => entry.currency),
     ...accounts.map((account) => account.currency),
   ])
+  const groups = [...currencies].map((currency) => ({
+    currency,
+    accounts: accounts.filter((account) => account.currency === currency),
+  }))
+  const alone = groups.length === 1
+  // A currency on its own, with a ring or with many accounts takes a row. The
+  // others share rows two by two, and the odd one out takes its own.
+  const wide = groups.map(
+    (group) => alone || (marking !== null && hasRing(group.accounts)) || group.accounts.length > 4,
+  )
+  let run = 0
+  for (let index = 0; index < wide.length; index++) {
+    if (wide[index]) continue
+    run += 1
+    if (wide[index + 1] === false) continue
+    if (run % 2 === 1) wide[index] = true
+    run = 0
+  }
+  // Said once for the sheet with the ring: beside the only total, or over them all.
+  const note =
+    marking === null
+      ? null
+      : accounts.some((account) => account.currentBalance < 0)
+        ? 'O total já desconta o que está abaixo de zero'
+        : 'Nenhuma conta abaixo de zero'
   return (
     <section className="accounts-sheet" aria-label={`Saldo das contas ${scope}`}>
-      <SheetSummary scope={scope} totals={totals} />
+      <SheetSummary scope={scope} totals={totals} note={alone ? null : note} />
       <div className="accounts-groups">
-        {[...currencies].map((currency) => (
+        {groups.map((group, index) => (
           <CurrencyGroup
-            key={currency}
-            currency={currency}
-            total={totals.byCurrency.find((entry) => entry.currency === currency)?.amount}
-            accounts={accounts.filter((account) => account.currency === currency)}
+            key={group.currency}
+            currency={group.currency}
+            total={totals.byCurrency.find((entry) => entry.currency === group.currency)?.amount}
+            accounts={group.accounts}
             renderRow={renderRow}
             marking={marking}
-            alone={currencies.size === 1}
+            alone={alone}
+            wide={wide[index]}
+            note={alone ? note : null}
           />
         ))}
       </div>
@@ -494,16 +529,34 @@ export default function AccountsPage() {
   const [editing, setEditing] = useState<Account | null>(null)
   const [notice, setNotice] = useState('')
   const [archivedOpen, setArchivedOpen] = useState(false)
-  // The account marked in both the ring and the list: the one under the
-  // pointer, else the one with the focus.
-  const [pointed, setPointed] = useState<number | null>(null)
-  const [focused, setFocused] = useState<number | null>(null)
+  // The accounts marked in both the ring and the list: those under the pointer,
+  // else those with the keyboard focus.
+  const [pointed, setPointed] = useState<number[] | null>(null)
+  const [focused, setFocused] = useState<number[] | null>(null)
   const marked = pointed ?? focused
+  // Focus that a click brings leaves no mark behind once the pointer is gone.
+  const byPointer = useRef(false)
 
   const listHeadingRef = useRef<HTMLHeadingElement>(null)
   const emptyActionRef = useRef<HTMLSpanElement>(null)
   const archivedToggleRef = useRef<HTMLButtonElement>(null)
   const focusRequest = useRef<FocusRequest | null>(null)
+
+  useEffect(() => {
+    const onPointer = () => {
+      byPointer.current = true
+      setFocused(null)
+    }
+    const onKey = () => {
+      byPointer.current = false
+    }
+    document.addEventListener('pointerdown', onPointer, true)
+    document.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true)
+      document.removeEventListener('keydown', onKey, true)
+    }
+  }, [])
 
   // A removed or moved row takes its menu with it, which would drop keyboard
   // focus on <body>. The request is only honoured once the list on screen shows
@@ -602,16 +655,19 @@ export default function AccountsPage() {
   const archivingId = archiveMutation.isPending ? archiveMutation.variables?.account.id : undefined
   const archiveFailedId = archiveMutation.isError ? archiveMutation.variables?.account.id : undefined
 
-  // Focus is the latest word: it takes over from a pointer left resting.
-  function focusAccount(id: number | null) {
-    if (id !== null) setPointed(null)
-    setFocused(id)
+  // Keyboard focus is the latest word: it takes over from a pointer left resting.
+  function focusAccounts(ids: number[] | null) {
+    if (ids !== null) {
+      if (byPointer.current) return
+      setPointed(null)
+    }
+    setFocused(ids)
   }
 
   const marking: Marking = {
     marked,
     onPoint: setPointed,
-    onFocusPart: focusAccount,
+    onFocusPart: focusAccounts,
     onChoose: (id) => document.getElementById(`account-row-${id}`)?.focus(),
   }
 
@@ -621,10 +677,12 @@ export default function AccountsPage() {
         key={account.id}
         account={account}
         colour={colour}
-        marked={marked === account.id}
-        onPoint={setPointed}
-        onFocusRow={focusAccount}
-        onBlurRow={(id) => setFocused((current) => (current === id ? null : current))}
+        marked={marked?.includes(account.id) ?? false}
+        onPoint={(id) => setPointed(id === null ? null : [id])}
+        onFocusRow={(id) => focusAccounts([id])}
+        onBlurRow={(id) =>
+          setFocused((current) => (current?.length === 1 && current[0] === id ? null : current))
+        }
         archiving={archivingId === account.id}
         error={archiveFailedId === account.id ? archiveMutation.error : null}
         deleteError={

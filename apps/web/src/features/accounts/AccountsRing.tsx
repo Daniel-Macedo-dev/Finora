@@ -1,10 +1,13 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent } from 'react'
 import type { CurrencyCode } from '../../lib/money'
-import { partColour } from './partColour'
-import type { Account } from './types'
+import type { RingPart } from './partColour'
 
 const OUTER = 52
 const INNER = 31
+/** The mark is drawn outside the ring, so it never covers a part. */
+const MARK = 55.5
+/** The least of a turn a part is drawn with, so that a small one keeps its colour in sight. */
+const LEAST_PART = 0.012
 
 /** A point of the ring: `turn` goes from 0 to 1, clockwise from twelve. */
 function point(turn: number, radius: number): string {
@@ -12,33 +15,32 @@ function point(turn: number, radius: number): string {
   return `${(radius * Math.sin(angle)).toFixed(3)} ${(-radius * Math.cos(angle)).toFixed(3)}`
 }
 
-/**
- * One part of the ring. It is drawn as two halves, so that a part that is the
- * whole circle, or all but a hair of it, never has an arc that starts where it
- * ends.
- */
-function sector(from: number, to: number): string {
+/** Half of an arc at a time, so that an arc never starts where it ends. */
+function arc(from: number, to: number, radius: number, clockwise: 0 | 1): string {
   const middle = (from + to) / 2
-  const outer = (turn: number) => `A ${OUTER} ${OUTER} 0 0 1 ${point(turn, OUTER)}`
-  const inner = (turn: number) => `A ${INNER} ${INNER} 0 0 0 ${point(turn, INNER)}`
+  const half = (turn: number) => `A ${radius} ${radius} 0 0 ${clockwise} ${point(turn, radius)}`
+  return `${half(middle)} ${half(to)}`
+}
+
+/** One part of the ring. */
+function sector(from: number, to: number): string {
   return [
     `M ${point(from, OUTER)}`,
-    outer(middle),
-    outer(to),
+    arc(from, to, OUTER, 1),
     `L ${point(to, INNER)}`,
-    inner(middle),
-    inner(from),
+    arc(to, from, INNER, 0),
     'Z',
   ].join(' ')
 }
 
 interface AccountsRingProps {
   currency: CurrencyCode
-  /** Accounts above zero, in the order of the list. */
-  parts: Account[]
-  marked: number | null
-  onPoint: (id: number | null) => void
-  onFocusPart: (id: number | null) => void
+  /** At least two, in the order of the list. */
+  parts: RingPart[]
+  /** The accounts marked in the list. */
+  marked: readonly number[] | null
+  onPoint: (ids: number[] | null) => void
+  onFocusPart: (ids: number[] | null) => void
   /** A part was chosen: take the person to its line in the list. */
   onChoose: (id: number) => void
 }
@@ -59,17 +61,24 @@ export default function AccountsRing({
   onChoose,
 }: AccountsRingProps) {
   const [cursor, setCursor] = useState(0)
+  const [focusedKey, setFocusedKey] = useState<string | null>(null)
+  const hintId = useId()
   const stop = Math.min(cursor, parts.length - 1)
 
   // Positions on the circle only: this is drawing, not a figure to show.
-  const whole = parts.reduce((length, account) => length + account.currentBalance, 0)
+  const whole = parts.reduce((length, part) => length + part.size, 0)
+  const drawn = parts.map((part) => Math.max(part.size / whole, LEAST_PART))
+  const turn = drawn.reduce((length, share) => length + share, 0)
   let end = 0
-  const sectors = parts.map((account, index) => {
+  const sectors = parts.map((part, index) => {
     const from = end
-    end += account.currentBalance / whole
-    return { account, from, to: end, colour: partColour(index) }
+    end += drawn[index] / turn
+    return { part, from, to: end }
   })
-  const chosen = sectors.find((item) => item.account.id === marked)
+  const isMarked = (part: RingPart) => part.ids.some((id) => marked?.includes(id))
+  // The focused part keeps its own mark while the pointer marks another.
+  const outlined = sectors.filter(({ part }) => isMarked(part) || part.key === focusedKey)
+  const others = parts.find((part) => part.key === 'others')
 
   function handleKey(event: KeyboardEvent<SVGPathElement>, index: number) {
     const last = parts.length - 1
@@ -80,7 +89,7 @@ export default function AccountsRing({
     else if (event.key === 'End') next = last
     else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      onChoose(parts[index].id)
+      onChoose(parts[index].ids[0])
       return
     } else return
     event.preventDefault()
@@ -90,42 +99,55 @@ export default function AccountsRing({
 
   return (
     <figure className="accounts-ring" aria-label={`Partes das contas em ${currency}`}>
-      <svg viewBox="-64 -64 128 128" className={chosen ? 'accounts-ring-marking' : undefined}>
-        {sectors.map(({ account, from, to, colour }, index) => (
+      {/* A toolbar, so a screen reader hands the arrow keys to the parts. */}
+      <svg viewBox="-64 -64 128 128" role="toolbar" aria-label={`Anel das contas em ${currency}`}>
+        {sectors.map(({ part, from, to }, index) => (
           <path
-            key={account.id}
+            key={part.key}
             className="accounts-part"
-            data-marked={account.id === marked ? '' : undefined}
-            data-whole={parts.length === 1 ? '' : undefined}
+            data-marked={isMarked(part) ? '' : undefined}
             d={sector(from, to)}
-            style={{ fill: colour }}
+            style={{ fill: part.colour }}
             role="button"
-            aria-label={`${account.name}: ver na lista`}
+            aria-label={`${part.label}: ver na lista`}
+            aria-describedby={hintId}
             tabIndex={index === stop ? 0 : -1}
-            onMouseEnter={() => onPoint(account.id)}
+            onMouseEnter={() => onPoint(part.ids)}
             onMouseLeave={() => onPoint(null)}
             onFocus={() => {
               setCursor(index)
-              onFocusPart(account.id)
+              setFocusedKey(part.key)
+              onFocusPart(part.ids)
             }}
-            onBlur={() => onFocusPart(null)}
+            onBlur={() => {
+              setFocusedKey(null)
+              onFocusPart(null)
+            }}
             onKeyDown={(event) => handleKey(event, index)}
-            onClick={() => onChoose(account.id)}
+            onClick={() => onChoose(part.ids[0])}
           />
         ))}
-        {/* The outline and the pointer find a part too thin to be seen. */}
-        {chosen && (
-          <>
-            <path className="accounts-ring-outline" d={sector(chosen.from, chosen.to)} aria-hidden="true" />
+        {/* An arc and a pointer outside the ring find even a very thin part. */}
+        {outlined.map(({ part, from, to }) => (
+          <g key={part.key} aria-hidden="true">
+            <path className="accounts-ring-mark" d={`M ${point(from, MARK)} ${arc(from, to, MARK, 1)}`} />
             <path
               className="accounts-ring-pointer"
-              d="M 0 -54 L -5 -63 L 5 -63 Z"
-              transform={`rotate(${(((chosen.from + chosen.to) / 2) * 360).toFixed(2)})`}
-              aria-hidden="true"
+              d="M 0 -58.5 L -4.5 -63.8 L 4.5 -63.8 Z"
+              transform={`rotate(${(((from + to) / 2) * 360).toFixed(2)})`}
             />
-          </>
-        )}
+          </g>
+        ))}
       </svg>
+      <span id={hintId} className="visually-hidden">
+        Setas mudam de parte; Enter leva à conta na lista.
+      </span>
+      {others && (
+        <figcaption className="accounts-picture-note accounts-ring-others">
+          <span className="accounts-ring-swatch" style={{ background: others.colour }} aria-hidden="true" />
+          Outras: as {others.ids.length} menores contas acima de zero, juntas numa só parte.
+        </figcaption>
+      )}
     </figure>
   )
 }
