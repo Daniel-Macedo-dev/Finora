@@ -84,6 +84,37 @@ describe('InsightsPanel — denominação', () => {
     expect(screen.queryByText(/90\.000,00/)).not.toBeInTheDocument()
   })
 
+  it('um orçamento exatamente no limite não "passou" nada', () => {
+    render(
+      <InsightsPanel
+        data={data({
+          insights: [
+            insight({
+              type: 'BUDGET_EXCEEDED',
+              severity: 'CRITICAL',
+              title: 'Limite atingido: Lazer',
+              message: 'O orçamento de Lazer chegou ao limite: R$ 200,00 gastos de um limite de R$ 200,00.',
+              amount: 0,
+            }),
+          ],
+        })}
+      />,
+    )
+    const item = screen.getByRole('listitem')
+    expect(item).toHaveTextContent('Limite atingido: Lazer')
+    expect(item).toHaveTextContent('chegou ao limite')
+    expect(item).not.toHaveTextContent(/Passou|foi ultrapassado|R\$\s0,00/)
+  })
+
+  it('um centavo acima continua dizendo quanto passou', () => {
+    render(
+      <InsightsPanel
+        data={data({ insights: [insight({ type: 'BUDGET_EXCEEDED', severity: 'CRITICAL', amount: 0.01 })] })}
+      />,
+    )
+    expect(screen.getByRole('listitem')).toHaveTextContent(/Passou R\$\s0,01 do limite/)
+  })
+
   it('não transforma um valor ausente em zero', () => {
     render(
       <InsightsPanel data={data({ insights: [insight({ amount: null, currency: null })] })} />,

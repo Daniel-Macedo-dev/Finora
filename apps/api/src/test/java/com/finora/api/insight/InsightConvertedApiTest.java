@@ -743,6 +743,48 @@ class InsightConvertedApiTest extends AbstractIntegrationTest {
         expense(user, "Alimentação", "100.00", month.atDay(1), CurrencyCode.BRL);
     }
 
+    // ── Budgets: the words of the alert ──────────────────────────────────────
+
+    private void budget(TestUser owner, String categoryName, String limit) throws Exception {
+        mockMvc.perform(post("/api/budgets")
+                        .cookie(owner.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"month": "%s", "categoryId": %d, "limitAmount": %s}
+                                """.formatted(month,
+                                categoryId(owner, categoryName, CategoryType.EXPENSE), limit)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void aBudgetSpentExactlyToItsLimitSaysItWasReachedNotPassed() throws Exception {
+        budget(user, "Lazer", "200.00");
+        expense(user, "Lazer", "200.00", month.atDay(1), CurrencyCode.BRL);
+
+        JsonNode reached = find(insights(user), "BUDGET_EXCEEDED");
+
+        assertThat(reached).isNotNull();
+        assertThat(reached.get("title").asString()).isEqualTo("Limite atingido: Lazer");
+        assertThat(reached.get("message").asString())
+                .contains("O orçamento de Lazer chegou ao limite")
+                .doesNotContain("ultrapassado", "defasada");
+        assertThat(reached.get("severity").asString()).isEqualTo("CRITICAL");
+        assertThat(amount(reached)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void aBudgetOneCentOverStillSaysItWasPassed() throws Exception {
+        budget(user, "Lazer", "200.00");
+        expense(user, "Lazer", "200.01", month.atDay(1), CurrencyCode.BRL);
+
+        JsonNode over = find(insights(user), "BUDGET_EXCEEDED");
+
+        assertThat(over).isNotNull();
+        assertThat(over.get("title").asString()).isEqualTo("Orçamento estourado: Lazer");
+        assertThat(over.get("message").asString()).contains("foi ultrapassado");
+        assertThat(amount(over)).isEqualByComparingTo("0.01");
+    }
+
     // ── JPY: the converted figures keep the yen's zero decimals ──────────────
 
     @Test

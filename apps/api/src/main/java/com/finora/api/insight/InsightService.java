@@ -637,17 +637,27 @@ public class InsightService {
         List<BudgetResponse> monthBudgets = budgets.summary(month).budgets();
         monthBudgets.stream()
                 .filter(budget -> budget.status() == BudgetStatus.EXCEEDED)
-                .forEach(budget -> insights.add(new Insight(
-                        "BUDGET_EXCEEDED",
-                        InsightSeverity.CRITICAL,
-                        "Orçamento estourado: " + budget.category().name(),
-                        "O orçamento de %s foi ultrapassado: %s gastos de um limite de %s.".formatted(
-                                budget.category().name(),
-                                money(budget.consumedAmount(), base),
-                                money(budget.limitAmount(), base)),
-                        MoneyRules.normalize(
-                                budget.consumedAmount().subtract(budget.limitAmount()), base),
-                        base.name())));
+                .forEach(budget -> {
+                    // EXCEEDED includes a budget spent exactly to its limit, which
+                    // passed nothing: the words say which of the two happened.
+                    boolean atLimit =
+                            budget.consumedAmount().compareTo(budget.limitAmount()) == 0;
+                    insights.add(new Insight(
+                            "BUDGET_EXCEEDED",
+                            InsightSeverity.CRITICAL,
+                            (atLimit ? "Limite atingido: " : "Orçamento estourado: ")
+                                    + budget.category().name(),
+                            (atLimit
+                                    ? "O orçamento de %s chegou ao limite: %s gastos de um limite de %s."
+                                    : "O orçamento de %s foi ultrapassado: %s gastos de um limite de %s.")
+                                    .formatted(
+                                            budget.category().name(),
+                                            money(budget.consumedAmount(), base),
+                                            money(budget.limitAmount(), base)),
+                            MoneyRules.normalize(
+                                    budget.consumedAmount().subtract(budget.limitAmount()), base),
+                            base.name()));
+                });
         monthBudgets.stream()
                 .filter(budget -> budget.status() == BudgetStatus.WARNING)
                 .forEach(budget -> insights.add(new Insight(
