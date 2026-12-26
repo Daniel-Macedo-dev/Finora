@@ -28,13 +28,21 @@
   }
 }
 
-@container cl-board (min-width: 70rem) and (max-width: 91.99rem) {
+/* From 70rem the limit has to fit in half the page (the queue beside the lead,
+   or one of two columns), so every row of a window gets the same one. */
+@container cl-board (min-width: 70rem) and (max-width: 74.49rem) {
+  .cl-board > * {
+    --cl-limit: 15.5rem;
+  }
+}
+
+@container cl-board (min-width: 74.5rem) and (max-width: 99.49rem) {
   .cl-board > * {
     --cl-limit: 18rem;
   }
 }
 
-@container cl-board (min-width: 92rem) {
+@container cl-board (min-width: 99.5rem) {
   .cl-board > * {
     --cl-limit: 26.5rem;
     --cl-rail: 20rem;
@@ -50,6 +58,8 @@
 
 @container cl-board (min-width: 70rem) {
   .cl-layout[data-split] {
+    /* Beside the queue the lead has half the page: its boxes stack. */
+    --cl-lead-columns: 1;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
   }
 }
@@ -91,7 +101,7 @@
 
 @container cl-lead (min-width: 44rem) {
   .cl-lead[data-count='several'] .cl-lead-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--cl-lead-columns, 2), minmax(0, 1fr));
   }
 }
 
