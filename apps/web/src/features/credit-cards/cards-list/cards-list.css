@@ -1,0 +1,483 @@
+/* The card list as a lead and a queue. Every value has its own line or cell, so
+   text that grows wraps and the box grows with it. Tokens only (index.css). */
+
+/* ---------- width: the list runs wider than the column ---------- */
+
+.app-main:has(> .cl-board) {
+  max-width: calc(1600px + var(--page-gutter) * 2);
+}
+
+/* Everything else on the page keeps the shared column. */
+.app-main:has(> .cl-board) > :not(.cl-board, dialog) {
+  max-width: var(--page-max-width);
+  margin-inline: auto;
+}
+
+.cl-board {
+  container: cl-board / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.cl-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-md) var(--space-lg);
+}
+
+.cl-lead {
+  container: cl-lead / inline-size;
+  min-width: 0;
+}
+
+.cl-queue {
+  container: cl-queue / inline-size;
+  min-width: 0;
+}
+
+.cl-title {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+
+.cl-board ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-lead-list,
+.cl-queue > .cc-queue,
+.cc-closed > .cc-queue {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.cl-lead-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+
+.cl-queue > .cc-queue,
+.cc-closed > .cc-queue {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+}
+
+/* ---------- one card ---------- */
+
+.cl-board .cc-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    'mark head'
+    'pay pay'
+    'limit limit'
+    'cycle cycle';
+  align-content: start;
+  gap: var(--space-sm) var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.cl-board .cc-row[data-overdue] {
+  border-color: color-mix(in srgb, var(--negative) 55%, var(--border));
+}
+
+.cl-board .cc-row p {
+  margin: 0;
+}
+
+.cl-board .cc-row > .cc-mark {
+  grid-area: mark;
+  align-self: start;
+}
+
+.cl-head {
+  grid-area: head;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cl-name {
+  margin: 0;
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+
+/* The name is the link; its target is the whole box. */
+.cl-link {
+  color: var(--ink-primary);
+  text-decoration: none;
+}
+
+.cl-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+}
+
+.cl-link:focus-visible {
+  outline-color: transparent;
+}
+
+.cl-link:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.cl-identity {
+  color: var(--ink-muted);
+  font-size: var(--fs-label);
+}
+
+.cl-pay {
+  grid-area: pay;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+}
+
+/* The date and amount keep "Ver fatura" beside them; its line wraps first, and
+   the button moves below only when the amount itself leaves no room. */
+.cl-due {
+  grid-area: due;
+  display: flex;
+  flex: 1 1 11rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.cl-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.cl-date {
+  font-size: var(--fs-body-md);
+  font-weight: 600;
+}
+
+.cl-first {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.cl-digits {
+  white-space: nowrap;
+}
+
+.cl-board .cl-amount .money-hero {
+  font-size: 1.5rem;
+}
+
+/* A red amount is red whole, in the display tier too. */
+.cl-board .cc-row .cc-card-overdue-line .money.money-hero :is(.money-sym, .money-dec) {
+  color: inherit;
+}
+
+/* Above the name's target, which covers the box. */
+.cl-action {
+  grid-area: action;
+  position: relative;
+  z-index: 1;
+}
+
+.cl-none {
+  grid-area: pay;
+  color: var(--ink-muted);
+  font-size: var(--fs-body-md);
+}
+
+.cl-limit {
+  grid-area: limit;
+  align-self: center;
+  min-width: 0;
+}
+
+.cl-board .cl-limit .cc-bar {
+  flex: 1 1 5rem;
+  width: auto;
+}
+
+.cl-limit .cc-utilization-share {
+  min-width: 0;
+}
+
+.cl-cycle {
+  grid-area: cycle;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+}
+
+/* A card with nothing to say about an invoice leaves no empty row behind. */
+.cl-queue[data-clear] .cc-row,
+.cc-closed .cc-row:not(:has(.cl-pay, .cl-none)) {
+  grid-template-areas:
+    'mark head'
+    'limit limit'
+    'cycle cycle';
+}
+
+/* ---------- the lead: read the date and the amount first ---------- */
+
+.cl-board .cl-lead .cc-row {
+  padding: var(--space-3) var(--space-md);
+}
+
+.cl-lead .cl-date {
+  font-size: var(--fs-body-lg);
+}
+
+.cl-board .cl-lead .cl-amount .money-hero {
+  font-size: 2rem;
+}
+
+.cl-board .cl-lead[data-count='one'] .cl-amount .money-hero {
+  font-size: 3rem;
+}
+
+/* Side by side boxes line up along their lower edges. */
+.cl-board .cl-lead[data-count='several'] .cc-row {
+  grid-template-rows: auto 1fr auto auto;
+  align-content: stretch;
+}
+
+.cl-lead[data-count='several'] .cl-pay {
+  align-self: end;
+}
+
+/* A large window has the height for larger figures. */
+@media (min-width: 1600px) and (min-height: 1000px) {
+  .cl-board .cl-lead .cc-row {
+    gap: var(--space-md) var(--space-md);
+    padding: var(--space-lg);
+  }
+
+  .cl-board .cl-lead .cl-amount .money-hero {
+    font-size: 2.75rem;
+  }
+
+  .cl-board .cl-lead[data-count='one'] .cl-amount .money-hero {
+    font-size: 4rem;
+  }
+
+  .cl-board .cl-lead .cc-bar {
+    height: var(--space-3);
+  }
+}
+
+@container cl-lead (min-width: 52rem) {
+  .cl-board .cl-lead[data-count='one'] .cc-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'mark head pay'
+      'limit limit cycle';
+    column-gap: var(--space-md);
+  }
+
+  .cl-lead[data-count='one'] .cl-pay {
+    gap: var(--space-lg);
+  }
+}
+
+/* ---------- the queue as one list ---------- */
+
+/* With a lead and room for it, the queue reads as one list: rows under one
+   another, parted by rules, each holding its date and amount beside the name. */
+@container cl-board (min-width: 50rem) {
+  .cl-layout[data-split] .cl-queue > .cc-queue {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .cl-board .cl-layout[data-split] .cl-queue .cc-row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'mark head due action'
+      'limit limit cycle cycle';
+    column-gap: var(--space-md);
+    background: transparent;
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+
+  .cl-board .cl-layout[data-split] .cl-queue .cc-row:last-child {
+    border-bottom-width: 0;
+  }
+
+  .cl-layout[data-split] .cl-queue .cl-pay {
+    display: contents;
+  }
+
+  .cl-layout[data-split] .cl-queue .cl-due {
+    align-items: flex-end;
+    text-align: end;
+  }
+
+  .cl-layout[data-split] .cl-queue .cl-action {
+    align-self: center;
+    justify-self: end;
+  }
+
+  .cl-layout[data-split] .cl-queue .cl-none {
+    grid-area: 1 / 3 / 2 / -1;
+    align-self: center;
+    justify-self: end;
+  }
+}
+
+/* ---------- lead and queue side by side ---------- */
+
+@container cl-board (min-width: 70rem) {
+  .cl-layout[data-split='even'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cl-layout[data-split='wide'] {
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  }
+
+  /* Half the board: the limit and "Ver fatura" take a second line. */
+  .cl-board .cl-layout[data-split='even'] .cl-queue .cc-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'mark head due'
+      'limit limit action'
+      'cycle cycle cycle';
+  }
+
+  .cl-layout[data-split='even'] .cl-queue .cl-state {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .cl-layout[data-split='even'] .cl-queue .cl-none {
+    grid-area: 1 / 3 / 2 / -1;
+  }
+
+  /* A third of the board: the row stacks again. */
+  .cl-board .cl-layout[data-split='wide'] .cl-queue .cc-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'mark head'
+      'pay pay'
+      'limit limit'
+      'cycle cycle';
+    column-gap: var(--space-3);
+  }
+
+  .cl-layout[data-split='wide'] .cl-queue .cl-pay {
+    display: flex;
+  }
+
+  .cl-layout[data-split='wide'] .cl-queue .cl-due {
+    align-items: flex-start;
+    text-align: start;
+  }
+
+  .cl-layout[data-split='wide'] .cl-queue .cl-none {
+    grid-area: pay;
+    justify-self: start;
+  }
+}
+
+/* A very wide board gives that third room for the date and amount beside the name. */
+@container cl-board (min-width: 92rem) {
+  .cl-board .cl-layout[data-split='wide'] .cl-queue .cc-row:has(.cl-pay) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'mark head due'
+      'limit limit action'
+      'cycle cycle cycle';
+    column-gap: var(--space-md);
+  }
+
+  .cl-layout[data-split='wide'] .cl-queue .cc-row:has(.cl-pay) .cl-pay {
+    display: contents;
+  }
+
+  .cl-layout[data-split='wide'] .cl-queue .cl-due,
+  .cl-layout[data-split='wide'] .cl-queue .cl-state {
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: end;
+  }
+}
+
+/* A lone invoice with nothing beside it keeps the shared column. */
+.cl-layout:not([data-split]) .cl-lead[data-count='one'] {
+  justify-self: center;
+  width: 100%;
+  max-width: var(--page-max-width);
+}
+
+/* With nothing to pay, the cards share the whole width. */
+.cl-queue[data-clear] > .cc-queue {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+/* ---------- pointer and motion ---------- */
+
+@media (hover: hover) {
+  .cl-board .cl-layout .cc-row:has(.cl-link:hover),
+  .cl-board .cc-closed .cc-row:has(.cl-link:hover) {
+    background: var(--bg-subtle);
+  }
+
+  .cl-board .cl-lead .cc-row:not([data-overdue]):has(.cl-link:hover) {
+    border-color: var(--control-border);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cl-board .cc-row {
+    transition:
+      background-color var(--dur-hover) var(--ease),
+      border-color var(--dur-hover) var(--ease);
+  }
+
+  .cl-action-arrow {
+    transition: transform var(--dur-hover) var(--ease);
+  }
+
+  .cl-action:hover .cl-action-arrow,
+  .cl-action:focus-visible .cl-action-arrow {
+    transform: translateX(3px);
+  }
+}
+
+/* ---------- loading ---------- */
+
+.cl-loading-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+@container cl-board (min-width: 70rem) {
+  .cl-loading-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
