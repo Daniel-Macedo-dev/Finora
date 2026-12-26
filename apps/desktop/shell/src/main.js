@@ -12,6 +12,7 @@ const { createLogger } = require('./logger')
 const messages = require('./messages')
 const { checkListenPort } = require('./port')
 const { stopPostgresFromPidFile } = require('./processes')
+const { removeElectronShortcut } = require('./startMenu')
 const { readState, writeState } = require('./state')
 const { ApiSupervisor } = require('./supervisor')
 const { createUpdater } = require('./updater')
@@ -112,6 +113,9 @@ async function start() {
   const started = Date.now()
   const version = app.getVersion()
   log(`SHELL START version=${version} packaged=${app.isPackaged} pid=${process.pid} data=${paths.dataDir}`)
+  if (app.isPackaged) {
+    removeElectronShortcut({ appData: app.getPath('appData'), execPath: process.execPath, shell, log })
+  }
 
   restrictPermissions()
   updater = createUpdater({ log, getWindow: windows.getMain, beforeInstall: stopApiForInstall })
