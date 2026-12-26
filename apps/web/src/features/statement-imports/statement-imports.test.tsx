@@ -579,6 +579,86 @@ describe('CSV mapping step', () => {
   })
 })
 
+/* ---------- what the app window shows ---------- */
+
+describe('Review and mapping in the app window', () => {
+  it.each([
+    [1, '1 exige decisão'],
+    [2, '2 exigem decisão'],
+  ])('says how many of %i possible duplicates wait for a decision', async (count, text) => {
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () =>
+          jsonResponse({ ...BATCH, totals: { ...TOTALS, possibleDuplicateCount: count } }),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
+  it('has one import button and describes why it is closed', async () => {
+    mockApi()
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    await screen.findByText(/ainda está sem categoria/)
+    const buttons = screen.getAllByRole('button', { name: /Importar \d+ lançament/ })
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]).toBeDisabled()
+    expect(buttons[0]).toHaveAccessibleDescription(/ainda está sem categoria/)
+    expect(
+      within(screen.getByRole('region', { name: 'Confirmação da importação' })).getByText(
+        '3 serão importados',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('counts valid rows out of the whole file, moves to the result and shows the rest of the sample', async () => {
+    const sample = [
+      ['Data', 'Descrição', 'Valor'],
+      ...Array.from({ length: 19 }, (_, index) => ['05/06/2026', `Compra ${index + 1}`, '-10,00']),
+    ]
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/2'),
+        respond: () => jsonResponse({ ...CSV_BATCH, csvRawPreview: sample }),
+      },
+      {
+        method: 'PUT',
+        match: (url) => url.includes('/statement-imports/2/csv-mapping'),
+        respond: () =>
+          jsonResponse({
+            batchId: 2,
+            accountCurrency: 'BRL',
+            sampleSize: 10,
+            validCount: 39,
+            invalidCount: 1,
+            entries: [],
+          }),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={2} onBack={() => undefined} />)
+
+    expect(await screen.findByText('Compra 5')).toBeInTheDocument()
+    expect(screen.queryByText('Compra 6')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Mostrar mais linhas' }))
+    expect(screen.getByText('Compra 19')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mostrar menos linhas' })).toBeInTheDocument()
+
+    await userEvent.selectOptions(screen.getByLabelText('Coluna de data'), '0')
+    await userEvent.selectOptions(screen.getByLabelText('Coluna de descrição'), '1')
+    await userEvent.selectOptions(screen.getByLabelText('Coluna de valor'), '2')
+    await userEvent.click(screen.getByRole('button', { name: 'Testar mapeamento' }))
+
+    const heading = await screen.findByRole('heading', { name: 'Prévia: 39 de 40 linhas válidas' })
+    expect(heading).toHaveFocus()
+    expect(screen.getByText('A amostra mostra 10 linhas.')).toBeInTheDocument()
+  })
+})
+
 /* ---------- preview, duplicates and categories ---------- */
 
 describe('ImportDetail preview', () => {
@@ -922,6 +1002,7 @@ describe('Confirmation and undo', () => {
       expect(calls.some((call) => call.url.includes('/confirm'))).toBe(true),
     )
     expect(await screen.findByText('Resultado da operação')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Resultado da operação/ })).toHaveFocus()
     expect(screen.getByText('Lançamento importado.')).toBeInTheDocument()
     expect(screen.getByText('Não foi possível importar este lançamento.')).toBeInTheDocument()
     expect(screen.getByText(/1 lançamento falhou/)).toBeInTheDocument()

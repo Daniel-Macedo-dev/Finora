@@ -10,6 +10,7 @@ import { useIsImporting, usePatchItem, useRefusedItemSaves, useUndoItem } from '
 import CategoryRuleManager from './CategoryRuleManager'
 import ConfirmImportSection from './ConfirmImportSection'
 import DuplicateReview from './DuplicateReview'
+import ImportCurrencyNotice from './ImportCurrencyNotice'
 import ImportItemEditor from './ImportItemEditor'
 import { itemDisplayState, isUncategorized } from './item-state'
 import {
@@ -83,7 +84,8 @@ function signedAmount(item: StatementItem): number | null {
 /**
  * Review workbench of a parsed batch: totals, filters, inclusion control,
  * per-item category assignment, duplicate review and item editing. The
- * confirmation section at the bottom creates the real transactions.
+ * confirmation section creates the real transactions; its button stays at the
+ * bottom of the window.
  */
 export default function ImportPreview({ batch }: ImportPreviewProps) {
   const [filter, setFilter] = useState<ItemFilter>('ALL')
@@ -92,6 +94,15 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
   const [reviewingItem, setReviewingItem] = useState<StatementItem | null>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
   const [undoingItem, setUndoingItem] = useState<StatementItem | null>(null)
+  // The acknowledgement is scoped to the destination it was given for. Keeping
+  // the account id rather than a boolean means changing the account clears the
+  // consent by construction: the assumption the user agreed to no longer holds.
+  const [acknowledgedFor, setAcknowledgedFor] = useState<number | null>(null)
+  const acknowledged = acknowledgedFor === batch.accountId
+  // A currency still to be confirmed blocks the import, so it is asked above the rows.
+  const asksCurrency =
+    batch.currency.currencyAcknowledgementRequired &&
+    (batch.status === 'PREVIEW_READY' || batch.status === 'PARTIALLY_COMPLETED')
   const patchItem = usePatchItem()
   // A change made during the import could miss it, so rows are closed meanwhile.
   const importing = useIsImporting()
@@ -245,6 +256,15 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
   return (
     <>
       <h2 className="visually-hidden">Pré-visualização e revisão dos lançamentos</h2>
+      {asksCurrency && (
+        <ImportCurrencyNotice
+          currency={batch.currency}
+          format={batch.format}
+          accountName={batch.accountName}
+          acknowledged={acknowledged}
+          onAcknowledgedChange={(next) => setAcknowledgedFor(next ? batch.accountId : null)}
+        />
+      )}
       {/* Four figures read as a ruled line of the ledger, not four cards. */}
       <div className="si-summary">
         <div className="stat-card">
@@ -452,7 +472,11 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
         </div>
       </div>
 
-      <ConfirmImportSection batch={batch} />
+      <ConfirmImportSection
+        batch={batch}
+        acknowledged={acknowledged}
+        onAcknowledgedChange={(next) => setAcknowledgedFor(next ? batch.accountId : null)}
+      />
 
       {undoItem.isError && (
         <p className="field-error" role="alert">
