@@ -216,7 +216,11 @@ export default function CreditCardDetailPage() {
               {
                 label: 'Editar',
                 icon: <Pencil size={16} aria-hidden="true" />,
-                onSelect: () => setEditOpen(true),
+                onSelect: () => {
+                  // Nothing of an attempt that is over; one still out keeps showing.
+                  if (!updateCard.isPending) updateCard.reset()
+                  setEditOpen(true)
+                },
               },
               {
                 label: data.archived ? 'Desarquivar' : 'Arquivar',
