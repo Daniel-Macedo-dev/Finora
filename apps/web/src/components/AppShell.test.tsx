@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAccountsOverview } from '../features/accounts/api'
 import { useBudgets } from '../features/budgets/api'
@@ -450,6 +450,78 @@ const save = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(within(expenseDialog()).getByRole('button', { name: 'Adicionar transação' }))
 
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+describe('Anotar gasto while its save is unanswered', () => {
+  /** On the real router and history: `/goals`, then `/dashboard` with the save out. */
+  async function sendFromTheFrame() {
+    const respond = vi.mocked(fetch).getMockImplementation()!
+    let answer = () => {}
+    let sends = 0
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if ((init?.method ?? 'GET') !== 'GET' && String(input).endsWith('/transactions')) {
+        sends += 1
+        await new Promise<void>((done) => { answer = done })
+      }
+      return respond(input, init)
+    })
+    document.cookie = 'XSRF-TOKEN=token'
+    window.history.replaceState(null, '', '/goals')
+    const user = userEvent.setup()
+    render(
+      <QueryClientProvider client={createQueryClient({ queries: { retry: false } })}>
+        <ConnectionProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="/goals" element={<><Page /><Link to="/dashboard">Ao painel</Link></>} />
+                <Route path="*" element={<Page />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        </ConnectionProvider>
+      </QueryClientProvider>,
+    )
+    await user.click(screen.getByRole('link', { name: 'Ao painel' }))
+    await user.click(screen.getByRole('button', { name: 'Anotar gasto' }))
+    const form = within(screen.getByRole('dialog', { name: 'Nova transação' }))
+    await form.findByRole('option', { name: 'Alimentação' })
+    await user.type(form.getByLabelText('Valor (BRL)'), '40')
+    await user.type(form.getByLabelText('Descrição'), 'Mercado')
+    await user.selectOptions(form.getByLabelText('Categoria'), '1')
+    await user.click(form.getByRole('button', { name: 'Adicionar transação' }))
+    await waitFor(() => expect(sends).toBe(1))
+    return { user, form, sends: () => sends, answer: () => act(async () => answer()) }
+  }
+
+  const back = async () => {
+    await act(async () => {
+      window.history.back()
+      await new Promise((done) => setTimeout(done, 100))
+    })
+  }
+
+  it.each([
+    ['the back button', async () => { await back() }],
+    ['its link to Cartões', async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole('link', { name: 'Registre na área de Cartões' }))
+    }],
+  ])('stays through %s', async (_what, leave) => {
+    const { user, form, sends, answer } = await sendFromTheFrame()
+
+    await leave(user)
+
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
+    expect(screen.getByRole('dialog', { name: 'Nova transação' })).toBeInTheDocument()
+    expect(form.getByLabelText('Descrição')).toHaveValue('Mercado')
+    expect(form.getByRole('button', { name: 'Salvando…' })).toBeDisabled()
+    expect(sends()).toBe(1)
+
+    await answer()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await back()
+    await waitFor(() => expect(path()).toBe('/goals'))
+  })
+})
 
 describe('after a save from the frame', () => {
   it('asks again for every view derived from transactions that is on screen', async () => {

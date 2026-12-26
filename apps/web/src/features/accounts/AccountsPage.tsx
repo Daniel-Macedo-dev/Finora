@@ -17,6 +17,7 @@ import {
 import ActionMenu from '../../components/ActionMenu'
 import { ConvertedRateNote, MissingRateNotice } from '../../components/CurrencyStat'
 import Dialog from '../../components/Dialog'
+import { SaveAnsweredContext, useUnanswered } from '../../components/dialogBusy'
 import Money from '../../components/Money'
 import PageHeader from '../../components/PageHeader'
 import useRecordConfirmation from '../../components/useRecordConfirmation'
@@ -515,6 +516,9 @@ export default function AccountsPage() {
   const overview = useAccountsOverview()
   const createMutation = useCreateAccount()
   const updateMutation = useUpdateAccount()
+  // Each pends until the list is read again; the form is held only until the answer.
+  const creating = useUnanswered(createMutation)
+  const updating = useUnanswered(updateMutation)
   // Archiving has its own mutation so that one row's pending or failed request
   // never disables or reports on another control.
   const archiveMutation = useUpdateAccount()
@@ -807,14 +811,16 @@ export default function AccountsPage() {
           title={editing ? 'Editar conta' : 'Nova conta'}
           onClose={() => setFormOpen(false)}
         >
-          <AccountForm
-            editing={editing}
-            defaultCurrency={overview.data.totals.baseCurrency}
-            busy={createMutation.isPending || updateMutation.isPending}
-            submitError={editing ? updateMutation.error : createMutation.error}
-            onSubmit={handleSubmit}
-            onCancel={() => setFormOpen(false)}
-          />
+          <SaveAnsweredContext.Provider value={!creating && !updating}>
+            <AccountForm
+              editing={editing}
+              defaultCurrency={overview.data.totals.baseCurrency}
+              busy={createMutation.isPending || updateMutation.isPending}
+              submitError={editing ? updateMutation.error : createMutation.error}
+              onSubmit={handleSubmit}
+              onCancel={() => setFormOpen(false)}
+            />
+          </SaveAnsweredContext.Provider>
         </Dialog>
       )}
 

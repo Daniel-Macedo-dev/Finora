@@ -330,8 +330,8 @@ export default function WishlistItemForm({
             </div>
           )}
           <FormActions
-            busy={busy || awaitingCurrency}
-            busyLabel={busy ? 'Salvando…' : 'Adicionar item'}
+            busy={busy}
+            submitDisabled={awaitingCurrency}
             submitLabel={initial ? 'Salvar' : 'Adicionar item'}
             onCancel={onCancel}
           />

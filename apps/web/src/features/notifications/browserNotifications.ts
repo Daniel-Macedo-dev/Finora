@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { isDialogHeld } from '../../components/dialogBusy'
 import { api } from '../../lib/api'
 import { formatMoney } from '../../lib/money'
 import { sendAsMutation } from '../../offline/connection'
@@ -37,6 +38,9 @@ export async function deliverBrowserClaims(navigate: (route: string) => void, cl
       })
       alert.onclick = () => {
         window.focus()
+        // Following it would take a form from under its save: the alert is left
+        // as it was, unread, for a later click.
+        if (isDialogHeld()) return
         // Windows keeps the alert after its session is gone: clicked then, it
         // neither navigates nor asks anything with whoever is signed in now.
         if (sameSession()) {

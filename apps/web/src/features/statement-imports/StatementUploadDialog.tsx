@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import Dialog from '../../components/Dialog'
+import { useSaveHold } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { ApiError } from '../../lib/api'
 import { errorMessage } from '../../components/states'
@@ -74,6 +76,18 @@ export default function StatementUploadDialog({
     [accounts.data],
   )
   const chosenAccount = eligibleAccounts.find((account) => String(account.id) === accountId)
+  const { held, unconfirmed } = useSaveHold(upload.isPending)
+
+  // Left after a send, answered or not: the next opening starts clean, and a
+  // late answer no longer moves the page or speaks in a form it was not sent from.
+  function close() {
+    if (upload.isPending || upload.isError) {
+      upload.reset()
+      setFile(null)
+      setAccountId('')
+    }
+    onClose()
+  }
 
   function handleFileChange(selected: File | null) {
     if (!selected) {
@@ -107,7 +121,7 @@ export default function StatementUploadDialog({
   const serverCode = upload.error instanceof ApiError ? upload.error.code : undefined
 
   return (
-    <Dialog open={open} title="Importar extrato bancário" onClose={onClose}>
+    <Dialog open={open} busy={upload.isPending} title="Importar extrato bancário" onClose={close}>
       <form onSubmit={handleSubmit} noValidate className="si-upload-form">
         <FormField
           label="Conta de destino"
@@ -156,7 +170,8 @@ export default function StatementUploadDialog({
         )}
 
         <div className="form-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          {unconfirmed && <UnconfirmedNote />}
+          <button type="button" className="btn btn-secondary" onClick={close} disabled={held}>
             Cancelar
           </button>
           <button
