@@ -13,13 +13,6 @@ export type ConversionInventoryState = 'ELIGIBLE' | 'CONVERTED' | 'REVERSED' | '
 /** Lifecycle of a persisted conversion. */
 export type ConversionStatus = 'ACTIVE' | 'REVERSED'
 
-export type EligibilityStatus =
-  | 'ELIGIBLE'
-  | 'ALREADY_CONVERTED'
-  | 'REVERSED_CONVERSION'
-  | 'INCOMPATIBLE_SOURCE'
-  | 'BLOCKED'
-
 export type BatchItemStatus = 'SUCCESS' | 'ALREADY_CONVERTED' | 'FAILED' | 'SKIPPED'
 
 export interface CategorySummary {
@@ -71,14 +64,6 @@ export interface ConversionInventoryResponse {
     totalElements: number
     totalPages: number
   }
-}
-
-export interface EligibilityResponse {
-  transactionId: number
-  status: EligibilityStatus
-  convertible: boolean
-  reasonCode: string | null
-  message: string | null
 }
 
 /** Full conversion record with its current reversal eligibility. */

@@ -3,7 +3,7 @@ import './signature.css'
 
 /**
  * The signature system of "Traço Vivo": the Marco (a brass datum), the Régua (a
- * calibrated rule), three drafting-line motifs and the Compass mark of the
+ * calibrated rule), the drafting-line motifs and the Compass mark of the
  * wordmark. Everything is inline SVG or CSS: no raster image, no network.
  * All of it is decorative (aria-hidden); the information it points at is always
  * printed as text beside it.
@@ -285,49 +285,6 @@ export function MiniCard() {
       <path d="M5.5 10 H14.5 M10 6.5 V13.5" stroke="var(--brand)" strokeWidth="0.75" />
       <circle cx="28" cy="18" r="4.5" fill="var(--brand)" fillOpacity="0.9" />
       <circle cx="33" cy="18" r="4.5" fill="var(--bg-surface)" fillOpacity="0.55" />
-    </svg>
-  )
-}
-
-/* ------------------------------------------------------ Bússola de partida */
-
-/**
- * Setup-prompt motif, 36x36: two concentric open arcs (stone outside, graphite
- * inside) around a solid brass pin. Sits beside a compact setup banner, such as
- * a missing exchange quotation.
- */
-export function BussolaDePartida({ size = 36 }: { size?: number }) {
-  return (
-    <svg
-      className="bussola"
-      width={size}
-      height={size}
-      viewBox="0 0 36 36"
-      fill="none"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <circle
-        cx="18"
-        cy="18"
-        r="14"
-        stroke="var(--border-strong)"
-        strokeWidth="1.25"
-        strokeLinecap="round"
-        strokeDasharray="66 22"
-        transform="rotate(-50 18 18)"
-      />
-      <circle
-        cx="18"
-        cy="18"
-        r="9"
-        stroke="var(--ink-primary)"
-        strokeWidth="1.25"
-        strokeLinecap="round"
-        strokeDasharray="42 14.5"
-        transform="rotate(130 18 18)"
-      />
-      <circle cx="18" cy="18" r="2.5" fill="var(--brand)" />
     </svg>
   )
 }

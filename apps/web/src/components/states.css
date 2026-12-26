@@ -66,9 +66,8 @@
   color: var(--ink-muted);
 }
 
-/* Error and success: a small icon beside the message. */
-.state-error,
-.state-success {
+/* Error: a small icon beside the message. */
+.state-error {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -104,11 +103,6 @@
 .state-error .state-icon,
 .state-error .state-title {
   color: var(--negative);
-}
-
-.state-success .state-icon,
-.state-success .state-title {
-  color: var(--positive);
 }
 
 /* The error screen: its heading takes the focus, so the ring hugs the words. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { CircleAlert, CircleCheck } from 'lucide-react'
+import { CircleAlert } from 'lucide-react'
 import { ApiError, NetworkError, UnconfirmedSaveError } from '../lib/api'
 import { QueueRejectedError } from '../offline/outbox/queue'
 import { LocalRecordError } from '../offline/outbox/useOutbox'
@@ -78,26 +78,6 @@ export function ErrorState({
             </button>
           </div>
         )}
-      </div>
-    </div>
-  )
-}
-
-interface SuccessStateProps {
-  /** Confirmation in the same verb as the button that caused it ("Transação salva"). */
-  title: string
-  description?: string
-  action?: ReactNode
-}
-
-export function SuccessState({ title, description, action }: SuccessStateProps) {
-  return (
-    <div className="state-box state-success" role="status">
-      <CircleCheck className="state-icon" aria-hidden="true" />
-      <div className="state-body">
-        <h2 className="state-title">{title}</h2>
-        {description && <p className="state-description">{description}</p>}
-        {action && <div className="state-action">{action}</div>}
       </div>
     </div>
   )

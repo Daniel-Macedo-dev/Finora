@@ -325,15 +325,6 @@ export const BATCH_STATUS_LABELS: Record<StatementImportStatus, string> = {
   UNDONE: 'Desfeita',
 }
 
-export const ITEM_STATUS_LABELS: Record<StatementImportItemStatus, string> = {
-  READY: 'Pronto',
-  INVALID: 'Inválido',
-  IMPORTED: 'Importado',
-  FAILED: 'Falhou',
-  SKIPPED: 'Pulado',
-  UNDONE: 'Desfeito',
-}
-
 export const DUPLICATE_STATUS_LABELS: Record<DuplicateStatus, string> = {
   UNIQUE: 'Único',
   EXACT_DUPLICATE: 'Duplicata exata',
