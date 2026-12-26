@@ -32,6 +32,11 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+/* A band with notes under its figures is taller: the lanes give up that much. */
+.budget-board:has(> .budget-total > .budget-more) {
+  --lanes-room: max(24rem, calc(100dvh - 22rem - var(--space-md)));
+}
+
 .budget-categories {
   flex: 1;
   display: flex;
@@ -136,6 +141,14 @@
   .budget-lanes:has(> .budget-lane-warning[data-size='small']) {
     --floor: 11rem;
   }
+}
+
+/* With two healthy tiles at most, or none, a floor that high would only leave
+   the near tiles half empty. */
+.budget-lanes:has(> .budget-lane-warning[data-size='small']):not(
+    :has(> .budget-lane-healthy .budget-tile:nth-child(3))
+  ) {
+  --floor: calc(var(--space-xxl) * 3);
 }
 
 /* Three or more over: their tiles side by side across the board, the other two
@@ -256,6 +269,13 @@
 .budget-lanes[data-stacked] > .budget-lane-exceeded .budget-tiles {
   --tile-min: 13rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr));
+}
+
+/* Below 1280px, five columns have to fit for five over to stay on one line. */
+@media (max-width: 1279.98px) {
+  .budget-lanes[data-stacked] > .budget-lane-exceeded .budget-tiles:has(> :nth-child(5)) {
+    --tile-min: calc(var(--space-xxl) * 3 + var(--space-xl));
+  }
 }
 
 .budget-lane-none .budget-tiles {
@@ -525,8 +545,10 @@
   background: currentcolor;
 }
 
-/* Up to the limit, a lighter step of the same token; past it, the full one. */
-.budget-ruler-past .budget-mark {
+/* Up to the limit, a lighter step of the same token; past it, the full one. An
+   exceeded bar that stops at the limit is all "up to the limit". */
+.budget-ruler-past .budget-mark,
+.budget-tone-exceeded .budget-mark {
   background: color-mix(in oklab, currentcolor 60%, var(--bg-surface));
 }
 
