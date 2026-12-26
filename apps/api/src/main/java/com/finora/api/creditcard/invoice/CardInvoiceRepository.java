@@ -34,21 +34,6 @@ public interface CardInvoiceRepository extends JpaRepository<CardInvoice, Long> 
     Optional<CardInvoice> findByIdAndCardIdAndUserIdForUpdate(
             @Param("id") Long id, @Param("cardId") Long cardId, @Param("userId") Long userId);
 
-    /** Invoices of the user's active (non-archived) cards due within a window. */
-    @Query("""
-            select i from CardInvoice i
-            where i.userId = :userId
-              and i.card.archived = false
-              and i.dueDate >= :from
-              and i.dueDate <= :to
-            order by i.dueDate asc
-            """)
-    List<CardInvoice> findAllDueBetween(@Param("userId") Long userId,
-                                        @Param("from") LocalDate from,
-                                        @Param("to") LocalDate to);
-
-    List<CardInvoice> findAllByUserIdAndReferenceMonth(Long userId, LocalDate referenceMonth);
-
     /** Forecast scan: every invoice due through a date, with its card and payment account. */
     @EntityGraph(attributePaths = {"card", "card.defaultPaymentAccount"})
     List<CardInvoice> findAllByUserIdAndDueDateLessThanEqualOrderByDueDateAsc(
