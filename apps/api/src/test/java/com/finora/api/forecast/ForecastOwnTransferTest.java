@@ -145,6 +145,21 @@ class ForecastOwnTransferTest extends AbstractIntegrationTest {
         assertUntouched(forecast("days=20"), "500.00");
     }
 
+    @Test
+    void aChainOfTransfersDoesNotLowerTheLowestBalance() throws Exception {
+        long checking = account("Corrente", "500.00");
+        long savings = account("Poupança", "0.00");
+        long investment = account("Investimento", "0.00");
+        // Recorded so that checking's expense meets investment's income first.
+        entry("EXPENSE", "400.00", checking, "PIX");
+        entry("EXPENSE", "400.00", savings, "PIX");
+        entry("INCOME", "400.00", investment, "PIX");
+        entry("INCOME", "400.00", savings, "PIX");
+
+        assertUntouched(forecast("days=60"), "500.00");
+        assertThat(cashRisks()).isEmpty();
+    }
+
     // ── not a pair: both legs count, the expense first ───────────────────────
 
     @Test
