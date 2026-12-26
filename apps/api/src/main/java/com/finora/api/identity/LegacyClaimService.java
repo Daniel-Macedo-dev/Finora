@@ -48,12 +48,6 @@ public class LegacyClaimService {
         this.configuredToken = configuredToken;
     }
 
-    @Transactional(readOnly = true)
-    public boolean claimAvailable() {
-        return !configuredToken.isBlank()
-                && users.findFirstByStatus(UserStatus.PENDING_LEGACY_CLAIM).isPresent();
-    }
-
     @Transactional
     AccountWithRecoveryCode claim(String token, String displayName, String username,
                                   String rawPassword) {
