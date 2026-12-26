@@ -7,8 +7,8 @@ import { ConnectionProvider, createQueryClient, reportApiReachability } from '..
 import CreditCardDetailPage from './CreditCardDetailPage'
 
 /**
- * Editing a card again shows nothing of an attempt that is over, and an attempt
- * still out is shown as being saved. Synthetic data.
+ * Editing a card again shows nothing of an earlier attempt, over or still out.
+ * Synthetic data.
  */
 
 const LOST = 'Não deu para confirmar se foi salvo. Confira antes de tentar de novo.'
@@ -152,18 +152,32 @@ describe('editing a card again after leaving its save unanswered', () => {
     expectClean('Cartão Novo')
   })
 
-  it('shows that it is still saving while that save is out, and takes its answer', async () => {
+  // Finora answers again and that request is still out: nothing holds the new form.
+  it('opens free while that save is still out, and can be left', async () => {
     const user = await send()
     await leaveUnanswered(user)
 
     await openEdit(user)
 
-    expect(dialog().getByRole('button', { name: 'Salvando…' })).toBeDisabled()
-    await user.click(dialog().getByRole('button', { name: 'Salvando…' }))
-    expect(server.writes).toHaveLength(1)
-    await server.writes[0].refuse()
-    expect(await dialog().findByRole('alert')).toHaveTextContent(REFUSED)
-    expect(dialog().getByRole('button', { name: 'Salvar alterações' })).toBeEnabled()
+    expectClean()
+    await user.click(dialog().getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['accepted', (write: Write) => write.accept()],
+    ['refused', (write: Write) => write.refuse()],
+    ['lost', (write: Write) => write.drop()],
+  ])('keeps the reopened form as it was when that save is %s afterwards', async (_how, answer) => {
+    const user = await send()
+    await leaveUnanswered(user)
+    await openEdit(user)
+    await user.clear(dialog().getByLabelText('Nome do cartão'))
+    await user.type(dialog().getByLabelText('Nome do cartão'), 'Outro nome')
+
+    await answer(server.writes[0])
+
+    expectClean('Outro nome')
   })
 })
 

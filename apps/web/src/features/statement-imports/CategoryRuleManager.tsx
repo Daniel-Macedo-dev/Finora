@@ -303,6 +303,8 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
 
   function closeForm() {
     if (formKey !== null) {
+      // Left without its answer: that save does not hold the next form.
+      if (sentForm === form) (form?.rule ? updateRule : createRule).reset()
       forget(formKey)
       setForm(null)
     }

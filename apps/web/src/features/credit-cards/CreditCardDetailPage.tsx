@@ -217,8 +217,8 @@ export default function CreditCardDetailPage() {
                 label: 'Editar',
                 icon: <Pencil size={16} aria-hidden="true" />,
                 onSelect: () => {
-                  // Nothing of an attempt that is over; one still out keeps showing.
-                  if (!updateCard.isPending) updateCard.reset()
+                  // Nothing of an earlier attempt, over or still out, holds this one.
+                  updateCard.reset()
                   setEditOpen(true)
                 },
               },
