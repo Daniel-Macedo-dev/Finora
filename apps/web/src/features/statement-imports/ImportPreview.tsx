@@ -201,10 +201,10 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
     )
   }
 
-  function renderDuplicateCell(item: StatementItem) {
+  function renderDuplicate(item: StatementItem) {
     if (item.duplicateStatus === 'UNIQUE') {
-      // Nothing to decide: plain muted text, not a pill competing with the status.
-      return <span className="si-unique">{DUPLICATE_STATUS_LABELS.UNIQUE}</span>
+      // Nothing to decide: said to assistive technology, not drawn on every row.
+      return <span className="visually-hidden">{DUPLICATE_STATUS_LABELS.UNIQUE}</span>
     }
     const badgeClass =
       item.duplicateStatus === 'POSSIBLE_DUPLICATE' ? 'badge-warning' : 'badge-negative'
@@ -237,6 +237,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
         {message && item.status !== 'IMPORTED' && (
           <span className="si-status-message">{message}</span>
         )}
+        {renderDuplicate(item)}
       </div>
     )
   }
@@ -272,9 +273,11 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
               totals.withinFileDuplicateCount}
           </span>
           <span className="stat-footnote">
-            {totals.possibleDuplicateCount > 0
-              ? `${totals.possibleDuplicateCount} exigem decisão`
-              : 'Nenhuma decisão pendente'}
+            {totals.possibleDuplicateCount === 0
+              ? 'Nenhuma decisão pendente'
+              : totals.possibleDuplicateCount === 1
+                ? '1 exige decisão'
+                : `${totals.possibleDuplicateCount} exigem decisão`}
           </span>
         </div>
         <div className="stat-card">
@@ -354,103 +357,99 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
       {/* Stays mounted when closed: a rule refused afterwards is shown here. */}
       <CategoryRuleManager open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
-      <div className="table-wrap sticky si-ledger si-items">
-        <table className="data reflow si-table">
-          <caption className="visually-hidden">Lançamentos do extrato</caption>
-          <thead>
-            <tr>
-              <th scope="col">Incluir</th>
-              <th scope="col">Data</th>
-              <th scope="col">Descrição</th>
-              <th scope="col" data-numeric>
-                Valor ({totals.currency})
-              </th>
-              <th scope="col">Categoria</th>
-              <th scope="col">Duplicidade</th>
-              <th scope="col">Situação</th>
-              <th scope="col">
-                <span className="visually-hidden">Ações</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((item) => (
-              <tr key={item.id} className={item.included ? undefined : 'si-row-excluded'}>
-                <td className="si-c-include">
-                  <input
-                    type="checkbox"
-                    aria-label={`Incluir ${item.description ?? `linha ${item.sourceIndex}`}`}
-                    checked={item.included}
-                    disabled={!editable(batch, item) || patchItem.isPending || importing}
-                    onChange={(event) =>
-                      patchItem.mutate({
-                        batchId: batch.id,
-                        itemId: item.id,
-                        patch: { included: event.target.checked },
-                      })
-                    }
-                  />
-                </td>
-                <td className="si-c-date" data-secondary>
-                  {formatDate(item.postedDate)}
-                </td>
-                <td className="si-description">
-                  {item.description ?? '—'}
-                  {item.memo && <span className="si-memo">{item.memo}</span>}
-                </td>
-                <td data-numeric>
-                  {/* Only income is tinted; the sign and currency say the rest. */}
-                  <Money
-                    value={signedAmount(item)}
-                    currency={item.currency}
-                    signed={item.type === 'INCOME'}
-                  />
-                </td>
-                <td className="si-c-category">{renderCategoryCell(item)}</td>
-                <td
-                  className="si-c-duplicate"
-                  data-unique={item.duplicateStatus === 'UNIQUE' ? '' : undefined}
-                >
-                  {renderDuplicateCell(item)}
-                </td>
-                <td className="si-c-status">{renderStatusCell(item)}</td>
-                <td data-actions>
-                  <div className="si-actions">
-                    {editable(batch, item) && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => setEditingItem(item)}
-                        disabled={importing}
-                        aria-label={`Editar ${item.description ?? `linha ${item.sourceIndex}`}`}
-                      >
-                        <Pencil size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                    {item.status === 'IMPORTED' && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => setUndoingItem(item)}
-                        disabled={undoItem.isPending}
-                        aria-label={`Desfazer importação de ${item.description ?? `linha ${item.sourceIndex}`}`}
-                      >
-                        <Undo2 size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {filtered.length === 0 && (
+      {/* The box whose width picks one row or one card per transaction. */}
+      <div className="si-items-box">
+        <div className="table-wrap sticky si-ledger si-items">
+          <table className="data reflow si-table">
+            <caption className="visually-hidden">Lançamentos do extrato</caption>
+            <thead>
               <tr>
-                <td colSpan={8} className="si-empty-row">
-                  Nenhum lançamento corresponde ao filtro.
-                </td>
+                <th scope="col">Incluir</th>
+                <th scope="col">Data</th>
+                <th scope="col">Descrição</th>
+                <th scope="col" data-numeric>
+                  Valor ({totals.currency})
+                </th>
+                <th scope="col">Categoria</th>
+                <th scope="col">Situação</th>
+                <th scope="col">
+                  <span className="visually-hidden">Ações</span>
+                </th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {filtered.map((item) => (
+                <tr key={item.id} className={item.included ? undefined : 'si-row-excluded'}>
+                  <td className="si-c-include">
+                    <input
+                      type="checkbox"
+                      aria-label={`Incluir ${item.description ?? `linha ${item.sourceIndex}`}`}
+                      checked={item.included}
+                      disabled={!editable(batch, item) || patchItem.isPending || importing}
+                      onChange={(event) =>
+                        patchItem.mutate({
+                          batchId: batch.id,
+                          itemId: item.id,
+                          patch: { included: event.target.checked },
+                        })
+                      }
+                    />
+                  </td>
+                  <td className="si-c-date" data-secondary>
+                    {formatDate(item.postedDate)}
+                  </td>
+                  <td className="si-description">
+                    {item.description ?? '—'}
+                    {item.memo && <span className="si-memo">{item.memo}</span>}
+                  </td>
+                  <td data-numeric>
+                    {/* Only income is tinted; the sign and currency say the rest. */}
+                    <Money
+                      value={signedAmount(item)}
+                      currency={item.currency}
+                      signed={item.type === 'INCOME'}
+                    />
+                  </td>
+                  <td className="si-c-category">{renderCategoryCell(item)}</td>
+                  <td className="si-c-status">{renderStatusCell(item)}</td>
+                  <td data-actions>
+                    <div className="si-actions">
+                      {editable(batch, item) && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => setEditingItem(item)}
+                          disabled={importing}
+                          aria-label={`Editar ${item.description ?? `linha ${item.sourceIndex}`}`}
+                        >
+                          <Pencil size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                      {item.status === 'IMPORTED' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => setUndoingItem(item)}
+                          disabled={undoItem.isPending}
+                          aria-label={`Desfazer importação de ${item.description ?? `linha ${item.sourceIndex}`}`}
+                        >
+                          <Undo2 size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="si-empty-row">
+                    Nenhum lançamento corresponde ao filtro.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <ConfirmImportSection batch={batch} />

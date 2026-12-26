@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { ErrorState, LoadingCards } from '../../components/states'
 import { formatDate } from '../../lib/format'
@@ -27,10 +28,11 @@ const STATUS_BADGES: Record<StatementImportStatus, string> = {
   UNDONE: 'badge-neutral',
 }
 
-function BatchHeader({ batch }: { batch: BatchDetail }) {
+function BatchHeader({ batch, back }: { batch: BatchDetail; back: ReactNode }) {
   return (
     <header className="si-batch-header">
       <div className="si-batch-title">
+        {back}
         <h1>
           <span className="visually-hidden">Importação de extrato: </span>
           <span className="si-filename">{batch.originalFilename}</span>
@@ -79,27 +81,35 @@ function BatchHeader({ batch }: { batch: BatchDetail }) {
 export default function ImportDetail({ batchId, onBack }: ImportDetailProps) {
   const batch = useImportBatch(batchId)
 
+  // Beside the file name once the batch is here; alone while it loads or fails.
+  const back = (
+    <button type="button" className="btn btn-ghost si-back" onClick={onBack}>
+      <ArrowLeft size={16} aria-hidden="true" />
+      Voltar ao histórico
+    </button>
+  )
+
   return (
     <section aria-label="Detalhe da importação de extrato">
-      <button type="button" className="btn btn-ghost si-back" onClick={onBack}>
-        <ArrowLeft size={16} aria-hidden="true" />
-        Voltar ao histórico
-      </button>
-
-      {batch.isPending ? (
-        <LoadingCards variant="rows" count={4} />
-      ) : batch.isError ? (
-        <ErrorState error={batch.error} onRetry={() => batch.refetch()} />
-      ) : batch.data ? (
+      {batch.data && !batch.isError ? (
         <>
-          <BatchHeader batch={batch.data} />
+          <BatchHeader batch={batch.data} back={back} />
           {batch.data.status === 'NEEDS_MAPPING' ? (
             <CsvMappingStep batch={batch.data} />
           ) : (
             <ImportPreview batch={batch.data} />
           )}
         </>
-      ) : null}
+      ) : (
+        <>
+          {back}
+          {batch.isPending ? (
+            <LoadingCards variant="rows" count={4} />
+          ) : batch.isError ? (
+            <ErrorState error={batch.error} onRetry={() => batch.refetch()} />
+          ) : null}
+        </>
+      )}
     </section>
   )
 }
