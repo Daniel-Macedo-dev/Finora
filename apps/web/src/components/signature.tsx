@@ -65,8 +65,6 @@ export function Marco({
 /* ------------------------------------------------------------------ Régua */
 
 interface ReguaProps {
-  /** A dashed rule is the drop line of a timeline; the solid one frames and divides. */
-  variant?: 'solid' | 'dashed'
   /** The rule sweeps in from the left once on mount (not under reduced motion). */
   sweep?: boolean
   /** Delay of the sweep, as a CSS time ("60ms"), to draw several rules in turn. */
@@ -79,11 +77,11 @@ interface ReguaProps {
  * It frames a timeline, a day header or a divider that deserves to look drawn;
  * it is never put between every row of a list.
  */
-export function Regua({ variant = 'solid', sweep = false, delay, className = '' }: ReguaProps) {
+export function Regua({ sweep = false, delay, className = '' }: ReguaProps) {
   return (
     <span
       className={`regua ${className}`.trim()}
-      data-variant={variant}
+      data-variant="solid"
       data-sweep={sweep ? '' : undefined}
       style={delay ? ({ '--regua-delay': delay } as CSSProperties) : undefined}
       aria-hidden="true"
@@ -294,8 +292,6 @@ export function MiniCard() {
 interface ArcoFechadoProps {
   /** Pixel size of the square; 24 is the reference, 14 fits a pill. */
   size?: number
-  /** Positive achievements are green; savings milestones are brass. */
-  tone?: 'positive' | 'brand'
 }
 
 /**
@@ -303,8 +299,8 @@ interface ArcoFechadoProps {
  * datum above the tick. Beside a positive achievement (an invoice settled, a goal
  * reached, a healthy savings rate), never beside a neutral figure.
  */
-export function ArcoFechado({ size = 24, tone = 'positive' }: ArcoFechadoProps) {
-  const color = tone === 'positive' ? 'var(--positive)' : 'var(--brand-border)'
+export function ArcoFechado({ size = 24 }: ArcoFechadoProps) {
+  const color = 'var(--positive)'
   return (
     <svg
       className="arco-fechado"

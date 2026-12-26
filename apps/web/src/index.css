@@ -67,11 +67,8 @@
   /* Legacy size scale, kept so feature sheets keep resolving. */
   --text-xs: var(--fs-caption);
   --text-sm: var(--fs-label);
-  --text-base: var(--fs-body-md);
-  --text-md: var(--fs-body-lg);
   --text-lg: 1.125rem;
   --text-xl: 1.25rem;
-  --text-2xl: 1.5rem;
 
   /* Spacing scale: the 4 px grid */
   --space-xs: 0.25rem;
@@ -89,7 +86,6 @@
   --space-4: 1rem;
   --space-5: 1.5rem;
   --space-6: 2rem;
-  --space-7: 3rem;
 
   --space-20: 1.25rem;
 
@@ -123,8 +119,6 @@
   --dur-sheet: var(--dur-enter);
   --enter-rise: 4px;
   --press-scale: 0.985;
-  --transition-fast: var(--dur-fast) var(--ease);
-  --transition-base: var(--dur-enter) var(--ease);
 
   /* Layout */
   --page-max-width: 1080px;
@@ -267,12 +261,10 @@
   --shadow-raised: 0 2px 8px oklch(0.2 0.01 80 / 0.06);
   --shadow-overlay: 0 16px 40px oklch(0.2 0.01 80 / 0.14);
   --elev-raised: var(--shadow-raised);
-  --elev-raised-up: 0 -2px 8px oklch(0.2 0.01 80 / 0.06);
   --elev-overlay: var(--shadow-overlay);
   --backdrop: oklch(0.2 0.01 80 / 0.4);
   --scroll-cue: transparent;
 
-  --skeleton-shine: transparent;
   /* The select's own chevron (a 16px Lucide ChevronDown, stroke 1.75, pencil charcoal). */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23433f38' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   /* Check and dash marks of the checkbox, drawn in ink on the brass fill. */
@@ -313,7 +305,6 @@
   --cta-ink: #15171a;
   --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.5);
   --elev-raised: none;
-  --elev-raised-up: none;
   --elev-overlay: var(--shadow-overlay);
 
   --positive: #62d68c;
@@ -368,7 +359,6 @@
   --backdrop: rgba(0, 0, 0, 0.55);
   --scroll-cue: transparent;
 
-  --skeleton-shine: transparent;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bcc1c7' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10h9' fill='none' stroke='%2315171a' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
