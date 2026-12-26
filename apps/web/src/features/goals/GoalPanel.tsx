@@ -5,7 +5,7 @@ import { formatDate, formatPercent } from '../../lib/format'
 import type { PendingState } from '../../offline/outbox/projection'
 import { AWAITING_SYNC_MESSAGE } from '../../offline/outbox/useOutbox'
 import PendingBadge from '../offline-sync/PendingBadge'
-import { targetUrgency, untilTargetDate } from './goal-dates'
+import { contributionMonths, targetUrgency, untilTargetDate } from './goal-dates'
 import type { Goal } from './types'
 
 /** A goal as the page shows it, saved or still in the offline queue. */
@@ -49,6 +49,11 @@ export default function GoalPanel({
   // Calendar words for the target date; only while the goal is open.
   const urgency = goal.targetDate && open ? targetUrgency(goal.targetDate, today) : null
   const until = goal.targetDate && open ? untilTargetDate(goal.targetDate, today) : null
+  // How many months the monthly amount covers; said only when it is more than one.
+  const months =
+    goal.targetDate && goal.suggestedMonthlyContribution !== null
+      ? contributionMonths(goal.targetDate, today)
+      : 1
   const state = goal.status === 'ARCHIVED' ? 'archived' : open ? 'open' : 'done'
   // A date that calls for money and no monthly figure from the server (long
   // past): what is left takes the large place.
@@ -73,7 +78,8 @@ export default function GoalPanel({
         {goal.targetDate ? (
           <span>
             Data alvo: {formatDate(goal.targetDate)}
-            {urgency === null && until && <> · {until}</>}
+            {/* One count of months per panel: the monthly amount's, when it has one. */}
+            {urgency === null && until && months === 1 && <> · {until}</>}
           </span>
         ) : (
           open && <span>Sem data alvo</span>
@@ -140,7 +146,7 @@ export default function GoalPanel({
           )}
           {goal.suggestedMonthlyContribution !== null && (
             <p className="goal-ask">
-              Guarde{' '}
+              Guarde{months > 1 && ` por ${months} meses`}{' '}
               <span className="goal-ask-value">
                 <Money value={goal.suggestedMonthlyContribution} currency={goal.currency} />
                 /mês
