@@ -1,13 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { Plus, Pencil, Trash2, PiggyBank, CheckCircle2, Archive } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
-import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
-import { EmptyState, ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
+import { EmptyState, ErrorState, errorMessage } from '../../components/states'
 import useRecordConfirmation from '../../components/useRecordConfirmation'
-import { formatDate, formatPercent } from '../../lib/format'
+import { formatPercent } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import {
   currencyFractionDigits,
@@ -21,12 +20,13 @@ import {
 } from '../../lib/money'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { localId, projectList } from '../../offline/outbox/projection'
-import { AWAITING_SYNC_MESSAGE } from '../../offline/outbox/useOutbox'
 import { useBaseCurrency } from '../commitments/api'
-import PendingBadge, { StaleTotalsWarning } from '../offline-sync/PendingBadge'
+import { StaleTotalsWarning } from '../offline-sync/PendingBadge'
 import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, useUpdateGoal } from './api'
-import { brToIso, isoToBr, maskDate, untilTargetDate } from './goal-dates'
+import GoalPanel, { type GoalRow } from './GoalPanel'
+import GoalsLoading from './GoalsLoading'
+import { brToIso, compareTargetDates, isoToBr, maskDate } from './goal-dates'
 import type { Goal, GoalRequest } from './types'
 import './goals.css'
 
@@ -44,12 +44,6 @@ const EMPTY_FORM: FormState = {
   current: '',
   targetDate: '',
   archived: false,
-}
-
-/** A goal as the page shows it, saved or still in the offline queue. */
-type GoalRow = Omit<Goal, 'percentAchieved'> & {
-  /** The server's figure; null while a queued change waits to be applied. */
-  percentAchieved: number | null
 }
 
 /** The groups the page is written in, in reading order. */
@@ -253,6 +247,15 @@ export default function GoalsPage() {
   const today = todayIso()
   const inProgress = rows.filter(({ item }) => item.status === 'IN_PROGRESS')
   const activeCount = inProgress.length
+  // The groups that have something to show. Only the open goals are reordered:
+  // the date that comes first is the one that asks for money first.
+  const groups = GOAL_GROUPS.map((group) => {
+    const groupRows = rows.filter(({ item }) => item.status === group.status)
+    if (group.status === 'IN_PROGRESS') {
+      groupRows.sort((a, b) => compareTargetDates(a.item.targetDate, b.item.targetDate))
+    }
+    return { ...group, rows: groupRows }
+  }).filter((group) => group.rows.length > 0)
   // The goal with the highest returned percentage; a plain pick, no arithmetic.
   // A goal with no percentage from the server (still queued) is not a candidate.
   const closest = inProgress.reduce<(GoalRow & { percentAchieved: number }) | null>(
@@ -263,217 +266,109 @@ export default function GoalsPage() {
     null,
   )
 
+  // The first open goal is the one that needs money first. A goal that only
+  // exists in the queue cannot take a contribution yet, so it does not lead.
+  const first = inProgress.length > 0 ? groups[0].rows[0].item : null
+  const leadId = first && first.id >= 0 ? first.id : null
+
   return (
     <>
       <PageHeader
         title="Metas de poupança"
         description="Acompanhe reservas e objetivos de compra com progresso real."
         actions={
-          <button type="button" className="btn btn-primary" onClick={openCreate}>
+          // One primary action: it gives way to the contribution that comes first.
+          <button
+            type="button"
+            className={`btn ${goals.isPending || leadId !== null ? 'btn-secondary' : 'btn-primary'}`}
+            onClick={openCreate}
+          >
             <Plus size={16} aria-hidden="true" />
             Nova meta
           </button>
         }
       />
 
-      {goals.isPending ? (
-        <LoadingCards variant="rows" count={4} />
-      ) : goals.isError ? (
-        <ErrorState error={goals.error} onRetry={() => goals.refetch()} />
-      ) : goals.data && rows.length === 0 ? (
-        <EmptyState
-          title="Nenhuma meta criada"
-          description="Crie metas como reserva de emergência ou uma viagem e registre aportes ao longo do tempo."
-          action={
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} aria-hidden="true" />
-              Nova meta
-            </button>
-          }
-        />
-      ) : goals.data ? (
-        <>
-          {/* Progress is the server's currentAmount measured against a target
-              that may itself be waiting in the queue, so the percentage belongs
-              to neither state until the queue drains. */}
-          <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
-          <section className="goal-summary enter" aria-label="Resumo das metas">
-            <p className="goal-summary-lead">
-              {activeCount === 0
-                ? 'Nenhuma meta em andamento'
-                : `${activeCount} ${activeCount === 1 ? 'meta em andamento' : 'metas em andamento'}`}
-            </p>
-            {closest && closest.percentAchieved > 0 && (
-              <p className="goal-summary-sentence">
-                Mais perto de concluir: <strong>{closest.name}</strong>, com{' '}
-                {formatPercent(closest.percentAchieved)} alcançado.
-              </p>
-            )}
-          </section>
-
-          {GOAL_GROUPS.map((group) => {
-            const groupRows = rows.filter(({ item }) => item.status === group.status)
-            if (groupRows.length === 0) {
-              return null
+      {/* Every state sits in the wall, so the title row keeps the same edges. */}
+      <div className="goal-wall">
+        {goals.isPending ? (
+          <GoalsLoading />
+        ) : goals.isError ? (
+          <ErrorState error={goals.error} onRetry={() => goals.refetch()} />
+        ) : goals.data && rows.length === 0 ? (
+          <EmptyState
+            title="Nenhuma meta criada"
+            description="Crie metas como reserva de emergência ou uma viagem e registre aportes ao longo do tempo."
+            action={
+              <button type="button" className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} aria-hidden="true" />
+                Nova meta
+              </button>
             }
-            return (
+          />
+        ) : goals.data ? (
+          <>
+            {/* Progress is the server's currentAmount measured against a target
+                that may itself be waiting in the queue, so the percentage belongs
+                to neither state until the queue drains. */}
+            <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
+            {/* The title of the open goals shares its line with the summary, so
+                the wall starts high enough for two rows of panels. With none
+                open the summary has the line to itself. */}
+            <div className="goal-bar">
+              {activeCount > 0 && (
+                <h2 id={`goal-group-${groups[0].status}`} className="goal-section-title">
+                  {groups[0].title}
+                </h2>
+              )}
+              <section className="goal-summary" aria-label="Resumo das metas">
+                <p className="goal-summary-lead">
+                  {activeCount === 0
+                    ? 'Nenhuma meta em andamento'
+                    : activeCount === 1
+                      ? '1 meta'
+                      : `${activeCount} metas, em ordem de data alvo`}
+                </p>
+                {closest && closest.percentAchieved > 0 && (
+                  <p className="goal-summary-sentence">
+                    Mais perto de concluir: <strong>{closest.name}</strong>, com{' '}
+                    {formatPercent(closest.percentAchieved)} alcançado.
+                  </p>
+                )}
+              </section>
+            </div>
+
+            {groups.map((group) => (
               <section
                 key={group.status}
                 className="goal-section"
                 aria-labelledby={`goal-group-${group.status}`}
               >
-                <h2 id={`goal-group-${group.status}`} className="goal-section-title">
-                  {group.title}
-                </h2>
+                {group.status !== 'IN_PROGRESS' && (
+                  <h2 id={`goal-group-${group.status}`} className="goal-section-title">
+                    {group.title}
+                  </h2>
+                )}
                 <ul className="goal-list">
-                  {groupRows.map(({ item: goal, pending }) => {
-                    // Presentation only: the bar is the returned percent, held inside the
-                    // track. With no percent from the server there is no bar to draw.
-                    const percent = goal.percentAchieved
-                    const barWidth = percent === null ? null : Math.min(Math.max(percent, 0), 100)
-                    // Calendar words for the target date; only while the goal is open.
-                    const untilHint =
-                      goal.targetDate && goal.status === 'IN_PROGRESS'
-                        ? untilTargetDate(goal.targetDate, today)
-                        : null
-                    return (
-                      <li
-                        key={goal.id}
-                        className={`goal-row${goal.status === 'ARCHIVED' ? ' goal-row-archived' : ''}`}
-                      >
-                        <div className="goal-head">
-                          <h3 className="goal-name">{goal.name}</h3>
-                          {pending && <PendingBadge state={pending} />}
-                          {!pending && goal.status === 'COMPLETED' && (
-                            <span className="badge badge-positive">
-                              <CheckCircle2 size={13} aria-hidden="true" /> Concluída
-                            </span>
-                          )}
-                          {!pending && goal.status === 'ARCHIVED' && (
-                            <span className="badge badge-neutral">
-                              <Archive size={13} aria-hidden="true" /> Arquivada
-                            </span>
-                          )}
-                        </div>
-                        <div className="goal-figures">
-                          <p className="goal-amounts">
-                            <span className="goal-current">
-                              <Money value={goal.currentAmount} currency={goal.currency} />
-                            </span>{' '}
-                            <span className="goal-target">
-                              de <Money value={goal.targetAmount} currency={goal.currency} />
-                            </span>
-                          </p>
-                          <p className="goal-percent">
-                            {percent === null ? (
-                              'Percentual depois de sincronizar'
-                            ) : (
-                              <>
-                                <strong>{formatPercent(percent)}</strong>
-                                <span className="goal-percent-word"> alcançado</span>
-                              </>
-                            )}
-                          </p>
-                        </div>
-                        {/* An image whose name states the value, like the budget bars. */}
-                        {barWidth === null ? (
-                          <div
-                            className="goal-track goal-track-unknown"
-                            role="img"
-                            aria-label={`${goal.name}: percentual indisponível`}
-                          />
-                        ) : (
-                          <div
-                            className="goal-track"
-                            role="img"
-                            aria-label={`${goal.name}: ${formatPercent(percent)} da meta`}
-                          >
-                            <div className="goal-fill" style={{ width: `${barWidth}%` }} />
-                          </div>
-                        )}
-                        {(goal.status !== 'COMPLETED' || goal.targetDate) && (
-                          <div className="goal-meta">
-                            {goal.status !== 'COMPLETED' && (
-                              <span>
-                                Faltam{' '}
-                                <Money value={goal.remainingAmount} currency={goal.currency} />
-                              </span>
-                            )}
-                            {goal.targetDate && (
-                              <span className="goal-when">
-                                Data alvo: {formatDate(goal.targetDate)}
-                                {untilHint && <> · {untilHint}</>}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {goal.suggestedMonthlyContribution !== null && (
-                          <p className="goal-suggest">
-                            Guarde{' '}
-                            <Money
-                              value={goal.suggestedMonthlyContribution}
-                              currency={goal.currency}
-                            />
-                            /mês
-                          </p>
-                        )}
-                        {deletion.lateRefusals
-                          .filter((refusal) => refusal.id === goal.id)
-                          .map(({ id, error }) => (
-                            <div key={id} role="alert" className="field-error">
-                              {writeFailure(`Não foi possível excluir “${goal.name}”`, `“${goal.name}”`, error)}
-                            </div>
-                          ))}
-                        <div className="goal-actions">
-                          {/* A contribution is a delta against the balance at the
-                              moment it runs, so it cannot be replayed from a queue.
-                              Once the goal is no longer in progress it steps back to a
-                              ghost button: still there, no longer the page's loudest. */}
-                          <button
-                            type="button"
-                            className={`btn goal-contribute ${
-                              goal.status === 'IN_PROGRESS' ? 'btn-secondary' : 'btn-ghost'
-                            }`}
-                            data-offline-blocked="true"
-                            // A goal that only exists in the queue has no server id to
-                            // contribute against, so the control stays out of reach until
-                            // the creation has actually been applied.
-                            disabled={goal.id < 0}
-                            aria-label={`Registrar aporte em ${goal.name}`}
-                            title={goal.id < 0 ? AWAITING_SYNC_MESSAGE : undefined}
-                            onClick={() => openContribute(goal)}
-                          >
-                            <PiggyBank size={16} aria-hidden="true" />
-                            <span className="goal-contribute-label">Registrar aporte</span>
-                          </button>
-                          <span className="goal-icon-actions">
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-icon"
-                              onClick={() => openEdit(goal)}
-                              aria-label={`Editar ${goal.name}`}
-                            >
-                              <Pencil size={16} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-icon"
-                              onClick={() => deletion.open(goal)}
-                              aria-label={`Excluir ${goal.name}`}
-                            >
-                              <Trash2 size={16} aria-hidden="true" />
-                            </button>
-                          </span>
-                        </div>
-                      </li>
-                    )
-                  })}
+                  {group.rows.map(({ item: goal, pending }) => (
+                    <GoalPanel
+                      key={goal.id}
+                      goal={goal}
+                      lead={goal.id === leadId}
+                      pending={pending}
+                      today={today}
+                      refusals={deletion.lateRefusals.filter((refusal) => refusal.id === goal.id)}
+                      onContribute={() => openContribute(goal)}
+                      onEdit={() => openEdit(goal)}
+                      onDelete={() => deletion.open(goal)}
+                    />
+                  ))}
                 </ul>
               </section>
-            )
-          })}
-        </>
-      ) : null}
+            ))}
+          </>
+        ) : null}
+      </div>
 
       <Dialog
         open={formOpen}

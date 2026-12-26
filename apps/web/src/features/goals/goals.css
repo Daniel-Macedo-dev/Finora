@@ -1,263 +1,412 @@
-/* Goals, direction "Caderno": a one-line summary, then the goals in ruled rows
-   grouped by status. No stacked boxes. Tokens only (index.css). */
+/* Goals: a wall of progress panels, the earliest target date first. Each panel
+   is built around a vertical gauge of the returned percentage. Tokens only
+   (index.css). */
 
-/* ---------- summary: one line, so the goals start high on a phone ---------- */
+/* ---------- width: the page runs wider than the column ---------- */
 
+/* The title row and the wall share both edges; the app header keeps the column. */
+.app-main:has(> .goal-wall) {
+  max-width: calc(1600px + var(--page-gutter) * 2);
+}
+
+/* A little less air under the title, so two rows of panels fit the window. */
+.app-main:has(> .goal-wall) > .page-header {
+  margin-bottom: var(--space-md);
+}
+
+.goal-wall {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* ---------- the line above the wall ---------- */
+
+.goal-bar,
 .goal-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-xs) var(--space-md);
-  padding-block: var(--space-sm) var(--space-md);
-  border-bottom: 1px solid var(--border);
+}
+
+.goal-bar {
+  margin-bottom: var(--space-sm);
+}
+
+.goal-summary {
+  min-width: 0;
 }
 
 .goal-summary-lead {
-  font-family: var(--font-serif);
-  font-size: var(--fs-title);
-  font-weight: var(--fw-serif);
-  line-height: var(--lh-title);
+  color: var(--ink-secondary);
 }
 
 .goal-summary-sentence {
   min-width: 0;
   color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
 }
 
 .goal-summary-sentence strong {
   color: var(--ink-primary);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   overflow-wrap: anywhere;
 }
 
-/* ---------- groups and ruled rows ---------- */
+/* ---------- the wall ---------- */
 
-.goal-section {
-  padding-top: var(--space-lg);
+.goal-section + .goal-section {
+  margin-top: var(--space-md);
 }
 
-.goal-section-title {
-  padding-bottom: var(--space-xs);
+.goal-section + .goal-section .goal-section-title {
+  margin-bottom: var(--space-sm);
 }
 
 .goal-list {
+  display: grid;
+  /* 18rem: three across at 1000 wide, four at 1280, five at 1920, with or
+     without a scrollbar. One goal keeps one column. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  column-gap: var(--space-sm);
+  align-items: start;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-/* One shape for every row:
-     1  name (and badge) ............. actions
-     2  saved of target ............... percent
-     3  bar, full width
-     4  what is left ................. target date and how far it is
-     5  how much to put aside each month
-   The actions share the line of the name; the bar always runs the full width. */
-.goal-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space-md);
-  row-gap: var(--space-xs);
-  align-items: center;
-  padding-block: var(--space-md);
-  border-bottom: 1px solid var(--border);
+/* Four blocks stacked, each as tall as its content: panels side by side share
+   only their top edge, and a short one ends sooner than its neighbour. */
+.goal-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-bottom: var(--space-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
-.goal-row:last-child {
-  border-bottom: none;
-}
+/* ---------- the date: first line of the panel ---------- */
 
-.goal-head {
-  grid-column: 1;
-  grid-row: 1;
+.goal-date {
   display: flex;
   flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--space-sm);
+  padding: var(--space-xs) 0.75rem;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.goal-date strong {
+  font-weight: var(--fw-strong);
+}
+
+.goal-date svg {
+  flex: none;
+}
+
+/* Past and near dates take a filled band with a word and an icon: the colour
+   only repeats what both already say. */
+.goal-panel[data-urgency='past'] {
+  border-color: var(--negative);
+}
+
+.goal-panel[data-urgency='past'] .goal-date {
+  background: var(--negative-soft);
+  color: var(--negative);
+}
+
+.goal-panel[data-urgency='near'] {
+  border-color: var(--warning);
+}
+
+.goal-panel[data-urgency='near'] .goal-date {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+/* The word and the icon carry the tone; the date is read in full ink. */
+.goal-panel[data-urgency] .goal-date span {
+  color: var(--ink-primary);
+}
+
+/* After the urgency borders, so every panel answers the pointer the same way. */
+.goal-panel:hover,
+.goal-panel:focus-within {
+  border-color: var(--control-border);
+}
+
+/* ---------- name ---------- */
+
+.goal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
   align-items: center;
   gap: var(--space-xs) var(--space-sm);
   min-width: 0;
+  padding: var(--space-xs) 0.75rem 0;
 }
 
 .goal-name {
-  /* The title wraps before it is squeezed below a readable measure. */
-  flex: 1 1 8rem;
   min-width: 0;
+  max-width: 100%;
   font-size: var(--fs-body-lg);
-  line-height: var(--lh-body-lg);
+  font-weight: var(--fw-strong);
+  line-height: 1.3;
   overflow-wrap: anywhere;
-  /* Balanced lines would narrow a long name to a column beside the actions. */
   text-wrap: pretty;
 }
 
-.goal-actions {
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
+/* ---------- the picture and its figures ---------- */
+
+.goal-body {
+  display: grid;
+  grid-template-columns: clamp(3rem, 18%, 6rem) minmax(0, 1fr);
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0.75rem;
 }
 
-.goal-icon-actions {
-  display: flex;
+/* A gauge that fills from the bottom, as tall as the figures beside it and no
+   taller than the limit, whatever the window. The ring makes the whole gauge
+   readable at 3:1 (WCAG 1.4.11). */
+.goal-track {
+  position: relative;
+  /* No taller than the shortest figures, so the gauge opens no blank under them. */
+  min-height: 4.5rem;
+  max-height: 10rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--control-border);
+  overflow: hidden;
+}
+
+/* Quarter marks, drawn over the fill. */
+.goal-track:not(.goal-track-unknown)::after {
+  content: '';
+  position: absolute;
+  inset: 25% 0;
+  border-block: 1px solid var(--control-border);
+  background: linear-gradient(var(--control-border), var(--control-border)) center / 100% 1px no-repeat;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* No percentage from the server yet: a dashed empty gauge says "unknown", not "zero". */
+.goal-track-unknown {
+  background: transparent;
+  box-shadow: none;
+  border: 2px dashed var(--control-border);
+}
+
+.goal-fill {
+  position: absolute;
+  inset: auto 0 0;
+  min-height: var(--space-xs);
+  background: var(--brand);
+  /* The level itself is a line, readable where the brass meets the empty part. */
+  border-top: 2px solid var(--brand-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .goal-panel {
+    transition: border-color var(--dur-hover) var(--ease);
+  }
+
+  .goal-fill {
+    transform-origin: bottom;
+    animation: goal-rise var(--dur-stroke) var(--ease);
+    transition: height var(--dur-stroke) var(--ease);
+  }
+
+  @keyframes goal-rise {
+    from {
+      transform: scaleY(0);
+    }
+  }
 }
 
 .goal-figures {
-  grid-column: 1 / -1;
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-xs) var(--space-md);
-  margin-top: var(--space-xs);
-}
-
-.goal-amounts {
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.goal-current {
-  font-family: var(--font-serif);
-  font-size: var(--fs-title);
-  font-weight: var(--fw-serif);
-  line-height: var(--lh-title);
-}
-
-.goal-target {
-  color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
+  flex-direction: column;
+  gap: calc(var(--space-xs) / 2);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .goal-percent {
   color: var(--ink-secondary);
   font-size: var(--fs-label);
-  font-variant-numeric: lining-nums tabular-nums;
   line-height: var(--lh-label);
 }
 
 .goal-percent strong {
   color: var(--ink-primary);
-  font-size: var(--fs-body-lg);
-  font-weight: 600;
-  line-height: var(--lh-body-lg);
+  font-size: var(--fs-display);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-display);
+  letter-spacing: var(--ls-display);
 }
 
-/* 12px track, thick enough to read the length at a glance on a phone. The ring
-   makes the whole track readable at 3:1 (WCAG 1.4.11); the brand fill clears 3:1
-   against the track in both themes. */
-.goal-track {
-  grid-column: 1 / -1;
-  height: calc(var(--space-sm) + var(--space-xs));
-  border-radius: var(--radius-full);
-  background: var(--bg-inset);
-  box-shadow: inset 0 0 0 1px var(--control-border);
-  overflow: hidden;
-  margin-block: var(--space-xs);
+.goal-current {
+  font-size: var(--fs-figure);
+  line-height: var(--lh-figure);
 }
 
-/* No percentage from the server yet: a dashed empty track says "unknown", not "zero". */
-.goal-track-unknown {
-  background: transparent;
-  box-shadow: none;
-  border: 1px dashed var(--control-border);
+.goal-current .money {
+  font-weight: var(--fw-strong);
 }
 
-.goal-fill {
-  height: 100%;
-  border-radius: var(--radius-full);
-  min-width: var(--space-xs);
-  background: var(--brand);
+.goal-target,
+.goal-remaining {
+  color: var(--ink-secondary);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .goal-fill {
-    transition: width var(--dur-sheet) var(--ease);
-  }
+/* "de R$ …" moves to its own line in one piece; it only breaks inside when it
+   is wider than the whole column. */
+.goal-target {
+  display: inline-block;
 }
 
-.goal-meta {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-xs) var(--space-md);
+/* How much to put aside each month: the figure the person can act on, right
+   under what is left. */
+.goal-ask {
   color: var(--ink-secondary);
   font-size: var(--fs-label);
-  font-variant-numeric: lining-nums tabular-nums;
   line-height: var(--lh-label);
 }
 
-.goal-when {
-  margin-left: auto;
-}
-
-/* Nothing before it (a finished goal has nothing left to say): stay on the left. */
-.goal-when:first-child {
-  margin-left: 0;
-}
-
-/* The one number the person can act on, said in a sentence and not as a footnote. */
-.goal-suggest {
-  grid-column: 1 / -1;
-  margin-top: var(--space-xs);
+.goal-ask-value {
+  display: block;
   color: var(--brand-ink);
-  font-size: var(--fs-body-md);
-  font-variant-numeric: lining-nums tabular-nums;
-  font-weight: 600;
-  line-height: var(--lh-body-md);
+  font-size: 1.25rem;
+  font-weight: var(--fw-strong);
+  line-height: 1.25;
+}
+
+.goal-ask-value .money {
+  font-weight: var(--fw-strong);
+}
+
+/* ---------- actions ---------- */
+
+.goal-foot {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  padding: 0 0.75rem var(--space-sm);
+}
+
+.goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.goal-actions .goal-contribute {
+  flex: 1 1 auto;
+  /* With large text the label is wider than the panel: it breaks inside its button. */
+  white-space: normal;
+  padding-block: var(--space-xs);
+}
+
+.goal-contribute svg {
+  flex: none;
+}
+
+.goal-icon-actions {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+/* Edit and delete stay in reach without competing with the contribution. */
+.goal-icon-actions .btn {
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+
+/* ---------- finished and archived: less room, quieter action ---------- */
+
+.goal-panel:not([data-state='open']) .goal-contribute {
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+
+.goal-panel:not([data-state='open']) .goal-body {
+  grid-template-columns: var(--space-md) minmax(0, 1fr);
+}
+
+.goal-panel:not([data-state='open']) .goal-track {
+  min-height: 0;
+}
+
+.goal-panel:not([data-state='open']) .goal-track::after {
+  content: none;
+}
+
+.goal-panel:not([data-state='open']) .goal-percent strong {
+  font-size: var(--fs-body-lg);
 }
 
 /* Archived: said in words and in the badge, kept at full contrast. The ink steps
    down one tier (still above 4.5:1) and the fill goes neutral. No opacity. */
-.goal-row-archived .goal-name,
-.goal-row-archived .goal-current {
+.goal-panel[data-state='archived'] .goal-name,
+.goal-panel[data-state='archived'] .goal-current,
+.goal-panel[data-state='archived'] .goal-percent strong {
   color: var(--ink-secondary);
 }
 
-.goal-row-archived .goal-fill {
+.goal-panel[data-state='archived'] .goal-fill {
   background: var(--ink-muted);
+  border-top-color: var(--ink-secondary);
 }
 
-/* On a phone the three actions share the line of the name, so each one is an icon
-   in a 44px target (the minimum) and the name keeps as much width as possible.
-   The words stay in the markup for the accessible name. The percent loses the
-   word "alcançado" for the same reason: it fits beside the amounts, and the
-   bar's own name still says what it measures. */
-@media (max-width: 639px) {
-  .goal-actions .btn {
-    min-height: var(--target-min);
-  }
+/* ---------- loading: the same panel, with still blocks where the text goes ---------- */
 
-  .goal-actions .btn-icon,
-  .goal-contribute {
-    min-width: var(--target-min);
-  }
+.goal-skeleton-summary,
+.goal-skeleton-line,
+.goal-skeleton-name,
+.goal-skeleton-percent,
+.goal-skeleton-action {
+  display: block;
+  height: 0.875rem;
+}
 
-  .goal-contribute {
-    /* Contains the visually hidden label, which would otherwise be placed
-       against a distant ancestor and can widen the page. */
-    position: relative;
-    padding: 0;
-  }
+.goal-skeleton-summary {
+  width: min(100%, 20rem);
+  height: 1.25rem;
+}
 
-  .goal-contribute-label,
-  .goal-percent-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+.goal-skeleton-line {
+  width: 75%;
+}
 
-  .goal-percent {
-    position: relative;
-  }
+.goal-skeleton-name {
+  width: 60%;
+  height: 1.25rem;
+}
 
-  /* A date that wraps to its own line starts at the left edge like the rest. */
-  .goal-when {
-    margin-left: 0;
-  }
+.goal-skeleton-percent {
+  width: 50%;
+  height: 1.75rem;
+}
+
+/* The date row and the body take the height of an open goal with a monthly
+   figure, so the buttons stay where they are when the goals arrive. */
+.goal-date .goal-skeleton-line {
+  margin-block: calc((var(--fs-label) * var(--lh-label) - 0.875rem) / 2);
+}
+
+.goal-skeleton-track {
+  min-height: 7.6875rem;
+}
+
+.goal-skeleton-action {
+  height: var(--target-min);
 }
 
 /* A 24px box inside a 44px target comes from index.css; the label only has to be
@@ -291,12 +440,4 @@
 
 .field-error.goal-dialog-text {
   color: var(--negative);
-}
-
-/* ---------- 640px and up ---------- */
-
-@media (min-width: 640px) {
-  .goal-row {
-    padding-block: var(--space-lg);
-  }
 }
