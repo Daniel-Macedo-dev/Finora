@@ -395,6 +395,52 @@ describe('the comparison with the month before, past the current year', () => {
   })
 })
 
+describe('a person who only has card purchases', () => {
+  const purchase = {
+    id: 1, cardId: 1, cardName: 'Cartão Roxo', description: 'Fone', purchaseDate: `${now}-01`,
+    totalAmount: 320, currency: 'BRL', installmentCount: 1,
+  }
+
+  /** Everything else is empty: no account, no transaction, nothing in the month. */
+  function cardOnly(purchases: unknown[]) {
+    server(new Map())
+    const fetchMock = vi.mocked(fetch)
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      const response = await answer(input, init)
+      if (!String(input).includes('/dashboard?')) return response
+      return new Response(
+        JSON.stringify({
+          ...(await response.json()),
+          accountBalances: emptyTotals('BRL'),
+          cards: { recentPurchases: purchases },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+  }
+
+  const firstUse = 'Registre sua primeira transação para ver o resumo do mês'
+
+  it('sees the sentence, the six months and "Observações"', async () => {
+    cardOnly([purchase])
+    open()
+    expect(await leftOver()).toHaveLength(6)
+    expect(sentence()).toContain('nenhum lançamento neste mês')
+    expect(screen.getByRole('button', { name: /^Observações/ })).toBeInTheDocument()
+    expect(screen.queryByText(firstUse)).not.toBeInTheDocument()
+  })
+
+  it('with no purchase either, keeps the first-use screen', async () => {
+    cardOnly([])
+    open()
+    expect(await screen.findByText(firstUse)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Observações/ })).not.toBeInTheDocument()
+  })
+})
+
+/* ---------- focus while the next month loads ---------- */
+
 describe('month summary while the chosen month loads', () => {
   const two = addMonths(now, -2)
 

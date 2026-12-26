@@ -210,6 +210,8 @@ export default function DashboardPage() {
     data.income.byCurrency.length > 0 ||
     data.expense.byCurrency.length > 0 ||
     data.recentTransactions.length > 0 ||
+    // A card purchase is data too, even before any of it reaches a month's figures.
+    (data.cards?.recentPurchases.length ?? 0) > 0 ||
     data.accountBalances.byCurrency.length > 0
 
   const count = insights.data?.insights.length
