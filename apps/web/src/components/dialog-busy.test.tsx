@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { BrowserRouter, Link, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import mainSource from '../main.tsx?raw'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../offline/connection'
 import { setOfflineUnlocked } from '../offline/session'
 import Dialog from './Dialog'
@@ -210,15 +211,38 @@ describe('a dialog whose save is unanswered', () => {
 
 /* ---------- the browser's back and forward, and links: real router and history ---------- */
 
-/** Every step the history took, refused ones included. */
-let steps = 0
-window.addEventListener('popstate', () => { steps += 1 }, true)
+/**
+ * Every step the history took, refused ones included. Hoisted: registered ahead
+ * of the module's own listener, so counting needs no capture order.
+ */
+const history = vi.hoisted(() => {
+  const counted = { steps: 0 }
+  window.addEventListener('popstate', () => { counted.steps += 1 })
+  return counted
+})
 
-/** Asks the history to move, and lets a refused step walk back. */
+/**
+ * As Chromium does it: `popstate` listeners on `window` run in the order they
+ * were registered, capture or not. jsdom would run capture ones first.
+ */
+function ignoreCaptureOnPopstate() {
+  const add = window.addEventListener.bind(window)
+  const remove = window.removeEventListener.bind(window)
+  vi.spyOn(window, 'addEventListener').mockImplementation(
+    (type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) =>
+      add(type, listener, type === 'popstate' ? false : options),
+  )
+  vi.spyOn(window, 'removeEventListener').mockImplementation(
+    (type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) =>
+      remove(type, listener, type === 'popstate' ? false : options),
+  )
+}
+
+/** Asks the history to move, and lets a refused step be undone. */
 async function traverse(delta: number) {
-  const before = steps
+  const before = history.steps
   act(() => window.history.go(delta))
-  await waitFor(() => expect(steps).toBeGreaterThan(before))
+  await waitFor(() => expect(history.steps).toBeGreaterThan(before))
   await act(() => new Promise<void>((done) => setTimeout(done, 50)))
 }
 
@@ -240,6 +264,7 @@ function FormPage({ own }: { own: boolean }) {
           <input aria-label="Nome" />
           <Link to="/next"><span>Outra área</span></Link>
           <a href="/next">Endereço direto</a>
+          <a href="/next" target="_blank" rel="noreferrer">Nova janela daqui</a>
           <a href="https://example.com" target="_blank" rel="noreferrer">Oferta</a>
           {own ? <button type="submit">Salvar</button> : (
             <FormActions busy={busy} submitLabel="Salvar" onCancel={() => setOpen(false)} />
@@ -266,8 +291,14 @@ function App({ own }: { own: boolean }) {
 
 describe('leaving a held dialog by the history or by a link', () => {
   beforeEach(() => {
+    ignoreCaptureOnPopstate()
     act(() => reportApiReachability(true))
     window.history.replaceState(null, '', '/start')
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('is listening before the router mounts: main.tsx loads the module itself', () => {
+    expect(mainSource).toMatch(/^import '\.\/components\/dialogBusy'/m)
   })
 
   type User = ReturnType<typeof userEvent.setup>
@@ -314,7 +345,8 @@ describe('leaving a held dialog by the history or by a link', () => {
       expect(screen.getByRole('link', { name: 'Formulário' })).toBeInTheDocument()
     })
 
-    it('stays through forward, which works once it is answered', async () => {
+    // The place goes back on top, so what was ahead is now just behind it.
+    it('stays through forward, and back reaches that page once it is answered', async () => {
       const user = userEvent.setup()
       render(<App own={own} />)
       await user.click(screen.getByRole('link', { name: 'Formulário' }))
@@ -328,7 +360,7 @@ describe('leaving a held dialog by the history or by a link', () => {
       await expectStillThere()
 
       act(() => page.answer())
-      await traverse(1)
+      await traverse(-1)
       expectLeft('/next')
       expect(screen.getByText('Próxima')).toBeInTheDocument()
     })
@@ -348,24 +380,75 @@ describe('leaving a held dialog by the history or by a link', () => {
     })
   })
 
-  it.each([
-    ['Ctrl', { ctrlKey: true }],
-    ['Cmd', { metaKey: true }],
-    ['Shift', { shiftKey: true }],
-  ])('leaves a %s click alone, which opens elsewhere', async (_key, modifier) => {
+  // In Chromium a traversal asked for while presses are still arriving cancels
+  // the pending fetches, the unanswered save among them.
+  it.each(['back', 'forward'] as const)(
+    'puts the place back without traversing, after quick %s presses',
+    async (way) => {
+      const user = userEvent.setup()
+      render(<App own={false} />)
+      await user.click(screen.getByRole('link', { name: 'Formulário' }))
+      await user.click(screen.getByRole('link', { name: 'Adiante' }))
+      await traverse(-1)
+      await user.click(screen.getByRole('button', { name: 'Abrir' }))
+      await user.type(within(dialog()).getByLabelText('Nome'), '42')
+      await send(user)
+      const held = { url: window.location.href, state: window.history.state as unknown }
+      const go = vi.spyOn(window.history, 'go')
+      const before = history.steps
+
+      act(() => {
+        for (let press = 0; press < 4; press += 1) window.history[way]()
+      })
+      await waitFor(() => expect(history.steps).toBeGreaterThan(before))
+      await act(() => new Promise<void>((done) => setTimeout(done, 100)))
+
+      expect(go).not.toHaveBeenCalled()
+      expect(window.location.href).toBe(held.url)
+      expect(window.history.state).toEqual(held.state)
+      expect(within(dialog()).getByLabelText('Nome')).toHaveValue('42')
+    },
+  )
+
+  const WAYS: [string, (target: HTMLElement) => boolean][] = [
+    ['a Ctrl click', (target) => fireEvent.click(target, { ctrlKey: true })],
+    ['a Cmd click', (target) => fireEvent.click(target, { metaKey: true })],
+    ['a Shift click', (target) => fireEvent.click(target, { shiftKey: true })],
+    ['an Alt click', (target) => fireEvent.click(target, { altKey: true })],
+    ['a middle click', (target) =>
+      fireEvent(target, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }))],
+  ]
+
+  // The Windows app loads a new window of this origin in the same window.
+  it.each(WAYS)('refuses %s on a link of this app', async (_way, open) => {
     const user = await openForm()
     await send(user)
 
-    expect(fireEvent.click(link('Outra área'), modifier)).toBe(true)
+    expect(open(link('Outra área'))).toBe(false)
+    expect(open(link('Endereço direto'))).toBe(false)
+    expect(open(link('Nova janela daqui'))).toBe(false)
     await expectStillThere()
+
+    act(() => page.answer())
+    expect(open(link('Endereço direto'))).toBe(true)
   })
 
-  it('leaves a link to a new tab alone', async () => {
+  it('refuses a plain click on a link of this app that asks for a new window', async () => {
     const user = await openForm()
     await send(user)
 
-    expect(fireEvent.click(link('Oferta'))).toBe(true)
+    expect(fireEvent.click(link('Nova janela daqui'))).toBe(false)
   })
+
+  it.each([['a plain click', (target: HTMLElement) => fireEvent.click(target)] as const, ...WAYS])(
+    'leaves %s on a link to elsewhere free',
+    async (_way, open) => {
+      const user = await openForm()
+      await send(user)
+
+      expect(open(link('Oferta'))).toBe(true)
+    },
+  )
 
   it('lets back go before anything is sent', async () => {
     await openForm()

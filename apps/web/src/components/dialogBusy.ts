@@ -1,9 +1,25 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react'
+import { useQueryClient, type MutationCache } from '@tanstack/react-query'
 import { useConnection } from '../offline/connection'
 import { isOfflineUnlocked } from '../offline/session'
 
 /** Given by a dialog to the footers inside it: a save is unanswered. Returns the undo. */
 export const DialogBusyContext = createContext<(() => () => void) | null>(null)
+
+/**
+ * Given around a form whose save the server has answered, though its mutation
+ * still waits for what it reads again: the footer keeps busy and holds nothing.
+ */
+export const SaveAnsweredContext = createContext(false)
 
 /**
  * Whether an unanswered save still holds the person on its form. Once the app
@@ -26,64 +42,132 @@ export function useSaveHold(busy: boolean): { held: boolean; unconfirmed: boolea
   return { held: busy && !unconfirmed, unconfirmed }
 }
 
-/** The position react-router writes in each history entry it makes. */
-const positionOf = (state: unknown) => (state as { idx?: number } | null)?.idx
+/* ---------- when the server answers a save ---------- */
 
-/** A modified click, or a link to elsewhere than this page, leaves it be. */
+/** The variables of each save the server has answered, accepted or refused. */
+const answered = new WeakSet<object>()
+const answerListeners = new Set<() => void>()
+const watchedCaches = new WeakSet<MutationCache>()
+
+function onAnswer(listener: () => void) {
+  answerListeners.add(listener)
+  return () => void answerListeners.delete(listener)
+}
+
+/**
+ * The cache hears of an answer before the mutation's own callbacks, which may
+ * await reads and keep it pending long after.
+ */
+function watchAnswers(cache: MutationCache) {
+  if (watchedCaches.has(cache)) return
+  watchedCaches.add(cache)
+  const { onMutate, onSuccess, onError } = cache.config
+  const note = (variables: unknown) => {
+    if (typeof variables !== 'object' || variables === null) return
+    answered.add(variables)
+    answerListeners.forEach((listener) => listener())
+  }
+  cache.config.onMutate = (...args) => {
+    // The same object sent again is unanswered again.
+    if (typeof args[0] === 'object' && args[0] !== null) answered.delete(args[0])
+    return onMutate?.(...args)
+  }
+  cache.config.onSuccess = (...args) => {
+    note(args[1])
+    return onSuccess?.(...args)
+  }
+  cache.config.onError = (...args) => {
+    note(args[1])
+    return onError?.(...args)
+  }
+}
+
+/** True until the server answers the request itself, unlike `isPending`. */
+export function useUnanswered(mutation: { isPending: boolean; variables?: unknown }) {
+  watchAnswers(useQueryClient().getMutationCache())
+  const done = useSyncExternalStore(onAnswer, () => answered.has(mutation.variables as object))
+  return mutation.isPending && !done
+}
+
+/* ---------- leaving by the history or a link ---------- */
+
+type Step = () => void
+
+/** The dialogs held now, the topmost last. */
+const holders: Step[] = []
+
+/**
+ * Registered as this module loads, which main.tsx does before the router
+ * mounts: Chromium calls `window`'s listeners in the order they were added,
+ * capture or not, and the router's would unmount the dialog first.
+ */
+window.addEventListener('popstate', (event) => {
+  const refuseStep = holders.at(-1)
+  if (!refuseStep) return
+  event.stopImmediatePropagation()
+  refuseStep()
+})
+
+/** For what would move the app from under a form that is being saved. */
+export const isDialogHeld = () => holders.length > 0
+
+/**
+ * A link to elsewhere opened elsewhere leaves the form be. One to this app is
+ * refused however it is opened: the Windows app loads it in the same window.
+ */
 function refuseLink(event: Event) {
-  const { target, ctrlKey, metaKey, shiftKey, altKey } = event as MouseEvent
-  const link = (target as Element).closest('a[href]')
-  if (!link || ctrlKey || metaKey || shiftKey || altKey) return
-  if ((link.getAttribute('target') || '_self') !== '_self') return
+  const { target, type, ctrlKey, metaKey, shiftKey, altKey } = event as MouseEvent
+  const link = (target as Element).closest<HTMLAnchorElement>('a[href]')
+  if (!link) return
+  const elsewhere =
+    type === 'auxclick' || ctrlKey || metaKey || shiftKey || altKey ||
+    (link.getAttribute('target') || '_self') !== '_self'
+  if (elsewhere && new URL(link.href, window.location.href).origin !== window.location.origin) return
   event.preventDefault()
   event.stopPropagation()
 }
 
 /**
  * While held, the browser's back and forward and the links inside the dialog
- * leave it where it is. A step is walked back before the router hears of it
- * (`useBlocker` does not work under BrowserRouter).
+ * leave it where it is. After a step the place goes back on top before the
+ * router hears of it (`useBlocker` does not work under BrowserRouter). Never by
+ * `history.go`: with presses still arriving, Chromium's traversal cancels the
+ * pending fetches, the unanswered save among them.
  */
 export function useStayWhileHeld(held: boolean, dialog: RefObject<HTMLElement | null>) {
   const place = useRef<{ state: unknown; url: string }>({ state: null, url: '' })
-  // From a refused step until the history is back.
-  const away = useRef(false)
 
   // No dependencies: the app may move its own address while the dialog is held.
   useEffect(() => {
-    if (!held) {
-      away.current = false
-      return
-    }
-    if (!away.current) place.current = { state: window.history.state, url: window.location.href }
+    if (!held) return
+    place.current = { state: window.history.state, url: window.location.href }
 
-    const refuseStep = (event: PopStateEvent) => {
-      event.stopImmediatePropagation()
-      const { state, url } = place.current
-      const from = positionOf(state)
-      const to = positionOf(event.state)
-      if (from === undefined || to === undefined) {
-        // An entry the router did not number: the place goes back on top.
-        window.history.pushState(state, '', url)
-        return
-      }
-      away.current = from !== to
-      if (away.current) window.history.go(from - to)
-    }
     const element = dialog.current
-    // Capture: ahead of the router's own listeners.
-    window.addEventListener('popstate', refuseStep, true)
     element?.addEventListener('click', refuseLink, true)
+    element?.addEventListener('auxclick', refuseLink, true)
     return () => {
-      window.removeEventListener('popstate', refuseStep, true)
       element?.removeEventListener('click', refuseLink, true)
+      element?.removeEventListener('auxclick', refuseLink, true)
     }
   })
+
+  // Only on `held`: a re-render must not move this dialog above a later one.
+  useEffect(() => {
+    if (!held) return
+    const refuseStep: Step = () => {
+      const { state, url } = place.current
+      window.history.pushState(state, '', url)
+    }
+    holders.push(refuseStep)
+    return () => void holders.splice(holders.indexOf(refuseStep), 1)
+  }, [held])
 }
 
 /** For a footer inside a dialog: tells the dialog too. */
 export function useFooterBusy(busy: boolean) {
   const hold = useContext(DialogBusyContext)
-  useLayoutEffect(() => (busy ? hold?.() : undefined), [busy, hold])
-  return useSaveHold(busy)
+  const answeredAlready = useContext(SaveAnsweredContext)
+  const waiting = busy && !answeredAlready
+  useLayoutEffect(() => (waiting ? hold?.() : undefined), [waiting, hold])
+  return useSaveHold(waiting)
 }
