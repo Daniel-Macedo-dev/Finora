@@ -184,13 +184,19 @@ class InsightConvertedApiTest extends AbstractIntegrationTest {
     }
 
     private long card(TestUser owner, CurrencyCode currency) throws Exception {
+        return card(owner, currency, 10, 17);
+    }
+
+    private long card(TestUser owner, CurrencyCode currency, int closingDay, int dueDay)
+            throws Exception {
         String response = mockMvc.perform(post("/api/credit-cards")
                         .cookie(owner.session()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Cartão %s", "brand": "VISA", "creditLimit": 20000,
-                                 "closingDay": 10, "dueDay": 17, "currency": "%s"}
-                                """.formatted(currency.name(), currency.name())))
+                                 "closingDay": %d, "dueDay": %d, "currency": "%s"}
+                                """.formatted(currency.name(), closingDay, dueDay,
+                                currency.name())))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return objectMapper.readTree(response).get("id").asLong();
@@ -619,6 +625,122 @@ class InsightConvertedApiTest extends AbstractIntegrationTest {
         assertThat(unavailable(response)).contains("WISHLIST_AFFORDABLE");
         assertThat(missing(response)).containsExactly("USD");
         assertThat(stale(response)).isEmpty();
+    }
+
+    // ── dominant category: the category figures follow the rate rules too ───
+
+    /** A rate of {@code ageDays} days, counted from today, the day card charges convert on. */
+    @ParameterizedTest(name = "category-only rate aged {0} days: defasada={1}, withheld={2}")
+    @CsvSource({
+            "0,  false, false",
+            "15, true,  false",
+            "45, true,  true",
+    })
+    void aCategoryFollowsTheAgeOfItsRateWhenTheMonthTotalUsesNone(int ageDays, boolean old,
+            boolean withheld) throws Exception {
+        foreignPurchaseCancelledByAnUncategorizedRefund(CurrencyCode.USD);
+        LocalDate rateDate = today.minusDays(ageDays);
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, rateDate, "5.00");
+
+        JsonNode response = insights(user);
+
+        JsonNode dominant = find(response, "CATEGORY_DOMINANT");
+        assertThat(missing(response)).isEmpty();
+        if (withheld) {
+            assertThat(dominant).isNull();
+            assertThat(unavailable(response)).containsExactly("CATEGORY_DOMINANT");
+            assertThat(stale(response)).containsExactly("CATEGORY_DOMINANT");
+            assertThat(complete(response)).isFalse();
+            return;
+        }
+        assertThat(dominant).isNotNull();
+        assertThat(amount(dominant)).isEqualByComparingTo("5000.00");
+        assertThat(dominant.get("message").asString()).contains("Compras", "100%");
+        if (old) {
+            assertThat(dominant.get("message").asString())
+                    .contains("Cotação defasada", "taxa 5,00 de " + shortDate(rateDate));
+        } else {
+            assertThat(dominant.get("message").asString()).doesNotContain("defasada");
+        }
+        assertThat(stale(response)).isEmpty();
+        assertThat(complete(response)).isTrue();
+    }
+
+    @Test
+    void aCategoryWithoutARateWithholdsDominanceWhenTheMonthTotalNeedsNone() throws Exception {
+        foreignPurchaseCancelledByAnUncategorizedRefund(CurrencyCode.USD);
+
+        JsonNode response = insights(user);
+
+        assertThat(find(response, "CATEGORY_DOMINANT")).isNull();
+        assertThat(unavailable(response)).containsExactly("CATEGORY_DOMINANT");
+        assertThat(stale(response)).isEmpty();
+        assertThat(missing(response)).containsExactly("USD");
+        assertThat(complete(response)).isFalse();
+    }
+
+    /** The category compared need not be the top one: the ranking depends on it. */
+    @Test
+    void aStaleRateOnASmallerCategoryWithholdsDominanceToo() throws Exception {
+        foreignPurchaseCancelledByAnUncategorizedRefund(CurrencyCode.USD);
+        expense(user, "Alimentação", "9000.00", month.atDay(1), CurrencyCode.BRL);
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, today.minusDays(45), "5.00");
+
+        JsonNode response = insights(user);
+
+        assertThat(find(response, "CATEGORY_DOMINANT")).isNull();
+        assertThat(stale(response)).containsExactly("CATEGORY_DOMINANT");
+    }
+
+    @Test
+    void aMissingCategoryRateWinsOverAStaleOne() throws Exception {
+        foreignPurchaseCancelledByAnUncategorizedRefund(CurrencyCode.USD);
+        expense(user, "Lazer", "10.00", month.atDay(1), CurrencyCode.EUR);
+        rate(user, CurrencyCode.EUR, CurrencyCode.BRL, month.atDay(1).minusDays(45), "6.00");
+
+        JsonNode response = insights(user);
+
+        // The euro is in the month total (old); the dollar only in a category (absent).
+        assertThat(unavailable(response)).contains("CATEGORY_DOMINANT");
+        assertThat(stale(response)).doesNotContain("CATEGORY_DOMINANT");
+        assertThat(missing(response)).containsExactly("USD");
+    }
+
+    /**
+     * 1 000 of a foreign purchase in "Compras", refunded without a category on the
+     * same invoice, plus 100 reais: the month total nets to 100 and uses no rate,
+     * while "Compras" still holds the foreign amount.
+     */
+    private void foreignPurchaseCancelledByAnUncategorizedRefund(CurrencyCode currency)
+            throws Exception {
+        long cardId = card(user, currency, 27, 28);
+        mockMvc.perform(post("/api/credit-cards/{id}/purchases", cardId)
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description": "Compra", "categoryId": %d, "purchaseDate": "%s",
+                                 "totalAmount": 1000.00, "installmentCount": 1}
+                                """.formatted(categoryId(user, "Compras", CategoryType.EXPENSE),
+                                month.atDay(1))))
+                .andExpect(status().isCreated());
+        String invoices = mockMvc.perform(get("/api/credit-cards/{id}/invoices", cardId)
+                        .cookie(user.session()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        long invoiceId = 0;
+        for (JsonNode invoice : objectMapper.readTree(invoices)) {
+            if (invoice.get("referenceMonth").asString().startsWith(month.toString())) {
+                invoiceId = invoice.get("id").asLong();
+            }
+        }
+        mockMvc.perform(post("/api/credit-cards/{c}/invoices/{i}/adjustments", cardId, invoiceId)
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"kind": "REFUND", "description": "Estorno", "amount": 1000.00}
+                                """))
+                .andExpect(status().isCreated());
+        expense(user, "Alimentação", "100.00", month.atDay(1), CurrencyCode.BRL);
     }
 
     // ── JPY: the converted figures keep the yen's zero decimals ──────────────
