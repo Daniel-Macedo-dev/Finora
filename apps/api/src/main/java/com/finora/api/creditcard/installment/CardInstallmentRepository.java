@@ -49,26 +49,6 @@ public interface CardInstallmentRepository extends JpaRepository<CardInstallment
             """)
     BigDecimal sumActiveByCard(@Param("cardId") Long cardId, @Param("userId") Long userId);
 
-    /** Every active installment obligation of the user, across all cards and months. */
-    @Query("""
-            select coalesce(sum(i.amount), 0)
-            from CardInstallment i
-            where i.userId = :userId
-              and i.status = com.finora.api.creditcard.installment.InstallmentStatus.ACTIVE
-            """)
-    BigDecimal sumActiveByUser(@Param("userId") Long userId);
-
-    /** Card expense recognized in a month: active installments of that invoice month. */
-    @Query("""
-            select coalesce(sum(i.amount), 0)
-            from CardInstallment i
-            where i.userId = :userId
-              and i.status = com.finora.api.creditcard.installment.InstallmentStatus.ACTIVE
-              and i.invoice.referenceMonth = :referenceMonth
-            """)
-    BigDecimal sumActiveByMonth(@Param("userId") Long userId,
-                                @Param("referenceMonth") LocalDate referenceMonth);
-
     /**
      * Card expense recognized per month and currency across a window:
      * {@code [referenceMonth, currency, total]}.
@@ -134,7 +114,7 @@ public interface CardInstallmentRepository extends JpaRepository<CardInstallment
      * Every active installment obligation of the user grouped by the billing
      * card's currency: {@code [currency, total]}.
      *
-     * <p>The currency-blind {@link #sumActiveByUser} adds obligations of cards
+     * <p>A currency-blind sum adds obligations of cards
      * that may bill in different denominations. This is its grouped
      * counterpart, still a single query.
      */
@@ -146,46 +126,6 @@ public interface CardInstallmentRepository extends JpaRepository<CardInstallment
             group by i.invoice.card.currency
             """)
     List<Object[]> sumActiveGroupedByCurrency(@Param("userId") Long userId);
-
-    /** Active installments of one category in one invoice month (budget consumption). */
-    @Query("""
-            select coalesce(sum(i.amount), 0)
-            from CardInstallment i
-            where i.userId = :userId
-              and i.status = com.finora.api.creditcard.installment.InstallmentStatus.ACTIVE
-              and i.purchase.category.id = :categoryId
-              and i.invoice.referenceMonth = :referenceMonth
-            """)
-    BigDecimal sumActiveByCategoryAndMonth(@Param("userId") Long userId,
-                                           @Param("categoryId") Long categoryId,
-                                           @Param("referenceMonth") LocalDate referenceMonth);
-
-    /** Active installment totals of a month grouped by category: [id, name, total]. */
-    @Query("""
-            select i.purchase.category.id, i.purchase.category.name, sum(i.amount)
-            from CardInstallment i
-            where i.userId = :userId
-              and i.status = com.finora.api.creditcard.installment.InstallmentStatus.ACTIVE
-              and i.invoice.referenceMonth = :referenceMonth
-            group by i.purchase.category.id, i.purchase.category.name
-            """)
-    List<Object[]> sumActiveGroupedByCategory(@Param("userId") Long userId,
-                                              @Param("referenceMonth") LocalDate referenceMonth);
-
-    /** Future active installment totals by month, from a month on: [month, total]. */
-    @Query("""
-            select i.invoice.referenceMonth, sum(i.amount)
-            from CardInstallment i
-            where i.userId = :userId
-              and i.status = com.finora.api.creditcard.installment.InstallmentStatus.ACTIVE
-              and i.invoice.referenceMonth >= :fromMonth
-            group by i.invoice.referenceMonth
-            order by i.invoice.referenceMonth
-            """)
-    List<Object[]> sumActiveByMonthFrom(@Param("userId") Long userId,
-                                        @Param("fromMonth") LocalDate fromMonth);
-
-    boolean existsByInvoiceIdAndStatus(Long invoiceId, InstallmentStatus status);
 
     /** True when any invoice holding an active installment of the purchase already closed. */
     @Query("""

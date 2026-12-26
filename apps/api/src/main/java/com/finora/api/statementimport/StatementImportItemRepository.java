@@ -16,9 +16,6 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
     List<StatementImportItem> findAllByBatchIdAndUserIdOrderBySourceIndexAsc(Long batchId,
                                                                              Long userId);
 
-    List<StatementImportItem> findAllByBatchIdAndUserIdAndIdInOrderBySourceIndexAsc(
-            Long batchId, Long userId, Collection<Long> ids);
-
     /**
      * Claims one item for confirmation or undo: the row lock serializes
      * concurrent attempts so the second one re-reads the final state instead
@@ -58,17 +55,4 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
 
     /** Bulk lookup for transaction responses' import audit metadata. */
     List<StatementImportItem> findAllByUserIdAndIdIn(Long userId, Collection<Long> ids);
-
-    /** Item state histogram of one batch, for status recomputation and totals. */
-    @Query("""
-            select i.status as status, count(i) as total from StatementImportItem i
-            where i.batchId = :batchId group by i.status
-            """)
-    List<StatusCount> countByStatus(@Param("batchId") Long batchId);
-
-    interface StatusCount {
-        StatementImportItemStatus getStatus();
-
-        long getTotal();
-    }
 }

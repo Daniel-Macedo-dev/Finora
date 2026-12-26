@@ -19,8 +19,6 @@ public interface CardPurchaseRepository extends JpaRepository<CardPurchase, Long
     List<CardPurchase> findTop5ByUserIdAndStatusOrderByPurchaseDateDescIdDesc(
             Long userId, PurchaseStatus status);
 
-    Optional<CardPurchase> findByWishlistItemIdAndUserId(Long wishlistItemId, Long userId);
-
     /** Guard for card archival/deletion decisions. */
     boolean existsByCardId(Long cardId);
 
@@ -44,13 +42,4 @@ public interface CardPurchaseRepository extends JpaRepository<CardPurchase, Long
             """)
     List<PurchaseCard> findCardIds(@Param("ids") Collection<Long> ids,
                                    @Param("userId") Long userId);
-
-    /** Ids of the invoices that hold this purchase's active installments. */
-    @Query("""
-            select distinct i.invoice.id
-            from CardInstallment i
-            where i.purchase.id = :purchaseId
-              and i.status = com.finora.api.creditcard.installment.InstallmentStatus.ACTIVE
-            """)
-    List<Long> activeInvoiceIds(@Param("purchaseId") Long purchaseId);
 }

@@ -58,15 +58,6 @@ public interface InvoicePaymentRepository extends JpaRepository<InvoicePayment, 
             """)
     BigDecimal sumCompletedByCard(@Param("cardId") Long cardId, @Param("userId") Long userId);
 
-    /** Everything the user already paid across all card invoices. */
-    @Query("""
-            select coalesce(sum(p.amount), 0)
-            from InvoicePayment p
-            where p.userId = :userId
-              and p.status = com.finora.api.creditcard.payment.PaymentStatus.COMPLETED
-            """)
-    BigDecimal sumCompletedByUser(@Param("userId") Long userId);
-
     /**
      * Completed payments grouped by the paid card's currency:
      * {@code [currency, total]}.
@@ -134,8 +125,6 @@ public interface InvoicePaymentRepository extends JpaRepository<InvoicePayment, 
     List<InvoicePayment> findCompletedInWindow(@Param("userId") Long userId,
                                                @Param("after") LocalDate after,
                                                @Param("through") LocalDate through);
-
-    boolean existsByInvoiceIdAndStatus(Long invoiceId, PaymentStatus status);
 
     boolean existsByAccountId(Long accountId);
 

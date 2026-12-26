@@ -1,6 +1,5 @@
 package com.finora.api.transaction;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -42,42 +41,6 @@ public interface TransactionRepository
     // transaction replaced by an active legacy-credit conversion is an audit
     // record — the generated card installments carry its expense instead.
 
-    @Query("""
-            select coalesce(sum(t.amount), 0)
-            from Transaction t
-            where t.userId = :userId
-              and t.type = com.finora.api.transaction.TransactionType.EXPENSE
-              and t.financiallyActive = true
-              and t.category.id = :categoryId
-              and t.occurredOn >= :from
-              and t.occurredOn <= :to
-            """)
-    BigDecimal sumExpensesByCategoryAndPeriod(@Param("userId") Long userId,
-                                              @Param("categoryId") Long categoryId,
-                                              @Param("from") LocalDate from,
-                                              @Param("to") LocalDate to);
-
-    /**
-     * Monthly totals of a window split by type and currency:
-     * {@code [year, month, type, currency, total]}.
-     *
-     * <p>One query answers the whole dashboard trend as well as the current and
-     * previous month's income and expenses. Grouping by currency in the database
-     * is what keeps a USD row from being added to a BRL one on the way out.
-     */
-    @Query("""
-            select year(t.occurredOn), month(t.occurredOn), t.type, t.currency, sum(t.amount)
-            from Transaction t
-            where t.userId = :userId
-              and t.financiallyActive = true
-              and t.occurredOn >= :from
-              and t.occurredOn <= :to
-            group by year(t.occurredOn), month(t.occurredOn), t.type, t.currency
-            """)
-    List<Object[]> sumGroupedByMonthTypeAndCurrency(@Param("userId") Long userId,
-                                                    @Param("from") LocalDate from,
-                                                    @Param("to") LocalDate to);
-
     /**
      * Daily totals of a window split by type and currency:
      * {@code [date, type, currency, total]}.
@@ -118,28 +81,6 @@ public interface TransactionRepository
     List<Object[]> sumGroupedByDateTypeCategoryAndCurrency(@Param("userId") Long userId,
                                                            @Param("from") LocalDate from,
                                                            @Param("to") LocalDate to);
-
-    /**
-     * Expense totals of one category in a period, split by currency:
-     * {@code [currency, total]}. A budget consumes only what is denominated in
-     * the budget's own currency; the rest has to be reported separately.
-     */
-    @Query("""
-            select t.currency, sum(t.amount)
-            from Transaction t
-            where t.userId = :userId
-              and t.type = com.finora.api.transaction.TransactionType.EXPENSE
-              and t.financiallyActive = true
-              and t.category.id = :categoryId
-              and t.occurredOn >= :from
-              and t.occurredOn <= :to
-            group by t.currency
-            """)
-    List<Object[]> sumExpensesByCategoryAndPeriodGroupedByCurrency(
-            @Param("userId") Long userId,
-            @Param("categoryId") Long categoryId,
-            @Param("from") LocalDate from,
-            @Param("to") LocalDate to);
 
     /**
      * Expense totals of every category in a period, split by currency:

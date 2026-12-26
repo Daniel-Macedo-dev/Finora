@@ -75,19 +75,6 @@ public interface InvoiceAdjustmentRepository extends JpaRepository<InvoiceAdjust
             """)
     BigDecimal sumActiveNetByCard(@Param("cardId") Long cardId, @Param("userId") Long userId);
 
-    /** Net active adjustment of the user across all invoices. */
-    @Query("""
-            select coalesce(sum(case when a.kind in (
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.FEE,
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.INTEREST,
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.OTHER_DEBIT)
-                    then a.amount else -a.amount end), 0)
-            from InvoiceAdjustment a
-            where a.userId = :userId
-              and a.status = com.finora.api.creditcard.adjustment.AdjustmentStatus.ACTIVE
-            """)
-    BigDecimal sumActiveNetByUser(@Param("userId") Long userId);
-
     /**
      * Net active adjustments of the user grouped by the billing card's
      * currency: {@code [currency, net]}.
@@ -105,39 +92,6 @@ public interface InvoiceAdjustmentRepository extends JpaRepository<InvoiceAdjust
             group by a.invoice.card.currency
             """)
     List<Object[]> sumActiveNetGroupedByCurrency(@Param("userId") Long userId);
-
-    /** Net active adjustment recognized in a month (invoice reference month). */
-    @Query("""
-            select coalesce(sum(case when a.kind in (
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.FEE,
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.INTEREST,
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.OTHER_DEBIT)
-                    then a.amount else -a.amount end), 0)
-            from InvoiceAdjustment a
-            where a.userId = :userId
-              and a.status = com.finora.api.creditcard.adjustment.AdjustmentStatus.ACTIVE
-              and a.invoice.referenceMonth = :referenceMonth
-            """)
-    BigDecimal sumActiveNetByMonth(@Param("userId") Long userId,
-                                   @Param("referenceMonth") LocalDate referenceMonth);
-
-    /** Categorized net active adjustments of a month: [categoryId, name, net]. */
-    @Query("""
-            select a.category.id, a.category.name,
-                   sum(case when a.kind in (
-                           com.finora.api.creditcard.adjustment.AdjustmentKind.FEE,
-                           com.finora.api.creditcard.adjustment.AdjustmentKind.INTEREST,
-                           com.finora.api.creditcard.adjustment.AdjustmentKind.OTHER_DEBIT)
-                       then a.amount else -a.amount end)
-            from InvoiceAdjustment a
-            where a.userId = :userId
-              and a.status = com.finora.api.creditcard.adjustment.AdjustmentStatus.ACTIVE
-              and a.category is not null
-              and a.invoice.referenceMonth = :referenceMonth
-            group by a.category.id, a.category.name
-            """)
-    List<Object[]> sumActiveNetGroupedByCategory(@Param("userId") Long userId,
-                                                 @Param("referenceMonth") LocalDate referenceMonth);
 
     /**
      * Net active adjustments per month and card currency across a window:
@@ -211,21 +165,4 @@ public interface InvoiceAdjustmentRepository extends JpaRepository<InvoiceAdjust
     List<Object[]> sumActiveNetGroupedByCategoryAndCurrency(
             @Param("userId") Long userId,
             @Param("referenceMonth") LocalDate referenceMonth);
-
-    /** Net active adjustment of one category in one invoice month (budgets). */
-    @Query("""
-            select coalesce(sum(case when a.kind in (
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.FEE,
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.INTEREST,
-                        com.finora.api.creditcard.adjustment.AdjustmentKind.OTHER_DEBIT)
-                    then a.amount else -a.amount end), 0)
-            from InvoiceAdjustment a
-            where a.userId = :userId
-              and a.status = com.finora.api.creditcard.adjustment.AdjustmentStatus.ACTIVE
-              and a.category.id = :categoryId
-              and a.invoice.referenceMonth = :referenceMonth
-            """)
-    BigDecimal sumActiveNetByCategoryAndMonth(@Param("userId") Long userId,
-                                              @Param("categoryId") Long categoryId,
-                                              @Param("referenceMonth") LocalDate referenceMonth);
 }

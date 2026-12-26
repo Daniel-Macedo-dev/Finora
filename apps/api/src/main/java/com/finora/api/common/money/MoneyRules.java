@@ -96,8 +96,4 @@ public final class MoneyRules {
         format.setMaximumFractionDigits(currency.getFractionDigits());
         return format.format(normalize(value, currency));
     }
-
-    public static boolean isPositive(BigDecimal value) {
-        return value != null && value.signum() > 0;
-    }
 }

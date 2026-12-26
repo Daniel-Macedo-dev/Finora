@@ -244,9 +244,6 @@ ocorrência, não só o calendário da definição:
 `nextDueDate` (lista de definições) segue a mesma regra: é a data efetiva da
 primeira ocorrência pendente de hoje em diante.
 
-O total mensal de recorrentes (`monthlyTotal`) não muda: continua contando
-todas as datas do calendário.
-
 ## API
 
 Todas as rotas são owner-scoped — o identificador de outro usuário se comporta
