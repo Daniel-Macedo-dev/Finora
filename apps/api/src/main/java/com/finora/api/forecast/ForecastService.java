@@ -28,6 +28,8 @@ import com.finora.api.creditcard.invoice.CardInvoiceRepository;
 import com.finora.api.creditcard.payment.InvoicePayment;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
 import com.finora.api.identity.CurrentUserProvider;
+import com.finora.api.transaction.OwnTransfers;
+import com.finora.api.transaction.PaymentMethod;
 import com.finora.api.transaction.Transaction;
 import com.finora.api.transaction.TransactionRepository;
 import com.finora.api.transaction.TransactionType;
@@ -36,10 +38,12 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -184,8 +188,10 @@ public class ForecastService {
                 .findAllByUserIdAndDueDateLessThanEqualOrderByDueDateAsc(userId, LATEST_DATE);
 
         List<ForecastDtos.ForecastEvent> events = new ArrayList<>();
-        collectFutureTransactions(userId, today, end, events);
-        collectRecurringAccountOccurrences(pending, question, today, events);
+        // How each event that may be a transfer leg is paid; never in the answer.
+        Map<ForecastDtos.ForecastEvent, PaymentMethod> methods = new IdentityHashMap<>();
+        collectFutureTransactions(userId, today, end, events, methods);
+        collectRecurringAccountOccurrences(pending, question, today, events, methods);
         collectCardInvoices(userId, savedInvoices, today, end, events);
         collectFuturePayments(userId, today, end, events);
         collectProjectedRecurringCardPurchases(
@@ -218,21 +224,49 @@ public class ForecastService {
                                 Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
 
+        // Paired after the account filter: one account alone sees its money leave.
         return summarize(today, end, accountId,
-                settings.forUser(userId).getBaseCurrency(), openings, events);
+                settings.forUser(userId).getBaseCurrency(), openings, events,
+                ownTransferLegs(events, methods));
+    }
+
+    /** The events that only move money between the person's own accounts. */
+    private static Set<ForecastDtos.ForecastEvent> ownTransferLegs(
+            List<ForecastDtos.ForecastEvent> events,
+            Map<ForecastDtos.ForecastEvent, PaymentMethod> methods) {
+        long[] paired = OwnTransfers.paired(events.stream()
+                .map(event -> new OwnTransfers.Movement(
+                        event.date(),
+                        CurrencyCode.parse(event.currency()),
+                        event.amount().signum() < 0
+                                ? TransactionType.EXPENSE
+                                : TransactionType.INCOME,
+                        event.accountId(),
+                        methods.get(event),
+                        event.amount().abs(),
+                        1))
+                .toList());
+        Set<ForecastDtos.ForecastEvent> legs = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = 0; i < paired.length; i++) {
+            if (paired[i] > 0) {
+                legs.add(events.get(i));
+            }
+        }
+        return legs;
     }
 
     // ── input collectors ─────────────────────────────────────────────────────
 
     /** Already-recorded transactions dated after today: actual future cash. */
     private void collectFutureTransactions(Long userId, LocalDate today, LocalDate end,
-                                           List<ForecastDtos.ForecastEvent> events) {
+                                           List<ForecastDtos.ForecastEvent> events,
+                                           Map<ForecastDtos.ForecastEvent, PaymentMethod> methods) {
         for (Transaction t : transactions.findActiveInForecastWindow(userId, today, end)) {
             BigDecimal amount = t.getType() == TransactionType.INCOME
                     ? t.getAmount()
                     : t.getAmount().negate();
             boolean unassigned = t.getAccount() == null;
-            events.add(new ForecastDtos.ForecastEvent(
+            var event = new ForecastDtos.ForecastEvent(
                     t.getOccurredOn(),
                     t.getDescription(),
                     MoneyRules.normalize(amount, t.getCurrency()),
@@ -251,7 +285,9 @@ public class ForecastService {
                     t.getOccurredOn(),
                     dueStatus(t.getOccurredOn(), today),
                     null,
-                    false));
+                    false);
+            events.add(event);
+            methods.put(event, t.getPaymentMethod());
         }
     }
 
@@ -262,7 +298,8 @@ public class ForecastService {
     private void collectRecurringAccountOccurrences(Map<Commitment, List<Pending>> pending,
                                                     CommitmentOccurrenceConfirmation.Question question,
                                                     LocalDate today,
-                                                    List<ForecastDtos.ForecastEvent> events) {
+                                                    List<ForecastDtos.ForecastEvent> events,
+                                                    Map<ForecastDtos.ForecastEvent, PaymentMethod> methods) {
         pending.forEach((commitment, occurrencesDue) -> {
             if (commitment.getTargetKind() == RecurrenceTarget.CREDIT_CARD_PURCHASE) {
                 return;
@@ -275,7 +312,7 @@ public class ForecastService {
                 BigDecimal amount = commitment.getCategory().getType() == CategoryType.INCOME
                         ? commitment.getAmount()
                         : commitment.getAmount().negate();
-                events.add(new ForecastDtos.ForecastEvent(
+                var event = new ForecastDtos.ForecastEvent(
                         cashDate(date, today),
                         commitment.getDescription(),
                         MoneyRules.normalize(amount, commitment.getCurrency()),
@@ -294,7 +331,9 @@ public class ForecastService {
                         date,
                         dueStatus(date, today),
                         occurrence.scheduledDate(),
-                        question.asks(commitment, occurrence.status(), date)));
+                        question.asks(commitment, occurrence.status(), date));
+                events.add(event);
+                methods.put(event, commitment.getPaymentMethod());
             }
         });
     }
@@ -551,12 +590,14 @@ public class ForecastService {
      * and are emitted in that same order; unassigned events are still disclosed
      * without moving any balance; invoice outflows are still separated from
      * ordinary account expenses; and card spending still reaches cash exactly
-     * once, through its invoice.
+     * once, through its invoice. The two legs of a transfer between own
+     * accounts count in every total but leave the running balance alone.
      */
     private ForecastDtos.ForecastResponse summarize(LocalDate today, LocalDate end, Long accountId,
                                                     CurrencyCode base,
                                                     Map<CurrencyCode, BigDecimal> openings,
-                                                    List<ForecastDtos.ForecastEvent> events) {
+                                                    List<ForecastDtos.ForecastEvent> events,
+                                                    Set<ForecastDtos.ForecastEvent> transferLegs) {
         Map<CurrencyCode, Running> byCurrency = new EnumMap<>(CurrencyCode.class);
         // An account's balance seeds its own currency even with no events at
         // all; a zero balance does not, so a base-currency-only user keeps
@@ -613,7 +654,9 @@ public class ForecastService {
                 state.likelyRecordedTotal = state.likelyRecordedTotal.add(event.amount());
             }
 
-            state.balance = state.balance.add(event.amount());
+            if (!transferLegs.contains(event)) {
+                state.balance = state.balance.add(event.amount());
+            }
             if (state.balance.compareTo(state.lowest) < 0) {
                 state.lowest = state.balance;
                 state.lowestDate = event.date();

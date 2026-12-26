@@ -228,6 +228,12 @@ No mesmo dia as saídas contam antes das entradas, como na
 [análise de compra](purchase-analysis.md), de modo que o menor saldo e a primeira
 data negativa não dependem do nome dos lançamentos.
 
+Uma transferência entre contas próprias (o par definido na
+[análise de compra](purchase-analysis.md), aqui também entre ocorrências
+recorrentes) não move o saldo corrido nem, portanto, o menor saldo, a primeira
+data negativa ou o alerta de caixa: as duas pontas seguem na lista e nos totais,
+e com o filtro por conta a saída aparece normalmente.
+
 ### Saída
 
 - eventos diários ordenados, cada um com fonte, moeda, conta, vínculos
