@@ -1,8 +1,9 @@
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useState, type ReactNode } from 'react'
+import { BrowserRouter, Link, Route, Routes, useNavigate } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../offline/connection'
 import { setOfflineUnlocked } from '../offline/session'
 import Dialog from './Dialog'
@@ -204,5 +205,206 @@ describe('a dialog whose save is unanswered', () => {
 
     expect(button('Cancelar')).toBeDisabled()
     expect(screen.queryByText(LOST)).not.toBeInTheDocument()
+  })
+})
+
+/* ---------- the browser's back and forward, and links: real router and history ---------- */
+
+/** Every step the history took, refused ones included. */
+let steps = 0
+window.addEventListener('popstate', () => { steps += 1 }, true)
+
+/** Asks the history to move, and lets a refused step walk back. */
+async function traverse(delta: number) {
+  const before = steps
+  act(() => window.history.go(delta))
+  await waitFor(() => expect(steps).toBeGreaterThan(before))
+  await act(() => new Promise<void>((done) => setTimeout(done, 50)))
+}
+
+const page = { answer: () => {}, rewrite: () => {} }
+
+/** `own`: the dialog is told by its `busy` prop, not by a FormActions footer. */
+function FormPage({ own }: { own: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const navigate = useNavigate()
+  page.answer = () => setBusy(false)
+  page.rewrite = () => navigate('/form?registro=2', { replace: true })
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Abrir</button>
+      <Link to="/next">Adiante</Link>
+      <Dialog open={open} busy={own && busy} title="Teste" onClose={() => setOpen(false)}>
+        <form onSubmit={(event) => { event.preventDefault(); setBusy(true) }}>
+          <input aria-label="Nome" />
+          <Link to="/next"><span>Outra área</span></Link>
+          <a href="/next">Endereço direto</a>
+          <a href="https://example.com" target="_blank" rel="noreferrer">Oferta</a>
+          {own ? <button type="submit">Salvar</button> : (
+            <FormActions busy={busy} submitLabel="Salvar" onCancel={() => setOpen(false)} />
+          )}
+        </form>
+      </Dialog>
+    </>
+  )
+}
+
+function App({ own }: { own: boolean }) {
+  return (
+    <ConnectionProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/start" element={<Link to="/form">Formulário</Link>} />
+          <Route path="/form" element={<FormPage own={own} />} />
+          <Route path="/next" element={<p>Próxima</p>} />
+        </Routes>
+      </BrowserRouter>
+    </ConnectionProvider>
+  )
+}
+
+describe('leaving a held dialog by the history or by a link', () => {
+  beforeEach(() => {
+    act(() => reportApiReachability(true))
+    window.history.replaceState(null, '', '/start')
+  })
+
+  type User = ReturnType<typeof userEvent.setup>
+
+  /** `/start`, then `/form` with the dialog open and `42` typed in it. */
+  async function openForm(own = false) {
+    const user = userEvent.setup()
+    render(<App own={own} />)
+    await user.click(screen.getByRole('link', { name: 'Formulário' }))
+    await user.click(screen.getByRole('button', { name: 'Abrir' }))
+    await user.type(within(dialog()).getByLabelText('Nome'), '42')
+    return user
+  }
+
+  const send = (user: User) => user.click(button('Salvar'))
+  const link = (name: string) => within(dialog()).getByRole('link', { name })
+
+  async function expectStillThere(path = '/form') {
+    await waitFor(() => expect(window.location.pathname).toBe(path))
+    expect(within(dialog()).getByLabelText('Nome')).toHaveValue('42')
+  }
+
+  function expectLeft(path: string) {
+    expect(window.location.pathname).toBe(path)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  }
+
+  describe.each([
+    ['a FormActions footer', false],
+    ['a footer of its own', true],
+  ])('with %s', (_what, own) => {
+    it('stays through back, and a later back goes one step', async () => {
+      const user = await openForm(own)
+      await send(user)
+
+      await traverse(-1)
+      await expectStillThere()
+      await traverse(-1)
+      await expectStillThere()
+
+      act(() => page.answer())
+      await traverse(-1)
+      expectLeft('/start')
+      expect(screen.getByRole('link', { name: 'Formulário' })).toBeInTheDocument()
+    })
+
+    it('stays through forward, which works once it is answered', async () => {
+      const user = userEvent.setup()
+      render(<App own={own} />)
+      await user.click(screen.getByRole('link', { name: 'Formulário' }))
+      await user.click(screen.getByRole('link', { name: 'Adiante' }))
+      await traverse(-1)
+      await user.click(screen.getByRole('button', { name: 'Abrir' }))
+      await user.type(within(dialog()).getByLabelText('Nome'), '42')
+      await send(user)
+
+      await traverse(1)
+      await expectStillThere()
+
+      act(() => page.answer())
+      await traverse(1)
+      expectLeft('/next')
+      expect(screen.getByText('Próxima')).toBeInTheDocument()
+    })
+
+    it('keeps its links from leaving, and follows them once answered', async () => {
+      const user = await openForm(own)
+      await send(user)
+
+      await user.click(within(dialog()).getByText('Outra área'))
+      await expectStillThere()
+      // Refused: the browser does not follow it either.
+      expect(fireEvent.click(link('Endereço direto'))).toBe(false)
+
+      act(() => page.answer())
+      await user.click(within(dialog()).getByText('Outra área'))
+      expectLeft('/next')
+    })
+  })
+
+  it.each([
+    ['Ctrl', { ctrlKey: true }],
+    ['Cmd', { metaKey: true }],
+    ['Shift', { shiftKey: true }],
+  ])('leaves a %s click alone, which opens elsewhere', async (_key, modifier) => {
+    const user = await openForm()
+    await send(user)
+
+    expect(fireEvent.click(link('Outra área'), modifier)).toBe(true)
+    await expectStillThere()
+  })
+
+  it('leaves a link to a new tab alone', async () => {
+    const user = await openForm()
+    await send(user)
+
+    expect(fireEvent.click(link('Oferta'))).toBe(true)
+  })
+
+  it('lets back go before anything is sent', async () => {
+    await openForm()
+
+    await traverse(-1)
+
+    expectLeft('/start')
+  })
+
+  it.each(['back', 'a link'])('lets %s go once Finora stops answering', async (way) => {
+    const user = await openForm()
+    await send(user)
+    silence()
+
+    if (way === 'back') await traverse(-1)
+    else await user.click(link('Outra área'))
+
+    expectLeft(way === 'back' ? '/start' : '/next')
+  })
+
+  it('returns to the place the app moved to while it was held', async () => {
+    const user = await openForm()
+    await send(user)
+    act(() => page.rewrite())
+
+    await traverse(-1)
+
+    await expectStillThere()
+    expect(window.location.search).toBe('?registro=2')
+  })
+
+  it('returns even from an entry the router did not number', async () => {
+    const user = await openForm()
+    window.history.replaceState(null, '', '/form#topo')
+    await send(user)
+
+    await traverse(-1)
+
+    await expectStillThere()
+    expect(window.location.hash).toBe('#topo')
   })
 })

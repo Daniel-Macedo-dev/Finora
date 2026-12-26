@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { X } from 'lucide-react'
-import { DialogBusyContext, useSaveHold } from './dialogBusy'
+import { DialogBusyContext, useSaveHold, useStayWhileHeld } from './dialogBusy'
 import './Dialog.css'
 
 interface DialogProps {
@@ -29,6 +29,7 @@ export default function Dialog({ open, title, onClose, children, wide, busy = fa
     return () => setBusyFooters((count) => count - 1)
   }, [])
   const { held } = useSaveHold(open && (busy || busyFooters > 0))
+  useStayWhileHeld(held, ref)
 
   // Chromium lets a page refuse only the first `cancel`, so Esc is stopped at
   // the key. On the document: a button that turns disabled drops the focus to
