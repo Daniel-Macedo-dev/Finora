@@ -101,9 +101,10 @@ test.describe('Cenário — Cartões de crédito', () => {
     await page.getByRole('link', { name: 'março de 2031' }).click()
     await page.getByRole('button', { name: 'Pagar fatura' }).click()
     await expect(
-      page.getByText('O pagamento reduz o saldo da conta, mas não registra uma nova despesa', {
-        exact: false,
-      }),
+      page.getByText(
+        'O pagamento reduz o saldo da conta na data escolhida, mas não registra uma nova despesa',
+        { exact: false },
+      ),
     ).toBeVisible()
     await page.getByLabel('Conta', { exact: true }).selectOption(String(account.id))
     await page.getByRole('button', { name: 'Confirmar pagamento' }).click()
