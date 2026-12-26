@@ -13,6 +13,8 @@ import { useBatchConvert } from './api'
 import DateTextInput from './DateTextInput'
 import {
   BATCH_ITEM_STATUS_LABELS,
+  isConvertible,
+  NOT_CONVERTIBLE_MESSAGE,
   type BatchItemResult,
   type BatchItemStatus,
   type ConversionInventoryItem,
@@ -27,10 +29,18 @@ const RESULT_BADGES: Record<BatchItemStatus, string> = {
 }
 
 interface ItemPlan {
+  /** The record as last seen, from the list or from a preview. */
   source: ConversionInventoryItem
   cardId: string
-  effectiveDate: string
+  /** What the person typed as effective date; null follows the record's date. */
+  typedDate: string | null
   installments: string
+  /** The record's date or amount changed since the row was ticked. */
+  changed: boolean
+  /** Why the row asks to be calculated again, when its date and amount do not say. */
+  outdated: string | null
+  /** How many times the list has voided the calculation. */
+  voided: number
   /** Backend-computed schedule for this item; null until previewed. */
   preview: {
     firstInvoiceMonth: string
@@ -41,8 +51,52 @@ interface ItemPlan {
   result: BatchItemResult | null
 }
 
+const effectiveDate = (item: ItemPlan) => item.typedDate ?? item.source.date
+
+const sameRecord = (a: ConversionInventoryItem, b: { date: string; amount: number }) =>
+  a.date === b.date && a.amount === b.amount
+
+/** Whether a calculation asked for `sent` still describes the row. */
+const sameInputs = (item: ItemPlan, sent: ItemPlan) =>
+  item.cardId === sent.cardId &&
+  item.installments === sent.installments &&
+  item.typedDate === sent.typedDate &&
+  item.voided === sent.voided
+
+/**
+ * Takes the listed record. What was calculated no longer stands when the date or
+ * amount differ, when the row stops or starts being convertible, or when the
+ * list stops bringing it.
+ */
+function followRecord(
+  item: ItemPlan,
+  listed: ConversionInventoryItem | undefined,
+  wasListed: boolean,
+): ItemPlan {
+  const voided = {
+    ...item,
+    preview: null,
+    previewError: null,
+    outdated:
+      item.preview || item.previewError
+        ? 'A lista mudou. Calcule as faturas de novo.'
+        : item.outdated,
+    voided: item.voided + 1,
+  }
+  if (!listed) return wasListed ? voided : item
+  const changed = !sameRecord(item.source, listed)
+  if (!changed && isConvertible(item.source) === isConvertible(listed)) {
+    return { ...item, source: listed }
+  }
+  // A new date or amount has its own sentence.
+  if (changed) return { ...voided, source: listed, changed, outdated: null }
+  return { ...voided, source: listed }
+}
+
 interface LegacyBatchConversionProps {
   sources: ConversionInventoryItem[]
+  /** The list behind the dialog, so that its rows follow a refresh. */
+  listed?: ConversionInventoryItem[]
   onClose: () => void
   onFinished: () => void
 }
@@ -56,6 +110,7 @@ interface LegacyBatchConversionProps {
  */
 export default function LegacyBatchConversion({
   sources,
+  listed,
   onClose,
   onFinished,
 }: LegacyBatchConversionProps) {
@@ -63,8 +118,11 @@ export default function LegacyBatchConversion({
     sources.map((source) => ({
       source,
       cardId: '',
-      effectiveDate: source.date,
+      typedDate: null,
       installments: '1',
+      changed: false,
+      outdated: null,
+      voided: 0,
       preview: null,
       previewError: null,
       result: null,
@@ -77,11 +135,26 @@ export default function LegacyBatchConversion({
   const cards = useCreditCards()
   const batch = useBatchConvert()
 
-  const allConfigured = items.every(
-    (item) => item.cardId !== '' && item.effectiveDate !== '' && Number(item.installments) >= 1,
+  // Once sent, the rows stay as they were sent: a retry repeats those values.
+  const [seenList, setSeenList] = useState(listed)
+  if (listed !== seenList && !batch.isPending && !finished) {
+    setSeenList(listed)
+    setItems((current) =>
+      current.map((item) => {
+        const isRow = (entry: ConversionInventoryItem) =>
+          entry.transactionId === item.source.transactionId
+        return followRecord(item, listed?.find(isRow), seenList?.some(isRow) ?? false)
+      }),
+    )
+  }
+
+  // A row that can no longer be converted asks for nothing and is never sent.
+  const open = items.filter((item) => isConvertible(item.source))
+  const allConfigured = open.every(
+    (item) => item.cardId !== '' && effectiveDate(item) !== '' && Number(item.installments) >= 1,
   )
-  const previewed = items.every((item) => item.preview !== null || item.previewError !== null)
-  const convertibleItems = items.filter((item) => item.preview?.convertible)
+  const previewed = open.every((item) => item.preview !== null || item.previewError !== null)
+  const convertibleItems = open.filter((item) => item.preview?.convertible)
 
   function updateItem(transactionId: number, changes: Partial<ItemPlan>) {
     setItems((current) =>
@@ -94,46 +167,90 @@ export default function LegacyBatchConversion({
     )
   }
 
+  /**
+   * One row's calculation. The preview is the truth for the record's date and
+   * amount; where the effective date follows a new date, it is asked again.
+   */
+  async function calculate(
+    item: ItemPlan,
+  ): Promise<Pick<ItemPlan, 'source' | 'changed' | 'preview' | 'previewError'>> {
+    const ask = (date: string) =>
+      sendAsMutation(queryClient, () =>
+        api.post<ConversionPreview>('/legacy-conversions/preview', {
+          transactionId: item.source.transactionId,
+          cardId: Number(item.cardId),
+          effectivePurchaseDate: date,
+          installmentCount: Number(item.installments),
+        }),
+      )
+    let { source, changed } = item
+    try {
+      let date = effectiveDate(item)
+      let preview = await ask(date)
+      while (!sameRecord(source, preview.source)) {
+        source = { ...source, date: preview.source.date, amount: preview.source.amount }
+        changed = true
+        const next = effectiveDate({ ...item, source })
+        if (next !== date) {
+          date = next
+          preview = await ask(date)
+        }
+      }
+      return {
+        source,
+        changed,
+        preview: {
+          firstInvoiceMonth: preview.firstInvoiceMonth,
+          convertible: preview.convertible,
+          blockerMessage: preview.blockers[0]?.message ?? null,
+        },
+        previewError: null,
+      }
+    } catch (error) {
+      return { source, changed, preview: null, previewError: errorMessage(error) }
+    }
+  }
+
   /** Resolves every item's deterministic first invoice through the backend. */
   async function previewAll() {
     setPreviewing(true)
-    const resolved = await Promise.all(
-      items.map(async (item) => {
-        if (item.preview) {
-          return item
-        }
-        try {
-          const preview = await sendAsMutation(queryClient, () =>
-            api.post<ConversionPreview>('/legacy-conversions/preview', {
-              transactionId: item.source.transactionId,
-              cardId: Number(item.cardId),
-              effectivePurchaseDate: item.effectiveDate,
-              installmentCount: Number(item.installments),
-            }),
-          )
+    const answers = await Promise.all(
+      open
+        .filter((item) => !item.preview)
+        .map(async (sent) => ({ sent, answer: await calculate(sent) })),
+    )
+    // The rows may have been edited meanwhile: each answer is for its own values.
+    setItems((current) =>
+      current.map((item) => {
+        const match = answers.find(
+          ({ sent }) => sent.source.transactionId === item.source.transactionId,
+        )
+        if (!match) return item
+        if (!sameInputs(item, match.sent)) {
           return {
             ...item,
-            preview: {
-              firstInvoiceMonth: preview.firstInvoiceMonth,
-              convertible: preview.convertible,
-              blockerMessage: preview.blockers[0]?.message ?? null,
-            },
+            preview: null,
             previewError: null,
+            outdated: 'Os dados mudaram durante o cálculo. Calcule as faturas de novo.',
           }
-        } catch (error) {
-          return { ...item, preview: null, previewError: errorMessage(error) }
+        }
+        // The answer speaks for the date and amount; the rest of the record is the list's.
+        const { source, changed, ...calculated } = match.answer
+        return {
+          ...item,
+          ...calculated,
+          source: { ...item.source, date: source.date, amount: source.amount },
+          changed: item.changed || changed,
+          outdated: null,
         }
       }),
     )
-    setItems(resolved)
     setPreviewing(false)
   }
 
   function submit(only?: Set<number>) {
-    const payload = items.filter(
-      (item) =>
-        item.preview?.convertible &&
-        (only ? only.has(item.source.transactionId) : true),
+    const payload = convertibleItems.filter((item) =>
+      only ? only.has(item.source.transactionId) : true,
     )
     if (payload.length === 0) {
       return
@@ -143,7 +260,7 @@ export default function LegacyBatchConversion({
         items: payload.map((item) => ({
           transactionId: item.source.transactionId,
           cardId: Number(item.cardId),
-          effectivePurchaseDate: item.effectiveDate,
+          effectivePurchaseDate: effectiveDate(item),
           installmentCount: Number(item.installments),
           firstInvoiceMonth: item.preview!.firstInvoiceMonth,
         })),
@@ -211,9 +328,9 @@ export default function LegacyBatchConversion({
                   <FormField label="Data efetiva">
                     <DateTextInput
                       kind="date"
-                      value={item.effectiveDate}
-                      onChange={(effectiveDate) =>
-                        updateItem(item.source.transactionId, { effectiveDate })
+                      value={effectiveDate(item)}
+                      onChange={(typedDate) =>
+                        updateItem(item.source.transactionId, { typedDate })
                       }
                     />
                   </FormField>
@@ -232,7 +349,24 @@ export default function LegacyBatchConversion({
                     />
                   </FormField>
                 </div>
-                {item.preview && (
+                {item.changed && isConvertible(item.source) && (
+                  <p className="lc-message lc-message-warning" role="status">
+                    {item.preview
+                      ? 'A transação mudou: confira o valor e a data.'
+                      : 'A transação mudou. Calcule as faturas.'}
+                  </p>
+                )}
+                {item.outdated && !item.preview && isConvertible(item.source) && (
+                  <p className="lc-message lc-message-warning" role="status">
+                    {item.outdated}
+                  </p>
+                )}
+                {!isConvertible(item.source) && (
+                  <p className="lc-message lc-message-blocker" role="alert">
+                    {item.source.stateMessage ?? NOT_CONVERTIBLE_MESSAGE}
+                  </p>
+                )}
+                {item.preview && isConvertible(item.source) && (
                   <p className="lc-batch-status" role="status">
                     {item.preview.convertible ? (
                       <>Primeira fatura: {formatMonth(item.preview.firstInvoiceMonth)}</>
@@ -243,7 +377,7 @@ export default function LegacyBatchConversion({
                     )}
                   </p>
                 )}
-                {item.previewError && (
+                {item.previewError && isConvertible(item.source) && (
                   <p className="lc-message lc-message-blocker" role="alert">
                     {item.previewError}
                   </p>
@@ -267,7 +401,7 @@ export default function LegacyBatchConversion({
                 type="button"
                 className="btn btn-secondary"
                 onClick={previewAll}
-                disabled={!allConfigured || previewing}
+                disabled={open.length === 0 || !allConfigured || previewing}
               >
                 {previewing ? 'Calculando…' : 'Calcular faturas'}
               </button>
@@ -275,7 +409,9 @@ export default function LegacyBatchConversion({
                 type="button"
                 className="btn btn-primary"
                 onClick={() => submit()}
-                disabled={!previewed || convertibleItems.length === 0 || batch.isPending}
+                disabled={
+                  !previewed || previewing || convertibleItems.length === 0 || batch.isPending
+                }
               >
                 {batch.isPending
                   ? 'Convertendo…'

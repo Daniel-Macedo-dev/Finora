@@ -232,6 +232,14 @@ export interface InventoryFilters {
   page: number
 }
 
+/** Sources the user may convert now: eligible or reversed-and-restorable. */
+export function isConvertible(item: ConversionInventoryItem): boolean {
+  return item.state === 'ELIGIBLE' || item.state === 'REVERSED'
+}
+
+/** What a record that can no longer be converted says when it carries no reason. */
+export const NOT_CONVERTIBLE_MESSAGE = 'Esta transação não pode mais ser convertida.'
+
 /** Backend maximum accepted by POST /legacy-conversions/batch. */
 export const MAX_BATCH_SIZE = 50
 

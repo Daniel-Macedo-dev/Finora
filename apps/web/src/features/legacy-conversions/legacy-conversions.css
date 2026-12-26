@@ -844,6 +844,12 @@ table.data.lc-table td[data-actions] {
   font-weight: 600;
 }
 
+.lc-message-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-weight: 600;
+}
+
 .lc-impact-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
