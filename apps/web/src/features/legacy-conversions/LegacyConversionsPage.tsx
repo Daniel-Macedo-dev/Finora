@@ -15,6 +15,7 @@ import LegacyConversionDetail from './LegacyConversionDetail'
 import LegacyBatchConversion from './LegacyBatchConversion'
 import {
   INVENTORY_STATE_LABELS,
+  isConvertible,
   MAX_BATCH_SIZE,
   type ConversionInventoryItem,
   type ConversionInventoryState,
@@ -29,9 +30,21 @@ const STATE_BADGES: Record<ConversionInventoryState, string> = {
   BLOCKED: 'badge-neutral',
 }
 
-/** Sources the user may convert now: eligible or reversed-and-restorable. */
-function isConvertible(item: ConversionInventoryItem): boolean {
-  return item.state === 'ELIGIBLE' || item.state === 'REVERSED'
+/**
+ * The ticked rows as the list now has them. One that can no longer be converted
+ * leaves the selection; one that is not listed stays for the preview to judge.
+ */
+function followList(
+  selected: Map<number, ConversionInventoryItem>,
+  listed: ConversionInventoryItem[],
+): Map<number, ConversionInventoryItem> {
+  const next = new Map(selected)
+  for (const item of listed) {
+    if (!next.has(item.transactionId)) continue
+    if (isConvertible(item)) next.set(item.transactionId, item)
+    else next.delete(item.transactionId)
+  }
+  return next
 }
 
 function stateTitle({ state, stateMessage }: ConversionInventoryItem): string {
@@ -129,6 +142,19 @@ export default function LegacyConversionsPage() {
 
   const data = inventory.data
   const pageItems = data?.page.content ?? []
+
+  // The ticked rows and the one open in the wizard follow each new list.
+  const [followed, setFollowed] = useState(data)
+  if (data !== followed) {
+    setFollowed(data)
+    setSelected((current) => followList(current, pageItems))
+    setConverting(
+      (current) =>
+        current &&
+        (pageItems.find((item) => item.transactionId === current.transactionId) ?? current),
+    )
+  }
+
   const convertibleOnPage = pageItems.filter(isConvertible)
   const allOnPageSelected =
     convertibleOnPage.length > 0 &&
@@ -584,6 +610,7 @@ export default function LegacyConversionsPage() {
       {batchOpen && (
         <LegacyBatchConversion
           sources={[...selected.values()]}
+          listed={data?.page.content}
           onClose={() => setBatchOpen(false)}
           onFinished={() => setSelected(new Map())}
         />

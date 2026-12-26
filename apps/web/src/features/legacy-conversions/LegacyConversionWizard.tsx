@@ -43,24 +43,53 @@ export default function LegacyConversionWizard({
 }: LegacyConversionWizardProps) {
   const [step, setStep] = useState(0)
   const [cardId, setCardId] = useState('')
-  const [effectiveDate, setEffectiveDate] = useState(source.date)
+  /** What the person typed as effective date; null follows the record's date. */
+  const [typedDate, setTypedDate] = useState<string | null>(null)
   const [installments, setInstallments] = useState('1')
+  /** The date and amount as last seen, from the list or from a preview. */
+  const [record, setRecord] = useState({ date: source.date, amount: source.amount })
+  const [seenSource, setSeenSource] = useState(source)
+  const [changed, setChanged] = useState(false)
 
   const cards = useCreditCards()
   const preview = useConversionPreview()
   const convert = useConvertLegacy()
 
+  const effectiveDate = typedDate ?? record.date
   const activeCards = (cards.data ?? []).filter((card) => !card.archived)
   const result = preview.data ?? null
   const parametersReady = cardId !== '' && effectiveDate !== '' && Number(installments) >= 1
 
-  function fetchPreview() {
-    preview.mutate({
-      transactionId: source.transactionId,
-      cardId: Number(cardId),
-      effectivePurchaseDate: effectiveDate,
-      installmentCount: Number(installments),
-    })
+  function follow(next: { date: string; amount: number }) {
+    if (next.date === record.date && next.amount === record.amount) return false
+    setRecord({ date: next.date, amount: next.amount })
+    setChanged(true)
+    return true
+  }
+
+  // A refreshed list with another date or amount voids the calculation on screen.
+  if (source !== seenSource && !convert.isPending) {
+    setSeenSource(source)
+    if (follow(source)) setStep((current) => Math.min(current, 1))
+  }
+
+  function fetchPreview(date = effectiveDate) {
+    preview.mutate(
+      {
+        transactionId: source.transactionId,
+        cardId: Number(cardId),
+        effectivePurchaseDate: date,
+        installmentCount: Number(installments),
+      },
+      {
+        // Only the latest request reports here: a late answer is not applied.
+        onSuccess: (answer) => {
+          if (follow(answer.source) && typedDate === null && answer.source.date !== date) {
+            fetchPreview(answer.source.date)
+          }
+        },
+      },
+    )
   }
 
   function goToStep(next: number) {
@@ -145,6 +174,12 @@ export default function LegacyConversionWizard({
         ))}
       </ol>
 
+      {changed && (
+        <p className="lc-message lc-message-warning" role="status">
+          A transação mudou: confira o valor e a data.
+        </p>
+      )}
+
       {step === 0 && (
         <>
           <dl className="lc-source-facts">
@@ -155,12 +190,12 @@ export default function LegacyConversionWizard({
             <div>
               <dt>Valor histórico</dt>
               <dd>
-                <Money value={-source.amount} currency={source.currency} signed />
+                <Money value={-record.amount} currency={source.currency} signed />
               </dd>
             </div>
             <div>
               <dt>Data original</dt>
-              <dd>{formatDate(source.date)}</dd>
+              <dd>{formatDate(record.date)}</dd>
             </div>
             <div>
               <dt>Categoria</dt>
@@ -214,7 +249,7 @@ export default function LegacyConversionWizard({
               kind="date"
               required
               value={effectiveDate}
-              onChange={setEffectiveDate}
+              onChange={setTypedDate}
             />
           </FormField>
           <FormField label="Número de parcelas">

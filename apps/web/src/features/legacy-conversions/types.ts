@@ -232,6 +232,11 @@ export interface InventoryFilters {
   page: number
 }
 
+/** Sources the user may convert now: eligible or reversed-and-restorable. */
+export function isConvertible(item: ConversionInventoryItem): boolean {
+  return item.state === 'ELIGIBLE' || item.state === 'REVERSED'
+}
+
 /** Backend maximum accepted by POST /legacy-conversions/batch. */
 export const MAX_BATCH_SIZE = 50
 
