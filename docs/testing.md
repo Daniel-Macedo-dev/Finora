@@ -930,6 +930,23 @@ Classes de API ficam em `apps/api/src/test/java/com/finora/api/<pacote>/`; as de
 em `apps/web/src/`.
 
 - **Previsão com conta arquivada:** `ForecastArchivedAccountTest` (`forecast`).
+- **Previsão com entrada e saída no mesmo dia e transferência entre contas
+  próprias:** `ForecastSameDayOrderTest` e `ForecastOwnTransferTest` (`forecast`),
+  `OwnTransfersTest` (`transaction`) e `PurchaseAnalysisUpcomingExpensesTest`
+  (`purchaseanalysis`).
+- **Observações com cotação antiga:** `InsightConvertedApiTest` (`insight`).
+- **Janela que espera a resposta do salvamento:** `components/dialog-busy.test.tsx`,
+  `components/dialog-busy-leave.test.tsx`, `components/dialog-navigation.test.tsx`,
+  `components/AppShell.test.tsx`,
+  `features/credit-cards/invoice-save-pending.test.tsx`,
+  `features/credit-cards/card-edit-reopen.test.tsx`,
+  `features/transactions/transactions-save-pending.test.tsx`,
+  `features/commitments/occurrences-save-hold.test.tsx`,
+  `features/statement-imports/category-rule-reopen.test.tsx`,
+  `features/notifications/notification-hold.test.tsx` e
+  `features/shared/own-footer-save-pending.test.tsx`.
+- **Crédito legado, lista atualizada durante a conversão:**
+  `features/legacy-conversions/legacy-conversions-freshness.test.tsx`.
 - **Metas, a linha "Guarde":** `features/goals/goals-layout.test.tsx` e
   `features/goals/goals-faults.test.tsx`.
 - **"A pagar" e "A receber" em "Recorrentes", fora do "Resumo do mês":**
