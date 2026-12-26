@@ -325,6 +325,7 @@ describe('formato do arquivo', () => {
     const dialog = await openImport()
     await chooseFormat(dialog, 'ptax')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Descartar' }))
 
     const reopened = await openImport()
 

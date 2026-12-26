@@ -195,11 +195,6 @@ export default function AppShell() {
   const keepsReading = windowsApp && queueableRoute
 
   const closeGoTo = useCallback((event?: SyntheticEvent) => {
-    // A dialog opened from inside this one (the sign-out warning) has its own
-    // Escape, which React also hands to the dialog around it.
-    if (event && (event.type === 'cancel' || event.type === 'close') && event.target !== event.currentTarget) {
-      return
-    }
     // Closing unmounts UserPanel, and a sign-out still on the wire would then
     // lose the step that deletes the local copy.
     if (accountRef.current?.querySelector('button[aria-label="Sair da conta"]:disabled:not([aria-describedby])')) {
@@ -419,7 +414,8 @@ export default function AppShell() {
         )}
       </main>
 
-      <Dialog open={goToOpen} title="Ir para" onClose={closeGoTo} wide>
+      {/* Its field only filters the destinations: nothing there to lose. */}
+      <Dialog open={goToOpen} title="Ir para" onClose={closeGoTo} askBeforeClose={false} wide>
         <AppShellGoTo
           onClose={closeGoTo}
           footer={

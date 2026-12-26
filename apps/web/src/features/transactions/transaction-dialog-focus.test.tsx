@@ -104,6 +104,7 @@ describe('o foco no formulário de transação', () => {
     expect(amount).toHaveValue('55')
 
     await user.click(dialogNamed('Editar transação').getByRole('button', { name: 'Cancelar' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
     expect(menu).toHaveFocus()
   })
 

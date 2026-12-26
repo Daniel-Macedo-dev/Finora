@@ -526,6 +526,7 @@ describe('Anotar gasto without a connection', () => {
     expect(posted).toHaveLength(0)
     expect(queue).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
     await closed()
   })
 

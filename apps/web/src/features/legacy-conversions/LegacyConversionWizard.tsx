@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AlertOctagon, AlertTriangle } from 'lucide-react'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -129,7 +129,15 @@ export default function LegacyConversionWizard({
   }
 
   return (
-    <Dialog open title={`Converter crédito legado`} onClose={onClose} wide>
+    <Dialog
+      open
+      title={`Converter crédito legado`}
+      onClose={onClose}
+      // The fields of a step leave the screen with it: the choices say it.
+      dirty={cardId !== '' || effectiveDate !== source.date || installments !== '1'}
+      wide
+    >
+      <DialogBusy busy={convert.isPending} />
       <ol className="lc-stepper" aria-label="Etapas da conversão">
         {STEPS.map((entry, index) => (
           <li
@@ -424,14 +432,13 @@ export default function LegacyConversionWizard({
       )}
 
       <div className="lc-wizard-footer">
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={step === 0 ? onClose : () => goToStep(step - 1)}
+        <DialogCancelButton
+          onCancel={step === 0 ? onClose : () => goToStep(step - 1)}
+          goesBack={step > 0}
           disabled={convert.isPending}
         >
           {step === 0 ? 'Cancelar' : 'Voltar'}
-        </button>
+        </DialogCancelButton>
         <span className="lc-wizard-footer-advance">
           {step < 4 ? (
             <button
