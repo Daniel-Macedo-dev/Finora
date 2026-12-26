@@ -43,6 +43,11 @@
   padding: var(--space-md);
 }
 
+/* The question asked over a filled form before it is closed. */
+.dialog-question-text {
+  color: var(--ink-secondary);
+}
+
 /* A modal holds the page still: the sheet scrolls on its own, the page behind it
    does not follow (the "Mais" sheet included). */
 body:has(dialog.dialog[open]) {

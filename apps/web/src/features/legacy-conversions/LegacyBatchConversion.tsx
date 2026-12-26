@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -178,6 +178,7 @@ export default function LegacyBatchConversion({
 
   return (
     <Dialog open title="Converter em lote" onClose={onClose} wide>
+      <DialogBusy busy={batch.isPending} />
       {!finished ? (
         <>
           <p className="lc-note lc-note-first">
@@ -259,9 +260,7 @@ export default function LegacyBatchConversion({
           )}
 
           <div className="lc-wizard-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              Cancelar
-            </button>
+            <DialogCancelButton onCancel={onClose} />
             <span className="lc-wizard-footer-advance">
               <button
                 type="button"
@@ -314,9 +313,7 @@ export default function LegacyBatchConversion({
             ))}
           </ul>
           <div className="lc-wizard-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              Fechar
-            </button>
+            <DialogCancelButton onCancel={onClose}>Fechar</DialogCancelButton>
             {failedCount > 0 && (
               <button
                 type="button"

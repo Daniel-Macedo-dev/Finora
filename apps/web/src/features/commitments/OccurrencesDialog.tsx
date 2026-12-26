@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
@@ -146,9 +146,8 @@ function LinkEntryDialog({
           </div>
         ) : null}
         <div className="form-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
-            Cancelar
-          </button>
+          <DialogBusy busy={busy} />
+          <DialogCancelButton onCancel={onClose} disabled={busy} />
           <button type="submit" className="btn btn-primary" disabled={busy || !online || !entry}>
             {busy ? 'Vinculando…' : 'Vincular'}
           </button>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { ErrorState, errorMessage, LoadingCards } from '../../components/states'
@@ -55,7 +55,15 @@ export default function LegacyConversionDetail({
   }
 
   return (
-    <Dialog open title="Detalhe da conversão" onClose={onClose} wide>
+    <Dialog
+      open
+      title="Detalhe da conversão"
+      onClose={onClose}
+      // "Manter conversão" takes the field away and keeps the reason.
+      dirty={reason !== ''}
+      wide
+    >
+      <DialogBusy busy={reverse.isPending} />
       {conversion.isPending ? (
         <LoadingCards count={2} height={80} />
       ) : conversion.isError ? (
@@ -179,9 +187,7 @@ export default function LegacyConversionDetail({
                 </div>
               ) : (
                 <div className="form-footer">
-                  <button type="button" className="btn btn-secondary" onClick={onClose}>
-                    Fechar
-                  </button>
+                  <DialogCancelButton onCancel={onClose}>Fechar</DialogCancelButton>
                   <button
                     type="button"
                     className="btn btn-danger"

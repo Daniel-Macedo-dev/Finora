@@ -301,6 +301,7 @@ describe('EditAndRetryDialog', () => {
     )
     await user.type(screen.getByLabelText('Descrição'), ' editado')
     await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
 
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(reviseAndRetry).not.toHaveBeenCalled()

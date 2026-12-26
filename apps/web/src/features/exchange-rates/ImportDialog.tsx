@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import { formatDate } from '../../lib/format'
 import { useImportRates, usePreviewImport } from './api'
@@ -407,6 +407,7 @@ function ImportFlow({
         )}
 
         <div className="form-footer">
+          <DialogBusy busy={importRates.isPending} />
           <button
             type="button"
             className="btn btn-secondary"
@@ -470,9 +471,7 @@ function ImportFlow({
         </p>
       )}
       <div className="form-footer">
-        <button type="button" className="btn btn-secondary" onClick={onClose}>
-          Cancelar
-        </button>
+        <DialogCancelButton onCancel={onClose} />
         <button type="submit" className="btn btn-primary" disabled={!file || preview.isPending}>
           {preview.isPending ? 'Pré-visualizando…' : 'Pré-visualizar'}
         </button>

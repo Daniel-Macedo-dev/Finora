@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -218,9 +218,8 @@ export default function ImportItemEditor({ batchId, item, onClose }: ImportItemE
         )}
 
         <div className="form-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
-            Cancelar
-          </button>
+          <DialogBusy busy={busy} />
+          <DialogCancelButton onCancel={onClose} disabled={busy} />
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? 'Salvando…' : 'Salvar alterações'}
           </button>

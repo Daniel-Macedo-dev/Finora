@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import { ApiError } from '../../lib/api'
 import { errorMessage } from '../../components/states'
@@ -103,11 +103,23 @@ export default function StatementUploadDialog({
     )
   }
 
+  // This dialog stays mounted while closed, so what was chosen goes with the
+  // closing. Not while the file is on its way: its answer is still to be told.
+  function handleClose() {
+    if (!upload.isPending) {
+      setAccountId('')
+      setFile(null)
+      setLocalError(null)
+      upload.reset()
+    }
+    onClose()
+  }
+
   const serverError = upload.isError ? errorMessage(upload.error) : null
   const serverCode = upload.error instanceof ApiError ? upload.error.code : undefined
 
   return (
-    <Dialog open={open} title="Importar extrato bancário" onClose={onClose}>
+    <Dialog open={open} title="Importar extrato bancário" onClose={handleClose}>
       <form onSubmit={handleSubmit} noValidate className="si-upload-form">
         <FormField
           label="Conta de destino"
@@ -156,9 +168,8 @@ export default function StatementUploadDialog({
         )}
 
         <div className="form-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancelar
-          </button>
+          <DialogBusy busy={upload.isPending} />
+          <DialogCancelButton onCancel={handleClose} />
           <button
             type="submit"
             className="btn btn-primary"

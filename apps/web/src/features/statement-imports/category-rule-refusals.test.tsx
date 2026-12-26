@@ -294,6 +294,7 @@ describe('a rule refusal and the other rules', () => {
     await enabled('Cancelar')
 
     await click('Cancelar')
+    await click('Descartar')
     await click('Nova regra')
 
     expect(alertTexts()).toEqual([])
