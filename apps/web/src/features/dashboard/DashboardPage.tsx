@@ -37,6 +37,14 @@ function useIsOffline(): boolean {
   return state !== 'ONLINE' || vault?.state === 'UNLOCKED_OFFLINE'
 }
 
+/**
+ * A month of a year after the current one. The six months say "Ainda sem
+ * comparação" for it, so nothing beside them compares it with the month before.
+ */
+function inLaterYear(month: string): boolean {
+  return month.slice(0, 4) > currentMonth().slice(0, 4)
+}
+
 /** The month in one sentence, from the figures the API states for it. */
 function Sentence({ data, month, currency }: { data: DashboardData; month: string; currency: CurrencyCode }) {
   const word = monthWord(month)
@@ -54,7 +62,7 @@ function Sentence({ data, month, currency }: { data: DashboardData; month: strin
   }
 
   const result = resultCell(data.monthResult, currency)
-  const variation = base ? data.expenseVariationPercent : null
+  const variation = base && !inLaterYear(month) ? data.expenseVariationPercent : null
   const saved = base ? data.savingsRate : null
   const converted = data.monthResult.converted
   const compared = [
@@ -103,7 +111,7 @@ function Sentence({ data, month, currency }: { data: DashboardData; month: strin
  * The quotations behind the converted figures and the two comparisons the API
  * states, folded at the foot so they never compete with the grid.
  */
-function Notes({ data, reportTotals }: { data: DashboardData; reportTotals: CurrencyTotals[] }) {
+function Notes({ data, month, reportTotals }: { data: DashboardData; month: string; reportTotals: CurrencyTotals[] }) {
   // A total is whole when it is in the base currency already or was converted
   // with every quotation in hand. Only then is "no ratio" about the data (no
   // income, no earlier month) and not about a missing rate.
@@ -143,7 +151,7 @@ function Notes({ data, reportTotals }: { data: DashboardData; reportTotals: Curr
       <summary>Notas de conversão e comparação</summary>
       <div className="dash-notes-body">
         <p>{savingsNote}</p>
-        <p>{variationNote}</p>
+        {!inLaterYear(month) && <p>{variationNote}</p>}
         {conversions.map(({ label, totals }) => (
           <div key={label}>
             <p className="dash-notes-label">{label}</p>
@@ -310,7 +318,7 @@ export default function DashboardPage() {
           </section>
 
           {!dashboard.isPlaceholderData && (
-            <Notes data={data} reportTotals={offline || reportFailed ? [] : reportTotals} />
+            <Notes data={data} month={month} reportTotals={offline || reportFailed ? [] : reportTotals} />
           )}
         </div>
       )}
