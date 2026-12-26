@@ -28,8 +28,8 @@ interface GoalPanelProps {
 }
 
 /**
- * One goal of the wall. Four blocks, always in this order, so that panels side
- * by side line up: the date, the name, the picture with its figures, the actions.
+ * One goal of the wall. Four blocks, always in this order: the date, the name,
+ * the picture with its figures, the actions. Each is as tall as its content.
  */
 export default function GoalPanel({
   goal,

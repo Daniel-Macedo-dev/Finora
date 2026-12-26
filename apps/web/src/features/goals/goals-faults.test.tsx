@@ -215,6 +215,23 @@ describe('regras de estilo do painel', () => {
     expect(declaredValue(date, 'color', rules)).toBe('var(--ink-primary)')
   })
 
+  it('cada painel tem a altura do seu conteúdo, sem linhas divididas com os vizinhos', async () => {
+    await renderGoals([
+      goal('Reforma completa da cozinha e da área de serviço do apartamento'),
+      goal('Curta', { targetDate: null, suggestedMonthlyContribution: null }),
+    ])
+
+    const row = panel('Curta')
+    // Top edges stay aligned; no panel is stretched to the height of its row.
+    expect(declaredValue(row.parentElement!, 'align-items', rules)).toBe('start')
+    expect(declaredValue(row, 'display', rules)).toBe('flex')
+    expect(declaredValue(row, 'grid-row', rules)).toBeUndefined()
+    expect(declaredValue(row, 'grid-template-rows', rules)).toBeUndefined()
+    // The gauge follows the shortest figures (percent, amounts, remaining),
+    // so it opens no blank under them.
+    expect(declaredValue(row.querySelector('.goal-track')!, 'min-height', rules)).toBe('4.5rem')
+  })
+
   it('o valor alvo anda inteiro com o "de", o desenho tem teto e o painel não abre buraco', async () => {
     await renderGoals([goal('Viagem')])
 
