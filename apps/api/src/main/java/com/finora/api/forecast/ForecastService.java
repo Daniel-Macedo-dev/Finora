@@ -251,9 +251,11 @@ public class ForecastService {
             if (commitment.getTargetKind() == RecurrenceTarget.CREDIT_CARD_PURCHASE) {
                 return;
             }
+            Account account = commitment.getAccount();
+            // Still owed when its account is archived, but nothing settles it.
+            boolean unassigned = account == null || account.isArchived();
             for (Pending occurrence : occurrencesDue) {
                 LocalDate date = occurrence.effectiveDate();
-                boolean unassigned = commitment.getAccount() == null;
                 BigDecimal amount = commitment.getCategory().getType() == CategoryType.INCOME
                         ? commitment.getAmount()
                         : commitment.getAmount().negate();
@@ -265,8 +267,8 @@ public class ForecastService {
                         // domain already forces to match its destination account.
                         commitment.getCurrency().name(),
                         ForecastDtos.ForecastSource.RECURRING_ACCOUNT_OCCURRENCE,
-                        unassigned ? null : commitment.getAccount().getId(),
-                        unassigned ? null : commitment.getAccount().getName(),
+                        unassigned ? null : account.getId(),
+                        unassigned ? null : account.getName(),
                         unassigned,
                         commitment.getId(),
                         null,

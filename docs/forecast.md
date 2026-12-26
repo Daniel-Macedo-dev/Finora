@@ -18,7 +18,9 @@ pagamento de fatura = redução de caixa bancário, nunca uma segunda despesa
    (crédito legado com conversão ativa) ficam de fora em todas as camadas —
    saldo de abertura inclusive: a despesa vira caixa apenas pela fatura da
    compra gerada, uma única vez
-   ([legacy-credit-conversion.md](legacy-credit-conversion.md)).
+   ([legacy-credit-conversion.md](legacy-credit-conversion.md)). Lançamento de
+   conta arquivada também fica de fora, como o saldo dela; lançamento sem conta
+   continua na lista, como sem conta.
 3. **Ocorrências recorrentes de conta não materializadas**
    (`RECURRING_ACCOUNT_OCCURRENCE`) — até `fim`, incluindo as que vencem hoje e
    as vencidas que nunca foram lançadas:
@@ -151,6 +153,11 @@ uma fonte determinística (`source` estável em cada evento).
   configurada (e não arquivada); caso contrário o fluxo é **sem conta**
   (`unassigned`) — nunca se escolhe outra conta arbitrariamente.
 - Recorrente somente-planejamento (sem destino) é sempre sem conta.
+- Ocorrência recorrente (despesa ou receita) com destino em conta arquivada
+  continua na lista como **sem conta**, sem `accountId` nem `accountName`: a
+  conta a pagar ou a receber continua existindo, só a conta de destino é que
+  saiu. Ao reabrir a conta, ela volta a mover o saldo, assim como os
+  lançamentos futuros dela.
 - Fluxos sem conta são divulgados separadamente
   (`unassignedInflows`/`unassignedOutflows`) e **nunca alteram um saldo** —
   aparecem na lista de eventos com a marcação "sem conta definida".
