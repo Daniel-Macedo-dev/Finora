@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import Dialog from '../../components/Dialog'
-import { useFooterBusy } from '../../components/dialogBusy'
+import { useFooterBusy, useUnanswered } from '../../components/dialogBusy'
 import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { formatDate } from '../../lib/format'
@@ -114,7 +114,7 @@ function ImportFlow({
   const preview = usePreviewImport()
   const importRates = useImportRates()
   // Only the import writes: the preview records nothing and can be left at once.
-  const { unconfirmed } = useFooterBusy(importRates.isPending)
+  const { unconfirmed } = useFooterBusy(useUnanswered(importRates))
   const [file, setFile] = useState<File | null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
   const [onDuplicate, setOnDuplicate] = useState<OnDuplicate>('SKIP')

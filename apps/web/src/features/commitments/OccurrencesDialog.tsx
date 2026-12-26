@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import Dialog from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import FormActions, { UnconfirmedNote } from '../../components/FormActions'
-import { useSaveHold } from '../../components/dialogBusy'
+import { useSaveHold, useUnanswered } from '../../components/dialogBusy'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { ErrorState, errorMessage } from '../../components/states'
@@ -55,6 +55,8 @@ interface LinkEntryDialogProps {
   loadError: unknown
   linkError: unknown
   busy: boolean
+  /** The link itself is unanswered; `busy` also covers what is read after it. */
+  sending: boolean
   online: boolean
   onConfirm: (entry: LinkCandidate) => void
   onClose: () => void
@@ -70,13 +72,14 @@ function LinkEntryDialog({
   loadError,
   linkError,
   busy,
+  sending,
   online,
   onConfirm,
   onClose,
 }: LinkEntryDialogProps) {
   const [chosen, setChosen] = useState<string | null>(null)
   const [preselected, setPreselected] = useState<string | null>(null)
-  const { held, unconfirmed } = useSaveHold(busy)
+  const { held, unconfirmed } = useSaveHold(sending)
   // A failed reload keeps the old data around: what is not on screen cannot be sent.
   const listed = loadError ? undefined : candidates
   const likely = listed?.filter((entry) => entry.likely) ?? []
@@ -90,7 +93,7 @@ function LinkEntryDialog({
   const entry = listed?.find((candidate) => entryKey(candidate) === selected)
 
   return (
-    <Dialog open busy={busy} title={`Já está lançado · ${description}`} onClose={onClose}>
+    <Dialog open busy={sending} title={`Já está lançado · ${description}`} onClose={onClose}>
       <form
         className="commitment-sheet link-entry"
         onSubmit={(event) => {
@@ -187,6 +190,7 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
   // Whether the API answers, which the computer's network does not tell.
   const online = useConnection().state === 'ONLINE'
   const link = useOccurrenceLink(commitment.id)
+  const linkSending = useUnanswered(link)
   const [linking, setLinking] = useState<Occurrence | null>(null)
   // The row awaiting focus after a link or unlink answer.
   const [focusRow, setFocusRow] = useState<string | null>(null)
@@ -523,6 +527,7 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
           loadError={lookup?.error}
           linkError={link.error}
           busy={link.isPending}
+          sending={linkSending}
           online={online}
           onConfirm={(entry) =>
             link.mutate(
