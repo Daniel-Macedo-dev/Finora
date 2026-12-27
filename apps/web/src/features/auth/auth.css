@@ -302,10 +302,9 @@
   }
 }
 
-/* Error and info rows: icon + words in the state colour, never colour alone.
+/* Error rows: icon + words in the state colour, never colour alone.
    The edge is a measured mix of the state colour; no tinted fill. */
-.auth-error,
-.auth-info {
+.auth-error {
   display: flex;
   align-items: flex-start;
   gap: var(--space-sm);
@@ -317,8 +316,7 @@
   font-weight: 500;
 }
 
-.auth-error svg,
-.auth-info svg {
+.auth-error svg {
   flex: none;
   margin-top: 0.125rem;
 }
@@ -326,11 +324,6 @@
 .auth-error {
   color: var(--negative);
   border-color: color-mix(in srgb, var(--negative) 45%, transparent);
-}
-
-.auth-info {
-  color: var(--info);
-  border-color: color-mix(in srgb, var(--info) 45%, transparent);
 }
 
 .auth-switch {

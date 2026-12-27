@@ -67,6 +67,12 @@ async function signUp(page: Page) {
   await button(page, 'Criar conta').click()
 }
 
+/** Sends the login form with everything filled in. */
+async function signIn(page: Page) {
+  await fill(page, { 'Usuário': 'exemplo', Senha: 'senha-inventada' })
+  await button(page, 'Entrar').click()
+}
+
 /** Reaches a control with the keyboard alone, so that its focus ring shows. */
 async function tabTo(page: Page, control: Locator) {
   await control.waitFor()
@@ -229,12 +235,17 @@ const CLICKED: ScreenState[] = [
     path: '/login',
     signedIn: false,
     replies: { 'POST /auth/login': { status: 401, body: { status: 401 } } },
-    steps: async (page) => {
-      await page.getByLabel('Usuário').fill('exemplo')
-      await page.getByLabel('Senha', { exact: true }).fill('senha-inventada')
-      await button(page, 'Entrar').click()
-    },
+    steps: signIn,
     requires: 'Usuário ou senha inválidos.',
+  },
+  {
+    page: 'login',
+    state: 'busy',
+    path: '/login',
+    signedIn: false,
+    replies: { 'POST /auth/login': { hold: true } },
+    steps: signIn,
+    requires: 'Entrando…',
   },
   {
     page: 'login',

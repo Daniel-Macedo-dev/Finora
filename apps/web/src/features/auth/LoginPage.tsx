@@ -3,11 +3,17 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { AlertCircle, Info } from 'lucide-react'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
+import { Alert, AlertTitle } from '../../components/ui/alert'
+import { Button } from '../../components/ui/button'
 import { ApiError } from '../../lib/api'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
 import { serverFieldErrors } from './fieldErrors'
 import { useCurrentUser, useLogin } from './api'
+
+/** Busy, not `disabled` (it keeps the focus): looks and answers like a disabled button. */
+const BUSY =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary aria-disabled:active:translate-y-0'
 
 interface LocationState {
   from?: string
@@ -75,10 +81,10 @@ export default function LoginPage() {
   return (
     <AuthShell title="Entrar no Finora" subtitle="Acesse suas contas, cartões e metas.">
         {state.sessionExpired && (
-          <div className="auth-info" role="status">
-            <Info size={18} aria-hidden="true" />
-            <span>Sua sessão expirou. Entre novamente para continuar.</span>
-          </div>
+          <Alert role="status" className="text-(--info)" data-kit="">
+            <Info aria-hidden="true" />
+            <AlertTitle>Sua sessão expirou. Entre novamente para continuar.</AlertTitle>
+          </Alert>
         )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -115,15 +121,20 @@ export default function LoginPage() {
           </FormField>
 
           {serverError && (
-            <div className="auth-error" role="alert">
-              <AlertCircle size={18} aria-hidden="true" />
-              <span>{serverError}</span>
-            </div>
+            <Alert variant="destructive" className="animate-in fade-in-0" data-kit="">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>{serverError}</AlertTitle>
+            </Alert>
           )}
 
-          <button type="submit" className="btn btn-primary" aria-disabled={login.isPending || undefined}>
+          <Button
+            type="submit"
+            className={`mt-1 w-full ${BUSY}`}
+            aria-disabled={login.isPending || undefined}
+            data-kit=""
+          >
             {login.isPending ? 'Entrando…' : 'Entrar'}
-          </button>
+          </Button>
         </form>
 
         <div className="auth-links">
