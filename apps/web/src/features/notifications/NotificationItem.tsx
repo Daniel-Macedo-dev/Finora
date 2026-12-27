@@ -34,9 +34,9 @@ export default function NotificationItem({ notification }: { notification: Finor
     { mutation: restore, done: !notification.dismissed, name: 'Restaurar', failed: 'Não foi possível restaurar' },
     { mutation: snooze, done: false, name: 'Adiar 1 dia', failed: 'Não foi possível adiar' },
   ]
-  const refused = actions.find(({ mutation, done }) => mutation.isError && !done)
-  /** A new attempt takes back what the last one said, whichever button made it. */
-  const forget = () => actions.forEach(({ mutation }) => mutation.reset())
+  // Each refusal stands until its own action is tried again (`mutate` clears
+  // only that one) or the item shows it done; other buttons leave it alone.
+  const refusals = actions.filter(({ mutation, done }) => mutation.isError && !done)
   // An overtaken refusal is dropped, not hidden: it must not return with the old state.
   useEffect(() => {
     actions.forEach(({ mutation, done }) => {
@@ -62,27 +62,27 @@ export default function NotificationItem({ notification }: { notification: Finor
         </p>
       </div>
       <div className="notification-actions">
-        <Link className="btn btn-secondary" to={notification.route} onClick={() => { forget(); read.mutate(notification.id) }}>{notification.type === 'RECURRING_CONFIRM_POSTED' ? 'Confirmar' : 'Ver origem'}</Link>
-        <button className="btn btn-ghost" disabled={busy} onClick={() => { forget(); (notification.unread ? read : unread).mutate(notification.id) }}>
+        <Link className="btn btn-secondary" to={notification.route} onClick={() => read.mutate(notification.id)}>{notification.type === 'RECURRING_CONFIRM_POSTED' ? 'Confirmar' : 'Ver origem'}</Link>
+        <button className="btn btn-ghost" disabled={busy} onClick={() => (notification.unread ? read : unread).mutate(notification.id)}>
           {notification.unread ? 'Marcar como lida' : 'Marcar como não lida'}
         </button>
         {notification.dismissed ? (
-          <button className="btn btn-ghost" disabled={busy || notification.resolvedAt != null} onClick={() => { forget(); restore.mutate(notification.id) }}>Restaurar</button>
+          <button className="btn btn-ghost" disabled={busy || notification.resolvedAt != null} onClick={() => restore.mutate(notification.id)}>Restaurar</button>
         ) : (
-          <button className="btn btn-ghost" disabled={busy} onClick={() => { forget(); dismiss.mutate(notification.id) }}>Dispensar</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => dismiss.mutate(notification.id)}>Dispensar</button>
         )}
         {notification.resolvedAt == null && (
           <button className="btn btn-ghost" disabled={busy} aria-label={`Adiar ${notification.title} por um dia`}
-            onClick={() => { forget(); snooze.mutate({ id: notification.id, until: new Date(Date.now() + 86_400_000).toISOString() }) }}>
+            onClick={() => snooze.mutate({ id: notification.id, until: new Date(Date.now() + 86_400_000).toISOString() })}>
             Adiar 1 dia
           </button>
         )}
       </div>
-      {refused && (
-        <p ref={reveal} className="field-error notification-refusal" role="alert">
-          {writeFailure(refused.failed, refused.name, refused.mutation.error)}
+      {refusals.map(({ mutation, name, failed }) => (
+        <p key={name} ref={reveal} className="field-error notification-refusal" role="alert">
+          {writeFailure(failed, name, mutation.error)}
         </p>
-      )}
+      ))}
     </article>
   )
 }

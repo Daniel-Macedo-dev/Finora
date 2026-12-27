@@ -66,13 +66,52 @@ function setup(ui: React.ReactElement, item: Partial<FinoraNotification> = {}) {
   return { user: userEvent.setup(), writes }
 }
 
+type ItemState = Pick<FinoraNotification, 'unread' | 'dismissed'>
+
+/**
+ * `offered`: the row has the button, which is also when the item does not yet
+ * show the action done. `path` and `makes` are what the server does with it.
+ */
 const ACTIONS = [
-  { button: 'Marcar como lida', item: {}, said: 'Não foi possível marcar como lida: Recusado.' },
-  { button: 'Marcar como não lida', item: { unread: false }, said: 'Não foi possível marcar como não lida: Recusado.' },
-  { button: 'Dispensar', item: {}, said: 'Não foi possível dispensar: Recusado.' },
-  { button: 'Restaurar', item: { dismissed: true }, said: 'Não foi possível restaurar: Recusado.' },
-  { button: 'Adiar Fatura a vencer por um dia', item: {}, said: 'Não foi possível adiar: Recusado.' },
+  { button: 'Marcar como lida', item: {}, said: 'Não foi possível marcar como lida: Recusado.',
+    path: 'read', makes: { unread: false }, offered: (item: ItemState) => item.unread },
+  { button: 'Marcar como não lida', item: { unread: false }, said: 'Não foi possível marcar como não lida: Recusado.',
+    path: 'unread', makes: { unread: true }, offered: (item: ItemState) => !item.unread },
+  { button: 'Dispensar', item: {}, said: 'Não foi possível dispensar: Recusado.',
+    path: 'dismiss', makes: { dismissed: true }, offered: (item: ItemState) => !item.dismissed },
+  { button: 'Restaurar', item: { dismissed: true }, said: 'Não foi possível restaurar: Recusado.',
+    path: 'restore', makes: { dismissed: false }, offered: (item: ItemState) => item.dismissed },
+  { button: 'Adiar Fatura a vencer por um dia', item: {}, said: 'Não foi possível adiar: Recusado.',
+    path: 'snooze', makes: { snoozed: true }, offered: () => true },
 ]
+
+/** Everything in a row that writes. The link reads the item, as its button does. */
+const CONTROLS = [
+  ...ACTIONS.map((action) => ({
+    label: action.button,
+    role: 'button',
+    // The snooze label carries the title, which changes here with each write.
+    name: action.path === 'snooze' ? /^Adiar .* por um dia$/ : action.button,
+    action,
+    offered: action.offered,
+  })),
+  { label: 'Ver origem', role: 'link', name: 'Ver origem', action: ACTIONS[0], offered: () => true },
+]
+
+const STATES: ItemState[] = [
+  { unread: true, dismissed: false },
+  { unread: false, dismissed: false },
+  { unread: true, dismissed: true },
+  { unread: false, dismissed: true },
+]
+
+/** Each control refused, then each other one a single row can offer with it. */
+const PAIRS = CONTROLS.flatMap((first) =>
+  CONTROLS.flatMap((then) => {
+    const state = STATES.find((item) => first.action.offered(item) && then.offered(item))
+    return state ? [{ first, then, state, titles: `${first.label}, then ${then.label}` }] : []
+  }),
+)
 
 /** With the whole run loading the machine, a first render can outlast the default waits. */
 const FIRST_RENDER = 10_000
@@ -132,6 +171,86 @@ async function movingServer(ui: React.ReactElement, initial: Partial<FinoraNotif
     wasAsked: () => refused,
   }
 }
+
+/**
+ * A server that refuses while `refusing`, and otherwise does what was asked.
+ * Returns once the list has loaded.
+ */
+async function obeyingServer(ui: React.ReactElement, initial: ItemState) {
+  let item = { ...base, ...initial }
+  let accepted = 0
+  const server = { refusing: true, refused: 0 }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (init?.method === 'POST') {
+        if (server.refusing) {
+          server.refused += 1
+          return json({ detail: 'Recusado.' }, 409)
+        }
+        accepted += 1
+        const action = ACTIONS.find(({ path }) => url.endsWith(`/${path}`))
+        // A new title tells that the answer has been drawn.
+        item = { ...item, ...action?.makes, title: `Fatura a vencer ${accepted}` }
+        return json(item)
+      }
+      if (url.includes('unread-count')) return json({ count: 1 })
+      if (url.includes('/notifications')) {
+        return json({ content: [item], page: 0, size: 20, totalElements: 1, totalPages: 1 })
+      }
+      return json({})
+    }),
+  )
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  )
+  const row = await screen.findByRole('article', undefined, { timeout: FIRST_RENDER })
+  const user = userEvent.setup()
+  return {
+    row,
+    server,
+    press: ({ role, name }: (typeof CONTROLS)[number]) => user.click(within(row).getByRole(role, { name })),
+    drawn: () => within(row).findByRole('heading', { name: `Fatura a vencer ${accepted}` }),
+    said: () => within(row).queryAllByRole('alert').map((alert) => alert.textContent),
+    state: () => item,
+  }
+}
+
+describe.each([
+  ['the page', <NotificationsPage key="page" />],
+  ['the bell panel', <NotificationPanel key="bell" onClose={() => undefined} />],
+])('refusals of one row, on %s', SLOW_START, (_, ui) => {
+  it.each(PAIRS)('$titles accepted: only the same action, or the item showing it done, takes the refusal', async ({ first, then, state }) => {
+    const { row, server, press, drawn, said, state: now } = await obeyingServer(ui, state)
+    await press(first)
+    await within(row).findByRole('alert')
+
+    server.refusing = false
+    await press(then)
+    await drawn()
+
+    const stays = then.action !== first.action && first.action.offered(now())
+    await waitFor(() => expect(said()).toEqual(stays ? [first.action.said] : []))
+  })
+
+  it.each(PAIRS.filter(({ first, then }) => first.action !== then.action))('$titles refused: each is said unless the item shows it done', async ({ first, then, state }) => {
+    const { row, server, press, said } = await obeyingServer(ui, state)
+    await press(first)
+    await within(row).findByRole('alert')
+
+    await press(then)
+
+    // The buttons come back once the second answer is in.
+    await waitFor(() => expect(server.refused).toBe(2))
+    await waitFor(() => within(row).getAllByRole('button').forEach((button) => expect(button).toBeEnabled()))
+    // Only the link on a read item asks for what is already so.
+    const expected = [first, then].filter(({ action }) => action.offered(state)).map(({ action }) => action.said)
+    await waitFor(() => expect(said().sort()).toEqual(expected.sort()))
+  })
+})
 
 const OVERTAKEN = [
   { button: 'Marcar como lida', initial: { unread: true }, done: { unread: false } },
@@ -206,16 +325,6 @@ describe('a refused notification action', () => {
 
     await waitFor(() => expect(writes).toHaveLength(2))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('takes back the last refusal when another action of the item is tried', async () => {
-    const { user } = setup(<NotificationsPage />)
-    await user.click(await screen.findByRole('button', { name: 'Dispensar' }))
-    await screen.findByRole('alert')
-
-    await user.click(screen.getByRole('button', { name: 'Marcar como lida' }))
-
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 
   it('is said in the bell panel too', async () => {
