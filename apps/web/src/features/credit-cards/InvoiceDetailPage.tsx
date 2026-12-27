@@ -37,6 +37,12 @@ import {
 } from './types'
 import './credit-cards.css'
 
+// More than 20 characters with no space may not fit its column at the smallest
+// window: such a text, and only it, may break inside a word (`.cc-long-word`).
+function wrapClass(text: string, className = '') {
+  return /\S{21}/.test(text) ? `${className} cc-long-word`.trim() : className || undefined
+}
+
 export default function InvoiceDetailPage() {
   const params = useParams()
   const cardId = Number(params.cardId)
@@ -126,7 +132,7 @@ export default function InvoiceDetailPage() {
     data.adjustments.map((line) => line.id),
   )
   const adjustmentRefusalNote = ({ id, record, error }: Refusal<InvoiceAdjustmentLine>) => (
-    <div key={id} role="alert" className="field-error">
+    <div key={id} role="alert" className={wrapClass(record.description, 'field-error')}>
       {writeFailure(
         `Não foi possível estornar o ajuste “${record.description}”`,
         `Ajuste “${record.description}”`,
@@ -139,7 +145,7 @@ export default function InvoiceDetailPage() {
     data.payments.map((payment) => payment.id),
   )
   const paymentRefusalNote = ({ id, record, error }: Refusal<InvoicePaymentLine>) => (
-    <div key={id} role="alert" className="field-error">
+    <div key={id} role="alert" className={wrapClass(record.accountName, 'field-error')}>
       {writeFailure(
         `Não foi possível estornar o pagamento de ${formatDate(record.paidOn)} (${record.accountName})`,
         `Pagamento de ${formatDate(record.paidOn)} (${record.accountName})`,
@@ -237,9 +243,13 @@ export default function InvoiceDetailPage() {
                         >
                           <td data-label="Compra">
                             <div className="cc-desc">
-                              <span className="cc-desc-text">{line.description}</span>
+                              <span className={wrapClass(line.description, 'cc-desc-text')}>
+                                {line.description}
+                              </span>
                               {line.merchant && line.merchant !== line.description && (
-                                <span className="cc-merchant">{line.merchant}</span>
+                                <span className={wrapClass(line.merchant, 'cc-merchant')}>
+                                  {line.merchant}
+                                </span>
                               )}
                               {line.status === 'CANCELLED' && (
                                 <span
@@ -294,7 +304,9 @@ export default function InvoiceDetailPage() {
                         <td data-label="Compra" colSpan={2}>
                           <div className="cc-desc cc-desc-with-action">
                             <div className="cc-desc-main">
-                              <span className="cc-desc-text">{line.description}</span>
+                              <span className={wrapClass(line.description, 'cc-desc-text')}>
+                                {line.description}
+                              </span>
                               <span
                                 className="badge badge-neutral cc-badge-fit"
                                 title={ADJUSTMENT_KIND_LABELS[line.kind]}
@@ -408,7 +420,9 @@ export default function InvoiceDetailPage() {
                       >
                         <td data-label="Data">{formatDate(payment.paidOn)}</td>
                         <td data-secondary data-label="Conta">
-                          {payment.accountName}
+                          <span className={wrapClass(payment.accountName)}>
+                            {payment.accountName}
+                          </span>
                           {paymentRefusals.of(payment.id).map(paymentRefusalNote)}
                         </td>
                         <td data-secondary data-label="Situação">

@@ -201,7 +201,10 @@ export default function CreditPurchaseForm({
             onChange={(event) => setNotes(event.target.value)}
           />
         </FormField>
+      </div>
 
+      {/* Held at the bottom of the dialog, outside the grid so it can stick. */}
+      <div className="cc-form-foot cc-form-foot-plain">
         {submitError != null && (
           <div role="alert" className="field-error">
             {serverFieldErrors.length > 0
