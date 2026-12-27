@@ -1,17 +1,13 @@
 /* The month stepper: previous, the month in words, next. Flat; the arrows are
-   control-sized targets and the group sits on a hairline panel. */
+   the kit's 32px buttons and the group sits on a hairline panel, drawn in the
+   component as an outline. */
 .month-picker {
   display: inline-flex;
   align-items: center;
   gap: 0;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 0;
-}
-
-.month-picker .btn-icon {
-  border-radius: var(--radius-md);
 }
 
 .month-picker-label {
@@ -20,10 +16,6 @@
   font-weight: 500;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-}
-
-.month-picker-today {
-  font-size: var(--text-xs);
 }
 
 @media (max-width: 480px) {
