@@ -1,10 +1,17 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { useState } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { compile } from 'tailwindcss'
 import { describe, expect, it, vi } from 'vitest'
 import { colourOf, colourRules } from '../test/cascade'
 import { cssRules, declaredValue } from './cascadeForTests'
 import Segmented from './Segmented'
+import { Toggle } from './ui/toggle'
 
 const OPTIONS = [
   { value: 'EXPENSE', label: 'Despesa', tone: 'negative' },
@@ -26,56 +33,70 @@ function Harness({ onChange = () => undefined }: { onChange?: (value: string) =>
   )
 }
 
+const side = (name: string) => screen.getByRole('button', { name })
+const pressed = () => ['Despesa', 'Receita'].map((name) => side(name).getAttribute('aria-pressed'))
+
 describe('Segmented', () => {
-  it('is a named group of buttons with the chosen one pressed', () => {
+  it('is a named group of the kit toggle buttons with the chosen one pressed', () => {
     render(<Harness />)
     const group = screen.getByRole('group', { name: 'Tipo da transação' })
-    expect(group).toHaveClass('segmented')
-    expect(screen.getByRole('button', { name: 'Despesa' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Receita' })).toHaveAttribute('aria-pressed', 'false')
+    expect(group).toHaveAttribute('data-kit')
+    for (const name of ['Despesa', 'Receita']) {
+      expect(group).toContainElement(side(name))
+      expect(side(name)).toHaveAttribute('data-slot', 'toggle')
+      expect(side(name)).toHaveAttribute('type', 'button')
+    }
+    expect(pressed()).toEqual(['true', 'false'])
   })
 
   it('calls onChange with the value and moves the pressed state', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(<Harness onChange={onChange} />)
-    await user.click(screen.getByRole('button', { name: 'Receita' }))
+    await user.click(side('Receita'))
     expect(onChange).toHaveBeenCalledWith('INCOME')
-    expect(screen.getByRole('button', { name: 'Receita' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Despesa' })).toHaveAttribute('aria-pressed', 'false')
+    expect(pressed()).toEqual(['false', 'true'])
   })
 
-  it('is chosen from the keyboard with Tab and Enter', async () => {
+  it('always keeps one option pressed: pressing the chosen one does not unset it', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(<Harness onChange={onChange} />)
-    await user.tab()
-    await user.tab()
-    expect(screen.getByRole('button', { name: 'Receita' })).toHaveFocus()
-    await user.keyboard('{Enter}')
-    expect(onChange).toHaveBeenCalledWith('INCOME')
+    await user.click(side('Despesa'))
+    expect(onChange).toHaveBeenCalledWith('EXPENSE')
+    expect(pressed()).toEqual(['true', 'false'])
   })
 
-  it('draws the datum once and places it under the chosen option', async () => {
+  it('gives each option a Tab stop of its own, chosen with Enter or Space', async () => {
     const user = userEvent.setup()
     render(<Harness />)
+    await user.tab()
+    expect(side('Despesa')).toHaveFocus()
+    await user.tab()
+    expect(side('Receita')).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(pressed()).toEqual(['false', 'true'])
+    await user.tab({ shift: true })
+    await user.keyboard(' ')
+    expect(pressed()).toEqual(['true', 'false'])
+  })
+
+  it('draws no rule or brass datum, and keeps the tone dots decorative', () => {
+    render(<Harness />)
     const group = screen.getByRole('group', { name: 'Tipo da transação' })
-    expect(group.querySelectorAll('.segmented-datum')).toHaveLength(1)
-    expect(group.querySelectorAll('.segmented-rule')).toHaveLength(1)
-    expect(group.style.getPropertyValue('--segmented-index')).toBe('0')
-    expect(group.style.getPropertyValue('--segmented-count')).toBe('2')
-    await user.click(screen.getByRole('button', { name: 'Receita' }))
-    expect(group.style.getPropertyValue('--segmented-index')).toBe('1')
-    expect(group.querySelectorAll('.segmented-datum')).toHaveLength(1)
+    expect(group.children).toHaveLength(2)
+    const dots = group.querySelectorAll('.kit-segmented-dot')
+    expect(dots).toHaveLength(2)
+    for (const dot of dots) expect(dot).toHaveAttribute('aria-hidden', 'true')
   })
 
   // A page sheet has `.segmented` rules of its own (brass fill and inset on the
   // pressed option). Neither sheet may restyle the other control.
-  it('keeps its own colours when a page sheet with the same class names is loaded', () => {
-    const rules = colourRules('components/Segmented.css', 'features/settings/settings.css')
+  it('takes nothing from a page sheet that styles a segmented control of its own', () => {
+    const rules = colourRules('features/settings/settings.css')
     render(<Harness />)
-    expect(colourOf(screen.getByRole('button', { name: 'Despesa' }), rules)).toBe('var(--ink-primary)')
-    expect(colourOf(screen.getByRole('button', { name: 'Receita' }), rules)).toBe('var(--ink-secondary)')
+    expect(colourOf(side('Despesa'), rules)).toBeUndefined()
+    expect(colourOf(side('Receita'), rules)).toBeUndefined()
   })
 
   it('leaves a segmented control that is not this component to its page sheet', () => {
@@ -118,61 +139,107 @@ describe('Segmented', () => {
     })
   })
 
-  describe('the edge of an option', () => {
-    const SHEETS = ['index.css', 'components/Segmented.css', 'features/settings/settings.css']
-
-    const chosenAndNot = () => {
-      render(<Harness />)
-      return ['Despesa', 'Receita'].map((name) => screen.getByRole('button', { name }))
+  // jsdom applies no Tailwind: the kit sheet is compiled for the classes the
+  // element carries, and the rules that reach its state are read from it.
+  describe('the edge of a pressed outline toggle', () => {
+    const src = join(dirname(fileURLToPath(import.meta.url)), '..')
+    const require = createRequire(join(src, '..', 'package.json'))
+    const read = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
+    const packages: Record<string, () => string> = {
+      'tailwindcss/theme.css': () => require.resolve('tailwindcss/theme.css'),
+      'tailwindcss/utilities.css': () => require.resolve('tailwindcss/utilities.css'),
+      'tw-animate-css': () => join(src, '..', 'node_modules/tw-animate-css/dist/tw-animate.css'),
     }
 
-    it.each([SHEETS, [...SHEETS].reverse()])(
-      'is a real 1px border, seen only on the chosen one (%s first)',
-      (...order) => {
-        const rules = order.flatMap((path) => cssRules(path))
-        const [chosen, other] = chosenAndNot()
-        expect(declaredValue(chosen, 'border-top', rules)).toBe('1px solid transparent')
-        expect(declaredValue(other, 'border-top', rules)).toBe('1px solid transparent')
-        expect(declaredValue(chosen, 'border-color', rules)).toBe('var(--border)')
-        expect(declaredValue(other, 'border-color', rules)).toBe('transparent')
-        expect(declaredValue(chosen, 'box-shadow', rules)).toBe('var(--shadow-raised)')
-      },
-    )
+    /** What the utilities declare at rest, and when pressed if it is. */
+    async function declared(element: Element): Promise<Record<string, string>> {
+      const compiler = await compile(read(join(src, 'kit.css')), {
+        base: src,
+        loadStylesheet: async (id, base) => {
+          const path = packages[id]?.() ?? join(base, id)
+          return { path, base: dirname(path), content: read(path) }
+        },
+      })
+      const classes = [...element.classList]
+      // In the sheet's order, which is the order the cascade reads them.
+      const rules = [...compiler.build(classes).matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(
+        ([, selector, body]) => ({ selector: selector.trim(), body }),
+      )
+      const own = classes.map((name) => `.${name.replace(/[^\w-]/g, (char) => `\\${char}`)}`)
+      const bodiesOf = (state: string) =>
+        rules.filter((rule) => own.some((name) => rule.selector === name + state)).map((rule) => rule.body)
+      // A plain utility first, then the pressed ones: the state is more specific.
+      // Rules for other states (hover, disabled) are left out.
+      const pressedBodies = element.matches('[aria-pressed="true"]') ? bodiesOf('[aria-pressed="true"]') : []
+      const result: Record<string, string> = {}
+      for (const body of [...bodiesOf(''), ...pressedBodies]) {
+        for (const [, property, value] of body.matchAll(/(?:^|;)\s*([\w-]+)\s*:\s*([^;]+)/g)) {
+          result[property] = value.trim()
+        }
+      }
+      return result
+    }
 
-    it('lifts a focused option above its neighbour, so the ring is not painted over', async () => {
-      const user = userEvent.setup()
-      const rules = cssRules('components/Segmented.css')
-      const [chosen] = chosenAndNot()
-      await user.tab()
-      expect(chosen).toHaveFocus()
-      expect(declaredValue(chosen, 'position', rules)).toBe('relative')
-      expect(declaredValue(chosen, 'z-index', rules)).toBe('1')
+    const INK = 'var(--ink-primary)'
+
+    const expectEdge = async (chosen: Element, other: Element) => {
+      const [on, off] = [await declared(chosen), await declared(other)]
+      // The 1px border and a 1px ring inside it, both in the text colour.
+      expect(on['border-color']).toBe(INK)
+      expect(on['--tw-inset-ring-shadow']).toMatch(/^inset 0 0 0 1px /)
+      expect(on['--tw-inset-ring-color']).toBe(INK)
+      expect(on['box-shadow']).toContain('var(--tw-inset-ring-shadow)')
+      expect(off['border-color']).toBe('var(--control-border)')
+      expect(off['box-shadow']).toBeUndefined()
+      // Nothing that sizes or draws the text is among what pressing changes.
+      const changed = Object.keys({ ...on, ...off }).filter((property) => on[property] !== off[property])
+      expect(changed.sort()).toEqual(
+        ['--tw-inset-ring-color', '--tw-inset-ring-shadow', 'background-color', 'border-color', 'box-shadow'],
+      )
+    }
+
+    it('is on the chosen option of the segmented control, not on the other', async () => {
+      render(<Harness />)
+      await expectEdge(side('Despesa'), side('Receita'))
     })
 
-    it('marks the chosen option with system colours in forced-colours mode', () => {
-      const rules = SHEETS.flatMap((path) => cssRules(path, ['(forced-colors: active)']))
-      const [chosen, other] = chosenAndNot()
-      expect(declaredValue(chosen, 'forced-color-adjust', rules)).toBe('none')
-      expect(declaredValue(chosen, 'background', rules)).toBe('Highlight')
-      expect(declaredValue(chosen, 'color', rules)).toBe('var(--ink-primary)')
-      expect(declaredValue(chosen, '--ink-primary', rules)).toBe('HighlightText')
-      expect(declaredValue(chosen, 'border-color', rules)).toBe('Highlight')
-      expect(declaredValue(chosen, 'box-shadow', rules)).toBe('none')
-      // Opting out of the adjustment keeps the app's ring colour: it must be a system one.
-      expect(declaredValue(chosen, '--focus-ring', rules)).toBe('CanvasText')
-      expect(declaredValue(chosen.querySelector('.segmented-dot')!, 'background', rules)).toBe('HighlightText')
-      // A transparent border is painted in this mode, so the others take the track's colour.
-      expect(declaredValue(other, 'border-color', rules)).toBe('Canvas')
-      expect(declaredValue(other, 'forced-color-adjust', rules)).toBeUndefined()
+    it('is on every pressed outline toggle, used by itself too', async () => {
+      render(
+        <>
+          <Toggle variant="outline" pressed>
+            Ligado
+          </Toggle>
+          <Toggle variant="outline" pressed={false}>
+            Desligado
+          </Toggle>
+        </>,
+      )
+      await expectEdge(side('Ligado'), side('Desligado'))
+    })
+
+    it('is not on a toggle without outline', async () => {
+      render(<Toggle pressed>Sem contorno</Toggle>)
+      const on = await declared(side('Sem contorno'))
+      expect(on['background-color']).toBe('var(--bg-subtle)')
+      expect(on['box-shadow']).toBeUndefined()
     })
   })
 
-  it('hides the ornaments from assistive technology and keeps the tone dots decorative', () => {
+  it('marks the chosen option with system colours in forced-colours mode', () => {
+    const rules = cssRules('components/Segmented.css', ['(forced-colors: active)'])
     render(<Harness />)
-    const group = screen.getByRole('group', { name: 'Tipo da transação' })
-    for (const ornament of group.querySelectorAll('.segmented-rule, .segmented-datum, .segmented-dot')) {
-      expect(ornament).toHaveAttribute('aria-hidden', 'true')
-    }
-    expect(group.querySelectorAll('.segmented-dot')).toHaveLength(2)
+    const [chosen, other] = [side('Despesa'), side('Receita')]
+    expect(declaredValue(chosen, 'forced-color-adjust', rules)).toBe('none')
+    expect(declaredValue(chosen, 'background', rules)).toBe('Highlight !important')
+    expect(declaredValue(chosen, 'color', rules)).toBe('HighlightText !important')
+    expect(declaredValue(chosen, 'border-color', rules)).toBe('Highlight !important')
+    // Nothing flattens the kit's ring here: it would stay in the app's colour.
+    expect(declaredValue(chosen, 'box-shadow', rules)).toBe('none !important')
+    // Opting out of the adjustment keeps the app's ring colour: it must be a system one.
+    expect(declaredValue(chosen, '--focus-ring', rules)).toBe('CanvasText')
+    expect(declaredValue(chosen.querySelector('.kit-segmented-dot')!, 'background', rules)).toBe(
+      'HighlightText !important',
+    )
+    expect(declaredValue(other, 'forced-color-adjust', rules)).toBeUndefined()
   })
 })

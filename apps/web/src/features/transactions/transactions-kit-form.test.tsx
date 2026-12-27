@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import DateField from '../../components/DateField'
+import { isoToDateText } from '../../lib/dateText'
 import { todayIso } from '../../lib/month'
 import { ConnectionProvider } from '../../offline/connection'
-import DateField from './DateField'
-import { isoToDisplay } from './dateInput'
 import TransactionsPage from './TransactionsPage'
 import type { Transaction } from './types'
 
@@ -187,6 +187,26 @@ describe('o calendário do formulário', SLOW, () => {
     expect(writes[0].body).toMatchObject({ date: '2026-03-09' })
   })
 
+  it('um dia escolhido depois de uma data ilegível tira o erro e é o enviado', async () => {
+    const { user, form } = await openForm()
+    await fill(user, form)
+    const field = form.getByLabelText('Data')
+    await user.clear(field)
+    await user.type(field, '31022026')
+    await user.click(form.getByRole('button', { name: 'Adicionar transação' }))
+    expect(await form.findByText('Use uma data válida, como 09/12/2026.')).toBeInTheDocument()
+
+    // With nothing readable written, the calendar opens on the current month.
+    const day = new Date(new Date().getFullYear(), new Date().getMonth(), 10)
+    await pick(user, form, day)
+    expect(field).toHaveValue(written(day))
+    await user.click(form.getByRole('button', { name: 'Adicionar transação' }))
+
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toMatchObject({ date: todayIso(day) })
+    expect(form.queryByText('Use uma data válida, como 09/12/2026.')).toBeNull()
+  })
+
   it('escolher o dia já escolhido o mantém, e uma data inválida dá o mesmo erro de antes', async () => {
     const { user, form } = await openForm()
     await fill(user, form)
@@ -226,7 +246,7 @@ const WAYS_OUT = {
 const today = new Date()
 /** A day of this month that is not today: the 10th, or the 11th on the 10th. */
 const otherDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() === 10 ? 11 : 10)
-const written = (day: Date) => isoToDisplay(todayIso(day))
+const written = (day: Date) => isoToDateText(todayIso(day))
 
 async function pick(user: User, form: Form, day: Date) {
   const opener = form.getByRole('button', { name: 'Abrir calendário' })
@@ -295,13 +315,13 @@ describe('o dia escolhido no calendário conta como preenchido', SLOW, () => {
     const onChange = vi.fn()
     const native = vi.fn()
     const user = userEvent.setup()
-    const { container } = render(<DateField aria-label="Data" value="09/03/2026" onChange={onChange} />)
+    const { container } = render(<DateField aria-label="Data" value="2026-03-09" onChange={onChange} />)
     container.addEventListener('input', native)
 
     await user.click(screen.getByRole('button', { name: 'Abrir calendário' }))
     await user.click(await screen.findByRole('button', { name: /\b12 de março de 2026/ }))
 
-    expect(onChange.mock.calls).toEqual([['12/03/2026']])
+    expect(onChange.mock.calls).toEqual([['2026-03-12', '12/03/2026']])
     expect(native).toHaveBeenCalledTimes(1)
     expect(native.mock.calls[0][0].target).toBe(screen.getByLabelText('Data'))
   })
@@ -509,6 +529,39 @@ describe('um envio sem resposta', () => {
     await user.type(form.getByLabelText('Descrição'), '{Enter}')
 
     expect(writes).toHaveLength(1)
+  })
+})
+
+describe('o que o formulário mantém', SLOW, () => {
+  it('passar de BRL para JPY com centavos digitados dá o erro da moeda, sem enviar nem mudar o texto', async () => {
+    const { user, form } = await openForm()
+    await fill(user, form)
+    await user.selectOptions(form.getByLabelText('Moeda'), 'JPY')
+    expect(form.getByLabelText('Valor (JPY)')).toHaveValue('12,34')
+
+    await user.click(form.getByRole('button', { name: 'Adicionar transação' }))
+
+    const amount = form.getByLabelText('Valor (JPY)')
+    expect(amount).toHaveAccessibleDescription('O iene não tem centavos: informe um valor inteiro.')
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+    expect(writes).toHaveLength(0)
+  })
+
+  it('um salvamento recusado deixa o texto digitado como estava', async () => {
+    const { user, form } = await openForm()
+    await fill(user, form)
+    await user.clear(form.getByLabelText('Data'))
+    await user.type(form.getByLabelText('Data'), '5/3/2026')
+    await user.click(form.getByRole('button', { name: 'Adicionar transação' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toMatchObject({ amount: 12.34, date: '2026-03-05' })
+
+    await writes[0].answer(json({ title: 'Conflito', status: 409, detail: DETAIL }, 409))
+
+    expect(await form.findByRole('alert')).toHaveTextContent(DETAIL)
+    expect(form.getByLabelText('Valor (BRL)')).toHaveValue('12,34')
+    expect(form.getByLabelText('Data')).toHaveValue('05/03/2026')
+    expect(form.getByLabelText('Descrição')).toHaveValue('Almoço')
   })
 })
 
