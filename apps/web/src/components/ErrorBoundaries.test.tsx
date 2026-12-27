@@ -143,7 +143,7 @@ describe('a page that throws while rendering', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
     pageBroken = false
-    await user.click(sidebar().getByRole('link', { name: 'Extrato' }))
+    await user.click(sidebar().getByRole('link', { name: 'Início' }))
     expect(await screen.findByRole('heading', { name: 'Página recuperada' })).toBeInTheDocument()
   })
 

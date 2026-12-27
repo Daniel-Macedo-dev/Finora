@@ -1,6 +1,7 @@
 import { useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { filterDestinations } from './appShellDestinations'
+import { Input } from './ui/input'
 
 interface AppShellGoToProps {
   /** Asks the shell to close the dialog around this list. */
@@ -75,11 +76,11 @@ export default function AppShellGoTo({ onClose, footer }: AppShellGoToProps) {
 
   return (
     <div className="goto">
-      <div className="goto-search" onKeyDown={onKeyDown}>
-        <div className="goto-field">
-          <input
+      <div className="goto-search" onKeyDown={onKeyDown} data-kit="">
+        <div className="goto-field px-4 pt-4 pb-2">
+          <Input
             ref={focusOnOpen}
-            className="input goto-input"
+            className="goto-input"
             type="text"
             inputMode="search"
             enterKeyHint="go"
@@ -94,28 +95,28 @@ export default function AppShellGoTo({ onClose, footer }: AppShellGoToProps) {
         <p role="status" className="visually-hidden">
           {typed ? `${matches.length} ${matches.length === 1 ? 'destino' : 'destinos'}` : ''}
         </p>
-        <div className="goto-results" ref={resultsRef}>
+        <div className="goto-results px-2 pb-2" ref={resultsRef}>
           {/* The whole list takes two columns where there is room, so none of it
               hides below the fold. */}
           <div className="goto-groups" data-all={typed ? undefined : 'true'}>
             {groups.map((group) => (
-              <div key={group.label} className="goto-group">
-                <p className="goto-group-label">{group.label}</p>
-                <ul className="goto-list">
+              <div key={group.label} className="goto-group pt-2">
+                <p className="m-0 px-2 pb-1 text-xs text-muted-foreground">{group.label}</p>
+                <ul>
                   {group.items.map((item) => {
                     const wordsId = `${id}${item.to}`
                     return (
-                      <li key={item.to}>
+                      <li key={item.to} className="border-b">
                         <NavLink
                           to={item.to}
-                          className="goto-link"
+                          className="goto-link flex flex-wrap items-center justify-between gap-x-4 p-2 text-sm text-foreground no-underline hover:bg-muted/50 aria-[current=page]:bg-muted data-[first]:bg-muted"
                           aria-label={item.label}
                           aria-describedby={wordsId}
                           data-first={first?.to === item.to ? 'true' : undefined}
                           onClick={onClose}
                         >
-                          <span className="goto-label">{item.label}</span>
-                          <span className="goto-words" id={wordsId}>
+                          <span className="goto-label font-medium">{item.label}</span>
+                          <span className="text-xs text-muted-foreground" id={wordsId}>
                             {item.words}
                           </span>
                         </NavLink>
@@ -127,7 +128,9 @@ export default function AppShellGoTo({ onClose, footer }: AppShellGoToProps) {
             ))}
           </div>
           {matches.length === 0 && (
-            <p className="goto-empty">Nada com esse nome. Tente “metas” ou “câmbio”.</p>
+            <p className="m-0 px-2 py-4 text-sm text-muted-foreground">
+              Nada com esse nome. Tente “metas” ou “câmbio”.
+            </p>
           )}
         </div>
       </div>

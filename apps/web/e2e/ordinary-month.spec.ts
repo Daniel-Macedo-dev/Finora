@@ -106,7 +106,7 @@ test('one ordinary month shows the same hand-worked figures on every screen', as
   const prevFirst = `${prevLast.slice(0, 7)}-01`
   const late = addDays(today, -10)
   const isLastDay = today === last
-  // On the 1st of a 31-day month the next month is past the 30 days of the Extrato.
+  // On the 1st of a 31-day month the next month is past the 30 days of the home.
   const next1BeyondSpan = next1 > addDays(today, 30)
   const monthName = MONTHS[Number(today.slice(5, 7)) - 1]
   const previousMonthName = MONTHS[Number(prevLast.slice(5, 7)) - 1]
@@ -177,7 +177,7 @@ test('one ordinary month shows the same hand-worked figures on every screen', as
     await created(page, `/wishlist/${wishId}/options`, { merchant: 'Loja Exemplo', kind: 'CASH', basePrice: 6600 })
   })
 
-  await test.step('Extrato', async () => {
+  await test.step('Início', async () => {
     await page.goto('/dashboard')
     const heading = page.getByRole('heading', { level: 1 })
     await expect(heading, 'E1').toContainText(`Você tem ${BALANCE}`)

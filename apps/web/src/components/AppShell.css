@@ -1,12 +1,12 @@
 /* The frame: paper and ink, quiet, so the page is the screen.
-   One sticky header: the wordmark, the four places, then the sync indicator and
-   the bell (silent until there is something to say), "Ir para…" and "Anotar
-   gasto". Below 900px the places take a line of their own. The header, the
-   banners and the page share one centred frame; what is read keeps to a line
-   that starts at the frame's left edge. No brass in the navigation: the current
-   place is marked in ink.
-   Every colour, radius and font size is a token from index.css; spacing stays
-   on the 4 px grid. */
+   One sticky header: the wordmark, the four places, the menus of the other
+   pages, then the sync indicator and the bell (silent until there is something
+   to say), "Ir para…" and "Anotar gasto". Below 900px the places take a line of
+   their own and the four menus are one, "Mais telas". The header, the banners
+   and the page share one centred frame; what is read keeps to a line that starts
+   at the frame's left edge. No brass in the navigation: the current place is
+   marked in ink.
+   The controls are kit parts, which win over this sheet: it lays them out. */
 
 /* The height of the sticky header, for whatever sticks or scrolls under it.
    AppShell writes the measured value over these. There is no bottom bar. */
@@ -97,85 +97,68 @@
   min-height: var(--target-min);
 }
 
-.shell-actions {
+.shell-actions,
+.shell-tools,
+.shell-buttons {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin-left: auto;
 }
 
-.shell-actions > .btn {
-  padding-inline: var(--space-3);
+/* With large text on a phone the actions do not fit one line either. */
+.shell-actions,
+.shell-buttons {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.shell-actions {
+  margin-left: auto;
 }
 
 /* The key is a hint for a keyboard, so only where there is likely one. */
 .shell-key {
   display: none;
   font: inherit;
-  font-size: var(--fs-tick);
-  font-weight: var(--fw-body);
-  color: var(--ink-muted);
-}
-
-.shell-tools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.shell-tools .sync-indicator {
-  display: inline-flex;
-  gap: var(--space-xs);
-  padding-inline: var(--space-sm);
 }
 
 .shell-places {
   order: 1;
   flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-sm);
 }
 
-.shell-places ul {
+.shell-list {
+  flex: 1;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.shell-places li {
+/* A place or a menu button, with the current rule at its foot. */
+.shell-slot {
+  position: relative;
   display: flex;
-}
-
-/* The current place: ink, weight and a rule under it. Not colour alone. */
-.shell-place {
-  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: var(--target-min);
-  min-width: var(--target-min);
-  padding: 0 var(--space-xs);
-  border-top: 3px solid transparent;
-  border-bottom: 3px solid transparent;
-  color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
-  font-weight: var(--fw-label);
-  white-space: nowrap;
-  text-decoration: none;
 }
 
-.shell-place:hover {
-  color: var(--ink-primary);
-  border-bottom-color: var(--border-rule);
+/* The current place, or the menu that holds the current page: ink, weight and a
+   rule under it. Not colour alone. */
+.shell-slot:has([aria-current='page'], [data-current])::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--ink-primary);
 }
 
-.shell-place[aria-current='page'] {
-  color: var(--ink-primary);
-  font-weight: var(--fw-strong);
-  border-bottom-color: var(--ink-primary);
-}
-
-.shell-place:focus-visible {
-  outline-offset: -2px;
+.shell-group {
+  display: none;
 }
 
 /* ---------- main column ---------- */
@@ -240,75 +223,16 @@
   min-height: 0;
 }
 
-.goto-field {
-  padding: var(--space-md) var(--space-md) var(--space-sm);
-}
-
 .goto-results {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-sm) var(--space-sm);
   /* A shade at the foot while there is more below: the first layer travels with
      the content and covers it once the list is at its end. */
   background:
     linear-gradient(var(--bg-surface), var(--bg-surface)) bottom / 100% var(--space-lg) no-repeat local,
     linear-gradient(transparent, var(--border)) bottom / 100% var(--space-md) no-repeat scroll;
-}
-
-/* Padding, not margin: the top of the second column would swallow a margin. */
-.goto-group {
-  padding-top: var(--space-sm);
-}
-
-.goto-group-label {
-  margin: 0 0 var(--space-xs);
-  padding: 0 var(--space-sm);
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-muted);
-}
-
-.goto-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.goto-link {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 var(--space-md);
-  min-height: var(--target-min);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  color: var(--ink-primary);
-  text-decoration: none;
-}
-
-.goto-label {
-  font-weight: var(--fw-label);
-}
-
-/* Secondary, not muted: it also sits on the subtle fill of a chosen row. */
-.goto-words {
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-secondary);
-}
-
-.goto-link:hover,
-.goto-link:focus-visible,
-.goto-link[aria-current='page'],
-.goto-link[data-first] {
-  background: var(--bg-subtle);
-}
-
-.goto-link[aria-current='page'] .goto-label {
-  font-weight: var(--fw-strong);
 }
 
 /* Inside the scroller, where an outset ring would be clipped. The first match
@@ -329,11 +253,6 @@
     columns: 2;
     column-gap: var(--space-md);
   }
-}
-
-.goto-empty {
-  padding: var(--space-md) var(--space-sm);
-  color: var(--ink-secondary);
 }
 
 .goto-footer {
@@ -359,32 +278,6 @@
   gap: var(--space-xs);
 }
 
-.user-identity {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: var(--target-min);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  color: var(--ink-primary);
-  text-decoration: none;
-}
-
-.user-identity:hover {
-  background: var(--surface-subtle);
-}
-
-/* Where am I. No brass in navigation. */
-.user-identity[aria-current='page'] {
-  background: var(--bg-subtle);
-}
-
-.user-identity[aria-current='page'] .user-name {
-  font-weight: var(--fw-strong);
-}
-
 /* A warm stone disc with graphite initials; never a coloured circle. */
 .user-avatar {
   display: inline-flex;
@@ -407,37 +300,12 @@
   min-width: 0;
 }
 
-.user-name {
-  font-size: var(--fs-body-md);
-  font-weight: var(--fw-label);
-  line-height: var(--lh-label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* One line, however long: the whole username is in the tooltip and the profile. */
+.user-name,
 .user-username {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ink-secondary);
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
-}
-
-/* The sign-out button is borderless at rest: a glyph, not a box. */
-.user-panel .btn-icon {
-  flex: none;
-  border: 0;
-  background: transparent;
-  color: var(--ink-secondary);
-}
-
-.user-panel .btn-icon:hover:not(:disabled) {
-  background: var(--surface-subtle);
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--ink-primary);
 }
 
 /* ---------- confirmation of a save made from the frame ---------- */
@@ -470,17 +338,10 @@
 /* ---------- 640px and up: the places keep to the left ---------- */
 
 @media (min-width: 640px) {
-  .shell-places ul {
+  .shell-list {
+    flex: none;
     justify-content: flex-start;
     gap: var(--space-sm);
-  }
-
-  .shell-place {
-    padding: 0 var(--space-3);
-  }
-
-  .shell-actions > .btn {
-    padding-inline: var(--space-md);
   }
 }
 
@@ -493,7 +354,7 @@
   }
 }
 
-/* ---------- 900px and up: one line ---------- */
+/* ---------- 900px and up: one line, the four menus in sight ---------- */
 
 @media (min-width: 900px) {
   /* Page sheets take the top of the window as free from here up, so the scroll
@@ -503,6 +364,7 @@
   }
 
   .shell-bar {
+    flex-wrap: nowrap;
     align-items: stretch;
     min-height: 4.25rem;
     padding-top: 0;
@@ -513,16 +375,40 @@
     align-self: center;
   }
 
+  /* One line: what does not fit is for the measure to see, not to wrap. */
+  .shell-actions,
+  .shell-buttons {
+    flex-wrap: nowrap;
+  }
+
   .shell-places {
     order: 0;
     flex-basis: auto;
-    display: flex;
-    margin-left: var(--space-lg);
+    flex-wrap: nowrap;
+    align-items: stretch;
+    margin-left: var(--space-sm);
   }
 
-  .shell-places ul {
+  .shell-list {
+    flex-wrap: nowrap;
     align-items: stretch;
-    gap: var(--space-xs);
+  }
+
+  .shell-group {
+    display: flex;
+  }
+
+  .shell-more {
+    display: none;
+  }
+
+  /* AppShell measures the line and names the step at which it fits. */
+  .shell-bar[data-fit='joined'] .shell-group {
+    display: none;
+  }
+
+  .shell-bar[data-fit='joined'] .shell-more {
+    display: flex;
   }
 
   .app-main {
@@ -536,38 +422,13 @@
   }
 }
 
-/* The home's own entry line is on screen: no second way in beside it. */
-:root[data-entry-in-view] .shell-add {
-  display: none;
-}
-
 .shell-goto-icon {
   display: none;
 }
 
-/* A phone header is one row: brand, then bell, "Ir para" as a glass, the entry. */
-@media (max-width: 639.98px) {
-  .shell-bar {
-    column-gap: var(--space-xs);
-  }
-
-  .shell-actions {
-    gap: var(--space-xs);
-  }
-
-  .shell-actions > .btn {
-    padding-inline: var(--space-sm);
-    white-space: nowrap;
-  }
-
-  /* The glass is an icon beside the bell, not a second boxed button. */
-  .shell-actions > .btn:has(> .shell-goto-label) {
-    min-width: var(--target-min);
-    justify-content: center;
-    border-color: transparent;
-    background: transparent;
-  }
-
+/* Where the line is short the glass stands alone and the name stays for
+   readers. */
+.shell-bar:is([data-fit='glass'], [data-fit='joined']) {
   .shell-goto-icon {
     display: block;
   }
@@ -580,18 +441,45 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  .shell-key {
+    display: none;
+  }
 }
 
-/* ---------- motion: only when the person has not asked for less ---------- */
+/* A phone header is one row: brand, then bell, "Ir para" as a glass, the entry. */
+@media (max-width: 639.98px) {
+  .shell-goto-icon {
+    display: block;
+  }
 
-@media (prefers-reduced-motion: no-preference) {
-  .shell-place,
-  .goto-link,
-  .user-identity,
-  .user-panel .btn-icon {
-    transition:
-      background-color var(--dur-hover) var(--ease),
-      border-color var(--dur-hover) var(--ease),
-      color var(--dur-hover) var(--ease);
+  .shell-goto-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The actions wrap one by one, beside the brand where they fit: with large
+     text every line of the sticky header counts. */
+  .shell-bar {
+    justify-content: flex-end;
+    column-gap: var(--space-xs);
+  }
+
+  .shell-brand {
+    margin-right: auto;
+  }
+
+  .shell-actions,
+  .shell-tools,
+  .shell-buttons {
+    display: contents;
+  }
+
+  .shell-places {
+    column-gap: var(--space-xs);
   }
 }
