@@ -534,7 +534,7 @@ export default function ExchangeRatesPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the page
           behind a modal is inert, so the reason has to live in the dialog. */}
-      <Dialog open={deleting !== null} title="Excluir cotação" onClose={deletion.close}>
+      <Dialog open={deleting !== null} title="Excluir cotação" onClose={deletion.close} narrow>
         <p className="fx-confirm-message">
           {deleting
             ? `Excluir a cotação ${describe(deleting)}? Essa ação não pode ser desfeita. Valores já gravados em contas e lançamentos não mudam.`

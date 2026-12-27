@@ -659,7 +659,7 @@ export default function WishlistItemPage() {
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here.
           The dialog stays open on a refusal and the item stays on screen. */}
-      <Dialog open={itemDeletion.record !== null} title="Excluir item" onClose={itemDeletion.close}>
+      <Dialog open={itemDeletion.record !== null} title="Excluir item" onClose={itemDeletion.close} narrow>
         <p className="wishlist-confirm-text">
           {`Excluir "${data.name}", todas as opções e todas as observações do histórico de preços?`}
         </p>
@@ -717,7 +717,7 @@ export default function WishlistItemPage() {
         )}
       </Dialog>
 
-      <Dialog open={deletingOption !== null} title="Excluir opção" onClose={optionDeletion.close}>
+      <Dialog open={deletingOption !== null} title="Excluir opção" onClose={optionDeletion.close} narrow>
         <p className="wishlist-confirm-text">
           {`Excluir a opção de ${deletingOption?.merchant}?`}
           {pricesGoingToo.length > 0

@@ -918,7 +918,7 @@ export default function BudgetsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir orçamento" onClose={deletion.close}>
+      <Dialog open={deleting !== null} title="Excluir orçamento" onClose={deletion.close} narrow>
         <p style={{ color: 'var(--ink-secondary)', marginBottom: 'var(--space-4)' }}>
           {`Excluir o orçamento de ${deleting?.category.name} deste mês?`}
         </p>
