@@ -15,9 +15,12 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.boot.jdbc.DataSourceBuilder;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -61,6 +64,23 @@ class DesktopDatabaseConfig {
     /** Keep a single idle connection, so idle backends stay at one. */
     static final int POOL_MIN_IDLE = 1;
     static final String POOL_NAME = "finora-desktop";
+
+    /**
+     * In a restored start, failures outside the restore steps are reported too.
+     * Registered on the context, because a listener bean is not told about a
+     * refresh that failed, and by a factory post-processor, which runs before
+     * the ordinary beans that could fail.
+     */
+    @Bean
+    static BeanFactoryPostProcessor restoredStartFailureReport(
+            ApplicationContext context, Environment environment) {
+        return beanFactory -> {
+            if (RestoredDatabaseStart.requested(environment)) {
+                ((ConfigurableApplicationContext) context)
+                        .addApplicationListener(new RestoredDatabaseStart.OtherFailures());
+            }
+        };
+    }
 
     @Bean
     DesktopPaths desktopPaths(DesktopProperties properties) {

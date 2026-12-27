@@ -6,12 +6,15 @@ import com.finora.api.FinoraApiApplication;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -38,8 +41,28 @@ class DesktopRestoredProcessTest {
         Result result = runApi(dataDir);
 
         assertThat(result.exitCode()).isNotZero();
-        assertThat(result.output()).contains("step 'check the database files'");
+        assertThat(result.reportLines()).singleElement().asString()
+                .contains("step 'check the database files'");
         assertThat(dataDir).doesNotExist();
+    }
+
+    @Test
+    void aFailureAfterTheRestoreStepsIsReportedByNameToo() throws Exception {
+        Path dataDir = temp.resolve("data");
+        DesktopTestApp.start(dataDir).close();
+
+        Result result;
+        try (ServerSocket holder = new ServerSocket(DesktopTestApp.freePortInTestRange(), 0,
+                InetAddress.getByName("127.0.0.1"))) {
+            result = runApi(dataDir, holder.getLocalPort());
+        }
+
+        assertThat(result.exitCode()).isNotZero();
+        assertThat(result.reportLines()).singleElement().asString()
+                .contains("step 'start the application' (")
+                // Class and SQLState close the line: no message of the original error.
+                .endsWith(", SQLState none)");
+        assertThat(DesktopTestApp.postmasterPidFile(dataDir)).doesNotExist();
     }
 
     @Test
@@ -73,6 +96,9 @@ class DesktopRestoredProcessTest {
                 // The restore work is over, one way or the other, before anyone can connect.
                 .doesNotContain("Tomcat started on port")
                 .doesNotContainIgnoringCase("pessoa.sigilosa");
+        // Already reported by its step: no second report for the application.
+        assertThat(result.reportLines()).singleElement().asString()
+                .contains("step 'rebuild the indexes'");
         assertThat(DesktopTestApp.postmasterPidFile(dataDir)).doesNotExist();
     }
 
@@ -98,9 +124,21 @@ class DesktopRestoredProcessTest {
     }
 
     private record Result(int exitCode, String output) {
+
+        /** The error lines written by the restored start itself. */
+        List<String> reportLines() {
+            return output.lines()
+                    .filter(line -> line.contains(" ERROR ")
+                            && line.contains("RestoredDatabaseStart "))
+                    .toList();
+        }
     }
 
     private Result runApi(Path dataDir) throws Exception {
+        return runApi(dataDir, 0);
+    }
+
+    private Result runApi(Path dataDir, int port) throws Exception {
         Path output = temp.resolve("api.log");
         ProcessBuilder builder = new ProcessBuilder(
                 Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
@@ -120,7 +158,7 @@ class DesktopRestoredProcessTest {
                 .collect(Collectors.joining(File.pathSeparator)));
         environment.put("FINORA_DESKTOP_RESTORED", "1");
         environment.put("FINORA_DESKTOP_DATA_DIR", dataDir.toString());
-        environment.put("FINORA_DESKTOP_PORT", "0");
+        environment.put("FINORA_DESKTOP_PORT", String.valueOf(port));
 
         Process process = builder.start();
         try {

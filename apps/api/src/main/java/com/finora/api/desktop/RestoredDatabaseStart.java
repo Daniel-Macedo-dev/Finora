@@ -8,6 +8,8 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationFailedEvent;
+import org.springframework.context.ApplicationListener;
 import org.springframework.core.env.Environment;
 
 /**
@@ -53,11 +55,36 @@ final class RestoredDatabaseStart {
     }
 
     /** Logs the failed step and returns what to throw, deliberately without a cause. */
-    static IllegalStateException failure(String step, Exception error) {
+    static IllegalStateException failure(String step, Throwable error) {
         String message = "Restored database start failed at step '" + step + "'";
         log.error("{} ({}, SQLState {})", message, error.getClass().getSimpleName(),
                 sqlState(error));
-        return new IllegalStateException(message);
+        return new ReportedFailure(message);
+    }
+
+    /**
+     * Names the step for whatever stops a restored start outside the steps
+     * above: the schema validation, a busy web port, any other bean.
+     */
+    static final class OtherFailures implements ApplicationListener<ApplicationFailedEvent> {
+
+        @Override
+        public void onApplicationEvent(ApplicationFailedEvent event) {
+            for (Throwable cause = event.getException(); cause != null; cause = cause.getCause()) {
+                if (cause instanceof ReportedFailure) {
+                    return; // its step already wrote the line
+                }
+            }
+            failure("start the application", event.getException());
+        }
+    }
+
+    /** A failure whose line is already in the log. */
+    private static final class ReportedFailure extends IllegalStateException {
+
+        private ReportedFailure(String message) {
+            super(message);
+        }
     }
 
     private static String sqlState(Throwable error) {
