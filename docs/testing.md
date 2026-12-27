@@ -1018,8 +1018,46 @@ em `apps/web/src/`.
 - **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.1 é aceita como
   atualização da 1.3.0, da 1.2.0, da 1.1.0 e da 0.0.1; voltar à 1.3.0 é recusado),
   `icon.test.js` (nome e ícone no `Finora.exe` e o instalador) e
-  `startMenu.test.js` (remoção do atalho antigo "Electron"). A suíte da casca
-  tem 280 testes, todos aprovados.
+  `startMenu.test.js` (remoção do atalho antigo "Electron").
+
+## Cobertura do que a 1.3.2 entrega
+
+As classes de teste abaixo são as do web, em `apps/web/src/`; as jornadas ficam em
+`apps/web/e2e/`.
+
+- **Barra do topo e menus:** `components/AppShell.test.tsx` e
+  `e2e/mobile-navigation.spec.ts`.
+- **Campos de data e de valor:** `components/DateField.test.tsx`,
+  `components/MoneyField.test.tsx`, `lib/dateText.test.ts`,
+  `features/transactions/TransactionForm-date.test.tsx` e
+  `features/goals/goal-form-fields.test.tsx`.
+- **Janelas e menus de ações:** `components/Dialog.test.tsx` e
+  `components/ActionMenu.test.tsx`.
+- **Partes de página:** `components/ListRow.test.tsx`,
+  `components/Pagination.test.tsx`, `components/Section.test.tsx`,
+  `components/Segmented.test.tsx` e `components/Stat.test.tsx`.
+- **Câmbio:** `features/exchange-rates/exchange-rates.test.tsx`,
+  `features/exchange-rates/exchange-rates-import.test.tsx`,
+  `features/exchange-rates/pairs.test.ts` e `e2e/exchange-rates.spec.ts`.
+- **Nomes longos:** `components/foundation-css.test.ts`,
+  `features/home/write-line-layout.test.ts` e
+  `features/wishlist/verdict-long-name-css.test.ts`.
+- **Valores da fatura e rodapé preso das janelas de cartão:**
+  `features/credit-cards/credit-cards-table-containment.test.tsx` e
+  `features/credit-cards/card-forms-held-foot.test.tsx`.
+- **Pergunta antes de excluir uma regra:**
+  `features/statement-imports/category-rule-removal.test.tsx`.
+- **Ação recusada nas notificações:**
+  `features/notifications/notification-refusals.test.tsx`.
+- **Acesso offline desativado:**
+  `features/offline-sync/OfflineSyncPage.absent.test.tsx` e
+  `features/offline-sync/OfflineSyncPage.storage-unread.test.tsx`.
+- **Página de um desejo que não existe ou não carregou:**
+  `features/wishlist/wishlist-item-load-failure.test.tsx`.
+- **Abertura que falha:** `e2e/start-failure.spec.ts`.
+- **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.2 é aceita como
+  atualização da 1.3.1, da 1.3.0, da 1.2.0, da 1.1.0 e da 0.0.1; voltar à 1.3.1 é
+  recusado). A suíte da casca tem 281 testes, todos aprovados.
 
 ## Aplicativo para Windows
 
@@ -1027,7 +1065,7 @@ Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node 
 sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
 rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
 verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
-assinatura (280 testes, todos aprovados na última execução). As chaves de teste nascem
+assinatura (281 testes, todos aprovados na última execução). As chaves de teste nascem
 na memória; nenhuma chave privada vai a disco nem é impressa.
 
 API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`
