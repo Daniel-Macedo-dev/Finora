@@ -6,12 +6,13 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
  * app header above that page, must be pixel for pixel what a frozen build of
  * the previous tree draws.
  *
- * Opt-in: VISUAL_QA=1 and KIT_BASE_URL (a server with that earlier build). The
- * API is answered here with made-up data, so no backend is needed.
+ * Opt-in: VISUAL_QA=1, and for that comparison KIT_BASE_URL too (a server with
+ * that earlier build). The API is answered here with made-up data, so no backend
+ * is needed.
  */
 const BASE = process.env.KIT_BASE_URL ?? ''
 
-test.skip(!process.env.VISUAL_QA || !BASE, 'só com VISUAL_QA=1 e KIT_BASE_URL')
+test.skip(!process.env.VISUAL_QA, 'só com VISUAL_QA=1')
 test.setTimeout(420_000)
 // The same page must paint the same bytes twice: without these, the edges of
 // rounded corners move by one colour step from one load to the next.
@@ -539,40 +540,91 @@ async function differingPixels(page: Page, a: Buffer, b: Buffer): Promise<{ coun
   )
 }
 
-for (const size of SIZES) {
-  for (const scheme of ['light', 'dark'] as const) {
-    test(`nothing outside the entries page changes, ${size.width}x${size.height} ${scheme}`, async ({
-      browser,
-      baseURL,
-    }, info) => {
-      const unknown = new Set<string>()
-      const different: string[] = []
-      for (const signedIn of [false, true]) {
-        const options = { size, scheme, signedIn }
-        const before = await openPage(browser, options, unknown)
-        const after = await openPage(browser, options, unknown)
-        const routes: Array<[string, string | RegExp, boolean]> = signedIn
-          ? [
-              ...SIGNED_IN.map(([path, proof]): [string, string | RegExp, boolean] => [path, proof, false]),
-              ['/transactions', 'Mercado exemplo', true],
-            ]
-          : PUBLIC.map(([path, proof]) => [path, proof, false])
-        for (const [path, proof, header] of routes) {
-          const was = await settledShot(before, `${BASE}${path}`, proof, header)
-          const is = await settledShot(after, `${baseURL}${path}`, proof, header)
-          const { count, where } = await differingPixels(after, was, is)
-          if (count > 0) {
-            const name = `${path.replace(/\W+/g, '-').slice(1)}${header ? '-header' : ''}`
-            writeFileSync(info.outputPath(`${name}-base.png`), was)
-            writeFileSync(info.outputPath(`${name}-current.png`), is)
-            different.push(`${path}${header ? ' (header)' : ''}: ${count} pixels (${where})`)
-          }
-        }
-        await before.context().close()
-        await after.context().close()
+test('the entries page follows a theme switched with it open', async ({ browser, baseURL }) => {
+  const unknown = new Set<string>()
+  const page = await openPage(browser, { size: SIZES[1], scheme: 'light', signedIn: true }, unknown)
+  await page.goto(`${baseURL}/transactions`)
+  await expect(page.getByText('Mercado exemplo')).toBeVisible()
+
+  // What each part paints, beside what its token is worth on this page now.
+  const painted = () =>
+    page.evaluate(() => {
+      const worth = (token: string) => {
+        const probe = document.body.appendChild(document.createElement('i'))
+        probe.style.color = `var(${token})`
+        const colour = getComputedStyle(probe).color
+        probe.remove()
+        return colour
       }
-      expect([...unknown], 'API reads without made-up data').toEqual([])
-      expect(different, 'screens that changed').toEqual([])
+      const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
+      const button = style('.page-actions button[data-slot="button"]')
+      const field = style('input.tx-search')
+      return {
+        'kit button, fill': [button.backgroundColor, worth('--cta-bg')],
+        'kit button, ink': [button.color, worth('--cta-ink')],
+        'field, fill': [field.backgroundColor, worth('--bg-surface')],
+        'field, edge': [field.borderTopColor, worth('--control-border')],
+        'rule under the day': [style('.tx-day').borderBottomColor, worth('--border')],
+      }
     })
+  // Colours ease from one theme to the other: wait for each to reach its token.
+  const settled = async () => {
+    await expect
+      .poll(async () => Object.entries(await painted()).filter(([, [shown, token]]) => shown !== token))
+      .toEqual([])
+    return painted()
   }
-}
+
+  const light = await settled()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const dark = await settled()
+
+  for (const part of Object.keys(light) as Array<keyof typeof light>) {
+    expect(dark[part][0], part).not.toBe(light[part][0])
+  }
+  expect([...unknown], 'API reads without made-up data').toEqual([])
+  await page.context().close()
+})
+
+test.describe('beside the earlier build', () => {
+  test.skip(!BASE, 'só com KIT_BASE_URL')
+
+  for (const size of SIZES) {
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`nothing outside the entries page changes, ${size.width}x${size.height} ${scheme}`, async ({
+        browser,
+        baseURL,
+      }, info) => {
+        const unknown = new Set<string>()
+        const different: string[] = []
+        for (const signedIn of [false, true]) {
+          const options = { size, scheme, signedIn }
+          const before = await openPage(browser, options, unknown)
+          const after = await openPage(browser, options, unknown)
+          const routes: Array<[string, string | RegExp, boolean]> = signedIn
+            ? [
+                ...SIGNED_IN.map(([path, proof]): [string, string | RegExp, boolean] => [path, proof, false]),
+                ['/transactions', 'Mercado exemplo', true],
+              ]
+            : PUBLIC.map(([path, proof]) => [path, proof, false])
+          for (const [path, proof, header] of routes) {
+            const was = await settledShot(before, `${BASE}${path}`, proof, header)
+            const is = await settledShot(after, `${baseURL}${path}`, proof, header)
+            const { count, where } = await differingPixels(after, was, is)
+            if (count > 0) {
+              const name = `${path.replace(/\W+/g, '-').slice(1)}${header ? '-header' : ''}`
+              writeFileSync(info.outputPath(`${name}-base.png`), was)
+              writeFileSync(info.outputPath(`${name}-current.png`), is)
+              different.push(`${path}${header ? ' (header)' : ''}: ${count} pixels (${where})`)
+            }
+          }
+          await before.context().close()
+          await after.context().close()
+        }
+        expect([...unknown], 'API reads without made-up data').toEqual([])
+        expect(different, 'screens that changed').toEqual([])
+      })
+    }
+  }
+})
