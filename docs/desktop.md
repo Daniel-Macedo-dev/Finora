@@ -24,7 +24,9 @@ completos dessa rodada estão em [`apps/desktop/README.md`](../apps/desktop/READ
    GitHub.
 2. Execute o instalador. Ele instala só para o seu usuário, em
    `%LOCALAPPDATA%\Programs\Finora`, e permite escolher outra pasta. Cria um atalho no
-   menu Iniciar (não cria na área de trabalho).
+   menu Iniciar (não cria na área de trabalho). Com as notificações do Windows ligadas, se
+   você remover esse atalho, o Finora o coloca de volta no próximo alerta: o Windows
+   precisa dele para mostrar o nome do aplicativo.
 
 > **Aviso do Windows ao instalar ("Editor desconhecido")**: o instalador do Finora ainda
 > não tem assinatura digital paga, por isso o Windows SmartScreen pode mostrar "O Windows

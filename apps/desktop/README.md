@@ -81,6 +81,8 @@ npm --prefix apps/desktop/shell run dist
 `dist` gera `apps/desktop/shell/dist/v0.0.1/Finora-Setup-0.0.1.exe` (+ `.blockmap`, `latest.yml`) e
 `dist/v0.0.2/...` (0.0.2 usa `FinoraApiV2`). Em `CI` só a 0.0.1, salvo `FINORA_BOTH=1`. Uma versão:
 `npm --prefix apps/desktop/shell run pack:version -- 0.0.2`. Falta de app-image = erro claro antes de qualquer build.
+O nome e o ícone do alerta do Windows e do botão da barra de tarefas vêm do próprio `Finora.exe`: o electron-builder
+grava no recurso de versão e no ícone dele o `productName` e o `build/icon.ico`. Nada é assinado (`signExecutable: false`).
 O feed gravado no `app-update.yml` é o das releases do repositório no GitHub (`FINORA_FEED_URL` não é mais usado); o teste de atualização local o substitui por `FINORA_DEV_UPDATE_FEED` (`http://127.0.0.1:57801/`).
 Rodar em desenvolvimento: `npm --prefix apps/desktop/shell run setup:electron` (uma vez; o Electron 45 não baixa o
 binário no `npm install`) e `npm --prefix apps/desktop/shell start` (usa `FINORA_API_IMAGE_DIR` ou a app-image do sidecar).

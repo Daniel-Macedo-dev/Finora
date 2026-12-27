@@ -13,7 +13,7 @@ npmRebuild: false
 extraResources:
   - from: build/api-image/FinoraApi
     to: api/FinoraApi
-  # For the windows and the Start menu shortcut: without rcedit, Finora.exe keeps Electron's icon.
+  # For the windows and the Start menu shortcut, which load the .ico from disk.
   - from: build/icon.ico
     to: icon.ico
 win:
@@ -21,9 +21,11 @@ win:
   target:
     - target: nsis
       arch: [x64]
-  # No Authenticode certificate and no rcedit: the installer is unsigned on purpose (Windows
-  # SmartScreen warns on first run). The update chain is protected by the Ed25519 update signature.
-  signAndEditExecutable: false
+  # No Authenticode certificate: nothing is signed, on purpose (Windows SmartScreen warns on first
+  # run). The update chain is protected by the Ed25519 update signature. electron-builder still
+  # writes the name and the icon into Finora.exe: Windows names alerts and the taskbar button
+  # after them.
+  signExecutable: false
 nsis:
   oneClick: false
   perMachine: false
