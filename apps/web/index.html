@@ -25,6 +25,39 @@
         }
       })()
     </script>
+    <script>
+      // A start that failed says so, instead of leaving the window empty. It listens for a
+      // module script that did not load (itself or an import) and for an uncaught error,
+      // and stops for good once anything is drawn in #root.
+      ;(function () {
+        function show() {
+          var root = document.getElementById('root')
+          if (!root) return document.addEventListener('DOMContentLoaded', show)
+          if (root.hasChildNodes()) return
+          var dark = document.documentElement.dataset.theme === 'dark'
+          var page = dark ? '#101214' : '#f6f4f0'
+          var ink = dark ? '#eceef0' : '#1b1915'
+          root.innerHTML = `
+            <div role="alert" style="position:fixed; inset:0; overflow:auto; display:flex; padding:24px; text-align:center; font:16px/1.5 'DM Sans',system-ui,sans-serif; color-scheme:${dark ? 'dark' : 'light'}; background:${page}; color:${ink}">
+              <div style="margin:auto">
+                <h1 style="margin:0 0 8px; font-size:24px; font-weight:600; line-height:1.2; letter-spacing:-0.02em">O Finora não conseguiu abrir</h1>
+                <p style="margin:0 0 24px">Um arquivo do aplicativo não carregou.</p>
+                <button type="button" onclick="location.reload()" style="font:inherit; font-size:14px; font-weight:500; line-height:20px; padding:6px 10px; border:0; border-radius:10px; outline-offset:2px; cursor:pointer; background:${ink}; color:${page}">Recarregar o aplicativo</button>
+              </div>
+            </div>`
+        }
+        function onError(event) {
+          if (event.target === window || event.target.type === 'module') show()
+        }
+        addEventListener('error', onError, true)
+        new MutationObserver(function (_, observer) {
+          var root = document.getElementById('root')
+          if (!root || !root.hasChildNodes()) return
+          removeEventListener('error', onError, true)
+          observer.disconnect()
+        }).observe(document, { childList: true, subtree: true })
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
