@@ -671,16 +671,17 @@ public class InsightService {
                                 + staleNote(resolve(budget.consumedTotals())),
                         MoneyRules.normalize(budget.remainingAmount(), base),
                         base.name())));
-        // RATE_STALE is withheld exactly like INCOMPLETE: every figure is known,
-        // but a verdict on a rate older than 30 days is not given, and no alert
-        // is emitted for it. It blocks no currency: the rate exists, it is old.
-        monthBudgets.stream()
-                .filter(budget -> budget.status() == BudgetStatus.INCOMPLETE
-                        || budget.status() == BudgetStatus.RATE_STALE)
-                .forEach(budget -> coverage.withhold(InsightRule.BUDGET_STATUS,
-                        budget.status() == BudgetStatus.INCOMPLETE
-                                ? missingCurrencies(budget)
-                                : List.of()));
+        // Neither status gets an alert. INCOMPLETE lacks a rate and names the
+        // currency. RATE_STALE has every figure, but no verdict is given on a
+        // rate older than 30 days: it blocks no currency and is a stale rule,
+        // unless an INCOMPLETE budget beside it lacks a rate (see Coverage).
+        monthBudgets.forEach(budget -> {
+            if (budget.status() == BudgetStatus.INCOMPLETE) {
+                coverage.withhold(InsightRule.BUDGET_STATUS, missingCurrencies(budget));
+            } else if (budget.status() == BudgetStatus.RATE_STALE) {
+                coverage.withholdStale(InsightRule.BUDGET_STATUS);
+            }
+        });
     }
 
     /**

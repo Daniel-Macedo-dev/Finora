@@ -802,6 +802,25 @@ describe('ImportDetail preview', () => {
     })
   })
 
+  it('keeps a possible duplicate set to import as one run of text in its pill', async () => {
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () =>
+          jsonResponse({ ...BATCH, items: [{ ...POSSIBLE_DUPLICATE_ITEM, duplicateOverride: true }] }),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    const button = await screen.findByRole('button', { name: /importar mesmo assim/ })
+    // The pill is a flex row: every loose part beside another would be a column.
+    const parts = [...button.firstElementChild!.childNodes]
+    expect(parts).toHaveLength(1)
+    expect(parts[0]).toHaveTextContent('Possível duplicata · importar mesmo assim')
+    expect(button).toHaveAccessibleName('Possível duplicata · importar mesmo assim')
+  })
+
   it('never offers an override for exact duplicates', async () => {
     mockApi()
     renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)

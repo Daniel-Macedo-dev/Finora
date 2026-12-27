@@ -53,9 +53,12 @@ interface LinkEntryDialogProps {
   /** Undefined while loading. */
   candidates: LinkCandidate[] | undefined
   loadError: unknown
-  linkError: unknown
+  linkError: string | null
+  /** This date's link is on its way. */
   busy: boolean
-  /** The link itself is unanswered; `busy` also covers what is read after it. */
+  /** A link is on its way, this date's or another's: the next one waits for it. */
+  waiting: boolean
+  /** This date's link is unanswered; `busy` also covers what is read after it. */
   sending: boolean
   online: boolean
   onConfirm: (entry: LinkCandidate) => void
@@ -72,6 +75,7 @@ function LinkEntryDialog({
   loadError,
   linkError,
   busy,
+  waiting,
   sending,
   online,
   onConfirm,
@@ -147,7 +151,7 @@ function LinkEntryDialog({
         )}
         {linkError ? (
           <div role="alert" className="field-error">
-            {errorMessage(linkError)}
+            {linkError}
           </div>
         ) : null}
         <div className="form-footer">
@@ -155,7 +159,7 @@ function LinkEntryDialog({
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={held}>
             Cancelar
           </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !online || !entry}>
+          <button type="submit" className="btn btn-primary" disabled={waiting || !online || !entry}>
             {busy ? 'Vinculando…' : 'Vincular'}
           </button>
         </div>
@@ -192,6 +196,10 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
   const link = useOccurrenceLink(commitment.id)
   const linkSending = useUnanswered(link)
   const [linking, setLinking] = useState<Occurrence | null>(null)
+  // The one mutation serves every date: a chooser takes as its own only what was
+  // sent for it, and names the date of a refusal that is not.
+  const ownLink = link.variables?.date === linking?.scheduledDate
+  const [sentDueDate, setSentDueDate] = useState('')
   // The row awaiting focus after a link or unlink answer.
   const [focusRow, setFocusRow] = useState<string | null>(null)
   // Ahead of this an entry cannot be within reach, so the row offers nothing.
@@ -437,7 +445,8 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
                                   className={`btn btn-small ${asks ? 'btn-primary' : 'btn-ghost occurrence-link'}`}
                                   data-focus={`link-${occurrence.scheduledDate}`}
                                   onClick={() => {
-                                    link.reset()
+                                    // A link still on its way keeps its refusal to say here.
+                                    if (!(link.isPending && link.variables.entry)) link.reset()
                                     setLinking(occurrence)
                                   }}
                                 >
@@ -525,19 +534,30 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
           dueDate={linking.effectiveDate}
           candidates={lookup?.data}
           loadError={lookup?.error}
-          linkError={link.error}
-          busy={link.isPending}
-          sending={linkSending}
+          linkError={
+            link.error &&
+            (ownLink
+              ? errorMessage(link.error)
+              : `Vínculo da conta de ${formatDate(sentDueDate)}: ${errorMessage(link.error)}`)
+          }
+          busy={ownLink && link.isPending}
+          waiting={link.isPending}
+          sending={ownLink && linkSending}
           online={online}
-          onConfirm={(entry) =>
+          onConfirm={(entry) => {
+            setSentDueDate(linking.effectiveDate)
             link.mutate(
               { date: linking.scheduledDate, entry },
               {
-                onSuccess: () => setLinking(null),
+                // Not the chooser of another date, opened while this one was on its way.
+                onSuccess: () =>
+                  setLinking((open) =>
+                    open?.scheduledDate === linking.scheduledDate ? null : open,
+                  ),
                 onSettled: () => setFocusRow(linking.scheduledDate),
               },
             )
-          }
+          }}
           onClose={() => {
             // A refusal may have removed the button that opened this chooser.
             setFocusRow(linking.scheduledDate)
