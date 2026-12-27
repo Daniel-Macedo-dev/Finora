@@ -578,6 +578,19 @@
   }
 }
 
+/* The narrow window: the name is what a person looks for, so it gets the room
+   first and the account wraps sooner. The two still add up to 5fr, which leaves
+   the category as it is. A container query too, because its rem follows the
+   text size: with large text the tracks above stay. */
+@media (min-width: 48rem) and (max-width: 79.98rem) {
+  @container tx-panel (min-width: 52rem) {
+    .tx-row {
+      grid-template-columns:
+        8px minmax(0, 2.55fr) minmax(5.25rem, 1fr) minmax(0, 2.45fr) minmax(8.5rem, auto) var(--space-5);
+    }
+  }
+}
+
 /* ---------- the form ---------- */
 
 /* The dialog, its header and its footer are the kit's; this sheet places the

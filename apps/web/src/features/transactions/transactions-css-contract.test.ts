@@ -223,6 +223,25 @@ describe('contrato da janela do aplicativo (a partir de 48rem, o md: do kit)', (
     expect(row).toMatch(/minmax\(8\.5rem, auto\) var\(--space-5\)/)
   })
 
+  // The narrowest window has no room for both at full length: the name comes
+  // first. The guard is a container query because its rem follows the text size.
+  it('abaixo de 80rem o nome tem ao menos a largura da conta, sem mexer no resto da linha', () => {
+    const narrow = rules.filter((rule) => rule.media === '@media (min-width: 48rem) and (max-width: 79.98rem)')
+    expect(narrow.map((rule) => rule.selector)).toEqual(['@container tx-panel (min-width: 52rem)'])
+    const inside = parse(narrow[0].body)
+    expect(inside.map((rule) => rule.selector)).toEqual(['.tx-row'])
+    const tracks =
+      /^\s*grid-template-columns:\s*8px minmax\(0, ([\d.]+)fr\) minmax\(5\.25rem, 1fr\) minmax\(0, ([\d.]+)fr\) minmax\(8\.5rem, auto\) var\(--space-5\);\s*$/.exec(
+        inside[0].body,
+      )
+    expect(tracks).not.toBeNull()
+    const [name, account] = [Number(tracks?.[1]), Number(tracks?.[2])]
+    expect(name).toBeGreaterThanOrEqual(account)
+    // The two still add up to the wide window's 2 + 3, so the category keeps its width.
+    expect(name + account).toBeCloseTo(5)
+    expect(windowRule('.tx-row')).toMatch(/minmax\(0, 2fr\) minmax\(5\.25rem, 1fr\) minmax\(0, 3fr\)/)
+  })
+
   // Each row is its own grid: a track narrower than the amount's own floor
   // would say one width and lay out another.
   it('a faixa do valor e a largura mínima do valor são a mesma', () => {
