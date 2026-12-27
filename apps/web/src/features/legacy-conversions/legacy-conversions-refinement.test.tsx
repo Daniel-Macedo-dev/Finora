@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, waitFor } from '@testing-library/react'
+import { fireEvent, render, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -145,6 +145,12 @@ function renderPage() {
 
 async function openFilters() {
   await userEvent.click(screen.getByRole('button', { name: 'Filtrar' }))
+}
+
+/** Chromium's Esc: the keydown and, unless refused, the dialog's `cancel`. */
+function pressEscape(dialog: HTMLElement) {
+  if (!fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })) return
+  fireEvent(dialog, new Event('cancel', { cancelable: true }))
 }
 
 afterEach(() => {
@@ -324,6 +330,37 @@ describe('legacy credit filter bar', () => {
     const [day, month, year] = from.value.split('/')
     expect(day).toBe('10')
     await waitFor(() => expect(urls.some((url) => url.includes(`from=${year}-${month}-10`))).toBe(true))
+  })
+})
+
+// The batch dialog keeps no record of its own of what was changed: only the
+// picked day counting as typed makes it ask.
+describe('legacy batch conversion', () => {
+  it('asks before Esc discards a day picked in the calendar', { timeout: 20_000 }, async () => {
+    stubApi()
+    renderPage()
+    await screen.findByRole('table')
+    await userEvent.click(screen.getByLabelText('Selecionar todas as elegíveis da página'))
+    const openBatch = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Converter selecionadas' }))
+      return screen.findByRole('dialog', { name: 'Converter em lote' })
+    }
+
+    // With nothing picked there is nothing to lose: Esc just closes.
+    pressEscape(await openBatch())
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Converter em lote' })).toBeNull())
+
+    const dialog = await openBatch()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Abrir calendário' }))
+    const grid = await screen.findByRole('grid')
+    await userEvent.click(within(grid).getAllByRole('button', { name: /\b10 de / })[0])
+    await waitFor(() => expect(screen.queryByRole('grid')).toBeNull())
+    expect(within(dialog).getByLabelText('Data efetiva')).toHaveValue('10/11/2025')
+
+    pressEscape(dialog)
+
+    expect(screen.getByRole('alertdialog', { name: 'Descartar o que você preencheu?' })).toBeInTheDocument()
   })
 })
 
