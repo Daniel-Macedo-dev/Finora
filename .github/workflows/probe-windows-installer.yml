@@ -10,10 +10,22 @@ permissions:
   contents: read
 
 jobs:
+  # One fresh runner per job, each building its own installer. V0 to V4 record the taskbar button
+  # after the upgrade; U1 is the full upgrade from 0.0.1 with its data.
   probe:
-    name: Upgrade of the installed app
+    name: ${{ matrix.variant }} from ${{ matrix.from }}
     runs-on: windows-2025
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: V0, from: '1.3.0' }
+          - { variant: V1, from: '1.3.0' }
+          - { variant: V2, from: '1.3.0' }
+          - { variant: V3, from: '1.3.0' }
+          - { variant: V4, from: '1.3.0' }
+          - { variant: U1, from: '0.0.1' }
     defaults:
       run:
         shell: bash
@@ -68,14 +80,15 @@ jobs:
         timeout-minutes: 30
         env:
           BUILD_OUTCOME: ${{ steps.build.outcome }}
-          PROBE_FROM_VERSION: '1.3.0'
+          PROBE_FROM_VERSION: ${{ matrix.from }}
+          PROBE_VARIANT: ${{ matrix.variant }}
         run: node probe/run.mjs
 
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: probe-windows-installer
+          name: probe-windows-installer-${{ matrix.variant }}
           path: probe-out
           if-no-files-found: warn
           retention-days: 3
