@@ -61,10 +61,14 @@
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   color: var(--ink-primary);
+  /* A merchant's name with no space breaks instead of widening the page. */
+  overflow-wrap: anywhere;
 }
 
 .wishlist-verdict-best,
 .wishlist-verdict-target {
+  max-width: 100%;
+  min-width: 0;
   margin: 0;
 }
 
