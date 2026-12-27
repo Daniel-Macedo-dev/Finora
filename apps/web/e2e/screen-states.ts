@@ -3,7 +3,7 @@
  * state here; its sizes and themes come with it.
  */
 import type { Locator, Page } from '@playwright/test'
-import { paged, PUBLIC, SIGNED_IN, totals, type Replies } from './screens.ts'
+import { paged, person, PUBLIC, SIGNED_IN, totals, type Replies } from './screens.ts'
 
 export interface ScreenState {
   page: string
@@ -38,6 +38,31 @@ const choose = (trigger: string, item: string) => async (page: Page) => {
 const submit = (open: string, send: string) => async (page: Page) => {
   await button(page, open).click()
   await page.getByRole('dialog').getByRole('button', { name: send }).click()
+}
+
+/** Fills fields found by their exact labels. */
+async function fill(page: Page, fields: Record<string, string>) {
+  for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value)
+}
+
+/** Brings an element to the top of the window, which is what a state with steps shoots. */
+async function toTop(page: Page, selector: string) {
+  await page.locator(selector).evaluate((element) => element.scrollIntoView())
+  // The pointer stays where it last clicked and would light up what scrolled under it.
+  await page.mouse.move(0, 0)
+}
+
+/** A made-up recovery code. */
+const CODE = 'EXEM-PLO2-CAPT-URA3'
+
+const newPassword = { 'Nova senha': 'outra-senha-inventada', 'Confirmar nova senha': 'outra-senha-inventada' }
+const passwordChange = { 'Senha atual': 'senha-inventada', ...newPassword }
+
+/** Sends the sign-up form with everything filled in. */
+async function signUp(page: Page) {
+  const password = 'senha-inventada'
+  await fill(page, { Nome: 'Pessoa Exemplo', 'Usuário': 'exemplo', Senha: password, 'Confirmar senha': password })
+  await button(page, 'Criar conta').click()
 }
 
 /** Reaches a control with the keyboard alone, so that its focus ring shows. */
@@ -112,6 +137,112 @@ const CLICKED: ScreenState[] = [
     signedIn: false,
     steps: press('Criar conta'),
     requires: 'Informe seu nome.',
+  },
+  {
+    page: 'register',
+    state: 'refused',
+    path: '/register',
+    signedIn: false,
+    replies: { 'POST /auth/register': { status: 409, body: { status: 409, code: 'USERNAME_ALREADY_TAKEN' } } },
+    steps: signUp,
+    requires: 'Este usuário já existe.',
+  },
+  {
+    page: 'register',
+    state: 'recovery-code',
+    path: '/register',
+    signedIn: false,
+    replies: { 'POST /auth/register': { body: { ...person, recoveryCode: CODE } } },
+    steps: signUp,
+    requires: 'Sua conta foi criada.',
+  },
+  {
+    page: 'forgot-password',
+    state: 'validation',
+    path: '/forgot-password',
+    signedIn: false,
+    steps: press('Redefinir senha'),
+    requires: 'Informe o código de recuperação.',
+  },
+  {
+    page: 'forgot-password',
+    state: 'refused',
+    path: '/forgot-password',
+    signedIn: false,
+    replies: { 'POST /auth/recover': { status: 401, body: { status: 401 } } },
+    steps: async (page) => {
+      await fill(page, { 'Usuário': 'exemplo', 'Código de recuperação': CODE, ...newPassword })
+      await button(page, 'Redefinir senha').click()
+    },
+    requires: 'Usuário ou código de recuperação inválidos.',
+  },
+  {
+    page: 'profile',
+    state: 'validation',
+    path: '/profile',
+    steps: async (page) => {
+      await fill(page, { 'Nome de exibição': '' })
+      await press('Salvar nome', 'Alterar senha')(page)
+      await toTop(page, '#profile-name-title')
+    },
+    requires: 'Informe um nome de exibição.',
+  },
+  {
+    page: 'profile',
+    state: 'refused',
+    path: '/profile',
+    replies: {
+      'PUT /profile': refused('Este nome inventado não pode ser salvo.'),
+      'POST /profile/password': { status: 400, body: { status: 400, code: 'CURRENT_PASSWORD_INVALID' } },
+    },
+    steps: async (page) => {
+      await press('Salvar nome')(page)
+      await fill(page, passwordChange)
+      await press('Alterar senha')(page)
+      await toTop(page, '#profile-name-title')
+    },
+    requires: 'Senha atual incorreta.',
+  },
+  {
+    page: 'profile',
+    state: 'saved',
+    path: '/profile',
+    replies: { 'PUT /profile': { body: person }, 'POST /profile/password': { body: person } },
+    steps: async (page) => {
+      await press('Salvar nome')(page)
+      await fill(page, passwordChange)
+      await press('Alterar senha')(page)
+      await toTop(page, '#profile-name-title')
+    },
+    requires: 'Senha alterada com sucesso.',
+  },
+  {
+    page: 'profile',
+    state: 'no-recovery-code',
+    path: '/profile',
+    replies: { 'GET /auth/me': { body: { ...person, hasRecoveryCode: false } } },
+    requires: /Você não tem um código de recuperação/,
+  },
+  {
+    page: 'profile',
+    state: 'code-form',
+    path: '/profile',
+    steps: press('Gerar novo código'),
+    requires: 'O código anterior deixa de valer.',
+  },
+  {
+    page: 'profile',
+    state: 'code-shown',
+    path: '/profile',
+    replies: { 'POST /profile/recovery-code': { body: { recoveryCode: CODE } } },
+    steps: async (page) => {
+      await press('Gerar novo código')(page)
+      await fill(page, { 'Senha atual para gerar o código': 'senha-inventada' })
+      await press('Confirmar')(page)
+      await page.getByRole('button', { name: 'Concluir' }).waitFor()
+      await toTop(page, '#profile-recovery-title')
+    },
+    requires: 'Guarde seu código de recuperação',
   },
   {
     page: 'dashboard',

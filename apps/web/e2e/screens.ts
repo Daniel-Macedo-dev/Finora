@@ -259,10 +259,13 @@ const wish = {
   version: 1,
 }
 
+/** Who is signed in. */
+export const person = { id: 1, displayName: 'Pessoa Exemplo', username: 'exemplo', hasRecoveryCode: true, createdAt: STAMP }
+
 /** The answer to a read of the API, or undefined for one this file does not know. */
 export function answer(path: string): unknown {
   const answers: Array<[RegExp, unknown]> = [
-    [/^\/auth\/me$/, { id: 1, displayName: 'Pessoa Exemplo', username: 'exemplo', hasRecoveryCode: true, createdAt: STAMP }],
+    [/^\/auth\/me$/, person],
     [/^\/settings$/, settings],
     [/^\/notifications\/unread-count$/, { count: 1 }],
     [
