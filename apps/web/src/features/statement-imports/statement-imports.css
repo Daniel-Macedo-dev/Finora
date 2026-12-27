@@ -128,6 +128,8 @@
   flex-direction: column;
   gap: var(--space-xs);
   min-width: 0;
+  /* The sentence names the account, which may have no space to break at. */
+  overflow-wrap: anywhere;
 }
 
 .si-currency-headline {
@@ -1064,6 +1066,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A category or account name with a very long run that has nowhere to break
+   (long-word.ts). The cell states a narrow column, which a longer ordinary word
+   in another row still widens, and the name wraps inside it. An ordinary name,
+   however long, is not marked. */
+td.si-long-word {
+  width: 5rem;
+  overflow-wrap: anywhere;
+}
+
 .si-memo,
 .si-rule-hint,
 .si-status-message,
@@ -1709,6 +1720,9 @@ td > .si-refusal:last-child {
 
 .si-items .si-category-cell {
   min-width: 13rem;
+  /* A select asks for the width of its longest option: without a cap a long
+     category name widens the whole page. */
+  max-width: 15rem;
   gap: 0;
 }
 
@@ -1718,6 +1732,7 @@ td > .si-refusal:last-child {
 
 .si-items .si-rule-hint {
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .si-items .si-status-cell {
