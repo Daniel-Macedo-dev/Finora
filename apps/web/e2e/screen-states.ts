@@ -3,7 +3,7 @@
  * state here; its sizes and themes come with it.
  */
 import type { Locator, Page } from '@playwright/test'
-import { paged, PUBLIC, SIGNED_IN, totals, type Replies } from './screens.ts'
+import { answer, paged, PUBLIC, SIGNED_IN, TODAY, totals, type Replies } from './screens.ts'
 
 export interface ScreenState {
   page: string
@@ -64,6 +64,34 @@ const loaded = (path: string, requires: string | RegExp, signedIn = true, page?:
   signedIn,
   requires,
 })
+
+/** The forecast with a bill waiting today and an invoice ahead that have no account. */
+function withoutAccount(income: boolean) {
+  const forecast = answer('/forecast') as { byCurrency: object[]; events: { date: string }[] }
+  const loose = {
+    currency: 'BRL', accountId: null, accountName: null, unassigned: true, balanceAfter: null,
+    transactionId: null, invoiceId: null, creditCardId: null, commitmentId: null, scheduledDate: null,
+  }
+  const events = [
+    ...forecast.events,
+    {
+      ...loose, date: TODAY, dueDate: TODAY, dueStatus: 'DUE_TODAY', description: 'Conta de água exemplo',
+      amount: -87.65, source: 'RECURRING_ACCOUNT_OCCURRENCE', commitmentId: 2, scheduledDate: TODAY,
+    },
+    {
+      ...loose, date: '2026-08-31', dueDate: '2026-08-31', dueStatus: 'AHEAD', description: 'Fatura Cartão exemplo',
+      amount: -483.23, source: 'CARD_INVOICE', invoiceId: 1, creditCardId: 1,
+    },
+    ...(income
+      ? [{
+          ...loose, date: '2026-09-02', dueDate: '2026-09-02', dueStatus: 'AHEAD', description: 'Venda exemplo',
+          amount: 100, source: 'RECURRING_ACCOUNT_OCCURRENCE', commitmentId: 3, scheduledDate: '2026-09-02',
+        }]
+      : []),
+  ].sort((a, b) => a.date.localeCompare(b.date))
+  const summary = { ...forecast.byCurrency[0], unassignedOutflows: 570.88, unassignedInflows: income ? 100 : 0 }
+  return { body: { ...forecast, byCurrency: [summary], events } }
+}
 
 const LOADED: ScreenState[] = [
   ...PUBLIC.map(([path, proof]) => loaded(path, proof, false)),
@@ -129,6 +157,20 @@ const CLICKED: ScreenState[] = [
       await page.getByRole('dialog', { name: 'Ir para' }).waitFor()
     },
     requires: 'Pessoa',
+  },
+  {
+    page: 'dashboard',
+    state: 'left-out',
+    path: '/dashboard',
+    replies: { 'GET /forecast': withoutAccount(false) },
+    requires: /Sem conta definida, fora deste cálculo: R\$\s570,88 a pagar\./,
+  },
+  {
+    page: 'dashboard',
+    state: 'left-out-both',
+    path: '/dashboard',
+    replies: { 'GET /forecast': withoutAccount(true) },
+    requires: /fora deste cálculo: R\$\s570,88 a pagar e R\$\s100,00 a receber\./,
   },
   {
     page: 'transactions',
