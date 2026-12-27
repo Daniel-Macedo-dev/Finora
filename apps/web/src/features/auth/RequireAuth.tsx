@@ -12,8 +12,9 @@ import OfflineUnlock from '../../offline/OfflineUnlock'
  * deliberately: hydrating (skeleton, no content flash), unauthenticated
  * (redirect to login with safe return path) and network failure (retry UI —
  * never treated as "logged out"). The retry UI waits while a recovery-code step
- * is open over a signed-in account, or while a save from one of its forms is
- * unanswered.
+ * is open over a signed-in account, while a save from one of its forms or from a
+ * line of the statement is unanswered, and while such a line still has to show
+ * what came of a save (see useKeptOnScreen).
  */
 export default function RequireAuth({ children }: { children: ReactNode }) {
   const currentUser = useCurrentUser()
