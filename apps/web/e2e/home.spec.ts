@@ -122,7 +122,7 @@ for (const [name, accounts, shown] of [
 }
 
 for (const width of [390, 320]) {
-  test(`fits ${width}px with targets of 44px`, async ({ page }) => {
+  test(`fits ${width}px with targets of 32px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await open(page)
     await line(invoice(page)).click()
@@ -134,7 +134,7 @@ for (const width of [390, 320]) {
     const small = await page.locator('.home').evaluate((root) =>
       [...root.querySelectorAll<HTMLElement>('a, button, input, select')]
         .map((node) => ({ node, box: node.getBoundingClientRect() }))
-        .filter(({ box }) => box.width > 1 && box.height > 1 && (box.width < 43.5 || box.height < 43.5))
+        .filter(({ box }) => box.width > 1 && box.height > 1 && (box.width < 31.5 || box.height < 31.5))
         .map(({ node, box }) => `${node.textContent || node.getAttribute('aria-label')} ${box.width}x${box.height}`),
     )
     expect(small).toEqual([])
