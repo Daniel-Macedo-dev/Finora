@@ -291,6 +291,65 @@ describe('month summary', () => {
   })
 })
 
+/* ---------- failures and loading, on the kit parts ---------- */
+
+/** Answers one path differently from the rest of the server. */
+function answering(path: string, reply: () => Promise<Response>) {
+  const fetchMock = vi.mocked(fetch)
+  const answer = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) => (String(input).includes(path) ? reply() : answer(input, init)))
+}
+
+const broken = () => Promise.resolve(new Response('{}', { status: 500 }))
+
+describe('month summary failures and loading', () => {
+  it('tells the failure of the observations without announcing it, and reads again', async () => {
+    const api = server(new Map([[now, { result: 1 }]]))
+    answering('/insights', broken)
+    open()
+    await leftOver()
+    fireEvent.click(screen.getByRole('button', { name: 'Observações' }))
+    const dialog = screen.getByRole('dialog', { name: 'Observações' })
+    expect(await within(dialog).findByText('Não foi possível gerar as observações agora.')).toBeInTheDocument()
+    expect(within(dialog).getByText('O restante da página continua valendo.')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+
+    const retry = within(dialog).getByRole('button', { name: 'Tentar novamente' })
+    expect(retry).toHaveAttribute('data-slot', 'button')
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/insights')).length
+    const before = reads()
+    fireEvent.click(retry)
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+    expect(api.reads).toContain(`/dashboard?month=${now}`)
+  })
+
+  it('keeps the failure of the six months an alert that a read-only screen still answers', async () => {
+    server(new Map([[now, { result: 1 }]]))
+    answering('/reports/annual', broken)
+    open()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveAttribute('data-slot', 'alert')
+    expect(alert).toHaveAttribute('data-reads-only')
+    expect(alert).toHaveTextContent('Não foi possível comparar os meses.')
+    expect(alert).toHaveTextContent('O resultado do mês acima continua valendo.')
+    expect(within(alert).getByRole('button', { name: 'Tentar novamente' })).toHaveAttribute('data-slot', 'button')
+  })
+
+  it('draws hidden shapes where the picture and the figures will be', async () => {
+    server(new Map([[now, { result: 1 }]]))
+    answering('/reports/annual', () => new Promise<Response>(() => {}))
+    open()
+    const table = await screen.findByRole('table')
+    expect(table).toHaveAttribute('aria-busy', 'true')
+    for (const shape of ['.picture-skeleton', '.month-grid-skeleton']) {
+      const element = document.querySelector(shape)
+      expect(element).toHaveClass('skeleton')
+      expect(element).toHaveAttribute('data-slot', 'skeleton')
+      expect(element).toHaveAttribute('aria-hidden', 'true')
+    }
+  })
+})
+
 /* ---------- months the annual report does not answer for yet ---------- */
 
 const thisYear = Number(now.slice(0, 4))
