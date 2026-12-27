@@ -96,6 +96,16 @@ final class DesktopTestApp implements AutoCloseable {
         return context;
     }
 
+    /** A copy of this client's cookies, to replay them against a later start. */
+    Map<String, String> cookies() {
+        return new LinkedHashMap<>(cookies);
+    }
+
+    void useCookies(Map<String, String> saved) {
+        cookies.clear();
+        cookies.putAll(saved);
+    }
+
     DataSource dataSource() {
         return context.getBean(DataSource.class);
     }
@@ -198,6 +208,9 @@ final class DesktopTestApp implements AutoCloseable {
         int start = 57000 + (int) (Math.random() * 1000);
         for (int i = 0; i < 1000; i++) {
             int candidate = 57000 + (start - 57000 + i) % 1000;
+            if (candidate == 57431) {
+                continue; // the installed application's port
+            }
             try (ServerSocket socket = new ServerSocket(candidate, 0,
                     InetAddress.getLoopbackAddress())) {
                 return candidate;

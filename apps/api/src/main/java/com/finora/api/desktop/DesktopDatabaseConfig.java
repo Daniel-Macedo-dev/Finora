@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -11,13 +12,16 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 
 /**
  * Embedded PostgreSQL 16 for the {@code desktop} profile.
@@ -33,6 +37,10 @@ class DesktopDatabaseConfig {
 
     static final String DATABASE = "finora";
     static final String ROLE = "finora";
+    private static final String ROLE_EXISTS =
+            "select 1 from pg_roles where rolname = '" + ROLE + "'";
+    private static final String DATABASE_EXISTS =
+            "select 1 from pg_database where datname = '" + DATABASE + "'";
 
     private static final Logger log = LoggerFactory.getLogger(DesktopDatabaseConfig.class);
     private static final String LOOPBACK = "127.0.0.1";
@@ -63,16 +71,62 @@ class DesktopDatabaseConfig {
     /**
      * Starts (or recovers) the cluster in {@code <base>/pgdata}. Closing the
      * bean stops PostgreSQL with {@code pg_ctl stop}; the data directory is
-     * kept ({@code cleanDataDirectory=false}).
+     * kept ({@code cleanDataDirectory=false}). A restored start creates nothing:
+     * cluster, role and database must already be there.
      */
     @Bean
-    EmbeddedPostgres embeddedPostgres(DesktopPaths paths) throws IOException {
+    EmbeddedPostgres embeddedPostgres(DesktopPaths paths, Environment environment)
+            throws IOException {
+        boolean restored = RestoredDatabaseStart.requested(environment);
+        if (restored) {
+            // Before anything is created: the builder runs initdb where there is no cluster.
+            RestoredDatabaseStart.step("check the database files",
+                    () -> requireCluster(paths.pgData()));
+        }
+
+        EmbeddedPostgres postgres;
+        try {
+            postgres = startCluster(paths, restored);
+        } catch (IOException | RuntimeException e) {
+            if (restored) {
+                throw RestoredDatabaseStart.failure("start PostgreSQL", e);
+            }
+            throw e;
+        }
+        try {
+            if (restored) {
+                requireRoleAndDatabase(postgres.getPort());
+            } else {
+                provisionRoleAndDatabase(postgres.getPort());
+            }
+        } catch (SQLException | RuntimeException e) {
+            closeQuietly(postgres);
+            if (restored) {
+                throw RestoredDatabaseStart.failure("check the role and database", e);
+            }
+            throw new IllegalStateException("Cannot provision the embedded database", e);
+        }
+        log.info("Embedded PostgreSQL ready on {}:{} (data dir {})",
+                LOOPBACK, postgres.getPort(), paths.pgData());
+        return postgres;
+    }
+
+    /** Replaces the plain migration, which stays the default. */
+    @Bean
+    FlywayMigrationStrategy flywayMigrationStrategy(Environment environment) {
+        return RestoredDatabaseStart.requested(environment)
+                ? RestoredDatabaseStart::run
+                : Flyway::migrate;
+    }
+
+    private static EmbeddedPostgres startCluster(DesktopPaths paths, boolean restored)
+            throws IOException {
         Files.createDirectories(paths.baseDir());
         // A port announced by a previous run is no longer true.
         Files.deleteIfExists(paths.portFile());
         StalePostmasterPid.removeIfStale(paths.pgData());
 
-        EmbeddedPostgres postgres = EmbeddedPostgres.builder()
+        EmbeddedPostgres.Builder builder = EmbeddedPostgres.builder()
                 .setDataDirectory(paths.pgData())
                 .setCleanDataDirectory(false)
                 .setPort(0) // any free port
@@ -91,17 +145,14 @@ class DesktopDatabaseConfig {
                 .setServerConfig("max_parallel_workers_per_gather", "0")
                 .setServerConfig("max_logical_replication_workers", "0")
                 .setServerConfig("max_wal_senders", "0")
-                .setServerConfig("autovacuum_max_workers", AUTOVACUUM_MAX_WORKERS)
-                .start();
-        try {
-            provisionRoleAndDatabase(postgres.getPort());
-        } catch (SQLException | RuntimeException e) {
-            closeQuietly(postgres);
-            throw new IllegalStateException("Cannot provision the embedded database", e);
+                .setServerConfig("autovacuum_max_workers", AUTOVACUUM_MAX_WORKERS);
+        if (restored) {
+            // The server log reaches the application's output, and an error
+            // there quotes row values (a duplicated username in an index rebuild).
+            builder.setServerConfig("log_min_messages", "fatal")
+                    .setServerConfig("log_min_error_statement", "panic");
         }
-        log.info("Embedded PostgreSQL ready on {}:{} (data dir {})",
-                LOOPBACK, postgres.getPort(), paths.pgData());
-        return postgres;
+        return builder.start();
     }
 
     @Bean
@@ -129,13 +180,32 @@ class DesktopDatabaseConfig {
         try (Connection connection = DriverManager.getConnection(
                         jdbcUrl(port, "postgres"), "postgres", "");
                 Statement statement = connection.createStatement()) {
-            if (!exists(statement, "select 1 from pg_roles where rolname = '" + ROLE + "'")) {
+            if (!exists(statement, ROLE_EXISTS)) {
                 statement.execute("create role " + ROLE + " login");
             }
-            if (!exists(statement, "select 1 from pg_database where datname = '" + DATABASE + "'")) {
+            if (!exists(statement, DATABASE_EXISTS)) {
                 statement.execute("create database " + DATABASE + " owner " + ROLE
                         + " encoding 'UTF8' template template0");
             }
+        }
+    }
+
+    /** Restored data brings its own role and database: look, never create. */
+    private static void requireRoleAndDatabase(int port) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(
+                        jdbcUrl(port, "postgres"), "postgres", "");
+                Statement statement = connection.createStatement()) {
+            if (!exists(statement, ROLE_EXISTS) || !exists(statement, DATABASE_EXISTS)) {
+                throw new IllegalStateException("Role or database missing");
+            }
+        }
+    }
+
+    /** The two files without which the embedded builder would run initdb, or fail. */
+    private static void requireCluster(Path pgData) {
+        if (!Files.isRegularFile(pgData.resolve("PG_VERSION"))
+                || !Files.isRegularFile(pgData.resolve("postgresql.conf"))) {
+            throw new IllegalStateException("No database cluster");
         }
     }
 
