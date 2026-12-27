@@ -32,6 +32,20 @@ describe('Section', () => {
     expect(within(region).getByRole('button', { name: 'Nova' })).toBeInTheDocument()
   })
 
+  // The reset would take the underline and the colour of a page's own link.
+  it('leaves a link in the description outside the kit reset', () => {
+    render(
+      <Section title="Contas" description={<a href="/contas">Ver todas</a>}>
+        <p>conteúdo</p>
+      </Section>,
+    )
+
+    expect(screen.getByRole('link', { name: 'Ver todas' }).closest('[data-kit]:not([data-kit="self"])')).toBeNull()
+    // The part's own heading and paragraph still take it.
+    expect(screen.getByRole('heading', { name: 'Contas' })).toHaveAttribute('data-kit', 'self')
+    expect(screen.getByRole('link', { name: 'Ver todas' }).parentElement).toHaveAttribute('data-kit', 'self')
+  })
+
   it('takes the level and the heading id it is given', () => {
     render(
       <Section title="Arquivadas" level={3} headingId="arquivadas">

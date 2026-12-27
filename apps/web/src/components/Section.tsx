@@ -29,7 +29,13 @@ export default function Section({
   const Heading = `h${level}` as const
 
   const heading = (
-    <Heading ref={headingRef} id={id} tabIndex={-1} className={titleHidden ? 'visually-hidden' : undefined}>
+    <Heading
+      ref={headingRef}
+      id={id}
+      tabIndex={-1}
+      className={titleHidden ? 'visually-hidden' : undefined}
+      data-kit="self"
+    >
       {title}
     </Heading>
   )
@@ -43,9 +49,14 @@ export default function Section({
         heading
       ) : (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 wrap-break-word" data-kit="">
+          {/* "self" on each, so a link of the page's keeps its look. */}
+          <div className="min-w-0 wrap-break-word">
             {heading}
-            {description && <p className="text-sm text-muted-foreground">{description}</p>}
+            {description && (
+              <p className="text-sm text-muted-foreground" data-kit="self">
+                {description}
+              </p>
+            )}
           </div>
           {/* The page's own controls, outside the kit reset. */}
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
