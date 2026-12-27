@@ -1,5 +1,5 @@
 /* The month stepper: previous, the month in words, next. Flat; the arrows are
-   44px targets and the group sits on a hairline panel. */
+   control-sized targets and the group sits on a hairline panel. */
 .month-picker {
   display: inline-flex;
   align-items: center;

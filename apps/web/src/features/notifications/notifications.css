@@ -8,7 +8,7 @@
   position: relative;
 }
 
-/* A calm 44px icon button: borderless at rest, a hairline on hover. */
+/* A calm icon button: borderless at rest, a hairline on hover. */
 .btn.notification-bell {
   position: relative;
   width: var(--target-min);
@@ -31,8 +31,9 @@
 /* The unread count is a graphite pill, not an alarm: 18px high, 11px type. */
 .notification-badge {
   position: absolute;
-  top: var(--space-xs);
-  right: var(--space-xs);
+  /* On the corner of the button, so the count does not cover the bell. */
+  top: calc(var(--space-xs) / -2);
+  right: calc(var(--space-xs) / -2);
   display: grid;
   place-items: center;
   min-width: 18px;
@@ -221,7 +222,7 @@
   border-top: 1px solid var(--border);
 }
 
-/* The painted box is 24px and the target 44px: both come from index.css. */
+/* The painted box and its target both come from index.css. */
 .notification-check {
   display: flex;
   align-items: center;

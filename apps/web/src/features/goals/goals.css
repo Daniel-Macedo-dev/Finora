@@ -2,11 +2,12 @@
    is built around a vertical gauge of the returned percentage. Tokens only
    (index.css). */
 
-/* ---------- width: the page runs wider than the column ---------- */
+/* ---------- width: the wall takes the whole frame ---------- */
 
-/* The title row and the wall share both edges; the app header keeps the column. */
-.app-main:has(> .goal-wall) {
-  max-width: calc(1600px + var(--page-gutter) * 2);
+/* The title row and the offline notice share the wall's edges. */
+.app-main > .goal-wall,
+.app-main:has(> .goal-wall) > :is(.page-header, .offline-context) {
+  max-width: none;
 }
 
 /* A little less air under the title, so two rows of panels fit the window. */
@@ -409,7 +410,7 @@
   height: var(--target-min);
 }
 
-/* A 24px box inside a 44px target comes from index.css; the label only has to be
+/* The box inside its target comes from index.css; the label only has to be
    as tall as the target so the whole row is the hit area. */
 .goal-archive-toggle {
   display: flex;

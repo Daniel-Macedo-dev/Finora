@@ -474,7 +474,7 @@ table.data.cc-table.cc-lines td.num {
     grid-template-columns: auto auto minmax(0, 1fr) auto;
     column-gap: var(--space-3);
     row-gap: var(--space-xs);
-    min-height: 48px;
+    min-height: var(--row-height);
     padding: var(--space-3) 0;
   }
 

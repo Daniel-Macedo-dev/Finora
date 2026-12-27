@@ -402,7 +402,7 @@
      width of the column up to a readable measure. */
   .auth-page--compact .auth-ledger,
   .auth-ledger {
-    --ledger-row: 2.75rem;
+    --ledger-row: var(--row-height);
     --ledger-day: 3rem;
     --ledger-measure: 34rem;
     display: block;

@@ -73,7 +73,7 @@
   color: inherit;
 }
 
-/* ---------- card page header: one line while the name fits ---------- */
+/* ---------- card page header: the way back, then one line while the name fits ---------- */
 
 .cc-head {
   display: flex;
@@ -88,6 +88,19 @@
 .cc-head-card {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* The way back takes its own line, so the name starts on the frame's edge. The
+   empty full-width item breaks the line without stretching the link's target. */
+.cc-head::after {
+  content: '';
+  order: -1;
+  flex-basis: 100%;
+  margin-top: calc(-1 * var(--space-xs));
+}
+
+.cc-head .cc-back-link {
+  order: -2;
 }
 
 .cc-head .cc-detail-actions {
@@ -133,7 +146,7 @@
 }
 
 /* Beside its heading, in the danger tone. It is short so the purchases below do
-   not move when it appears; its target stays 44px. */
+   not move when it appears; its target is still a full one. */
 .cc-months-head .btn.cc-months-overdue {
   position: relative;
   min-height: 1.75rem;
@@ -148,7 +161,7 @@
 .cc-months-overdue::after {
   content: '';
   position: absolute;
-  inset: calc(-1 * var(--space-sm)) 0;
+  inset: calc((1.75rem - var(--target-min)) / 2) 0;
 }
 
 /* The one thing on the page that scrolls sideways. It rests on the start of a
@@ -361,7 +374,7 @@
     width: 7rem;
   }
 
-  /* Two 44px buttons need the column's whole width. */
+  /* Two icon buttons need the column's whole width. */
   .cc-purchases table.data.cc-table td[data-actions] {
     padding-inline: var(--space-xs);
   }

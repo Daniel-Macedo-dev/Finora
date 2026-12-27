@@ -31,7 +31,7 @@ const read = (...path: string[]) => readFileSync(join(here, ...path), 'utf8')
 
 const REM = 16
 const AUTO_BUDGET = 9 * REM
-// The frame's own numbers (index.css: --page-max-width and --page-gutter).
+// The frame's own numbers (index.css: --page-line and --page-gutter).
 const PAGE_MAX = 1080
 const gutterAt = (viewport: number) => (viewport >= 1100 ? 2 * REM : viewport >= 640 ? 1.5 * REM : REM)
 const VIEWPORTS = [390, 640, 768, 901, 960, 1024, 1100, 1280, 1440]
