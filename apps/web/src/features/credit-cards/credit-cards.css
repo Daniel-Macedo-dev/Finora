@@ -722,7 +722,7 @@ table.data.cc-table td[data-actions] {
 /* The margin alone leaves a field that is already behind the block where it is:
    the browser counts it as in view. The dialog's padding takes that band out. */
 .dialog:has(.cc-form-foot-plain) {
-  scroll-padding-bottom: 9rem;
+  scroll-padding-bottom: 12rem;
 }
 
 /* Phone: one column, the two amount options and the two buttons stacked, each
