@@ -70,7 +70,7 @@ const LOADED: ScreenState[] = [
   ...SIGNED_IN.map(([path, proof]) => loaded(path, proof)),
   loaded('/transactions', 'Mercado exemplo'),
   // With no offline copy unlocked this is all the page shows.
-  loaded('/offline-sync', 'Cópia offline bloqueada'),
+  loaded('/offline-sync', 'O acesso offline não está ativado'),
   loaded('/', 'Aluguel exemplo', true, 'root'),
   loaded('/no-such-page', 'Aluguel exemplo', true, 'unknown-route'),
 ]
