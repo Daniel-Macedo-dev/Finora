@@ -4,22 +4,25 @@ import { useSaveHold } from '../../components/dialogBusy'
 import { AUTH_ME_KEY } from '../auth/api'
 
 /**
- * For a save made on a line or a row of the statement: the screen stays while it
- * is unanswered, and the person is not held on it. If the session could not be
- * read meanwhile, the screen stays after the answer too, for as long as that
- * line is there: the answer is said nowhere else. A session read again ends it.
+ * For a save made on a line or a row of the statement: the screen stays, and the
+ * person is not held on it, while the save is unanswered (`saving`) and while the
+ * line shows a failure that may have been recorded all the same (`doubt`). If
+ * the session could not be read during either, the screen stays after it too,
+ * since what came of the save is said nowhere else: until there is no doubt and
+ * the session is read again. Leaving the line ends all of it.
  *
- * Returns whether the line has to say that the save could not be confirmed.
+ * Returns whether the line has to say that the save could not be confirmed,
+ * which is only while something is `sent`.
  */
-export function useKeptOnScreen(saving: boolean): boolean {
+export function useKeptOnScreen(saving: boolean, doubt: boolean, sent = saving): boolean {
   const client = useQueryClient()
   const watch = useCallback((changed: () => void) => client.getQueryCache().subscribe(changed), [client])
   // Only watched: one more observer of the session could ask for it again.
   const unread = useSyncExternalStore(watch, () => client.getQueryState(AUTH_ME_KEY)?.status === 'error')
   const [answerDue, setAnswerDue] = useState(false)
-  if (saving && unread && !answerDue) setAnswerDue(true)
-  if (!unread && answerDue) setAnswerDue(false)
-  // Counted apart from the save itself, so the count never drops between the two.
-  useSaveHold(answerDue)
-  return useSaveHold(saving).unconfirmed
+  if ((saving || doubt) && unread && !answerDue) setAnswerDue(true)
+  if (!doubt && !unread && answerDue) setAnswerDue(false)
+  // One hold for every reason, so the count never drops between two of them.
+  useSaveHold(saving || doubt || answerDue)
+  return useSaveHold(sent).unconfirmed
 }

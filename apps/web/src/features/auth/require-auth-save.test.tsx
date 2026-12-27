@@ -42,9 +42,18 @@ interface Write {
   refuse: () => void
   /** The answer never reaches the app. */
   lose: () => void
+  /** A server error: the save may or may not have been recorded. */
+  break: () => void
 }
 
-const server = { me: 'signed-in' as Me, writes: [] as Write[] }
+const server = {
+  me: 'signed-in' as Me,
+  writes: [] as Write[],
+  /** The payments the Extrato's invoice has. */
+  payments: [] as { id: number; amount: number; paidOn: string; status: string }[],
+  /** While set, the reads of that invoice wait here. */
+  invoiceGate: null as null | Promise<void>,
+}
 
 /** The invoice of the Extrato's one waiting bill. */
 const waitingInvoice = {
@@ -55,7 +64,7 @@ const waitingInvoice = {
 }
 
 beforeEach(() => {
-  Object.assign(server, { me: 'signed-in', writes: [] })
+  Object.assign(server, { me: 'signed-in', writes: [], payments: [], invoiceGate: null })
   document.cookie = 'XSRF-TOKEN=token'
   vi.stubGlobal(
     'fetch',
@@ -69,6 +78,7 @@ beforeEach(() => {
             accept: () => resolve(json({ id: 99, invoiceOutstandingAmount: 200 })),
             refuse: () => resolve(json({ detail: 'Saldo insuficiente.' }, 422)),
             lose: () => reject(new TypeError('Failed to fetch')),
+            break: () => resolve(json({ detail: 'Erro interno.' }, 500)),
           })
         })
       }
@@ -83,7 +93,10 @@ beforeEach(() => {
       }
       if (path === '/transactions') return json({ content: [], totalElements: 0, totalPages: 0 })
       if (path === '/commitments') return json([])
-      if (path === '/credit-cards/2/invoices/3') return json({ invoice: { outstandingAmount: 300 }, payments: [] })
+      if (path === '/credit-cards/2/invoices/3') {
+        if (server.invoiceGate) await server.invoiceGate
+        return json({ invoice: { outstandingAmount: server.payments.length ? 200 : 300 }, payments: server.payments })
+      }
       if (path === '/auth/me') {
         if (server.me === 'network') throw new TypeError('Failed to fetch')
         if (server.me === 'server-error') return json({ detail: 'Falhou.' }, 500)
@@ -221,7 +234,8 @@ const category = () => screen.getByRole('combobox', { name: 'Categoria' })
 const bill = () => within(screen.getByRole('article', { name: BILL }))
 const errorScreen = () => screen.queryByRole('heading', { name: 'Não foi possível carregar os dados' })
 const sent = (count: number) => waitFor(() => expect(server.writes).toHaveLength(count))
-const answer = (how: 'accept' | 'refuse' | 'lose', index = 0) => act(async () => server.writes[index][how]())
+const answer = (how: 'accept' | 'refuse' | 'lose' | 'break', index = 0) =>
+  act(async () => server.writes[index][how]())
 
 async function writeDown(user: User) {
   await user.type(amount(), '12,50')
@@ -455,5 +469,167 @@ describe('a save made straight on the Extrato when the session cannot be read', 
     await readSessionAgain('signed-out')
 
     expect(await screen.findByText('Entrar')).toBeInTheDocument()
+  })
+})
+
+/** The line and the row: how each saves, and what each says of a lost answer. */
+const PLACES = [
+  ['line', writeDown, () => screen.queryByText(LINE_UNCONFIRMED)],
+  ['row', pay, () => bill().queryByText(ROW_UNCONFIRMED)],
+] as const
+
+const FAILURES = [
+  ['lose', 'network'],
+  ['lose', 'server-error'],
+  ['break', 'server-error'],
+] as const
+
+describe('a save that may have been recorded, when the session check fails after it', () => {
+  it.each(FAILURES)('keeps the line, what was typed and the note (%s, then %s)', async (how, failure) => {
+    const user = await openExtrato()
+    await writeDown(user)
+    await sent(1)
+    await answer(how)
+    expect(await screen.findByRole('alert')).toHaveTextContent(LINE_UNCONFIRMED)
+
+    await readSessionAgain(failure)
+
+    expect(errorScreen()).not.toBeInTheDocument()
+    expectLineKept()
+    expect(screen.getByRole('alert')).toHaveTextContent(LINE_UNCONFIRMED)
+  })
+
+  it.each(FAILURES)('keeps the row, what was typed and one note (%s, then %s)', async (how, failure) => {
+    const user = await openExtrato()
+    await pay(user)
+    await sent(1)
+    await answer(how)
+    await bill().findByRole('alert')
+
+    await readSessionAgain(failure)
+
+    expect(errorScreen()).not.toBeInTheDocument()
+    expect(bill().getByLabelText('Valor pago')).toHaveValue('100')
+    expect(bill().getAllByText(how === 'break' ? 'Erro interno.' : ROW_UNCONFIRMED)).toHaveLength(1)
+  })
+
+  it.each(PLACES)('keeps the %s after the session is read well and then fails again', async (_, save, note) => {
+    const user = await openExtrato()
+    await save(user)
+    await sent(1)
+    await readSessionAgain('server-error')
+    await answer('lose')
+
+    await readSessionAgain('signed-in')
+    await readSessionAgain('server-error')
+
+    expect(errorScreen()).not.toBeInTheDocument()
+    expect(note()).toBeInTheDocument()
+  })
+
+  it('keeps "Pagamento registrado" when the recheck finds the payment with the session unread', async () => {
+    const user = await openExtrato()
+    await pay(user)
+    await sent(1)
+    // The recheck of the lost payment is answered only after the session fails.
+    let release = () => {}
+    server.invoiceGate = new Promise<void>((resolve) => { release = resolve })
+    await answer('lose')
+    await bill().findByRole('alert')
+    await readSessionAgain('server-error')
+
+    server.payments = [{ id: 55, amount: 100, paidOn: todayIso(), status: 'COMPLETED' }]
+    await act(async () => release())
+
+    expect(await bill().findByText(/^Pagamento registrado em/)).toBeInTheDocument()
+    expect(errorScreen()).not.toBeInTheDocument()
+    expect(bill().queryByText(ROW_UNCONFIRMED)).not.toBeInTheDocument()
+    expect(server.writes).toHaveLength(1)
+  })
+
+  it.each(PLACES)('lets the screen go once the %s with the note is left behind', async (_, save) => {
+    const user = await openExtrato()
+    await save(user)
+    await sent(1)
+    await answer('lose')
+    await readSessionAgain('server-error')
+    expect(errorScreen()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Outra tela' }))
+
+    expect(errorScreen()).toBeInTheDocument()
+  })
+
+  it.each(PLACES)('does not keep the screen for a %s the server clearly refused', async (_, save) => {
+    const user = await openExtrato()
+    await save(user)
+    await sent(1)
+    await answer('refuse')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Saldo insuficiente.')
+
+    await readSessionAgain('server-error')
+
+    expect(errorScreen()).toBeInTheDocument()
+  })
+
+  it.each([['accept', 'Gasto anotado.'], ['refuse', 'Saldo insuficiente.']] as const)(
+    'keeps no old hold on the line once a new save there is answered (%s)',
+    async (how, said) => {
+      const user = await openExtrato()
+      await writeDown(user)
+      await sent(1)
+      await answer('lose')
+      await readSessionAgain('signed-in')
+
+      await user.click(screen.getByRole('button', { name: 'Anotar' }))
+      await sent(2)
+      await answer(how, 1)
+      expect(await screen.findByText(said)).toBeInTheDocument()
+      await readSessionAgain('server-error')
+
+      expect(errorScreen()).toBeInTheDocument()
+    },
+  )
+
+  it('keeps no old hold on the row once a new payment there is recorded', async () => {
+    const user = await openExtrato()
+    await pay(user)
+    await sent(1)
+    await answer('lose')
+    await readSessionAgain('signed-in')
+
+    const again = bill().getByRole('button', { name: /^Registrar R\$\s100,00/ })
+    await waitFor(() => expect(again).toBeEnabled())
+    await user.click(again)
+    await sent(2)
+    await answer('accept', 1)
+    expect(await bill().findByText(/^Pagamento registrado em/)).toBeInTheDocument()
+    await readSessionAgain('server-error')
+
+    expect(errorScreen()).toBeInTheDocument()
+  })
+
+  it('still goes to login when the session ended with the note on the line', async () => {
+    const user = await openExtrato()
+    await writeDown(user)
+    await sent(1)
+    await answer('lose')
+
+    await readSessionAgain('signed-out')
+
+    expect(await screen.findByText('Entrar')).toBeInTheDocument()
+  })
+
+  it('does not call a payment unconfirmed while its invoice is read and nothing is sent', async () => {
+    const user = await openExtrato()
+    server.invoiceGate = new Promise<void>(() => {})
+    await pay(user)
+    await bill().findByText('Salvando…')
+
+    await readSessionAgain('network')
+
+    expect(errorScreen()).not.toBeInTheDocument()
+    expect(bill().queryByText(ROW_UNCONFIRMED)).not.toBeInTheDocument()
+    expect(server.writes).toHaveLength(0)
   })
 })

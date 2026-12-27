@@ -13,8 +13,8 @@ import OfflineUnlock from '../../offline/OfflineUnlock'
  * (redirect to login with safe return path) and network failure (retry UI —
  * never treated as "logged out"). The retry UI waits while a recovery-code step
  * is open over a signed-in account, while a save from one of its forms or from a
- * line of the statement is unanswered, and while such a line has yet to show the
- * answer of a save that was out when the session could not be read.
+ * line of the statement is unanswered, and while such a line still has to show
+ * what came of a save (see useKeptOnScreen).
  */
 export default function RequireAuth({ children }: { children: ReactNode }) {
   const currentUser = useCurrentUser()

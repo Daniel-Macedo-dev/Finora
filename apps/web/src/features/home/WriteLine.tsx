@@ -20,7 +20,6 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   const accounts = useAccounts()
   const categories = useCategories('EXPENSE')
   const create = useCreateTransaction()
-  const unconfirmed = useKeptOnScreen(create.isPending)
   const queryClient = useQueryClient()
   /** Set at the press itself: a second one can arrive before the next render. */
   const sending = useRef(false)
@@ -31,6 +30,9 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   const [categoryId, setCategoryId] = useState('')
   const [wrong, setWrong] = useState('')
   const [saved, setSaved] = useState('')
+  // What the line says under its fields may be a save that was recorded.
+  const doubt = !wrong && create.error != null && !refused(create.error)
+  const unconfirmed = useKeptOnScreen(create.isPending, doubt)
 
   const open = (accounts.data ?? []).filter((account) => !account.archived)
   const chosen = accountId ?? String(open[0]?.id ?? '')
