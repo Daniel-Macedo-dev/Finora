@@ -314,9 +314,12 @@ function Statement() {
 
   const focusAfter = useFocusAfter()
   const retry = () => Promise.all([dashboard, forecast, accounts, commitments, ...months].map((query) => query.refetch()))
-  // A card purchase waits on its definition: without it, posting stays held.
+  // A card purchase, and a bill with no account that the list never brought,
+  // wait on their definition: without it, posting stays held.
   const definitionsFailed = !fromCopy && commitments.errorUpdatedAt > commitments.dataUpdatedAt
-    && [...waiting.values()].some((event) => event.source === 'PROJECTED_RECURRING_CARD_PURCHASE')
+    && [...waiting.values()].some((event) => event.source === 'PROJECTED_RECURRING_CARD_PURCHASE'
+      || (event.source !== 'CARD_INVOICE' && event.unassigned
+        && !commitments.data?.some((entry) => entry.id === event.commitmentId)))
   // What is ahead could not be read: its own panel says so and reads again.
   const forecastFailed = !newForecast && (oldForecast || (forecast.isError && !forecast.data))
   const retryButton = (place: keyof typeof AFTER_RETRY) => (

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import Occurrences from './OccurrencesDialog'
 import type { Commitment, LinkCandidate, Occurrence } from './types'
-import { ConnectionProvider } from '../../offline/connection'
+import { formatDate } from '../../lib/format'
+import { ConnectionProvider, reportApiReachability } from '../../offline/connection'
 
 const commitment: Commitment = {
   id: 2,
@@ -76,6 +77,8 @@ interface Options {
   linkedRow?: Partial<Occurrence>
   /** Answers the nth candidate lookup, counting from 1. */
   lookup?: (call: number) => Response
+  /** Another pending date beside the first. */
+  other?: Partial<Occurrence>
 }
 
 function candidate(id: number, description: string, likely: boolean): LinkCandidate {
@@ -134,7 +137,8 @@ function renderDialog(candidates: LinkCandidate[], options: Options = {}) {
         const call = reads.filter((read) => read.includes('/link-candidates')).length
         return options.lookup?.(call) ?? json(candidates)
       }
-      return json({ from: DUE, to: DUE, occurrences: [occurrence] })
+      const rest = options.other ? [{ ...pending, ...options.other }] : []
+      return json({ from: DUE, to: DUE, occurrences: [occurrence, ...rest] })
     }),
   )
   // Same freshness window as the app, so reopening must ask again on purpose.
@@ -363,4 +367,102 @@ describe('Occurrences: já está lançado', () => {
 
     expect(await within(confirm).findByRole('alert')).toHaveTextContent('já está ligado')
   })
+
+  it('still says a refusal that arrives after the chooser was reopened', async () => {
+    renderDialog([candidate(7, 'Fibra paga', true)])
+    let refuse!: () => void
+    const gate = new Promise<void>((resolve) => { refuse = resolve })
+    const fetchMock = vi.mocked(fetch)
+    const answer = fetchMock.getMockImplementation()!
+    let sent = 0
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/link') && ++sent === 1) {
+        await gate
+        return json({ status: 422, detail: 'Este lançamento já está ligado.', code: 'X' }, 422)
+      }
+      return answer(input, init)
+    })
+
+    const first = await openChooser()
+    await within(first).findByRole('radio')
+    await userEvent.click(within(first).getByRole('button', { name: 'Vincular' }))
+    // With Finora silent the chooser lets go of the person, who leaves and comes back.
+    act(() => reportApiReachability(false))
+    await userEvent.click(within(first).getByRole('button', { name: 'Cancelar' }))
+    const again = await openChooser()
+    act(() => reportApiReachability(true))
+
+    await act(async () => refuse())
+
+    expect(await within(again).findByRole('alert')).toHaveTextContent('já está ligado')
+    expect(within(again).getByRole('alert')).not.toHaveTextContent('Vínculo da conta de')
+    const retry = await within(again).findByRole('button', { name: 'Vincular' })
+    await waitFor(() => expect(retry).toBeEnabled())
+    await userEvent.click(retry)
+
+    expect(await screen.findByRole('button', { name: 'Desfazer vínculo' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each(['refused', 'accepted'] as const)(
+    'leaves another date free while a link is unanswered, then %s',
+    async (outcome) => {
+      // The first date was moved: its chooser shows where it is now.
+      const movedTo = isoDaysAgo(3)
+      const other = isoDaysAgo(33)
+      renderDialog([candidate(7, 'Fibra paga', true)], {
+        row: { effectiveDate: movedTo },
+        other: { scheduledDate: other, effectiveDate: other, confirmationDue: true },
+      })
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const fetchMock = vi.mocked(fetch)
+      const answer = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input).endsWith('/link')) {
+          await gate
+          if (outcome === 'refused') {
+            return json({ status: 422, detail: 'Este lançamento já está ligado.', code: 'X' }, 422)
+          }
+        }
+        return answer(input, init)
+      })
+      const chooserOf = async (date: string) => {
+        const row = await screen.findByRole('row', { name: new RegExp(`^${formatDate(date)}`) })
+        await userEvent.click(within(row).getByRole('button', { name: 'Já está lançado' }))
+        return screen.findByRole('dialog', { name: /já está lançado/i })
+      }
+
+      const first = await chooserOf(movedTo)
+      await within(first).findByRole('radio')
+      await userEvent.click(within(first).getByRole('button', { name: 'Vincular' }))
+      act(() => reportApiReachability(false))
+      await userEvent.click(within(first).getByRole('button', { name: 'Cancelar' }))
+      act(() => reportApiReachability(true))
+      const second = await chooserOf(other)
+      await within(second).findByRole('radio')
+
+      expect(within(second).getByRole('button', { name: 'Cancelar' })).toBeEnabled()
+      expect(within(second).getByRole('button', { name: 'Fechar' })).toBeEnabled()
+      expect(within(second).getByRole('button', { name: 'Vincular' })).toBeDisabled()
+      act(() => reportApiReachability(false))
+      expect(within(second).getByRole('status')).toHaveTextContent('não está respondendo')
+      act(() => reportApiReachability(true))
+
+      await act(async () => release())
+
+      await waitFor(() =>
+        expect(within(second).getByRole('button', { name: 'Vincular' })).toBeEnabled(),
+      )
+      expect(second).toBeInTheDocument()
+      expect(second).toHaveTextContent(`Vincule a conta de ${formatDate(other)}`)
+      if (outcome === 'refused') {
+        expect(within(second).getByRole('alert')).toHaveTextContent(
+          `Vínculo da conta de ${formatDate(movedTo)}: Este lançamento já está ligado.`,
+        )
+      } else {
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      }
+    },
+  )
 })
