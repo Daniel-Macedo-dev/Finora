@@ -396,12 +396,17 @@ A versão **1.3.0** foi publicada em 26/12/2026, com a tag `v1.3.0` e as notas e
 um desenho novo para as telas na janela do aplicativo e corrige a previsão de quem
 arquivou uma conta, o envio duplicado de formulários e outras falhas.
 
-A versão **1.3.1** está preparada, ainda sem tag e sem publicação, com as notas em
+A versão **1.3.1** foi publicada em 27/12/2026, com a tag `v1.3.1` e as notas em
 [releases/1.3.1.md](releases/1.3.1.md). São correções: o nome e o ícone do Finora nos
 avisos do Windows e na barra de tarefas, a revisão da importação de extrato e ajustes
 em orçamentos, Início e "Resumo do mês"; um salvamento feito no Início continua à
 vista quando a conferência da sessão falha. Fechar um diálogo com campos alterados
 pergunta antes de descartar.
+
+A versão **1.3.2** está preparada, ainda sem tag e sem publicação, com as notas em
+[releases/1.3.2.md](releases/1.3.2.md). Ela põe todas as telas a um menu de
+distância na barra do topo, dá um desenho comum a campos, janelas e menus, refaz
+Transações e Câmbio e corrige falhas de uso, sem mudar o formato do banco.
 
 O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
 decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
@@ -409,7 +414,8 @@ decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](de
 As telas passam ao kit de interface uma a uma. A de Transações foi a primeira; o
 bloco com título, a linha de lista, o número com rótulo e a paginação dela viraram
 peças compartilhadas, e os estados de vazio, erro e carregamento já são do kit em
-todas as páginas. Ver [design/DESIGN.md](design/DESIGN.md), "Kit de interface".
+todas as páginas. A de Câmbio é a primeira página montada só com as peças
+compartilhadas. Ver [design/DESIGN.md](design/DESIGN.md), "Kit de interface".
 
 ## Acesso por nome de usuário e código de recuperação
 
