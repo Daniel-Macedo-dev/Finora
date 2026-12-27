@@ -1,4 +1,7 @@
-import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { writeFile } from 'node:fs/promises'
+import {
+  expect, test, type BrowserContext, type ConsoleMessage, type Page, type Request, type Route,
+} from '@playwright/test'
 import {
   expectHome, expectOfflineReady, expectSignOutReady, openGoTo, passRecoveryCodeStep, submitLogin, uniqueIdentity,
   type TestIdentity,
@@ -83,10 +86,47 @@ async function visit(page: Page, path: string): Promise<void> {
   await unlockIfLocked(page)
 }
 
+/**
+ * Collects the browser's errors into `lines` until the returned function is
+ * called. Requests are watched on the context: that is the only place where the
+ * ones made by the service worker are reported.
+ */
+function recordBrowserErrors(context: BrowserContext, page: Page, lines: string[]): () => void {
+  const onConsole = (message: ConsoleMessage) => {
+    if (message.type() === 'error') lines.push(`console: ${message.text()} (${message.location().url})`)
+  }
+  const onPageError = (error: Error) => lines.push(`pageerror: ${error.stack ?? error.message}`)
+  const onRequestFailed = (request: Request) => {
+    const origin = request.serviceWorker() ? 'service worker' : 'page'
+    lines.push(`requestfailed (${origin}): ${request.url()} ${request.failure()?.errorText}`)
+  }
+  page.on('console', onConsole)
+  page.on('pageerror', onPageError)
+  context.on('requestfailed', onRequestFailed)
+  return () => {
+    page.off('console', onConsole)
+    page.off('pageerror', onPageError)
+    context.off('requestfailed', onRequestFailed)
+  }
+}
+
 async function goOfflineAndUnlock(context: BrowserContext, page: Page): Promise<void> {
   await context.setOffline(true)
-  await page.goto('/transactions')
-  await expect(page.getByRole('heading', { name: 'Desbloquear dados offline' })).toBeVisible()
+  const lines: string[] = []
+  const stopRecording = recordBrowserErrors(context, page, lines)
+  try {
+    await page.goto('/transactions')
+    await expect(page.getByRole('heading', { name: 'Desbloquear dados offline' })).toBeVisible()
+  } catch (error) {
+    const path = test.info().outputPath('offline-start.txt')
+    // A report that cannot be written must not replace the failure it describes.
+    await writeFile(path, lines.join('\n'))
+      .then(() => test.info().attach('offline-start.txt', { path, contentType: 'text/plain' }))
+      .catch((reason) => console.warn('offline-start.txt não foi anexado', reason))
+    throw error
+  } finally {
+    stopRecording()
+  }
   await unlockIfLocked(page)
   await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible({ timeout: 20_000 })
 }
