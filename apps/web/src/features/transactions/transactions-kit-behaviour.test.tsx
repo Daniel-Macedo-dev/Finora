@@ -125,6 +125,19 @@ describe('o menu da linha', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  // A sentinel that takes the focus must not be hidden from a screen reader
+  // (axe: aria-hidden-focus).
+  it('aberto, não deixa nada que recebe foco escondido da leitura de tela', async () => {
+    const user = userEvent.setup()
+    renderPage([transaction(1, 'Padaria')])
+
+    await user.click(await menuButton('Padaria'))
+    await waitFor(() => expect(item('Editar')).toHaveFocus())
+
+    expect(document.querySelectorAll('[data-base-ui-focus-guard]').length).toBeGreaterThan(0)
+    await waitFor(() => expect(document.querySelectorAll('[tabindex="0"][aria-hidden="true"]')).toHaveLength(0))
+  })
+
   it.each([
     ['{Enter}', 'Editar'],
     [' ', 'Editar'],

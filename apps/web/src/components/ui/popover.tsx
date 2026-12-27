@@ -1,6 +1,8 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import { cn } from "cn"
 
+import { ReachableFocusGuards } from "./focus-guards"
+
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />
 }
@@ -17,6 +19,7 @@ function PopoverContent({
   sideOffset = 4,
   container,
   positionMethod,
+  children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
@@ -43,7 +46,10 @@ function PopoverContent({
             className
           )}
           {...props}
-        />
+        >
+          {children}
+          <ReachableFocusGuards />
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   )

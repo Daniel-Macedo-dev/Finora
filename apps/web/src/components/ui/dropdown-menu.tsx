@@ -6,6 +6,8 @@ import { cn } from "cn"
 
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
+import { ReachableFocusGuards } from "./focus-guards"
+
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
   return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
 }
@@ -26,6 +28,7 @@ function DropdownMenuContent({
   collisionPadding,
   sticky,
   className,
+  children,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
@@ -51,7 +54,10 @@ function DropdownMenuContent({
             className
           )}
           {...props}
-        />
+        >
+          {children}
+          <ReachableFocusGuards />
+        </MenuPrimitive.Popup>
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>
   )
