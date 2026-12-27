@@ -78,8 +78,11 @@
     container: fx-list / inline-size;
   }
 
-  .fx-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, 8.25rem);
+  /* In rem, so that a much larger text keeps the wrapping rule above. */
+  @container fx-list (min-width: 36rem) {
+    .fx-filters {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, 8.25rem);
+    }
   }
 
   /* One line with "Limpar filtros" too: the selects give up the width. Its
