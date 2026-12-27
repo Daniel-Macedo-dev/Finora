@@ -1,9 +1,10 @@
 /**
- * A table column is as wide as the longest word in it, so a name with a very
- * long word, or two long names side by side, push the rest of the row away. Only
- * those cells are marked: an ordinary name keeps its words whole and its column
- * as it was.
+ * A table column is as wide as the longest run of its text with nowhere to
+ * break, so a very long one pushes the rest of the row away. Only those cells
+ * are marked: a name a person would type keeps its column and its lines, even if
+ * it is long. Chrome breaks after a hyphen but not after a slash, so a hyphen
+ * ends a run and a slash does not.
  */
 export function longWordClass(name: string | null | undefined): 'si-long-word' | undefined {
-  return name && (name.length > 40 || /\S{15,}/.test(name)) ? 'si-long-word' : undefined
+  return name && /[^\s-]{20,}/.test(name) ? 'si-long-word' : undefined
 }

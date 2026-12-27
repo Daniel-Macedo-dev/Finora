@@ -39,7 +39,7 @@ describe('an import with very long names', () => {
 
 /* A category or account name written straight in a table cell: the rules table,
    and an import row closed for edits. */
-describe('a table cell whose name has a very long word', () => {
+describe('a table cell whose name has a long run with nowhere to break', () => {
   it('may break it anywhere, so the column does not grow with it', () => {
     expect(rule('td\\.si-long-word')).toMatch(/overflow-wrap:\s*anywhere/)
   })
@@ -48,27 +48,29 @@ describe('a table cell whose name has a very long word', () => {
     expect(rule('td\\.si-long-word')).toMatch(/width:\s*5rem/)
   })
 
-  it('is marked from 15 characters without a space', () => {
-    expect(longWordClass('K'.repeat(15))).toBe('si-long-word')
-    expect(longWordClass(`Conta ${'C'.repeat(100)}`)).toBe('si-long-word')
+  it('is marked from 20 characters with no break point', () => {
+    expect(longWordClass('a'.repeat(19))).toBeUndefined()
+    expect(longWordClass('a'.repeat(20))).toBe('si-long-word')
+    expect(longWordClass('K'.repeat(60))).toBe('si-long-word')
+    expect(longWordClass('C'.repeat(100))).toBe('si-long-word')
   })
 
-  // Words under the limit still add up: two such columns push the actions away.
-  it('is marked from 41 characters in total, however short its words', () => {
-    const fourteen = Array(4).fill('M'.repeat(14)).join(' ')
-    expect(longWordClass(fourteen)).toBe('si-long-word')
-    expect(longWordClass(`${'Conta '.repeat(6)}Lazer`)).toBe('si-long-word')
+  // Chrome does not break after a slash, so it does not end a run.
+  it('is marked across a slash', () => {
+    expect(longWordClass('Restaurantes/Lanchonetes')).toBe('si-long-word')
   })
 
-  it('leaves a 40-character name of short words alone', () => {
-    const forty = `${'Conta '.repeat(6)}Casa`
-    expect(forty).toHaveLength(40)
-    expect(longWordClass(forty)).toBeUndefined()
+  it.each([
+    'Telecomunicações',
+    'Eletrodomésticos',
+    'Desenvolvimento profissional',
+    'Assinaturas de streaming, jogos e aplicativos',
+    'Supermercado-Atacadista',
+  ])('leaves the ordinary name "%s" with no class at all', (name) => {
+    expect(longWordClass(name)).toBeUndefined()
   })
 
-  it('leaves ordinary names with no class at all', () => {
-    expect(longWordClass('Entretenimento')).toBeUndefined()
-    expect(longWordClass('Conta corrente Banco Aurora')).toBeUndefined()
+  it('has nothing to mark without a name', () => {
     expect(longWordClass(null)).toBeUndefined()
   })
 })

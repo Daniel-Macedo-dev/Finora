@@ -1066,9 +1066,10 @@
   overflow-wrap: anywhere;
 }
 
-/* A category or account name too long to size its column by, as a word or as a
-   whole (long-word.ts). The cell states a narrow column, which a longer ordinary word
-   in another row still widens, and the name wraps inside it. */
+/* A category or account name with a very long run that has nowhere to break
+   (long-word.ts). The cell states a narrow column, which a longer ordinary word
+   in another row still widens, and the name wraps inside it. An ordinary name,
+   however long, is not marked. */
 td.si-long-word {
   width: 5rem;
   overflow-wrap: anywhere;
