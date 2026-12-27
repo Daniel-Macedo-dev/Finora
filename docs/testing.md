@@ -448,6 +448,8 @@ docker rm finora-e2e-<id>
 
 A senha `finora_dev` é o default de desenvolvimento da API (`application.yml`);
 com outra senha, passe também `FINORA_DB_PASSWORD`.
+O CI sobe a API com `FINORA_RECURRING_AUTO_PROCESSING_ENABLED` e
+`FINORA_NOTIFICATIONS_AUTO_SYNC_ENABLED` em `false`, para os jobs agendados não disputarem com os testes.
 
 Variáveis lidas pela suíte (`apps/web/e2e/env.ts` e `apps/web/e2e/pg.ts`):
 
@@ -502,6 +504,9 @@ docker rm finora-e2e-<id2>
 
 Risco residual: uma API iniciada sem `FINORA_DB_URL` usa o banco de
 desenvolvimento por padrão; confira sempre a variável antes de subir a API.
+
+Em `offline-sync.spec.ts`, uma falha ao abrir o app sem rede anexa `offline-start.txt`
+ao teste, com os erros de console, os erros de página e as requisições que falharam.
 
 Isolamento por identidade: cada cenário **registra um usuário único** (nome de
 usuário de até 32 caracteres, gerado por `uniqueIdentity`) via UI, passando pelo
