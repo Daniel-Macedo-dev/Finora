@@ -103,6 +103,10 @@ const server = {
   invoiceGate: null as null | Promise<void>,
   /** The write never arrives and the server is gone after it. */
   lostThenDown: false,
+  /** More events, for the ones with no account. */
+  loose: [] as Record<string, unknown>[],
+  /** What the API's summary of the main currency adds: its unassigned totals. */
+  summary: {} as { unassignedOutflows?: number; unassignedInflows?: number; firstNegativeDate?: string },
 }
 
 /** Recording a bill changes every figure; the values are the stand-in's own. */
@@ -126,6 +130,7 @@ function reset() {
     held: null, unreadFails: false, late: {}, lateIncome: false, noRecoveryCode: false, twoLikely: false,
     account: null, balances: null, accounts: null, usdBill: false, entriesFail: false, entriesGate: null,
     commitmentsFail: false, stuck: null, noLikely: false, invoiceGate: null, lostThenDown: false, payment: null,
+    loose: [], summary: {},
   })
 }
 
@@ -201,6 +206,7 @@ function events() {
     }))
   }
   if (server.payment) list.push({ ...server.payment })
+  list.push(...server.loose)
   return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
 }
 
@@ -211,9 +217,12 @@ function forecast(days: number) {
       currency: 'BRL', openingBalance: figures().balance, closingBalance: 1324.27, lowestBalance: figures().lowest,
       lowestBalanceDate: AHEAD_DAY, firstNegativeDate: null, ...server.late,
       provisionalFrom: server.provisional && server.rent === 'SCHEDULED' ? TODAY : null,
+      unassignedOutflows: 0, unassignedInflows: 0, ...server.summary,
     }, ...(server.usdBill ? [{
       currency: 'USD', openingBalance: 100, closingBalance: 40, lowestBalance: 40, lowestBalanceDate: AHEAD_DAY,
       firstNegativeDate: null, provisionalFrom: TODAY,
+      // The second currency has its own left-out money, always.
+      unassignedOutflows: 33, unassignedInflows: 44,
     }] : [])],
   }
 }
@@ -2514,6 +2523,171 @@ describe('what an invoice still owes', () => {
     server.down = false
     act(() => { reportApiReachability(true) })
     await waitFor(() => expect(button('Fatura Nubank', offer('R$ 875,73'))).toBeInTheDocument())
+  })
+})
+
+describe('what has no account is said to be left out', () => {
+  const settled = () => waitFor(() => expect(client.isFetching()).toBe(0))
+  const END = addDays(TODAY, 30)
+  const BEYOND = addDays(TODAY, 31)
+  const plain = (node: Element) => node.textContent!.replace(/\s+/g, ' ')
+  const said = () => plain(sentence())
+  const lowest = () => screen.getByTestId('lead').querySelector('.home-lowest')!
+  const leftOut = () => {
+    const found = screen.queryByText(/fora deste cálculo/)
+    return found && plain(found)
+  }
+  const HAVE = 'Você tem R$ 5.112,40.'
+  const AS_BEFORE = `${HAVE} Cobre o previsto até ${dayMonth(END)}.`
+  const WITH_ACCOUNT = `${HAVE} Cobre até ${dayMonth(END)} o que tem conta definida.`
+
+  const noAccount = (over: Record<string, unknown>) =>
+    bill({ accountId: null, accountName: null, unassigned: true, balanceAfter: null, ...over })
+  const water = (over: Record<string, unknown> = {}) => noAccount({
+    date: TODAY, description: 'Conta de água', amount: -87.65, commitmentId: 20, scheduledDate: TODAY,
+    dueDate: TODAY, dueStatus: 'DUE_TODAY', ...over,
+  })
+  const invoice = (date = AHEAD_DAY) => noAccount({
+    date, description: 'Fatura Teste', amount: -483.23, source: 'CARD_INVOICE', commitmentId: null,
+    scheduledDate: null, invoiceId: 30, creditCardId: 2, dueDate: date, dueStatus: 'AHEAD',
+  })
+  const income = (date = AHEAD_DAY) => noAccount({
+    date, description: 'Venda', amount: 100, commitmentId: 21, scheduledDate: date, dueDate: date, dueStatus: 'AHEAD',
+  })
+  /** Nothing with an account waits. */
+  const nothingElseWaits = () => Object.assign(server, {
+    plan: 'SKIPPED', rent: 'SKIPPED', invoicePaid: true, provisional: false,
+  })
+
+  async function open() {
+    renderHome()
+    await settled()
+  }
+
+  it('says so when only bills with no account wait, in order after the lowest balance', async () => {
+    nothingElseWaits()
+    server.loose = [water(), invoice()]
+    server.summary = { unassignedOutflows: 570.88 }
+    await open()
+    expect(said()).toBe(WITH_ACCOUNT)
+    expect(leftOut()).toBe('Sem conta definida, fora deste cálculo: R$ 570,88 a pagar.')
+    const line = screen.getByText(/fora deste cálculo/)
+    expect(lowest().nextElementSibling).toBe(line)
+    // Read in its place and nothing more: it announces nothing.
+    expect(line.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull()
+  })
+
+  it('shows the total the API has, with one bill with an account and one without', async () => {
+    server.provisional = false
+    server.loose = [water()]
+    // Not what the rows add up to: the page adds nothing.
+    server.summary = { unassignedOutflows: 700 }
+    await open()
+    expect(said()).toBe(WITH_ACCOUNT)
+    expect(leftOut()).toBe('Sem conta definida, fora deste cálculo: R$ 700,00 a pagar.')
+    expect(plain(screen.getByTestId('lead'))).toContain('sem contar as que não têm conta')
+  })
+
+  it('says so for an invoice ahead with nothing waiting', async () => {
+    nothingElseWaits()
+    server.loose = [invoice()]
+    server.summary = { unassignedOutflows: 483.23 }
+    await open()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(said()).toBe(WITH_ACCOUNT)
+    expect(leftOut()).toBe('Sem conta definida, fora deste cálculo: R$ 483,23 a pagar.')
+  })
+
+  it('names what is to pay and what is to receive', async () => {
+    nothingElseWaits()
+    server.loose = [water(), income()]
+    server.summary = { unassignedOutflows: 570.88, unassignedInflows: 100 }
+    await open()
+    expect(said()).toBe(WITH_ACCOUNT)
+    expect(leftOut()).toBe('Sem conta definida, fora deste cálculo: R$ 570,88 a pagar e R$ 100,00 a receber.')
+  })
+
+  it('keeps "Cobre o previsto" when only money to receive has no account', async () => {
+    nothingElseWaits()
+    server.loose = [income()]
+    server.summary = { unassignedInflows: 100 }
+    await open()
+    expect(said()).toBe(AS_BEFORE)
+    expect(leftOut()).toBe('Sem conta definida, fora deste cálculo: R$ 100,00 a receber.')
+  })
+
+  it('changes nothing with everything in an account', async () => {
+    server.provisional = false
+    await open()
+    expect(said()).toBe(AS_BEFORE)
+    expect(leftOut()).toBeNull()
+    expect(plain(lowest())).toBe(`Menor saldo: R$ 1.324,27 em ${dayMonth(AHEAD_DAY)}`)
+    expect(lowest().nextElementSibling).toBeNull()
+  })
+
+  it('keeps "Falta dinheiro" and still says what was left out', async () => {
+    server.provisional = false
+    server.loose = [water()]
+    server.summary = { unassignedOutflows: 87.65, firstNegativeDate: AHEAD_DAY }
+    await open()
+    expect(said()).toBe(`${HAVE} Falta dinheiro a partir de ${dayMonth(AHEAD_DAY)}.`)
+    expect(leftOut()).toBe('Sem conta definida, fora deste cálculo: R$ 87,65 a pagar.')
+  })
+
+  it('does not speak for a second currency', async () => {
+    server.provisional = false
+    server.usdBill = true
+    server.loose = [water({ currency: 'USD' })]
+    await open()
+    expect(said()).toBe(AS_BEFORE)
+    expect(leftOut()).toBeNull()
+  })
+
+  it('says it beside a provisional lowest balance', async () => {
+    server.loose = [water()]
+    server.summary = { unassignedOutflows: 87.65 }
+    await open()
+    expect(said()).toBe(WITH_ACCOUNT)
+    expect(plain(lowest())).toBe(`Menor saldo: R$ 1.324,27 em ${dayMonth(AHEAD_DAY)}, provisório`)
+    expect(leftOut()).toBe('Sem conta definida, fora deste cálculo: R$ 87,65 a pagar.')
+  })
+
+  describe('from the offline copy, which holds a longer forecast', () => {
+    beforeEach(() => {
+      vaultState = 'UNLOCKED_OFFLINE'
+      nothingElseWaits()
+      // The totals of the 90 days, which are not this screen's.
+      server.summary = { unassignedOutflows: 999, unassignedInflows: 999 }
+    })
+
+    it('gives no amounts for what is inside the thirty days, the last one included', async () => {
+      server.loose = [invoice(END)]
+      await open()
+      expect(said()).toBe(WITH_ACCOUNT)
+      expect(leftOut()).toBe('Há contas sem conta definida, fora deste cálculo.')
+    })
+
+    it('says nothing of what is only past the thirty days', async () => {
+      server.loose = [invoice(BEYOND), income(BEYOND)]
+      await open()
+      expect(said()).toBe(AS_BEFORE)
+      expect(leftOut()).toBeNull()
+    })
+
+    it('keeps "Cobre o previsto" when what goes out is only past the thirty days', async () => {
+      server.loose = [income(), invoice(BEYOND)]
+      await open()
+      expect(said()).toBe(AS_BEFORE)
+      expect(leftOut()).toBe('Há contas sem conta definida, fora deste cálculo.')
+    })
+
+    it('does not speak for a second currency', async () => {
+      server.usdBill = true
+      server.loose = [water({ currency: 'USD' })]
+      await open()
+      expect(said()).toBe(AS_BEFORE)
+      expect(leftOut()).toBeNull()
+    })
   })
 })
 
