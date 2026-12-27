@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import DateField from '../../components/DateField'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
+import Stat from '../../components/Stat'
+import { Button } from '../../components/ui/button'
+import { FieldError } from '../../components/ui/field'
+import { Input } from '../../components/ui/input'
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import { currencyOptions, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import { formatDate } from '../../lib/format'
 import { todayIso } from '../../lib/month'
@@ -48,7 +54,9 @@ export default function RateForm({
   const formRef = useRef<HTMLFormElement>(null)
   const [from, setFrom] = useState<CurrencyCode | ''>(editing?.from ?? defaults?.from ?? '')
   const [to, setTo] = useState<CurrencyCode | ''>(editing?.to ?? defaults?.to ?? '')
-  const [rateDate, setRateDate] = useState(editing?.rateDate ?? '')
+  // The ISO day, and what is written: an unreadable text has no day.
+  const [date, setDate] = useState({ iso: editing?.rateDate ?? '', text: editing?.rateDate ?? '' })
+  const rateDate = date.iso
   const [rateText, setRateText] = useState(editing ? formatRate(editing.rate) : '')
   const [touched, setTouched] = useState<Touched>(UNTOUCHED)
   const [attempt, setAttempt] = useState(0)
@@ -61,7 +69,11 @@ export default function RateForm({
   const local: Record<RateField, string | undefined> = {
     from: from ? undefined : 'Escolha a moeda de origem.',
     to: to ? undefined : 'Escolha a moeda de destino.',
-    rateDate: rateDate ? undefined : 'Informe a data da cotação.',
+    rateDate: rateDate
+      ? undefined
+      : date.text.trim()
+        ? 'Use uma data válida, como 09/12/2026.'
+        : 'Informe a data da cotação.',
     rate: !rateText.trim()
       ? 'Informe a taxa.'
       : parsedRate === null
@@ -133,22 +145,17 @@ export default function RateForm({
   return (
     <form ref={formRef} onSubmit={handleSubmit} noValidate className="form-grid">
       {editing ? (
-        <dl className="fx-readonly">
-          <div>
-            <dt>Par</dt>
-            <dd>{pairLabel(editing.from, editing.to)}</dd>
-          </div>
-          <div>
-            <dt>Data</dt>
-            <dd>{formatDate(editing.rateDate)}</dd>
-          </div>
+        // The kit's summary panel: what cannot change.
+        <dl className="grid grid-cols-2 gap-4 rounded-xl border border-border bg-muted/50 p-4">
+          <Stat label="Par">{pairLabel(editing.from, editing.to)}</Stat>
+          <Stat label="Data">{formatDate(editing.rateDate)}</Stat>
         </dl>
       ) : (
         <>
           <div className="form-columns">
             <FormField label="Moeda de origem" error={errorFor('from')}>
-              <select
-                className="select"
+              <NativeSelect
+                className="w-full"
                 value={from}
                 onChange={(event) => {
                   const value = event.target.value
@@ -157,17 +164,17 @@ export default function RateForm({
                 }}
                 onBlur={() => touch('from')}
               >
-                <option value="">Escolha a moeda</option>
+                <NativeSelectOption value="">Escolha a moeda</NativeSelectOption>
                 {currencyOptions.map((option) => (
-                  <option key={option.code} value={option.code}>
+                  <NativeSelectOption key={option.code} value={option.code}>
                     {option.label}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </FormField>
             <FormField label="Moeda de destino" error={errorFor('to')}>
-              <select
-                className="select"
+              <NativeSelect
+                className="w-full"
                 value={to}
                 onChange={(event) => {
                   const value = event.target.value
@@ -176,23 +183,21 @@ export default function RateForm({
                 }}
                 onBlur={() => touch('to')}
               >
-                <option value="">Escolha a moeda</option>
+                <NativeSelectOption value="">Escolha a moeda</NativeSelectOption>
                 {currencyOptions.map((option) => (
-                  <option key={option.code} value={option.code}>
+                  <NativeSelectOption key={option.code} value={option.code}>
                     {option.label}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </FormField>
           </div>
           <FormField label="Data da cotação" error={errorFor('rateDate')}>
-            <input
-              className="input"
-              type="date"
+            <DateField
               value={rateDate}
               max={todayIso()}
-              onChange={(event) => {
-                setRateDate(event.target.value)
+              onChange={(iso, text) => {
+                setDate({ iso, text })
                 edited('rateDate')
               }}
               onBlur={() => touch('rateDate')}
@@ -202,8 +207,7 @@ export default function RateForm({
       )}
 
       <FormField label="Taxa" hint={rateHint} error={errorFor('rate')}>
-        <input
-          className="input"
+        <Input
           type="text"
           inputMode="decimal"
           autoComplete="off"
@@ -217,14 +221,12 @@ export default function RateForm({
       </FormField>
 
       {failure?.field === 'form' && (
-        <div className="fx-form-failure">
-          <p role="alert" className="field-error">
-            {failure.message}
-          </p>
+        <div className="flex flex-col items-start gap-2">
+          <FieldError>{failure.message}</FieldError>
           {failure.reload && (
-            <button type="button" className="btn btn-secondary" onClick={onReload}>
+            <Button type="button" variant="outline" onClick={onReload}>
               Recarregar cotações
-            </button>
+            </Button>
           )}
         </div>
       )}

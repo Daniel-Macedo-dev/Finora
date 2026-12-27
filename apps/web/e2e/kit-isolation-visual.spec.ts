@@ -99,7 +99,7 @@ const invoice = {
   referenceMonth: MONTH,
   closingDate: '2026-08-25',
   dueDate: '2026-09-05',
-  status: 'OPEN',
+  status: 'PARTIALLY_PAID',
   purchaseTotal: 300,
   adjustmentsNet: 0,
   invoiceTotal: 300,
@@ -119,7 +119,7 @@ const card = {
   defaultPaymentAccountId: 1,
   defaultPaymentAccountName: 'Conta exemplo',
   archived: false,
-  limit: { currency: 'BRL', creditLimit: 3000, usedLimit: 200, availableLimit: 2800, utilizationPercent: 6.67 },
+  limit: { currency: 'BRL', creditLimit: 3000, usedLimit: 200, availableLimit: 2800, utilizationPercent: 6.7 },
   currentCycle: { invoiceId: 1, referenceMonth: MONTH, closingDate: '2026-08-25', dueDate: '2026-09-05' },
   nextDueInvoice: invoice,
 }
@@ -154,7 +154,7 @@ const commitment = {
   legacyProjectionOnly: false,
   failedOccurrences: 0,
 }
-const forecastMonth = { month: MONTH, inflows: 4000, outflows: 1200, net: 2800, endBalance: 5250.5 }
+const forecastMonth = { month: MONTH, inflows: 4000, outflows: 1100, net: 2900, endBalance: 5350.5 }
 const forecast = {
   from: TODAY,
   to: '2026-09-14',
@@ -164,8 +164,8 @@ const forecast = {
   openingBalance: 2450.5,
   projectedIncome: 4000,
   projectedAccountExpenses: 900,
-  projectedInvoiceOutflows: 300,
-  closingBalance: 5250.5,
+  projectedInvoiceOutflows: 200,
+  closingBalance: 5350.5,
   lowestBalance: 1550.5,
   lowestBalanceDate: '2026-08-20',
   firstNegativeDate: null,
@@ -177,8 +177,8 @@ const forecast = {
       openingBalance: 2450.5,
       income: 4000,
       accountExpenses: 900,
-      invoiceOutflows: 300,
-      closingBalance: 5250.5,
+      invoiceOutflows: 200,
+      closingBalance: 5350.5,
       lowestBalance: 1550.5,
       lowestBalanceDate: '2026-08-20',
       firstNegativeDate: null,
@@ -416,7 +416,10 @@ function answer(path: string): unknown {
       /^\/wishlist\/1\/price-history-summary$/,
       { observationCount: 1, seriesCount: 1, firstObservedOn: '2026-08-10', lastObservedOn: '2026-08-10', bestCurrentOptionCost: 1900, latestObservedBestCost: 1900, previousComparableCost: null, absoluteChange: null, percentageChange: null, historicalMinimum: 1900, historicalMaximum: 1900, historicalAverage: 1900, targetPrice: 1800, distanceToTarget: 100, distanceToTargetPercentage: 5.56, targetReached: false, latestMerchant: 'Loja exemplo', latestPaymentKind: 'CASH', latestSeriesKey: 'OPTION:1', daysSinceLatestObservation: 5 },
     ],
-    [/^\/wishlist\/1\/price-history-series$/, { from: '2026-02-15', to: TODAY, points: [] }],
+    [
+      /^\/wishlist\/1\/price-history-series$/,
+      { from: '2026-02-15', to: TODAY, points: [{ observedOn: '2026-08-10', nominalCost: 1900, observationCount: 1, snapshotId: 1 }] },
+    ],
     [
       /^\/wishlist\/1\/price-snapshots$/,
       paged([{ id: 1, purchaseOptionId: 1, linkedOptionAvailable: true, seriesKey: 'OPTION:1', merchant: 'Loja exemplo', paymentKind: 'CASH', basePrice: 1900, shipping: 0, fees: 0, nominalCost: 1900, installmentCount: null, installmentAmount: null, observedOn: '2026-08-10', offerUrl: null, notes: null, version: 1 }]),

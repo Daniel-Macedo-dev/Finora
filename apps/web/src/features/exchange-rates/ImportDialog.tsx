@@ -1,8 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { cn } from 'cn'
 import Dialog, { DialogCancelButton } from '../../components/Dialog'
 import { useFooterBusy, useUnanswered } from '../../components/dialogBusy'
 import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
+import Section from '../../components/Section'
+import Stat from '../../components/Stat'
+import { Button } from '../../components/ui/button'
+import { DialogFooter } from '../../components/ui/dialog'
+import { FieldDescription, FieldError } from '../../components/ui/field'
+import { Input } from '../../components/ui/input'
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../../components/ui/table'
 import { formatDate } from '../../lib/format'
 import { useImportRates, usePreviewImport } from './api'
 import {
@@ -31,6 +47,22 @@ interface ImportDialogProps {
 /** Rows shown per table: a 20,000-line file must not become 20,000 DOM rows. */
 const ROW_LIMIT = 100
 
+/** A long label wraps inside its button, which grows with it. */
+const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
+
+/* The footer stays reachable however long the preview is. `form-footer` is what
+   the dialog's sheet lays out on a narrow screen. */
+const FOOTER = 'form-footer sticky bottom-0 z-2 flex-wrap'
+
+const HEAD = 'text-sm whitespace-normal text-muted-foreground'
+
+/** Below 640px the shared reflow stacks a row, and the cells give up their room. */
+const CELL = 'bg-transparent max-sm:px-0 max-sm:py-px max-sm:whitespace-normal'
+
+const MUTED = 'text-sm text-muted-foreground'
+
+const STEP_TITLE = 'self-start rounded-sm text-base font-medium'
+
 /**
  * The flow lives in an inner component so closing the dialog unmounts it and the
  * next opening starts from an empty file field, with nothing left from before.
@@ -40,25 +72,6 @@ export default function ImportDialog({ open, onClose, onImported }: ImportDialog
     <Dialog open={open} title="Importar cotações" onClose={onClose} wide>
       <ImportFlow onClose={onClose} onImported={onImported} />
     </Dialog>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="fx-stat">
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  )
-}
-
-/** A label and its count, as small print. */
-function Tally({ label, value }: { label: string; value: number }) {
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
   )
 }
 
@@ -77,28 +90,28 @@ function PreviewTable({
   count: number
   head: ReactNode
   children: ReactNode
-  /** A correction to make, not the result: smaller and calmer than the total. */
+  /** A correction to make, not the result: calmer than the total. */
   quiet?: boolean
 }) {
   // The corrections sit under their own h3 ("Para revisar"): their tables are one level down.
   const Title = quiet ? 'h4' : 'h3'
   return (
-    <section className={`fx-preview-section${quiet ? ' fx-preview-section-quiet' : ''}`}>
-      <Title className="fx-preview-title">
+    <section className="flex flex-col gap-2">
+      <Title className={cn('text-sm font-medium', quiet && 'text-muted-foreground')}>
         {label} ({count})
       </Title>
-      <div className="table-wrap fx-preview-table">
-        <table className="data reflow" aria-label={label}>
-          <thead>
-            <tr>{head}</tr>
-          </thead>
-          <tbody>{children}</tbody>
-        </table>
-      </div>
+      {/* No scroll box of its own: the dialog already scrolls, and a second one
+          traps the wheel and hides rows. */}
+      <Table className="data reflow" containerClassName="overflow-x-visible" aria-label={label}>
+        <TableHeader className="[&_tr]:border-b-0">
+          <TableRow className="hover:bg-transparent">{head}</TableRow>
+        </TableHeader>
+        <TableBody>{children}</TableBody>
+      </Table>
       {count > ROW_LIMIT && (
-        <p className="field-hint">
+        <FieldDescription>
           Mostrando as primeiras {ROW_LIMIT} de {count} linhas.
-        </p>
+        </FieldDescription>
       )}
     </section>
   )
@@ -190,32 +203,33 @@ function ImportFlow({
 
   if (step === 'done' && result) {
     return (
-      <div className="fx-import">
-        <section role="status" className="fx-result">
-          <h3 ref={stepHeading} tabIndex={-1} className="fx-step-title">
+      <div className="fx-import flex min-w-0 flex-col gap-4" data-kit="">
+        <section role="status" className="flex flex-col gap-4">
+          <h3 ref={stepHeading} tabIndex={-1} className={STEP_TITLE}>
             Importação concluída
           </h3>
-          <dl className="fx-stats">
-            <Stat label="Linhas lidas" value={result.totalRows} />
-            <Stat label="Criadas" value={result.created} />
-            <Stat label="Substituídas" value={result.overwritten} />
-            <Stat label="Mantidas" value={result.skipped} />
-            <Stat label="Repetidas no arquivo" value={result.duplicatesInFile} />
-            <Stat label="Inválidas" value={result.invalid} />
+          {/* The kit's summary panel. */}
+          <dl className="grid grid-cols-2 gap-4 rounded-xl border border-border p-4 sm:grid-cols-3">
+            <Stat label="Linhas lidas">{result.totalRows}</Stat>
+            <Stat label="Criadas">{result.created}</Stat>
+            <Stat label="Substituídas">{result.overwritten}</Stat>
+            <Stat label="Mantidas">{result.skipped}</Stat>
+            <Stat label="Repetidas no arquivo">{result.duplicatesInFile}</Stat>
+            <Stat label="Inválidas">{result.invalid}</Stat>
           </dl>
-          <p className="field-hint">
+          <FieldDescription>
             Mantidas são as cotações que já estavam no razão e ficaram como estavam. Repetidas e
             inválidas não foram gravadas.
-          </p>
+          </FieldDescription>
         </section>
-        <div className="form-footer">
-          <button type="button" className="btn btn-secondary" onClick={startOver}>
+        <DialogFooter className={FOOTER}>
+          <Button type="button" variant="outline" className={WRAPS} onClick={startOver}>
             Importar outro arquivo
-          </button>
-          <button type="button" className="btn btn-primary" onClick={onClose}>
+          </Button>
+          <Button type="button" className={WRAPS} onClick={onClose}>
             Concluir
-          </button>
-        </div>
+          </Button>
+        </DialogFooter>
       </div>
     )
   }
@@ -240,28 +254,30 @@ function ImportFlow({
     }
 
     return (
-      <div className="fx-import">
-        <section aria-label="Pré-visualização" className="fx-preview">
-          <h3 ref={stepHeading} tabIndex={-1} className="fx-step-title">
+      <div className="fx-import flex min-w-0 flex-col gap-4" data-kit="">
+        <section aria-label="Pré-visualização" className="flex min-w-0 flex-col gap-4">
+          <h3 ref={stepHeading} tabIndex={-1} className={STEP_TITLE}>
             O que será importado
           </h3>
-          <p className="fx-file-meta">
-            Arquivo: <strong className="fx-filename">{file?.name}</strong>. Formato:{' '}
+          <p className={MUTED}>
+            Arquivo: <strong className="wrap-anywhere">{file?.name}</strong>. Formato:{' '}
             {importFormatLabel(format)}. Nada foi gravado ainda.
           </p>
 
-          <div className="fx-lead">
-            <dl className="fx-lead-stat">
-              <Tally label="Válidas" value={validCount} />
+          {/* The kit's summary panel: the importable total leads. */}
+          <div className="flex flex-col gap-4 rounded-xl border border-border p-4">
+            <div className="flex items-center gap-4">
+              <dl className="min-w-20 [&_dd]:text-xl [&_dd]:font-semibold [&_dd]:tabular-nums">
+                <Stat label="Válidas">{validCount}</Stat>
+              </dl>
+              <p className="min-w-0">{leadText}</p>
+            </div>
+            <dl className="grid grid-cols-3 gap-4 border-t border-border pt-4 [&_dd]:tabular-nums">
+              <Stat label="Linhas lidas">{read.totalRows}</Stat>
+              <Stat label="Inválidas">{read.invalid.length}</Stat>
+              <Stat label="Duplicadas">{read.duplicates.length}</Stat>
             </dl>
-            <p className="fx-lead-text">{leadText}</p>
           </div>
-
-          <dl className="fx-tally">
-            <Tally label="Linhas lidas" value={read.totalRows} />
-            <Tally label="Inválidas" value={read.invalid.length} />
-            <Tally label="Duplicadas" value={read.duplicates.length} />
-          </dl>
 
           {validCount > 0 && (
             <PreviewTable
@@ -269,116 +285,169 @@ function ImportFlow({
               count={validCount}
               head={
                 <>
-                  <th scope="col">Par</th>
-                  <th scope="col">Data</th>
-                  <th scope="col" className="num">
+                  <TableHead scope="col" className={HEAD}>
+                    Par
+                  </TableHead>
+                  <TableHead scope="col" className={HEAD}>
+                    Data
+                  </TableHead>
+                  <TableHead scope="col" className={cn(HEAD, 'num text-right')}>
                     Taxa
-                  </th>
+                  </TableHead>
                 </>
               }
             >
               {/* No line number: a row that will be written needs no locating in the
                   file; the lines to look at are the ones under "Para revisar". */}
               {read.valid.slice(0, ROW_LIMIT).map((row, index) => (
-                <tr key={`${row.line}-${row.from}-${row.to}-${index}`}>
-                  <td data-label="Par" className="fx-pair">
+                <TableRow key={`${row.line}-${row.from}-${row.to}-${index}`}>
+                  <TableCell data-label="Par" className={cn('fx-pair font-medium', CELL)}>
                     {pairLabel(row.from, row.to)}
-                  </td>
-                  <td data-label="Data" data-secondary>
+                  </TableCell>
+                  <TableCell
+                    data-label="Data"
+                    data-secondary
+                    className={cn('text-muted-foreground tabular-nums', CELL)}
+                  >
                     {formatDate(row.rateDate)}
-                  </td>
-                  <td className="num" data-label="Taxa">
+                  </TableCell>
+                  <TableCell data-label="Taxa" className={cn('num font-semibold', CELL)}>
                     {formatRateFixed(row.rate)}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
             </PreviewTable>
           )}
 
           {hasCorrections && (
-            <section className="fx-corrections" aria-labelledby="fx-corrections-title">
-              <div className="fx-corrections-head">
-                <h3 id="fx-corrections-title" className="fx-corrections-title">
-                  Para revisar
-                </h3>
-                <p className="fx-corrections-note">
-                  Estas linhas ficam de fora da importação. Corrija o arquivo se quiser incluí-las.
-                </p>
-              </div>
+            <div className="border-t border-border pt-4">
+              <Section
+                level={3}
+                title="Para revisar"
+                description="Estas linhas ficam de fora da importação. Corrija o arquivo se quiser incluí-las."
+              >
+                <div className="flex flex-col gap-4">
+                  {read.invalid.length > 0 && (
+                    <PreviewTable
+                      quiet
+                      label="Linhas inválidas"
+                      count={read.invalid.length}
+                      head={
+                        <>
+                          <TableHead scope="col" className={cn(HEAD, 'w-16')}>
+                            Linha
+                          </TableHead>
+                          <TableHead scope="col" className={HEAD}>
+                            Problema
+                          </TableHead>
+                        </>
+                      }
+                    >
+                      {read.invalid.slice(0, ROW_LIMIT).map((row, index) => (
+                        // One source line can expand to several rows (ECB: one per currency).
+                        <TableRow key={`${row.line}-${row.code}-${index}`}>
+                          <TableCell data-label="Linha" data-show-label className={CELL}>
+                            {row.line}
+                          </TableCell>
+                          <TableCell
+                            data-label="Problema"
+                            className={cn('whitespace-normal', CELL)}
+                          >
+                            {importInvalidMessage(row.code, format)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </PreviewTable>
+                  )}
 
-              {read.invalid.length > 0 && (
-                <PreviewTable
-                  quiet
-                  label="Linhas inválidas"
-                  count={read.invalid.length}
-                  head={
-                    <>
-                      <th scope="col">Linha</th>
-                      <th scope="col">Problema</th>
-                    </>
-                  }
-                >
-                  {read.invalid.slice(0, ROW_LIMIT).map((row, index) => (
-                    // One source line can expand to several rows (ECB: one per currency).
-                    <tr key={`${row.line}-${row.code}-${index}`}>
-                      <td data-label="Linha" data-show-label>
-                        {row.line}
-                      </td>
-                      <td data-label="Problema">{importInvalidMessage(row.code, format)}</td>
-                    </tr>
-                  ))}
-                </PreviewTable>
-              )}
-
-              {read.duplicates.length > 0 && (
-                <PreviewTable
-                  quiet
-                  label="Linhas duplicadas"
-                  count={read.duplicates.length}
-                  head={
-                    <>
-                      <th scope="col">Linha</th>
-                      <th scope="col">Par</th>
-                      <th scope="col">Data</th>
-                      <th scope="col">Motivo</th>
-                      <th scope="col">Taxa guardada</th>
-                      <th scope="col" className="num">
-                        Taxa no arquivo
-                      </th>
-                    </>
-                  }
-                >
-                  {read.duplicates.slice(0, ROW_LIMIT).map((row, index) => (
-                    <tr key={`${row.line}-${row.from}-${row.to}-${row.reason}-${index}`}>
-                      <td data-label="Linha" data-show-label data-secondary>
-                        {row.line}
-                      </td>
-                      <td data-label="Par" className="fx-pair">
-                        {pairLabel(row.from, row.to)}
-                      </td>
-                      <td data-label="Data" data-secondary>
-                        {formatDate(row.rateDate)}
-                      </td>
-                      <td data-label="Motivo" data-secondary>
-                        {DUPLICATE_REASON_LABELS[row.reason]}
-                      </td>
-                      <td data-label="Taxa guardada" data-show-label data-secondary>
-                        {row.existingRate ? formatRateFixed(row.existingRate) : '—'}
-                      </td>
-                      <td className="num" data-label="Taxa no arquivo">
-                        {formatRateFixed(row.rate)}
-                      </td>
-                    </tr>
-                  ))}
-                </PreviewTable>
-              )}
-            </section>
+                  {read.duplicates.length > 0 && (
+                    <PreviewTable
+                      quiet
+                      label="Linhas duplicadas"
+                      count={read.duplicates.length}
+                      head={
+                        <>
+                          <TableHead scope="col" className={HEAD}>
+                            Linha
+                          </TableHead>
+                          <TableHead scope="col" className={HEAD}>
+                            Par
+                          </TableHead>
+                          <TableHead scope="col" className={HEAD}>
+                            Data
+                          </TableHead>
+                          <TableHead scope="col" className={HEAD}>
+                            Motivo
+                          </TableHead>
+                          <TableHead scope="col" className={cn(HEAD, 'text-right')}>
+                            Taxa guardada
+                          </TableHead>
+                          <TableHead scope="col" className={cn(HEAD, 'num text-right')}>
+                            Taxa no arquivo
+                          </TableHead>
+                        </>
+                      }
+                    >
+                      {read.duplicates.slice(0, ROW_LIMIT).map((row, index) => (
+                        <TableRow
+                          key={`${row.line}-${row.from}-${row.to}-${row.reason}-${index}`}
+                        >
+                          <TableCell
+                            data-label="Linha"
+                            data-show-label
+                            data-secondary
+                            className={CELL}
+                          >
+                            {row.line}
+                          </TableCell>
+                          <TableCell data-label="Par" className={cn('fx-pair font-medium', CELL)}>
+                            {pairLabel(row.from, row.to)}
+                          </TableCell>
+                          <TableCell
+                            data-label="Data"
+                            data-secondary
+                            className={cn('text-muted-foreground tabular-nums', CELL)}
+                          >
+                            {formatDate(row.rateDate)}
+                          </TableCell>
+                          <TableCell
+                            data-label="Motivo"
+                            data-secondary
+                            className={cn('whitespace-normal', CELL)}
+                          >
+                            {DUPLICATE_REASON_LABELS[row.reason]}
+                          </TableCell>
+                          {/* Not `num`: stacked, only one figure takes the right column. */}
+                          <TableCell
+                            data-label="Taxa guardada"
+                            data-show-label
+                            data-secondary
+                            className={cn('tabular-nums sm:text-right', CELL)}
+                          >
+                            {row.existingRate ? formatRateFixed(row.existingRate) : '—'}
+                          </TableCell>
+                          <TableCell
+                            data-label="Taxa no arquivo"
+                            className={cn('num font-semibold', CELL)}
+                          >
+                            {formatRateFixed(row.rate)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </PreviewTable>
+                  )}
+                </div>
+              </Section>
+            </div>
           )}
 
           {databaseDuplicates && (
-            <fieldset className="fx-choice-group" disabled={importRates.isPending}>
-              <legend>Quando a cotação já existir no razão</legend>
-              <label className="fx-choice">
+            <fieldset
+              className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-4"
+              disabled={importRates.isPending}
+            >
+              <legend className="px-1 font-medium">Quando a cotação já existir no razão</legend>
+              <label className="flex min-h-8 items-center gap-2">
                 <input
                   type="radio"
                   name="on-duplicate"
@@ -387,7 +456,7 @@ function ImportFlow({
                 />
                 <span>Manter a taxa guardada</span>
               </label>
-              <label className="fx-choice">
+              <label className="flex min-h-8 items-center gap-2">
                 <input
                   type="radio"
                   name="on-duplicate"
@@ -396,90 +465,95 @@ function ImportFlow({
                 />
                 <span>Substituir pela taxa do arquivo</span>
               </label>
-              <p className="field-hint">
+              <FieldDescription>
                 Vale só para pares e datas que já estão no razão. Repetições dentro do arquivo
                 sempre mantêm a primeira linha.
-              </p>
+              </FieldDescription>
             </fieldset>
           )}
         </section>
 
         {importRates.isError && (
-          <p role="alert" className="field-error">
-            {describeImportFailure(importRates.error, format)}
-          </p>
+          <FieldError>{describeImportFailure(importRates.error, format)}</FieldError>
         )}
 
-        <div className="form-footer">
+        <DialogFooter className={FOOTER}>
           {unconfirmed && <UnconfirmedNote />}
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary"
+            variant="outline"
+            className={WRAPS}
             onClick={startOver}
             disabled={importRates.isPending}
           >
             Escolher outro arquivo
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-primary"
+            className={WRAPS}
             onClick={handleImport}
             disabled={importRates.isPending || nothingToWrite}
           >
             {importRates.isPending ? 'Importando…' : 'Importar cotações'}
-          </button>
-        </div>
+          </Button>
+        </DialogFooter>
       </div>
     )
   }
 
   return (
-    <form onSubmit={handlePreview} noValidate className="fx-import">
-      <p className="fx-import-intro">
+    <form
+      onSubmit={handlePreview}
+      noValidate
+      className="fx-import flex min-w-0 flex-col gap-4"
+      data-kit=""
+    >
+      <p className={MUTED}>
         Escolha o formato e envie o CSV. Limite de 2 MB e 20.000 linhas. O arquivo é lido primeiro
         só para mostrar o que ele faria; nada é gravado sem a sua confirmação.
       </p>
-      <FormField
-        label="Formato do arquivo"
-        hint={IMPORT_FORMATS.find((option) => option.value === format)?.hint}
-      >
-        <select
-          className="select"
-          value={format}
-          onChange={(event) => handleFormat(event.target.value as ImportFormat)}
+      <div className="form-grid">
+        <FormField
+          label="Formato do arquivo"
+          hint={IMPORT_FORMATS.find((option) => option.value === format)?.hint}
         >
-          {IMPORT_FORMATS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </FormField>
-      <FormField
-        label="Arquivo CSV"
-        error={
-          localError ?? (preview.isError ? describeImportFailure(preview.error, format) : undefined)
-        }
-      >
-        <input
-          ref={fileInput}
-          className="input"
-          type="file"
-          accept=".csv,text/csv"
-          onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
-        />
-      </FormField>
+          <NativeSelect
+            className="w-full"
+            value={format}
+            onChange={(event) => handleFormat(event.target.value as ImportFormat)}
+          >
+            {IMPORT_FORMATS.map((option) => (
+              <NativeSelectOption key={option.value} value={option.value}>
+                {option.label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </FormField>
+        <FormField
+          label="Arquivo CSV"
+          error={
+            localError ?? (preview.isError ? describeImportFailure(preview.error, format) : undefined)
+          }
+        >
+          <Input
+            ref={fileInput}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
+          />
+        </FormField>
+      </div>
       {file && (
-        <p className="fx-file-meta" aria-live="polite">
-          Selecionado: <strong className="fx-filename">{file.name}</strong>
+        <p className={MUTED} aria-live="polite">
+          Selecionado: <strong className="wrap-anywhere">{file.name}</strong>
         </p>
       )}
-      <div className="form-footer">
+      <DialogFooter className={FOOTER}>
         <DialogCancelButton onCancel={onClose} />
-        <button type="submit" className="btn btn-primary" disabled={!file || preview.isPending}>
+        <Button type="submit" className={WRAPS} disabled={!file || preview.isPending}>
           {preview.isPending ? 'Pré-visualizando…' : 'Pré-visualizar'}
-        </button>
-      </div>
+        </Button>
+      </DialogFooter>
     </form>
   )
 }
