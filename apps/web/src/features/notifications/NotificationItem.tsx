@@ -1,11 +1,17 @@
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
+import { writeFailure } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { useDismissNotification, useReadNotification, useRestoreNotification, useSnoozeNotification, useUnreadNotification } from './api'
 import type { FinoraNotification } from './types'
 
 const severityLabel = { INFO: 'Informativa', WARNING: 'Atenção', CRITICAL: 'Crítica' }
 const severityBadge = { INFO: 'badge-info', WARNING: 'badge-warning', CRITICAL: 'badge-negative' }
+
+/** The bell panel scrolls: a refusal under the last row is brought into view. */
+function reveal(node: HTMLElement | null) {
+  node?.scrollIntoView?.({ block: 'nearest' })
+}
 
 /**
  * One row of the inbox: a ruled line, not a card. The severity and the unread
@@ -18,6 +24,16 @@ export default function NotificationItem({ notification }: { notification: Finor
   const restore = useRestoreNotification()
   const snooze = useSnoozeNotification()
   const busy = read.isPending || unread.isPending || dismiss.isPending || restore.isPending || snooze.isPending
+  const actions = [
+    { mutation: read, name: 'Marcar como lida', failed: 'Não foi possível marcar como lida' },
+    { mutation: unread, name: 'Marcar como não lida', failed: 'Não foi possível marcar como não lida' },
+    { mutation: dismiss, name: 'Dispensar', failed: 'Não foi possível dispensar' },
+    { mutation: restore, name: 'Restaurar', failed: 'Não foi possível restaurar' },
+    { mutation: snooze, name: 'Adiar 1 dia', failed: 'Não foi possível adiar' },
+  ]
+  const refused = actions.find(({ mutation }) => mutation.isError)
+  /** A new attempt takes back what the last one said, whichever button made it. */
+  const forget = () => actions.forEach(({ mutation }) => mutation.reset())
   return (
     <article className={`notification-item severity-${notification.severity.toLowerCase()} ${notification.unread ? 'is-unread' : ''}`}>
       <div className="notification-copy">
@@ -37,22 +53,27 @@ export default function NotificationItem({ notification }: { notification: Finor
         </p>
       </div>
       <div className="notification-actions">
-        <Link className="btn btn-secondary" to={notification.route} onClick={() => read.mutate(notification.id)}>{notification.type === 'RECURRING_CONFIRM_POSTED' ? 'Confirmar' : 'Ver origem'}</Link>
-        <button className="btn btn-ghost" disabled={busy} onClick={() => (notification.unread ? read : unread).mutate(notification.id)}>
+        <Link className="btn btn-secondary" to={notification.route} onClick={() => { forget(); read.mutate(notification.id) }}>{notification.type === 'RECURRING_CONFIRM_POSTED' ? 'Confirmar' : 'Ver origem'}</Link>
+        <button className="btn btn-ghost" disabled={busy} onClick={() => { forget(); (notification.unread ? read : unread).mutate(notification.id) }}>
           {notification.unread ? 'Marcar como lida' : 'Marcar como não lida'}
         </button>
         {notification.dismissed ? (
-          <button className="btn btn-ghost" disabled={busy || notification.resolvedAt != null} onClick={() => restore.mutate(notification.id)}>Restaurar</button>
+          <button className="btn btn-ghost" disabled={busy || notification.resolvedAt != null} onClick={() => { forget(); restore.mutate(notification.id) }}>Restaurar</button>
         ) : (
-          <button className="btn btn-ghost" disabled={busy} onClick={() => dismiss.mutate(notification.id)}>Dispensar</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => { forget(); dismiss.mutate(notification.id) }}>Dispensar</button>
         )}
         {notification.resolvedAt == null && (
           <button className="btn btn-ghost" disabled={busy} aria-label={`Adiar ${notification.title} por um dia`}
-            onClick={() => snooze.mutate({ id: notification.id, until: new Date(Date.now() + 86_400_000).toISOString() })}>
+            onClick={() => { forget(); snooze.mutate({ id: notification.id, until: new Date(Date.now() + 86_400_000).toISOString() }) }}>
             Adiar 1 dia
           </button>
         )}
       </div>
+      {refused && (
+        <p ref={reveal} className="field-error notification-refusal" role="alert">
+          {writeFailure(refused.failed, refused.name, refused.mutation.error)}
+        </p>
+      )}
     </article>
   )
 }
