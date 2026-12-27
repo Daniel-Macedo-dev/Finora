@@ -62,7 +62,6 @@
 /* A quotation the API calls stale: amber words and an icon, never colour alone. */
 .report-stale {
   white-space: normal;
-  line-height: var(--lh-caption);
 }
 
 /* ---------- year summary: a ledger of three totals, base currency first ---------- */

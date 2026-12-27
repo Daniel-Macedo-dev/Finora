@@ -397,12 +397,6 @@
   border-radius: 0;
 }
 
-/* The fit badge is inline-block (it clips with an ellipsis): centre its text in
-   the 24px chip. */
-.cc-invoice-page .badge.cc-badge-fit {
-  line-height: 22px;
-}
-
 .cc-invoice-page .badge.cc-badge-fit::before {
   display: inline-block;
   margin-right: var(--space-xs);

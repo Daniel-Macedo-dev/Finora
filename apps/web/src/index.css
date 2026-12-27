@@ -902,33 +902,27 @@ input[type='radio']:disabled {
   color: var(--ink-muted);
 }
 
-/* badges / status pills: borderless, fully round, a soft tone fill, the tone as
-   the text colour and a 6px dot before the word. The word is always there, so
-   the colour is never the only cue. Each tone keeps 4.5:1 on its own fill. */
+/* badges / status pills, with the measures of the kit badge (ui/badge.tsx): 20px
+   high, 8px at the sides, 12px medium, fully round, borderless, a soft tone fill
+   and the tone as the text colour. The word is always there, so the colour is
+   never the only cue. Each tone keeps 4.5:1 on its own fill. */
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
-  min-height: 24px;
+  gap: var(--space-xs);
+  min-height: 1.25rem;
   border: 0;
-  border-radius: var(--radius-full);
-  padding: 3px 10px;
+  /* The kit's rounded-4xl. */
+  border-radius: var(--radius-4xl, 2rem);
+  padding: 2px var(--space-sm);
   background: var(--bg-inset);
   color: var(--ink-secondary);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-tick);
   font-weight: 500;
-  line-height: 1.2;
+  /* Not a ratio: a page that writes its pill larger keeps the 20px box. */
+  line-height: 1rem;
   white-space: nowrap;
-}
-
-.badge::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: currentcolor;
 }
 
 .badge-positive {

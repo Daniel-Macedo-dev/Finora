@@ -207,20 +207,10 @@
   overflow-wrap: anywhere;
 }
 
-/* The status word, with a dot that takes the badge's own colour. The word is
-   the signal; the dot only echoes it. */
+/* The status word, the signal of the entry. */
 .sync-entry-head .badge {
   flex: none;
   font-size: var(--fs-label);
-}
-
-.sync-entry-head .badge::before {
-  content: '';
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--radius-full);
-  background: currentColor;
 }
 
 .sync-entry-facts {
