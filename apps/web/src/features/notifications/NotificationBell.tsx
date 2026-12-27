@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Bell } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Badge } from '../../components/ui/badge'
+import { Button } from '../../components/ui/button'
 import { deliverBrowserClaims } from './browserNotifications'
 import { useSyncNotifications, useUnreadCount } from './api'
 import NotificationPanel from './NotificationPanel'
@@ -44,12 +46,19 @@ export default function NotificationBell() {
       : failed ? 'Notificações: a contagem não carregou' : 'Notificações'
   return (
     <div className="notification-bell-wrap">
-      <button ref={bell} type="button" className="btn btn-ghost btn-icon notification-bell"
-        aria-label={label}
-        aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        <Bell size={20} aria-hidden="true" />
-        {count > 0 && <span className="notification-badge" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
-      </button>
+      {/* The kit's reset is for the button alone: the panel is not on the kit. */}
+      <span className="contents" data-kit="">
+        <Button ref={bell} variant="ghost" size="icon" className="relative"
+          aria-label={label}
+          aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          <Bell aria-hidden="true" />
+          {count > 0 && (
+            <Badge className="absolute -top-2 -right-2 min-w-5 tabular-nums" aria-hidden="true">
+              {count > 99 ? '99+' : count}
+            </Badge>
+          )}
+        </Button>
+      </span>
       {open && <NotificationPanel onClose={closePanel} />}
     </div>
   )
