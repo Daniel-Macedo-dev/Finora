@@ -103,8 +103,8 @@ const invoice = {
   purchaseTotal: 300,
   adjustmentsNet: 0,
   invoiceTotal: 300,
-  amountPaid: 0,
-  outstandingAmount: 300,
+  amountPaid: 100,
+  outstandingAmount: 200,
   installmentCount: 1,
 }
 const card = {
@@ -119,7 +119,7 @@ const card = {
   defaultPaymentAccountId: 1,
   defaultPaymentAccountName: 'Conta exemplo',
   archived: false,
-  limit: { currency: 'BRL', creditLimit: 3000, usedLimit: 300, availableLimit: 2700, utilizationPercent: 10 },
+  limit: { currency: 'BRL', creditLimit: 3000, usedLimit: 200, availableLimit: 2800, utilizationPercent: 6.67 },
   currentCycle: { invoiceId: 1, referenceMonth: MONTH, closingDate: '2026-08-25', dueDate: '2026-09-05' },
   nextDueInvoice: invoice,
 }
@@ -403,7 +403,7 @@ function answer(path: string): unknown {
       },
     ],
     [/^\/goals$/, [goal]],
-    [/^\/wishlist$/, [{ ...wish, optionCount: 1, bestNominalCost: 1900, priceObservationCount: 0, latestObservedPrice: null, latestObservedOn: null, historicalMinimum: null, targetReached: false }]],
+    [/^\/wishlist$/, [{ ...wish, optionCount: 1, bestNominalCost: 1900, priceObservationCount: 1, latestObservedPrice: 1900, latestObservedOn: '2026-08-10', historicalMinimum: 1900, targetReached: false }]],
     [
       /^\/wishlist\/1$/,
       { ...wish, options: [{ id: 1, merchant: 'Loja exemplo', kind: 'CASH', basePrice: 1900, shipping: 0, fees: 0, nominalCost: 1900, installmentCount: null, installmentAmount: null, creditCardId: null, creditCardName: null, notes: null, version: 1 }] },
@@ -414,7 +414,7 @@ function answer(path: string): unknown {
     ],
     [
       /^\/wishlist\/1\/price-history-summary$/,
-      { observationCount: 0, seriesCount: 0, firstObservedOn: null, lastObservedOn: null, bestCurrentOptionCost: 1900, latestObservedBestCost: null, previousComparableCost: null, absoluteChange: null, percentageChange: null, historicalMinimum: null, historicalMaximum: null, historicalAverage: null, targetPrice: 1800, distanceToTarget: null, distanceToTargetPercentage: null, targetReached: null, latestMerchant: null, latestPaymentKind: null, latestSeriesKey: null, daysSinceLatestObservation: null },
+      { observationCount: 1, seriesCount: 1, firstObservedOn: '2026-08-10', lastObservedOn: '2026-08-10', bestCurrentOptionCost: 1900, latestObservedBestCost: 1900, previousComparableCost: null, absoluteChange: null, percentageChange: null, historicalMinimum: 1900, historicalMaximum: 1900, historicalAverage: 1900, targetPrice: 1800, distanceToTarget: 100, distanceToTargetPercentage: 5.56, targetReached: false, latestMerchant: 'Loja exemplo', latestPaymentKind: 'CASH', latestSeriesKey: 'OPTION:1', daysSinceLatestObservation: 5 },
     ],
     [/^\/wishlist\/1\/price-history-series$/, { from: '2026-02-15', to: TODAY, points: [] }],
     [
