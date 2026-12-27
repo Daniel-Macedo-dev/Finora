@@ -1,7 +1,8 @@
 name: Probe Windows installer
 
 # Temporary, on a throwaway branch only: does the installer built from this commit upgrade the
-# published version with its data kept? No secret, nothing released, never merged.
+# published versions with their data kept, and how does the installed app look? No secret, nothing
+# released, never merged.
 on:
   push:
     branches: ['probe/windows-installer']
@@ -10,22 +11,20 @@ permissions:
   contents: read
 
 jobs:
-  # One fresh runner per job, each building its own installer. V0 to V4 record the taskbar button
-  # after the upgrade; U1 is the full upgrade from 0.0.1 with its data.
+  # One fresh runner per job, each building its own installer. U1 and U2 are the full upgrade with
+  # data; V0 records the taskbar button after the upgrade; W is the new version installed clean.
   probe:
-    name: ${{ matrix.variant }} from ${{ matrix.from }}
+    name: ${{ matrix.variant }} ${{ matrix.from && format('from {0}', matrix.from) || 'clean install' }}
     runs-on: windows-2025
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { variant: V0, from: '1.3.0' }
-          - { variant: V1, from: '1.3.0' }
-          - { variant: V2, from: '1.3.0' }
-          - { variant: V3, from: '1.3.0' }
-          - { variant: V4, from: '1.3.0' }
           - { variant: U1, from: '0.0.1' }
+          - { variant: U2, from: '1.3.1' }
+          - { variant: V0, from: '1.3.1' }
+          - { variant: W, from: '' }
     defaults:
       run:
         shell: bash
@@ -75,9 +74,9 @@ jobs:
 
       # Runs after a failed build too, so that result.json says so. Shorter than what is left of
       # the job limit, so that the upload below has time to run.
-      - name: Run the upgrade probe
+      - name: Run the probe
         if: ${{ !cancelled() }}
-        timeout-minutes: 30
+        timeout-minutes: 35
         env:
           BUILD_OUTCOME: ${{ steps.build.outcome }}
           PROBE_FROM_VERSION: ${{ matrix.from }}
