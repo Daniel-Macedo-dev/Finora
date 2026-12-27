@@ -405,7 +405,7 @@ pergunta antes de descartar.
 
 A versão **1.3.2** está preparada, ainda sem tag e sem publicação, com as notas em
 [releases/1.3.2.md](releases/1.3.2.md). Ela põe todas as telas a um menu de
-distância na barra do topo, dá o mesmo desenho a campos, janelas e menus, refaz
+distância na barra do topo, dá um desenho comum a campos, janelas e menus, refaz
 Transações e Câmbio e corrige falhas de uso, sem mudar o formato do banco.
 
 O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
