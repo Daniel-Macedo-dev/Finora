@@ -694,13 +694,94 @@ As peças de página (`Section`, `ListRow`, `Stat`, `Pagination`) têm testes
 próprios em `src/components/*.test.tsx`, com e sem as propriedades opcionais, e
 os estados de vazio, erro e carregamento em `components.test.tsx`.
 
-`e2e/kit-isolation-visual.spec.ts` (só com `VISUAL_QA=1`, com dados inventados e
-sem API) confere que a página de Transações acompanha a troca de tema aberta e,
+`e2e/kit-isolation-visual.spec.ts` (só com `VISUAL_QA=1`, com os dados
+inventados de `e2e/screens.ts` e sem API) confere que a página de Transações acompanha a troca de tema aberta e,
 com `KIT_BASE_URL` apontando um build anterior, que o resto continua igual pixel
 a pixel: as rotas carregadas fora de Transações, o cabeçalho sobre ela e um
 diálogo de formulário de outra página. As páginas passam ao kit uma a uma; a que
 passar sai da comparação. Os estados de vazio, erro e carregamento já são do kit
 em todas, por isso as rotas comparadas têm dados em todas as listas.
+
+### Capturas de tela (`npm run shots`)
+
+Um comando só para fotografar as telas, sem API, sem servidor e sem porta: o
+navegador é respondido com os arquivos de um build **já feito** em
+`apps/web/dist` e com uma API de mentira, de dados inventados. O comando nunca
+compila; sem `dist/index.html` ele para e pede o `npm run build`.
+
+```bash
+npm --prefix apps/web run build
+npm --prefix apps/web run shots
+npm --prefix apps/web run shots -- --workers 3
+```
+
+Há um teste por página, estado, tamanho (1000x700, 1280x800, 1920x1080) e tema
+(claro e escuro), e o título diz os quatro: `transactions menu 1000x700 dark`.
+A página carregada se chama `loaded` e é fotografada inteira; os estados com
+cliques (menu, diálogo, erro, vazio, foco pelo teclado) fotografam a janela.
+Cada página do `App.tsx` tem o estado carregado, inclusive `/` (`root`) e uma
+rota desconhecida (`unknown-route`).
+
+O teste **falha** só quando o texto exigido pelo estado não aparece (ou um passo
+não acontece), quando o aplicativo faz uma chamada que a API de mentira não
+conhece (a mensagem diz método e caminho) ou quando há um erro de página.
+
+Para escolher o que rodar, vale o filtro do próprio Playwright:
+
+```bash
+# um estado (o trecho é uma expressão regular sobre o título)
+npm --prefix apps/web run shots -- -g "transactions menu 1000x700 dark"
+# só o que falhou da última vez
+npm --prefix apps/web run shots -- --last-failed
+# um conjunto escolhido
+npm --prefix apps/web run shots -- --test-list ../../lista.txt
+```
+
+No arquivo do `--test-list` vai uma linha por teste, com o título completo, e o
+caminho do arquivo é lido a partir de `apps/web`:
+
+```text
+screens.spec.ts › transactions menu 1000x700 dark
+screens.spec.ts › accounts loaded 1280x800 light
+```
+
+**Saída**, em `apps/web/qa-screenshots/screens/` (ignorado pelo Git):
+
+- `after/<página>-<estado>-<L>x<A>-<tema>.png`: as capturas desta árvore;
+- `before-<hash>/`: as capturas do outro build (abaixo);
+- `report/report.md`: o resumo **desta execução**, também dito no console. Por
+  captura: rolagem lateral da página e do diálogo aberto, texto cortado,
+  elementos fora da janela, se o elemento com foco tem anel visível (`outline`
+  ou `box-shadow`, nele ou, em um campo, na moldura que o envolve) e a diferença
+  para o antes. São medições para olhar: nenhuma falha o teste.
+
+**Antes e depois.** `SHOTS_BEFORE` aponta a pasta de outro build (a que tem o
+`index.html`), por caminho absoluto ou relativo à pasta de onde o comando é
+chamado:
+
+```powershell
+$env:SHOTS_BEFORE = "C:\caminho\do\outro\dist"
+npm --prefix apps/web run shots
+Remove-Item Env:SHOTS_BEFORE
+```
+
+A captura "antes" é tirada uma vez para `before-<hash>` (o hash é o do
+`index.html` daquele build) e reaproveitada enquanto o arquivo existir. O
+relatório diz quantos pixels mudaram e onde; diferença não falha o teste. Um
+estado que o build antigo não alcança aparece como não comparado. Depois de
+mudar um estado ou os dados inventados, apague a pasta `before-*`: ela foi
+tirada com os anteriores.
+
+**Para acrescentar um estado**, escreva uma entrada em
+`apps/web/e2e/screen-states.ts`: página, nome do estado, caminho, `signedIn`
+(só quando for `false`), `replies` com o que a API responde de diferente, por
+método e caminho (`'GET /goals'`, com `status` quando for uma recusa), `steps`
+com os cliques e `requires`, o texto que precisa estar visível no fim. Os
+tamanhos e temas vêm sozinhos. Para um erro de leitura use um status 4xx: um
+5xx é repetido pelo aplicativo antes de aparecer. Os dados comuns ficam em
+`apps/web/e2e/screens.ts`, o mesmo arquivo usado por
+`kit-isolation-visual.spec.ts`. Sem `VISUAL_QA` (a configuração de capturas o
+define), `screens.spec.ts` não declara teste nenhum, e a suíte E2E não muda.
 
 ### QA visual
 
