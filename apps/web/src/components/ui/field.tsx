@@ -23,7 +23,7 @@ function Field({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="field"
       data-orientation="vertical"
       className={cn(
-        "group/field flex w-full flex-col gap-2 *:w-full data-[invalid=true]:text-destructive [&>.sr-only]:w-auto",
+        "group/field flex w-full flex-col gap-2 *:w-full data-[invalid=true]:text-destructive",
         className
       )}
       {...props}
