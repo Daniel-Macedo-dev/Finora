@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
 import { ConnectionProvider } from '../../offline/connection'
@@ -148,7 +149,11 @@ function tab({ automatic = false, page = true } = {}) {
         <VaultProvider>
           <Probe />
           {automatic && <Triggers />}
-          {page && <OfflineSyncPage />}
+          {page && (
+            <MemoryRouter>
+              <OfflineSyncPage />
+            </MemoryRouter>
+          )}
         </VaultProvider>
       </ConnectionProvider>
     </QueryClientProvider>,
