@@ -686,8 +686,8 @@ describe('the refined shared components', () => {
         'the exchange rate import',
         '<div class="fx-import">@</div>',
         'features/exchange-rates/exchange-rates.css',
-        // Its divider is the page's shadow, so no second line from the shared rule.
-        { padding: 'var(--space-sm)', border: '0' },
+        // Room and rule are the kit footer's own classes: no sheet adds to them.
+        { border: '0' },
       ],
       [
         'the wishlist foot',

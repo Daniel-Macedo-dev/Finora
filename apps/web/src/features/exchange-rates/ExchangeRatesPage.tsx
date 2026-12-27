@@ -1,10 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { cn } from 'cn'
 import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import ActionMenu from '../../components/ActionMenu'
+import DateField from '../../components/DateField'
 import Dialog from '../../components/Dialog'
 import { SaveAnsweredContext, useUnanswered } from '../../components/dialogBusy'
 import PageHeader from '../../components/PageHeader'
+import Pagination from '../../components/Pagination'
+import Section from '../../components/Section'
 import { EmptyState, ErrorState, LoadingCards, writeFailure } from '../../components/states'
+import { AlertDialogDescription, AlertDialogFooter } from '../../components/ui/alert-dialog'
+import { Badge } from '../../components/ui/badge'
+import { Button, buttonVariants } from '../../components/ui/button'
+import { Field, FieldError, FieldLabel } from '../../components/ui/field'
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../../components/ui/table'
 import useFocusAfterDelete from '../../components/useFocusAfterDelete'
 import useRecordConfirmation, {
   placeRefusals,
@@ -36,6 +53,14 @@ const SOURCE_BADGES: Partial<Record<ExchangeRate['source'], string>> = {
   CSV_IMPORT: 'Importada (CSV)',
 }
 
+/** A long label wraps inside its button, which grows with it. */
+const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
+
+const HEAD = 'text-sm text-muted-foreground'
+
+/** Below 640px the shared reflow stacks a row, and the cells give up their room. */
+const CELL = 'bg-transparent max-sm:px-0 max-sm:py-px max-sm:whitespace-normal'
+
 const describe = (rate: Pick<ExchangeRate, 'from' | 'to' | 'rateDate'>) =>
   `${pairLabel(rate.from, rate.to)} de ${formatDate(rate.rateDate)}`
 
@@ -53,6 +78,74 @@ function registerLabel(from: CurrencyCode | '', to: CurrencyCode | ''): string {
   return 'Registrar cotação'
 }
 
+function CurrencyFilter({
+  label,
+  name,
+  all,
+  value,
+  onChange,
+}: {
+  label: string
+  name: string
+  all: string
+  value: CurrencyCode | ''
+  onChange: (value: CurrencyCode | '') => void
+}) {
+  const id = useId()
+  return (
+    <Field>
+      <FieldLabel htmlFor={id} className="font-normal text-muted-foreground">
+        {label}
+      </FieldLabel>
+      <NativeSelect
+        id={id}
+        aria-label={name}
+        value={value}
+        onChange={(event) =>
+          onChange(isCurrencyCode(event.target.value) ? event.target.value : '')
+        }
+      >
+        <NativeSelectOption value="">{all}</NativeSelectOption>
+        {currencyOptions.map((option) => (
+          <NativeSelectOption key={option.code} value={option.code}>
+            {option.label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </Field>
+  )
+}
+
+/**
+ * A filter changes only with a real date or an empty text: while what is written
+ * cannot be read, the list keeps the last one.
+ */
+function DateFilter({
+  label,
+  value,
+  onChange,
+}: {
+  label: ReactNode
+  value: string
+  onChange: (iso: string) => void
+}) {
+  const id = useId()
+  return (
+    <Field>
+      <FieldLabel htmlFor={id} className="font-normal text-muted-foreground">
+        {label}
+      </FieldLabel>
+      <DateField
+        id={id}
+        value={value}
+        onChange={(iso, text) => {
+          if (iso !== value && (iso || !text)) onChange(iso)
+        }}
+      />
+    </Field>
+  )
+}
+
 /**
  * "Câmbio": the ledger of the user's exchange rates. 1 unit of the first
  * currency is worth the rate in the second, on the date. The screen only shows
@@ -66,6 +159,8 @@ export default function ExchangeRatesPage() {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [page, setPage] = useState(0)
+  // Empties a date field that holds an unreadable text, which has no value to clear.
+  const [cleared, setCleared] = useState(0)
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<ExchangeRate | null>(null)
@@ -134,6 +229,7 @@ export default function ExchangeRatesPage() {
     setTo('')
     setDateFrom('')
     setDateTo('')
+    setCleared((count) => count + 1)
     setPage(0)
   }
 
@@ -214,18 +310,25 @@ export default function ExchangeRatesPage() {
     )
   }
 
+  const importButton = (
+    <Button type="button" variant="outline" className={WRAPS} onClick={() => setImportOpen(true)}>
+      <Upload aria-hidden="true" />
+      Importar CSV
+    </Button>
+  )
+  const newButton = (
+    <Button type="button" className={WRAPS} onClick={() => openCreate()}>
+      <Plus aria-hidden="true" />
+      Nova cotação
+    </Button>
+  )
+
   // Not while the first answer is pending: the invitation of an empty ledger owns
   // both actions, and buttons that appear and vanish are a bad target.
   const actions = firstUse || list.isPending ? undefined : (
     <>
-      <button type="button" className="btn btn-secondary" onClick={() => setImportOpen(true)}>
-        <Upload size={16} aria-hidden="true" />
-        Importar CSV
-      </button>
-      <button type="button" className="btn btn-primary" onClick={() => openCreate()}>
-        <Plus size={16} aria-hidden="true" />
-        Nova cotação
-      </button>
+      {importButton}
+      {newButton}
     </>
   )
 
@@ -239,329 +342,309 @@ export default function ExchangeRatesPage() {
     rows.map((rate) => rate.id),
   )
   const refusalNote = ({ id, record, error }: Refusal<ExchangeRate>) => (
-    <p key={id} role="alert" className="field-error">
+    <FieldError key={id} className="whitespace-normal">
       {writeFailure(
         `Não foi possível excluir a cotação ${describe(record)}`,
         `Cotação ${describe(record)}`,
         error,
         describeRateFailure(error).message,
       )}
-    </p>
+    </FieldError>
+  )
+
+  const listBody = (
+    <>
+      {showFilters && (
+        // One quiet line: two currencies, two dates, and the way out under them.
+        <div className="fx-filters" role="group" aria-label="Filtros da lista">
+          <CurrencyFilter
+            label="Origem"
+            name="Filtrar por moeda de origem"
+            all="Todas as origens"
+            value={from}
+            onChange={(value) => changeFilter(() => setFrom(value))}
+          />
+          <CurrencyFilter
+            label="Destino"
+            name="Filtrar por moeda de destino"
+            all="Todos os destinos"
+            value={to}
+            onChange={(value) => changeFilter(() => setTo(value))}
+          />
+          <DateFilter
+            key={`from-${cleared}`}
+            label="Data inicial"
+            value={dateFrom}
+            onChange={(value) => changeFilter(() => setDateFrom(value))}
+          />
+          <DateFilter
+            key={`to-${cleared}`}
+            label="Data final"
+            value={dateTo}
+            onChange={(value) => changeFilter(() => setDateTo(value))}
+          />
+          {/* When nothing was found the empty state owns "Limpar filtros": the
+              same button twice on one screen is noise. */}
+          {filtering && !nothingFound && (
+            <Button type="button" variant="ghost" className="fx-clear" onClick={clearFilters}>
+              Limpar filtros
+            </Button>
+          )}
+        </div>
+      )}
+
+      {list.isPending || pastEnd ? (
+        <LoadingCards variant="table" count={4} />
+      ) : list.isError && !data ? (
+        <ErrorState error={list.error} onRetry={reload} />
+      ) : data && rows.length === 0 ? (
+        firstUse ? (
+          <EmptyState
+            title="Nenhuma cotação registrada"
+            description="Registre quanto vale uma moeda em outra numa data, por exemplo 1 USD vale 5,43 BRL, ou importe um arquivo CSV com várias cotações."
+            action={
+              <span ref={emptyActionRef} className="inline-flex flex-wrap justify-center gap-2">
+                {newButton}
+                {importButton}
+              </span>
+            }
+          />
+        ) : (
+          <EmptyState
+            title="Nenhuma cotação encontrada"
+            description="Nenhuma cotação corresponde aos filtros escolhidos."
+            action={
+              <span ref={emptyActionRef} className="inline-flex flex-wrap justify-center gap-2">
+                <Button
+                  type="button"
+                  className={WRAPS}
+                  onClick={() => openCreate({ from: from || undefined, to: to || undefined })}
+                >
+                  <Plus aria-hidden="true" />
+                  {registerLabel(from, to)}
+                </Button>
+                <Button type="button" variant="ghost" className={WRAPS} onClick={clearFilters}>
+                  Limpar filtros
+                </Button>
+              </span>
+            }
+          />
+        )
+      ) : data ? (
+        <>
+          <div
+            className="fx-table-wrap rounded-xl border border-border bg-background"
+            aria-busy={list.isFetching}
+          >
+            {/* No scroll box of the kit's own: it would unpin the header. */}
+            <Table className="data reflow fx-table" containerClassName="overflow-x-visible">
+              <TableHeader className="[&_tr]:border-b-0">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead scope="col" className={HEAD}>
+                    Par
+                  </TableHead>
+                  <TableHead scope="col" className={HEAD}>
+                    Data
+                  </TableHead>
+                  <TableHead scope="col" className={cn(HEAD, 'num w-40 text-right')}>
+                    Taxa
+                  </TableHead>
+                  <TableHead scope="col" className="w-10">
+                    <span className="visually-hidden">Ações</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((rate) => {
+                  const badge = SOURCE_BADGES[rate.source]
+                  const actionsName = `Ações da cotação ${describe(rate)}`
+                  return (
+                    <TableRow key={rate.id} className="group/row">
+                      <TableCell
+                        data-label="Par"
+                        className={cn('fx-pair font-medium whitespace-normal sm:min-w-48', CELL)}
+                      >
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="whitespace-nowrap">{pairLabel(rate.from, rate.to)}</span>
+                          {badge && <Badge variant="secondary">{badge}</Badge>}
+                        </div>
+                        {refusals.of(rate.id).map(refusalNote)}
+                      </TableCell>
+                      <TableCell
+                        data-label="Data"
+                        data-secondary
+                        className={cn('text-muted-foreground tabular-nums', CELL)}
+                      >
+                        {formatDate(rate.rateDate)}
+                      </TableCell>
+                      <TableCell
+                        data-label="Taxa"
+                        className={cn('num fx-rate text-base font-semibold', CELL)}
+                      >
+                        {formatRateFixed(rate.rate)}
+                      </TableCell>
+                      <TableCell data-actions className="bg-transparent max-sm:p-0">
+                        <div className="flex justify-end">
+                          <ActionMenu
+                            label={actionsName}
+                            trigger={
+                              <button
+                                type="button"
+                                aria-label={actionsName}
+                                className={cn(
+                                  buttonVariants({ variant: 'ghost', size: 'icon-xs' }),
+                                  // The kit's 8px corner, said by name.
+                                  'fx-menu-trigger rounded-md opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100',
+                                )}
+                              >
+                                <Ellipsis aria-hidden="true" />
+                              </button>
+                            }
+                            items={[
+                              {
+                                label: 'Editar',
+                                icon: <Pencil aria-hidden="true" />,
+                                onSelect: () => openEdit(rate),
+                              },
+                              {
+                                label: 'Excluir',
+                                icon: <Trash2 aria-hidden="true" />,
+                                danger: true,
+                                divided: true,
+                                onSelect: () => openDelete(rate),
+                              },
+                            ]}
+                          />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
+
+          <Pagination
+            page={data.page}
+            totalPages={data.totalPages}
+            // A step from the page asked for, which the one on screen may trail.
+            onChange={(next) => setPage((value) => value + next - data.page)}
+          />
+        </>
+      ) : null}
+    </>
   )
 
   return (
     <>
-      <PageHeader
-        title="Câmbio"
-        description="As cotações que você registra convertem valores entre moedas. 1 USD → BRL é quanto 1 USD vale em BRL. O que já está gravado não muda."
-        actions={actions}
-      />
+      {/* What the kit's reset reaches; the dialogs mark their own content. */}
+      <div data-kit="">
+        <PageHeader
+          title="Câmbio"
+          description="As cotações que você registra convertem valores entre moedas. 1 USD → BRL é quanto 1 USD vale em BRL. O que já está gravado não muda."
+          actions={actions}
+        />
 
-      <p role="status" className="fx-notice">
-        {notice}
-      </p>
+        <div className="flex flex-col gap-4">
+          <p role="status" className="text-sm text-muted-foreground empty:hidden">
+            {notice}
+          </p>
 
-      {refusals.unlisted.map(refusalNote)}
+          {refusals.unlisted.map(refusalNote)}
 
-      {/* The latest rates come first in the DOM, so Tab reaches "Atualizar"
-          before the history; a wide window places them on the right. */}
-      <div className={showLatest ? 'fx-columns fx-columns-split' : 'fx-columns'}>
-        {showLatest && (
-          <LatestRates
-            pairs={pairs}
-            partial={
-              latest.data !== undefined && latest.data.totalElements > latest.data.content.length
-            }
-            failed={latest.isError && !list.isPending}
-            headingRef={latestFocus.headingRef}
-            onRetry={() => void latest.refetch()}
-            onUpdate={openUpdate}
-          />
-        )}
+          {/* The latest rates come first in the DOM, so Tab reaches "Atualizar"
+              before the history; a wide window places them on the right. */}
+          <div className={showLatest ? 'fx-columns fx-columns-split' : 'fx-columns'}>
+            {showLatest && (
+              <LatestRates
+                pairs={pairs}
+                partial={
+                  latest.data !== undefined && latest.data.totalElements > latest.data.content.length
+                }
+                failed={latest.isError && !list.isPending}
+                headingRef={latestFocus.headingRef}
+                onRetry={() => void latest.refetch()}
+                onUpdate={openUpdate}
+              />
+            )}
 
-        <section className="fx-list" aria-labelledby={showHead ? 'fx-list-heading' : undefined}>
-          {showHead && (
-            <div className="fx-list-head">
-              {/* The focus target after a delete only while there are rows: with
-                  none, the empty state's button takes it. */}
-              <h2
-                id="fx-list-heading"
-                ref={rows.length > 0 ? headingRef : undefined}
-                tabIndex={-1}
-                className="fx-section-title"
-              >
-                Cotações registradas
-              </h2>
-              <p className="fx-count">
-                {data.totalElements} {data.totalElements === 1 ? 'cotação' : 'cotações'}
-              </p>
-            </div>
-          )}
-
-          {showFilters && (
-            <div className="fx-filters" role="group" aria-label="Filtros da lista">
-              <label className="fx-field">
-                <span>Origem</span>
-                <select
-                  className="select"
-                  aria-label="Filtrar por moeda de origem"
-                  value={from}
-                  onChange={(event) =>
-                    changeFilter(() =>
-                      setFrom(isCurrencyCode(event.target.value) ? event.target.value : ''),
-                    )
+            <div className="fx-list">
+              {/* One element for as long as there are filters, so that what is
+                  written in them outlives a list that failed to load. */}
+              {showHead || showFilters ? (
+                <Section
+                  title="Cotações registradas"
+                  titleHidden={!showHead}
+                  // The focus target after a delete only while there are rows:
+                  // with none, the empty state's button takes it.
+                  headingRef={rows.length > 0 ? headingRef : undefined}
+                  description={
+                    showHead
+                      ? `${data.totalElements} ${data.totalElements === 1 ? 'cotação' : 'cotações'}`
+                      : undefined
                   }
                 >
-                  <option value="">Todas as origens</option>
-                  {currencyOptions.map((option) => (
-                    <option key={option.code} value={option.code}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="fx-field">
-                <span>Destino</span>
-                <select
-                  className="select"
-                  aria-label="Filtrar por moeda de destino"
-                  value={to}
-                  onChange={(event) =>
-                    changeFilter(() =>
-                      setTo(isCurrencyCode(event.target.value) ? event.target.value : ''),
-                    )
-                  }
-                >
-                  <option value="">Todos os destinos</option>
-                  {currencyOptions.map((option) => (
-                    <option key={option.code} value={option.code}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="fx-field">
-                <span>Data inicial</span>
-                <input
-                  className="input"
-                  type="date"
-                  value={dateFrom}
-                  onChange={(event) => changeFilter(() => setDateFrom(event.target.value))}
-                />
-              </label>
-              <label className="fx-field">
-                <span>Data final</span>
-                <input
-                  className="input"
-                  type="date"
-                  value={dateTo}
-                  onChange={(event) => changeFilter(() => setDateTo(event.target.value))}
-                />
-              </label>
-              {/* When nothing was found the empty state owns "Limpar filtros": the
-                  same button twice on one screen is noise. */}
-              {filtering && !nothingFound && (
-                <button type="button" className="btn btn-ghost fx-clear" onClick={clearFilters}>
-                  Limpar filtros
-                </button>
+                  {listBody}
+                </Section>
+              ) : (
+                listBody
               )}
             </div>
-          )}
-
-          {list.isPending || pastEnd ? (
-            <LoadingCards variant="table" count={4} />
-          ) : list.isError && !data ? (
-            <ErrorState error={list.error} onRetry={reload} />
-          ) : data && rows.length === 0 ? (
-            firstUse ? (
-              <EmptyState
-                title="Nenhuma cotação registrada"
-                description="Registre quanto vale uma moeda em outra numa data, por exemplo 1 USD vale 5,43 BRL, ou importe um arquivo CSV com várias cotações."
-                action={
-                  <span ref={emptyActionRef} className="fx-empty-actions">
-                    <button type="button" className="btn btn-primary" onClick={() => openCreate()}>
-                      <Plus size={16} aria-hidden="true" />
-                      Nova cotação
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setImportOpen(true)}
-                    >
-                      <Upload size={16} aria-hidden="true" />
-                      Importar CSV
-                    </button>
-                  </span>
-                }
-              />
-            ) : (
-              <EmptyState
-                title="Nenhuma cotação encontrada"
-                description="Nenhuma cotação corresponde aos filtros escolhidos."
-                action={
-                  <span ref={emptyActionRef} className="fx-empty-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() =>
-                        openCreate({ from: from || undefined, to: to || undefined })
-                      }
-                    >
-                      <Plus size={16} aria-hidden="true" />
-                      {registerLabel(from, to)}
-                    </button>
-                    <button type="button" className="btn btn-ghost" onClick={clearFilters}>
-                      Limpar filtros
-                    </button>
-                  </span>
-                }
-              />
-            )
-          ) : data ? (
-            <>
-              <div className="fx-table-wrap" aria-busy={list.isFetching}>
-                <table className="data reflow fx-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Par</th>
-                      <th scope="col">Data</th>
-                      <th scope="col" className="num">
-                        Taxa
-                      </th>
-                      <th scope="col">
-                        <span className="visually-hidden">Ações</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((rate) => {
-                      const badge = SOURCE_BADGES[rate.source]
-                      return (
-                        <tr key={rate.id}>
-                          <td data-label="Par" className="fx-pair">
-                            <div className="fx-pair-line">
-                              <span>{pairLabel(rate.from, rate.to)}</span>
-                              {badge && <span className="badge badge-neutral">{badge}</span>}
-                            </div>
-                            {refusals.of(rate.id).map(refusalNote)}
-                          </td>
-                          <td data-label="Data" data-secondary>
-                            {formatDate(rate.rateDate)}
-                          </td>
-                          <td data-label="Taxa" className="num fx-rate">
-                            {formatRateFixed(rate.rate)}
-                          </td>
-                          <td data-actions>
-                            <ActionMenu
-                              label={`Ações da cotação ${describe(rate)}`}
-                              trigger={
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost btn-icon fx-menu-trigger"
-                                  aria-label={`Ações da cotação ${describe(rate)}`}
-                                >
-                                  <Ellipsis size={20} aria-hidden="true" />
-                                </button>
-                              }
-                              items={[
-                                {
-                                  label: 'Editar',
-                                  icon: <Pencil size={16} aria-hidden="true" />,
-                                  onSelect: () => openEdit(rate),
-                                },
-                                {
-                                  label: 'Excluir',
-                                  icon: <Trash2 size={16} aria-hidden="true" />,
-                                  danger: true,
-                                  divided: true,
-                                  onSelect: () => openDelete(rate),
-                                },
-                              ]}
-                            />
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {data.totalPages > 1 && (
-                <nav className="fx-pagination" aria-label="Paginação">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={page === 0}
-                    onClick={() => setPage((value) => value - 1)}
-                  >
-                    Anterior
-                  </button>
-                  <span className="fx-pagination-info">
-                    Página {data.page + 1} de {data.totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={data.page + 1 >= data.totalPages}
-                    onClick={() => setPage((value) => value + 1)}
-                  >
-                    Próxima
-                  </button>
-                </nav>
-              )}
-            </>
-          ) : null}
-        </section>
+          </div>
+        </div>
       </div>
 
       <Dialog
         open={formOpen}
         title={editing ? 'Editar cotação' : 'Nova cotação'}
         onClose={() => setFormOpen(false)}
+        wide
       >
-        <SaveAnsweredContext.Provider value={!creating && !updating}>
-          <RateForm
-            editing={editing}
-            defaults={formDefaults}
-            busy={createMutation.isPending || updateMutation.isPending}
-            submitError={editing ? updateMutation.error : createMutation.error}
-            onSubmit={handleSubmit}
-            onCancel={() => setFormOpen(false)}
-            onReload={handleReload}
-          />
-        </SaveAnsweredContext.Provider>
+        <div data-kit="">
+          <SaveAnsweredContext.Provider value={!creating && !updating}>
+            <RateForm
+              editing={editing}
+              defaults={formDefaults}
+              busy={createMutation.isPending || updateMutation.isPending}
+              submitError={editing ? updateMutation.error : createMutation.error}
+              onSubmit={handleSubmit}
+              onCancel={() => setFormOpen(false)}
+              onReload={handleReload}
+            />
+          </SaveAnsweredContext.Provider>
+        </div>
       </Dialog>
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the page
           behind a modal is inert, so the reason has to live in the dialog. */}
       <Dialog open={deleting !== null} title="Excluir cotação" onClose={deletion.close} narrow>
-        <p className="fx-confirm-message">
-          {deleting
-            ? `Excluir a cotação ${describe(deleting)}? Essa ação não pode ser desfeita. Valores já gravados em contas e lançamentos não mudam.`
-            : null}
-        </p>
-        {deleteFailure && (
-          <p role="alert" className="field-error fx-confirm-error">
-            {deleteFailure.message}
-          </p>
-        )}
-        <div className="form-footer">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={deletion.close}
-            disabled={deletion.sending}
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={confirmDelete}
-            disabled={deletion.sending || deletion.blocked}
-          >
-            {deletion.sending ? 'Aguarde…' : 'Excluir'}
-          </button>
+        <div data-kit="" className="flex flex-col gap-4">
+          <AlertDialogDescription className="wrap-anywhere">
+            {deleting
+              ? `Excluir a cotação ${describe(deleting)}? Essa ação não pode ser desfeita. Valores já gravados em contas e lançamentos não mudam.`
+              : null}
+          </AlertDialogDescription>
+          {deleteFailure && <FieldError>{deleteFailure.message}</FieldError>}
+          <AlertDialogFooter className="form-footer">
+            <Button
+              type="button"
+              variant="outline"
+              className={WRAPS}
+              onClick={deletion.close}
+              disabled={deletion.sending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              className={WRAPS}
+              onClick={confirmDelete}
+              disabled={deletion.sending || deletion.blocked}
+            >
+              {deletion.sending ? 'Aguarde…' : 'Excluir'}
+            </Button>
+          </AlertDialogFooter>
         </div>
       </Dialog>
 

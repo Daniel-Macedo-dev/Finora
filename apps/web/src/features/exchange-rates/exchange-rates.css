@@ -1,163 +1,156 @@
-/* Câmbio: a ruled ledger page (direction A, "Caderno").
-   Hierarchy by scale and hairline, not by boxes: the latest rate of each pair is a
-   row of serif figures between two filetes, the list is one compact line per quote,
-   the actions of a row sit behind one button. Caderno tokens only. */
+/* Câmbio: the parts are the shared ones and the kit's (components). What is here
+   no part covers: the two columns, the filter line, what keeps the table's header
+   on the page, the stacked row below 640px and the trend line. */
 
-.fx-notice {
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-secondary);
-  margin-bottom: var(--space-md);
-}
+/* ---------- the two columns ---------- */
 
-.fx-notice:empty {
-  display: none;
-}
-
-/* ---------- section titles ---------- */
-
-.fx-section-title {
-  font-size: var(--fs-body-lg);
-  align-self: flex-start;
-  border-radius: var(--radius-sm);
-}
-
-.fx-section-title:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-/* ---------- latest rate per pair ---------- */
-
-.fx-latest {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-lg);
-}
-
-/* One column beside the history; stacked above it, as many as fit. */
-.fx-latest-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  column-gap: var(--space-lg);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--border);
-}
-
-/* Pair and rate, then the age line; a pair to update adds its button. */
-.fx-latest-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'top top'
-    'age age'
-    'action trend';
-  align-content: start;
-  align-items: center;
-  gap: var(--space-xs) var(--space-sm);
-  padding: var(--space-3) 0;
-  box-shadow: inset 0 -1px 0 var(--border);
-}
-
-.fx-latest-item[data-freshness='FRESH'] {
-  grid-template-areas:
-    'top top'
-    'age trend';
-}
-
-/* A long rate takes a line of its own, still against the right edge. */
-.fx-latest-top {
-  grid-area: top;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  column-gap: var(--space-sm);
-}
-
-.fx-latest-pair {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.fx-latest-rate {
-  max-width: 100%;
-  margin-inline-start: auto;
-  font-size: var(--fs-figure);
-  font-weight: 500;
-  line-height: var(--lh-figure);
-  font-variant-numeric: lining-nums tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.fx-latest-age {
-  grid-area: age;
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-muted);
-  font-variant-numeric: lining-nums tabular-nums;
-  text-wrap: pretty;
-}
-
-.fx-latest-item[data-freshness='STALE'] .fx-latest-age {
-  color: var(--warning);
-  font-weight: 500;
-}
-
-.fx-latest-item[data-freshness='WITHHELD'] .fx-latest-age {
-  color: var(--negative);
-  font-weight: 500;
-}
-
-.fx-latest-action {
-  grid-area: action;
-  justify-self: start;
-}
-
-.fx-latest-trend {
-  grid-area: trend;
-  justify-self: end;
-  display: flex;
-  align-items: center;
-}
-
-.fx-latest-trend:empty {
-  display: none;
-}
-
-.fx-latest-error {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-sm);
-}
-
-.fx-latest-skeleton {
+.fx-columns {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
 }
 
-.fx-latest-skeleton > .skeleton {
-  display: block;
-  height: 3.5rem;
+/* The history, and the latest rates in view beside it. Above 60rem, so the
+   smallest app window (1000px with its frame) has both. */
+@media (min-width: 60.5rem) {
+  .fx-columns-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 27%, 18rem);
+    align-items: start;
+  }
+
+  .fx-columns-split > .fx-list {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  /* Its own scroll when the pairs do not fit the window. */
+  .fx-columns-split > .fx-latest {
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--space-md));
+    max-height: calc(100dvh - var(--topbar-height) - var(--space-xl));
+    overflow-y: auto;
+  }
+
+  /* A row menu reached by Shift+Tab clears the pinned column headings. */
+  .fx-menu-trigger {
+    scroll-margin-top: var(--row-height);
+  }
 }
 
-.fx-section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-xs) var(--space-md);
+/* ---------- the filter line ---------- */
+
+/* Two currencies share what the two dates leave. */
+.fx-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+  /* 8px, not 12: the longest currency name must still fit at 1000x700. */
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
 }
 
-.fx-latest-note {
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-muted);
+.fx-clear {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
+
+/* ---------- the list ---------- */
+
+/* The header stays on the page while the rows scroll: the box clips its corners
+   without becoming a scroll box, and the heading sits under the top bar. */
+.fx-table-wrap {
+  overflow: clip;
+}
+
+.fx-table.data th {
+  top: var(--topbar-height);
+}
+
+@media (min-width: 640px) {
+  /* A ledger is read across a short line: pair, date and rate stay within one
+     glance instead of drifting to the far edges of the page. */
+  .fx-list {
+    min-width: 0;
+    max-width: 52rem;
+    container: fx-list / inline-size;
+  }
+
+  .fx-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, 8.25rem);
+  }
+
+  /* One line with "Limpar filtros" too: the selects give up the width. Its
+     column stays when the button is away, so no field moves as a filter is
+     applied or cleared. Under 48.5rem the selects would cut the longest
+     currency name, so there the button wraps. */
+  @container fx-list (min-width: 48.5rem) {
+    .fx-filters {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, 8rem) 6.125rem;
+    }
+
+    /* The ghost button's side room hangs in the gutter, so its words end where
+       the table ends. */
+    .fx-filters > .fx-clear {
+      grid-column: auto;
+      margin-right: calc(-0.625rem - 1px);
+    }
+  }
+
+  /* Large text: the columns no longer fit, so the table scrolls in its own box.
+     Only then, because a scroll box unpins the sticky header. */
+  @container fx-list (max-width: 32rem) {
+    .fx-table-wrap {
+      position: relative;
+      overflow-x: auto;
+    }
+
+    /* Inside the box the top bar is not above the header. */
+    .fx-table.data th {
+      top: 0;
+    }
+  }
+}
+
+/* The empty ledger and the load error use the whole page. */
+.fx-columns:not(.fx-columns-split) > .fx-list:not(:has(table)) {
+  max-width: none;
+}
+
+/* Phone: the shared reflow gives each row a grid; here it is three columns,
+   [pair over date] [rate] [menu], nothing on a line of its own. */
+@media (max-width: 639.98px) {
+  .fx-list table.data.reflow.fx-table tbody tr {
+    grid-template-columns: minmax(0, 1fr) auto var(--target-min);
+    column-gap: var(--space-sm);
+    align-items: center;
+    align-content: center;
+    min-height: 4rem;
+    padding: var(--space-xs) var(--space-sm);
+  }
+
+  .fx-list table.data.reflow.fx-table tbody tr td {
+    grid-column: 1;
+  }
+
+  .fx-list table.data.reflow.fx-table tbody tr td.num {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .fx-list table.data.reflow.fx-table tbody tr td[data-actions] {
+    order: 0;
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+  }
+}
+
+/* ---------- the trend line ---------- */
 
 .fx-spark {
   display: block;
@@ -174,586 +167,4 @@
 
 .fx-spark-dot {
   fill: var(--chart-1);
-}
-
-@media (min-width: 640px) {
-  .fx-section-title {
-    font-size: var(--fs-title);
-  }
-}
-
-/* ---------- filters ---------- */
-
-.fx-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-lg);
-}
-
-/* Four labelled controls, two to a line on a phone (9rem each fits twice, never
-   three) and one line on a desktop. */
-.fx-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  flex: 1 1 9rem;
-  min-width: 0;
-  font-size: var(--fs-label);
-  font-weight: 500;
-  line-height: var(--lh-label);
-  color: var(--ink-secondary);
-}
-
-.fx-clear {
-  flex: none;
-  min-height: var(--target-min);
-}
-
-/* ---------- the list ---------- */
-
-.fx-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.fx-list-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-xs) var(--space-md);
-}
-
-.fx-count {
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-muted);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.fx-table-wrap {
-  border-top: 1px solid var(--border);
-}
-
-/* The ledger sits on the page, not on a card: its header takes the page colour.
-   It stays under the app's top bar while the rows scroll. */
-.fx-table.data th {
-  top: var(--topbar-height);
-  background: var(--bg-page);
-}
-
-.fx-table td.fx-pair {
-  font-weight: 600;
-}
-
-.fx-pair-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs) var(--space-sm);
-}
-
-.fx-table td[data-secondary] {
-  color: var(--ink-secondary);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-/* The rate alone, in the same four places on every row, right aligned. */
-.fx-table td.fx-rate {
-  font-size: var(--fs-body-lg);
-  font-weight: 600;
-}
-
-@media (min-width: 640px) {
-  /* A ledger is read across a short line: pair, date and rate stay within one
-     glance instead of drifting to the far edges of a 1180px page. */
-  .fx-list {
-    max-width: 52rem;
-    container: fx-list / inline-size;
-  }
-
-  /* Large text: the columns no longer fit, so the table scrolls in its own box.
-     Only then, because a scroll box unpins the sticky header. */
-  @container fx-list (max-width: 32rem) {
-    .fx-table-wrap {
-      position: relative;
-      overflow-x: auto;
-    }
-
-    /* Inside the box the top bar is not above the header. */
-    .fx-table.data th {
-      top: 0;
-    }
-
-    /* The last column ends at the box edge: the ring is drawn inside. */
-    .fx-table-wrap .fx-menu-trigger:focus-visible {
-      outline-offset: -2px;
-    }
-  }
-
-  /* With collapsed borders the shared hairline does not stay under a stuck
-     heading, and the rows are cut off with no rule. Separated, with no spacing,
-     it does. */
-  .fx-table.data {
-    border-collapse: separate;
-    border-spacing: 0;
-  }
-
-  .fx-table th:first-child,
-  .fx-table td:first-child {
-    padding-inline-start: 0;
-  }
-
-  .fx-table th:last-child,
-  .fx-table td:last-child {
-    width: 4.5rem;
-    padding-inline-end: 0;
-    text-align: right;
-  }
-
-  .fx-table tbody tr {
-    height: 3.5rem;
-  }
-
-  /* The pair is the row's title and keeps room to read. */
-  .fx-table td.fx-pair {
-    min-width: 12rem;
-  }
-
-  .fx-table th:nth-child(1) {
-    width: 38%;
-  }
-
-  .fx-table th:nth-child(3),
-  .fx-table td.fx-rate {
-    width: 9rem;
-  }
-}
-
-/* Phone: the shared reflow gives each row a grid; here it is three columns,
-   [pair over date] [rate] [menu], about 64px high, nothing on a line of its own. */
-@media (max-width: 639.98px) {
-  .fx-list table.data.reflow.fx-table tbody tr {
-    grid-template-columns: minmax(0, 1fr) auto var(--target-min);
-    column-gap: var(--space-sm);
-    align-items: center;
-    /* Pair over date stay together in the middle of the 64px row, not one in
-       each half of it. */
-    align-content: center;
-    min-height: 4rem;
-    padding: var(--space-xs) 0;
-  }
-
-  .fx-list table.data.reflow.fx-table tbody tr td {
-    grid-column: 1;
-    padding: 1px 0;
-  }
-
-  .fx-list table.data.reflow.fx-table tbody tr td.num {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: center;
-  }
-
-  .fx-list table.data.reflow.fx-table tbody tr td[data-actions] {
-    order: 0;
-    grid-column: 3;
-    grid-row: 1 / span 2;
-    align-self: center;
-    justify-self: end;
-    padding: 0;
-  }
-
-  .fx-list table.data.reflow.fx-table tbody tr td[data-secondary] {
-    color: var(--ink-muted);
-  }
-
-  .fx-list table.data.reflow.fx-table tbody tr td.fx-pair {
-    white-space: normal;
-  }
-}
-
-/* ---------- two columns: the history, and the latest rates in view ---------- */
-
-/* Above 60rem, so the smallest app window (1000px with its frame) has both. */
-@media (min-width: 60.5rem) {
-  .fx-columns-split {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(16rem, 27%, 18rem);
-    column-gap: var(--space-lg);
-    align-items: start;
-  }
-
-  .fx-columns-split > .fx-list {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  /* Its own scroll when the pairs do not fit the window. The inline padding
-     keeps a focus ring from being clipped by that scroll box. */
-  .fx-columns-split > .fx-latest {
-    grid-column: 2;
-    grid-row: 1;
-    position: sticky;
-    top: calc(var(--topbar-height) + var(--space-md));
-    max-height: calc(100dvh - var(--topbar-height) - var(--space-xl));
-    overflow-y: auto;
-    margin: 0 calc(-1 * var(--space-xs));
-    padding: 0 var(--space-xs) var(--space-xs);
-  }
-
-  /* One line: a currency name needs more room than a date. */
-  .fx-columns-split .fx-filters {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1.55fr)) repeat(2, minmax(0, 1fr));
-    margin-bottom: var(--space-sm);
-  }
-
-  /* Tighter than the shared controls, so "Dólar australiano (AUD)" is whole. */
-  .fx-columns-split .fx-filters .select,
-  .fx-columns-split .fx-filters .input {
-    padding-inline: var(--space-sm);
-    font-size: var(--fs-label);
-  }
-
-  .fx-columns-split .fx-filters .select {
-    padding-right: 1.75rem;
-    background-position: right var(--space-sm) center;
-  }
-
-  .fx-columns-split .fx-clear {
-    justify-self: start;
-  }
-
-  /* A row menu reached by Shift+Tab clears the pinned column headings. */
-  .fx-menu-trigger {
-    scroll-margin-top: var(--row-height);
-  }
-}
-
-/* The empty ledger and the load error use the whole page. */
-.fx-columns:not(.fx-columns-split) > .fx-list:not(:has(table)) {
-  max-width: none;
-}
-
-/* ---------- row menu ---------- */
-
-.btn.fx-menu-trigger {
-  min-width: var(--target-min);
-  min-height: var(--target-min);
-}
-
-.fx-menu-trigger[aria-expanded='true'] {
-  background: var(--bg-subtle);
-  color: var(--ink-primary);
-}
-
-.fx-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-  margin-top: var(--space-sm);
-}
-
-.fx-pagination-info {
-  font-size: var(--fs-label);
-  color: var(--ink-secondary);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.fx-empty-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-/* ---------- rate form and confirmation ---------- */
-
-.fx-readonly {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-md);
-  margin: 0;
-  padding: var(--space-md);
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-}
-
-.fx-readonly dt {
-  font-size: var(--fs-caption);
-  color: var(--ink-secondary);
-}
-
-.fx-readonly dd {
-  margin: 0;
-  font-weight: 600;
-}
-
-.fx-form-failure {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-sm);
-}
-
-.fx-confirm-message {
-  color: var(--ink-secondary);
-  margin-bottom: var(--space-md);
-  overflow-wrap: anywhere;
-}
-
-.fx-confirm-error {
-  margin-bottom: var(--space-md);
-}
-
-/* ---------- import dialog ---------- */
-
-.fx-import {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  min-width: 0;
-}
-
-.fx-import-intro,
-.fx-file-meta {
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-secondary);
-  margin: 0;
-}
-
-.fx-filename {
-  overflow-wrap: anywhere;
-}
-
-.fx-preview,
-.fx-result {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  min-width: 0;
-}
-
-.fx-step-title {
-  font-size: var(--fs-body-lg);
-  align-self: flex-start;
-  border-radius: var(--radius-sm);
-}
-
-.fx-step-title:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-/* The importable total leads: a serif figure between two filetes, and the one
-   sentence of what "Importar cotações" will do. */
-.fx-lead {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-md) 0;
-  border-block: 1px solid var(--border);
-}
-
-.fx-lead-stat {
-  display: flex;
-  margin: 0;
-}
-
-.fx-lead-stat > div {
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: flex-start;
-  min-width: 4.5rem;
-}
-
-.fx-lead-stat dt {
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-secondary);
-}
-
-.fx-lead-stat dd {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: var(--fs-headline);
-  font-weight: var(--fw-serif);
-  line-height: var(--lh-headline);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.fx-lead-text {
-  min-width: 0;
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
-  color: var(--ink-primary);
-}
-
-/* What was read, as plain small print under the lead: it is not a result. */
-.fx-tally {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs) var(--space-md);
-  margin: 0;
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-muted);
-}
-
-.fx-tally > div {
-  display: flex;
-  gap: var(--space-xs);
-}
-
-.fx-tally dd {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.fx-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
-  gap: var(--space-md);
-  margin: 0;
-}
-
-.fx-stat {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-md);
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  min-width: 0;
-}
-
-.fx-stat dt {
-  font-size: var(--fs-caption);
-  color: var(--ink-secondary);
-}
-
-.fx-stat dd {
-  margin: 0;
-  font-size: var(--fs-body-lg);
-  font-weight: 700;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.fx-preview-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.fx-preview-title {
-  font-size: var(--fs-body-md);
-  font-weight: 650;
-}
-
-/* The corrections: set apart by a filete and a muted voice, so they read as a
-   to-do after the total and never compete with it. */
-.fx-corrections {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--border);
-}
-
-.fx-corrections-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.fx-corrections-title {
-  font-size: var(--fs-body-md);
-  font-weight: 600;
-  color: var(--ink-secondary);
-}
-
-.fx-corrections-note {
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  color: var(--ink-muted);
-}
-
-.fx-preview-section-quiet .fx-preview-title {
-  font-size: var(--fs-label);
-  font-weight: 600;
-  color: var(--ink-secondary);
-}
-
-.fx-preview-section-quiet table.data {
-  font-size: var(--fs-label);
-}
-
-/* No scroll box of its own: the dialog already scrolls, and a second one traps
-   the wheel and hides rows. Tighter cells so six columns fit the 640px sheet. */
-.fx-preview-table table.data th,
-.fx-preview-table table.data td {
-  padding-inline: var(--space-sm);
-}
-
-@media (min-width: 640px) {
-  .fx-preview-table .fx-pair {
-    white-space: nowrap;
-  }
-}
-
-/* The actions of the import stay reachable however long the preview is. The
-   negative margin and matching padding let the bar reach the sheet's bottom edge
-   instead of leaving a strip of scrolled rows under it. */
-.fx-import {
-  margin-bottom: calc(-1 * var(--space-xl));
-  padding-bottom: var(--space-xl);
-}
-
-.fx-import .form-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  padding-block: var(--space-sm);
-  background: var(--bg-surface);
-  box-shadow: 0 -1px 0 var(--border);
-}
-
-.fx-choice-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-md);
-  min-width: 0;
-}
-
-.fx-choice-group legend {
-  font-size: var(--fs-label);
-  font-weight: 600;
-  padding: 0 var(--space-xs);
-}
-
-.fx-choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 2rem;
-}
-
-@media (max-width: 639px) {
-  .fx-choice {
-    min-height: var(--target-min);
-  }
-
-  .fx-lead {
-    align-items: flex-start;
-  }
 }

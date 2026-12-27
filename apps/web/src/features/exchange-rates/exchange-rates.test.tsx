@@ -1,13 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { todayIso } from '../../lib/month'
 import { installApi, rate, renderPage } from './fakeApi'
 
 /**
  * Behaviour of the "Câmbio" screen against a fake API that keeps its own state.
  * Synthetic data only; dates are fixed past days because nothing here depends on
- * what "today" is, except the one assertion that reads it.
+ * what "today" is, except the one test that fixes it.
  */
 
 const USD_ROW = rate({ id: 1, rateDate: '2026-12-05', rate: '5.4321000000' })
@@ -58,6 +57,9 @@ async function openCreateForm(user = userEvent.setup()) {
   return screen.findByRole('dialog', { name: 'Nova cotação' })
 }
 
+/** An ISO day as the person types it into a date field. */
+const ptDate = (iso: string) => iso.split('-').reverse().join('/')
+
 async function fillForm(
   dialog: HTMLElement,
   values: { from?: string; to?: string; date?: string; rate?: string },
@@ -71,7 +73,7 @@ async function fillForm(
   }
   if (values.date) {
     fireEvent.change(within(dialog).getByLabelText('Data da cotação'), {
-      target: { value: values.date },
+      target: { value: ptDate(values.date) },
     })
   }
   if (values.rate !== undefined) {
@@ -378,6 +380,24 @@ describe('cotações mais recentes', () => {
     expect(eur.querySelector('svg')).toBeNull()
   })
 
+  it('diz sob a linha de tendência a primeira e a última data; com menos de três pontos não há linha', async () => {
+    installApi([
+      rate({ id: 11, rateDate: '2026-11-28', rate: '5.1000000000' }),
+      rate({ id: 12, rateDate: '2026-12-02', rate: '5.3000000000' }),
+      rate({ id: 13, rateDate: '2026-12-03', rate: '5.2000000000' }),
+      rate({ id: 21, from: 'EUR', rateDate: '2026-12-04' }),
+      rate({ id: 22, from: 'EUR', rateDate: '2026-12-07' }),
+    ])
+    renderPage()
+    await screen.findByRole('table')
+
+    const [eur, usd] = await findLatest()
+    expect(within(usd).getByText('28/11/2026')).toBeInTheDocument()
+    expect(within(usd).getByText('03/12/2026')).toBeInTheDocument()
+    expect(eur.querySelector('svg')).toBeNull()
+    expect(eur).not.toHaveTextContent('04/12/2026')
+  })
+
   it('continua com todos os pares quando um filtro de par estreita a lista', async () => {
     installApi([USD_ROW, EUR_ROW])
     renderPage()
@@ -405,7 +425,7 @@ describe('cotações mais recentes', () => {
     renderPage()
     await screen.findByRole('table')
 
-    fireEvent.change(screen.getByLabelText('Data final'), { target: { value: '2026-12-06' } })
+    fireEvent.change(screen.getByLabelText('Data final'), { target: { value: '06/12/2026' } })
 
     await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(1))
     expect(await findLatest()).toHaveLength(2)
@@ -543,8 +563,42 @@ describe('filtros', () => {
     }
     expect(within(group).getByLabelText('Filtrar por moeda de origem')).toHaveValue('')
     expect(within(group).getByLabelText('Filtrar por moeda de destino')).toHaveValue('')
-    expect(within(group).getByLabelText('Data inicial')).toHaveAttribute('type', 'date')
-    expect(within(group).getByLabelText('Data final')).toHaveAttribute('type', 'date')
+    expect(within(group).getByLabelText('Data inicial')).toHaveAttribute('placeholder', 'dd/mm/aaaa')
+    expect(within(group).getByLabelText('Data final')).toHaveAttribute('placeholder', 'dd/mm/aaaa')
+  })
+
+  it('não relê a lista enquanto a data do filtro está ilegível, e só a limpa com texto vazio', async () => {
+    const api = installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await screen.findByRole('table')
+    const field = screen.getByLabelText('Data final')
+    fireEvent.change(field, { target: { value: '06/12/2026' } })
+    await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(1))
+    const reads = api.callsTo('GET', '/exchange-rates').length
+
+    // Half typed, then a day that does not exist.
+    fireEvent.change(field, { target: { value: '06/12' } })
+    fireEvent.change(field, { target: { value: '31/02/2026' } })
+
+    expect(field).toHaveValue('31/02/2026')
+    expect(api.callsTo('GET', '/exchange-rates')).toHaveLength(reads)
+    expect(screen.getAllByRole('row').slice(1)).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeInTheDocument()
+
+    fireEvent.change(field, { target: { value: '' } })
+    await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(2))
+  })
+
+  it('Limpar filtros esvazia também um texto de data ilegível', async () => {
+    installApi([USD_ROW, EUR_ROW])
+    renderPage()
+    await screen.findByRole('table')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por moeda de origem'), 'EUR')
+    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '31/02/2026' } })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Limpar filtros' }))
+
+    expect(screen.getByLabelText('Data inicial')).toHaveValue('')
   })
 
   it('só oferece Limpar filtros quando há filtro', async () => {
@@ -634,13 +688,29 @@ describe('filtros', () => {
     })
   })
 
+  it('Limpar filtros de um filtro sem resultado volta à primeira página', async () => {
+    const many = Array.from({ length: 25 }, (_, index) =>
+      rate({ id: index + 1, rateDate: `2026-11-${String(index + 1).padStart(2, '0')}` }),
+    )
+    installApi(many)
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Próxima' }))
+    await screen.findByText('Página 2 de 2')
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por moeda de origem'), 'JPY')
+    await screen.findByRole('heading', { name: 'Nenhuma cotação encontrada' })
+    await userEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }))
+
+    expect(await screen.findByText('Página 1 de 2')).toBeInTheDocument()
+  })
+
   it('filtra por intervalo de datas e volta à primeira página', async () => {
     const api = installApi([USD_ROW, EUR_ROW, JPY_ROW])
     renderPage()
     await screen.findByRole('table')
 
-    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '2026-12-01' } })
-    fireEvent.change(screen.getByLabelText('Data final'), { target: { value: '2026-12-06' } })
+    fireEvent.change(screen.getByLabelText('Data inicial'), { target: { value: '01/12/2026' } })
+    fireEvent.change(screen.getByLabelText('Data final'), { target: { value: '06/12/2026' } })
 
     await waitFor(() => expect(screen.getAllByRole('row').slice(1)).toHaveLength(1))
     const last = api.callsTo('GET', '/exchange-rates').at(-1)
@@ -673,12 +743,44 @@ describe('registrar cotação', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Cotação USD → BRL de 05/12/2026 registrada.')
   })
 
-  it('deixa a data escolher no máximo o dia de hoje do usuário', async () => {
-    installApi([])
+  it('deixa o calendário escolher no máximo o dia de hoje do usuário', async () => {
+    // A day in the middle of a month, so that tomorrow is always drawn. Only the
+    // date is faked: the timers the page and the clicks wait on stay real.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 5, 15, 12))
+    try {
+      installApi([])
+      renderPage()
+      const dialog = await openCreateForm()
+
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Abrir calendário' }))
+
+      const days = await screen.findByRole('grid')
+      const cell = (iso: string) => days.querySelector(`[data-day="${iso}"] button`)
+      expect(cell('2026-06-15')).toBeEnabled()
+      expect(cell('2026-06-16')).toBeDisabled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('diz, ao sair do campo, que a data falta ou que não se lê', async () => {
+    const api = installApi([])
     renderPage()
     const dialog = await openCreateForm()
+    const date = within(dialog).getByLabelText('Data da cotação')
 
-    expect(within(dialog).getByLabelText('Data da cotação')).toHaveAttribute('max', todayIso())
+    fireEvent.focus(date)
+    fireEvent.blur(date)
+    expect(date).toHaveAccessibleDescription('Informe a data da cotação.')
+
+    fireEvent.change(date, { target: { value: '31/02/2026' } })
+    fireEvent.blur(date)
+    expect(date).toHaveAccessibleDescription('Use uma data válida, como 09/12/2026.')
+    expect(date).toHaveAttribute('aria-invalid', 'true')
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Registrar cotação' }))
+    expect(api.callsTo('POST', '/exchange-rates')).toHaveLength(0)
   })
 
   it('explica o que a taxa significa, com o par escolhido', async () => {
@@ -771,7 +873,7 @@ describe('registrar cotação', () => {
     const date = await within(dialog).findByLabelText('Data da cotação')
     await waitFor(() => expect(date).toHaveAccessibleDescription(/futura/))
 
-    fireEvent.change(date, { target: { value: '2026-12-05' } })
+    fireEvent.change(date, { target: { value: '05/12/2026' } })
     expect(date).not.toHaveAccessibleDescription(/futura/)
     expect(date).not.toHaveAttribute('aria-invalid', 'true')
   })

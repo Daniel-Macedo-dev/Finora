@@ -1,8 +1,14 @@
 import type { RefObject } from 'react'
+import ListRow from '../../components/ListRow'
+import Section from '../../components/Section'
+import { Button } from '../../components/ui/button'
+import { FieldError } from '../../components/ui/field'
+import { Skeleton } from '../../components/ui/skeleton'
 import { formatDate } from '../../lib/format'
 import type { PairSummary } from './pairs'
 import { formatRateFixed, pairLabel } from './rate'
 import RateSparkline from './RateSparkline'
+import { MIN_SPARKLINE_POINTS } from './sparkline'
 import type { ExchangeRate } from './types'
 
 function ageText(days: number): string {
@@ -20,6 +26,12 @@ function ageLine({ freshness, ageDays, rateDate }: ExchangeRate): string {
   }
   // "dd/mm": a fresh quote is days old, so the year says nothing.
   return `de ${formatDate(rateDate).slice(0, 5)} · ${ageText(ageDays)}`
+}
+
+const AGE_TONES: Record<ExchangeRate['freshness'], string> = {
+  FRESH: 'tabular-nums',
+  STALE: 'font-medium tabular-nums text-warning',
+  WITHHELD: 'font-medium tabular-nums text-destructive',
 }
 
 interface LatestRatesProps {
@@ -43,60 +55,80 @@ export default function LatestRates({
   onUpdate,
 }: LatestRatesProps) {
   return (
-    <section className="fx-latest" aria-labelledby="fx-latest-heading">
-      <div className="fx-section-head">
-        <h2 id="fx-latest-heading" ref={headingRef} tabIndex={-1} className="fx-section-title">
-          Cotações mais recentes
-        </h2>
-        {partial && <p className="fx-latest-note">Pares das 100 cotações mais novas</p>}
-      </div>
-      {pairs.length > 0 ? (
-        <ul className="fx-latest-list">
-          {pairs.map((pair) => (
-            <li
-              key={pair.key}
-              className="fx-latest-item"
-              data-freshness={pair.latest.freshness}
-            >
-              <div className="fx-latest-top">
-                <span className="fx-latest-pair">{pairLabel(pair.from, pair.to)}</span>
-                <span className="fx-latest-rate">
-                  <span className="visually-hidden">Taxa </span>
-                  {formatRateFixed(pair.latest.rate)}
-                </span>
-              </div>
-              <p className="fx-latest-age">{ageLine(pair.latest)}</p>
-              {pair.latest.freshness !== 'FRESH' && (
-                <button
-                  type="button"
-                  className="btn btn-secondary fx-latest-action"
-                  aria-label={`Atualizar ${pairLabel(pair.from, pair.to)}`}
-                  onClick={() => onUpdate(pair)}
-                >
-                  Atualizar
-                </button>
-              )}
-              <span className="fx-latest-trend">
-                <RateSparkline rates={pair.series} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : failed ? (
-        <div role="alert" className="fx-latest-error">
-          <p className="field-error">Não foi possível carregar as cotações mais recentes.</p>
-          <button type="button" className="btn btn-secondary" onClick={onRetry}>
-            Tentar novamente
-          </button>
-        </div>
-      ) : (
-        // Silent: the list beside it already announces the loading.
-        <div className="fx-latest-skeleton" aria-hidden="true">
-          <span className="skeleton" />
-          <span className="skeleton" />
-          <span className="skeleton" />
-        </div>
-      )}
-    </section>
+    // The kit's summary panel.
+    <div className="fx-latest rounded-xl border border-border bg-background p-4">
+      <Section
+        title="Cotações mais recentes"
+        headingRef={headingRef}
+        description={partial ? 'Pares das 100 cotações mais novas' : undefined}
+      >
+        {pairs.length > 0 ? (
+          // The rows' own 8px of padding reaches into the panel's, so their text
+          // starts where the heading does.
+          <ul className="fx-latest-list -mx-2">
+            {pairs.map((pair) => {
+              const stale = pair.latest.freshness !== 'FRESH'
+              const trend = pair.series.length >= MIN_SPARKLINE_POINTS
+              return (
+                <ListRow
+                  key={pair.key}
+                  data-freshness={pair.latest.freshness}
+                  title={
+                    // A long rate takes a line of its own, still against the right edge.
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span className="font-medium whitespace-nowrap">
+                        {pairLabel(pair.from, pair.to)}
+                      </span>
+                      <span className="fx-latest-rate ml-auto max-w-full text-base font-semibold wrap-anywhere tabular-nums">
+                        <span className="visually-hidden">Taxa </span>
+                        {formatRateFixed(pair.latest.rate)}
+                      </span>
+                    </div>
+                  }
+                  detail={
+                    <p className={AGE_TONES[pair.latest.freshness]}>{ageLine(pair.latest)}</p>
+                  }
+                  note={
+                    stale || trend ? (
+                      <div className="flex flex-col items-start gap-2 pt-2">
+                        {stale && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            aria-label={`Atualizar ${pairLabel(pair.from, pair.to)}`}
+                            onClick={() => onUpdate(pair)}
+                          >
+                            Atualizar
+                          </Button>
+                        )}
+                        <RateSparkline
+                          rates={pair.series}
+                          from={pair.firstRateDate}
+                          to={pair.latest.rateDate}
+                        />
+                      </div>
+                    ) : null
+                  }
+                />
+              )
+            })}
+          </ul>
+        ) : failed ? (
+          <div role="alert" className="flex flex-col items-start gap-2">
+            <FieldError role="none">Não foi possível carregar as cotações mais recentes.</FieldError>
+            <Button type="button" variant="outline" onClick={onRetry}>
+              Tentar novamente
+            </Button>
+          </div>
+        ) : (
+          // Silent: the list beside it already announces the loading.
+          <div className="flex flex-col gap-4" aria-hidden="true">
+            <Skeleton className="skeleton h-14" />
+            <Skeleton className="skeleton h-14" />
+            <Skeleton className="skeleton h-14" />
+          </div>
+        )}
+      </Section>
+    </div>
   )
 }
