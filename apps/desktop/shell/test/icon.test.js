@@ -55,6 +55,13 @@ test('the package ships the icon and gives it to the app, the installer and the 
   assert.match(section(yml, 'extraResources'), /^ {2}- from: build\/icon\.ico\n {4}to: icon\.ico$/m)
 })
 
+// Windows names an alert and its taskbar button after the exe itself.
+test('the build writes the name and the icon into the exe, and signs nothing', () => {
+  const win = section(read('electron-builder.yml'), 'win')
+  assert.doesNotMatch(win, /^ *signAndEditExecutable:/m)
+  assert.match(win, /^ {2}signExecutable: false$/m)
+})
+
 test('the installer points the Start menu shortcut at the packed icon and keeps the app identity on it', () => {
   const nsh = read('build', 'installer.nsh')
   const macro = /^!macro customInstall\n([\s\S]*?)^!macroend$/m.exec(nsh)

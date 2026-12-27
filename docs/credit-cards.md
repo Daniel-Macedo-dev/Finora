@@ -228,8 +228,6 @@ perguntar para onde foi:
 
 ## Limitações conhecidas
 
-- Recorrentes não geram compras de cartão automaticamente (aguarda a
-  materialização idempotente do roadmap).
 - Sem crédito rotativo, refinanciamento ou saldo credor de fatura
   (pagamento acima do em aberto é rejeitado em vez de gerar crédito).
 - Sem integração com emissor/banco — tudo é registrado manualmente.

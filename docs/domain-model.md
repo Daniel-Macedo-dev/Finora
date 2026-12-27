@@ -60,6 +60,9 @@ igual a hoje, o mesmo valor do saldo de abertura da previsão. Um lançamento ou
 pagamento com data futura fica guardado, listado e previsto, e passa a contar no
 saldo no próprio dia, sem nenhuma escrita.
 
+Já as receitas e despesas do mês e o consumo do orçamento contam o mês inteiro,
+inclusive um lançamento com data futura dentro dele.
+
 ### Categoria (`categories`)
 `INCOME` ou `EXPENSE`; única por (nome, tipo). O tipo é imutável após a criação
 (histórico permaneceria inconsistente). Categorias com transações não podem ser
@@ -108,6 +111,8 @@ Par (mês, categoria de despesa) único — o banco também garante
 percentual e status são derivados das transações do mês na leitura. Status:
 `HEALTHY` < limiar de alerta ≤ `WARNING` < 100% ≤ `EXCEEDED` (limiar em
 `app_settings.budget_warning_threshold`). Mês e categoria são imutáveis.
+Na tela, "Estourado" é só acima do limite; em exatamente 100%, "Limite
+atingido".
 
 ### Definição recorrente (`commitments`)
 `WEEKLY` (a cada 7 dias a partir de `start_date`), `MONTHLY` (com `due_day`
