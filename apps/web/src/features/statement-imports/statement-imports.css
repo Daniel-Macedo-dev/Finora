@@ -1738,6 +1738,19 @@ td > .si-refusal:last-child {
   white-space: normal;
 }
 
+/* The one pill of two lines. The dot runs with the text, so the second line has
+   the whole width, in a box whose corners stay clear of both. */
+.si-ledger .si-badge-button .si-badge-override {
+  display: block;
+  border-radius: var(--radius-md);
+}
+
+.si-ledger .si-badge-button .si-badge-override::before {
+  display: inline-block;
+  margin-inline-end: var(--space-sm);
+  vertical-align: middle;
+}
+
 /* Keyboard focus stays clear of the column titles stuck under the app header. */
 @media (min-width: 900px) {
   .si-items tbody :is(input, select, button) {
@@ -1952,20 +1965,6 @@ td > .si-refusal:last-child {
   .select.si-category-select {
     padding-inline: var(--space-xs) calc(16px + 2 * var(--space-xs));
     background-position: right var(--space-xs) center;
-  }
-
-  /* As a flex row, the badge would set "· importar mesmo assim" in a second
-     column beside the status words. Run it as one text instead, in a box whose
-     corners stay clear of several lines. */
-  .si-ledger .si-badge-button .badge:has(> span:not(.visually-hidden)) {
-    display: block;
-    border-radius: var(--radius-md);
-  }
-
-  .si-badge-button .badge:has(> span:not(.visually-hidden))::before {
-    display: inline-block;
-    margin-inline-end: var(--space-sm);
-    vertical-align: middle;
   }
 
   .si-ledger table.data.reflow.si-history tbody tr {

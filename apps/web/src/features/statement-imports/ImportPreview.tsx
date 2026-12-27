@@ -227,12 +227,15 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
         disabled={importing}
         onClick={() => setReviewingItem(item)}
       >
-        <span className={`badge ${badgeClass}`}>
-          {DUPLICATE_STATUS_LABELS[item.duplicateStatus]}
-          {item.duplicateStatus === 'POSSIBLE_DUPLICATE' && !item.duplicateOverride && (
-            <span className="visually-hidden">. Requer decisão: revisar</span>
-          )}
-          {item.duplicateOverride && <span> · importar mesmo assim</span>}
+        <span className={`badge ${badgeClass}${item.duplicateOverride ? ' si-badge-override' : ''}`}>
+          {/* One run of text: the pill is a flex row, so loose parts would be columns. */}
+          <span>
+            {DUPLICATE_STATUS_LABELS[item.duplicateStatus]}
+            {item.duplicateStatus === 'POSSIBLE_DUPLICATE' && !item.duplicateOverride && (
+              <span className="visually-hidden">. Requer decisão: revisar</span>
+            )}
+            {item.duplicateOverride && ' · importar mesmo assim'}
+          </span>
         </span>
       </button>
     )
