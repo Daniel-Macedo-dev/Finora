@@ -70,6 +70,24 @@ describe('Section', () => {
     expect(screen.getByRole('region', { name: 'Dois' })).toHaveTextContent('b')
   })
 
+  it('puts the className of the page on its root, and none without one', () => {
+    render(
+      <>
+        <Section title="Um" className="border-t pt-4">
+          a
+        </Section>
+        <Section title="Dois">b</Section>
+        <Section title="Três" titleHidden className="pt-4">
+          c
+        </Section>
+      </>,
+    )
+
+    expect(screen.getByRole('region', { name: 'Um' })).toHaveAttribute('class', 'border-t pt-4')
+    expect(screen.getByRole('region', { name: 'Dois' })).not.toHaveAttribute('class')
+    expect(screen.getByRole('region', { name: 'Três' })).toHaveAttribute('class', 'pt-4')
+  })
+
   it('hides the heading from view only, and lets it take the focus', () => {
     const ref = createRef<HTMLHeadingElement>()
     render(

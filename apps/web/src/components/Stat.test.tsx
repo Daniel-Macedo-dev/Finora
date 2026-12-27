@@ -19,6 +19,21 @@ describe('Stat', () => {
     expect(screen.getByRole('definition').textContent!.replace(/\s/g, ' ')).toBe('€ 10,00')
   })
 
+  it('adds the className of the page to its root, beside its own look', () => {
+    const { container } = render(
+      <dl>
+        <Stat label="Válidas" className="[&_dd]:text-xl">
+          1
+        </Stat>
+        <Stat label="Lidas">2</Stat>
+      </dl>,
+    )
+
+    const [given, plain] = container.querySelectorAll('dl > div')
+    expect(given).toHaveClass('[&_dd]:text-xl', 'text-sm', 'text-muted-foreground')
+    expect(plain).toHaveAttribute('class', 'text-sm text-muted-foreground')
+  })
+
   it('adds the hint as a second description', () => {
     render(
       <dl>

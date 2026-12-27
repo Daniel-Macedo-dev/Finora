@@ -520,9 +520,9 @@ As peças ficam em `apps/web/src/components/ui` e não conhecem nenhum domínio.
 
 Peças de página, em `apps/web/src/components`, também sem domínio (quantias chegam como filhos `<Money>`):
 
-- `Section`: bloco nomeado pelo próprio título, que pode receber foco (`headingRef`) e ficar só para leitor de tela (`titleHidden`); aceita descrição e ações.
-- `ListRow`: linha de lista com marca, título, detalhe, colunas, valor e ações; `note` ocupa a largura toda abaixo (uma recusa, por exemplo). A grade de colunas é da página.
-- `Stat`: um par rótulo e valor, com dica opcional, dentro de um `dl` da página.
+- `Section`: bloco nomeado pelo próprio título, que pode receber foco (`headingRef`) e ficar só para leitor de tela (`titleHidden`); aceita descrição, ações e um `className` para o bloco.
+- `ListRow`: linha de lista com marca, título, detalhe, colunas, valor e ações; `note` ocupa a largura toda abaixo (uma recusa, por exemplo). Com `valueInTitle`, o valor fecha a linha do título e passa para a linha de baixo quando não cabe. A grade de colunas é da página.
+- `Stat`: um par rótulo e valor, com dica opcional e um `className` opcional, dentro de um `dl` da página.
 - `Pagination`: "Anterior", "Página X de Y" e "Próxima", com a página contada a partir de 0; não desenha nada com uma página só.
 - `EmptyState`: título, frase e ações centrados numa caixa tracejada; a folha de uma página pode tirar a caixa.
 - `ErrorState`: o alerta destrutivo do kit, com o que houve, o que fazer e "Tentar novamente".

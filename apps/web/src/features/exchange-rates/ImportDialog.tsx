@@ -267,8 +267,10 @@ function ImportFlow({
           {/* The kit's summary panel: the importable total leads. */}
           <div className="flex flex-col gap-4 rounded-xl border border-border p-4">
             <div className="flex items-center gap-4">
-              <dl className="min-w-20 [&_dd]:text-xl [&_dd]:font-semibold [&_dd]:tabular-nums">
-                <Stat label="Válidas">{validCount}</Stat>
+              <dl className="min-w-20">
+                <Stat label="Válidas" className="[&_dd]:text-xl [&_dd]:font-semibold [&_dd]:tabular-nums">
+                  {validCount}
+                </Stat>
               </dl>
               <p className="min-w-0">{leadText}</p>
             </div>
@@ -320,125 +322,124 @@ function ImportFlow({
           )}
 
           {hasCorrections && (
-            <div className="border-t border-border pt-4">
-              <Section
-                level={3}
-                title="Para revisar"
-                description="Estas linhas ficam de fora da importação. Corrija o arquivo se quiser incluí-las."
-              >
-                <div className="flex flex-col gap-4">
-                  {read.invalid.length > 0 && (
-                    <PreviewTable
-                      quiet
-                      label="Linhas inválidas"
-                      count={read.invalid.length}
-                      head={
-                        <>
-                          <TableHead scope="col" className={cn(HEAD, 'w-16')}>
-                            Linha
-                          </TableHead>
-                          <TableHead scope="col" className={HEAD}>
-                            Problema
-                          </TableHead>
-                        </>
-                      }
-                    >
-                      {read.invalid.slice(0, ROW_LIMIT).map((row, index) => (
-                        // One source line can expand to several rows (ECB: one per currency).
-                        <TableRow key={`${row.line}-${row.code}-${index}`}>
-                          <TableCell data-label="Linha" data-show-label className={CELL}>
-                            {row.line}
-                          </TableCell>
-                          <TableCell
-                            data-label="Problema"
-                            className={cn('whitespace-normal', CELL)}
-                          >
-                            {importInvalidMessage(row.code, format)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </PreviewTable>
-                  )}
-
-                  {read.duplicates.length > 0 && (
-                    <PreviewTable
-                      quiet
-                      label="Linhas duplicadas"
-                      count={read.duplicates.length}
-                      head={
-                        <>
-                          <TableHead scope="col" className={HEAD}>
-                            Linha
-                          </TableHead>
-                          <TableHead scope="col" className={HEAD}>
-                            Par
-                          </TableHead>
-                          <TableHead scope="col" className={HEAD}>
-                            Data
-                          </TableHead>
-                          <TableHead scope="col" className={HEAD}>
-                            Motivo
-                          </TableHead>
-                          <TableHead scope="col" className={cn(HEAD, 'text-right')}>
-                            Taxa guardada
-                          </TableHead>
-                          <TableHead scope="col" className={cn(HEAD, 'num text-right')}>
-                            Taxa no arquivo
-                          </TableHead>
-                        </>
-                      }
-                    >
-                      {read.duplicates.slice(0, ROW_LIMIT).map((row, index) => (
-                        <TableRow
-                          key={`${row.line}-${row.from}-${row.to}-${row.reason}-${index}`}
+            <Section
+              level={3}
+              className="border-t border-border pt-4"
+              title="Para revisar"
+              description="Estas linhas ficam de fora da importação. Corrija o arquivo se quiser incluí-las."
+            >
+              <div className="flex flex-col gap-4">
+                {read.invalid.length > 0 && (
+                  <PreviewTable
+                    quiet
+                    label="Linhas inválidas"
+                    count={read.invalid.length}
+                    head={
+                      <>
+                        <TableHead scope="col" className={cn(HEAD, 'w-16')}>
+                          Linha
+                        </TableHead>
+                        <TableHead scope="col" className={HEAD}>
+                          Problema
+                        </TableHead>
+                      </>
+                    }
+                  >
+                    {read.invalid.slice(0, ROW_LIMIT).map((row, index) => (
+                      // One source line can expand to several rows (ECB: one per currency).
+                      <TableRow key={`${row.line}-${row.code}-${index}`}>
+                        <TableCell data-label="Linha" data-show-label className={CELL}>
+                          {row.line}
+                        </TableCell>
+                        <TableCell
+                          data-label="Problema"
+                          className={cn('whitespace-normal', CELL)}
                         >
-                          <TableCell
-                            data-label="Linha"
-                            data-show-label
-                            data-secondary
-                            className={CELL}
-                          >
-                            {row.line}
-                          </TableCell>
-                          <TableCell data-label="Par" className={cn('fx-pair font-medium', CELL)}>
-                            {pairLabel(row.from, row.to)}
-                          </TableCell>
-                          <TableCell
-                            data-label="Data"
-                            data-secondary
-                            className={cn('text-muted-foreground tabular-nums', CELL)}
-                          >
-                            {formatDate(row.rateDate)}
-                          </TableCell>
-                          <TableCell
-                            data-label="Motivo"
-                            data-secondary
-                            className={cn('whitespace-normal', CELL)}
-                          >
-                            {DUPLICATE_REASON_LABELS[row.reason]}
-                          </TableCell>
-                          {/* Not `num`: stacked, only one figure takes the right column. */}
-                          <TableCell
-                            data-label="Taxa guardada"
-                            data-show-label
-                            data-secondary
-                            className={cn('tabular-nums sm:text-right', CELL)}
-                          >
-                            {row.existingRate ? formatRateFixed(row.existingRate) : '—'}
-                          </TableCell>
-                          <TableCell
-                            data-label="Taxa no arquivo"
-                            className={cn('num font-semibold', CELL)}
-                          >
-                            {formatRateFixed(row.rate)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </PreviewTable>
-                  )}
-                </div>
-              </Section>
-            </div>
+                          {importInvalidMessage(row.code, format)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </PreviewTable>
+                )}
+
+                {read.duplicates.length > 0 && (
+                  <PreviewTable
+                    quiet
+                    label="Linhas duplicadas"
+                    count={read.duplicates.length}
+                    head={
+                      <>
+                        <TableHead scope="col" className={HEAD}>
+                          Linha
+                        </TableHead>
+                        <TableHead scope="col" className={HEAD}>
+                          Par
+                        </TableHead>
+                        <TableHead scope="col" className={HEAD}>
+                          Data
+                        </TableHead>
+                        <TableHead scope="col" className={HEAD}>
+                          Motivo
+                        </TableHead>
+                        <TableHead scope="col" className={cn(HEAD, 'text-right')}>
+                          Taxa guardada
+                        </TableHead>
+                        <TableHead scope="col" className={cn(HEAD, 'num text-right')}>
+                          Taxa no arquivo
+                        </TableHead>
+                      </>
+                    }
+                  >
+                    {read.duplicates.slice(0, ROW_LIMIT).map((row, index) => (
+                      <TableRow
+                        key={`${row.line}-${row.from}-${row.to}-${row.reason}-${index}`}
+                      >
+                        <TableCell
+                          data-label="Linha"
+                          data-show-label
+                          data-secondary
+                          className={CELL}
+                        >
+                          {row.line}
+                        </TableCell>
+                        <TableCell data-label="Par" className={cn('fx-pair font-medium', CELL)}>
+                          {pairLabel(row.from, row.to)}
+                        </TableCell>
+                        <TableCell
+                          data-label="Data"
+                          data-secondary
+                          className={cn('text-muted-foreground tabular-nums', CELL)}
+                        >
+                          {formatDate(row.rateDate)}
+                        </TableCell>
+                        <TableCell
+                          data-label="Motivo"
+                          data-secondary
+                          className={cn('whitespace-normal', CELL)}
+                        >
+                          {DUPLICATE_REASON_LABELS[row.reason]}
+                        </TableCell>
+                        {/* Not `num`: stacked, only one figure takes the right column. */}
+                        <TableCell
+                          data-label="Taxa guardada"
+                          data-show-label
+                          data-secondary
+                          className={cn('tabular-nums sm:text-right', CELL)}
+                        >
+                          {row.existingRate ? formatRateFixed(row.existingRate) : '—'}
+                        </TableCell>
+                        <TableCell
+                          data-label="Taxa no arquivo"
+                          className={cn('num font-semibold', CELL)}
+                        >
+                          {formatRateFixed(row.rate)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </PreviewTable>
+                )}
+              </div>
+            </Section>
           )}
 
           {databaseDuplicates && (

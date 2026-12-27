@@ -568,28 +568,27 @@ export default function ExchangeRatesPage() {
               />
             )}
 
-            <div className="fx-list">
-              {/* One element for as long as there are filters, so that what is
-                  written in them outlives a list that failed to load. */}
-              {showHead || showFilters ? (
-                <Section
-                  title="Cotações registradas"
-                  titleHidden={!showHead}
-                  // The focus target after a delete only while there are rows:
-                  // with none, the empty state's button takes it.
-                  headingRef={rows.length > 0 ? headingRef : undefined}
-                  description={
-                    showHead
-                      ? `${data.totalElements} ${data.totalElements === 1 ? 'cotação' : 'cotações'}`
-                      : undefined
-                  }
-                >
-                  {listBody}
-                </Section>
-              ) : (
-                listBody
-              )}
-            </div>
+            {/* One element for as long as there are filters, so that what is
+                written in them outlives a list that failed to load. */}
+            {showHead || showFilters ? (
+              <Section
+                className="fx-list"
+                title="Cotações registradas"
+                titleHidden={!showHead}
+                // The focus target after a delete only while there are rows:
+                // with none, the empty state's button takes it.
+                headingRef={rows.length > 0 ? headingRef : undefined}
+                description={
+                  showHead
+                    ? `${data.totalElements} ${data.totalElements === 1 ? 'cotação' : 'cotações'}`
+                    : undefined
+                }
+              >
+                {listBody}
+              </Section>
+            ) : (
+              <div className="fx-list">{listBody}</div>
+            )}
           </div>
         </div>
       </div>
