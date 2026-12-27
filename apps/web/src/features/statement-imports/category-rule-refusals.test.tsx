@@ -160,7 +160,14 @@ const editRule = (index: number) =>
   userEvent.click(screen.getAllByRole('button', { name: 'Editar' })[index])
 const toggle = (pattern: string) =>
   userEvent.click(screen.getByRole('checkbox', { name: `Regra “${pattern}” ativa` }))
-const remove = (pattern: string) => click(`Excluir regra “${pattern}”`)
+const remove = async (pattern: string) => {
+  await click(`Excluir regra “${pattern}”`)
+  await userEvent.click(
+    within(screen.getByRole('dialog', { name: 'Excluir regra' })).getByRole('button', {
+      name: 'Excluir',
+    }),
+  )
+}
 
 async function newRule(pattern: string) {
   await click('Nova regra')

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
+import ConfirmDialog from '../../components/ConfirmDialog'
 import Dialog, { DialogCancelButton } from '../../components/Dialog'
 import { useFooterBusy } from '../../components/dialogBusy'
 import { UnconfirmedNote } from '../../components/FormActions'
@@ -271,6 +272,8 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
   // form that sent the request is still the one on screen.
   const [form, setForm] = useState<{ rule: CategoryRule | null } | null>(null)
   const [sentForm, setSentForm] = useState<typeof form>(null)
+  // The rule whose removal is being asked about.
+  const [removing, setRemoving] = useState<CategoryRule | null>(null)
   // Kept here, not read from the mutations: those only follow their last call.
   const [refusals, setRefusals] = useState<RuleRefusal[]>([])
   const refusalCount = useRef(0)
@@ -305,6 +308,7 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
 
   function close() {
     closeForm()
+    setRemoving(null)
     onClose()
   }
 
@@ -467,7 +471,7 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
                           <button
                             type="button"
                             className="btn btn-ghost btn-icon"
-                            onClick={() => removeRule(rule)}
+                            onClick={() => setRemoving(rule)}
                             disabled={deleteRule.isPending}
                             aria-label={`Excluir regra “${rule.pattern}”`}
                           >
@@ -494,6 +498,20 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
           </div>
         </>
       )}
+
+      <ConfirmDialog
+        open={removing !== null}
+        title="Excluir regra"
+        message={`Excluir a regra “${removing?.pattern}”? Ela deixa de categorizar os próximos extratos.`}
+        confirmLabel="Excluir"
+        danger
+        blocked={deleteRule.isPending}
+        onConfirm={() => {
+          setRemoving(null)
+          if (removing) removeRule(removing)
+        }}
+        onCancel={() => setRemoving(null)}
+      />
     </Dialog>
   )
 }
