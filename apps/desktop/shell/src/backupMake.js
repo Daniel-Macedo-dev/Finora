@@ -11,7 +11,7 @@ const { createHash } = require('node:crypto')
 const fs = require('node:fs')
 const fsp = require('node:fs/promises')
 const path = require('node:path')
-const { pipeline, Transform } = require('node:stream')
+const { pipeline, Readable, Transform } = require('node:stream')
 const { finished } = require('node:stream/promises')
 const { isDeepStrictEqual } = require('node:util')
 const yauzl = require('yauzl')
@@ -31,6 +31,7 @@ const { requirePostgresStopped } = require('./processes')
 
 const MB = 1024 * 1024
 const GB = 1024 * MB
+const READ_CHUNK = 64 * 1024
 const SPACE_MARGIN = 50 * MB
 const NEWEST_KEPT = 3
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000
@@ -59,20 +60,24 @@ async function destinationFailure(folder, cause) {
   return failure('OTHER', cause)
 }
 
-/** The folders and the files, with their sizes, that go into a copy. A link fails. */
+/**
+ * The folders and the files that go into a copy, each file with its size and the time of its last
+ * change, by which one rewritten with the same size is told. A link fails.
+ */
 async function listData(pgdata) {
   const directories = []
   const files = []
   async function walk(prefix) {
     for (const name of (await fsp.readdir(path.join(pgdata, prefix))).sort()) {
       const relative = prefix ? `${prefix}/${name}` : name
-      if (EXCLUDED_FILES.includes(relative)) continue
       const stats = await fsp.lstat(path.join(pgdata, relative))
+      // Only a regular file at the root: a folder or a link with such a name is treated as any.
+      if (stats.isFile() && EXCLUDED_FILES.includes(relative.toLowerCase())) continue
       if (stats.isDirectory()) {
         directories.push(relative)
         await walk(relative)
       } else if (stats.isFile()) {
-        files.push({ path: relative, bytes: stats.size })
+        files.push({ path: relative, bytes: stats.size, mtimeMs: stats.mtimeMs })
       } else {
         throw new Error(`a link or a special file in the data folder: ${relative}`)
       }
@@ -108,7 +113,9 @@ function unchanged(file) {
 
 /** Writes the manifest and then the files to `partial`, and flushes it. Returns its size. */
 async function writeZip(pgdata, manifest, partial, destination) {
-  const handle = await destination(() => fsp.open(partial, 'w'))
+  // Always a new file: a ".partial" that is a link to the old copy must not be written through.
+  await destination(() => fsp.rm(partial, { force: true }))
+  const handle = await destination(() => fsp.open(partial, 'wx'))
   const zip = new yazl.ZipFile()
   // yazl does not pass on the errors of what it reads. They end the output, so that nothing waits.
   zip.on('error', (error) => zip.outputStream.destroy(error))
@@ -140,11 +147,52 @@ async function writeZip(pgdata, manifest, partial, destination) {
   }
 }
 
-/** Opens a ZIP and gives it to `read`. The file is closed when this returns. */
+async function* chunksOf(handle, start, end) {
+  for (let position = start; position < end; ) {
+    const buffer = Buffer.allocUnsafe(Math.min(end - position, READ_CHUNK))
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, position)
+    if (bytesRead === 0) return // yauzl fails a stream that ends early
+    position += bytesRead
+    yield buffer.subarray(0, bytesRead)
+  }
+}
+
+/**
+ * Reads a ZIP for yauzl from an open file. A damaged ZIP can name a position far outside the file,
+ * which yauzl's own reader hands to `fs.read`: that throws where nothing catches it, and ends the
+ * process. Here it is an error of the read.
+ */
+class HandleReader extends yauzl.RandomAccessReader {
+  constructor(handle, size) {
+    super()
+    this.handle = handle
+    this.size = size
+  }
+
+  read(buffer, offset, length, position, callback) {
+    if (!(position >= 0 && position + length <= this.size)) {
+      setImmediate(callback, new Error('the ZIP points outside the file'))
+      return
+    }
+    this.handle.read(buffer, offset, length, position).then(({ bytesRead }) => callback(null, bytesRead), callback)
+  }
+
+  // The data of an entry, whose place yauzl has already checked against the size of the file.
+  _readStreamForRange(start, end) {
+    return Readable.from(chunksOf(this.handle, start, end), { objectMode: false })
+  }
+}
+
+/**
+ * Opens a ZIP and gives it (a yauzl ZipFile with lazy entries) to `read`. The file is closed when
+ * this returns. Anything wrong in the file rejects.
+ */
 async function withZip(file, read) {
   const handle = await fsp.open(file, 'r')
   try {
-    return await read(await yauzl.fromFdPromise(handle.fd, { strictFileNames: true }))
+    const { size } = await handle.stat()
+    const options = { autoClose: false, strictFileNames: true }
+    return await read(await yauzl.fromRandomAccessReaderPromise(new HandleReader(handle, size), size, options))
   } finally {
     await handle.close()
   }
@@ -226,15 +274,26 @@ async function makeBackup({
     const manifest = buildManifest({ appVersion, createdAt, directories: found.directories, files })
     const bytes = await writeZip(pgdata, manifest, partial, destination)
     if (!isDeepStrictEqual(await listData(pgdata), found)) throw new Error('the data folder changed during the copy')
-    await checkBackupFile(partial, manifest, appVersion).catch(async (cause) => {
-      throw failure((await isGone(folder)) ? 'TARGET_GONE' : 'OTHER', cause)
-    })
+    // What the check finds wrong carries no system code, so it stays OTHER.
+    await destination(() => checkBackupFile(partial, manifest, appVersion))
     await destination(() => fsp.rename(partial, target))
     log(`COPY OK ${target}`)
     return { bytes, manifest }
   } catch (error) {
     await fsp.rm(partial, { force: true }).catch((cause) => log(`COPY PARTIAL LEFT ${partial}: ${cause.message}`))
     throw CODES.includes(error.code) ? error : failure('OTHER', error)
+  }
+}
+
+/** The size of a file listed a moment ago, 0 when it can no longer be measured. */
+async function listedSize(file, again = true) {
+  try {
+    return (await fsp.lstat(file)).size
+  } catch (error) {
+    // Windows says EPERM while a removal is still going on, or for a moment of another lock.
+    if (error.code === 'EPERM' && again) return listedSize(file, false)
+    if (error.code === 'ENOENT' || error.code === 'EPERM') return 0
+    throw error
   }
 }
 
@@ -250,16 +309,7 @@ async function folderSize(folder) {
   let total = 0
   for (const entry of entries) {
     const file = path.join(folder, entry.name)
-    if (entry.isDirectory()) {
-      total += await folderSize(file)
-      continue
-    }
-    try {
-      total += (await fsp.lstat(file)).size
-    } catch (error) {
-      // Removed since it was listed (Windows says EPERM while that is still going on).
-      if (error.code !== 'ENOENT' && error.code !== 'EPERM') throw error
-    }
+    total += entry.isDirectory() ? await folderSize(file) : await listedSize(file)
   }
   return total
 }
@@ -331,23 +381,47 @@ async function listSafetyCopies(folder, appVersion) {
 }
 
 /**
+ * Where a file really is, so that a junction, a short name or "\\?\" do not make two files of one.
+ * Throws when it cannot be found.
+ */
+function realPlace(file) {
+  return fs.realpathSync.native(file).toLowerCase()
+}
+
+function realPlaceIfFound(file) {
+  try {
+    return realPlace(file)
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * The paths of the safety copies to delete. The 3 newest stay (of equal dates, the greater name is
  * the newer), and those of the last 30 days, and those of `keep`: the one just made and the one
- * just restored.
+ * just restored, either of them empty when there is none. A copy that cannot be found is left
+ * alone, and when one of `keep` cannot be found nothing is deleted.
  */
 function safetyCopiesToDelete(copies, { now, keep }) {
-  const samePlace = (file) => path.resolve(file).toLowerCase()
-  const kept = new Set(keep.map(samePlace))
+  let kept
+  try {
+    kept = new Set(keep.filter((file) => file !== undefined && file !== null && file !== '').map(realPlace))
+  } catch {
+    return []
+  }
   const name = (copy) => path.parse(copy.path).name
-  return [...copies]
+  return copies
+    .map((copy) => ({ ...copy, place: realPlaceIfFound(copy.path) }))
+    .filter((copy) => copy.place !== undefined)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || name(b).localeCompare(name(a), 'en', { numeric: true }))
     .slice(NEWEST_KEPT)
-    .filter((copy) => Date.parse(copy.createdAt) < now.getTime() - RECENT_MS && !kept.has(samePlace(copy.path)))
+    .filter((copy) => Date.parse(copy.createdAt) < now.getTime() - RECENT_MS && !kept.has(copy.place))
     .map((copy) => copy.path)
 }
 
 module.exports = {
   makeBackup,
+  withZip,
   checkBackupFile,
   requireSpaceForCopy,
   requireSpaceForRestore,
