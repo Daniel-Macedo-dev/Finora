@@ -999,7 +999,7 @@ em `apps/web/src/`.
 - **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.1 é aceita como
   atualização da 1.3.0, da 1.2.0, da 1.1.0 e da 0.0.1; voltar à 1.3.0 é recusado),
   `icon.test.js` (nome e ícone no `Finora.exe` e o instalador) e
-  `test/startMenu.test.js` (remoção do atalho antigo "Electron"). A suíte da casca
+  `startMenu.test.js` (remoção do atalho antigo "Electron"). A suíte da casca
   tem 280 testes, todos aprovados.
 
 ## Aplicativo para Windows
