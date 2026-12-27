@@ -448,6 +448,8 @@ docker rm finora-e2e-<id>
 
 A senha `finora_dev` é o default de desenvolvimento da API (`application.yml`);
 com outra senha, passe também `FINORA_DB_PASSWORD`.
+O CI sobe a API com `FINORA_RECURRING_AUTO_PROCESSING_ENABLED` e
+`FINORA_NOTIFICATIONS_AUTO_SYNC_ENABLED` em `false`, para os jobs agendados não disputarem com os testes.
 
 Variáveis lidas pela suíte (`apps/web/e2e/env.ts` e `apps/web/e2e/pg.ts`):
 
