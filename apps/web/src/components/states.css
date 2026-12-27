@@ -1,7 +1,7 @@
-/* State visuals (empty, error, success, loading). Each has its own shape:
-   empty is a flat line, one sentence and one action; error and success are an
-   icon beside a message on a hairline panel; loading is shaped like the content
-   it stands for. Colours come from the roles, never from raw values. */
+/* State visuals (empty, error, loading). The parts in states.tsx are the kit's;
+   this sheet keeps what a page sheet may override, and the whole of the error
+   screen (ErrorScreen.tsx), which is not on the kit. Colours come from the
+   roles, never from raw values. */
 
 .state-box {
   display: flex;
@@ -47,26 +47,19 @@
   flex: none;
 }
 
-/* Empty: the chart with nothing to draw is a flat line. */
+/* Empty: the kit's 24px, dashed edge and 14px corner. Here and not in the
+   part, because a page sheet may take any of them away. */
 .state-empty {
   padding: var(--space-lg);
   /* Large text on a narrow screen: a full rem padding would leave less room
      than one word or the button needs, so the sides give way. */
   padding-inline: clamp(var(--space-xs), 50vw - 7rem, var(--space-lg));
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px dashed var(--border);
   border-radius: var(--radius-lg);
 }
 
-.state-empty-line {
-  display: block;
-  width: 100%;
-  max-width: 320px;
-  height: 24px;
-  color: var(--ink-muted);
-}
-
-/* Error: a small icon beside the message. */
+/* The error screen: a small icon beside the message. */
 .state-error {
   flex-direction: row;
   flex-wrap: wrap;

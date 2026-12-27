@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import Money from './Money'
 import MonthPicker from './MonthPicker'
 import FormField from './FormField'
-import { ErrorState } from './states'
-import { ApiError } from '../lib/api'
+import { EmptyState, ErrorState, LoadingCards } from './states'
+import { ApiError, NetworkError } from '../lib/api'
 import { formatMonth } from '../lib/format'
 import { formatMoney } from '../lib/money'
 import { currentMonth } from '../lib/month'
@@ -169,5 +169,115 @@ describe('ErrorState', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Falha temporária no servidor.')
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [
+      'no answer',
+      new NetworkError(),
+      'O Finora não respondeu. Tente de novo em alguns segundos.',
+      null,
+    ],
+    ['a refusal by the API', new ApiError(422, 'Erro', 'Mês inválido.'), 'Mês inválido.', 'Tente novamente.'],
+    ['an unknown error', new Error('boom'), 'Ocorreu um erro inesperado.', 'Tente novamente.'],
+  ])('says %s on the kit alert: title, message, hint and one button', (_kind, error, message, hint) => {
+    render(<ErrorState error={error} onRetry={() => undefined} />)
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveAttribute('data-slot', 'alert')
+    expect(alert).toHaveClass('state-box', 'state-error', 'text-destructive')
+    expect(within(alert).getByRole('heading', { level: 2 })).toHaveTextContent('Não foi possível carregar os dados')
+    expect(alert.querySelector('[data-slot="alert-description"]')).toHaveTextContent(message)
+    expect(alert.querySelector('.state-hint')?.textContent ?? null).toBe(hint)
+    expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(within(alert).getAllByRole('button')).toHaveLength(1)
+    expect(within(alert).getByRole('button', { name: 'Tentar novamente' })).toHaveAttribute('data-slot', 'button')
+  })
+
+  it('has no button when there is nothing to try again', () => {
+    render(<ErrorState error={new Error('boom')} />)
+
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+})
+
+describe('EmptyState', () => {
+  it('is the kit empty state: a live title, and no drawing', () => {
+    render(<EmptyState title="Nada ainda" />)
+
+    const state = screen.getByRole('status')
+    expect(state).toHaveClass('state-box', 'state-empty')
+    expect(state.querySelector('svg')).toBeNull()
+    expect(screen.getByRole('heading', { level: 2, name: 'Nada ainda' })).toHaveClass('text-sm', 'font-medium')
+    expect(state.querySelector('[data-slot="empty-description"]')).toBeNull()
+    expect(state.querySelector('.state-action')).toBeNull()
+  })
+
+  // Page sheets set these on the empty state; a utility would beat them.
+  it('leaves padding, edge, corner and surface to the sheet', () => {
+    render(<EmptyState title="Nada ainda" />)
+
+    const owned = [...screen.getByRole('status').classList].filter((name) =>
+      /^(p[xytblr]?-|border|rounded|bg-)/.test(name),
+    )
+    expect(owned).toEqual([])
+  })
+
+  it('keeps old content in the action outside the kit reset', () => {
+    render(
+      <EmptyState
+        title="Nada ainda"
+        description="Comece por aqui."
+        action={
+          <button type="button" className="btn btn-primary">
+            Criar
+          </button>
+        }
+      />,
+    )
+
+    const state = screen.getByRole('status')
+    expect(state).toHaveAttribute('data-kit', 'self')
+    expect(screen.getByText('Comece por aqui.')).toHaveAttribute('data-kit', 'self')
+    // Pages find the action from the title: the two share the state as parent.
+    expect(screen.getByRole('heading', { name: 'Nada ainda' }).parentElement).toBe(state)
+    const button = screen.getByRole('button', { name: 'Criar' })
+    expect(button.closest('[data-kit]')).toBe(state)
+    expect(button.closest('.state-action')).not.toBeNull()
+  })
+})
+
+describe('LoadingCards', () => {
+  const skeletons = () => [...screen.getByRole('status').querySelectorAll('[data-slot="skeleton"]')]
+
+  // Three of each by default: one block, or three lines, per item.
+  it.each([
+    ['cards', 3],
+    ['rows', 9],
+    ['stat', 9],
+    ['table', 10],
+  ] as const)('draws the %s shape with the kit skeleton and says it is loading', (variant, blocks) => {
+    render(<LoadingCards variant={variant} />)
+
+    const state = screen.getByRole('status')
+    expect(state).toHaveClass(`loading-${variant}`)
+    expect(state).toHaveAttribute('aria-live', 'polite')
+    expect(state).toHaveTextContent('Carregando…')
+    expect(skeletons()).toHaveLength(blocks)
+    for (const block of skeletons()) expect(block).toHaveClass('skeleton')
+  })
+
+  // 40px and the 1px rule under it: the height of a kit list row.
+  it('shapes a loading row as a kit row', () => {
+    render(<LoadingCards variant="rows" count={1} />)
+
+    const row = screen.getByRole('status').querySelector('.loading-row')
+    expect(row).toHaveClass('min-h-10', 'border-b', 'p-2')
+  })
+
+  it('keeps the height a page asks of a block', () => {
+    render(<LoadingCards count={1} height={56} />)
+
+    expect(skeletons()[0]).toHaveStyle({ height: '56px' })
   })
 })

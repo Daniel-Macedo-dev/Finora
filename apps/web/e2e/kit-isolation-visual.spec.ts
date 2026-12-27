@@ -2,9 +2,14 @@ import { writeFileSync } from 'node:fs'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
 /**
- * The component kit dresses the entries page only. Every other screen, and the
- * app header above that page, must be pixel for pixel what a frozen build of
- * the previous tree draws.
+ * Pages move to the component kit one at a time, and so far the entries page is
+ * the one on it. Every other loaded screen, and the app header above that page,
+ * must be pixel for pixel what a frozen build of the previous tree draws.
+ *
+ * The shared empty, error and loading states are on the kit on every page, so
+ * they are not held to the earlier build: each list a route here draws is given
+ * something to show, which keeps the whole screen comparable. A screen that is
+ * an empty state whatever the data is compared above the page only.
  *
  * Opt-in: VISUAL_QA=1, and for that comparison KIT_BASE_URL too (a server with
  * that earlier build). The API is answered here with made-up data, so no backend
@@ -344,7 +349,7 @@ function answer(path: string): unknown {
         invoice,
         installments: [{ id: 1, purchaseId: 1, description: 'Compra exemplo', merchant: null, categoryName: 'Alimentação', purchaseDate: '2026-08-02', sequenceNumber: 1, totalInstallments: 1, amount: 300, status: 'ACTIVE' }],
         adjustments: [],
-        payments: [],
+        payments: [{ id: 1, accountId: 1, accountName: 'Conta exemplo', amount: 100, paidOn: '2026-08-05', status: 'COMPLETED', notes: null, reversedAt: null }],
       },
     ],
     [
@@ -412,7 +417,10 @@ function answer(path: string): unknown {
       { observationCount: 0, seriesCount: 0, firstObservedOn: null, lastObservedOn: null, bestCurrentOptionCost: 1900, latestObservedBestCost: null, previousComparableCost: null, absoluteChange: null, percentageChange: null, historicalMinimum: null, historicalMaximum: null, historicalAverage: null, targetPrice: 1800, distanceToTarget: null, distanceToTargetPercentage: null, targetReached: null, latestMerchant: null, latestPaymentKind: null, latestSeriesKey: null, daysSinceLatestObservation: null },
     ],
     [/^\/wishlist\/1\/price-history-series$/, { from: '2026-02-15', to: TODAY, points: [] }],
-    [/^\/wishlist\/1\/price-snapshots$/, paged([])],
+    [
+      /^\/wishlist\/1\/price-snapshots$/,
+      paged([{ id: 1, purchaseOptionId: 1, linkedOptionAvailable: true, seriesKey: 'OPTION:1', merchant: 'Loja exemplo', paymentKind: 'CASH', basePrice: 1900, shipping: 0, fees: 0, nominalCost: 1900, installmentCount: null, installmentAmount: null, observedOn: '2026-08-10', offerUrl: null, notes: null, version: 1 }]),
+    ],
   ]
   return answers.find(([pattern]) => pattern.test(path))?.[1]
 }
@@ -444,7 +452,6 @@ const SIGNED_IN: Array<[string, string | RegExp]> = [
   ['/settings', /Moeda base/],
   ['/profile', 'Pessoa Exemplo'],
   ['/notifications', 'Aluguel exemplo vence em breve'],
-  ['/offline-sync', /offline/i],
 ]
 
 async function openPage(
@@ -627,7 +634,10 @@ test.describe('beside the earlier build', () => {
           const routes: Array<[string, string | RegExp, boolean]> = signedIn
             ? [
                 ...SIGNED_IN.map(([path, proof]): [string, string | RegExp, boolean] => [path, proof, false]),
+                // Above the page only: the entries page is on the kit, and
+                // offline sync with no unlocked copy is an empty state.
                 ['/transactions', 'Mercado exemplo', true],
+                ['/offline-sync', /offline/i, true],
               ]
             : PUBLIC.map(([path, proof]) => [path, proof, false])
           for (const [path, proof, header] of routes) {
