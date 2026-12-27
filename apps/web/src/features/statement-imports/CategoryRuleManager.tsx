@@ -14,6 +14,7 @@ import {
   useDeleteCategoryRule,
   useUpdateCategoryRule,
 } from './api'
+import { longWordClass } from './long-word'
 import {
   RULE_FIELD_LABELS,
   RULE_OPERATION_LABELS,
@@ -99,6 +100,8 @@ function RuleForm({
 
   const categories = useCategories(transactionType)
   const accounts = useAccounts()
+  const categoryOptions = (categories.data ?? []).filter((category) => category.active)
+  const accountOptions = (accounts.data ?? []).filter((account) => !account.archived)
   const { unconfirmed } = useFooterBusy(saving)
 
   function handleSubmit(event: FormEvent) {
@@ -190,15 +193,15 @@ function RuleForm({
             value={categoryId}
             onChange={(event) => setCategoryId(event.target.value)}
             required
+            // The closed select may cut a long name.
+            title={categoryOptions.find((category) => String(category.id) === categoryId)?.name}
           >
             <option value="">Escolha a categoria</option>
-            {(categories.data ?? [])
-              .filter((category) => category.active)
-              .map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
+            {categoryOptions.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
           </select>
         </FormField>
         <FormField label="Conta (opcional)" hint="Regra de conta vence a regra geral.">
@@ -206,15 +209,14 @@ function RuleForm({
             className="select"
             value={accountId}
             onChange={(event) => setAccountId(event.target.value)}
+            title={accountOptions.find((account) => String(account.id) === accountId)?.name}
           >
             <option value="">Todas as contas</option>
-            {(accounts.data ?? [])
-              .filter((account) => !account.archived)
-              .map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                </option>
-              ))}
+            {accountOptions.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
           </select>
         </FormField>
         <FormField label="Prioridade" hint="Maior prioridade vence (0 a 1000).">
@@ -436,8 +438,15 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
                           </span>
                         </div>
                       </td>
-                      <td data-secondary>{rule.categoryName}</td>
-                      <td data-secondary data-label="Escopo" data-show-label>
+                      <td className={longWordClass(rule.categoryName)} data-secondary>
+                        {rule.categoryName}
+                      </td>
+                      <td
+                        className={longWordClass(rule.accountName)}
+                        data-secondary
+                        data-label="Escopo"
+                        data-show-label
+                      >
                         {rule.accountName ?? 'Todas as contas'}
                       </td>
                       <td className="si-end" data-secondary data-label="Prioridade" data-show-label>

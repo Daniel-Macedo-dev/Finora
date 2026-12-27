@@ -13,6 +13,7 @@ import DuplicateReview from './DuplicateReview'
 import ImportCurrencyNotice from './ImportCurrencyNotice'
 import ImportItemEditor from './ImportItemEditor'
 import { itemDisplayState, isUncategorized } from './item-state'
+import { longWordClass } from './long-word'
 import {
   DUPLICATE_STATUS_LABELS,
   RULE_CONFIDENCE_LABELS,
@@ -171,6 +172,12 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
     return (item.type === 'INCOME' ? incomeCategories.data : expenseCategories.data) ?? []
   }
 
+  /** A row closed for edits writes the name straight in the cell. */
+  function categoryCellClass(item: StatementItem) {
+    const long = editable(batch, item) ? undefined : longWordClass(item.selectedCategoryName)
+    return long ? `si-c-category ${long}` : 'si-c-category'
+  }
+
   function renderCategoryCell(item: StatementItem) {
     if (!editable(batch, item)) {
       return item.selectedCategoryName ?? '—'
@@ -182,6 +189,8 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
           aria-label={`Categoria de ${item.description ?? `linha ${item.sourceIndex}`}`}
           value={item.selectedCategoryId !== null ? String(item.selectedCategoryId) : ''}
           disabled={importing}
+          // The closed select may cut a long name.
+          title={item.selectedCategoryName ?? undefined}
           onChange={(event) =>
             patchItem.mutate({
               batchId: batch.id,
@@ -433,7 +442,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
                       signed={item.type === 'INCOME'}
                     />
                   </td>
-                  <td className="si-c-category">{renderCategoryCell(item)}</td>
+                  <td className={categoryCellClass(item)}>{renderCategoryCell(item)}</td>
                   <td className="si-c-status">{renderStatusCell(item)}</td>
                   <td data-actions>
                     <div className="si-actions">
