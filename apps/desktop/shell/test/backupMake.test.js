@@ -1,0 +1,675 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const fsp = require('node:fs/promises')
+const os = require('node:os')
+const path = require('node:path')
+const { pipeline } = require('node:stream/promises')
+const yauzl = require('yauzl')
+const yazl = require('yazl')
+
+const format = require('../src/backupFormat')
+const backup = require('../src/backupMake')
+
+const MB = 1024 * 1024
+const GB = 1024 * MB
+const APP_VERSION = '1.3.2'
+const DAY = 24 * 60 * 60 * 1000
+
+function write(folder, relative, content) {
+  const file = path.join(folder, relative)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, content)
+}
+
+/** A small data folder and an empty folder for the copy. */
+function scratch(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finora-copy-test-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const pgdata = path.join(dir, 'pgdata')
+  write(pgdata, 'PG_VERSION', '16\n')
+  write(pgdata, 'global/pg_control', crypto.randomBytes(8192))
+  write(pgdata, 'base/1/1234', crypto.randomBytes(300 * 1024))
+  write(pgdata, 'base/1/empty', '')
+  write(pgdata, 'base/dados de ações/é ü ç.dat', 'linhas')
+  fs.mkdirSync(path.join(pgdata, 'pg_notify'))
+  fs.mkdirSync(path.join(pgdata, 'pg_wal', 'archive_status'), { recursive: true })
+  write(pgdata, 'epg-lock', '')
+  write(pgdata, 'postmaster.pid', 'not a pid')
+  write(pgdata, 'postmaster.opts', 'options')
+  const out = path.join(dir, 'out')
+  fs.mkdirSync(out)
+  const target = path.join(out, 'copia.finora')
+  return { dir, pgdata, out, target, partial: `${target}.partial` }
+}
+
+function make(s, options = {}) {
+  return backup.makeBackup({
+    pgdata: s.pgdata,
+    target: s.target,
+    appVersion: APP_VERSION,
+    log: () => {},
+    requireStopped: () => false,
+    ...options,
+  })
+}
+
+/** Every folder (null) and file (its bytes) under `root`, by path with "/". */
+function snapshot(root, prefix = '') {
+  const found = {}
+  for (const entry of fs.readdirSync(path.join(root, prefix), { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) Object.assign(found, { [relative]: null }, snapshot(root, relative))
+    else found[relative] = fs.readFileSync(path.join(root, relative))
+  }
+  return found
+}
+
+/** Extracts a copy with yauzl, as something outside the app would. */
+async function extract(file, folder) {
+  const zip = await yauzl.openPromise(file, { autoClose: false, strictFileNames: true })
+  const names = []
+  let manifest
+  try {
+    for await (const entry of zip.eachEntry()) {
+      names.push(entry.fileName)
+      const stream = await zip.openReadStreamPromise(entry)
+      if (entry.fileName === 'manifest.json') {
+        manifest = JSON.parse(Buffer.concat(await stream.toArray()).toString('utf8'))
+        for (const directory of manifest.directories) fs.mkdirSync(path.join(folder, directory), { recursive: true })
+      } else {
+        const to = path.join(folder, entry.fileName.slice('pgdata/'.length))
+        fs.mkdirSync(path.dirname(to), { recursive: true })
+        await pipeline(stream, fs.createWriteStream(to))
+      }
+    }
+  } finally {
+    zip.close()
+  }
+  return { names, manifest }
+}
+
+/** Runs `change(handle)` on the handle through which the unfinished copy is written. */
+function onPartial(t, change) {
+  const open = fsp.open
+  t.mock.method(fsp, 'open', async (file, flags, ...rest) => {
+    const handle = await open(file, flags, ...rest)
+    if (String(file).endsWith('.partial') && flags === 'w') change(handle)
+    return handle
+  })
+}
+
+/** Runs `before(count)` ahead of each opening of a source file whose path ends in `suffix`. */
+function onRead(t, suffix, before) {
+  const createReadStream = fs.createReadStream
+  let count = 0
+  t.mock.method(fs, 'createReadStream', (file, ...rest) => {
+    if (String(file).endsWith(suffix)) before((count += 1), file)
+    return createReadStream(file, ...rest)
+  })
+}
+
+const failWith = (code) => async () => {
+  throw Object.assign(new Error(code), { code })
+}
+
+/** The chosen name already has a file: a failure must leave it as it is, and no ".partial". */
+async function assertFails(s, code, expected = {}) {
+  fs.writeFileSync(s.target, 'the copy of yesterday')
+  await assert.rejects(make(s), { code, ...expected })
+  assert.equal(fs.readFileSync(s.target, 'utf8'), 'the copy of yesterday')
+  assert.deepEqual(fs.readdirSync(s.out), ['copia.finora'])
+}
+
+// Round trip
+
+test('a copy brings back every byte, path and empty folder, without the three process files', async (t) => {
+  const s = scratch(t)
+  // The three names stay out at the root of the data folder only.
+  write(s.pgdata, 'base/postmaster.opts', 'a file of the data')
+  const lines = []
+  const opened = t.mock.method(fs, 'createReadStream')
+  const result = await make(s, { requireStopped: undefined, log: (line) => lines.push(line) })
+  const read = opened.mock.calls.map((call) => path.relative(s.pgdata, call.arguments[0]))
+  t.mock.restoreAll()
+
+  const restored = path.join(s.dir, 'restored')
+  const { names, manifest } = await extract(s.target, restored)
+  const expected = snapshot(s.pgdata)
+  for (const name of ['epg-lock', 'postmaster.pid', 'postmaster.opts']) {
+    delete expected[name]
+    assert.equal(read.includes(name), false, `${name} is never read into the copy`)
+  }
+  assert.deepEqual(snapshot(restored), expected)
+
+  assert.equal(names[0], 'manifest.json')
+  assert.equal(names.some((name) => name.endsWith('/')), false, 'no folder entries')
+  assert.deepEqual(names.slice(1), manifest.files.map((file) => `pgdata/${file.path}`))
+  assert.equal(manifest.appVersion, APP_VERSION)
+  assert.deepEqual(result, { bytes: fs.statSync(s.target).size, manifest })
+  assert.deepEqual(fs.readdirSync(s.out), ['copia.finora'])
+  assert.deepEqual(lines, [`COPY OK ${s.target}`])
+})
+
+test('createdAt is the moment in which PostgreSQL is already stopped', async (t) => {
+  const s = scratch(t)
+  let stopped = false
+  const { manifest } = await make(s, {
+    requireStopped: () => {
+      stopped = true
+    },
+    clock: () => new Date(stopped ? '2026-12-27T19:46:26.789Z' : '2000-01-01T00:00:00Z'),
+  })
+  assert.equal(manifest.createdAt, '2026-12-27T19:46:26Z')
+})
+
+test('a ".partial" left by an earlier run is replaced', async (t) => {
+  const s = scratch(t)
+  fs.writeFileSync(s.partial, crypto.randomBytes(2 * MB))
+  await make(s)
+  assert.deepEqual(fs.readdirSync(s.out), ['copia.finora'])
+  await extract(s.target, path.join(s.dir, 'restored'))
+})
+
+// ZIP64. A real file above 4 GB would take gigabytes and minutes, so the two halves are proven
+// apart: the library is told the size of every entry (from which it chooses ZIP64 by itself), and
+// an archive written entirely in the ZIP64 form passes the check and comes back.
+
+test('every file is declared with its size, so that one above 4 GB is written as ZIP64', async (t) => {
+  const s = scratch(t)
+  const declared = {}
+  const add = yazl.ZipFile.prototype.addReadStreamLazy
+  t.mock.method(yazl.ZipFile.prototype, 'addReadStreamLazy', function (name, options, open) {
+    declared[name] = options.size
+    return add.call(this, name, options, open)
+  })
+  const { manifest } = await make(s)
+  assert.deepEqual(declared, Object.fromEntries(manifest.files.map((file) => [`pgdata/${file.path}`, file.bytes])))
+})
+
+test('a copy written in the ZIP64 form passes the check and comes back', async (t) => {
+  const s = scratch(t)
+  const { addReadStreamLazy, end } = yazl.ZipFile.prototype
+  t.mock.method(yazl.ZipFile.prototype, 'addReadStreamLazy', function (name, options, open) {
+    return addReadStreamLazy.call(this, name, { ...options, forceZip64Format: true }, open)
+  })
+  t.mock.method(yazl.ZipFile.prototype, 'end', function () {
+    return end.call(this, { forceZip64Format: true })
+  })
+  await make(s)
+  const zip64EndOfCentralDirectory = Buffer.from([0x50, 0x4b, 0x06, 0x06])
+  assert.ok(fs.readFileSync(s.target).includes(zip64EndOfCentralDirectory))
+  const restored = path.join(s.dir, 'restored')
+  await extract(s.target, restored)
+  assert.deepEqual(fs.readFileSync(path.join(restored, 'base/1/1234')), fs.readFileSync(path.join(s.pgdata, 'base/1/1234')))
+})
+
+// A failure at each point leaves the chosen file as it was
+
+test('a failure while writing leaves the chosen file as it was', async (t) => {
+  const s = scratch(t)
+  onPartial(t, (handle) => {
+    handle.writeFile = failWith('ENOSPC')
+  })
+  await assertFails(s, 'NO_SPACE')
+})
+
+test('a failure while flushing leaves the chosen file as it was', async (t) => {
+  const s = scratch(t)
+  onPartial(t, (handle) => {
+    handle.sync = failWith('EIO')
+  })
+  await assertFails(s, 'OTHER')
+})
+
+test('a finished file that does not pass the check never takes the chosen name', async (t) => {
+  const s = scratch(t)
+  onPartial(t, (handle) => {
+    const sync = handle.sync.bind(handle)
+    handle.sync = async () => {
+      await handle.truncate(1000)
+      await sync()
+    }
+  })
+  await assertFails(s, 'OTHER')
+})
+
+test('a rename that is refused leaves the chosen file as it was', async (t) => {
+  const s = scratch(t)
+  t.mock.method(fsp, 'rename', failWith('EPERM'))
+  await assertFails(s, 'NO_PERMISSION')
+})
+
+test('the file is flushed, then checked, and only then takes the chosen name', async (t) => {
+  const s = scratch(t)
+  const order = []
+  const { open, rename } = fsp
+  t.mock.method(fsp, 'open', async (file, flags, ...rest) => {
+    const handle = await open(file, flags, ...rest)
+    if (String(file) === s.partial) {
+      order.push(`open ${flags}`)
+      const sync = handle.sync.bind(handle)
+      handle.sync = async () => {
+        order.push('flush')
+        await sync()
+      }
+    }
+    return handle
+  })
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    order.push('rename')
+    await rename(from, to)
+  })
+  await make(s)
+  assert.deepEqual(order, ['open w', 'flush', 'open r', 'rename'])
+})
+
+// The source during the copy
+
+test('a file changed while it is copied makes the copy fail', { timeout: 30_000 }, async (t) => {
+  for (const changed of [crypto.randomBytes(300 * 1024), Buffer.from('shorter')]) {
+    const s = scratch(t)
+    onRead(t, '1234', (count) => {
+      if (count === 2) write(s.pgdata, 'base/1/1234', changed)
+    })
+    // Caught while it is streamed into the copy, before the check of the finished file.
+    await assertFails(s, 'OTHER', { message: /changed during the copy: base\/1\/1234/ })
+    t.mock.restoreAll()
+  }
+})
+
+test('a file that disappears during the copy makes it fail, and not as a destination problem', { timeout: 30_000 }, async (t) => {
+  for (const at of [1, 2]) {
+    const s = scratch(t)
+    onRead(t, '1234', (count, file) => {
+      if (count === at) fs.rmSync(file)
+    })
+    await assertFails(s, 'OTHER')
+    t.mock.restoreAll()
+  }
+})
+
+test('files and folders that appear or go away after they were copied make the copy fail', async (t) => {
+  const changes = [
+    (pgdata) => write(pgdata, 'base/1/new', 'x'),
+    (pgdata) => fs.mkdirSync(path.join(pgdata, 'pg_new'), { recursive: true }),
+    (pgdata) => fs.rmSync(path.join(pgdata, 'pg_notify'), { recursive: true, force: true }),
+    (pgdata) => fs.appendFileSync(path.join(pgdata, 'PG_VERSION'), ' '),
+  ]
+  for (const change of changes) {
+    const s = scratch(t)
+    onPartial(t, (handle) => {
+      const sync = handle.sync.bind(handle)
+      handle.sync = async () => {
+        change(s.pgdata)
+        await sync()
+      }
+    })
+    await assertFails(s, 'OTHER')
+    t.mock.restoreAll()
+  }
+})
+
+test('a link inside the data folder makes the copy fail', async (t) => {
+  const s = scratch(t)
+  const elsewhere = path.join(s.dir, 'elsewhere')
+  write(elsewhere, 'file', 'not part of the data')
+  fs.symlinkSync(elsewhere, path.join(s.pgdata, 'base', 'link'), 'junction')
+  await assertFails(s, 'OTHER')
+})
+
+// PostgreSQL must be stopped
+
+/** Nothing of the data folder is read, and nothing at the destination is touched. */
+async function assertDataInUse(t, s, options) {
+  const spies = [t.mock.method(fsp, 'readdir'), t.mock.method(fsp, 'lstat'), t.mock.method(fs, 'createReadStream')]
+  const opened = t.mock.method(fsp, 'open')
+  fs.writeFileSync(s.partial, 'left by a power cut')
+  await assert.rejects(make(s, options), { code: 'DATA_IN_USE' })
+  for (const spy of [...spies, opened]) assert.equal(spy.mock.callCount(), 0)
+  assert.deepEqual(fs.readdirSync(s.out), ['copia.finora.partial'])
+}
+
+test('PostgreSQL that cannot be stopped is DATA_IN_USE, although its error has no code', async (t) => {
+  const s = scratch(t)
+  await assertDataInUse(t, s, {
+    requireStopped: () => {
+      throw new Error('PostgreSQL (pid 4242) is still running and could not be stopped')
+    },
+  })
+})
+
+test('a held data lock is DATA_IN_USE, with the real check', async (t) => {
+  const s = scratch(t)
+  t.mock.method(fs, 'readSync', () => {
+    throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' })
+  })
+  await assertDataInUse(t, s, { requireStopped: undefined })
+})
+
+// Error codes
+
+test('an error writing in the destination is told apart by its cause', async (t) => {
+  const cases = [
+    ['ENOSPC', 'NO_SPACE'],
+    ['EACCES', 'NO_PERMISSION'],
+    ['EPERM', 'NO_PERMISSION'],
+    ['EROFS', 'NO_PERMISSION'],
+    ['EIO', 'OTHER'],
+  ]
+  for (const [system, code] of cases) {
+    const s = scratch(t)
+    const open = fsp.open
+    t.mock.method(fsp, 'open', (file, flags, ...rest) =>
+      flags === 'w' ? failWith(system)() : open(file, flags, ...rest),
+    )
+    await assert.rejects(make(s), (error) => error.code === code && error.cause.code === system, system)
+    t.mock.restoreAll()
+  }
+})
+
+test('a destination folder that does not exist is TARGET_GONE, and is not created', async (t) => {
+  const s = scratch(t)
+  const target = path.join(s.dir, 'removed', 'copia.finora')
+  await assert.rejects(make(s, { target }), { code: 'TARGET_GONE' })
+  assert.equal(fs.existsSync(path.dirname(target)), false)
+})
+
+test('a drive removed while writing is TARGET_GONE', async (t) => {
+  const s = scratch(t)
+  const stat = fsp.stat
+  let removed = false
+  t.mock.method(fsp, 'stat', (file, ...rest) =>
+    removed && String(file) === s.out ? failWith('ENOENT')() : stat(file, ...rest),
+  )
+  onPartial(t, (handle) => {
+    handle.writeFile = () => {
+      removed = true
+      return failWith('EIO')()
+    }
+  })
+  await assert.rejects(make(s), { code: 'TARGET_GONE' })
+})
+
+test('a read error in the data folder is OTHER, never a destination problem', { timeout: 30_000 }, async (t) => {
+  // The first opening takes the hash, the second one goes into the copy.
+  for (const at of [1, 2]) {
+    const s = scratch(t)
+    const createReadStream = fs.createReadStream
+    let count = 0
+    t.mock.method(fs, 'createReadStream', (file, ...rest) => {
+      const stream = createReadStream(file, ...rest)
+      if (String(file).endsWith('1234') && (count += 1) === at) {
+        stream.destroy(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
+      }
+      return stream
+    })
+    fs.writeFileSync(s.target, 'the copy of yesterday')
+    await assert.rejects(make(s), (error) => error.code === 'OTHER' && error.cause.code === 'EACCES')
+    assert.equal(fs.readFileSync(s.target, 'utf8'), 'the copy of yesterday')
+    assert.deepEqual(fs.readdirSync(s.out), ['copia.finora'])
+    t.mock.restoreAll()
+  }
+})
+
+test('a data folder that cannot be listed is OTHER', async (t) => {
+  const s = scratch(t)
+  t.mock.method(fsp, 'readdir', failWith('EPERM'))
+  await assert.rejects(make(s), { code: 'OTHER' })
+})
+
+// The check of a finished file
+
+const sha256 = (content) => crypto.createHash('sha256').update(content).digest('hex')
+
+const CONTENTS = { PG_VERSION: '16\n', 'global/pg_control': 'control', 'base/1/1234': 'rows' }
+
+function manifestOf(contents) {
+  return format.buildManifest({
+    appVersion: APP_VERSION,
+    createdAt: '2026-12-27T19:46:26Z',
+    directories: ['base', 'base/1', 'global'],
+    files: Object.entries(contents).map(([file, content]) => ({
+      path: file,
+      bytes: Buffer.byteLength(content),
+      sha256: sha256(content),
+    })),
+  })
+}
+
+/** Writes a ZIP with the given [name, content] entries; a null content is a folder entry. */
+async function zipOf(file, entries) {
+  const zip = new yazl.ZipFile()
+  for (const [name, content] of entries) {
+    if (content === null) zip.addEmptyDirectory(name)
+    else zip.addBuffer(Buffer.from(content), name)
+  }
+  zip.end()
+  await pipeline(zip.outputStream, fs.createWriteStream(file))
+}
+
+function entriesOf(manifest, contents) {
+  return [
+    ['manifest.json', JSON.stringify(manifest)],
+    ...Object.entries(contents).map(([name, content]) => [`pgdata/${name}`, content]),
+  ]
+}
+
+test('a finished file that is what was asked for passes the check', async (t) => {
+  const s = scratch(t)
+  const contents = { ...CONTENTS, PG_VERSION: ' 16 \r\n' }
+  const manifest = manifestOf(contents)
+  await zipOf(s.target, entriesOf(manifest, contents))
+  await backup.checkBackupFile(s.target, manifest, APP_VERSION)
+})
+
+test('a finished file that was altered or damaged is rejected', async (t) => {
+  const s = scratch(t)
+  const manifest = manifestOf(CONTENTS)
+  const good = entriesOf(manifest, CONTENTS)
+  const replaced = (name, content) => good.map((entry) => (entry[0] === name ? [name, content] : entry))
+  const cases = {
+    'no entries': [],
+    'manifest not first': [good[1], good[0], ...good.slice(2)],
+    'manifest of another copy': replaced('manifest.json', JSON.stringify({ ...manifest, createdAt: '2026-01-01T00:00:00Z' })),
+    'manifest that is not JSON': replaced('manifest.json', '{'),
+    'an entry missing': good.slice(0, -1),
+    'an entry not listed': [...good, ['pgdata/base/1/more', 'x']],
+    'an entry repeated': [...good, good.at(-1)],
+    'a folder entry': [...good, ['pgdata/base/', null]],
+    'other bytes of the same size': replaced('pgdata/base/1/1234', 'swor'),
+    'another size': replaced('pgdata/base/1/1234', 'rows and more'),
+  }
+  for (const [name, entries] of Object.entries(cases)) {
+    await zipOf(s.target, entries)
+    await assert.rejects(backup.checkBackupFile(s.target, manifest, APP_VERSION), Error, name)
+  }
+})
+
+test('the check rejects a PG_VERSION that is not the one of the manifest', async (t) => {
+  const s = scratch(t)
+  const contents = { ...CONTENTS, PG_VERSION: '15\n' }
+  const manifest = manifestOf(contents)
+  await zipOf(s.target, entriesOf(manifest, contents))
+  await assert.rejects(backup.checkBackupFile(s.target, manifest, APP_VERSION), /PG_VERSION/)
+})
+
+test('the check rejects unsafe paths although the list and the entries agree', async (t) => {
+  const s = scratch(t)
+  const contents = { ...CONTENTS, 'base/CON': 'x' }
+  const manifest = manifestOf(contents)
+  await zipOf(s.target, entriesOf(manifest, contents))
+  await assert.rejects(backup.checkBackupFile(s.target, manifest, APP_VERSION), /manifest/)
+})
+
+test('the check rejects an encrypted entry, another packing, a cut file and what is not a ZIP', async (t) => {
+  const s = scratch(t)
+  const manifest = manifestOf(CONTENTS)
+  await zipOf(s.target, entriesOf(manifest, CONTENTS))
+  const good = fs.readFileSync(s.target)
+  // The record of the second entry in the central directory: flags at 8, packing method at 10.
+  const header = Buffer.from([0x50, 0x4b, 0x01, 0x02])
+  const second = good.indexOf(header, good.indexOf(header) + 1)
+  const patched = (offset, value) => {
+    const copy = Buffer.from(good)
+    copy.writeUInt16LE(value, second + offset)
+    return copy
+  }
+  const cases = {
+    encrypted: patched(8, good.readUInt16LE(second + 8) | 1),
+    'another packing': patched(10, 12),
+    cut: good.subarray(0, good.length - 30),
+    'not a ZIP': Buffer.from('rows'),
+  }
+  for (const [name, content] of Object.entries(cases)) {
+    fs.writeFileSync(s.target, content)
+    await assert.rejects(backup.checkBackupFile(s.target, manifest, APP_VERSION), Error, name)
+  }
+})
+
+// Space
+
+const freeBytes = (free, asked = []) => async (folder) => {
+  asked.push(folder)
+  return { bsize: 1, bavail: free }
+}
+
+function sizeOf(folder) {
+  return Object.values(snapshot(folder)).reduce((sum, content) => sum + (content?.length ?? 0), 0)
+}
+
+async function assertSpaceLimit(ask, needed) {
+  assert.deepEqual(await ask(freeBytes(needed)), { needed, free: needed })
+  await assert.rejects(ask(freeBytes(needed - 1)), { code: 'NO_SPACE', needed, free: needed - 1 })
+}
+
+test('a copy needs the size of the data folder and 50 MB on the drive of the chosen file', async (t) => {
+  const s = scratch(t)
+  const needed = sizeOf(s.pgdata) + 50 * MB
+  await assertSpaceLimit((statfs) => backup.requireSpaceForCopy({ pgdata: s.pgdata, target: s.target, statfs }), needed)
+  const asked = []
+  await backup.requireSpaceForCopy({ pgdata: s.pgdata, target: s.target, statfs: freeBytes(needed, asked) })
+  assert.deepEqual(asked, [s.out], 'measured once')
+})
+
+test('free space is counted in blocks of the drive', async (t) => {
+  const s = scratch(t)
+  const statfs = async () => ({ bsize: 4096, bavail: 1_000_000 })
+  const { free } = await backup.requireSpaceForCopy({ pgdata: s.pgdata, target: s.target, statfs })
+  assert.equal(free, 4_096_000_000)
+})
+
+test('a restore needs the data folder, twice the files of the manifest and 50 MB', async (t) => {
+  const s = scratch(t)
+  const manifest = { files: [{ bytes: 5 * GB }, { bytes: 7 }] }
+  const ask = (pgdata) => (statfs) => backup.requireSpaceForRestore({ pgdata, finoraDir: s.dir, manifest, statfs })
+  await assertSpaceLimit(ask(s.pgdata), sizeOf(s.pgdata) + 2 * (5 * GB + 7) + 50 * MB)
+  await assertSpaceLimit(ask(path.join(s.dir, 'no data yet')), 2 * (5 * GB + 7) + 50 * MB)
+})
+
+test('the size of a data folder in use is read although files come and go', async (t) => {
+  const s = scratch(t)
+  const lstat = fsp.lstat
+  t.mock.method(fsp, 'lstat', (file, ...rest) =>
+    String(file).endsWith('1234') ? failWith('ENOENT')() : lstat(file, ...rest),
+  )
+  const statfs = freeBytes(GB)
+  const { needed } = await backup.requireSpaceForCopy({ pgdata: s.pgdata, target: s.target, statfs })
+  assert.equal(needed, sizeOf(s.pgdata) - 300 * 1024 + 50 * MB)
+})
+
+test('measuring the space of a destination that is gone is TARGET_GONE', async (t) => {
+  const s = scratch(t)
+  const target = path.join(s.dir, 'removed', 'copia.finora')
+  await assert.rejects(backup.requireSpaceForCopy({ pgdata: s.pgdata, target }), { code: 'TARGET_GONE' })
+})
+
+test('needed and file sizes are rounded up, free space down', () => {
+  const texts = (bytes) => [backup.sizeTextUp(bytes), backup.sizeTextDown(bytes)]
+  assert.deepEqual(texts(Math.round(0.4 * MB)), ['1 MB', '0 MB'])
+  assert.deepEqual(texts(512 * MB), ['512 MB', '512 MB'])
+  assert.deepEqual(texts(Math.round(1023.2 * MB)), ['1,0 GB', '1023 MB'])
+  assert.deepEqual(texts(1024 * MB), ['1,0 GB', '1,0 GB'])
+  assert.deepEqual(texts(1536 * MB), ['1,5 GB', '1,5 GB'])
+  assert.deepEqual(texts(Math.round(1.55 * GB)), ['1,6 GB', '1,5 GB'])
+})
+
+// Safety copies
+
+const NOW = new Date('2026-12-27T12:00:00Z')
+
+const ago = (days) => new Date(NOW.getTime() - days * DAY)
+
+const copyOf = (name, days) => ({
+  path: path.join('safety', `${name}.finora`),
+  createdAt: format.createdAtText(ago(days)),
+})
+
+const namesToDelete = (copies, keep = []) =>
+  backup
+    .safetyCopiesToDelete(copies, { now: NOW, keep: keep.map((copy) => copy.path) })
+    .map((file) => path.basename(file, '.finora'))
+    .sort()
+
+test('the three newest safety copies and those of the last 30 days stay', () => {
+  const old = [copyOf('a', 40), copyOf('b', 50), copyOf('c', 60), copyOf('d', 70), copyOf('e', 80)]
+  assert.deepEqual(namesToDelete(old), ['d', 'e'])
+  const recent = [copyOf('a', 0), copyOf('b', 1), copyOf('c', 2), copyOf('d', 29), copyOf('e', 31)]
+  assert.deepEqual(namesToDelete(recent), ['e'])
+  assert.deepEqual(namesToDelete([1, 2, 3, 4, 5].map((day) => copyOf(`day ${day}`, day))), [])
+})
+
+test('of equal dates the greater name is the newer, so -2 and -10 are newer', () => {
+  const base = 'Finora-antes-de-restaurar-2026-11-01-120000'
+  const copies = [copyOf('new', 40), copyOf('newer', 39), copyOf(base, 41), copyOf(`${base}-2`, 41)]
+  assert.deepEqual(namesToDelete(copies), [base])
+  assert.deepEqual(namesToDelete([...copies, copyOf(`${base}-10`, 41)]), [base, `${base}-2`])
+})
+
+test('the safety copy just made and the one just restored stay, however old', () => {
+  const made = copyOf('made', 90)
+  const restored = copyOf('restored', 100)
+  const copies = [copyOf('a', 40), copyOf('b', 50), copyOf('c', 60), copyOf('d', 70), made, restored]
+  assert.deepEqual(namesToDelete(copies, [made, restored]), ['d'])
+  // The dialog of Windows may give the chosen file with other capital letters.
+  assert.deepEqual(namesToDelete(copies, [made, { path: restored.path.toUpperCase() }]), ['d'])
+})
+
+test('only copies whose manifest can be read are listed; the rest is neither counted nor deleted', async (t) => {
+  const s = scratch(t)
+  const safety = path.join(s.dir, 'restore-safety')
+  fs.mkdirSync(path.join(safety, 'pgdata-2026-01-01-000000'), { recursive: true })
+  fs.mkdirSync(path.join(safety, 'folder.finora'))
+  write(safety, 'broken.finora', 'not a ZIP')
+  write(safety, 'unfinished.finora.partial', 'half')
+  write(safety, 'notes.txt', 'text')
+  await zipOf(path.join(safety, 'other.finora'), [['readme', 'another ZIP']])
+  await zipOf(path.join(safety, 'bad manifest.finora'), [['manifest.json', '{"format":"other"}']])
+
+  const made = {}
+  for (const [name, days] of [['just', 0], ['d29', 29], ['tie', 31], ['tie-2', 31], ['old', 60], ['restored', 100]]) {
+    made[name] = path.join(safety, `${name}.finora`)
+    await make(s, { target: made[name], clock: () => ago(days) })
+  }
+
+  const listed = await backup.listSafetyCopies(safety, APP_VERSION)
+  assert.deepEqual(
+    Object.fromEntries(listed.map((copy) => [path.basename(copy.path, '.finora'), copy.createdAt])),
+    Object.fromEntries(
+      [['just', 0], ['d29', 29], ['tie', 31], ['tie-2', 31], ['old', 60], ['restored', 100]].map(([name, days]) => [
+        name,
+        format.createdAtText(ago(days)),
+      ]),
+    ),
+  )
+  const deleted = backup.safetyCopiesToDelete(listed, { now: NOW, keep: [made.just, made.restored] })
+  assert.deepEqual(deleted.sort(), [made.old, made.tie].sort())
+})
+
+test('a safety folder that does not exist has no copies', async (t) => {
+  const s = scratch(t)
+  assert.deepEqual(await backup.listSafetyCopies(path.join(s.dir, 'restore-safety'), APP_VERSION), [])
+})
