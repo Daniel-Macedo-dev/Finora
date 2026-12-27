@@ -51,9 +51,14 @@ const NARROW = 'sm:max-w-sm'
 
 /* The frame pads the sides and the top, so a page sheet's padding on the body
    would be added to it. Content that scrolls itself marks itself with
-   `data-fills`, and is then given the height that is left. */
+   `data-fills`, and is then given the height that is left.
+   A record's name with no spaces breaks instead of scrolling the dialog
+   sideways: `anywhere`, so that grid and flex children shrink with it. Buttons
+   and labels keep their ordinary words whole, and so do the columns of a
+   table, which scrolls inside its own wrapper. */
 const BODY = cn(
   'dialog-body p-0 pb-4',
+  'wrap-anywhere [&_:is(button,label,legend,table)]:wrap-break-word',
   'has-[>[data-fills]]:flex has-[>[data-fills]]:min-h-0 has-[>[data-fills]]:flex-col',
 )
 
@@ -315,9 +320,7 @@ export default function Dialog({
           disabled={held}
           onClose={() => guard.requestClose(() => onClose())}
         />
-        {/* The narrow frame holds a question that names a record: a name with no
-            spaces breaks instead of scrolling the dialog sideways. */}
-        <div className={cn(BODY, narrow && 'wrap-break-word')}>
+        <div className={BODY}>
           <DialogBusyContext.Provider value={tellFooterSave}>{children}</DialogBusyContext.Provider>
         </div>
       </dialog>
@@ -343,8 +346,12 @@ interface DialogHeaderProps {
 function DialogHeader({ title, onClose, disabled }: DialogHeaderProps) {
   return (
     <KitHeader data-kit="">
-      {/* Room for the button, which sits over the corner. */}
-      <KitTitle className="pr-8">{title}</KitTitle>
+      {/* Room for the button, which sits over the corner. A long name wraps, on
+          lines that do not touch; the empty boxes take back the extra leading,
+          so a title of one line stays 16px high, where it was. */}
+      <KitTitle className="pr-8 leading-snug wrap-break-word before:-mb-[3px] before:block after:-mt-[3px] after:block">
+        {title}
+      </KitTitle>
       <Button
         variant="ghost"
         size="icon"
