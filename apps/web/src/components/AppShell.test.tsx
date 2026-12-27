@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { BrowserRouter, Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAccountsOverview } from '../features/accounts/api'
 import { useBudgets } from '../features/budgets/api'
@@ -22,7 +22,7 @@ import { usePurchaseAnalysis } from '../features/wishlist/api'
 import { api } from '../lib/api'
 import { ConnectionProvider, createQueryClient, reportApiReachability } from '../offline/connection'
 import { contrast } from '../test/color'
-import { DESTINATION_GROUPS, PLACES } from './appShellDestinations'
+import { DESTINATION_GROUPS } from './appShellDestinations'
 
 const ONLINE_USER = {
   id: 1,
@@ -76,9 +76,14 @@ vi.mock('../offline/useVaultRemoval', () => ({
 vi.mock('../offline/VaultDeletionDialog', () => ({ default: () => null }))
 vi.mock('../features/offline-sync/useReplayTriggers', () => ({ useReplayTriggers: () => undefined }))
 vi.mock('../features/offline-sync/SyncIndicator', () => ({ default: () => null }))
-vi.mock('../features/notifications/NotificationBell', () => ({
-  default: () => <button type="button">Notificações: nenhuma não lida</button>,
-}))
+/** True where the test needs the real bell and its count. */
+let realBell = false
+vi.mock('../features/notifications/NotificationBell', async (importOriginal) => {
+  const { default: Bell } = await importOriginal<typeof import('../features/notifications/NotificationBell')>()
+  return {
+    default: () => (realBell ? <Bell /> : <button type="button">Notificações: nenhuma não lida</button>),
+  }
+})
 
 const { default: AppShell } = await import('./AppShell')
 
@@ -88,6 +93,7 @@ const posted: string[] = []
 const read: string[] = []
 /** Set while no request gets an answer. */
 let unreachable = false
+let unreadCount = 0
 
 function stubApi() {
   posted.length = 0
@@ -104,6 +110,7 @@ function stubApi() {
         posted.push(String(init?.body))
       }
       const body = url.includes('/categories') ? [CATEGORY]
+        : url.endsWith('/notifications/unread-count') ? { count: unreadCount }
         : url.includes('/settings') ? { baseCurrency: 'BRL' }
           : url.endsWith('/accounts') ? [] : {}
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -182,6 +189,8 @@ function focusingShowModal(this: HTMLDialogElement) {
 beforeEach(() => {
   vaultState = 'ABSENT'
   logoutPending = false
+  realBell = false
+  unreadCount = 0
   queue.mockReset()
   queue.mockResolvedValue({ clientMutationId: 'm-1' })
   stubApi()
@@ -203,7 +212,7 @@ describe('the frame', () => {
     const places = screen.getByRole('navigation', { name: 'Navegação principal' })
     const links = within(places).getAllByRole('link')
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Extrato', '/dashboard'],
+      ['Início', '/dashboard'],
       ['Contas', '/accounts'],
       ['Cartões', '/credit-cards'],
       ['Orçamentos', '/budgets'],
@@ -239,18 +248,228 @@ describe('the frame', () => {
   })
 })
 
-describe('Ir para…', () => {
-  it('reaches, with the four places, every route of App.tsx', () => {
-    const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'App.tsx'), 'utf8')
-    const routes = [...app.matchAll(/<Route path="([^"]+)"/g)]
-      .map((match) => match[1])
-      // Outside the frame, the catch-all, and pages of one record reached from their list.
-      .filter((route) => !['/login', '/register', '/forgot-password', '*'].includes(route) && !route.includes(':'))
-    const reachable = [...PLACES, ...DESTINATION_GROUPS.flatMap((group) => group.items)].map((item) => item.to)
-    expect([...reachable].sort()).toEqual([...routes].sort())
-    expect(new Set(reachable).size).toBe(reachable.length)
+/** The pages of App.tsx that have an address of their own inside the frame. */
+function pagesOfTheApp(): string[] {
+  const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'App.tsx'), 'utf8')
+  return [...app.matchAll(/<Route path="([^"]+)"/g)]
+    .map((match) => match[1])
+    // Outside the frame, the catch-all, and pages of one record reached from their list.
+    .filter((route) => !['/login', '/register', '/forgot-password', '*'].includes(route) && !route.includes(':'))
+}
+
+const bar = () => screen.getByRole('navigation', { name: 'Navegação principal' })
+const menuButton = (name: string) => within(bar()).getByRole('button', { name })
+/** The open menu's list, which may be drawn outside the bar. */
+const menuLinks = () =>
+  [...document.querySelectorAll<HTMLAnchorElement>('[data-slot="navigation-menu-content"] a')]
+/** A link of a single menu is named by the page and then its few words. */
+const menuLink = (name: string) => screen.getByRole('link', { name: new RegExp(`^${name}`) })
+const menusClosed = () => waitFor(() => expect(menuLinks()).toEqual([]))
+
+async function openMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(menuButton(name))
+  await waitFor(() => expect(menuLinks().length).toBeGreaterThan(0))
+}
+
+describe('the menus of the bar', () => {
+  it('lists, with the four places, every page of App.tsx once', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    const listed = within(bar()).getAllByRole('link').map((link) => link.getAttribute('href'))
+    for (const group of DESTINATION_GROUPS) {
+      await openMenu(user, group.label)
+      expect(menuLinks()).toHaveLength(group.items.length)
+      group.items.forEach((item, index) => {
+        // All that is written on the link is in its name.
+        expect(menuLinks()[index]).toHaveAccessibleName(`${item.label} ${item.words}`)
+      })
+      listed.push(...menuLinks().map((link) => link.getAttribute('href')))
+      await user.keyboard('{Escape}')
+      await menusClosed()
+    }
+    expect(listed).toHaveLength(18)
+    expect([...listed].sort()).toEqual(pagesOfTheApp().sort())
   })
 
+  it('stands inside the one navigation landmark, after the four places', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    expect(within(bar()).getAllByRole('button').map((button) => button.textContent?.trim()))
+      .toEqual(['Acompanhar', 'Registrar', 'Planejar', 'Ajustes', 'Mais telas'])
+    await openMenu(user, 'Planejar')
+    expect(screen.getAllByRole('navigation', { hidden: true })).toHaveLength(1)
+  })
+
+  it('holds the four groups with their titles in "Mais telas"', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    await openMenu(user, 'Mais telas')
+    for (const group of DESTINATION_GROUPS) {
+      const list = screen.getByRole('list', { name: `Telas de ${group.label}` })
+      expect(within(list).getAllByRole('link').map((link) => link.getAttribute('href')))
+        .toEqual(group.items.map((item) => item.to))
+    }
+    expect(menuLinks()).toHaveLength(14)
+  })
+
+  it.each(['{Enter}', ' ', '{ArrowDown}'])(
+    'opens with %j, goes on with Tab and closes with Escape back on its button',
+    async (key) => {
+      const user = userEvent.setup()
+      renderShell()
+      const button = menuButton('Registrar')
+      button.focus()
+      await user.keyboard(key)
+      await waitFor(() => expect(menuLinks()).toHaveLength(3))
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      await user.tab()
+      expect(menuLink('Importar extrato')).toHaveFocus()
+      await user.keyboard('{Escape}')
+      await menusClosed()
+      await waitFor(() => expect(button).toHaveFocus())
+    },
+  )
+
+  it('does not open under the pointer, and keeps one menu open at a time', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    await user.hover(menuButton('Acompanhar'))
+    await act(() => new Promise((done) => setTimeout(done, 200)))
+    expect(menuLinks()).toEqual([])
+
+    await openMenu(user, 'Acompanhar')
+    await user.hover(menuButton('Planejar'))
+    await act(() => new Promise((done) => setTimeout(done, 200)))
+    expect(menuButton('Acompanhar')).toHaveAttribute('aria-expanded', 'true')
+    expect(menuButton('Planejar')).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(menuButton('Planejar'))
+    await waitFor(() => expect(menuLink('Metas')).toBeInTheDocument())
+    expect(menuButton('Acompanhar')).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('link', { name: /^Relatório anual/ })).not.toBeInTheDocument()
+  })
+
+  it('leaves the other menu buttons clickable after the pointer passes over one', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    await openMenu(user, 'Acompanhar')
+    const list = menuButton('Acompanhar').closest('ul')!
+
+    await user.hover(menuButton('Registrar'))
+    // Base UI blocks the list in a microtask.
+    await act(async () => {})
+    expect(list.style.pointerEvents).toBe('')
+
+    await user.click(menuButton('Planejar'))
+    await waitFor(() => expect(menuLink('Metas')).toBeInTheDocument())
+  })
+
+  it.each([
+    [1216, 'full'],
+    [1100, 'glass'],
+    [952, 'joined'],
+  ])('fits the line in %ipx as "%s": first the glass alone, then the menus in one', (room, step) => {
+    // jsdom lays nothing out: the width each step of the line takes is given.
+    const takes: Record<string, number> = { full: 1113, glass: 1041, joined: 725 }
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(room)
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return Math.max(room, takes[this.getAttribute('data-fit') ?? ''] ?? 0)
+    })
+    renderShell()
+    expect(document.querySelector('.shell-bar')).toHaveAttribute('data-fit', step)
+  })
+
+  it('measures the line with the entry button in, so a scroll on the home does not reshape it', () => {
+    // The home hides the button while its own entry line is on screen. Here the
+    // line holds it only when the measure puts it in.
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      const add = this.querySelector<HTMLElement>('.shell-add')
+      const counted = add?.style.display === 'inline-flex'
+      return counted && this.getAttribute('data-fit') !== 'joined' ? 1041 : 1000
+    })
+    renderShell()
+    expect(document.querySelector('.shell-bar')).toHaveAttribute('data-fit', 'joined')
+    expect(document.querySelector<HTMLElement>('.shell-add')!.style.display).toBe('')
+  })
+
+  it('marks the menu that holds the current page, and its link', async () => {
+    const user = userEvent.setup()
+    renderShell('/goals')
+    expect(menuButton('Planejar')).toHaveAttribute('data-current', 'true')
+    expect(menuButton('Ajustes')).not.toHaveAttribute('data-current')
+    await openMenu(user, 'Planejar')
+    expect(menuLink('Metas')).toHaveAttribute('aria-current', 'page')
+    expect(menuLink('Previsão')).not.toHaveAttribute('aria-current')
+  })
+
+  it('closes when its link changes the page, the focus back on its button', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    await openMenu(user, 'Ajustes')
+    await user.click(menuLink('Câmbio'))
+    await menusClosed()
+    expect(path()).toBe('/exchange-rates')
+    await waitFor(() => expect(menuButton('Ajustes')).toHaveFocus())
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
+  })
+
+  it('closes when the page changes on its own', async () => {
+    const user = userEvent.setup()
+    function Moving() {
+      const navigate = useNavigate()
+      move = () => navigate('/goals')
+      return <Page />
+    }
+    let move = () => {}
+    renderShell('/dashboard', <Moving />)
+    await openMenu(user, 'Ajustes')
+    act(() => move())
+    await menusClosed()
+  })
+
+  it('closes for Ctrl+K, which opens "Ir para…" and then returns to the menu button', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    await openMenu(user, 'Acompanhar')
+    await user.tab()
+    await user.keyboard('{Control>}k{/Control}')
+    expect(goToDialog()).toBeInTheDocument()
+    await menusClosed()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(menuButton('Acompanhar')).toHaveFocus())
+  })
+
+  it('stays open while the unread count changes', async () => {
+    realBell = true
+    unreadCount = 1
+    document.cookie = 'XSRF-TOKEN=token'
+    const user = userEvent.setup()
+    const client = createQueryClient({ queries: { retry: false } })
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectionProvider>
+          <MemoryRouter initialEntries={['/dashboard']}>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="*" element={<Page />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ConnectionProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('button', { name: 'Notificações: 1 não lidas' })
+    await openMenu(user, 'Planejar')
+    unreadCount = 5
+    await act(() => client.invalidateQueries())
+    await screen.findByRole('button', { name: 'Notificações: 5 não lidas' })
+    expect(menuButton('Planejar')).toHaveAttribute('aria-expanded', 'true')
+    expect(menuLink('Metas')).toBeInTheDocument()
+  })
+})
+
+describe('Ir para…', () => {
   it('lists the other destinations in groups, each with a few words, the field focused', async () => {
     const user = userEvent.setup()
     renderShell('/goals')
@@ -265,6 +484,14 @@ describe('Ir para…', () => {
       }
     }
     expect(within(dialog).getByRole('link', { name: 'Metas' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('rules its rows in the border colour, not the text colour', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    const rows = within(await openGoTo(user)).getAllByRole('listitem')
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(row).toHaveClass('border-b', 'border-border')
   })
 
   it('filters while typing, ignoring accents and case', async () => {
@@ -747,23 +974,22 @@ describe('what the frame says offline', () => {
 describe('contrast of the grey hints in the frame', () => {
   const sources = dirname(fileURLToPath(import.meta.url))
   const css = (path: string) => readFileSync(join(sources, path), 'utf8')
-  const shellCss = css('AppShell.css')
   const indexCss = css('../index.css')
+  const kitCss = css('../kit.css')
 
-  // Each hint: the rule that colours it, and every surface it is painted on.
+  // Each hint is a kit part's text in a kit colour, on these surfaces.
   const HINTS = [
-    ['Ctrl K', shellCss, '.shell-key', ['bg-page', 'bg-subtle']],
-    ['group label', shellCss, '.goto-group-label', ['bg-surface']],
-    ['words of a destination', shellCss, '.goto-words', ['bg-surface', 'bg-subtle']],
-    ['field placeholder', indexCss, '.textarea::placeholder', ['bg-surface']],
+    ['Ctrl K', 'muted-foreground', ['bg-page', 'bg-subtle']],
+    ['group label', 'muted-foreground', ['bg-surface']],
+    ['words of a destination', 'muted-foreground', ['bg-surface', 'bg-subtle']],
+    ['field placeholder', 'muted-foreground', ['bg-surface']],
   ] as const
 
   it.each(['light', 'dark'] as const)('reaches 4.5:1 in the %s theme', (theme) => {
     const block = new RegExp(`:root\\[data-theme='${theme}'\\]\\s*\\{([\\s\\S]*?)\\n\\}`).exec(indexCss)![1]
     const token = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(block)![1].trim()
-    const measured = HINTS.flatMap(([hint, source, selector, surfaces]) => {
-      const rule = source.slice(source.indexOf(`${selector} {`))
-      const ink = /[^-]color:\s*var\(--([a-z-]+)\)/.exec(rule.slice(0, rule.indexOf('}')))![1]
+    const measured = HINTS.flatMap(([hint, colour, surfaces]) => {
+      const ink = new RegExp(`--color-${colour}:\\s*var\\(--([a-z-]+)\\)`).exec(kitCss)![1]
       return surfaces.map((surface) => ({
         hint,
         pair: `${ink} on ${surface}`,
@@ -771,6 +997,16 @@ describe('contrast of the grey hints in the frame', () => {
       }))
     })
     expect(measured.filter((m) => m.ratio < 4.5)).toEqual([])
+  })
+
+  it('writes every one of them in that colour', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    expect(goToButton().querySelector('kbd')).toHaveClass('text-muted-foreground')
+    const dialog = await openGoTo(user)
+    expect(within(dialog).getByText('Planejar')).toHaveClass('text-muted-foreground')
+    expect(within(dialog).getByText('quanto já juntei')).toHaveClass('text-muted-foreground')
+    expect(within(dialog).getByRole('textbox')).toHaveClass('placeholder:text-muted-foreground')
   })
 })
 

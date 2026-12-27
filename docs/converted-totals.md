@@ -148,7 +148,7 @@ pt-BR.
 
 No dashboard:
 
-- **Extrato.** O saldo em destaque é o da moeda base; as outras moedas ficam ao
+- **Início.** O saldo em destaque é o da moeda base; as outras moedas ficam ao
   lado, cada uma no seu valor. Sem conta na moeda base, o destaque é o de outra
   moeda. Com conversão completa, o total somado vem junto, com a cotação; sem
   ela, a nota diz qual cotação falta, com o link para informar.

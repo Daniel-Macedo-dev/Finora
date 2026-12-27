@@ -1,11 +1,11 @@
 import { useId, useState } from 'react'
-import {
-  DATE_TEXT_ERRORS,
-  DATE_TEXT_PLACEHOLDERS,
-  formatDateText,
-  parseDateText,
-  type DateTextKind,
-} from './date-text'
+import DateField from '../../components/DateField'
+import { dateTextToIso, type DateTextKind } from '../../lib/dateText'
+
+const DATE_TEXT_ERRORS: Record<DateTextKind, string> = {
+  date: 'Use dd/mm/aaaa.',
+  month: 'Use mm/aaaa.',
+}
 
 interface DateTextInputProps {
   kind: DateTextKind
@@ -14,7 +14,6 @@ interface DateTextInputProps {
   /** The ISO value of what was typed; '' while the field is empty or not yet a real date. */
   onChange: (iso: string) => void
   id?: string
-  className?: string
   required?: boolean
   'aria-label'?: string
   'aria-invalid'?: boolean
@@ -22,62 +21,46 @@ interface DateTextInputProps {
 }
 
 /**
- * A date or month field that always reads and writes pt-BR, whatever the
- * browser's own locale is. A text typed that is not a real date reports ''
- * (no value) and, once the person leaves the field, says how to write it.
+ * The shared date field with the moment this area says how to write a date:
+ * once the person leaves a text that is not one.
  */
 export default function DateTextInput({
-  kind,
   value,
   onChange,
-  className = 'input',
   'aria-invalid': ariaInvalid,
   'aria-describedby': describedBy,
   ...rest
 }: DateTextInputProps) {
   const errorId = useId()
-  // `null` means the field shows the formatted `value`; a string is what is
-  // being typed, which may not be a real date yet.
-  const [draft, setDraft] = useState<string | null>(null)
+  const [typed, setTyped] = useState('')
   const [committed, setCommitted] = useState(false)
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    setSeen(value)
+    // A value that did not come from what is written replaces it.
+    if ((dateTextToIso(typed, rest.kind) ?? '') !== value) setTyped('')
+  }
 
-  const text = draft ?? formatDateText(kind, value)
-  const unreadable = draft !== null && draft.trim() !== '' && parseDateText(kind, draft) === null
-  const showError = unreadable && committed
+  const showError = committed && typed.trim() !== '' && dateTextToIso(typed, rest.kind) === null
   const described = [showError ? errorId : null, describedBy].filter(Boolean).join(' ')
 
   return (
     <>
-      <input
+      <DateField
         {...rest}
-        className={className}
-        type="text"
-        autoComplete="off"
-        maxLength={10}
-        placeholder={DATE_TEXT_PLACEHOLDERS[kind]}
-        value={text}
+        value={value}
         aria-invalid={showError || ariaInvalid ? true : undefined}
         aria-describedby={described || undefined}
-        onChange={(event) => {
-          const raw = event.target.value
-          setDraft(raw)
+        onChange={(iso, text) => {
+          setTyped(text)
           setCommitted(false)
-          onChange(raw.trim() === '' ? '' : (parseDateText(kind, raw) ?? ''))
+          onChange(iso)
         }}
-        onBlur={() => {
-          if (draft === null) {
-            return
-          }
-          if (unreadable) {
-            setCommitted(true)
-          } else {
-            setDraft(null)
-          }
-        }}
+        onBlur={() => setCommitted(true)}
       />
       {showError && (
         <span id={errorId} className="field-error" role="alert">
-          {DATE_TEXT_ERRORS[kind]}
+          {DATE_TEXT_ERRORS[rest.kind]}
         </span>
       )}
     </>

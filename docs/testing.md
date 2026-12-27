@@ -652,7 +652,7 @@ As datas dos cenários recorrentes são calculadas por offset a partir de hoje �
 as asserções derivam dos mesmos offsets, então o resultado independe do dia de
 execução. Localizadores acessíveis (roles e labels), sem seletores CSS frágeis.
 
-### Extrato (primeira tela)
+### Início (primeira tela)
 
 `src/features/home/home.test.tsx` cobre cada resposta, o desfazer, os erros, o
 saldo provisório, a cotação em falta, a previsão que falha, a conta vazia, as
@@ -679,7 +679,7 @@ tirá-lo de quem já seguiu adiante. `e2e/home.spec.ts` mede a
 primeira tela de 390×844 (saldo, menor saldo, contas fechadas e a linha de
 anotar inteira), paga uma fatura atrasada e lança uma conta atrasada e desfaz as
 duas, confere que um saldo de nove dígitos, em reais ou em outra moeda, cabe em
-390 px e em 320 px com texto a 200% (no cabeçalho do extrato; o cabeçalho do
+390 px e em 320 px com texto a 200% (no cabeçalho do Início; o cabeçalho do
 aplicativo não entra nessa medida), confere alvos de 44 px e ausência de rolagem
 horizontal em 390 e 320 px, percorre a tela pelo teclado e mede os espaços de
 uma conta aberta. `e2e/home-visual.spec.ts` captura os estados, o cabeçalho com

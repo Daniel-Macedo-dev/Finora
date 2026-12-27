@@ -351,14 +351,14 @@ previsão. Sem migração nem mudança de API. Ver [domain-model.md](domain-mode
 - A conversão de crédito legado agora anuncia o bloqueio por crédito antes do
   estorno.
 
-### Primeira tela: Extrato
+### Primeira tela: Início
 
 Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
 as contas que esperam resposta respondidas na própria linha e o saldo depois de
 cada evento à frente.
 A visão geral anterior deu lugar ao "Resumo do mês" (`/month-summary`), que
 compara seis meses e não mostra previsão. Numa rodada
-de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
+de uso, sobretudo no celular, o Início passou a dar nome aos dois saldos, a
 dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
 a carregar a fonte do app sem internet. Em seguida, a tela deixou de oferecer
 desfazer depois de uma recusa do servidor, de lançar ou pagar com a previsão
@@ -399,7 +399,7 @@ arquivou uma conta, o envio duplicado de formulários e outras falhas.
 A versão **1.3.1** está preparada, ainda sem tag e sem publicação, com as notas em
 [releases/1.3.1.md](releases/1.3.1.md). São correções: o nome e o ícone do Finora nos
 avisos do Windows e na barra de tarefas, a revisão da importação de extrato e ajustes
-em orçamentos, Extrato e "Resumo do mês"; um salvamento feito no Extrato continua à
+em orçamentos, Início e "Resumo do mês"; um salvamento feito no Início continua à
 vista quando a conferência da sessão falha. Fechar um diálogo com campos alterados
 pergunta antes de descartar.
 

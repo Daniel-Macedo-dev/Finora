@@ -10,7 +10,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia } from '
 import { Input } from '../../components/ui/input'
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import PageHeader from '../../components/PageHeader'
-import MonthPicker, { type MonthPickerButtonProps } from '../../components/MonthPicker'
+import MonthPicker from '../../components/MonthPicker'
 import ListRow from '../../components/ListRow'
 import Money from '../../components/Money'
 import Pagination from '../../components/Pagination'
@@ -124,18 +124,6 @@ function groupByDay<T extends { item: Transaction }>(rows: T[]): { date: string;
     }
   }
   return groups
-}
-
-/** The month stepper's buttons as this page draws them. */
-function MonthButton({ part, className, ...props }: MonthPickerButtonProps) {
-  return (
-    <Button
-      variant="ghost"
-      size={part === 'step' ? 'icon' : 'default'}
-      className={cn(part === 'today' && 'month-picker-today', className)}
-      {...props}
-    />
-  )
 }
 
 export default function TransactionsPage() {
@@ -361,7 +349,6 @@ export default function TransactionsPage() {
           }}
           // An outline, not a border: the 32px arrows fill the 32px group.
           className="min-h-8 border-0 outline-1 -outline-offset-1 outline-input outline-solid"
-          button={MonthButton}
         />
         <Button
           variant="outline"
