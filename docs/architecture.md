@@ -155,6 +155,8 @@ src/
 - **Estado local de UI** (formulários, diálogos, filtros) fica em `useState` no
   componente. Não há store global — não houve necessidade real.
 - Rotas com `React.lazy` (code-splitting); Recharts só carrega no dashboard.
+- **Arranque que falha** (script que não carrega ou erro antes do primeiro
+  desenho): o `index.html` mostra um aviso com um botão que só recarrega.
 - **Erros de renderização** têm três barreiras (`react-error-boundary`, em
   `components/ErrorBoundaries.tsx`): a da página, dentro do `AppShell`, que
   mantém navegação, sincronização e as outras páginas; a da tela, abaixo dos
