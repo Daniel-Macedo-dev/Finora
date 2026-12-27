@@ -27,3 +27,13 @@ describe('the verdict with a very long name', () => {
     expect(sentences).toMatch(/min-width:\s*0/)
   })
 })
+
+describe('the other sentences that carry a name', () => {
+  it.each([
+    ['the analysis explanation', '\\.analysis-explanation'],
+    ['the refusals', '\\.wishlist-item-page \\.field-error'],
+    ['the warnings', '\\.analysis-warnings li'],
+  ])('breaks a long name anywhere in %s', (_, selector) => {
+    expect(rule(selector)).toMatch(/overflow-wrap:\s*anywhere/)
+  })
+})
