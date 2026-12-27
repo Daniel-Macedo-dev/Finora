@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { configDefaults } from 'vitest/config'
+import { legacyCssLayer } from './vite.layer.ts'
 
 // Same rule as e2e/env.ts parseApiOrigin: never an empty origin.
 const apiTarget = (process.env.FINORA_API_URL?.trim() ?? '').replace(/\/+$/, '') || 'http://localhost:8080'
@@ -10,6 +12,8 @@ const apiTarget = (process.env.FINORA_API_URL?.trim() ?? '').replace(/\/+$/, '')
 export default defineConfig({
   plugins: [
     react(),
+    tailwindcss(),
+    legacyCssLayer(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: null,

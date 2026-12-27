@@ -1,12 +1,15 @@
 /* Transactions, direction "Traço": a dot ledger. One white panel on a hairline,
-   day headers (the date once per day) and 44px rows where the category dot and
+   day headers (the date once per day) and 41px rows where the category dot and
    the amount carry the page. Row actions live in a menu that appears on hover
-   and focus. Tokens only; spacing stays on the 4 px grid. */
+   and focus. Tokens only; spacing stays on the 4 px grid. The controls, the
+   badges and the row menu are the kit's parts (components/ui); their sizes come
+   from there, and this sheet places them. */
 
 /* ---------- toolbar ---------- */
 
 /* Phone: the month and the filter button share a row; the search and the two
-   selects fold away behind the button. From 900px everything is in one row. */
+   selects fold away behind the button. From 48rem, the kit's md:, everything is
+   in one row. */
 .tx-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -22,6 +25,7 @@
 
 .tx-toolbar .month-picker-label {
   flex: 1;
+  font-size: var(--fs-body-md);
 }
 
 /* Large text on a phone: the month wraps between its words, and "Mês atual"
@@ -47,17 +51,13 @@
   display: grid;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 48rem) {
   .tx-toolbar {
     margin-bottom: var(--space-md);
   }
 
   .tx-toolbar .month-picker {
     flex: none;
-  }
-
-  .tx-filter-toggle {
-    display: none;
   }
 
   .tx-filters,
@@ -69,7 +69,6 @@
   }
 
   .tx-filters .tx-filter {
-    width: auto;
     min-width: 11rem;
   }
 
@@ -106,59 +105,18 @@
 
 /* ---------- the empty month: the horizon, one invitation, one action ---------- */
 
-/* The invitation is a parchment card ([data-moment]) holding a dashed drafting
-   frame, the ledger-ticket vignette, one graphite action with a brass thread
-   along its top edge, and a quiet link. */
+/* The invitation is a parchment card ([data-moment]) on the kit's empty state:
+   a dashed edge, the ledger-ticket vignette, one graphite action with a brass
+   thread along its top edge, and a quiet link. */
 .ledger-empty {
-  padding: var(--space-20);
-  padding-inline: clamp(var(--space-xs), 50vw - 7rem, var(--space-20));
   background: var(--parchment);
-  border: 1px solid var(--parchment-edge);
-  border-radius: var(--radius-xl);
-  text-align: center;
-}
-
-.ledger-empty-frame {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-lg) var(--space-md);
-  padding-inline: clamp(var(--space-xs), 50vw - 7rem, var(--space-md));
-  border: 1.5px dashed var(--parchment-dash);
-  border-radius: var(--radius-lg);
-}
-
-.ledger-empty .bilhete {
-  margin-bottom: var(--space-xs);
-}
-
-.ledger-empty-title {
-  font-size: var(--fs-figure);
-  font-weight: var(--fw-strong);
-  line-height: 1.25;
-  text-wrap: balance;
-}
-
-.ledger-empty-body {
-  max-width: 32ch;
-  color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
+  border-width: 1px;
+  border-color: var(--parchment-dash);
 }
 
 .ledger-empty-cta {
-  width: 100%;
-  max-width: 280px;
-  margin-top: var(--space-sm);
-  padding-block: var(--space-xs);
   white-space: normal;
-  text-align: center;
   box-shadow: inset 0 2px 0 var(--brand);
-}
-
-.ledger-empty-cta > svg {
-  flex: none;
 }
 
 /* A quiet text link, still a 44px target. */
@@ -195,9 +153,9 @@
   outline-offset: 2px;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 48rem) {
   .tx-panel {
-    --tx-pad: var(--space-20);
+    --tx-pad: var(--space-md);
   }
 }
 
@@ -376,7 +334,8 @@
   gap: var(--space-sm);
   min-height: 32px;
   margin: 0;
-  padding: 0 var(--tx-pad);
+  /* As a row's own padding: the date lines up with the names under it. */
+  padding: 0 var(--space-sm);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border);
   color: var(--ink-secondary);
@@ -413,7 +372,8 @@
 }
 
 /* Phone: line 1 the description, line 2 the category; the dot, the amount and
-   the menu span both. From 640px everything is one line of 44px. */
+   the menu span both. From 640px everything is one line, 41px with its menu.
+   The padding, the text size and the hover tint are the kit's table row. */
 .tx-row {
   position: relative;
   display: grid;
@@ -422,9 +382,7 @@
     'dot main amount menu'
     'dot cat amount menu';
   align-items: center;
-  column-gap: var(--space-3);
-  min-height: 48px;
-  padding: 0 0 0 var(--tx-pad);
+  column-gap: var(--space-sm);
   border-bottom: 1px solid var(--border);
 }
 
@@ -440,31 +398,13 @@
 .tx-row > .tx-refusal {
   grid-column: 1 / -1;
   min-width: 0;
-  padding: 0 var(--tx-pad) var(--space-xs) 0;
+  padding-top: var(--space-xs);
   overflow-wrap: anywhere;
 }
 
-/* Hover and focus: the row leans toward a linen tone and a 2px brass edge shows
-   on its left, the datum's colour, quiet and never a box. */
-@media (hover: hover) {
-  .tx-row:hover,
-  .tx-row:focus-within,
-  .tx-row:has([aria-expanded='true']) {
-    background: var(--bg-subtle);
-    box-shadow: inset 2px 0 0 var(--brand);
-  }
-}
-
-/* An income says so in words, beside its sign and its tone. */
-.tx-kind {
-  flex: none;
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-full);
-  background: var(--positive-soft);
-  color: var(--positive);
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-label);
-  line-height: 20px;
+/* That row has no padding of its own under the reason (see the row's classes). */
+.tx-row:has(.tx-payment-link) > .tx-refusal {
+  padding-bottom: var(--space-sm);
 }
 
 /* "Hoje" or "Ontem" after the date, quiet. */
@@ -476,30 +416,9 @@
 
 /* A search or a filter that matched nothing: the horizon, one sentence, one way out. */
 .tx-nomatch {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-xl) var(--space-md);
   background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  text-align: center;
-}
-
-.tx-nomatch-title {
-  font-size: var(--fs-figure);
-  font-weight: var(--fw-strong);
-  line-height: 1.25;
-  text-wrap: balance;
-}
-
-.tx-nomatch-body {
-  max-width: 36ch;
-  margin-bottom: var(--space-sm);
-  color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
+  border-width: 1px;
+  border-color: var(--border);
 }
 
 .tx-dot {
@@ -516,15 +435,12 @@
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
-  padding-top: var(--space-xs);
 }
 
 .tx-description {
   min-width: 0;
   overflow: hidden;
   color: var(--ink-primary);
-  font-size: var(--fs-body-md);
-  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -533,10 +449,7 @@
   grid-area: cat;
   min-width: 0;
   overflow: hidden;
-  padding-bottom: var(--space-xs);
-  color: var(--ink-muted);
-  font-size: var(--fs-caption);
-  line-height: 16px;
+  color: var(--ink-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -545,17 +458,14 @@
   display: none;
   grid-area: pay;
   min-width: 0;
-  color: var(--ink-muted);
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
+  color: var(--ink-secondary);
 }
 
 /* "Account, method" on one line while it fits; when it does not, it wraps inside
    its own row, whole: two accounts that differ anywhere never read the same.
-   The padding keeps wrapped lines clear of the row's rules. */
+   The row's padding keeps wrapped lines clear of its rules. */
 .tx-payment-text {
   display: block;
-  padding-block: var(--space-xs);
   overflow-wrap: anywhere;
 }
 
@@ -581,24 +491,13 @@
 .tx-menu {
   grid-area: menu;
   grid-row: 1 / span 2;
+  justify-self: end;
 }
 
-/* No box at rest: the three dots are an ink-muted mark on the row, and only the
-   hover or focus gives them a tint. (An icon reads at 3:1; 6:1 here.) */
-.btn.tx-menu-button {
-  width: var(--target-min);
-  height: var(--target-min);
-  /* No border at all (not a transparent one): a control with no fill and no edge
-     is judged by its mark, and the three dots read at 6:1. */
-  border: 0;
-  background: transparent;
-  color: var(--ink-muted);
-}
-
-.btn.tx-menu-button:hover:not(:disabled),
-.btn.tx-menu-button[aria-expanded='true'] {
-  background: var(--bg-inset);
-  color: var(--ink-primary);
+/* The kit's ghost button, 24px: the three dots are a quiet mark at rest, and the
+   kit's hover tint and ink take over. */
+.tx-menu-button {
+  color: var(--ink-secondary);
 }
 
 /* The menu button appears on hover and focus where there is a pointer; on a
@@ -621,9 +520,7 @@
   }
 
   .tx-row {
-    transition:
-      background-color var(--dur-fast) var(--ease),
-      box-shadow var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-fast) var(--ease);
   }
 
   /* "Chegada por Dia", 460ms at most: the day rules draw in one after another
@@ -661,7 +558,6 @@
   .tx-row {
     grid-template-columns: 8px minmax(0, 2fr) minmax(0, 1fr) auto var(--target-min);
     grid-template-areas: 'dot main cat amount menu';
-    min-height: var(--row-height);
   }
 
   .tx-dot,
@@ -669,35 +565,16 @@
   .tx-menu {
     grid-row: 1;
   }
-
-  .tx-main {
-    padding-top: 0;
-  }
-
-  .tx-category {
-    padding-bottom: 0;
-    font-size: var(--fs-label);
-    line-height: var(--lh-label);
-  }
 }
 
-@media (min-width: 900px) {
-  /* The menu closes the row, after the amount. Its track is as wide in every
-     row, shown or not, so all the amounts end on one edge. The account and the
-     method get the widest of the text tracks. */
+@media (min-width: 48rem) {
+  /* The menu closes the row, after the amount. Its track is as wide as the
+     button in every row, shown or not, so all the amounts end on one edge. The
+     account and the method get the widest of the text tracks. */
   .tx-row {
     grid-template-columns:
-      8px minmax(0, 2.1fr) minmax(0, 1fr) minmax(0, 2.5fr) minmax(8.5rem, auto) 36px;
+      8px minmax(0, 2.1fr) minmax(0, 1fr) minmax(0, 2.5fr) minmax(8.5rem, auto) var(--space-5);
     grid-template-areas: 'dot main cat pay amount menu';
-    column-gap: var(--space-sm);
-    padding-right: var(--space-sm);
-  }
-
-  .btn.tx-menu-button {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    min-height: 36px;
   }
 
   .tx-payment:not([data-empty]) {
@@ -1188,19 +1065,19 @@
 
 /* ---------- the window: entries beside the month ---------- */
 
-/* From 900px: one toolbar over two columns, the entries on the left and the
+/* From 48rem: one toolbar over two columns, the entries on the left and the
    month's sums and count on the right. The toolbar and the column stick under
    the app header while the entries scroll. */
-@media (min-width: 900px) {
+@media (min-width: 48rem) {
   /* A sheet-wide measure: the column, and the room it keeps when it is empty. */
   :root {
     --tx-column: 14rem;
-    /* The stuck toolbar: one control and its padding. */
-    --tx-toolbar-height: calc(var(--target-min) + var(--space-md));
+    /* The stuck toolbar: one 32px control and its padding. */
+    --tx-toolbar-height: calc(var(--space-6) + var(--space-md));
   }
 
   /* A short foot, so the column has the window's height down to the last row. */
-  .app-main:has(> .tx-toolbar) {
+  .app-main:has(.tx-toolbar) {
     padding-bottom: var(--space-md);
   }
 
@@ -1231,17 +1108,6 @@
     height: var(--space-sm);
     background: linear-gradient(var(--bg-page), transparent);
     pointer-events: none;
-  }
-
-  /* One control, one edge: the arrows drop their own boxes, and the picker
-     wears the same edge and height as the fields beside it. */
-  .tx-toolbar .month-picker {
-    height: var(--control-height);
-    border-color: var(--control-border);
-  }
-
-  .tx-toolbar .month-picker .btn {
-    border: 0;
   }
 
   .tx-toolbar .month-picker-label {
@@ -1379,8 +1245,9 @@
     flex-wrap: nowrap;
     align-items: stretch;
     justify-content: flex-start;
+    gap: var(--space-md);
     max-height: calc(100dvh - var(--topbar-height) - var(--tx-toolbar-height) - var(--space-md));
-    padding: var(--space-3) var(--space-md);
+    padding: var(--space-md);
     overflow-y: auto;
     background: var(--bg-surface);
     border: 1px solid var(--border);
@@ -1461,7 +1328,7 @@
   }
 
   .tx-summary + .tx-count {
-    padding-top: var(--space-sm);
+    padding-top: var(--space-md);
     border-top: 1px solid var(--border);
   }
 }
@@ -1512,7 +1379,6 @@
       'dot cat menu'
       'dot amount amount';
     column-gap: var(--space-sm);
-    padding-left: var(--space-sm);
   }
 
   .tx-row .tx-amount {
@@ -1550,10 +1416,6 @@
   .tx-pagination-info {
     order: -1;
     flex-basis: 100%;
-  }
-
-  .tx-pagination .btn {
-    padding-inline: var(--space-xs);
   }
 }
 
