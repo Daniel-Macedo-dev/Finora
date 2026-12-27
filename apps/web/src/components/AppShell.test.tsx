@@ -471,6 +471,14 @@ describe('Ir para…', () => {
     expect(within(dialog).getByRole('link', { name: 'Metas' })).toHaveAttribute('aria-current', 'page')
   })
 
+  it('rules its rows in the border colour, not the text colour', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    const rows = within(await openGoTo(user)).getAllByRole('listitem')
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(row).toHaveClass('border-b', 'border-border')
+  })
+
   it('filters while typing, ignoring accents and case', async () => {
     const user = userEvent.setup()
     renderShell()

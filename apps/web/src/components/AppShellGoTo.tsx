@@ -106,7 +106,7 @@ export default function AppShellGoTo({ onClose, footer }: AppShellGoToProps) {
                   {group.items.map((item) => {
                     const wordsId = `${id}${item.to}`
                     return (
-                      <li key={item.to} className="border-b">
+                      <li key={item.to} className="border-b border-border">
                         <NavLink
                           to={item.to}
                           className="goto-link flex flex-wrap items-center justify-between gap-x-4 p-2 text-sm text-foreground no-underline hover:bg-muted/50 aria-[current=page]:bg-muted data-[first]:bg-muted"
