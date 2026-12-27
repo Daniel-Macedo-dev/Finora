@@ -694,13 +694,101 @@ As peças de página (`Section`, `ListRow`, `Stat`, `Pagination`) têm testes
 próprios em `src/components/*.test.tsx`, com e sem as propriedades opcionais, e
 os estados de vazio, erro e carregamento em `components.test.tsx`.
 
-`e2e/kit-isolation-visual.spec.ts` (só com `VISUAL_QA=1`, com dados inventados e
-sem API) confere que a página de Transações acompanha a troca de tema aberta e,
+`e2e/kit-isolation-visual.spec.ts` (só com `VISUAL_QA=1`, com os dados
+inventados de `e2e/screens.ts` e sem API) confere que a página de Transações acompanha a troca de tema aberta e,
 com `KIT_BASE_URL` apontando um build anterior, que o resto continua igual pixel
 a pixel: as rotas carregadas fora de Transações, o cabeçalho sobre ela e um
 diálogo de formulário de outra página. As páginas passam ao kit uma a uma; a que
 passar sai da comparação. Os estados de vazio, erro e carregamento já são do kit
 em todas, por isso as rotas comparadas têm dados em todas as listas.
+
+### Capturas de tela (`npm run shots`)
+
+Um comando só para fotografar as telas, sem API, sem servidor e sem porta: o
+navegador é respondido com os arquivos de um build **já feito** em
+`apps/web/dist` e com uma API de mentira, de dados inventados. O comando nunca
+compila; sem `dist/index.html` ele para e pede o `npm run build`.
+
+```bash
+npm --prefix apps/web run build
+npm --prefix apps/web run shots
+npm --prefix apps/web run shots -- --workers 3
+```
+
+Há um teste por página, estado, tamanho (1000x700, 1280x800, 1920x1080) e tema
+(claro e escuro), e o título diz os quatro: `transactions menu 1000x700 dark`.
+A página carregada se chama `loaded`. Um estado sem cliques (o carregado, o de
+erro e o vazio) é fotografado com a página inteira; um estado com cliques (menu,
+diálogo, validação, recusa, foco pelo teclado) fotografa a janela.
+Cada página do `App.tsx` tem o estado carregado, inclusive `/` (`root`) e uma
+rota desconhecida (`unknown-route`).
+
+O teste **falha** só quando o texto exigido pelo estado não aparece (ou um passo
+não acontece), quando o aplicativo faz uma chamada que a API de mentira não
+conhece (a mensagem diz método e caminho) ou quando há um erro de página.
+
+Para escolher o que rodar, vale o filtro do próprio Playwright:
+
+```bash
+# um estado (o trecho é uma expressão regular sobre o título)
+npm --prefix apps/web run shots -- -g "transactions menu 1000x700 dark"
+# só o que falhou da última vez
+npm --prefix apps/web run shots -- --last-failed
+# um conjunto escolhido
+npm --prefix apps/web run shots -- --test-list ../../lista.txt
+```
+
+No arquivo do `--test-list` vai uma linha por teste, com o título completo, e o
+caminho do arquivo é lido a partir de `apps/web`:
+
+```text
+screens.spec.ts › transactions menu 1000x700 dark
+screens.spec.ts › accounts loaded 1280x800 light
+```
+
+**Saída**, em `apps/web/qa-screenshots/screens/` (ignorado pelo Git):
+
+- `after/<página>-<estado>-<L>x<A>-<tema>.png`: as capturas desta árvore;
+- `before-<hash>/`: as capturas do outro build (abaixo);
+- `report/report.md`: o resumo **desta execução**, também dito no console. Por
+  captura: rolagem lateral da página e do diálogo aberto, texto cortado,
+  elementos fora da janela, se o elemento com foco tem anel visível e a
+  diferença para o antes. São medições para olhar: nenhuma falha o teste. Quando
+  nenhum teste roda (como em `--list`), o relatório anterior fica como está.
+
+"Anel visível" é algo que o foco acrescenta: `outline`, `box-shadow`, borda ou
+fundo do elemento (ou, em um campo, da moldura que o envolve) que não aparecem
+no mesmo elemento sem foco. Uma sombra permanente não conta.
+
+**Antes e depois.** `SHOTS_BEFORE` aponta a pasta de outro build (a que tem o
+`index.html`), por caminho absoluto ou relativo à pasta de onde o comando é
+chamado:
+
+```powershell
+$env:SHOTS_BEFORE = "C:\caminho\do\outro\dist"
+npm --prefix apps/web run shots
+Remove-Item Env:SHOTS_BEFORE
+```
+
+A captura "antes" é tirada uma vez para `before-<hash>` (o hash é o do
+`index.html` daquele build) e reaproveitada enquanto o arquivo existir. O
+relatório diz quantos pixels mudaram e onde; diferença não falha o teste. Com
+tamanhos diferentes, ele informa os dois, compara a área comum e conta como
+diferentes as linhas e colunas que só uma das imagens tem, sem realinhar o
+conteúdo que se deslocou. Um estado que o build antigo não alcança aparece como
+não comparado. Depois de mudar um estado, os dados inventados ou a forma de
+fotografar, apague a pasta `before-*`: ela foi tirada com os anteriores.
+
+**Para acrescentar um estado**, escreva uma entrada em
+`apps/web/e2e/screen-states.ts`: página, nome do estado, caminho, `signedIn`
+(só quando for `false`), `replies` com o que a API responde de diferente, por
+método e caminho (`'GET /goals'`, com `status` quando for uma recusa), `steps`
+com os cliques e `requires`, o texto que precisa estar visível no fim. Os
+tamanhos e temas vêm sozinhos. Para um erro de leitura use um status 4xx: um
+5xx é repetido pelo aplicativo antes de aparecer. Os dados comuns ficam em
+`apps/web/e2e/screens.ts`, o mesmo arquivo usado por
+`kit-isolation-visual.spec.ts`. Sem `VISUAL_QA` (a configuração de capturas o
+define), `screens.spec.ts` não declara teste nenhum, e a suíte E2E não muda.
 
 ### QA visual
 
@@ -1018,8 +1106,46 @@ em `apps/web/src/`.
 - **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.1 é aceita como
   atualização da 1.3.0, da 1.2.0, da 1.1.0 e da 0.0.1; voltar à 1.3.0 é recusado),
   `icon.test.js` (nome e ícone no `Finora.exe` e o instalador) e
-  `startMenu.test.js` (remoção do atalho antigo "Electron"). A suíte da casca
-  tem 280 testes, todos aprovados.
+  `startMenu.test.js` (remoção do atalho antigo "Electron").
+
+## Cobertura do que a 1.3.2 entrega
+
+As classes de teste abaixo são as do web, em `apps/web/src/`; as jornadas ficam em
+`apps/web/e2e/`.
+
+- **Barra do topo e menus:** `components/AppShell.test.tsx` e
+  `e2e/mobile-navigation.spec.ts`.
+- **Campos de data e de valor:** `components/DateField.test.tsx`,
+  `components/MoneyField.test.tsx`, `lib/dateText.test.ts`,
+  `features/transactions/TransactionForm-date.test.tsx` e
+  `features/goals/goal-form-fields.test.tsx`.
+- **Janelas e menus de ações:** `components/Dialog.test.tsx` e
+  `components/ActionMenu.test.tsx`.
+- **Partes de página:** `components/ListRow.test.tsx`,
+  `components/Pagination.test.tsx`, `components/Section.test.tsx`,
+  `components/Segmented.test.tsx` e `components/Stat.test.tsx`.
+- **Câmbio:** `features/exchange-rates/exchange-rates.test.tsx`,
+  `features/exchange-rates/exchange-rates-import.test.tsx`,
+  `features/exchange-rates/pairs.test.ts` e `e2e/exchange-rates.spec.ts`.
+- **Nomes longos:** `components/foundation-css.test.ts`,
+  `features/home/write-line-layout.test.ts` e
+  `features/wishlist/verdict-long-name-css.test.ts`.
+- **Valores da fatura e rodapé preso das janelas de cartão:**
+  `features/credit-cards/credit-cards-table-containment.test.tsx` e
+  `features/credit-cards/card-forms-held-foot.test.tsx`.
+- **Pergunta antes de excluir uma regra:**
+  `features/statement-imports/category-rule-removal.test.tsx`.
+- **Ação recusada nas notificações:**
+  `features/notifications/notification-refusals.test.tsx`.
+- **Acesso offline desativado:**
+  `features/offline-sync/OfflineSyncPage.absent.test.tsx` e
+  `features/offline-sync/OfflineSyncPage.storage-unread.test.tsx`.
+- **Página de um desejo que não existe ou não carregou:**
+  `features/wishlist/wishlist-item-load-failure.test.tsx`.
+- **Abertura que falha:** `e2e/start-failure.spec.ts`.
+- **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.2 é aceita como
+  atualização da 1.3.1, da 1.3.0, da 1.2.0, da 1.1.0 e da 0.0.1; voltar à 1.3.1 é
+  recusado). A suíte da casca tem 281 testes, todos aprovados.
 
 ## Aplicativo para Windows
 
@@ -1027,7 +1153,7 @@ Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node 
 sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
 rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
 verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
-assinatura (280 testes, todos aprovados na última execução). As chaves de teste nascem
+assinatura (281 testes, todos aprovados na última execução). As chaves de teste nascem
 na memória; nenhuma chave privada vai a disco nem é impressa.
 
 API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`

@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "shots": "playwright test -c playwright.capture.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {
