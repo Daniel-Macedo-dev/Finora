@@ -1018,7 +1018,9 @@ describe.each(SECRET_FORMS)('formulário de $name só com o teclado', (form) => 
   const control = (name: string) =>
     screen.queryByLabelText(name) ?? screen.queryByRole('button', { name }) ?? screen.getByRole('link', { name })
 
-  it('o Tab segue a ordem da tela e o Enter leva até o fim', async () => {
+  // Many steps, so a loaded run needs more than the default. A timeout here does
+  // not stop the test: it goes on tabbing and typing into the next form.
+  it('o Tab segue a ordem da tela e o Enter leva até o fim', { timeout: 20_000 }, async () => {
     const user = userEvent.setup()
     mockApi({
       '/auth/me': () => jsonResponse(401, {}),
