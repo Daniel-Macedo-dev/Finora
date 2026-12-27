@@ -1,0 +1,9 @@
+{
+  "accounts": [
+    { "id": 1, "name": "Conta Teste BRL", "currency": "BRL", "openingBalance": 1000.5 },
+    { "id": 2, "name": "Conta Teste USD", "currency": "USD", "openingBalance": 200 }
+  ],
+  "transactions": {
+    "content": [{ "id": 1, "description": "Receita Teste BRL", "amount": 6200.55, "date": "2026-01-15" }]
+  }
+}

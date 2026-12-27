@@ -1,0 +1,94 @@
+name: Probe Windows installer
+
+# Temporary, on a throwaway branch only: does the installer built from this commit upgrade the
+# published version with its data kept? No secret, nothing released, never merged.
+on:
+  push:
+    branches: ['probe/windows-installer']
+
+permissions:
+  contents: read
+
+jobs:
+  # One fresh runner per job, each building its own installer. V0 to V4 record the taskbar button
+  # after the upgrade; U1 is the full upgrade from 0.0.1 with its data.
+  probe:
+    name: ${{ matrix.variant }} from ${{ matrix.from }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: V0, from: '1.3.0' }
+          - { variant: V1, from: '1.3.0' }
+          - { variant: V2, from: '1.3.0' }
+          - { variant: V3, from: '1.3.0' }
+          - { variant: V4, from: '1.3.0' }
+          - { variant: U1, from: '0.0.1' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            apps/desktop/shell/package-lock.json
+
+      # The build of the pull-request path of desktop-release.yml. No signing key: the installer
+      # is unsigned, as there.
+      - name: Install the pinned npm
+        run: npm install -g npm@12.2.3 --ignore-scripts
+      - name: Install web dependencies
+        run: npm --prefix apps/web ci
+      - name: Build web
+        run: npm --prefix apps/web run build
+      - name: Build the API app-image
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/build-app-image.ps1 -WithWeb
+      - name: Install desktop shell dependencies
+        run: npm --prefix apps/desktop/shell ci
+      - name: Desktop shell unit tests
+        run: npm --prefix apps/desktop/shell test
+      - name: Build the unsigned installer
+        id: build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm --prefix apps/desktop/shell run release:build
+
+      # Only the fallback that reads a shortcut needs Electron itself.
+      - name: Set up Electron
+        continue-on-error: true
+        timeout-minutes: 5
+        run: npm --prefix apps/desktop/shell run setup:electron
+
+      # Runs after a failed build too, so that result.json says so. Shorter than what is left of
+      # the job limit, so that the upload below has time to run.
+      - name: Run the upgrade probe
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          PROBE_FROM_VERSION: ${{ matrix.from }}
+          PROBE_VARIANT: ${{ matrix.variant }}
+        run: node probe/run.mjs
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-windows-installer-${{ matrix.variant }}
+          path: probe-out
+          if-no-files-found: warn
+          retention-days: 3
