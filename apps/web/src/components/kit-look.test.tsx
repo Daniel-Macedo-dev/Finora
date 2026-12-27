@@ -80,15 +80,22 @@ describe('the table of every page', () => {
   })
 
   // Reports lines its labels and figures up under the headers with the shared
-  // padding, so it declares none of its own on them outside the narrow reflow.
+  // padding. One amount cannot take it: "Valor original" sits in the left half of
+  // the cell that spans both value columns, so from 640px up it pads its own right
+  // side to end with its header, 8px before the column's edge.
   it('leaves the padding of the Reports rows and figures to the shared rules', () => {
-    const reports = cssRules('features/reports/reports.css')
-    const padded = reports.filter(
-      (rule) =>
-        rule.selectors.some((selector) => /report-(table (tbody|tfoot) th|table td\.report-values|line-)/.test(selector)) &&
-        rule.declarations.some(([name]) => name.startsWith('padding')),
-    )
-    expect(padded.map((rule) => rule.selectors.join(', '))).toEqual([])
+    const paddings = (media: string[]) =>
+      cssRules('features/reports/reports.css', media)
+        .filter((rule) =>
+          rule.selectors.some((selector) => /report-(table (tbody|tfoot) th|table td\.report-values|line-)/.test(selector)),
+        )
+        .flatMap((rule) =>
+          rule.declarations
+            .filter(([name]) => name.startsWith('padding'))
+            .map(([name, value]) => `${rule.selectors.join(', ')} { ${name}: ${value} }`),
+        )
+    expect(paddings([])).toEqual([])
+    expect(paddings(['(min-width: 640px)'])).toEqual(['.report-line-native { padding-right: var(--space-sm) }'])
   })
 
   // A layer over each cell: a cell the page keeps opaque stays so, and a page

@@ -620,6 +620,14 @@ table.data.report-table tfoot td,
   grid-column: 2;
 }
 
+/* "Valor original" ends 8px before its column's edge, and the amount under it
+   sits inside a cell that spans both columns, so the cell cannot pad it. */
+@media (min-width: 640px) {
+  .report-line-native {
+    padding-right: var(--space-sm);
+  }
+}
+
 .report-line-native .currency-total-code {
   color: var(--ink-muted);
 }
