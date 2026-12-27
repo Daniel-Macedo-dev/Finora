@@ -122,6 +122,9 @@ jobs:
         working-directory: apps/api
         env:
           FINORA_CORS_ALLOWED_ORIGINS: http://localhost:4173
+          # Timed jobs off: they start a minute after boot and would race the tests for the due items.
+          FINORA_RECURRING_AUTO_PROCESSING_ENABLED: "false"
+          FINORA_NOTIFICATIONS_AUTO_SYNC_ENABLED: "false"
         run: |
           ./mvnw -B spring-boot:run > api.log 2>&1 &
           echo $! > api.pid
