@@ -29,7 +29,9 @@ body:has(dialog.dialog[open]) {
   overflow: hidden;
 }
 
-/* The footer of a form in a dialog is closed off by a divider at every width. */
+/* The footer of a form in a dialog is closed off by a divider at every width.
+   The legacy conversion wizards name theirs `.lc-wizard-footer`. */
+.dialog .lc-wizard-footer,
 .dialog .form-footer {
   border-top: 1px solid var(--border);
 }
@@ -39,7 +41,7 @@ body:has(dialog.dialog[open]) {
    foot keep their own). A kit question already spaces its footer. The selectors
    weigh no more than one class, so a page's own spacing wins whichever sheet
    loads last. */
-:where(.dialog) .form-footer:where(:not(.tx-form > *, .commitment-sheet *, .fx-import > *, .wishlist-form-foot > *, [data-slot='alert-dialog-footer'])) {
+:where(.dialog) :is(.form-footer, .lc-wizard-footer):where(:not(.tx-form > *, .commitment-sheet *, .fx-import > *, .wishlist-form-foot > *, [data-slot='alert-dialog-footer'])) {
   margin-top: var(--space-md);
   padding-top: var(--space-md);
 }
@@ -48,14 +50,14 @@ body:has(dialog.dialog[open]) {
    ConfirmDialog say it with the kit's classes): a band to the edges of the
    dialog, closing it when it is the last thing in it. One inside a note is that
    note's own, not the dialog's. */
-:where(.dialog) .form-footer:where(:not([data-slot], .commitment-sheet *, .fx-import > *, .lc-note > *)) {
+:where(.dialog) :is(.form-footer, .lc-wizard-footer):where(:not([data-slot], .commitment-sheet *, .fx-import > *, .lc-note > *)) {
   margin-inline: calc(-1 * var(--space-md));
   padding-inline: var(--space-md);
   padding-bottom: var(--space-md);
   background: color-mix(in oklab, var(--bg-subtle) 50%, var(--bg-surface));
 }
 
-:where(.dialog) .form-footer:where(:last-child:not([data-slot], .commitment-sheet *, .fx-import > *, .lc-note > *)) {
+:where(.dialog) :is(.form-footer, .lc-wizard-footer):where(:last-child:not([data-slot], .commitment-sheet *, .fx-import > *, .lc-note > *)) {
   margin-bottom: calc(-1 * var(--space-md));
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 }
