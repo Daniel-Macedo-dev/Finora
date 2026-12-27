@@ -238,13 +238,6 @@
   height: 0.75rem;
 }
 
-.month-grid-error {
-  padding: var(--space-md);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-}
-
 /* ---------- shared bits of the panel and its messages ---------- */
 
 .dash-empty {
@@ -428,32 +421,4 @@
   font-size: var(--fs-label);
   line-height: var(--lh-label);
   overflow-wrap: anywhere;
-}
-
-/* What happened, what still holds and a way to try again: negative ink plus an
-   icon, never colour alone. */
-.dash-inline-error {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-md);
-}
-
-.dash-inline-error-icon {
-  flex: none;
-  width: var(--space-lg);
-  height: var(--space-lg);
-  color: var(--negative);
-}
-
-.dash-inline-error-body {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.dash-inline-error-title {
-  color: var(--negative);
-  font-weight: 500;
 }

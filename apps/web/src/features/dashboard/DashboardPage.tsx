@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { cn } from 'cn'
+import { Alert, AlertTitle } from '../../components/ui/alert'
+import { Button, buttonVariants } from '../../components/ui/button'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Segmented from '../../components/Segmented'
@@ -23,6 +26,9 @@ import { currenciesIn, FIRST_REPORT_YEAR, monthReport, monthWord, resultCell, si
 import RecoveryCodeNotice from './RecoveryCodeNotice'
 import type { DashboardData } from './types'
 import './dashboard.css'
+
+/** A kit button keeps to one line; these grow with a label that has to wrap. */
+const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
 
 /** Outside a connection provider there is no notion of being offline. */
 function useIsOffline(): boolean {
@@ -233,9 +239,9 @@ export default function DashboardPage() {
             />
           )}
           {data && hasAnyData && (
-            <button type="button" className="btn btn-secondary" onClick={() => setObservationsOpen(true)}>
+            <Button type="button" variant="outline" className={WRAPS} onClick={() => setObservationsOpen(true)}>
               {count === undefined ? 'Observações' : `Observações (${count})`}
-            </button>
+            </Button>
           )}
         </div>
       }
@@ -274,7 +280,7 @@ export default function DashboardPage() {
           title="Registre sua primeira transação para ver o resumo do mês"
           description="Com uma receita ou uma despesa registrada, o resultado do mês e a comparação com os meses anteriores aparecem aqui."
           action={
-            <Link className="btn btn-primary" to="/transactions">
+            <Link className={cn(buttonVariants(), WRAPS, 'no-underline')} to="/transactions">
               Registrar primeira transação
             </Link>
           }
@@ -331,15 +337,21 @@ export default function DashboardPage() {
             {insights.isPending ? (
               <p className="dash-empty">Analisando dados…</p>
             ) : insights.isError ? (
-              <div className="dash-inline-error">
-                <div className="dash-inline-error-body">
-                  <p className="dash-inline-error-title">Não foi possível gerar as observações agora.</p>
-                  <p className="dash-empty">O restante da página continua valendo.</p>
-                  <button type="button" className="btn btn-secondary" onClick={() => insights.refetch()}>
+              // The panel never announced itself: it keeps no role.
+              <Alert role={undefined} variant="destructive" className="gap-y-1" data-kit="">
+                <AlertTitle>Não foi possível gerar as observações agora.</AlertTitle>
+                <p className="text-sm text-muted-foreground">O restante da página continua valendo.</p>
+                <div className="mt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={cn(WRAPS, 'text-foreground')}
+                    onClick={() => insights.refetch()}
+                  >
                     Tentar novamente
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </Alert>
             ) : (
               <InsightsPanel data={insights.data} />
             )}
