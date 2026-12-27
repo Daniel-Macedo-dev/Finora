@@ -315,7 +315,9 @@ export default function Dialog({
           disabled={held}
           onClose={() => guard.requestClose(() => onClose())}
         />
-        <div className={BODY}>
+        {/* The narrow frame holds a question that names a record: a name with no
+            spaces breaks instead of scrolling the dialog sideways. */}
+        <div className={cn(BODY, narrow && 'wrap-break-word')}>
           <DialogBusyContext.Provider value={tellFooterSave}>{children}</DialogBusyContext.Provider>
         </div>
       </dialog>

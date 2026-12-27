@@ -3,9 +3,12 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { render } from '@testing-library/react'
+import { createElement } from 'react'
 import { describe, expect, it } from 'vitest'
 import { contrast } from '../test/color'
 import { cssRules, declaredValue, splitTopLevel } from './cascadeForTests'
+import Dialog from './Dialog'
 
 // Vitest hands back an empty string for `.css?raw`, so the sources are read from disk.
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -508,6 +511,21 @@ describe('the refined shared components', () => {
     expect(indexCss).toMatch(/--target-min:\s*32px/)
     expect(rule(dialogCss, 'body:has(dialog.dialog[open])')).toContain('overflow: hidden')
     expect(rule(dialogCss, '.dialog .form-footer')).toContain('border-top: 1px solid var(--border)')
+  })
+
+  // A question is narrow: a long name with no spaces has to break, not push the
+  // dialog sideways. The paragraphs inherit it from the body.
+  it('lets a long word wrap in the body of a narrow dialog, and only there', () => {
+    const bodyOf = (frame: { narrow?: boolean; wide?: boolean }) => {
+      const props = { open: true, title: 'Excluir', onClose: () => {}, children: 'Excluir?', ...frame }
+      const view = render(createElement(Dialog, props))
+      const body = view.container.querySelector('.dialog-body')!
+      view.unmount()
+      return body
+    }
+    expect(bodyOf({ narrow: true })).toHaveClass('wrap-break-word')
+    expect(bodyOf({ wide: true })).not.toHaveClass('wrap-break-word')
+    expect(bodyOf({})).not.toHaveClass('wrap-break-word')
   })
 
   it('focuses an invalid field with one border and one soft halo, not two outlines', () => {
